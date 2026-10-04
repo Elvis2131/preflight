@@ -6,7 +6,7 @@
 //   E2E_ONLY=02 npm run e2e          # just specs whose filename starts with 02
 //   UI_URL=... API_URL=... npm run e2e   # use servers you already started (nothing is spawned)
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,11 +16,30 @@ const root = join(here, "..", "..");
 const api = process.env.API_URL ?? "http://localhost:8099";
 const ui = process.env.UI_URL ?? "http://localhost:5183";
 const children = [];
+const logs = [];
+
+// A child's stdout/stderr goes to a log file in the throwaway dir, so a server that fails to come
+// up leaves evidence instead of vanishing into stdio: "ignore".
+function start(label, cmd, args, opts) {
+  const log = join(tmp, `${label}.log`);
+  const fd = openSync(log, "w");
+  logs.push({ label, log });
+  children.push(spawn(cmd, args, { ...opts, detached: true, stdio: ["ignore", fd, fd] }));
+}
+function dumpLogs() {
+  for (const { label, log } of logs) {
+    if (!existsSync(log)) continue;
+    const text = readFileSync(log, "utf8").trim();
+    console.error(`\n--- ${label} output ---\n${text.split("\n").slice(-40).join("\n") || "(empty)"}`);
+  }
+}
 
 async function waitFor(url, label) {
   for (let i = 0; i < 90; i++) {
     try {
-      const r = await fetch(url);
+      // Without a per-attempt timeout, a server that accepts the connection but never answers
+      // hangs this fetch forever and the 90-attempt limit never applies.
+      const r = await fetch(url, { signal: AbortSignal.timeout(2000) });
       if (r.status < 500) return;
     } catch {}
     await new Promise((r) => setTimeout(r, 1000));
@@ -51,13 +70,20 @@ try {
     const control = join(tmp, "stub-mode");
     writeFileSync(control, "ok");
     process.env.STUB_CONTROL = control;
-    children.push(spawn("go", ["run", "./tests/e2e/stubreasond"], { cwd: root, env: { ...process.env, PREFLIGHT_REASOND_PORT: stubPort, STUB_CONTROL: control }, detached: true, stdio: "ignore" }));
+    start("stubreasond", "go", ["run", "./tests/e2e/stubreasond"], { cwd: root, env: { ...process.env, PREFLIGHT_REASOND_PORT: stubPort, STUB_CONTROL: control } });
     env.PREFLIGHT_REASOND_URL = `http://localhost:${stubPort}`;
-    children.push(spawn("go", ["run", "./cmd/assessd"], { cwd: root, env, detached: true, stdio: "ignore" }));
-    children.push(spawn("npx", ["vite", "--port", uiPort, "--strictPort"], { cwd: join(root, "canvas"), env: { ...process.env, VITE_ASSESSD_URL: api }, detached: true, stdio: "ignore" }));
+    start("assessd", "go", ["run", "./cmd/assessd"], { cwd: root, env });
+    // Own dep-optimizer cache, so this Vite never shares node_modules/.vite with a dev server
+    // that is already running from canvas/.
+    start("vite", "npx", ["vite", "--port", uiPort, "--strictPort"], { cwd: join(root, "canvas"), env: { ...process.env, VITE_ASSESSD_URL: api, PREFLIGHT_VITE_CACHE_DIR: join(tmp, "vite-cache") } });
   }
-  await waitFor(`${api}/templates`, "assessd");
-  await waitFor(ui, "the Vite dev server");
+  try {
+    await waitFor(`${api}/templates`, "assessd");
+    await waitFor(ui, "the Vite dev server");
+  } catch (err) {
+    dumpLogs();
+    throw err;
+  }
 
   const only = process.env.E2E_ONLY;
   const specs = readdirSync(here).filter((f) => /^\d\d-.*\.mjs$/.test(f) && (!only || f.startsWith(only))).sort();
