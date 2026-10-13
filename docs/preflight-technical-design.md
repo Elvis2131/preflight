@@ -462,7 +462,7 @@ metadata, not only here.
 **Stack summary:** Go 1.26+, `go-playground/validator` + `invopop/jsonschema`,
 `gonum/graph` + hand-implemented min-cut, `hashicorp/hcl`, `net/http` + `chi` + official
 MCP Go SDK, SQLite/WAL, NVIDIA API catalog via direct `net/http` (ADR-005), Graphviz→SVG,
-Docker/kind + Toxiproxy + LocalStack + Terraform, `go test` + `golangci-lint` +
+Docker/kind + Toxiproxy + Floci (ADR-007) + OpenTofu/Terraform, `go test` + `golangci-lint` +
 `internal/` boundaries, all self-hosted. Language decision: **ADR-004**. LLM provider
 decision: **ADR-005**.
 
