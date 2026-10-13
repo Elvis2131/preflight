@@ -167,10 +167,10 @@ Reasoning, against ADR-003:
 
 ## Consequences
 
-- Design §4.12 (Rung 2) now names Floci, not LocalStack. Other mentions of LocalStack
-  in the design doc (§2.4 diagram, stack summary), the PRD rung table, CLAUDE.md and
-  `validate/doc.go` are stale and are updated as the epic's tickets touch them.
-  PC-163 deliberately did not rewrite them.
+- Design §4.12 (Rung 2) and the §2.4 ladder diagram now name Floci, not LocalStack, as
+  does `validate/doc.go`. Other mentions of LocalStack (the design doc's stack summary,
+  the PRD rung table, CLAUDE.md, `core/provenance.go` comments) are stale and are
+  updated as the epic's tickets touch them. PC-163 deliberately did not rewrite them.
 - ADR-003's diagram still reads "Rung 1 + Rung 3" for P3. This ADR is the record that
   P3 also owns Rung 2. ADR-003 is not edited here.
 - Rung 3's design text still says `terraform apply`. Under §2–§3 the sandbox applies
@@ -180,8 +180,9 @@ Reasoning, against ADR-003:
   round-trip against the golden fixtures.
 - Fidelity is per resource type and is recorded: the local-lab result for a design
   lists which resource types were verified at Rung 2 and which were not validated.
-- The first CI job to run Floci pins its image by tag and digest and prints the
-  running version.
+- The Floci image is pinned by tag and digest in `validate/floci.ref`, read by
+  `validate.FlociImage()` and by CI's "start pinned floci" step, which starts that exact
+  image and prints the version Floci reports (PC-163). First pin: `2.2.0`.
 
 ## Revisit triggers
 

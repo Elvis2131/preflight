@@ -78,6 +78,32 @@ jobs:
           echo "PREFLIGHT_CHROMIUM_NO_SANDBOX=1" >> "$GITHUB_ENV"
           "$CHROMIUM" --version
 
+      # ADR-007 §1 / PC-163: Floci is the Rung 2 engine and is pinned by exact tag AND digest in
+      # validate/floci.ref — the same file local-lab code reads (validate.FlociImage), so CI and
+      # the product cannot run different Floci builds. This step pulls exactly that ref, starts it,
+      # waits for /_floci/health, and prints the version Floci itself REPORTS — the same "print the
+      # version this run actually used" discipline as `dot -V` above. It fails if the running
+      # version differs from the pinned tag. It proves only that the pinned image starts and
+      # answers health; per-service fidelity (ADR-007 §1, third condition) is PC-178's, not this.
+      - name: start pinned floci
+        run: |
+          FLOCI_IMAGE="$(tr -d '[:space:]' < validate/floci.ref)"
+          case "$FLOCI_IMAGE" in *@sha256:*) ;; *) echo "floci.ref is not digest-pinned: $FLOCI_IMAGE"; exit 1 ;; esac
+          docker pull "$FLOCI_IMAGE"
+          docker run -d --name floci -p 4566:4566 "$FLOCI_IMAGE"
+          for i in $(seq 1 60); do
+            curl -fsS http://localhost:4566/_floci/health > /tmp/floci-health.json 2>/dev/null && break
+            sleep 2
+          done
+          cat /tmp/floci-health.json || { docker logs floci; exit 1; }
+          echo
+          RUNNING="$(python3 -c 'import json; print(json.load(open("/tmp/floci-health.json"))["version"])')"
+          PINNED="${FLOCI_IMAGE#*:}"; PINNED="${PINNED%@*}"
+          echo "floci image:   $FLOCI_IMAGE"
+          echo "floci version: $RUNNING (pinned tag $PINNED)"
+          [ "$RUNNING" = "$PINNED" ] || { echo "running Floci version $RUNNING != pinned $PINNED"; exit 1; }
+          docker rm -f floci
+
       - name: go build
         run: go build ./...
 

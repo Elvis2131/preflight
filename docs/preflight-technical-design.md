@@ -260,7 +260,7 @@ FailureMode FM-003 (region loss)
    ├─ minimum validating rung = 3 (cloud-native semantics required)
    │
    ├─ Rung 1 (Toxiproxy/kind): app-behaviour classes only
-   ├─ Rung 2 (LocalStack):     parser/wiring round-trip only,
+   ├─ Rung 2 (Floci):          parser/wiring round-trip only,
    │                           result typed `functional`          [I5]
    └─ Rung 3 (ephemeral cloud):
           terraform apply → FIS experiment → capture → destroy
