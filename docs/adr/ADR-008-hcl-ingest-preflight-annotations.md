@@ -82,9 +82,16 @@ When `local.preflight.schema` is present, `ingest.Ingest`:
   nodes, the annotation sets its type. An annotation never removes a relationship a
   real reference creates.
 
-Everything read from an annotation is provenance `stated`, sourced to
-`preflight.tf:<line>:<address>`, exactly as a real attribute is. A canvas value is a
-user statement whichever carrier delivers it.
+A canvas value is a user statement whichever carrier delivers it, so everything read
+from an annotation is provenance `stated`. Annotated edges carry their own provenance,
+sourced to `preflight.tf:<line>:<address>`. Design values do not yet: a node has one
+provenance for the whole node (the v1 simplification in `core/ir.go`, `Node`), so merged
+design values sit under the resource's own source. Per-field sourcing waits for PC-11
+(see Consequences).
+
+A design value never overrides a resource argument. If the resource already sets the
+argument (for example `multi_az = false` hand-edited after generation), ingest keeps the
+real value in both raw attributes and capability, and the annotation's value is ignored.
 
 ### 5. Values the design does not state are never invented
 

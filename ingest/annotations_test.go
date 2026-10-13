@@ -213,6 +213,36 @@ func TestApplyAnnotations_MergesDesign(t *testing.T) {
 	}
 }
 
+// A hand-edited resource argument beats a stale annotation: ingest reads the real
+// Terraform, so `multi_az = false` stays false in both raw and capability.
+func TestApplyAnnotations_ResourceArgumentBeatsStaleDesign(t *testing.T) {
+	falseVal := "false"
+	nodes := []core.Node{{
+		ID: "aws_db_instance.db", Type: core.NodeTypeManagedDatabase,
+		Capability:    &core.CapabilityModel{MultiAZImplementation: &falseVal},
+		RawAttributes: map[string]any{"multi_az": false},
+	}}
+	a := testAnnotations(map[string]AnnotationNode{
+		"aws_db_instance.db": {ID: "database-1", Design: map[string]string{
+			"multi_az":            "true",
+			"deletion_protection": "true",
+		}},
+	})
+
+	nodes, _ = applyAnnotations(nodes, nil, a)
+
+	n := nodes[0]
+	if n.RawAttributes["multi_az"] != false {
+		t.Errorf("raw[multi_az] = %v, want the resource argument false", n.RawAttributes["multi_az"])
+	}
+	if got := n.Capability.MultiAZImplementation; got == nil || *got != "false" {
+		t.Errorf("capability multi_az = %v, want the resource argument false", deref(got))
+	}
+	if n.RawAttributes["deletion_protection"] != "true" {
+		t.Errorf("raw[deletion_protection] = %v, want the annotation value for an unset argument", n.RawAttributes["deletion_protection"])
+	}
+}
+
 func TestApplyAnnotations_RetypesReferenceEdge(t *testing.T) {
 	nodes := []core.Node{{ID: "aws_lambda_function.fn"}, {ID: "aws_db_instance.db"}}
 	edges := []core.Edge{refEdge("r1", core.EdgeType("depends_on"), "aws_lambda_function.fn", "aws_db_instance.db")}
@@ -257,4 +287,11 @@ func TestApplyAnnotations_AddsAnnotationOnlyEdge(t *testing.T) {
 		added.Resolution != core.ResolutionKnown || added.Provenance.Kind != core.KindStated {
 		t.Errorf("added edge = %+v", added)
 	}
+}
+
+func deref(s *string) any {
+	if s == nil {
+		return nil
+	}
+	return *s
 }

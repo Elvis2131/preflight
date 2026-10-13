@@ -129,6 +129,9 @@ func applyAnnotations(nodes []core.Node, edges []core.Edge, a *Annotations) ([]c
 		}
 		sort.Strings(keys)
 		for _, k := range keys {
+			if _, real := nodes[i].RawAttributes[k]; real {
+				continue // the resource argument wins over a possibly stale annotation
+			}
 			assignCapabilityField(nodes[i].Capability, k, ann.Design[k])
 			raw[k] = ann.Design[k]
 		}
