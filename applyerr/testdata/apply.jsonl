@@ -1,0 +1,10 @@
+{"@level":"info","@message":"OpenTofu 1.8.0","type":"version"}
+{"@level":"error","type":"diagnostic","diagnostic":{"severity":"error","summary":"creating EC2 Subnet: operation error EC2: CreateSubnet","detail":"api error InvalidSubnet.Conflict: The CIDR '10.0.1.0/24' conflicts with another subnet","address":"aws_subnet.app_b"}}
+{"@level":"error","type":"diagnostic","diagnostic":{"severity":"error","summary":"creating RDS DB Subnet Group (db)","detail":"api error DBSubnetGroupDoesNotCoverEnoughAZs: The DB subnet group doesn't meet Availability Zone (AZ) coverage requirement.","address":"aws_db_subnet_group.db"}}
+{"@level":"error","type":"diagnostic","diagnostic":{"severity":"error","summary":"creating Route in Route Table (rtb-0abc)","detail":"api error InvalidGatewayID.NotFound: The gateway ID 'igw-0dead' does not exist","snippet":{"context":"resource \"aws_route\" \"public_default\""}}}
+{"@level":"error","type":"diagnostic","diagnostic":{"severity":"error","summary":"creating EC2 Instance","detail":"api error Unsupported: Your requested instance type (m7g.large) is not supported in your requested Availability Zone (us-east-1e).","address":"aws_instance.web[0]"}}
+{"@level":"error","type":"diagnostic","diagnostic":{"severity":"error","summary":"authorizing Security Group (sg-01) Rule","detail":"api error InvalidGroup.NotFound: The security group 'sg-0gone' does not exist","address":"aws_security_group_rule.from_lb"}}
+plain non-JSON line tofu sometimes writes
+{"@level":"warn","type":"diagnostic","diagnostic":{"severity":"warning","summary":"Deprecated argument","address":"aws_instance.web"}}
+{"@level":"error","type":"diagnostic","diagnostic":{"severity":"error","summary":"configuring provider","detail":"api error ExpiredToken with aws_secret_access_key=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY for AKIAIOSFODNN7EXAMPLE; db password hunter2-planted"}}
+{"@level":"error","type":"diagnostic","diagnostic":{"severity":"error","summary":"creating S3 Bucket","detail":"api error BucketAlreadyExists","address":"module.other.aws_s3_bucket.logs"}}
