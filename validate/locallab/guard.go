@@ -1,0 +1,364 @@
+// Package locallab is Rung 2's local lab (PC-179, ADR-007): it applies a generated
+// OpenTofu bundle to a pinned Floci instance and tears it down. It runs in P3 only
+// (ADR-007 §6); TestP1AndP2HaveZeroCloudSDKOrValidateImports already forbids P1 and P2
+// from importing anything under validate/.
+//
+// This file is the no-real-AWS guard. The local path must never be able to reach real
+// AWS, so the guard is three independent layers, each of which refuses on its own and
+// each of which fails closed (anything it cannot positively confirm is a refusal):
+//
+//  1. Credentials: the child process environment is built from scratch, never
+//     inherited. It carries Floci's dummy keys and nothing that could resolve to a real
+//     identity (no profile, session token, role, web-identity or container creds, and
+//     the shared config/credentials files point at the null device).
+//  2. Endpoints: the Floci endpoint must be plain HTTP on a loopback address with an
+//     explicit port. The bundle's aws provider blocks are checked for anything that
+//     could override that (aliases, profiles, assume_role, their own endpoints or keys),
+//     and the provider override this package writes pins every service to the endpoint.
+//  3. Identity: before any apply, the endpoint must answer as the pinned Floci version
+//     (/_floci/health) and STS must report Floci's fixed account, 000000000000. Real AWS
+//     can produce neither.
+//
+// A refusal is a *GuardError whose Code is "guard_refused"; the lifecycle reports it as
+// a failed progress event before any applying event (PC-179's agreed event contract).
+package locallab
+
+import (
+	"context"
+	"encoding/json"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/hashicorp/hcl/v2"
+	"github.com/hashicorp/hcl/v2/hclparse"
+)
+
+const (
+	// DummyAccessKey and DummySecretKey are the only credentials the local path ever
+	// carries. Floci accepts any keys; these are the conventional emulator values.
+	DummyAccessKey = "test"
+	DummySecretKey = "test"
+	// FlociAccount is the account ID Floci 2.2.0 reports from STS GetCallerIdentity
+	// (verified against the pinned image, 2026-10-13). No real AWS account has it.
+	FlociAccount = "000000000000"
+
+	// CodeGuardRefused is the error code a refusal carries on the progress stream.
+	CodeGuardRefused = "guard_refused"
+)
+
+// GuardError is a refusal by one guard layer. Reason never contains a credential value.
+type GuardError struct {
+	Layer  string // "credentials", "endpoint", "bundle" or "identity"
+	Reason string
+}
+
+func (e *GuardError) Error() string { return "local lab guard refused (" + e.Layer + "): " + e.Reason }
+
+// Code is the stable error code for the progress stream.
+func (e *GuardError) Code() string { return CodeGuardRefused }
+
+func refuse(layer, format string, a ...any) error {
+	return &GuardError{Layer: layer, Reason: fmt.Sprintf(format, a...)}
+}
+
+// IsGuardRefusal reports whether err is (or wraps) a guard refusal.
+func IsGuardRefusal(err error) bool {
+	var g *GuardError
+	return errors.As(err, &g)
+}
+
+// ---- Layer 1: credentials --------------------------------------------------------
+
+// passthrough is everything the child inherits from the parent environment. Nothing
+// AWS-shaped is on it; tofu needs PATH to find itself and HOME/TMPDIR for its caches.
+var passthrough = []string{"PATH", "HOME", "TMPDIR"}
+
+// Env returns the complete environment for every child process on the local path
+// (tofu, and anything it spawns). It is built from scratch: the parent's AWS_*
+// variables, profiles and session tokens are never copied, whatever is set.
+func Env(region string) []string {
+	env := make([]string, 0, len(passthrough)+8)
+	for _, k := range passthrough {
+		if v, ok := os.LookupEnv(k); ok {
+			env = append(env, k+"="+v)
+		}
+	}
+	return append(env,
+		"AWS_ACCESS_KEY_ID="+DummyAccessKey,
+		"AWS_SECRET_ACCESS_KEY="+DummySecretKey,
+		"AWS_REGION="+region,
+		"AWS_DEFAULT_REGION="+region,
+		"AWS_EC2_METADATA_DISABLED=true",
+		"AWS_CONFIG_FILE="+os.DevNull,
+		"AWS_SHARED_CREDENTIALS_FILE="+os.DevNull,
+		"TF_IN_AUTOMATION=1",
+	)
+}
+
+// allowedAWSVars is every AWS_* variable CheckEnv accepts, with the value it must have
+// ("" means any non-empty value).
+var allowedAWSVars = map[string]string{
+	"AWS_ACCESS_KEY_ID":           DummyAccessKey,
+	"AWS_SECRET_ACCESS_KEY":       DummySecretKey,
+	"AWS_REGION":                  "",
+	"AWS_DEFAULT_REGION":          "",
+	"AWS_EC2_METADATA_DISABLED":   "true",
+	"AWS_CONFIG_FILE":             os.DevNull,
+	"AWS_SHARED_CREDENTIALS_FILE": os.DevNull,
+}
+
+// CheckEnv refuses any environment that could resolve to a real AWS identity. It is an
+// allowlist: an AWS_* variable it does not know is a refusal, not a pass. Refusal
+// messages name the variable, never its value.
+func CheckEnv(env []string) error {
+	seen := map[string]bool{}
+	for _, kv := range env {
+		k, v, _ := strings.Cut(kv, "=")
+		if !strings.HasPrefix(k, "AWS_") {
+			continue
+		}
+		want, ok := allowedAWSVars[k]
+		if !ok {
+			return refuse("credentials", "%s is set; the local path carries only Floci's dummy credentials", k)
+		}
+		if want != "" && v != want {
+			return refuse("credentials", "%s does not have the local-lab value", k)
+		}
+		if v == "" {
+			return refuse("credentials", "%s is empty", k)
+		}
+		seen[k] = true
+	}
+	for _, k := range []string{"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_REGION", "AWS_EC2_METADATA_DISABLED", "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE"} {
+		if !seen[k] {
+			return refuse("credentials", "%s is not set; without it the SDK could fall back to a real credential source", k)
+		}
+	}
+	return nil
+}
+
+// ---- Layer 2: endpoints ----------------------------------------------------------
+
+// CheckEndpoint accepts only http://<loopback>:<port> with nothing else in the URL.
+// Hostnames other than "localhost" are refused even if they resolve to loopback today:
+// DNS can change, an IP literal cannot.
+func CheckEndpoint(raw string) (*url.URL, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return nil, refuse("endpoint", "endpoint is not a URL")
+	}
+	if u.Scheme != "http" {
+		return nil, refuse("endpoint", "endpoint scheme %q is not http; Floci listens on plain HTTP on loopback", u.Scheme)
+	}
+	if u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+		return nil, refuse("endpoint", "endpoint must be scheme://host:port only")
+	}
+	host, port := u.Hostname(), u.Port()
+	if port == "" {
+		return nil, refuse("endpoint", "endpoint has no explicit port")
+	}
+	if host != "localhost" {
+		ip := net.ParseIP(host)
+		if ip == nil || !ip.IsLoopback() {
+			return nil, refuse("endpoint", "endpoint host %q is not a loopback address", host)
+		}
+	}
+	return &url.URL{Scheme: "http", Host: u.Host}, nil
+}
+
+// endpointServices is every aws-provider endpoints key the override pins. Keys are the
+// hashicorp/aws v5 provider's names. A resource whose service is missing here would
+// fall back to the provider's real-AWS default, so this list leans wide; per-service
+// coverage of what Floci actually emulates is PC-178.
+var endpointServices = []string{
+	"acm", "apigateway", "apigatewayv2", "appsync", "athena", "autoscaling",
+	"cloudformation", "cloudfront", "cloudwatch", "cognitoidp", "dynamodb", "ec2", "ecr",
+	"ecs", "efs", "eks", "elasticache", "elb", "elbv2", "es", "events", "firehose", "glue",
+	"iam", "kafka", "kinesis", "kms", "lambda", "logs", "memorydb", "mq", "opensearch",
+	"rds", "redshift", "route53", "s3", "scheduler", "secretsmanager",
+	"servicediscovery", "ses", "sfn", "sns", "sqs", "ssm", "sts", "wafv2",
+}
+
+// ProviderOverride returns the contents of an OpenTofu override file
+// (zz_preflight_locallab_override.tf) that pins the bundle's aws provider to endpoint.
+// It refuses an endpoint CheckEndpoint would refuse.
+func ProviderOverride(endpoint, region string) ([]byte, error) {
+	u, err := CheckEndpoint(endpoint)
+	if err != nil {
+		return nil, err
+	}
+	ep := u.String()
+	var b strings.Builder
+	b.WriteString("# Written by Preflight's local lab (PC-179). Pins every AWS call to Floci.\n")
+	b.WriteString("provider \"aws\" {\n")
+	fmt.Fprintf(&b, "  region                      = %q\n", region)
+	fmt.Fprintf(&b, "  access_key                  = %q\n", DummyAccessKey)
+	fmt.Fprintf(&b, "  secret_key                  = %q\n", DummySecretKey)
+	b.WriteString("  skip_credentials_validation = true\n")
+	b.WriteString("  skip_requesting_account_id  = true\n")
+	b.WriteString("  skip_metadata_api_check     = true\n")
+	b.WriteString("  s3_use_path_style           = true\n\n")
+	b.WriteString("  endpoints {\n")
+	for _, s := range endpointServices {
+		fmt.Fprintf(&b, "    %-16s = %q\n", s, ep)
+	}
+	b.WriteString("  }\n}\n")
+	return []byte(b.String()), nil
+}
+
+// OverrideFileName is where the lifecycle writes ProviderOverride's output in the bundle.
+const OverrideFileName = "zz_preflight_locallab_override.tf"
+
+// forbiddenProviderSettings are aws provider arguments and blocks a bundle may not set
+// itself: each one could route around the override or bring in a real identity.
+var forbiddenProviderSettings = []string{
+	"alias", "profile", "shared_config_files", "shared_credentials_files", "access_key",
+	"secret_key", "token", "assume_role", "assume_role_with_web_identity", "endpoints",
+	"sts_region", "use_fips_endpoint", "use_dualstack_endpoint", "custom_ca_bundle",
+	"http_proxy", "https_proxy", "ec2_metadata_service_endpoint",
+}
+
+// CheckBundle refuses a bundle whose aws provider configuration could escape the
+// override: an aliased provider (overrides merge only into the matching block, so an
+// alias would be left on real AWS), or any setting that names its own identity or
+// endpoint. Files that do not parse are refused, not skipped. The override file itself
+// is excluded.
+func CheckBundle(dir string) error {
+	files, err := filepath.Glob(filepath.Join(dir, "*.tf"))
+	if err != nil {
+		return refuse("bundle", "cannot list bundle files")
+	}
+	if len(files) == 0 {
+		return refuse("bundle", "bundle has no .tf files")
+	}
+	sort.Strings(files)
+	p := hclparse.NewParser()
+	providerSchema := &hcl.BodySchema{Blocks: []hcl.BlockHeaderSchema{{Type: "provider", LabelNames: []string{"name"}}}}
+	for _, f := range files {
+		name := filepath.Base(f)
+		if name == OverrideFileName {
+			continue
+		}
+		file, diags := p.ParseHCLFile(f)
+		if diags.HasErrors() {
+			return refuse("bundle", "%s does not parse", name)
+		}
+		content, _, _ := file.Body.PartialContent(providerSchema)
+		for _, blk := range content.Blocks {
+			if blk.Labels[0] != "aws" {
+				continue
+			}
+			attrs, _ := blk.Body.JustAttributes()
+			for _, setting := range forbiddenProviderSettings {
+				if _, ok := attrs[setting]; ok {
+					return refuse("bundle", "%s: provider \"aws\" sets %q; the local lab owns that setting", name, setting)
+				}
+			}
+			inner, _, _ := blk.Body.PartialContent(&hcl.BodySchema{Blocks: []hcl.BlockHeaderSchema{
+				{Type: "assume_role"}, {Type: "assume_role_with_web_identity"}, {Type: "endpoints"},
+			}})
+			if len(inner.Blocks) > 0 {
+				return refuse("bundle", "%s: provider \"aws\" has a %q block; the local lab owns that setting", name, inner.Blocks[0].Type)
+			}
+		}
+	}
+	return nil
+}
+
+// ---- Layer 3: identity -----------------------------------------------------------
+
+// noRedirects is the HTTP client policy for identity checks: a redirect from the
+// endpoint is a refusal, never followed (it could point anywhere).
+func noRedirects(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
+// VerifyIdentity confirms the endpoint is the pinned Floci and nothing else. Both
+// checks must pass: /_floci/health must report wantVersion, and STS GetCallerIdentity
+// must return FlociAccount.
+func VerifyIdentity(ctx context.Context, client *http.Client, endpoint, wantVersion string) error {
+	u, err := CheckEndpoint(endpoint)
+	if err != nil {
+		return err
+	}
+	c := *client
+	c.CheckRedirect = noRedirects
+
+	// Floci health. Real AWS has no such path.
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u.String()+"/_floci/health", nil)
+	resp, err := c.Do(req)
+	if err != nil {
+		return refuse("identity", "endpoint did not answer the Floci health check")
+	}
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return refuse("identity", "Floci health check returned HTTP %d", resp.StatusCode)
+	}
+	var health struct {
+		Version string `json:"version"`
+	}
+	if json.Unmarshal(body, &health) != nil || health.Version == "" {
+		return refuse("identity", "endpoint's health response is not Floci's")
+	}
+	if health.Version != wantVersion {
+		return refuse("identity", "endpoint runs Floci %s; the pinned version is %s", health.Version, wantVersion)
+	}
+
+	// STS identity, signed with the dummy key id so the response can only be Floci's.
+	form := url.Values{"Action": {"GetCallerIdentity"}, "Version": {"2011-06-15"}}
+	req, _ = http.NewRequestWithContext(ctx, http.MethodPost, u.String()+"/", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential="+DummyAccessKey+"/20000101/us-east-1/sts/aws4_request, SignedHeaders=host, Signature=0")
+	resp, err = c.Do(req)
+	if err != nil {
+		return refuse("identity", "endpoint did not answer STS GetCallerIdentity")
+	}
+	body, _ = io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return refuse("identity", "STS GetCallerIdentity returned HTTP %d", resp.StatusCode)
+	}
+	var who struct {
+		Account string `xml:"GetCallerIdentityResult>Account"`
+	}
+	if xml.Unmarshal(body, &who) != nil {
+		return refuse("identity", "STS response did not parse")
+	}
+	if who.Account != FlociAccount {
+		return refuse("identity", "STS reports an account other than Floci's %s", FlociAccount)
+	}
+	return nil
+}
+
+// ---- All layers ------------------------------------------------------------------
+
+// GuardInput is everything Check needs about one planned apply.
+type GuardInput struct {
+	Endpoint     string   // Floci endpoint, e.g. http://127.0.0.1:4566
+	Env          []string // the exact environment the tofu child will get
+	BundleDir    string   // the generated bundle, before the override is written
+	FlociVersion string   // the pinned version, from validate.FlociVersion()
+}
+
+// Check runs every guard layer, cheapest first, and returns the first refusal. It must
+// pass before the lifecycle runs any tofu command.
+func Check(ctx context.Context, client *http.Client, in GuardInput) error {
+	if err := CheckEnv(in.Env); err != nil {
+		return err
+	}
+	if _, err := CheckEndpoint(in.Endpoint); err != nil {
+		return err
+	}
+	if err := CheckBundle(in.BundleDir); err != nil {
+		return err
+	}
+	return VerifyIdentity(ctx, client, in.Endpoint, in.FlociVersion)
+}
