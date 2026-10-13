@@ -266,6 +266,27 @@ func TestApplyAnnotations_RetypesReferenceEdge(t *testing.T) {
 	}
 }
 
+func TestApplyAnnotations_RetypesEachReferenceEdgeOnce(t *testing.T) {
+	nodes := []core.Node{{ID: "aws_lambda_function.fn"}, {ID: "aws_db_instance.db"}}
+	edges := []core.Edge{refEdge("r1", core.EdgeType("depends_on"), "aws_lambda_function.fn", "aws_db_instance.db")}
+	a := testAnnotations(nil,
+		AnnotationEdge{ID: "e1", Type: "reads/writes", From: "aws_lambda_function.fn", To: "aws_db_instance.db"},
+		AnnotationEdge{ID: "e2", Type: "depends_on", From: "aws_lambda_function.fn", To: "aws_db_instance.db"},
+	)
+
+	_, edges = applyAnnotations(nodes, edges, a)
+
+	if len(edges) != 2 {
+		t.Fatalf("got %d edges, want e1 retyping the reference edge and e2 added beside it: %+v", len(edges), edges)
+	}
+	if edges[0].ID != "e1" || edges[0].Type != core.EdgeType("reads/writes") {
+		t.Errorf("reference edge = %+v, want it claimed by e1 and not retyped again by e2", edges[0])
+	}
+	if edges[1].ID != "e2" || edges[1].Type != core.EdgeType("depends_on") {
+		t.Errorf("added edge = %+v, want e2", edges[1])
+	}
+}
+
 func TestApplyAnnotations_AddsAnnotationOnlyEdge(t *testing.T) {
 	nodes := []core.Node{{ID: "aws_lambda_function.fn"}, {ID: "aws_sqs_queue.q"}}
 	edges := []core.Edge{refEdge("r1", core.EdgeType("depends_on"), "aws_sqs_queue.q", "aws_lambda_function.fn")}

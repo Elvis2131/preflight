@@ -147,6 +147,7 @@ func applyAnnotations(nodes []core.Node, edges []core.Edge, a *Annotations) ([]c
 		edges[i].From, edges[i].To = id(edges[i].From), id(edges[i].To)
 	}
 
+	claimed := map[int]bool{} // a reference edge carries one canvas edge; a second annotation is added beside it
 	for _, ae := range a.Edges {
 		from, to := id(ae.From), id(ae.To)
 		if !exists[from] || !exists[to] {
@@ -155,9 +156,9 @@ func applyAnnotations(nodes []core.Node, edges []core.Edge, a *Annotations) ([]c
 		prov := core.NewProvenance(core.KindStated, fmt.Sprintf("%s:%d:%s", a.sourceFile, a.sourceLine, ae.From))
 		retyped := false
 		for i := range edges {
-			if edges[i].From == from && edges[i].To == to && len(edges[i].RawAttributes) == 0 {
+			if !claimed[i] && edges[i].From == from && edges[i].To == to && len(edges[i].RawAttributes) == 0 {
 				edges[i].ID, edges[i].Type, edges[i].Provenance = ae.ID, core.EdgeType(ae.Type), prov
-				retyped = true
+				claimed[i], retyped = true, true
 				break
 			}
 		}
