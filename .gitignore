@@ -32,3 +32,6 @@ ui/*.zip
 /validate/rung3/terraform/.terraform/
 /validate/rung3/terraform/*.tfstate*
 /validate/rung3/terraform/*.tfplan
+
+# Marketing/promo video renders (hyperframes). Not product source; large binaries kept out of git.
+/brag-output/
