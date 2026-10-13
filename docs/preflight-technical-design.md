@@ -424,15 +424,21 @@ the export is one-way and lossy — provenance tags and resolution states have n
 first-class CALM equivalent; stated plainly inside the exported document's own
 metadata, not only here.
 
-### 4.12 Validation harness — Toxiproxy, LocalStack, Terraform, FIS/Litmus
+### 4.12 Validation harness — Toxiproxy, Floci, OpenTofu/Terraform, FIS/Litmus
 
 **Driven by:** NFR-4, NFR-15, PRD ladder.
 - **Rung 1:** `kind`/docker-compose topology replica, Toxiproxy on the dependency edges
   that matter (PC-24 narrowed this to app-tier→database first, "start narrow," not all
   edges at once). Results typed `functional` (I5) — never `behavioural` as an
   unenforced label; the schema enforcement is what makes the tier real, not the name.
-- **Rung 2:** LocalStack round-trip. Results typed `functional` — schema-rejected from
-  performance/resilience fields (NFR-4, I5).
+- **Rung 2:** Floci round-trip (replaced LocalStack, whose Community edition now needs an
+  account and auth token — **ADR-007**). The design's generated OpenTofu bundle, the same
+  one exported and applied at Rung 3, is applied to Floci behind the scenes and fully
+  rebuilt on every change. The last working environment stays up until the new one is
+  ready. Floci is pinned by version and its version is logged in CI. Fidelity is verified
+  per resource type, and types that aren't verified are reported as not validated. Run
+  by P3 (`cmd/runnerd`) with dummy credentials only. Results typed `functional` —
+  schema-rejected from performance/resilience fields (NFR-4, I5).
 - **Rung 3:** ephemeral `terraform apply` into a sandbox subscription, FIS/Chaos
   Studio/Litmus experiment, capture, `destroy`. Results typed `observed`, the only tier
   permitted to populate measured fields. Credentials exist only here (and, v6, in the

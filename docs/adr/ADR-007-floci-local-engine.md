@@ -1,0 +1,200 @@
+# ADR-007: Local engine — Floci, hidden OpenTofu, full rebuild on change
+
+- **Status:** Accepted
+- **Date decided:** 2026-10-13
+- **Ratified into this log:** 2026-10-13 (PC-163, epic PC-162 "Local Dev Lab")
+- **Provenance:** written directly against the PC-163 issue record (Card, Conversation,
+  Confirmation), before any local-lab code exists. Floci's licence, account model and
+  service list were checked against its public project pages (`floci.io`,
+  `github.com/floci-io/floci`) on 2026-10-13; nothing in this ADR has yet been verified
+  by running Floci against a Preflight bundle. That verification is a stated
+  consequence (§1), not a claim.
+
+## Context
+
+Rung 2 of the validation ladder (PRD §ladder, design §4.12) is the emulated control
+plane: "is it wired right?", never "how does it perform?". It was specified as
+LocalStack. LocalStack ended its Community edition in March 2026: it now requires an
+account and an auth token. A Rung 2 that needs a vendor account cannot be a
+"~free, self-hosted" rung (stack summary, design §4).
+
+The Local Dev Lab epic (PC-162) also needs Rung 2 to do more than it was originally
+specified to do: provision the design a user is editing into a running local
+environment, and rebuild it as the design changes. That raises three more questions
+beyond "which emulator": how resources get provisioned, with which IaC engine, and
+how changes are applied. It also needs ADR-003's process topology to say who owns
+it — ADR-003 names Rung 1 and Rung 3 for P3, and is silent on Rung 2.
+
+## Decision
+
+### 1. Floci is the Rung 2 engine, replacing LocalStack
+
+Floci is MIT-licensed, needs no account, auth token or telemetry, listens on
+LocalStack's port (4566), and is positioned as a drop-in replacement for LocalStack
+Community. It emulates some services in-process (S3, IAM, STS, KMS, …) and runs
+others (RDS, ElastiCache, EC2, Lambda, …) as real engine containers on a Docker
+plane, so it needs a Docker daemon.
+
+Floci is a young project. That is accepted, with three conditions that are part of
+this decision, not follow-ups to it:
+
+- **Pin the version.** The Floci image is referenced by an exact tag *and* digest,
+  never `latest`, in whatever file first runs it. Upgrading is a reviewed change.
+- **Log the version in CI**, the same discipline as `dot -V` for Graphviz and the
+  printed Chromium build in `.github/workflows/ci.yml`: the CI step that starts Floci
+  prints the version it actually ran, so the log always records the real version,
+  never an unknown one. That step lands with the first code that runs Floci in CI
+  (PC-165 or whichever ticket gets there first); there is nothing to install before
+  then.
+- **Verify fidelity per service, not per emulator.** "Floci supports AWS" is not a
+  claim this repo may make. Each AWS resource type a bundle uses is either verified
+  against Floci (a round-trip test that applies it and reads it back) or reported as
+  **not validated at Rung 2** for that run. It is never silently skipped or assumed to
+  work. This matters concretely: the repo's own Terraform uses `aws_lb`,
+  `aws_route53_*` and `aws_wafv2_web_acl`, none of which appear in Floci's published
+  service list as of this ADR.
+
+### 2. Hidden OpenTofu, not direct AWS API calls
+
+Preflight generates an OpenTofu bundle from the design and applies it to Floci behind
+the scenes. The user never has to see or run OpenTofu to use the local lab. The same
+generated bundle is what the user exports and what Rung 3 applies to a sandbox
+account: **one bundle, three destinations** (local, export, sandbox).
+
+### 3. OpenTofu, not Terraform, as the bundled engine
+
+The engine Preflight ships and invokes is OpenTofu, for its permissive open-source
+licence (MPL-2.0, under the Linux Foundation). Terraform has been under the
+source-available BSL since 2023, which is a poor fit for a tool that bundles and
+invokes its IaC engine on a user's machine. Generated bundles stay plain HCL in the
+subset both tools accept, so an **exported repo remains usable with either**
+OpenTofu or Terraform. Codegen (PC-164) must not emit OpenTofu-only language
+features.
+
+### 4. Full rebuild on every change, not incremental apply
+
+When the design changes, the local environment is destroyed and rebuilt from the new
+bundle. It is never updated in place with an incremental `apply`. Floci is local and
+fast, so the cost of a rebuild is small. In return, a whole class of bugs disappears:
+update ordering, resources replaced in the wrong order, state drift between the
+running environment and the bundle. Each environment is exactly "this bundle, applied
+from empty".
+
+**The last working environment stays running until the new one is ready.** A rebuild
+builds the new environment alongside the old one and switches only once the new one
+has applied successfully. A failed rebuild leaves the user on the last good
+environment, with the error, never on nothing. Running two environments at once means
+they cannot both own the same Floci endpoint (port 4566) and state; isolating them
+(separate Floci instances, ports and state directories) is PC-165's design problem.
+This ADR only requires that they are isolated.
+
+### 5. Local results are `functional` (I5)
+
+Every result produced against Floci is typed `functional` and is schema-rejected from
+performance and resilience fields, exactly as Rung 2 already was (I5, NFR-4). Floci
+changes nothing here. Its RDS is a real Postgres or MySQL container on the host, with
+none of RDS's failover machinery. Its latencies come from the host's hardware, not
+from the architecture. The local lab answers "is it wired right?" and nothing else.
+
+### 6. Where it runs: P3 (`cmd/runnerd`)
+
+**P3, the experiment runner, owns Floci's lifecycle, every OpenTofu invocation and
+every Docker build** for the local lab. P1 (`cmd/assessd`) keeps its guarantees:
+it stays pure and makes no external calls, and it may *request* a local build and
+*read* its typed results, but it never drives Docker, OpenTofu or Floci itself.
+P2 is not involved.
+
+Reasoning, against ADR-003:
+
+- **ADR-003 is silent on Rung 2, not contradictory.** Its diagram gives P3
+  "`validate/` Rung 1 + Rung 3". But `validate/` (the package P3 is the only caller
+  of) already declares itself home to all three rungs (`validate/doc.go`), and
+  CLAUDE.md's layout puts Rung 2 under `validate/` too. Assigning Rung 2 to P3 is the
+  only reading consistent with both. This ADR records that assignment explicitly
+  rather than leaving it implied.
+- **No AWS credentials are involved.** Floci accepts dummy credentials. ADR-003's
+  rule that P3 is the only process that holds credentials is therefore not what puts
+  this in P3, in the same way it wasn't for ADR-006's pricing fetcher. What puts it
+  in P3 is everything else ADR-003 keeps out of P1: process spawning, the Docker
+  socket, an AWS SDK and provider plugins in the dependency graph, and long-running
+  external state.
+  `TestP1AndP2HaveZeroCloudSDKOrValidateImports` already forbids P1 and P2 from
+  depending on `validate/`, so this boundary is enforced from day one, not added
+  later.
+- **The dummy credentials stay in P3 too.** They are fake, but if they lived in P1
+  they would make it normal for P1 to have AWS-shaped configuration and an AWS
+  client. P3 is still the only process that sees anything credential-shaped.
+- **No fourth process.** Floci and its Docker plane are external containers that P3
+  manages, the same way Rung 1's kind/Toxiproxy topology is. They are not Preflight
+  processes. ADR-003's revisit trigger (a fourth process needs a recorded, observed
+  failure domain) is not tripped.
+
+## Rejected alternatives
+
+- **Keep LocalStack.** Rejected: since March 2026 the Community edition requires an
+  account and an auth token. A free, self-hosted rung that needs a vendor sign-up is
+  neither.
+- **Moto in server mode.** Rejected: it records resources as metadata. It has no
+  Docker plane, so an "RDS instance" never becomes a database the app tier can
+  actually connect to, and the local lab could not run the user's design end to end.
+- **Per-service emulators** (MinIO, DynamoDB Local, ElasticMQ, …). Rejected: there is
+  no single endpoint, so it means one provider-endpoint mapping per service and
+  several emulators to manage and pin, for less coverage than one Floci.
+- **No Rung 2 at all; go straight from Rung 1 to Rung 3.** Rejected: Rung 3 costs real
+  money on every run and needs real credentials. It cannot be the inner loop for
+  "is my design wired right?".
+- **Preflight calls AWS APIs itself** (an AWS SDK provisioning resources directly
+  against Floci). Rejected: it creates a second provisioning path that drifts from the
+  exported repo, and it means reimplementing dependency ordering, waits for
+  eventual-consistency and cleanup — the core of what an IaC engine already does,
+  done again and less well. What passed locally would no longer be what the user
+  exports.
+- **Generate CloudFormation and apply it to Floci's CloudFormation emulation.**
+  Rejected: a different artefact from the HCL bundle that is exported and applied at
+  Rung 3, so it breaks "one bundle, three destinations" in the same way.
+- **Terraform as the bundled engine.** Rejected on licence (BSL). Not rejected for the
+  user: exported bundles stay Terraform-compatible (§3).
+- **Incremental `apply` on change.** Rejected: it brings back update-ordering and
+  drift bugs, and a failed partial apply leaves the user on a half-updated
+  environment. That is the opposite of keeping the last working environment running.
+- **Tear down first, then rebuild.** Rejected: the user has no working environment
+  while the rebuild runs, and none at all if it fails.
+- **Run Floci, OpenTofu and Docker builds from P1.** Rejected: it gives P1 process
+  spawning, the Docker socket, an AWS client and external state, and that breaks I1
+  and NFR-15 directly.
+- **A new fourth "lab" process.** Rejected under ADR-003's own trigger: no failure
+  domain has been observed that P3 doesn't already cover.
+
+## Consequences
+
+- Design §4.12 (Rung 2) now names Floci, not LocalStack. Other mentions of LocalStack
+  in the design doc (§2.4 diagram, stack summary), the PRD rung table, CLAUDE.md and
+  `validate/doc.go` are stale and are updated as the epic's tickets touch them.
+  PC-163 deliberately did not rewrite them.
+- ADR-003's diagram still reads "Rung 1 + Rung 3" for P3. This ADR is the record that
+  P3 also owns Rung 2. ADR-003 is not edited here.
+- Rung 3's design text still says `terraform apply`. Under §2–§3 the sandbox applies
+  the same bundle with the bundled engine, OpenTofu. That text is updated when Rung 3
+  next changes (PC-25 line), not here.
+- Codegen (PC-164) must emit HCL that both OpenTofu and Terraform accept, and must
+  round-trip against the golden fixtures.
+- Fidelity is per resource type and is recorded: the local-lab result for a design
+  lists which resource types were verified at Rung 2 and which were not validated.
+- The first CI job to run Floci pins its image by tag and digest and prints the
+  running version.
+
+## Revisit triggers
+
+- **Floci stalls or changes licence**: no release for six months, an unpatched
+  security issue, or any move away from MIT or toward accounts/tokens. That is the
+  same failure that removed LocalStack; reopen §1.
+- **Fidelity gaps dominate**: if the resource types the golden bundles actually use
+  are mostly "not validated at Rung 2", Floci is not earning its place. Reopen §1
+  against the alternatives above.
+- **Rebuild time becomes a product complaint**: a measured full rebuild of a golden
+  bundle that is slow enough to break the edit loop. Reopen §4. The likely answer is
+  caching images or plugins, not incremental apply.
+- **OpenTofu and Terraform HCL diverge** so that a common subset can no longer express
+  what codegen needs. Reopen §3's "usable with either" promise.
+- **Anything in P1 needs to drive Docker, OpenTofu or Floci directly.** That is a
+  request to reopen §6 and ADR-003, never a routine implementation choice.

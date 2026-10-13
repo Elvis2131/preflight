@@ -13,6 +13,8 @@ than as a routine implementation choice.
 | [004](ADR-004-implementation-language-go-supersedes-adr-001.md) | Implementation language: Go 1.26+ | Accepted |
 | [005](ADR-005-llm-provider-nvidia-direct-http-not-sdk.md) | LLM provider: NVIDIA API, direct `net/http`, no SDK | Accepted |
 | [006](ADR-006-pricing-source-and-snapshot-model.md) | Pricing source: AWS Bulk Price List API, dated snapshots via `cmd/runnerd` | Accepted |
+| [007](ADR-007-floci-local-engine.md) | Local engine: Floci for Rung 2, hidden OpenTofu, full rebuild on change, owned by P3 | Accepted |
+| [008](ADR-008-hcl-ingest-preflight-annotations.md) | HCL ingest reads Preflight-authored annotations (`preflight.tf` locals) in generated bundles | Accepted |
 
 Superseded ADRs stay in the log. Deleting one destroys the record of what was known when,
 which is the only thing that makes a later reversal auditable rather than arbitrary.
@@ -28,6 +30,13 @@ Surfaced here as well as in each ADR, because a trigger nobody can find is not a
 - **ADR-005 (NVIDIA, no SDK):** rate limiting becoming a product complaint; `reason/`
   being proposed to do anything beyond annotation (would violate I3); or the
   OpenAI-compatible shape ceasing to be a reliable common denominator.
+- **ADR-007 (Floci / hidden OpenTofu):** Floci stalling or leaving MIT; Rung 2 fidelity
+  gaps dominating the golden bundles' resource types; full-rebuild time becoming a
+  product complaint; OpenTofu/Terraform HCL diverging; or P1 needing to drive
+  Docker/OpenTofu/Floci directly.
+- **ADR-008 (Preflight annotations in HCL):** a real Terraform argument appearing for
+  something an annotation carries; per-field provenance (PC-11) landing; or a second
+  generated-bundle schema version.
 
 ## Provenance of this log
 
