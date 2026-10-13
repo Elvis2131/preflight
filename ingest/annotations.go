@@ -1,0 +1,169 @@
+package ingest
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+
+	"github.com/hashicorp/hcl/v2/hclparse"
+	"github.com/hashicorp/hcl/v2/hclsyntax"
+	ctyjson "github.com/zclconf/go-cty/cty/json"
+
+	"preflight/core"
+)
+
+// BundleSchema is the value a generated bundle's local.preflight.schema carries
+// (ADR-008 §2). Annotations are read only when this exact value is present, so a
+// hand-written Terraform bundle is never reinterpreted.
+const BundleSchema = "preflight-bundle/1"
+
+// AnnotationNode is one local.preflight.nodes entry, keyed by resource address.
+type AnnotationNode struct {
+	ID     string            `json:"id"`
+	Type   string            `json:"type"`
+	Label  string            `json:"label"`
+	Design map[string]string `json:"design"`
+}
+
+// AnnotationEdge is one local.preflight.edges entry; From/To are resource addresses.
+type AnnotationEdge struct {
+	ID   string `json:"id"`
+	Type string `json:"type"`
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// Annotations is the decoded local.preflight value of a generated bundle.
+type Annotations struct {
+	Schema string                    `json:"schema"`
+	Nodes  map[string]AnnotationNode `json:"nodes"`
+	Edges  []AnnotationEdge          `json:"edges"`
+
+	sourceFile string
+	sourceLine int
+}
+
+// parseAnnotations returns the bundle's local.preflight value, or nil when the bundle
+// carries none (or carries one with a schema this ingest does not know — ADR-008 §2).
+func parseAnnotations(dir string) (*Annotations, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("ingest: read dir %s: %w", dir, err)
+	}
+	var files []string
+	for _, e := range entries {
+		if !e.IsDir() && filepath.Ext(e.Name()) == ".tf" {
+			files = append(files, filepath.Join(dir, e.Name()))
+		}
+	}
+	sort.Strings(files)
+
+	parser := hclparse.NewParser()
+	for _, path := range files {
+		f, diags := parser.ParseHCLFile(path)
+		if diags.HasErrors() {
+			return nil, fmt.Errorf("ingest: parse %s: %s", path, diags.Error())
+		}
+		body, ok := f.Body.(*hclsyntax.Body)
+		if !ok {
+			continue
+		}
+		for _, block := range body.Blocks {
+			if block.Type != "locals" {
+				continue
+			}
+			attr, ok := block.Body.Attributes["preflight"]
+			if !ok {
+				continue
+			}
+			val, diags := attr.Expr.Value(nil)
+			if diags.HasErrors() {
+				return nil, fmt.Errorf("ingest: %s:%d: local.preflight is not a literal value: %s", path, attr.SrcRange.Start.Line, diags.Error())
+			}
+			buf, err := ctyjson.Marshal(val, val.Type())
+			if err != nil {
+				return nil, fmt.Errorf("ingest: %s: local.preflight: %w", path, err)
+			}
+			var a Annotations
+			if err := json.Unmarshal(buf, &a); err != nil {
+				return nil, fmt.Errorf("ingest: %s: local.preflight does not match %s: %w", path, BundleSchema, err)
+			}
+			if a.Schema != BundleSchema {
+				return nil, nil
+			}
+			a.sourceFile, a.sourceLine = path, attr.SrcRange.Start.Line
+			return &a, nil
+		}
+	}
+	return nil, nil
+}
+
+// applyAnnotations is ADR-008 §4: rename annotated nodes to their canvas IDs, add their
+// design values, and add or retype annotated edges. It never removes a node, never
+// overrides a resource argument, and never removes a relationship a real reference made.
+func applyAnnotations(nodes []core.Node, edges []core.Edge, a *Annotations) ([]core.Node, []core.Edge) {
+	rename := map[string]string{}
+	exists := map[string]bool{}
+	for i := range nodes {
+		ann, ok := a.Nodes[nodes[i].ID]
+		if ok && ann.ID != "" {
+			rename[nodes[i].ID] = ann.ID
+			nodes[i].ID = ann.ID
+		}
+		exists[nodes[i].ID] = true
+		if !ok || len(ann.Design) == 0 {
+			continue
+		}
+		if nodes[i].Capability == nil {
+			nodes[i].Capability = &core.CapabilityModel{}
+		}
+		raw := make(map[string]any, len(nodes[i].RawAttributes)+len(ann.Design))
+		for k, v := range nodes[i].RawAttributes {
+			raw[k] = v
+		}
+		keys := make([]string, 0, len(ann.Design))
+		for k := range ann.Design {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			assignCapabilityField(nodes[i].Capability, k, ann.Design[k])
+			raw[k] = ann.Design[k]
+		}
+		nodes[i].RawAttributes = raw
+	}
+	id := func(addr string) string {
+		if to, ok := rename[addr]; ok {
+			return to
+		}
+		return addr
+	}
+	for i := range edges {
+		edges[i].From, edges[i].To = id(edges[i].From), id(edges[i].To)
+	}
+
+	for _, ae := range a.Edges {
+		from, to := id(ae.From), id(ae.To)
+		if !exists[from] || !exists[to] {
+			continue // a stale annotation naming a resource no longer in the bundle
+		}
+		prov := core.NewProvenance(core.KindStated, fmt.Sprintf("%s:%d:%s", a.sourceFile, a.sourceLine, ae.From))
+		retyped := false
+		for i := range edges {
+			if edges[i].From == from && edges[i].To == to && len(edges[i].RawAttributes) == 0 {
+				edges[i].ID, edges[i].Type, edges[i].Provenance = ae.ID, core.EdgeType(ae.Type), prov
+				retyped = true
+				break
+			}
+		}
+		if !retyped {
+			edges = append(edges, core.Edge{
+				ID: ae.ID, Type: core.EdgeType(ae.Type), From: from, To: to,
+				Resolution: core.ResolutionKnown, Provenance: prov,
+			})
+		}
+	}
+	return nodes, edges
+}

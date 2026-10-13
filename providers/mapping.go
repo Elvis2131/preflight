@@ -41,6 +41,10 @@ type CapabilityMapping struct {
 	OnAbsent        OnAbsent `yaml:"on_absent"`
 	AssumedDefault  string   `yaml:"assumed_default,omitempty"`
 	AssumedCitation string   `yaml:"assumed_citation,omitempty"`
+	// Emit marks which source the generator (PC-164) writes when a field has more than
+	// one source_attribute (SQS SSE: sqs_managed_sse_enabled or kms_master_key_id).
+	// Ingest reads every source in file order, so the last one present wins.
+	Emit bool `yaml:"emit,omitempty"`
 }
 
 // FailoverOutcome is the doc-verified replication/failover claim for the ENABLED state
@@ -252,6 +256,18 @@ func (m ResourceMapping) validate() error {
 			// valid
 		default:
 			return fmt.Errorf("mapping %s: reference_edge_type %q is not one of PRD §4's frozen edge types", m.ResourceType, m.ReferenceEdgeType)
+		}
+	}
+	sources, emits := map[string]int{}, map[string]int{}
+	for _, c := range m.Capabilities {
+		sources[c.Field]++
+		if c.Emit {
+			emits[c.Field]++
+		}
+	}
+	for f, n := range sources {
+		if n > 1 && emits[f] != 1 {
+			return fmt.Errorf("mapping %s field %s: %d source_attributes need exactly one marked emit: true, got %d", m.ResourceType, f, n, emits[f])
 		}
 	}
 	for _, c := range m.Capabilities {

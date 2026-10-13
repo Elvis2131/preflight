@@ -54,18 +54,26 @@ func DeriveFrom(t Template, registry providers.Registry) (Derived, error) {
 	if res.IR == nil {
 		return Derived{}, fmt.Errorf("template %q is below the Minimum Viable Graph threshold: %+v", id, res.Insufficient)
 	}
+	return DeriveFromIR(id, res.IR, t.Workload)
+}
+
+// DeriveFromIR runs the findings and failure-mode half of the pipeline over an IR that
+// came from anywhere — PC-164's round trip feeds it the IR of a generated bundle
+// re-ingested through ingest.Ingest, and compares the bytes against the same fixtures.
+func DeriveFromIR(id string, ir *core.IR, workload core.Workload) (Derived, error) {
 	target, ok := failureTargets[id]
 	if !ok {
 		return Derived{}, fmt.Errorf("template %q has no failure-mode target registered", id)
 	}
 	prov := core.NewProvenance(core.KindDerived, "template-fixture")
-	failure := core.Simulate(res.IR, t.Workload, []core.Fault{{Type: "node_loss", Target: target}}, prov)
+	failure := core.Simulate(ir, workload, []core.Fault{{Type: "node_loss", Target: target}}, prov)
 
+	var err error
 	d := Derived{}
-	if d.IR, err = marshal(res.IR); err != nil {
+	if d.IR, err = marshal(ir); err != nil {
 		return d, err
 	}
-	if d.Findings, err = marshal(core.BuildFindings(res.IR, t.Workload)); err != nil {
+	if d.Findings, err = marshal(core.BuildFindings(ir, workload)); err != nil {
 		return d, err
 	}
 	if d.Failure, err = marshal(failure); err != nil {

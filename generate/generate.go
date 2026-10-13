@@ -1,0 +1,616 @@
+// Package generate turns a canvas design into an OpenTofu/Terraform bundle (PC-164,
+// ADR-008): the same bundle applies to Floci locally (ADR-007), is exported to the
+// user, and later deploys to the sandbox.
+//
+// Generation is a pure function of the canvas document and the provider registry: the
+// same design always produces byte-identical files (NFR-1). Resources are emitted only
+// for services this package has an emitter for AND the registry maps; everything else
+// is reported against its canvas node in Bundle.Unsupported, never silently dropped.
+//
+// Everything Terraform can say is said as real resource arguments (ADR-008 §1). Edge
+// types, design_* intent and canvas node identity go into one generated
+// locals { preflight = ... } value in preflight.tf (ADR-008 §2–3), which HCL ingest
+// reads back (ingest/annotations.go). Arguments a resource needs to apply but the design
+// does not state are input variables with no default (ADR-008 §5), never literals.
+package generate
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/hashicorp/hcl/v2"
+	"github.com/hashicorp/hcl/v2/hclsyntax"
+	"github.com/hashicorp/hcl/v2/hclwrite"
+	"github.com/zclconf/go-cty/cty"
+
+	"preflight/core"
+	"preflight/ingest"
+	"preflight/providers"
+)
+
+// Unsupported is one canvas node the generator could not emit, and why. Every edge
+// touching it is left out of the bundle too and listed in DroppedEdges.
+type Unsupported struct {
+	NodeID       string   `json:"node_id"`
+	ServiceID    string   `json:"service_id,omitempty"`
+	Reason       string   `json:"reason"`
+	DroppedEdges []string `json:"dropped_edges,omitempty"`
+}
+
+// Bundle is a generated Terraform bundle: file name -> contents, plus the per-node
+// report of everything that could not be generated.
+type Bundle struct {
+	Files       map[string][]byte
+	Unsupported []Unsupported
+	// Addresses maps canvas node ID -> generated resource address.
+	Addresses map[string]string
+}
+
+// requiredInput is an argument the provider requires but the design does not state
+// (ADR-008 §5). It becomes var.<resource name>_<Arg>.
+type requiredInput struct {
+	Arg  string
+	Type string // HCL type expression for the variable
+	// Shares names a top-level input this one must equal (DynamoDB's attribute name
+	// is its hash_key), so it reuses that variable instead of declaring a second one.
+	Shares string
+	// Sensitive keeps a credential out of plan output.
+	Sensitive bool
+}
+
+// emitter is everything needed to generate one service. Only services listed here are
+// generated; adding one is adding an entry plus a round-trip template that covers it.
+type emitter struct {
+	inputs []requiredInput
+	// blockInputs are required inputs that live in a nested block, e.g. DynamoDB's
+	// attribute { name, type } for its hash key. Block name -> inputs.
+	blockInputs map[string][]requiredInput
+	// rawArgs are canvas capability keys written verbatim as the same-named argument
+	// (canvas and HCL ingest both keep them under that key in RawAttributes). A rawArg
+	// that is also an input becomes a variable only when the design does not state it.
+	rawArgs []string
+	// structure writes relationships and structured canvas fields (network.go).
+	structure structure
+	// handles are the structured canvas fields structure writes; any other one set on
+	// a node makes it unsupported (unemittedFeatures).
+	handles []string
+	// sizing maps canvas sizing keys to the argument ingest's buildSizing reads them
+	// from. Any other sizing key except region makes the node unsupported.
+	sizing map[string]string
+}
+
+var emitters = map[string]emitter{
+	"aws_route53_record":  {inputs: []requiredInput{{Arg: "zone_id", Type: "string"}, {Arg: "name", Type: "string"}, {Arg: "type", Type: "string"}, {Arg: "ttl", Type: "number"}, {Arg: "records", Type: "list(string)"}}, rawArgs: []string{"name", "type"}},
+	"aws_lambda_function": {inputs: []requiredInput{{Arg: "function_name", Type: "string"}, {Arg: "role", Type: "string"}, {Arg: "filename", Type: "string"}, {Arg: "handler", Type: "string"}, {Arg: "runtime", Type: "string"}}},
+	"aws_sqs_queue":       {inputs: []requiredInput{{Arg: "name", Type: "string"}}},
+	"aws_dynamodb_table": {
+		inputs:      []requiredInput{{Arg: "name", Type: "string"}, {Arg: "hash_key", Type: "string"}, {Arg: "billing_mode", Type: "string"}},
+		blockInputs: map[string][]requiredInput{"attribute": {{Arg: "name", Shares: "hash_key"}, {Arg: "type", Type: "string"}}},
+	},
+
+	// Network primitives (network.go).
+	"aws_vpc":              {rawArgs: []string{"enable_dns_support", "enable_dns_hostnames"}, structure: networkStructure["aws_vpc"], handles: []string{"cidr_block"}},
+	"aws_subnet":           {rawArgs: []string{"map_public_ip_on_launch"}, structure: networkStructure["aws_subnet"], handles: []string{"cidr_block", "availability_zone"}},
+	"aws_internet_gateway": {structure: networkStructure["aws_internet_gateway"]},
+	"aws_nat_gateway":      {rawArgs: []string{"connectivity_type"}, structure: networkStructure["aws_nat_gateway"]},
+	"aws_route_table":      {structure: networkStructure["aws_route_table"], handles: []string{"routes"}},
+	"aws_security_group":   {structure: networkStructure["aws_security_group"], handles: []string{"security_group_rules"}},
+	"aws_network_acl":      {structure: networkStructure["aws_network_acl"], handles: []string{"nacl_rules"}},
+
+	// Tiers on the network (services.go).
+	"aws_lb": {structure: serviceStructure["aws_lb"], sizing: map[string]string{"load_balancer_type": "load_balancer_type"}},
+	"aws_db_instance": {
+		inputs:    []requiredInput{{Arg: "engine", Type: "string"}, {Arg: "username", Type: "string"}, {Arg: "password", Type: "string", Sensitive: true}},
+		rawArgs:   []string{"publicly_accessible"},
+		structure: serviceStructure["aws_db_instance"],
+		sizing:    map[string]string{"instance_class": "instance_class", "allocated_storage_gb": "allocated_storage", "storage_type": "storage_type"},
+	},
+	"aws_db_subnet_group":          {structure: serviceStructure["aws_db_subnet_group"]},
+	"aws_elasticache_subnet_group": {inputs: []requiredInput{{Arg: "name", Type: "string"}}, structure: serviceStructure["aws_elasticache_subnet_group"]},
+	"aws_iam_role":                 {rawArgs: []string{"assume_role_policy"}, structure: serviceStructure["aws_iam_role"]},
+}
+
+// Generate builds the bundle for doc. registry is the provider mapping registry the
+// generator reverses (providers/aws).
+func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, error) {
+	b := Bundle{Files: map[string][]byte{}, Addresses: map[string]string{}}
+
+	nodes := append([]core.CanvasNode(nil), doc.Nodes...)
+	sort.Slice(nodes, func(i, j int) bool { return nodes[i].ID < nodes[j].ID })
+
+	type planned struct {
+		node    core.CanvasNode
+		addr    string
+		name    string
+		args    []argument // capability-derived real arguments
+		design  map[string]string
+		emitter emitter
+	}
+	var plan []planned
+	unsupported := map[string]*Unsupported{}
+	usedNames := map[string]bool{}
+
+	byID := map[string]core.CanvasNode{}
+	regions := map[string]bool{}
+	for _, n := range nodes {
+		byID[n.ID] = n
+		if r := n.Sizing["region"]; r != "" {
+			regions[r] = true
+		}
+	}
+	for _, n := range nodes {
+		p, reason := planNode(n, registry, byID)
+		// No resource argument carries a node's region: re-ingest falls back to the
+		// workload's single region (core.ResolveComponentRegion). That is lossless only
+		// while the design names one region, so a design naming several is reported.
+		if reason == "" && n.Sizing["region"] != "" && len(regions) > 1 {
+			reason = "the design places nodes in more than one region, and the generator has no way to carry this node's region " + n.Sizing["region"]
+		}
+		if reason != "" {
+			unsupported[n.ID] = &Unsupported{NodeID: n.ID, ServiceID: n.ServiceID, Reason: reason}
+			continue
+		}
+		name := resourceName(n.ID, n.ServiceID)
+		for base, i := name, 2; usedNames[n.ServiceID+"."+name]; i++ {
+			name = fmt.Sprintf("%s_%d", base, i)
+		}
+		usedNames[n.ServiceID+"."+name] = true
+		addr := n.ServiceID + "." + name
+		b.Addresses[n.ID] = addr
+		plan = append(plan, planned{node: n, addr: addr, name: name, args: p.args, design: p.design, emitter: emitters[n.ServiceID]})
+	}
+
+	edges := append([]core.CanvasEdge(nil), doc.Edges...)
+	sort.Slice(edges, func(i, j int) bool { return edges[i].ID < edges[j].ID })
+	var keptEdges []core.CanvasEdge
+	for _, e := range edges {
+		dropped := false
+		for _, end := range []string{e.From, e.To} {
+			if u, ok := unsupported[end]; ok {
+				u.DroppedEdges = append(u.DroppedEdges, e.ID)
+				dropped = true
+			}
+		}
+		if !dropped {
+			if _, ok := b.Addresses[e.From]; !ok {
+				return Bundle{}, fmt.Errorf("generate: edge %q references unknown node %q", e.ID, e.From)
+			}
+			if _, ok := b.Addresses[e.To]; !ok {
+				return Bundle{}, fmt.Errorf("generate: edge %q references unknown node %q", e.ID, e.To)
+			}
+			keptEdges = append(keptEdges, e)
+		}
+	}
+	for _, n := range nodes {
+		if u, ok := unsupported[n.ID]; ok {
+			b.Unsupported = append(b.Unsupported, *u)
+		}
+	}
+
+	// main.tf — one resource per generated node, preceded by its node-ID comment.
+	main := hclwrite.NewEmptyFile()
+	vars := hclwrite.NewEmptyFile()
+	services := map[string]bool{}
+	sc := &structCtx{addrs: b.Addresses, nodes: byID, edges: edges, main: main.Body(), vars: vars.Body(), declared: map[string]string{}}
+	for i, p := range plan {
+		services[p.node.ServiceID] = true
+		if i > 0 {
+			main.Body().AppendNewline()
+		}
+		main.Body().AppendUnstructuredTokens(hclwrite.Tokens{{Type: hclsyntax.TokenComment, Bytes: []byte("# preflight:node " + commentSafe(p.node.ID) + "\n")}})
+		res := main.Body().AppendNewBlock("resource", []string{p.node.ServiceID, p.name}).Body()
+		for _, in := range p.emitter.inputs {
+			// A required argument the design states is written by emitArguments instead.
+			if contains(p.emitter.rawArgs, in.Arg) && p.node.Capability[in.Arg] != "" {
+				continue
+			}
+			v := sc.input(res, p.addr, in.Arg, in.Type)
+			if in.Sensitive {
+				v.SetAttributeValue("sensitive", cty.True)
+			}
+		}
+		for _, blk := range sortedKeys(p.emitter.blockInputs) {
+			nb := res.AppendNewBlock(blk, nil).Body()
+			for _, in := range p.emitter.blockInputs[blk] {
+				if in.Shares != "" {
+					nb.SetAttributeTraversal(in.Arg, varRef(varName(p.addr, in.Shares)))
+					continue
+				}
+				v := varName(p.addr, blk+"_"+in.Arg)
+				nb.SetAttributeTraversal(in.Arg, varRef(v))
+				sc.declare(v, in.Type, fmt.Sprintf("%s: %s.%s (not stated by the design — supplied at deploy time)", p.addr, blk, in.Arg))
+			}
+		}
+		emitArguments(res, p.args)
+		for _, k := range sortedKeys(p.node.Sizing) {
+			if arg, ok := p.emitter.sizing[k]; ok {
+				res.SetAttributeValue(arg, literal(p.node.Sizing[k]))
+			}
+		}
+		if p.emitter.structure != nil {
+			p.emitter.structure(sc, p.node, p.name, res)
+		}
+	}
+
+	// preflight.tf — the ADR-008 annotation carrier.
+	nodeVals := map[string]cty.Value{}
+	for _, p := range plan {
+		design := map[string]cty.Value{}
+		for k, v := range p.design {
+			design[k] = cty.StringVal(v)
+		}
+		designVal := cty.EmptyObjectVal
+		if len(design) > 0 {
+			designVal = cty.ObjectVal(design)
+		}
+		nodeVals[p.addr] = cty.ObjectVal(map[string]cty.Value{
+			"id": cty.StringVal(p.node.ID), "type": cty.StringVal(string(p.node.Type)),
+			"label": cty.StringVal(p.node.Label), "design": designVal,
+		})
+	}
+	edgeVals := make([]cty.Value, 0, len(keptEdges))
+	for _, e := range keptEdges {
+		edgeVals = append(edgeVals, cty.ObjectVal(map[string]cty.Value{
+			"id": cty.StringVal(e.ID), "type": cty.StringVal(string(e.Type)),
+			"from": cty.StringVal(b.Addresses[e.From]), "to": cty.StringVal(b.Addresses[e.To]),
+		}))
+	}
+	nodesVal, edgesVal := cty.EmptyObjectVal, cty.EmptyTupleVal
+	if len(nodeVals) > 0 {
+		nodesVal = cty.ObjectVal(nodeVals)
+	}
+	if len(edgeVals) > 0 {
+		edgesVal = cty.TupleVal(edgeVals)
+	}
+	pf := hclwrite.NewEmptyFile()
+	pf.Body().AppendUnstructuredTokens(hclwrite.Tokens{{Type: hclsyntax.TokenComment, Bytes: []byte(
+		"# Generated by Preflight (ADR-008). Canvas node identity and edge types for\n" +
+			"# re-ingest; Terraform ignores this value. Do not edit by hand.\n")}})
+	pf.Body().AppendNewBlock("locals", nil).Body().SetAttributeValue("preflight", cty.ObjectVal(map[string]cty.Value{
+		"schema": cty.StringVal(ingest.BundleSchema), "nodes": nodesVal, "edges": edgesVal,
+	}))
+
+	sc.declare("region", "string", "AWS region to deploy into.")
+	if sc.err != nil {
+		return Bundle{}, sc.err
+	}
+
+	b.Files["main.tf"] = finish(main.Bytes())
+	b.Files["preflight.tf"] = finish(pf.Bytes())
+	b.Files["variables.tf"] = finish(vars.Bytes())
+	b.Files["providers.tf"] = finish([]byte(providersTF(services)))
+	return b, nil
+}
+
+// WriteDir writes every bundle file into dir, which must already exist.
+func (b Bundle) WriteDir(dir string) error {
+	for _, name := range sortedKeys(b.Files) {
+		if err := os.WriteFile(filepath.Join(dir, name), b.Files[name], 0o644); err != nil {
+			return fmt.Errorf("generate: write %s: %w", name, err)
+		}
+	}
+	return nil
+}
+
+type argument struct {
+	block string // "" for a top-level argument
+	name  string
+	value cty.Value
+}
+
+type nodePlan struct {
+	args   []argument
+	design map[string]string
+}
+
+// planNode decides whether n can be generated and, if so, which real arguments and
+// design annotations carry its capability values. A non-empty reason means it cannot.
+func planNode(n core.CanvasNode, registry providers.Registry, byID map[string]core.CanvasNode) (nodePlan, string) {
+	if n.ServiceID == "" {
+		return nodePlan{}, "node has no service_id, so there is no resource type to generate"
+	}
+	mapping, ok := registry.Lookup(n.ServiceID)
+	if !ok {
+		return nodePlan{}, fmt.Sprintf("%s is not in the capability registry", n.ServiceID)
+	}
+	if mapping.IsEdgeMapping() || mapping.IngestOnly {
+		return nodePlan{}, fmt.Sprintf("%s is not a canvas-placeable node type in the registry", n.ServiceID)
+	}
+	if mapping.NodeType != n.Type {
+		return nodePlan{}, fmt.Sprintf("node type %q disagrees with the registry's %q for %s", n.Type, mapping.NodeType, n.ServiceID)
+	}
+	em, ok := emitters[n.ServiceID]
+	if !ok {
+		return nodePlan{}, fmt.Sprintf("no generator emitter for %s yet", n.ServiceID)
+	}
+	if f := unemittedFeatures(n, em); len(f) > 0 {
+		return nodePlan{}, "generator cannot yet emit this node's " + strings.Join(f, ", ")
+	}
+	for _, r := range n.Routes {
+		if _, ok := routeTargetArg[byID[r.Target].ServiceID]; !ok {
+			return nodePlan{}, fmt.Sprintf("route to %s targets %q, which the generator cannot emit a route to", r.DestinationCIDR, r.Target)
+		}
+	}
+
+	p := nodePlan{design: map[string]string{}}
+	for _, k := range sortedKeys(n.Capability) {
+		v := n.Capability[k]
+		if strings.HasPrefix(k, "design_") {
+			p.design[k] = v
+			continue
+		}
+		if contains(em.rawArgs, k) {
+			p.args = append(p.args, argument{name: k, value: literal(v)})
+			continue
+		}
+		cm, ok := capabilityFor(mapping, k)
+		if !ok {
+			return nodePlan{}, fmt.Sprintf("capability %q has no source_attribute in the %s mapping to generate it through", k, n.ServiceID)
+		}
+		parts := strings.Split(cm.SourceAttribute, ".")
+		if len(parts) > 2 || !validIdent(parts[0]) || !validIdent(parts[len(parts)-1]) {
+			return nodePlan{}, fmt.Sprintf("capability %q maps to %q, which the generator cannot emit", k, cm.SourceAttribute)
+		}
+		a := argument{name: parts[len(parts)-1], value: literal(v)}
+		if len(parts) == 2 {
+			a.block = parts[0]
+		}
+		p.args = append(p.args, a)
+	}
+	return p, ""
+}
+
+// unemittedFeatures lists structured canvas fields set on n that e does not write. Such
+// a node is reported, not generated with the field quietly missing.
+func unemittedFeatures(n core.CanvasNode, e emitter) []string {
+	set := []struct {
+		name string
+		on   bool
+	}{
+		{"security_group_rules", len(n.SecurityGroupRules) > 0},
+		{"routes", len(n.Routes) > 0},
+		{"nacl_rules", len(n.NACLRules) > 0},
+		{"availability_zone", n.AvailabilityZone != ""},
+		{"cidr_block", n.CIDRBlock != ""},
+	}
+	var f []string
+	for _, s := range set {
+		if s.on && !contains(e.handles, s.name) {
+			f = append(f, s.name)
+		}
+	}
+	for _, k := range sortedKeys(n.Sizing) {
+		if _, ok := e.sizing[k]; !ok && k != "region" && n.Sizing[k] != "" {
+			f = append(f, "sizing."+k)
+		}
+	}
+	return f
+}
+
+func contains(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
+
+// capabilityFor is the source the generator writes field through: the only one, or the
+// one marked emit when the mapping reads several (providers validates there is one).
+func capabilityFor(m providers.ResourceMapping, field string) (providers.CapabilityMapping, bool) {
+	var found []providers.CapabilityMapping
+	for _, c := range m.Capabilities {
+		if c.Field == field {
+			found = append(found, c)
+		}
+	}
+	for _, c := range found {
+		if c.Emit || len(found) == 1 {
+			return c, true
+		}
+	}
+	return providers.CapabilityMapping{}, false
+}
+
+// emitArguments writes capability arguments, grouping nested ones into one block each.
+func emitArguments(res *hclwrite.Body, args []argument) {
+	blocks := map[string]*hclwrite.Body{}
+	for _, a := range args {
+		if a.block == "" {
+			res.SetAttributeValue(a.name, a.value)
+		}
+	}
+	for _, a := range args {
+		if a.block == "" {
+			continue
+		}
+		nb, ok := blocks[a.block]
+		if !ok {
+			nb = res.AppendNewBlock(a.block, nil).Body()
+			blocks[a.block] = nb
+		}
+		nb.SetAttributeValue(a.name, a.value)
+	}
+}
+
+// literal turns a canvas string value into the HCL literal HCL ingest reads back to the
+// same string (ingest's assignCapabilityField formats non-strings with %v).
+func literal(s string) cty.Value {
+	switch s {
+	case "true":
+		return cty.True
+	case "false":
+		return cty.False
+	}
+	if i, err := strconv.ParseInt(s, 10, 64); err == nil && strconv.FormatInt(i, 10) == s {
+		return cty.NumberIntVal(i)
+	}
+	return cty.StringVal(s)
+}
+
+func appendVariable(body *hclwrite.Body, name, typ, description string) *hclwrite.Body {
+	if len(body.Blocks()) > 0 || len(body.Attributes()) > 0 {
+		body.AppendNewline()
+	}
+	v := body.AppendNewBlock("variable", []string{name}).Body()
+	v.SetAttributeRaw("type", hclwrite.TokensForIdentifier(typ))
+	v.SetAttributeValue("description", cty.StringVal(description))
+	return v
+}
+
+func varRef(name string) hcl.Traversal {
+	return hcl.Traversal{hcl.TraverseRoot{Name: "var"}, hcl.TraverseAttr{Name: name}}
+}
+
+var nonIdent = regexp.MustCompile(`[^A-Za-z0-9_]`)
+
+func validIdent(s string) bool { return hclsyntax.ValidIdentifier(s) && !strings.Contains(s, "-") }
+
+// resourceName derives the Terraform resource name from a canvas node ID. Template IDs
+// are already addresses ("aws_lambda_function.handler"), so their name is kept; UI IDs
+// ("compute-3") are sanitised.
+func resourceName(id, serviceID string) string {
+	if rest, ok := strings.CutPrefix(id, serviceID+"."); ok && validIdent(rest) {
+		return rest
+	}
+	name := nonIdent.ReplaceAllString(id, "_")
+	if name == "" || !validIdent(name) {
+		name = "n_" + name
+	}
+	return name
+}
+
+func commentSafe(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return ' '
+		}
+		return r
+	}, s)
+}
+
+func finish(b []byte) []byte {
+	out := hclwrite.Format(b)
+	if len(out) > 0 && out[len(out)-1] != '\n' {
+		out = append(out, '\n')
+	}
+	return out
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// floci endpoint keys per resource type, as the AWS provider's endpoints block names them.
+var endpointKey = map[string]string{
+	"aws_route53_record":  "route53",
+	"aws_lambda_function": "lambda",
+	"aws_dynamodb_table":  "dynamodb",
+	"aws_sqs_queue":       "sqs",
+	// Network primitives are all EC2 API.
+	"aws_vpc":              "ec2",
+	"aws_subnet":           "ec2",
+	"aws_internet_gateway": "ec2",
+	"aws_nat_gateway":      "ec2",
+	"aws_route_table":      "ec2",
+	"aws_security_group":   "ec2",
+	"aws_network_acl":      "ec2",
+
+	"aws_lb":                       "elbv2",
+	"aws_db_instance":              "rds",
+	"aws_db_subnet_group":          "rds",
+	"aws_elasticache_subnet_group": "elasticache",
+	"aws_iam_role":                 "iam",
+}
+
+// providersTF is ADR-008 §6: one provider block, switched by var.preflight_target.
+// Floci credentials are variables, not literals: ADR-007 keeps even dummy credentials
+// out of P1, so PC-165's tfvars (P3) supplies them.
+func providersTF(services map[string]bool) string {
+	var eps []string
+	for _, s := range sortedKeys(services) {
+		if k, ok := endpointKey[s]; ok && !contains(eps, k) {
+			eps = append(eps, k)
+		}
+	}
+	sort.Strings(eps)
+	var sb strings.Builder
+	sb.WriteString(`# Generated by Preflight (ADR-008 §6). Resource code is identical for every target;
+# only this provider block changes with var.preflight_target.
+terraform {
+  required_version = ">= 1.5.0"
+
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 5.0"
+    }
+  }
+}
+
+variable "preflight_target" {
+  type        = string
+  description = "Where this bundle applies: \"aws\" (sandbox or exported use) or \"floci\" (local lab, ADR-007)."
+  default     = "aws"
+
+  validation {
+    condition     = contains(["aws", "floci"], var.preflight_target)
+    error_message = "preflight_target must be \"aws\" or \"floci\"."
+  }
+}
+
+variable "floci_endpoint" {
+  type        = string
+  description = "Floci endpoint URL. Used only when preflight_target is \"floci\"."
+  default     = null
+}
+
+variable "floci_access_key" {
+  type        = string
+  description = "Floci dummy access key. Used only when preflight_target is \"floci\"."
+  default     = null
+  sensitive   = true
+}
+
+variable "floci_secret_key" {
+  type        = string
+  description = "Floci dummy secret key. Used only when preflight_target is \"floci\"."
+  default     = null
+  sensitive   = true
+}
+
+provider "aws" {
+  region = var.region
+
+  access_key                  = var.preflight_target == "floci" ? var.floci_access_key : null
+  secret_key                  = var.preflight_target == "floci" ? var.floci_secret_key : null
+  skip_credentials_validation = var.preflight_target == "floci"
+  skip_metadata_api_check     = var.preflight_target == "floci"
+  skip_requesting_account_id  = var.preflight_target == "floci"
+  s3_use_path_style           = var.preflight_target == "floci"
+`)
+	if len(eps) > 0 {
+		sb.WriteString(`
+  dynamic "endpoints" {
+    for_each = var.preflight_target == "floci" ? [var.floci_endpoint] : []
+    content {
+`)
+		for _, k := range eps {
+			fmt.Fprintf(&sb, "      %s = endpoints.value\n", k)
+		}
+		sb.WriteString("    }\n  }\n")
+	}
+	sb.WriteString("}\n")
+	return sb.String()
+}

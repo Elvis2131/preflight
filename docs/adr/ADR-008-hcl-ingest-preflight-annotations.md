@@ -1,0 +1,137 @@
+# ADR-008: HCL ingest accepts Preflight-authored annotations
+
+- **Status:** Accepted
+- **Date decided:** 2026-10-13
+- **Ratified into this log:** 2026-10-13 (PC-164, epic PC-162 "Local Dev Lab")
+- **Provenance:** written against the PC-164 issue record after a spike that hand-wrote
+  `serverless-api` as HCL, ran it through `ingest.Ingest` and diffed it against
+  `ingest.IngestCanvas`. The round-trip losses named in Context were observed in that
+  spike, not inferred.
+
+## Context
+
+PC-164 generates an OpenTofu/Terraform bundle from a canvas design: the same bundle
+applies to Floci locally (ADR-007), is exported to the user, and later deploys to the
+sandbox. Its acceptance bar is a round trip: export the bundle, re-ingest it through
+the ordinary HCL path, and get the same engine output the canvas design produced.
+
+Plain Terraform cannot carry everything a canvas design states:
+
+1. **Edge semantics.** HCL ingest derives edges from references
+   (`ingest/build.go` `buildEdges`): `depends_on`, or the target mapping's
+   `reference_edge_type` (`contained_in` for a subnet). A canvas `routes_to`
+   (DNS → Lambda) or `reads/writes` (Lambda → DynamoDB) has no Terraform reference at
+   all, or comes back as `depends_on`. Reachability and simulation read edge types, so
+   this changes results, not just labels.
+2. **Capability values with no reverse mapping.** `dynamodb.yaml`, `lambda.yaml`,
+   `instance.yaml`, `s3.yaml` and `sns.yaml` declared no `source_attribute`s, so a
+   canvas-stated `server_side_encryption=true` on a DynamoDB table came back nil.
+3. **Design intent with no Terraform attribute.** The network templates record
+   unmodelled intent as named `design_*` capability strings (`golden/templates/README.md`).
+   No AWS resource argument holds them.
+4. **Node identity.** Canvas node IDs come from the UI's `freshID` (`compute-3`), not
+   Terraform addresses. HCL ingest names a node by its resource address.
+
+## Decision
+
+### 1. Real Terraform first; annotations only for what Terraform cannot say
+
+The generator expresses everything it can as real resource arguments and references:
+placement, CIDRs, security-group, NACL and route rules, sizing, and capability values
+that a mapping declares a `source_attribute` for. Item 2 above is fixed by adding the
+missing `source_attribute`s to the mapping YAMLs, not by an annotation.
+
+An annotation is used only for the three things in Context that Terraform has no
+argument for: an edge's type, a `design_*` intent value, and the canvas node identity
+behind a resource address.
+
+### 2. One annotation carrier: a generated `locals` block
+
+All annotations live in one generated file, `preflight.tf`, as a single
+`locals { preflight = { ... } }` value with three keys:
+
+- `schema` — `"preflight-bundle/1"`. Ingest reads annotations only when this exact
+  value is present, so a hand-written Terraform bundle is never reinterpreted.
+- `nodes` — resource address → `{ id, type, label, design }`. `design` holds only the
+  canvas capability keys that no mapping can carry as a real argument.
+- `edges` — canvas edges, as `{ id, type, from, to }` in resource addresses.
+
+`locals` was chosen over resource tags because it works for every resource type
+(`aws_route53_record`, `aws_route_table` and NACL entries take no tags), adds nothing to
+real cloud state, and keeps generated-only data out of the resource bodies ingest
+already reads. `terraform validate` / `tofu validate` accept it, and apply ignores it.
+
+### 3. Every resource carries its canvas node ID
+
+Each generated resource is preceded by a `# preflight:node <id>` comment, for a human
+reading the bundle, and is keyed by address in `local.preflight.nodes`, which is
+machine-readable. Apply errors name resource addresses, so that map is how PC-166 turns
+an error back into a canvas node. No tag is added: it would only exist on taggable
+types, and it would change real resource state.
+
+### 4. How ingest reads annotations
+
+When `local.preflight.schema` is present, `ingest.Ingest`:
+
+- renames each node from its address to its annotated canvas `id`, and every edge
+  endpoint with it;
+- keeps the mapping's `node_type`. The annotated `type` is a cross-check only: a
+  disagreement is ignored and the real resource wins;
+- adds annotated `design` values to the node's capability and raw attributes;
+- adds each annotated edge. If a reference-derived edge already joins the same two
+  nodes, the annotation sets its type. An annotation never removes a relationship a
+  real reference creates.
+
+Everything read from an annotation is provenance `stated`, sourced to
+`preflight.tf:<line>:<address>`, exactly as a real attribute is. A canvas value is a
+user statement whichever carrier delivers it.
+
+### 5. Values the design does not state are never invented
+
+Some arguments are required to apply a resource (a Lambda's `runtime`, a DynamoDB
+table's `hash_key`) but are not part of the design. The generator emits each as an input
+variable with no default (`var.<name>_<argument>`), declared in `variables.tf`. The
+deployer, or the Floci tfvars that PC-165 supplies, provides the value. The generator
+never writes such a value as a literal: ingest would read a literal as `stated`, and a
+guessed `instance_class` would become a cost the user never declared.
+
+### 6. The provider is switched by one variable
+
+`providers.tf` holds one `provider "aws"` block. `var.preflight_target` (`aws` or
+`floci`) decides whether it points at the Floci endpoint (ADR-007) with dummy
+credentials, path-style S3 and skipped account checks, or at real AWS with the normal
+credential chain. Resource code is identical for every destination.
+
+## Rejected alternatives
+
+- **Compare a normalised IR that ignores edge types.** It passes while the re-ingested
+  design gives different findings. The bar is identical engine output.
+- **Embed the whole canvas document and rebuild from it on re-ingest.** The round trip
+  becomes trivially exact and proves nothing: the Terraform that is applied would never
+  be what was assessed.
+- **Resource tags for node identity and edge types.** Not every type takes tags, and
+  tags change real cloud state for metadata only Preflight reads.
+- **Comments as the machine-readable carrier.** The HCL parser drops comments.
+
+## Consequences
+
+- HCL ingest is no longer plain-Terraform-only. The gate on `schema` keeps that limited
+  to bundles Preflight generated.
+- A user who edits the exported bundle and re-ingests it still gets a real assessment
+  of the real arguments; a stale annotation can only retype an edge or label a node,
+  never override a resource argument.
+- The generated bundle is only as faithful as the generator's per-resource emitters.
+  The round-trip test (findings and failure output byte-identical to each template's
+  checked-in fixtures) is the guard.
+- Nodes whose service the registry cannot generate are reported per node and left
+  out of the bundle, along with every edge touching them. The round-trip comparison for
+  a template with such nodes is against its fixtures with those nodes removed.
+
+## Revisit triggers
+
+- A real Terraform argument or reference appears for something an annotation carries
+  today (e.g. a modelled API Gateway integration for DNS → Lambda). Move it to the real
+  argument and drop the annotation.
+- Ingest needs per-field provenance (PC-11). Annotation-sourced values would then need
+  their own provenance, not the node's.
+- A second generated-bundle schema version is needed. `schema` is the version switch.

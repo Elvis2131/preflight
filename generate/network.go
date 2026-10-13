@@ -1,0 +1,256 @@
+package generate
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/hashicorp/hcl/v2"
+	"github.com/hashicorp/hcl/v2/hclwrite"
+	"github.com/zclconf/go-cty/cty"
+
+	"preflight/core"
+)
+
+// structCtx is what a structural emitter needs beyond its own node: the generated
+// address of every other node, the canvas edges, and the variables file for references
+// that cannot be resolved inside the bundle.
+type structCtx struct {
+	addrs map[string]string // canvas node ID -> generated resource address
+	nodes map[string]core.CanvasNode
+	edges []core.CanvasEdge // sorted by ID
+	main  *hclwrite.Body
+	vars  *hclwrite.Body
+
+	declared map[string]string // variable name -> what it was declared for
+	err      error             // first variable declared twice
+}
+
+// structure writes a node's relationships and structured fields (cidr, routes, rules)
+// into its resource, and appends any companion resources (associations, rules) to
+// main.tf. name is the node's resource name.
+type structure func(c *structCtx, n core.CanvasNode, name string, res *hclwrite.Body)
+
+// ref sets arg to targetID's .id when that node is generated, and otherwise to a
+// deploy-time variable (ADR-008 §5): the design names a target the bundle cannot hold.
+func (c *structCtx) ref(res *hclwrite.Body, owner, arg, targetID string) {
+	c.refAttr(res, owner, arg, targetID, "id")
+}
+
+// refAttr is ref for a target referenced by another attribute (a subnet group's .name).
+func (c *structCtx) refAttr(res *hclwrite.Body, owner, arg, targetID, attr string) {
+	if addr, ok := c.addrs[targetID]; ok {
+		res.SetAttributeTraversal(arg, attrRef(addr, attr))
+		return
+	}
+	c.input(res, owner, arg, "string")
+}
+
+// refList sets arg to a list of the generated targets' .id, or, when none are and the
+// argument is required, to a deploy-time list variable.
+func (c *structCtx) refList(res *hclwrite.Body, owner, arg string, targets []string, required bool) {
+	var ids []hclwrite.Tokens
+	for _, t := range targets {
+		if addr, ok := c.addrs[t]; ok {
+			ids = append(ids, hclwrite.TokensForTraversal(idRef(addr)))
+		}
+	}
+	switch {
+	case len(ids) > 0:
+		res.SetAttributeRaw(arg, hclwrite.TokensForTuple(ids))
+	case required:
+		c.input(res, owner, arg, "list(string)")
+	}
+}
+
+// input makes arg a required deploy-time variable. owner is the Terraform address of
+// the resource (or nested block) that takes it.
+func (c *structCtx) input(res *hclwrite.Body, owner, arg, typ string) *hclwrite.Body {
+	v := varName(owner, arg)
+	res.SetAttributeTraversal(arg, varRef(v))
+	return c.declare(v, typ, fmt.Sprintf("%s: %s (not stated by the design — supplied at deploy time)", owner, arg))
+}
+
+// varName qualifies a variable by its owner's full address, type included: resource
+// names are unique only per type, so aws_lb.main and aws_db_instance.main must not
+// share main_<arg>.
+func varName(owner, arg string) string {
+	return strings.ReplaceAll(owner, ".", "_") + "_" + arg
+}
+
+// declare appends a variable, recording the first name declared twice: Terraform
+// rejects the duplicate, so Generate fails rather than write a bundle that cannot
+// validate.
+func (c *structCtx) declare(name, typ, description string) *hclwrite.Body {
+	if prev, ok := c.declared[name]; ok && c.err == nil {
+		c.err = fmt.Errorf("generate: variable %q would be declared twice (%q and %q)", name, prev, description)
+	}
+	c.declared[name] = description
+	return appendVariable(c.vars, name, typ, description)
+}
+
+// sole returns the one target of n's outgoing edge of type t whose service is in
+// services, or "" when there is none or more than one.
+func (c *structCtx) sole(n core.CanvasNode, t core.EdgeType, services ...string) string {
+	var found []string
+	for _, e := range c.edges {
+		if e.From == n.ID && e.Type == t && hasService(c.nodes[e.To], services) {
+			found = append(found, e.To)
+		}
+	}
+	if len(found) != 1 {
+		return ""
+	}
+	return found[0]
+}
+
+// outgoing lists the targets of n's edges of type t to nodes of service, in edge order.
+func (c *structCtx) outgoing(n core.CanvasNode, t core.EdgeType, service string) []string {
+	var to []string
+	for _, e := range c.edges {
+		if e.From == n.ID && e.Type == t && c.nodes[e.To].ServiceID == service {
+			to = append(to, e.To)
+		}
+	}
+	return to
+}
+
+// incoming lists the sources of edges of type t into n from nodes of service, in edge order.
+func (c *structCtx) incoming(n core.CanvasNode, t core.EdgeType, service string) []string {
+	var from []string
+	for _, e := range c.edges {
+		if e.To == n.ID && e.Type == t && c.nodes[e.From].ServiceID == service {
+			from = append(from, e.From)
+		}
+	}
+	return from
+}
+
+// containedIn writes arg as a reference to the node n is contained_in (one of services),
+// or a deploy-time variable when the design does not place it.
+func containedIn(c *structCtx, n core.CanvasNode, arg string, services ...string) func(*hclwrite.Body) {
+	return func(res *hclwrite.Body) {
+		if to := c.sole(n, core.EdgeTypeContainedIn, services...); to != "" {
+			c.ref(res, c.addrs[n.ID], arg, to)
+			return
+		}
+		c.input(res, c.addrs[n.ID], arg, "string")
+	}
+}
+
+// companion appends a resource block after the current one in main.tf.
+func (c *structCtx) companion(typ, name string) *hclwrite.Body {
+	c.main.AppendNewline()
+	return c.main.AppendNewBlock("resource", []string{typ, name}).Body()
+}
+
+var networkStructure = map[string]structure{
+	"aws_vpc": func(c *structCtx, n core.CanvasNode, name string, res *hclwrite.Body) {
+		placement(c, n, res)
+	},
+	"aws_subnet": func(c *structCtx, n core.CanvasNode, name string, res *hclwrite.Body) {
+		containedIn(c, n, "vpc_id", "aws_vpc")(res)
+		placement(c, n, res)
+	},
+	"aws_internet_gateway": func(c *structCtx, n core.CanvasNode, name string, res *hclwrite.Body) {
+		containedIn(c, n, "vpc_id", "aws_vpc")(res)
+	},
+	"aws_nat_gateway": func(c *structCtx, n core.CanvasNode, name string, res *hclwrite.Body) {
+		containedIn(c, n, "subnet_id", "aws_subnet")(res)
+		// A public NAT gateway needs an Elastic IP the canvas does not model as a node.
+		if n.Capability["connectivity_type"] != "private" {
+			c.input(res, c.addrs[n.ID], "allocation_id", "string")
+		}
+	},
+	"aws_route_table": func(c *structCtx, n core.CanvasNode, name string, res *hclwrite.Body) {
+		containedIn(c, n, "vpc_id", "aws_vpc")(res)
+		for i, r := range n.Routes {
+			blk := res.AppendNewBlock("route", nil).Body()
+			blk.SetAttributeValue("cidr_block", cty.StringVal(r.DestinationCIDR))
+			c.ref(blk, fmt.Sprintf("%s.route_%d", c.addrs[n.ID], i), routeTargetArg[c.nodes[r.Target].ServiceID], r.Target)
+		}
+		for _, subnet := range c.incoming(n, core.EdgeTypeDependsOn, "aws_subnet") {
+			an := name + "_" + resourceName(subnet, "aws_subnet")
+			assoc := c.companion("aws_route_table_association", an)
+			c.ref(assoc, "aws_route_table_association."+an, "subnet_id", subnet)
+			assoc.SetAttributeTraversal("route_table_id", idRef(c.addrs[n.ID]))
+		}
+	},
+	"aws_security_group": func(c *structCtx, n core.CanvasNode, name string, res *hclwrite.Body) {
+		containedIn(c, n, "vpc_id", "aws_vpc")(res)
+		// Every rule is a standalone aws_security_group_rule: the provider documents
+		// inline rules and rule resources as conflicting on one group, and inline
+		// cross-group references can form cycles.
+		for i, r := range n.SecurityGroupRules {
+			rn := fmt.Sprintf("%s_%s_%d", name, r.Direction, i)
+			rule := c.companion("aws_security_group_rule", rn)
+			rule.SetAttributeValue("type", cty.StringVal(r.Direction))
+			rule.SetAttributeValue("protocol", cty.StringVal(r.Protocol))
+			rule.SetAttributeValue("from_port", cty.NumberIntVal(int64(r.FromPort)))
+			rule.SetAttributeValue("to_port", cty.NumberIntVal(int64(r.ToPort)))
+			rule.SetAttributeTraversal("security_group_id", idRef(c.addrs[n.ID]))
+			if len(r.CIDRBlocks) > 0 {
+				rule.SetAttributeValue("cidr_blocks", stringList(r.CIDRBlocks))
+			}
+			if r.SourceSecurityGroup != "" {
+				c.ref(rule, "aws_security_group_rule."+rn, "source_security_group_id", r.SourceSecurityGroup)
+			}
+		}
+	},
+	"aws_network_acl": func(c *structCtx, n core.CanvasNode, name string, res *hclwrite.Body) {
+		containedIn(c, n, "vpc_id", "aws_vpc")(res)
+		c.refList(res, c.addrs[n.ID], "subnet_ids", c.incoming(n, core.EdgeTypeDependsOn, "aws_subnet"), false)
+		for _, r := range n.NACLRules {
+			blk := res.AppendNewBlock(r.Direction, nil).Body()
+			blk.SetAttributeValue("rule_no", cty.NumberIntVal(int64(r.Number)))
+			blk.SetAttributeValue("protocol", cty.StringVal(r.Protocol))
+			blk.SetAttributeValue("action", cty.StringVal(r.Action))
+			blk.SetAttributeValue("cidr_block", cty.StringVal(r.CIDRBlock))
+			blk.SetAttributeValue("from_port", cty.NumberIntVal(int64(r.FromPort)))
+			blk.SetAttributeValue("to_port", cty.NumberIntVal(int64(r.ToPort)))
+		}
+	},
+}
+
+// routeTargetArg is the aws_route_table route{} argument for each target the generator
+// can emit. Routes to anything else make the route table unsupported (planNode).
+var routeTargetArg = map[string]string{
+	"aws_internet_gateway": "gateway_id",
+	"aws_nat_gateway":      "nat_gateway_id",
+}
+
+// placement writes cidr_block and availability_zone; a VPC or subnet with no CIDR in
+// the design takes it at deploy time rather than a made-up range.
+func placement(c *structCtx, n core.CanvasNode, res *hclwrite.Body) {
+	if n.CIDRBlock != "" {
+		res.SetAttributeValue("cidr_block", cty.StringVal(n.CIDRBlock))
+	} else {
+		c.input(res, c.addrs[n.ID], "cidr_block", "string")
+	}
+	if n.AvailabilityZone != "" {
+		res.SetAttributeValue("availability_zone", cty.StringVal(n.AvailabilityZone))
+	}
+}
+
+func idRef(addr string) hcl.Traversal { return attrRef(addr, "id") }
+
+func attrRef(addr, attr string) hcl.Traversal {
+	typ, name, _ := strings.Cut(addr, ".")
+	return hcl.Traversal{hcl.TraverseRoot{Name: typ}, hcl.TraverseAttr{Name: name}, hcl.TraverseAttr{Name: attr}}
+}
+
+func stringList(ss []string) cty.Value {
+	vals := make([]cty.Value, len(ss))
+	for i, s := range ss {
+		vals[i] = cty.StringVal(s)
+	}
+	return cty.ListVal(vals)
+}
+
+func hasService(n core.CanvasNode, services []string) bool {
+	for _, s := range services {
+		if n.ServiceID == s {
+			return true
+		}
+	}
+	return false
+}

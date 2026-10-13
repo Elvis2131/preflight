@@ -87,3 +87,29 @@ func TestValidate_RejectsCapabilityLevelOnAnEdgeMapping(t *testing.T) {
 		t.Fatal("expected validate() to reject a capability_level on an edge mapping")
 	}
 }
+
+// TestValidate_MultiSourceFieldNeedsExactlyOneEmit (PC-164): a field read from two
+// source_attributes must say which one the generator writes, or generation would
+// depend on YAML order.
+func TestValidate_MultiSourceFieldNeedsExactlyOneEmit(t *testing.T) {
+	m := func(emitA, emitB bool) ResourceMapping {
+		return ResourceMapping{
+			ResourceType: "test_queue",
+			NodeType:     "queue/stream",
+			Capabilities: []CapabilityMapping{
+				{Field: "server_side_encryption", SourceAttribute: "a", OnAbsent: OnAbsentNotAssessable, Emit: emitA},
+				{Field: "server_side_encryption", SourceAttribute: "b", OnAbsent: OnAbsentNotAssessable, Emit: emitB},
+			},
+			CapabilityLevel: core.CapabilityConfiguration,
+		}
+	}
+	if err := m(false, false).validate(); err == nil {
+		t.Error("two sources with no emit: expected an error")
+	}
+	if err := m(true, true).validate(); err == nil {
+		t.Error("two sources both marked emit: expected an error")
+	}
+	if err := m(true, false).validate(); err != nil {
+		t.Errorf("two sources, one emit: %v", err)
+	}
+}

@@ -7,4 +7,12 @@
 # cited DynamoDB-specific claim, not an assumption borrowed from RDS's own semantics.
 resource_type: aws_dynamodb_table
 node_type: managed_database
+capabilities:
+  - field: server_side_encryption
+    source_attribute: server_side_encryption.enabled
+    on_absent: not_assessable
+    # PC-164 / ADR-008 §1: the reverse mapping the generator emits a canvas-stated
+    # server_side_encryption value through. Absence is left not_assessable: the at-rest
+    # default for a table with no server_side_encryption block was not checked against
+    # AWS documentation this pass, so it is not asserted.
 capability_level: CONFIGURATION

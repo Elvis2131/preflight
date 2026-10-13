@@ -178,6 +178,14 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 	mergeEKSNodeGroupSizing(nodes, parsed)
 	mergeIAMPolicies(nodes, parsed)
 
+	annotations, err := parseAnnotations(dir)
+	if err != nil {
+		return Result{}, err
+	}
+	if annotations != nil {
+		nodes, edges = applyAnnotations(nodes, edges, annotations)
+	}
+
 	sort.Slice(nodes, func(i, j int) bool { return nodes[i].ID < nodes[j].ID })
 	sort.Slice(edges, func(i, j int) bool { return edges[i].ID < edges[j].ID })
 	edges = dedupeIdenticalEdges(edges)
