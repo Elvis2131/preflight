@@ -5,6 +5,7 @@ import { containerRank } from "./containment";
 import { AwsIcon } from "./AwsIcon";
 import { groupIcon, labelForService } from "./awsIcons";
 import { ServiceMark } from "./ServiceMark";
+import { APP_LINK_STATE_LABELS, appLinkState, isLinkable } from "./appLink";
 
 // GoldenNode is the ONE custom node component every golden vocabulary type renders
 // through — deliberately one component, not eleven. The palette restriction (PC-85's
@@ -132,6 +133,7 @@ export function GoldenNode({ data, selected }: NodeProps<GoldenNodeType>) {
       {!!data.configurationSummary?.length && (
         <div className="node-configuration-summary" title="Edit these settings in the service inspector">{data.configurationSummary.join(" · ")}</div>
       )}
+      {isLinkable(data.nodeType) && <AppLinkBadge data={data} />}
       {data.simState && data.simState !== "normal" && (
         <div style={{ fontSize: 10, fontWeight: 600, marginTop: 2, color: "var(--danger-ink)" }}>
           {data.simState.toUpperCase()}
@@ -193,4 +195,17 @@ function containerIcon(rank: number, data: CanvasNodeData): string | null {
   if (data.subnetFact?.visibility === "public") return groupIcon("publicSubnet");
   if (data.subnetFact?.visibility === "private") return groupIcon("privateSubnet");
   return null;
+}
+
+// AppLinkBadge (PC-168): "No app attached" is a quiet neutral note, never an error colour;
+// only a server-reported failed build is styled as a failure.
+function AppLinkBadge({ data }: { data: CanvasNodeData }) {
+  const state = appLinkState(data.appLink, data.appBuild);
+  const color = state === "failed" ? "var(--danger-ink)" : state === "built" ? "var(--success-ink)" : state === "unlinked" ? "var(--subtle)" : "var(--muted)";
+  return (
+    <div data-testid="app-link-badge" data-state={state} title={data.appLink ? data.appLink.dockerfile : undefined}
+      style={{ fontSize: 10, margin: "2px 12px 6px", color, fontWeight: state === "failed" ? 600 : 400 }}>
+      {state === "failed" ? "⚠ " : ""}{APP_LINK_STATE_LABELS[state]}
+    </div>
+  );
 }

@@ -6,6 +6,8 @@ import { resolveRegion, rowInRegion, REGION_PRICED_TYPES } from "./region";
 import { labelForService } from "./awsIcons";
 import { listPricingSnapshots, getPricingSnapshot, listServiceCatalog, type PricingSnapshot, type ServiceCatalogEntry } from "./api";
 import { ServiceMark } from "./ServiceMark";
+import { AppLinkPanel } from "./AppLinkPanel";
+import { isLinkable } from "./appLink";
 import { awsOnlyCatalog } from "./awsCatalog";
 import { attachedResources, configurationSpecs, type ConfigurationSpec, type ServiceNode, type ServiceEdge } from "./serviceConfiguration";
 
@@ -493,7 +495,11 @@ export function Inspector({
   onRename,
   onAttach,
   onCreateResource,
+  onAppLinkChange,
+  canEdit = true,
 }: ConfigurationEditorProps & {
+  onAppLinkChange?: (nodeID: string, link: CanvasNodeData["appLink"]) => void;
+  canEdit?: boolean;
   node: Node<CanvasNodeData>;
   onClose: () => void;
   onChange: (nodeID: string, sizing: Record<string, string>) => void;
@@ -641,6 +647,10 @@ export function Inspector({
           groups={nodes.filter((n) => n.data.serviceID === "aws_security_group").map((n) => ({ id: n.id, label: n.data.label }))}
           onChange={(rules) => onSecurityGroupRulesChange(node.id, rules)}
         />
+      )}
+
+      {onAppLinkChange && isLinkable(node.data.nodeType) && (
+        <AppLinkPanel key={node.id} link={node.data.appLink} build={node.data.appBuild} editable={canEdit} onChange={(l) => onAppLinkChange(node.id, l)} />
       )}
 
       {!fields || fields.length === 0 ? (

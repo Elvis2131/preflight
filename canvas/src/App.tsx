@@ -727,6 +727,14 @@ function CanvasInner() {
     [setNodes],
   );
 
+  // updateNodeAppLink (PC-168): UI-side link of a compute/container box to its Dockerfile.
+  const updateNodeAppLink = useCallback(
+    (nodeID: string, appLink: CanvasNodeData["appLink"]) => {
+      setNodes((nds) => nds.map((n) => (n.id === nodeID ? { ...n, data: { ...n.data, appLink, appBuild: undefined } } : n)));
+    },
+    [setNodes],
+  );
+
   const onConnect = useCallback((connection: Connection) => {
     if (!caps.canEditDesign) return;
     const destination = wrapperRef.current?.querySelector(`[data-id="${CSS.escape(connection.target)}"]`)?.getBoundingClientRect();
@@ -1196,6 +1204,8 @@ function CanvasInner() {
           onChange={updateNodeSizing}
           onServiceChange={updateNodeServiceID}
           onSecurityGroupRulesChange={updateNodeSecurityGroupRules}
+          onAppLinkChange={updateNodeAppLink}
+          canEdit={caps.canEditDesign}
           onPlacementChange={updateNodePlacement}
           routeTargets={routeTargets}
           onRoutesChange={updateNodeRoutes}
