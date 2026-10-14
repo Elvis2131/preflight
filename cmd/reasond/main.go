@@ -21,6 +21,8 @@ import (
 	"syscall"
 	"time"
 
+	"preflight/codeprivacy"
+	codeprovider "preflight/codeprivacy/provider"
 	"preflight/reason"
 )
 
@@ -55,6 +57,19 @@ func main() {
 	})
 	mux.Handle("/v1/annotate", reason.NewAnnotateHandler(client))
 	mux.Handle("/v1/explain-error", reason.NewExplainErrorHandler(client))
+
+	// PC-170: the code-analysis provider (nvidia or local, by config) and the disclosure that
+	// describes exactly it. With no usable provider the endpoint answers 503 and the feature is off.
+	var disclosure *codeprivacy.Disclosure
+	var disclosureErr error
+	if _, d, err := codeprovider.New(codeprovider.ConfigFromEnv(os.Getenv, os.Getenv("NVIDIA_API_KEY"), model, reason.ProductReasoning(os.Getenv("PREFLIGHT_REASON_REASONING")))); err != nil {
+		disclosureErr = err
+		log.Printf("reasond (P2): code analysis is unavailable: %v", err)
+	} else {
+		disclosure = &d
+		log.Printf("reasond (P2): code analysis would go to %s (%s)", d.Destination, d.Provider)
+	}
+	mux.Handle("/v1/code-disclosure", codeprovider.NewDisclosureHandler(disclosure, disclosureErr))
 
 	srv := &http.Server{Addr: ":" + port, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	go func() {

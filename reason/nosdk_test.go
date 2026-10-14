@@ -15,7 +15,7 @@ import (
 
 func TestReason_ImportsOnlyStdlibAndCore(t *testing.T) {
 	files, _ := filepath.Glob("*.go")
-	for _, dir := range []string{"../cmd/reasond", "../cmd/reason-eval", "../cmd/reason-eval-errors"} {
+	for _, dir := range []string{"../cmd/reasond", "../cmd/reason-eval", "../cmd/reason-eval-errors", "../codeprivacy", "../codeprivacy/provider"} {
 		more, _ := filepath.Glob(dir + "/*.go")
 		files = append(files, more...)
 	}
@@ -33,6 +33,13 @@ func TestReason_ImportsOnlyStdlibAndCore(t *testing.T) {
 			// preflight/applyerr is allowed so apply-error explanations (PC-167) scrub with the
 			// one shared scrubber (NFR-18) instead of a second copy that could drift. It imports
 			// only the standard library.
+			// PC-170: the code-privacy packages and the reason worker that wires them are in-repo
+			// code, not an SDK; the adapters are scanned here too so they cannot grow one.
+			inRepo := strings.HasPrefix(f, "../cmd/") || strings.HasPrefix(f, "../codeprivacy")
+			if inRepo && (path == "preflight/codeprivacy" || path == "preflight/codeprivacy/provider" || path == "preflight/reason" || path == "preflight/applyerr" || path == "preflight/core") {
+				checked++
+				continue
+			}
 			if stdlib || path == "preflight/core" || path == "preflight/applyerr" || (strings.HasPrefix(f, "../cmd/") && path == "preflight/reason") {
 				checked++
 				continue

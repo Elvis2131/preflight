@@ -44,6 +44,16 @@ var patterns = []struct {
 	{"", regexp.MustCompile(`(?i)\b((?:[a-z0-9]+[_-])*(?:aws_secret_access_key|secret_access_key|SecretAccessKey|aws_session_token|session_token|SessionToken|password|passwd|secret|token|api_key|apikey))(["']?\s*[:=]\s*["']?)([^\s"',}]+)`), "${1}${2}" + redacted, 3},
 	// HTTP bearer tokens.
 	{"bearer_token", regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+`), "Bearer " + redacted, 0},
+	// Connection strings: the password in scheme://user:password@host (postgres, mysql, amqp,
+	// redis, https with userinfo). The rest of the URL is kept; it is what the code is about.
+	{"connection_string", regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*://[^\s:/@"']+:)([^\s@/"']+)(@)`), "${1}" + redacted + "${3}", 2},
+	// Tokens with a well-known prefix, found in source where no label names them (PC-170):
+	// GitHub, Slack, Google API keys, sk-/nvapi- style API keys, and JSON web tokens.
+	{"github_token", regexp.MustCompile(`\bgh[pousr]_[A-Za-z0-9]{30,}\b`), redacted, 0},
+	{"slack_token", regexp.MustCompile(`\bxox[abprs]-[A-Za-z0-9-]{10,}`), redacted, 0},
+	{"google_api_key", regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{35}`), redacted, 0},
+	{"api_key", regexp.MustCompile(`\b(?:sk|nvapi)-[A-Za-z0-9_-]{20,}`), redacted, 0},
+	{"jwt", regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\b`), redacted, 0},
 }
 
 // labelKind names what a labelled secret was, from its label, for redaction counts.

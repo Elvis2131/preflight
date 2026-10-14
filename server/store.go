@@ -111,7 +111,10 @@ CREATE TABLE IF NOT EXISTS scenarios (
 	// computed for this version" (no pricing store was attached at assess time),
 	// distinct from a real, marshaled core.CostReport.
 	s.db.Exec(`ALTER TABLE versions ADD COLUMN cost_json TEXT NOT NULL DEFAULT ''`)
-	return s.migrateAnnotations()
+	if err := s.migrateAnnotations(); err != nil {
+		return err
+	}
+	return s.migrateCodePrivacy()
 }
 
 // EnsureSession creates sessionID if it does not already exist. Idempotent — a caller

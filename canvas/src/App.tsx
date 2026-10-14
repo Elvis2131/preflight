@@ -36,6 +36,7 @@ import { applyCanvasNodeChanges } from "./containerResize";
 import { templateToCanvasState } from "./templateLoader";
 import { MODES, capabilities, type Mode } from "./modes";
 import { AnalyzeView } from "./analyze/AnalyzeView";
+import { CodePrivacyPanel } from "./CodePrivacyPanel";
 import { listTemplates, getTemplate, simulateFaults, evaluateScenarios, deriveCanvas, type ServiceCatalogEntry, type TemplateMeta, type Fault, type ScenarioResult, type SubnetFact } from "./api";
 import { FailureLab } from "./FailureLab";
 import { labelForService } from "./awsIcons";
@@ -1007,7 +1008,10 @@ function CanvasInner() {
       {mode === "report" ? (
         <ReportView sessionID={sessionIDRef.current} onReprice={repriceCurrentDesign} />
       ) : mode === "analyze" ? (
-        <AnalyzeView sessionID={sessionIDRef.current} latestVersion={latestVersion} />
+        <>
+          <AnalyzeView sessionID={sessionIDRef.current} latestVersion={latestVersion} />
+          <CodePrivacyPanel sessionID={sessionIDRef.current} />
+        </>
       ) : (
     <>
       <div className="canvas-toolbar" role="toolbar" aria-label="Architecture tools">

@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"preflight/codeprivacy"
 	"preflight/core"
 )
 
@@ -37,6 +38,20 @@ func main() {
 	}
 
 	http.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { fmt.Fprintln(w, "stubreasond: ok") })
+	// PC-170: the stand-in's code-analysis disclosure. Like annotate, it answers 503 in "nokey" mode.
+	http.HandleFunc("/v1/code-disclosure", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if mode() == "nokey" {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			w.Write([]byte(`{"degraded":"no_provider","reason":"code analysis is unavailable: no NVIDIA_API_KEY is configured"}`))
+			return
+		}
+		json.NewEncoder(w).Encode(codeprivacy.Disclosure{
+			Version: "stub-1", Provider: codeprivacy.ProviderNVIDIA, Destination: "https://stub.invalid/v1", LeavesMachine: true,
+			WillSend:  []string{"STUB: short snippets of your code, each chosen for one question."},
+			NeverSent: []string{"STUB: your whole repository.", "STUB: a secret with no label and no recognisable format cannot be recognised and would be sent as it is."},
+		})
+	})
 	http.HandleFunc("/v1/annotate", func(w http.ResponseWriter, r *http.Request) {
 		if mode() == "nokey" {
 			w.WriteHeader(http.StatusServiceUnavailable)

@@ -20,11 +20,12 @@ export function done(spec) {
   process.exit(failures === 0 ? 0 : 1);
 }
 
-export async function open() {
+export async function open({ initScript } = {}) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1800, height: 1050 }, colorScheme: process.env.E2E_THEME === "dark" ? "dark" : "light" });
   page.on("pageerror", (e) => check("no uncaught page error", false, e.message));
   page.on("dialog", (d) => d.accept());
+  if (initScript) await page.addInitScript(initScript);
   await page.goto(UI);
   await page.waitForTimeout(900);
   return { browser, page, close: () => browser.close() };

@@ -62,9 +62,13 @@ try {
     const pricingDB = join(tmp, "pricing.db");
     const seed = spawnSync("go", ["run", "./tests/e2e/seedpricing", pricingDB], { cwd: root, stdio: "inherit" });
     if (seed.status !== 0) throw new Error("seeding the fixture pricing snapshot failed");
+    // PC-170: sent-code runs for the privacy spec, written before assessd opens the same database.
+    const sessionsDB = join(tmp, "sessions.db");
+    const seedRuns = spawnSync("go", ["run", "./tests/e2e/seedcodeprivacy", sessionsDB], { cwd: root, stdio: "inherit" });
+    if (seedRuns.status !== 0) throw new Error("seeding the sent-code runs failed");
     const port = new URL(api).port || "8099";
     const uiPort = new URL(ui).port || "5183";
-    const env = { ...process.env, PREFLIGHT_DB_PATH: join(tmp, "sessions.db"), PREFLIGHT_PRICING_DB_PATH: pricingDB, PREFLIGHT_ASSESSD_PORT: port };
+    const env = { ...process.env, PREFLIGHT_DB_PATH: sessionsDB, PREFLIGHT_PRICING_DB_PATH: pricingDB, PREFLIGHT_ASSESSD_PORT: port };
     // PC-154: a stand-in reason worker (no key, no network) so the narrative flows run against a real assessd.
     const stubPort = "8098";
     const control = join(tmp, "stub-mode");

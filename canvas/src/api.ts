@@ -597,3 +597,79 @@ export interface SubnetFact {
 export async function deriveCanvas(doc: CanvasDocument, baseURL: string = ASSESSD_BASE_URL): Promise<{ subnets: SubnetFact[] }> {
   return postJSON(`${baseURL}/canvas/derive`, { canvas: doc });
 }
+
+// ---- PC-170: code-analysis privacy (consent, disclosure, sent-code log) ----------------------
+// These mirror server/codeprivacy.go and codeprivacy/types.go field for field. The canvas decides
+// nothing here: whether analysis may run, what the disclosure says and what was sent are all the
+// server's answers.
+
+export interface CodeDisclosure {
+  version: string;
+  provider: "nvidia" | "local";
+  destination: string;
+  leavesMachine: boolean;
+  willSend: string[];
+  neverSent: string[];
+}
+
+export interface CodeConsent {
+  sessionId: string;
+  granted: boolean;
+  provider?: string;
+  destination?: string;
+  disclosureVersion?: string;
+  decidedAt?: string;
+}
+
+export interface CodePrivacyState {
+  available: boolean;
+  unavailableReason?: string;
+  disclosure?: CodeDisclosure;
+  consent: CodeConsent;
+  // covered: the recorded consent covers sending under the CURRENT disclosure.
+  covered: boolean;
+}
+
+export interface SentSnippet {
+  seq: number;
+  path: string;
+  startLine: number;
+  endLine: number;
+  purpose: string;
+  content: string;
+  redactions?: Record<string, number>;
+}
+
+export interface SentRun {
+  runId: string;
+  sessionId: string;
+  provider: string;
+  destination: string;
+  startedAt: string;
+  snippets: SentSnippet[];
+  error?: { code: string; detail: string };
+}
+
+export function getCodePrivacy(sessionID: string, baseURL: string = ASSESSD_BASE_URL): Promise<CodePrivacyState> {
+  return getJSON(`${baseURL}/sessions/${sessionID}/code-privacy`);
+}
+
+export async function setCodeConsent(sessionID: string, granted: boolean, baseURL: string = ASSESSD_BASE_URL): Promise<CodePrivacyState> {
+  const res = await fetch(`${baseURL}/sessions/${sessionID}/code-privacy/consent`, {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ granted }),
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    let message = `${res.status} ${res.statusText}`;
+    try {
+      const parsed = JSON.parse(text) as { message?: string };
+      if (parsed.message) message = parsed.message;
+    } catch { /* plain text or empty: keep the status line */ }
+    throw new Error(message);
+  }
+  return res.json();
+}
+
+export function listCodeRuns(sessionID: string, baseURL: string = ASSESSD_BASE_URL): Promise<SentRun[]> {
+  return getJSON(`${baseURL}/sessions/${sessionID}/code-privacy/runs`);
+}
