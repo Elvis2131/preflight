@@ -347,3 +347,33 @@ func (c *cancelAware) Run(ctx context.Context, dir string, env []string, out io.
 	}
 	return c.fakeRunner.Run(ctx, dir, env, out, name, args...)
 }
+
+func TestValidImage_RequiresAFixedTagOrDigest_AndNothingThatCouldBeAnOption(t *testing.T) {
+	for _, ok := range []string{"grafana/k6:2.3.0", "registry.example.com:5000/team/k6:1.2.3", "grafana/k6@sha256:" + strings.Repeat("a", 64)} {
+		if why := ValidImage(ok); why != "" {
+			t.Errorf("%q refused: %s", ok, why)
+		}
+	}
+	for _, bad := range []string{"", "grafana/k6", "grafana/k6:latest", "-v/x:1", "grafana/k6:2.3.0 --privileged", "grafana/k6:2.3.0\n--net=host", "Grafana/k6:1", "a/../b:1", "x:1;rm"} {
+		if ValidImage(bad) == "" {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+func TestStart_RunsTheImageChosenInSettings_AndRefusesABadOneBeforeAnythingStarts(t *testing.T) {
+	f := &fakeRunner{k6: func(out io.Writer) {}}
+	d := Deps{Runner: f, Network: "n", RunID: "run1", Poll: 20 * time.Millisecond, Image: "registry.example.com/team/k6:1.2.3"}
+	l, err := Start(context.Background(), d, "lt1", "api", okPlan(), "app", 8080, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitDone(t, l)
+	if all := strings.Join(f.calls, "\n"); !strings.Contains(all, "registry.example.com/team/k6:1.2.3") || strings.Contains(all, K6Image) {
+		t.Errorf("the chosen image was not the one run:\n%s", all)
+	}
+	bad := &fakeRunner{k6: func(out io.Writer) {}}
+	if _, err := Start(context.Background(), Deps{Runner: bad, Network: "n", RunID: "r", Image: "grafana/k6:latest"}, "lt1", "api", okPlan(), "app", 8080, "", 0); err == nil || len(bad.calls) != 0 {
+		t.Errorf("a floating image started: err=%v calls=%d", err, len(bad.calls))
+	}
+}

@@ -1099,3 +1099,34 @@ export interface ReportLocalRun {
   privacy: { code_analysis_enabled: boolean; provider?: string; destination?: string; sent_runs: { run_id: string; snippets: number; locations: string[]; refused?: string }[]; pointer: string };
   records: { id: string; kind: string }[];
 }
+
+// ---- Settings: the k6 image and the language-model endpoint --------------------------------
+// Mirrors server/settings_k6.go and server/settings_llm.go. The server (and the worker behind it)
+// decide what is allowed; the screen only shows the answers. No key is ever sent or held here.
+
+export interface K6SettingsView { image: string; defaultImage: string; isDefault: boolean; notes: string[] }
+export interface K6Check { ok: boolean; message: string; image?: string }
+
+export interface LLMSettings { baseUrl?: string; model?: string; keyEnv?: string }
+export interface LLMSettingsView { settings: LLMSettings; kind: "nvidia" | "local" | "custom"; destination: string; defaultBaseUrl: string; keyEnvPrefix: string; notes?: string[] }
+export interface LLMCheck { ok: boolean; kind?: string; destination?: string; model?: string; message: string }
+
+async function putSettings<T>(path: string, body: unknown, baseURL: string): Promise<T> {
+  const res = await fetch(`${baseURL}${path}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!res.ok) throw await localError(res);
+  return res.json();
+}
+
+async function postCheck<T>(path: string, baseURL: string): Promise<T> {
+  const res = await fetch(`${baseURL}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  if (!res.ok) throw await localError(res);
+  return res.json();
+}
+
+export const getK6Settings = (baseURL: string = ASSESSD_BASE_URL): Promise<K6SettingsView> => getJSON(`${baseURL}/settings/k6`);
+export const putK6Settings = (image: string, baseURL: string = ASSESSD_BASE_URL) => putSettings<K6SettingsView>("/settings/k6", { image }, baseURL);
+export const checkK6Image = (baseURL: string = ASSESSD_BASE_URL) => postCheck<K6Check>("/settings/k6/check", baseURL);
+
+export const getLLMSettings = (baseURL: string = ASSESSD_BASE_URL): Promise<LLMSettingsView> => getJSON(`${baseURL}/settings/llm`);
+export const putLLMSettings = (s: LLMSettings, baseURL: string = ASSESSD_BASE_URL) => putSettings<LLMSettingsView>("/settings/llm", s, baseURL);
+export const checkLLMEndpoint = (baseURL: string = ASSESSD_BASE_URL) => postCheck<LLMCheck>("/settings/llm/check", baseURL);

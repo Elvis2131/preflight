@@ -124,7 +124,7 @@ func (s *Store) StartLocalLoad(ctx context.Context, sessionID string, in LocalLo
 		}
 		in.NodeID, pattern = hyp.NodeID, string(hyp.Pattern)
 	}
-	body := map[string]any{"nodeId": in.NodeID, "plan": in.Plan, "pattern": pattern, "declaredConnectionLimit": in.DeclaredConnectionLimit}
+	body := map[string]any{"nodeId": in.NodeID, "plan": in.Plan, "pattern": pattern, "declaredConnectionLimit": in.DeclaredConnectionLimit, "k6Image": s.K6Image()}
 	resp, err := s.runnerReq(ctx, http.MethodPost, "/v1/local/sessions/"+sessionID+"/loadtests", body)
 	if err != nil {
 		return "", err

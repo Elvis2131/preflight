@@ -19,6 +19,8 @@ type LoadRequest struct {
 	// DeclaredConnectionLimit is how many connections the real database allows, stated by the user
 	// (it cannot be known locally). It is only used to judge a pool hypothesis.
 	DeclaredConnectionLimit int `json:"declaredConnectionLimit,omitempty"`
+	// K6Image is the load generator image chosen in Settings; empty means the pinned default.
+	K6Image string `json:"k6Image,omitempty"`
 }
 
 var loadRunRe = regexp.MustCompile(`^lt[0-9]{1,6}$`)
@@ -61,7 +63,7 @@ func (s *Service) StartLoad(ctx context.Context, id string, req LoadRequest) (st
 	}
 	reg := ss.loads
 	ss.mu.Unlock()
-	return reg.Begin(ctx, loadtest.Deps{Runner: rr, Network: live.Network, RunID: live.RunID}, req.NodeID, req.Plan, container, req.Plan.Request.Port, req.Pattern, req.DeclaredConnectionLimit)
+	return reg.Begin(ctx, loadtest.Deps{Runner: rr, Network: live.Network, RunID: live.RunID, Image: req.K6Image}, req.NodeID, req.Plan, container, req.Plan.Request.Port, req.Pattern, req.DeclaredConnectionLimit)
 }
 
 // LoadState returns a load test as it stands.

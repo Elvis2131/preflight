@@ -21,8 +21,6 @@ import (
 	"syscall"
 	"time"
 
-	"preflight/codeprivacy"
-	codeprovider "preflight/codeprivacy/provider"
 	"preflight/reason"
 )
 
@@ -55,24 +53,14 @@ func main() {
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, "reasond (P2): ok — key configured: %v\n", client != nil)
 	})
-	mux.Handle("/v1/annotate", reason.NewAnnotateHandler(client))
-	mux.Handle("/v1/explain-error", reason.NewExplainErrorHandler(client))
-
-	// PC-170: the code-analysis provider (nvidia or local, by config) and the disclosure that
-	// describes exactly it. With no usable provider the endpoint answers 503 and the feature is off.
-	var disclosure *codeprivacy.Disclosure
-	var disclosureErr error
-	var completeProvider codeprivacy.Provider
-	if cp, d, err := codeprovider.New(codeprovider.ConfigFromEnv(os.Getenv, os.Getenv("NVIDIA_API_KEY"), model, reason.ProductReasoning(os.Getenv("PREFLIGHT_REASON_REASONING")))); err != nil {
-		disclosureErr = err
-		log.Printf("reasond (P2): code analysis is unavailable: %v", err)
-	} else {
-		disclosure = &d
-		completeProvider = cp
-		log.Printf("reasond (P2): code analysis would go to %s (%s)", d.Destination, d.Provider)
-	}
-	mux.Handle("/v1/complete-code", codeprovider.NewCompleteHandler(completeProvider))
-	mux.Handle("/v1/code-disclosure", codeprovider.NewDisclosureHandler(disclosure, disclosureErr))
+	// The endpoint, model and key variable may be chosen per request in Settings (llm.go); the
+	// worker validates the choice itself and picks the key from its own environment.
+	llm := newLLMServer(os.Getenv, model, os.Getenv("PREFLIGHT_REASON_REASONING"))
+	llm.route(mux, "/v1/annotate", func(s *llmSet) http.Handler { return s.annotate })
+	llm.route(mux, "/v1/explain-error", func(s *llmSet) http.Handler { return s.explain })
+	llm.route(mux, "/v1/code-disclosure", func(s *llmSet) http.Handler { return s.disclosure })
+	llm.route(mux, "/v1/complete-code", func(s *llmSet) http.Handler { return s.complete })
+	llm.route(mux, "/v1/llm/check", func(s *llmSet) http.Handler { return s.check })
 
 	srv := &http.Server{Addr: ":" + port, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	go func() {

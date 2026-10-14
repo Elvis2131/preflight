@@ -35,8 +35,10 @@ func TestReason_ImportsOnlyStdlibAndCore(t *testing.T) {
 			// only the standard library.
 			// PC-170: the code-privacy packages and the reason worker that wires them are in-repo
 			// code, not an SDK; the adapters are scanned here too so they cannot grow one.
+			// PC-170/Settings: preflight/llmendpoint holds the endpoint rules shared with P1; it imports only the
+			// standard library, and the worker (never the reason package itself) is what uses it.
 			inRepo := strings.HasPrefix(f, "../cmd/") || strings.HasPrefix(f, "../codeprivacy")
-			if inRepo && (path == "preflight/codeprivacy" || path == "preflight/codeprivacy/provider" || path == "preflight/reason" || path == "preflight/applyerr" || path == "preflight/core") {
+			if inRepo && (path == "preflight/codeprivacy" || path == "preflight/codeprivacy/provider" || path == "preflight/reason" || path == "preflight/applyerr" || path == "preflight/core" || path == "preflight/llmendpoint") {
 				checked++
 				continue
 			}

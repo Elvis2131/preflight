@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { checkFlociConnection, getFlociSettings, putFlociSettings, type FlociCheck, type FlociSettings } from "./api";
+import { K6SettingsSection, LLMSettingsSection } from "./EndpointSettingsSections";
 import { CHECK_TITLE, checkView, endpointHint, isDirty, isLoopbackHost, MODE_HELP, MODE_LABEL, type Mode } from "./flociSettings";
 
 // SettingsPanel (PC-181): where Preflight's local AWS (Floci) runs. Managed by Preflight on this
@@ -119,6 +120,9 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
         {error && <p role="alert" data-testid="settings-error" className="setting-error">{error}</p>}
         {justSaved && !dirty && <p role="status" data-testid="settings-saved" className="setting-help">Saved. {mode === "managed" ? "Preflight will start Floci itself." : "Preflight will use the server above."}</p>}
       </section>
+
+      <K6SettingsSection />
+      <LLMSettingsSection />
 
       <div className="settings-actions">
         <button type="button" onClick={onClose} data-testid="settings-close">Close</button>

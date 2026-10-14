@@ -8,6 +8,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -94,6 +95,23 @@ func main() {
 		}})
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]string{"answer": string(answer)})
+	})
+	// Settings (language-model endpoint): the stand-in echoes the endpoint choice P1 sent in the
+	// X-Preflight-LLM header, so the browser spec can see the choice really reached the worker. The
+	// real validation and the real test request are cmd/reasond's, tested in Go.
+	http.HandleFunc("/v1/llm/check", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		out := map[string]any{"ok": true, "kind": "nvidia", "destination": "https://stub-default.invalid/v1", "model": "stub-model", "message": "STUB: the endpoint answered a test request."}
+		if h := r.Header.Get("X-Preflight-LLM"); h != "" {
+			raw, err := base64.StdEncoding.DecodeString(h)
+			var c struct{ BaseURL, Model, KeyEnv string }
+			if err != nil || json.Unmarshal(raw, &c) != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			out["kind"], out["destination"], out["model"] = "custom", c.BaseURL, c.Model
+		}
+		json.NewEncoder(w).Encode(out)
 	})
 	http.HandleFunc("/v1/annotate", func(w http.ResponseWriter, r *http.Request) {
 		if mode() == "nokey" {

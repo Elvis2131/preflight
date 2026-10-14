@@ -16,6 +16,7 @@ type ProviderKind string
 const (
 	ProviderNVIDIA ProviderKind = "nvidia" // NVIDIA's hosted API (ADR-005); code leaves the machine
 	ProviderLocal  ProviderKind = "local"  // a locally hosted model; code does not leave the machine
+	ProviderCustom ProviderKind = "custom" // another remote OpenAI-compatible endpoint the person named (settings); code leaves the machine
 )
 
 // Disclosure is what the UI shows, verbatim, before the user agrees. The backend

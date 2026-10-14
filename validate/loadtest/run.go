@@ -65,7 +65,10 @@ type Deps struct {
 	RunID     string // the environment's run id, for labels
 	App       string // the app container under test
 	DockerBin string // default "docker"
-	Env       []string
+	// Image is the k6 image to run; empty means K6Image. It was chosen in Settings and is checked
+	// again here (ValidImage) before anything is started.
+	Image string
+	Env   []string
 	// Poll is how often resources are sampled; 0 means 2 s.
 	Poll time.Duration
 }
@@ -183,6 +186,11 @@ func Start(parent context.Context, d Deps, runID, nodeID string, plan Plan, app 
 		d.DockerBin = "docker"
 	}
 	d.App = app
+	if d.Image != "" {
+		if why := ValidImage(d.Image); why != "" {
+			return nil, errors.New("k6 image: " + why)
+		}
+	}
 	now := time.Now().UTC()
 	ctx, cancel := context.WithCancel(context.WithoutCancel(parent))
 	l := &Live{agg: NewAggregator(now), cancel: cancel}
@@ -227,10 +235,14 @@ func (l *Live) run(ctx context.Context, d Deps, runID string, plan Plan, appPort
 		l.mu.Unlock()
 	}
 
+	image := d.Image
+	if image == "" {
+		image = K6Image
+	}
 	url := "http://" + d.App + ":" + strconv.Itoa(appPort) + plan.Request.Path
 	script := base64.StdEncoding.EncodeToString([]byte(Script(plan, url)))
 	args := []string{"run", "--rm", "--name", gen, "--network", d.Network, "--cpus", "1", "--label", "preflight.run=" + d.RunID,
-		"--security-opt", "no-new-privileges", "-e", "PF_SCRIPT=" + script, "--entrypoint", "sh", K6Image, "-c",
+		"--security-opt", "no-new-privileges", "-e", "PF_SCRIPT=" + script, "--entrypoint", "sh", image, "-c",
 		`echo "$PF_SCRIPT" | base64 -d > /tmp/s.js && exec k6 run --quiet --no-usage-report --out json=/dev/stdout /tmp/s.js`}
 
 	runCtx, stop := context.WithTimeout(ctx, time.Duration(plan.Seconds)*time.Second+3*time.Minute)
@@ -385,4 +397,20 @@ func (r *Registry) CancelAll() {
 	for _, l := range r.runs {
 		l.Cancel()
 	}
+}
+
+var imageRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*(:[0-9]{1,5})?(/[a-z0-9][a-z0-9._-]*)*(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(@sha256:[a-f0-9]{64})?$`)
+
+// ValidImage reports why an image reference cannot be run, or "". It is the same rule Settings
+// applies (server.ValidK6Image); a test in validate/pipeline keeps the two equal. A tag or a digest is
+// required: a floating latest would make a load test depend on the day it ran.
+func ValidImage(img string) string {
+	if img == "" || len(img) > 300 || strings.HasPrefix(img, "-") || strings.ContainsAny(img, " \t\r\n\\'\"`$;&|<>()") || strings.Contains(img, "..") || !imageRe.MatchString(img) {
+		return "not an image reference"
+	}
+	last := img[strings.LastIndex(img, "/")+1:]
+	if (!strings.Contains(last, ":") && !strings.Contains(img, "@sha256:")) || strings.HasSuffix(last, ":latest") {
+		return "needs a fixed tag or a digest"
+	}
+	return ""
 }

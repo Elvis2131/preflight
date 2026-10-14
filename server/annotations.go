@@ -126,7 +126,8 @@ type ReasonWorker struct {
 // Optional: with none attached the annotation endpoint reports `degraded` (not configured) and
 // every other behaviour is unchanged.
 func (s *Store) AttachReasonWorker(url string) {
-	s.reasonWorker = &ReasonWorker{url: strings.TrimRight(url, "/"), client: &http.Client{}, jobs: map[string]*annotationJob{}}
+	// Every call to the worker carries the person's endpoint choice from Settings (settings_llm.go).
+	s.reasonWorker = &ReasonWorker{url: strings.TrimRight(url, "/"), client: &http.Client{Transport: &llmHeaderTransport{store: s, base: http.DefaultTransport}}, jobs: map[string]*annotationJob{}}
 }
 
 // annotationEvent is one event on the P1 -> caller stream.

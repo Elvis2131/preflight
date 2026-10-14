@@ -454,6 +454,18 @@ func (s *Service) Handler() http.Handler {
 		}
 		writeJSON(w, http.StatusOK, map[string]bool{"pushed": true})
 	}))
+	mux.HandleFunc("POST /v1/local/k6/check", guard(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Image string `json:"image"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
+			http.Error(w, "invalid body", http.StatusBadRequest)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 7*time.Minute)
+		defer cancel()
+		writeJSON(w, http.StatusOK, s.CheckK6Image(ctx, req.Image))
+	}))
 	mux.HandleFunc("POST /v1/local/code/snippets", guard(func(w http.ResponseWriter, r *http.Request) {
 		var req SnippetRequest
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20)).Decode(&req); err != nil {

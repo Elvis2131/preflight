@@ -143,3 +143,30 @@ func TestP1MirrorsOfTheRunnerResultTypesHaveNotDrifted(t *testing.T) {
 		}
 	}
 }
+
+// Settings accepts a k6 image reference, and the runner checks the same rule again: the two must agree.
+func TestK6ImageRulesAreTheSameInSettingsAndTheRunner(t *testing.T) {
+	if server.DefaultK6Image != loadtest.K6Image {
+		t.Errorf("default image drifted: server %q, runner %q", server.DefaultK6Image, loadtest.K6Image)
+	}
+	for _, img := range []string{
+		"grafana/k6:2.3.0", "registry.example.com:5000/team/k6:1.2.3", "grafana/k6@sha256:" + strings.Repeat("a", 64), "k6:1",
+		"grafana/k6", "grafana/k6:latest", "-v/x:1", "grafana/k6:2.3.0 --privileged", "Grafana/K6:1", "a/../b:1", "x:1;rm", "", "grafana/k6:2.3.0$(id)",
+	} {
+		settings := server.ValidK6Image(img) == ""
+		runner := loadtest.ValidImage(img) == ""
+		if settings != runner {
+			t.Errorf("%q: Settings accepts=%v, the runner accepts=%v", img, settings, runner)
+		}
+	}
+	for _, bad := range []string{"grafana/k6", "grafana/k6:latest", "-v/x:1", "grafana/k6:2.3.0 --privileged", "x:1;rm"} {
+		if server.ValidK6Image(bad) == "" {
+			t.Errorf("%q was accepted", bad)
+		}
+	}
+	for _, ok := range []string{"grafana/k6:2.3.0", "registry.example.com:5000/team/k6:1.2.3", "grafana/k6@sha256:" + strings.Repeat("a", 64)} {
+		if why := server.ValidK6Image(ok); why != "" {
+			t.Errorf("%q refused: %s", ok, why)
+		}
+	}
+}

@@ -105,6 +105,12 @@ type Config struct {
 	Reasoning  string
 	LocalURL   string
 	LocalModel string
+	// CustomURL/CustomKey/CustomModel configure Kind "custom": a remote OpenAI-compatible endpoint the
+	// person named in Settings, with its own key (never NVIDIA's). The address was checked by
+	// llmendpoint; New checks the part that matters to this package again.
+	CustomURL   string
+	CustomKey   string
+	CustomModel string
 }
 
 // ConfigFromEnv reads the PREFLIGHT_CODE_* settings plus the key and model reasond already has.
@@ -129,6 +135,22 @@ func New(cfg Config) (*ChatProvider, codeprivacy.Disclosure, error) {
 		}
 		p := &ChatProvider{client: c, kind: codeprivacy.ProviderNVIDIA, dest: reason.DefaultBaseURL}
 		return p, disclosure(p, true), nil
+	case string(codeprivacy.ProviderCustom):
+		if !strings.HasPrefix(cfg.CustomURL, "https://") {
+			return nil, codeprivacy.Disclosure{}, errors.New("a custom endpoint must use https")
+		}
+		if cfg.CustomKey == "" {
+			return nil, codeprivacy.Disclosure{}, errors.New("the key variable for the custom endpoint is not set in the reason worker's environment")
+		}
+		if cfg.CustomModel == "" {
+			return nil, codeprivacy.Disclosure{}, errors.New("no model is set for the custom endpoint")
+		}
+		c, err := reason.NewClient(reason.Config{BaseURL: cfg.CustomURL, APIKey: cfg.CustomKey, Model: cfg.CustomModel, Reasoning: reason.ReasoningDefault})
+		if err != nil {
+			return nil, codeprivacy.Disclosure{}, err
+		}
+		p := &ChatProvider{client: c, kind: codeprivacy.ProviderCustom, dest: strings.TrimRight(cfg.CustomURL, "/")}
+		return p, disclosure(p, true), nil
 	case string(codeprivacy.ProviderLocal):
 		base := cfg.LocalURL
 		if base == "" {
@@ -149,7 +171,7 @@ func New(cfg Config) (*ChatProvider, codeprivacy.Disclosure, error) {
 		p := &ChatProvider{client: c, kind: codeprivacy.ProviderLocal, dest: strings.TrimRight(base, "/")}
 		return p, disclosure(p, false), nil
 	}
-	return nil, codeprivacy.Disclosure{}, fmt.Errorf("PREFLIGHT_CODE_PROVIDER %q is not nvidia or local", cfg.Kind)
+	return nil, codeprivacy.Disclosure{}, fmt.Errorf("PREFLIGHT_CODE_PROVIDER %q is not nvidia, local or custom", cfg.Kind)
 }
 
 // requireLoopback refuses a "local" model whose address is not this machine: otherwise the
