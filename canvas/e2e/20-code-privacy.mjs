@@ -1,5 +1,6 @@
 import { writeFileSync } from "node:fs";
-import { open, check, done, mode } from "./lib.mjs";
+import { fileURLToPath } from "node:url";
+import { open, check, done, mode, loadTemplate, select } from "./lib.mjs";
 
 // PC-170: sending snippets of the user's code to an AI provider is opt-in, explained in plain
 // words, recorded with the project, and every run's log shows exactly what went out. The
@@ -79,6 +80,43 @@ await page.waitForSelector('[data-testid="code-privacy-state"][data-state="on"]'
 check("agreeing again turns it on and clears the notice", (await page.getByTestId("code-privacy-changed").innerText()) === "");
 await page.getByTestId("code-privacy-withdraw").click();
 await page.waitForSelector('[data-testid="code-privacy-state"][data-state="off"], [data-testid="code-privacy-state"][data-state="withdrawn"]');
+
+// Consent_required refetch: a run refused due to withdrawn consent fires a CODE_PRIVACY_CHANGED event,
+// and the privacy panel re-reads consent and the log without a page reload. This requires running
+// analysis, so we set up a minimal app link and then test the flow.
+const APP = fileURLToPath(new URL("../../samples/orders-api", import.meta.url));
+const API_NODE = "aws_lambda_function.api";
+await mode(page, "design");
+// Load a template with the API node
+await loadTemplate(page, "local-orders-api");
+// Select the API node
+await select(page, API_NODE);
+// Link the app
+const link = page.getByTestId("app-link-panel");
+await link.getByRole("button", { name: "Link local folder" }).click();
+await page.getByLabel("Folder path").fill(APP);
+await link.getByRole("button", { name: "Link app" }).click();
+await page.waitForTimeout(600);
+// Now we have an app linked; go to analyze mode and test the refetch flow.
+await mode(page, "analyze");
+const runCountBefore = (await runs.count());
+const analysisRun = page.getByTestId("code-analysis-run");
+await analysisRun.click();
+await page.getByTestId("code-analysis-error").waitFor();
+check("a run is refused when consent is withdrawn", (await page.getByTestId("code-analysis-error").innerText()).includes("off for this project"));
+check("the refused run does not add to the sent log", (await runs.count()) === runCountBefore);
+check("after refusal, the privacy panel still shows withdrawn state", (await state().getAttribute("data-state")) === "withdrawn");
+// Grant again and run; the event dispatch should update the log without a reload.
+await page.getByTestId("code-privacy-grant").click();
+await page.waitForSelector('[data-testid="code-privacy-state"][data-state="on"]');
+const logCountBeforeRun = (await runs.count());
+await analysisRun.click();
+// The real server's run succeeds, triggering a CODE_PRIVACY_CHANGED event that the privacy panel
+// listens to, refetching consent and the log without a reload. Wait for the analysis to produce a result.
+await page.getByTestId("code-hypothesis").first().waitFor({ timeout: 30000 });
+// The log should have gained a new run entry from the refetch.
+const logCountAfterRun = (await runs.count());
+check("granting and running adds the new run to the log via event dispatch, without a reload", logCountAfterRun === logCountBeforeRun + 1);
 
 // Consent that was given but went stale says what changed, most significant reason first.
 await page.route("**/code-privacy", async (route) => {
