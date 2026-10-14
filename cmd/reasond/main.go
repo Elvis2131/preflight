@@ -28,6 +28,7 @@ import (
 const defaultModel = "nvidia/nemotron-3-super-120b-a12b"
 
 func main() {
+	loadEnvFile() // optional .env for the LLM keys; real environment variables win
 	port := os.Getenv("PREFLIGHT_REASOND_PORT")
 	if port == "" {
 		port = "8098"

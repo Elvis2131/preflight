@@ -206,3 +206,31 @@ func TestProductReasoning(t *testing.T) {
 		t.Error("a mistyped setting must be a start-up error, not silently the default")
 	}
 }
+
+// Anthropic's OpenAI-compatible endpoint returns a 400 when temperature and top_p are both sent, so
+// a custom endpoint's request must carry neither; NVIDIA's still carries both.
+func TestChat_OmitSamplingLeavesTemperatureAndTopPOut(t *testing.T) {
+	for _, tc := range []struct {
+		omit bool
+		want bool
+	}{{true, false}, {false, true}} {
+		var body map[string]any
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			json.NewDecoder(r.Body).Decode(&body)
+			w.Write([]byte(`{"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}]}`))
+		}))
+		c, err := NewClient(Config{BaseURL: srv.URL, APIKey: testKey, Model: "m", OmitSampling: tc.omit})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.Chat(context.Background(), Request{Messages: []Message{{Role: "user", Content: "hi"}}, Temperature: 0.2, TopP: 1, MaxTokens: 64}); err != nil {
+			t.Fatal(err)
+		}
+		srv.Close()
+		_, hasT := body["temperature"]
+		_, hasP := body["top_p"]
+		if hasT != tc.want || hasP != tc.want {
+			t.Errorf("omit=%v: temperature present=%v top_p present=%v, want both %v", tc.omit, hasT, hasP, tc.want)
+		}
+	}
+}

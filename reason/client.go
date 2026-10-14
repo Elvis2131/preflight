@@ -29,6 +29,10 @@ type Config struct {
 	// (model card: enable_thinking / low_effort). Whether the hosted endpoint honours them is
 	// measured, not assumed — see docs/eval/nfr9-first-annotation-latency.md.
 	Reasoning string
+	// OmitSampling leaves temperature and top_p out of the request body, so the endpoint uses its
+	// own defaults. Anthropic's OpenAI-compatible endpoint returns a 400 when both are sent, and
+	// newer Claude models reject any non-default value of either. Set for custom endpoints.
+	OmitSampling bool
 }
 
 // Reasoning modes accepted in Config.Reasoning.
@@ -127,8 +131,8 @@ var ErrEmptyAnswer = errors.New("reason: the model returned no answer text (reas
 type wireRequest struct {
 	Model       string    `json:"model"`
 	Messages    []Message `json:"messages"`
-	Temperature float64   `json:"temperature"`
-	TopP        float64   `json:"top_p"`
+	Temperature *float64  `json:"temperature,omitempty"`
+	TopP        *float64  `json:"top_p,omitempty"`
 	MaxTokens   int       `json:"max_tokens"`
 	Stream      bool      `json:"stream"`
 	// ChatTemplateKwargs is omitted entirely unless a reasoning mode was chosen.
@@ -160,10 +164,14 @@ type wireChunk struct {
 }
 
 func (c *Client) do(ctx context.Context, req Request, stream bool) (*http.Response, error) {
-	body, err := json.Marshal(wireRequest{
-		Model: c.cfg.Model, Messages: req.Messages, Temperature: req.Temperature, TopP: req.TopP,
+	wr := wireRequest{
+		Model: c.cfg.Model, Messages: req.Messages,
 		MaxTokens: req.MaxTokens, Stream: stream, ChatTemplateKwargs: reasoningKwargs(c.cfg.Reasoning),
-	})
+	}
+	if !c.cfg.OmitSampling {
+		wr.Temperature, wr.TopP = &req.Temperature, &req.TopP
+	}
+	body, err := json.Marshal(wr)
 	if err != nil {
 		return nil, err
 	}

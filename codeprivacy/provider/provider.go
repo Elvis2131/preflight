@@ -145,7 +145,7 @@ func New(cfg Config) (*ChatProvider, codeprivacy.Disclosure, error) {
 		if cfg.CustomModel == "" {
 			return nil, codeprivacy.Disclosure{}, errors.New("no model is set for the custom endpoint")
 		}
-		c, err := reason.NewClient(reason.Config{BaseURL: cfg.CustomURL, APIKey: cfg.CustomKey, Model: cfg.CustomModel, Reasoning: reason.ReasoningDefault})
+		c, err := reason.NewClient(reason.Config{BaseURL: cfg.CustomURL, APIKey: cfg.CustomKey, Model: cfg.CustomModel, Reasoning: reason.ReasoningDefault, OmitSampling: true})
 		if err != nil {
 			return nil, codeprivacy.Disclosure{}, err
 		}

@@ -13,6 +13,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"regexp"
 	"sync"
 	"time"
 
@@ -102,7 +103,7 @@ func (s *llmServer) build(c llmendpoint.Config, kind llmendpoint.Kind) *llmSet {
 		set.destination = c.BaseURL
 		pcfg = codeprovider.Config{Kind: string(codeprivacy.ProviderLocal), LocalURL: c.BaseURL, LocalModel: model}
 	case llmendpoint.KindCustom:
-		cfg = reason.Config{BaseURL: c.BaseURL, APIKey: key, Model: model, Reasoning: reason.ReasoningDefault}
+		cfg = reason.Config{BaseURL: c.BaseURL, APIKey: key, Model: model, Reasoning: reason.ReasoningDefault, OmitSampling: true}
 		set.destination = c.BaseURL
 		pcfg = codeprovider.Config{Kind: string(codeprivacy.ProviderCustom), CustomURL: c.BaseURL, CustomKey: key, CustomModel: model}
 	}
@@ -146,6 +147,8 @@ func pickKey(getenv func(string) string, c llmendpoint.Config, kind llmendpoint.
 	}
 }
 
+var httpStatusRE = regexp.MustCompile(`returned HTTP (\d{3})`)
+
 // checkHandler answers POST /v1/llm/check: one tiny request that sends no user data, to see whether
 // the endpoint, the model and the key work. Failures never repeat what the endpoint said (it may echo
 // a request) or any key.
@@ -170,7 +173,14 @@ func checkHandler(set *llmSet) http.Handler {
 		defer cancel()
 		res, err := set.client.Chat(ctx, reason.Request{Messages: []reason.Message{{Role: "user", Content: "Reply with the single word: ok"}}, Temperature: 0, TopP: 1, MaxTokens: 256})
 		if err != nil {
-			base["ok"], base["message"] = false, "The endpoint did not answer a one-word test request. Check the address, the model name and that the key is valid."
+			// The error text is already key-redacted by the client. It goes to the worker's own log
+			// only; the screen gets just the HTTP status, never what the endpoint said.
+			log.Printf("reasond (P2): endpoint check failed for %s (%s): %v", set.destination, set.model, err)
+			msg := "The endpoint did not answer a one-word test request. Check the address, the model name and that the key is valid."
+			if m := httpStatusRE.FindStringSubmatch(err.Error()); m != nil {
+				msg += " The endpoint replied with HTTP " + m[1] + "."
+			}
+			base["ok"], base["message"] = false, msg
 			reply(http.StatusOK, base)
 			return
 		}

@@ -35,3 +35,8 @@ ui/*.zip
 
 # Marketing/promo video renders (hyperframes). Not product source; large binaries kept out of git.
 /brag-output/
+
+# Local secrets: LLM API keys read by the reason worker (cmd/reasond/envfile.go). Never committed.
+.env
+.env.*
+!.env.example
