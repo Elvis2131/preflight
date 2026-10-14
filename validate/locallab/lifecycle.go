@@ -74,10 +74,13 @@ type EventError struct {
 
 // Event is one progress update on the local lab's stream.
 type Event struct {
-	RunID string    `json:"runId"`
-	Seq   int       `json:"seq"`
-	At    time.Time `json:"at"`
-	Phase Phase     `json:"phase"`
+	RunID string `json:"runId"`
+	Seq   int    `json:"seq"`
+	// Generation is which build of the design this event belongs to (PC-180); 0 for a
+	// bare Lab, which only ever makes one.
+	Generation int       `json:"generation,omitempty"`
+	At         time.Time `json:"at"`
+	Phase      Phase     `json:"phase"`
 	// Service is the OpenTofu resource type (aws_s3_bucket, ...) when the event is about
 	// one resource.
 	Service string `json:"service,omitempty"`
@@ -165,9 +168,10 @@ type Lab struct {
 	dir       string
 	container string
 	endpoint  string
-	attempted bool   // an apply ran, so there may be something for tofu to destroy
-	fixDir    string // working directory of the stand-ins stage; "" when none ran
-	fixDone   bool   // the stand-ins apply ran, so there may be something to destroy
+	attempted bool            // an apply ran, so there may be something for tofu to destroy
+	fixDir    string          // working directory of the stand-ins stage; "" when none ran
+	fixDone   bool            // the stand-ins apply ran, so there may be something to destroy
+	declared  map[string]bool // variables the bundle declares; decides which -var flags are passed
 }
 
 // NewLab returns a Lab with production defaults.
@@ -269,6 +273,13 @@ func (l *Lab) Up(ctx context.Context, b generate.Bundle) (*Result, error) {
 
 	// 1b. Inputs the design does not state. A variable the lab has no value for stops the
 	// run here, before Floci starts, naming the node it belongs to.
+	declared, err := declaredVariables(dir)
+	if err != nil {
+		return nil, l.fail(CodeInternal, "", "could not read the bundle's variables", err)
+	}
+	l.mu.Lock()
+	l.declared = declared
+	l.mu.Unlock()
 	tfvars, filled, missing, fx, err := BuildInputs(dir, l.Region, b.Addresses)
 	if err != nil {
 		return nil, l.fail(CodeInternal, "", "could not read the bundle's inputs", err)
@@ -367,7 +378,7 @@ func (l *Lab) Up(ctx context.Context, b generate.Bundle) (*Result, error) {
 		defer close(streamed)
 		l.streamApply(io.TeeReader(pr, &log), nodeByAddr)
 	}()
-	applyErr := l.Runner.Run(ctx, dir, env, pw, l.TofuBin, append([]string{"apply", "-json", "-auto-approve", "-input=false"}, targetVars(endpoint)...)...)
+	applyErr := l.Runner.Run(ctx, dir, env, pw, l.TofuBin, append([]string{"apply", "-json", "-auto-approve", "-input=false"}, targetVars(endpoint, declared)...)...)
 	pw.Close()
 	<-streamed
 	if applyErr != nil {
@@ -444,7 +455,7 @@ func (l *Lab) Down(ctx context.Context) error {
 	l.defaults()
 	l.mu.Lock()
 	dir, container, endpoint, attempted := l.dir, l.container, l.endpoint, l.attempted
-	fixDir, fixDone := l.fixDir, l.fixDone
+	fixDir, fixDone, declared := l.fixDir, l.fixDone, l.declared
 	l.dir, l.container, l.attempted, l.fixDir, l.fixDone = "", "", false, "", false
 	l.mu.Unlock()
 	if dir == "" && container == "" {
@@ -460,7 +471,7 @@ func (l *Lab) Down(ctx context.Context) error {
 		env := Env(l.Region)
 		if err := Check(ctx, l.HTTP, GuardInput{Endpoint: endpoint, Env: env, BundleDir: dir, FlociVersion: l.FlociVersion}); err != nil {
 			destroyErr = l.fail(CodeGuardRefused, "", err.Error(), err)
-		} else if err := l.Runner.Run(ctx, dir, env, io.Discard, l.TofuBin, append([]string{"destroy", "-auto-approve", "-input=false", "-no-color"}, targetVars(endpoint)...)...); err != nil {
+		} else if err := l.Runner.Run(ctx, dir, env, io.Discard, l.TofuBin, append([]string{"destroy", "-auto-approve", "-input=false", "-no-color"}, targetVars(endpoint, declared)...)...); err != nil {
 			destroyErr = l.fail(CodeDestroyFailed, "", "OpenTofu destroy failed: "+applyerr.NewScrubber(nil).Scrub(lastLines(stderrOf(err), 5)), err)
 		}
 	}
@@ -490,13 +501,22 @@ func (l *Lab) Down(ctx context.Context) error {
 // targetVars selects the generated bundle's floci provider branch (ADR-008 section 6).
 // They are command-line -var flags, which outrank any .tfvars file in the bundle, and
 // carry only the dummy keys and the loopback endpoint CheckEndpoint already accepted.
-func targetVars(endpoint string) []string {
-	return []string{
-		"-var=preflight_target=floci",
-		"-var=floci_endpoint=" + endpoint,
-		"-var=floci_access_key=" + DummyAccessKey,
-		"-var=floci_secret_key=" + DummySecretKey,
+// Only variables the bundle declares are passed: tofu rejects an undeclared -var, and a
+// bundle without them (not from the generator) is pinned by the override file alone.
+func targetVars(endpoint string, declared map[string]bool) []string {
+	all := [][2]string{
+		{"preflight_target", "floci"},
+		{"floci_endpoint", endpoint},
+		{"floci_access_key", DummyAccessKey},
+		{"floci_secret_key", DummySecretKey},
 	}
+	var out []string
+	for _, kv := range all {
+		if declared[kv[0]] {
+			out = append(out, "-var="+kv[0]+"="+kv[1])
+		}
+	}
+	return out
 }
 
 // applyFixtures provisions the stand-ins in their own directory (their own state) on the

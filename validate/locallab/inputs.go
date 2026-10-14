@@ -131,6 +131,31 @@ func substituteFixtures(tfvars []byte, f Fixtures, outputs map[string]string) []
 	return []byte(out)
 }
 
+// declaredVariables returns the name of every variable the bundle declares, defaulted
+// or not.
+func declaredVariables(dir string) (map[string]bool, error) {
+	files, err := filepath.Glob(filepath.Join(dir, "*.tf"))
+	if err != nil {
+		return nil, err
+	}
+	p := hclparse.NewParser()
+	out := map[string]bool{}
+	for _, f := range files {
+		file, diags := p.ParseHCLFile(f)
+		if diags.HasErrors() {
+			return nil, fmt.Errorf("%s does not parse", filepath.Base(f))
+		}
+		if body, ok := file.Body.(*hclsyntax.Body); ok {
+			for _, blk := range body.Blocks {
+				if blk.Type == "variable" && len(blk.Labels) == 1 {
+					out[blk.Labels[0]] = true
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
 // declaredInput is a variable block with no default.
 type declaredInput struct {
 	name string

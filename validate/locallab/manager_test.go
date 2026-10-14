@@ -1,0 +1,467 @@
+package locallab
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"preflight/generate"
+	"preflight/validate"
+)
+
+// mgrRunner records commands and lets a test decide what each tofu apply does.
+type mgrRunner struct {
+	mu      sync.Mutex
+	calls   [][]string
+	applies int
+	// apply is called with the 1-based apply number; it may block until ctx is done.
+	apply func(ctx context.Context, n int, stdout io.Writer) error
+}
+
+func (r *mgrRunner) Run(ctx context.Context, _ string, _ []string, stdout io.Writer, name string, args ...string) error {
+	r.mu.Lock()
+	r.calls = append(r.calls, append([]string{name}, args...))
+	n := 0
+	if name == "tofu" && args[0] == "apply" {
+		r.applies++
+		n = r.applies
+	}
+	apply := r.apply
+	r.mu.Unlock()
+	if name != "tofu" {
+		return nil
+	}
+	switch args[0] {
+	case "version":
+		io.WriteString(stdout, `{"terraform_version":"1.13.1"}`)
+	case "apply":
+		if apply != nil {
+			return apply(ctx, n, stdout)
+		}
+		io.WriteString(stdout, applyOK)
+	case "output":
+		io.WriteString(stdout, `{"bucket":{"value":"assets"}}`)
+	}
+	return nil
+}
+
+func (r *mgrRunner) count(name, sub string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := 0
+	for _, c := range r.calls {
+		if c[0] == name && len(c) > 1 && c[1] == sub {
+			n++
+		}
+	}
+	return n
+}
+
+// removed reports the container names `docker rm -f` was called on.
+func (r *mgrRunner) removed() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []string
+	for _, c := range r.calls {
+		if c[0] == "docker" && c[1] == "rm" {
+			out = append(out, c[len(c)-1])
+		}
+	}
+	return out
+}
+
+type mgrHarness struct {
+	t      *testing.T
+	m      *Manager
+	r      *mgrRunner
+	mu     sync.Mutex
+	events []Event
+}
+
+func newMgr(t *testing.T) *mgrHarness {
+	h := &mgrHarness{t: t, r: &mgrRunner{}}
+	h.m = NewManager("run", func(e Event) {
+		h.mu.Lock()
+		h.events = append(h.events, e)
+		h.mu.Unlock()
+	})
+	h.m.Debounce = 40 * time.Millisecond
+	h.m.NewLab = func(runID string, emit func(Event)) *Lab {
+		l := NewLab(runID, emit)
+		l.Runner, l.Port, l.StartTimeout = h.r, fakeFloci(t, validate.FlociVersion(), FlociAccount), 5*time.Second
+		return l
+	}
+	t.Cleanup(func() { h.m.Close(context.Background()) })
+	return h
+}
+
+func (h *mgrHarness) design() Design { return Design{Bundle: testBundle(s3Bundle)} }
+
+func (h *mgrHarness) phases() []Phase {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make([]Phase, len(h.events))
+	for i, e := range h.events {
+		out[i] = e.Phase
+	}
+	return out
+}
+
+func (h *mgrHarness) has(p Phase, gen int) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, e := range h.events {
+		if e.Phase == p && (gen == 0 || e.Generation == gen) {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *mgrHarness) waitFor(p Phase, gen int) {
+	h.t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if h.has(p, gen) {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	h.t.Fatalf("timed out waiting for phase %q (generation %d); saw %v", p, gen, h.phases())
+}
+
+// block returns an apply func that blocks apply number n until release is closed or the
+// build is cancelled, and lets every other apply succeed.
+func block(n int, started chan<- struct{}, release <-chan struct{}) func(context.Context, int, io.Writer) error {
+	return func(ctx context.Context, i int, stdout io.Writer) error {
+		if i != n {
+			io.WriteString(stdout, applyOK)
+			return nil
+		}
+		close(started)
+		select {
+		case <-release:
+			io.WriteString(stdout, applyOK)
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+func TestManager_DebouncesBurstIntoOneBuild(t *testing.T) {
+	h := newMgr(t)
+	for i := 0; i < 5; i++ {
+		h.m.Submit(h.design())
+		time.Sleep(5 * time.Millisecond)
+	}
+	h.waitFor(PhaseReady, 1)
+	if n := h.r.count("docker", "run"); n != 1 {
+		t.Errorf("builds = %d, want 1 for a burst of 5 edits", n)
+	}
+	pending := 0
+	for _, p := range h.phases() {
+		if p == PhasePending {
+			pending++
+		}
+	}
+	if pending != 1 {
+		t.Errorf("pending events = %d, want 1 (one per quiet period, not per edit)", pending)
+	}
+	if h.m.Current() == nil || h.m.Current().FlociVersion != validate.FlociVersion() {
+		t.Errorf("Current() = %+v after a successful build", h.m.Current())
+	}
+}
+
+func TestManager_KeepsPreviousUntilSwap(t *testing.T) {
+	h := newMgr(t)
+	h.m.Submit(h.design())
+	h.waitFor(PhaseReady, 1)
+	first := h.m.Current()
+
+	started, release := make(chan struct{}), make(chan struct{})
+	h.r.mu.Lock()
+	h.r.apply = block(2, started, release)
+	h.r.mu.Unlock()
+	h.m.Submit(h.design())
+	<-started // build 2 is mid-apply
+
+	if h.m.Current() != first {
+		t.Error("Current() changed before the new environment was ready")
+	}
+	if rm := h.r.removed(); len(rm) != 0 {
+		t.Errorf("containers removed while the rebuild was still running: %v", rm)
+	}
+	close(release)
+	h.waitFor(PhaseReady, 2)
+	if h.m.Current() == first {
+		t.Error("Current() did not move to the new environment after the swap")
+	}
+	if rm := h.r.removed(); len(rm) != 1 || rm[0] != ContainerName("run-1") {
+		t.Errorf("removed = %v, want exactly the old environment %s", rm, ContainerName("run-1"))
+	}
+	var sw, rdy int
+	for i, p := range h.phases() {
+		if p == PhaseSwapping {
+			sw = i
+		}
+		if p == PhaseReady {
+			rdy = i
+		}
+	}
+	if sw == 0 || rdy < sw {
+		t.Errorf("swapping must precede ready; phases %v", h.phases())
+	}
+}
+
+func TestManager_FailedRebuildKeepsPreviousAndCleansUp(t *testing.T) {
+	h := newMgr(t)
+	h.m.Submit(h.design())
+	h.waitFor(PhaseReady, 1)
+	first := h.m.Current()
+
+	h.r.mu.Lock()
+	h.r.apply = func(_ context.Context, _ int, stdout io.Writer) error {
+		io.WriteString(stdout, `{"type":"diagnostic","diagnostic":{"severity":"error","summary":"boom","detail":"d","address":"aws_s3_bucket.assets"}}`+"\n")
+		return errors.New("exit 1")
+	}
+	h.r.mu.Unlock()
+	h.m.Submit(h.design())
+	h.waitFor(PhaseKeptPrevious, 2)
+
+	if h.m.Current() != first {
+		t.Error("a failed rebuild replaced the last good environment")
+	}
+	rm := strings.Join(h.r.removed(), ",")
+	if !strings.Contains(rm, ContainerName("run-2")) || strings.Contains(rm, ContainerName("run-1")) {
+		t.Errorf("removed = %s; want the failed build's container removed and the good one kept", rm)
+	}
+	if !h.has(PhaseFailed, 2) {
+		t.Error("the failure itself was not reported")
+	}
+}
+
+func TestManager_ChangeDuringBuildWaitsThenRebuilds(t *testing.T) {
+	h := newMgr(t)
+	started, release := make(chan struct{}), make(chan struct{})
+	h.r.apply = block(1, started, release)
+	h.m.Submit(h.design())
+	<-started
+
+	h.m.Submit(h.design()) // lands mid-build
+	time.Sleep(150 * time.Millisecond)
+	if n := h.r.count("docker", "run"); n != 1 {
+		t.Fatalf("a second build started while the first was running (docker run x%d)", n)
+	}
+	if !h.has(PhasePending, 0) {
+		t.Error("no pending event for a change made mid-build")
+	}
+	close(release)
+	h.waitFor(PhaseReady, 2)
+	if n := h.r.count("docker", "run"); n != 2 {
+		t.Errorf("builds = %d, want 2 (the running one, then the rebuild)", n)
+	}
+}
+
+func TestManager_CancelStopsAndCleansUp(t *testing.T) {
+	h := newMgr(t)
+	h.m.Submit(h.design())
+	h.waitFor(PhaseReady, 1)
+	first := h.m.Current()
+
+	started, release := make(chan struct{}), make(chan struct{})
+	defer close(release)
+	h.r.mu.Lock()
+	h.r.apply = block(2, started, release)
+	h.r.mu.Unlock()
+	h.m.Submit(h.design())
+	<-started
+
+	if err := h.m.Cancel(context.Background()); err != nil {
+		t.Fatalf("Cancel: %v", err)
+	}
+	if !h.has(PhaseCancelling, 2) || !h.has(PhaseCancelled, 2) {
+		t.Errorf("cancel events missing; phases %v", h.phases())
+	}
+	if h.m.Current() != first {
+		t.Error("cancel replaced the last good environment")
+	}
+	rm := strings.Join(h.r.removed(), ",")
+	if !strings.Contains(rm, ContainerName("run-2")) || strings.Contains(rm, ContainerName("run-1")) {
+		t.Errorf("removed = %s; want the cancelled build's container gone and the good one kept", rm)
+	}
+	// Nothing rebuilds afterwards.
+	time.Sleep(120 * time.Millisecond)
+	if n := h.r.count("docker", "run"); n != 2 {
+		t.Errorf("builds = %d after cancel, want 2", n)
+	}
+}
+
+func TestManager_CancelBeforeBuildStartsDropsThePendingRebuild(t *testing.T) {
+	h := newMgr(t)
+	h.m.Debounce = time.Hour
+	h.m.Submit(h.design())
+	if err := h.m.Cancel(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !h.has(PhaseCancelled, 0) || h.r.count("docker", "run") != 0 {
+		t.Errorf("phases %v, builds %d", h.phases(), h.r.count("docker", "run"))
+	}
+}
+
+func TestManager_EventStreamIsContiguousAndTagged(t *testing.T) {
+	h := newMgr(t)
+	h.m.Submit(h.design())
+	h.waitFor(PhaseReady, 1)
+	h.m.Submit(h.design())
+	h.waitFor(PhaseReady, 2)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for i, e := range h.events {
+		if e.Seq != i+1 || e.RunID != "run" {
+			t.Fatalf("event %d = seq %d run %q; want one contiguous stream under the manager's run id", i, e.Seq, e.RunID)
+		}
+		if e.Phase != PhasePending && e.Generation == 0 {
+			t.Errorf("event %d (%s) has no generation", i, e.Phase)
+		}
+	}
+}
+
+func TestManager_StaticCheckFailureKeepsPrevious(t *testing.T) {
+	h := newMgr(t)
+	h.m.Submit(h.design())
+	h.waitFor(PhaseReady, 1)
+	first := h.m.Current()
+	d := h.design()
+	d.StaticCheck = func(context.Context) error { return errors.New("a hard requirement is unsatisfied") }
+	h.m.Submit(d)
+	h.waitFor(PhaseKeptPrevious, 2)
+	if h.m.Current() != first || h.r.count("docker", "run") != 1 {
+		t.Errorf("a design that fails the static checks started a build (docker run x%d)", h.r.count("docker", "run"))
+	}
+}
+
+var _ = generate.Bundle{}
+
+// Live: real Floci and real OpenTofu. Build, rebuild with a swap, a failed rebuild that
+// keeps the good environment, and a cancel mid-build that leaves no container and no
+// tofu process behind. Opt-in like the other live tests.
+func TestManager_Live(t *testing.T) {
+	if os.Getenv("PREFLIGHT_LOCALLAB_LIVE") == "" {
+		t.Skip("PREFLIGHT_LOCALLAB_LIVE not set")
+	}
+	for _, bin := range []string{"docker", "tofu"} {
+		if _, err := exec.LookPath(bin); err != nil {
+			t.Skip(bin + " not on PATH")
+		}
+	}
+	runID := "mgr-live-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	var mu sync.Mutex
+	var events []Event
+	m := NewManager(runID, func(e Event) {
+		mu.Lock()
+		events = append(events, e)
+		mu.Unlock()
+		t.Logf("gen %d %-13s %s", e.Generation, e.Phase, e.Message)
+	})
+	m.Debounce = 300 * time.Millisecond
+	m.NewLab = func(id string, emit func(Event)) *Lab {
+		l := NewLab(id, emit)
+		l.Runner = ExecRunner{}
+		return l
+	}
+	t.Cleanup(func() { m.Close(context.Background()) })
+	wait := func(p Phase, gen int) {
+		t.Helper()
+		deadline := time.Now().Add(8 * time.Minute)
+		for time.Now().Before(deadline) {
+			mu.Lock()
+			for _, e := range events {
+				if e.Phase == p && e.Generation == gen {
+					mu.Unlock()
+					return
+				}
+			}
+			mu.Unlock()
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Fatalf("timed out waiting for %s in generation %d", p, gen)
+	}
+	containers := func() []string {
+		out, _ := exec.Command("docker", "ps", "-a", "--filter", "name=preflight-locallab-"+runID, "--format", "{{.Names}}").Output()
+		return strings.Fields(string(out))
+	}
+
+	// 1. First build.
+	m.Submit(Design{Bundle: testBundle(s3Bundle)})
+	wait(PhaseReady, 1)
+	first := m.Current()
+	if first == nil || len(containers()) != 1 {
+		t.Fatalf("after build 1: current=%v containers=%v", first, containers())
+	}
+
+	// 2. A change: rebuild, swap, old environment gone.
+	m.Submit(Design{Bundle: testBundle(strings.Replace(s3Bundle, `bucket = "assets"`, `bucket = "assets2"`, 1))})
+	wait(PhaseReady, 2)
+	if m.Current() == first || m.Current().Endpoint == first.Endpoint {
+		t.Error("the swap did not move to a separate environment")
+	}
+	if c := containers(); len(c) != 1 || !strings.HasSuffix(c[0], "-2") {
+		t.Errorf("after swap, containers = %v; want only generation 2", c)
+	}
+
+	// 3. A failing rebuild leaves generation 2 running.
+	good := m.Current()
+	m.Submit(Design{Bundle: testBundle(s3Bundle), StaticCheck: func(context.Context) error { return errors.New("forced failure") }})
+	wait(PhaseKeptPrevious, 3)
+	if m.Current() != good {
+		t.Error("a failed rebuild replaced the good environment")
+	}
+	if c := containers(); len(c) != 1 || !strings.HasSuffix(c[0], "-2") {
+		t.Errorf("after a failed rebuild, containers = %v; want only generation 2", c)
+	}
+
+	// 4. Cancel mid-build: wait until OpenTofu is running (init downloads the provider), then cancel.
+	m.Submit(Design{Bundle: testBundle(s3Bundle)})
+	for deadline := time.Now().Add(2 * time.Minute); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		mu.Lock()
+		applying := false
+		for _, e := range events {
+			if e.Generation == 4 && e.Phase == PhasePreflight && strings.HasPrefix(e.Message, "Preparing OpenTofu") {
+				applying = true
+			}
+		}
+		mu.Unlock()
+		if applying {
+			break
+		}
+	}
+	if err := m.Cancel(context.Background()); err != nil {
+		t.Fatalf("Cancel: %v", err)
+	}
+	wait(PhaseCancelled, 4)
+	if m.Current() != good {
+		t.Error("cancel replaced the good environment")
+	}
+	if c := containers(); len(c) != 1 || !strings.HasSuffix(c[0], "-2") {
+		t.Errorf("after cancel, containers = %v; want only generation 2", c)
+	}
+	if out, _ := exec.Command("pgrep", "-f", "preflight-locallab-[0-9]").Output(); len(strings.TrimSpace(string(out))) > 0 {
+		t.Errorf("tofu processes left running after cancel: %s", out)
+	}
+
+	// 5. Close removes everything.
+	if err := m.Close(context.Background()); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if c := containers(); len(c) != 0 {
+		t.Errorf("containers left after Close: %v", c)
+	}
+}

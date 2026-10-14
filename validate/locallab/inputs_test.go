@@ -227,3 +227,18 @@ func TestTeardownOverrides_OnlyDatabasesAndOnlyLocally(t *testing.T) {
 		t.Errorf("a bundle without a database got an override: %s", ov)
 	}
 }
+
+// A bundle that does not declare the generator's target variables gets no -var for them
+// (tofu rejects an undeclared variable); one that does gets all four.
+func TestTargetVars_OnlyDeclared(t *testing.T) {
+	if got := targetVars("http://127.0.0.1:1", map[string]bool{"region": true}); len(got) != 0 {
+		t.Errorf("undeclared variables were passed: %v", got)
+	}
+	all := map[string]bool{"preflight_target": true, "floci_endpoint": true, "floci_access_key": true, "floci_secret_key": true}
+	got := strings.Join(targetVars("http://127.0.0.1:1", all), " ")
+	for _, want := range []string{"-var=preflight_target=floci", "-var=floci_endpoint=http://127.0.0.1:1", "-var=floci_access_key=" + DummyAccessKey} {
+		if !strings.Contains(got, want) {
+			t.Errorf("targetVars lacks %q: %s", want, got)
+		}
+	}
+}
