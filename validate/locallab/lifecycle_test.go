@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"preflight/generate"
+	"preflight/golden/templates"
+	awsprovider "preflight/providers/aws"
 	"preflight/validate"
 )
 
@@ -391,5 +393,157 @@ func assertSeqLive(t *testing.T, events []Event) {
 		if e.Seq != i+1 {
 			t.Fatalf("event %d has seq %d", i, e.Seq)
 		}
+	}
+}
+
+// The static checks are the first gate: when they fail, no container is started, no
+// bundle is written and no tofu command runs.
+func TestLab_StaticCheckBlocksEverything(t *testing.T) {
+	r := &fakeRunner{applyOut: applyOK}
+	l, events := newTestLab(t, r, fakeFloci(t, validate.FlociVersion(), FlociAccount))
+	l.StaticCheck = func(context.Context) error { return fmt.Errorf("2 hard requirements unsatisfied") }
+
+	if _, err := l.Up(context.Background(), testBundle(s3Bundle)); err == nil {
+		t.Fatal("Up succeeded although the static checks failed")
+	}
+	if len(r.calls) != 0 {
+		t.Errorf("commands ran after a failed static check: %v", r.calls)
+	}
+	last := (*events)[len(*events)-1]
+	if last.Phase != PhaseFailed || last.Error == nil || last.Error.Code != CodeStaticCheckFailed ||
+		!strings.Contains(last.Error.Detail, "2 hard requirements unsatisfied") {
+		t.Errorf("last event = %+v; want failed/static_check_failed carrying the reason", last)
+	}
+	for _, e := range *events {
+		if e.Phase == PhaseApplying {
+			t.Errorf("applying event emitted after a failed static check: %+v", e)
+		}
+	}
+}
+
+// A passing static check changes nothing about the run.
+func TestLab_StaticCheckPassesThrough(t *testing.T) {
+	r := &fakeRunner{applyOut: applyOK}
+	l, _ := newTestLab(t, r, fakeFloci(t, validate.FlociVersion(), FlociAccount))
+	called := false
+	l.StaticCheck = func(context.Context) error { called = true; return nil }
+	if _, err := l.Up(context.Background(), testBundle(s3Bundle)); err != nil {
+		t.Fatalf("Up: %v", err)
+	}
+	if !called || !r.ran("apply") {
+		t.Errorf("static check called=%v, apply ran=%v", called, r.ran("apply"))
+	}
+}
+
+// Resource counts and timings come from OpenTofu's own -json stream, never invented.
+func TestLab_ApplyEventsCarryCountsAndTimings(t *testing.T) {
+	out := `{"type":"planned_change","change":{"action":"create","resource":{"addr":"aws_s3_bucket.a"}}}
+{"type":"planned_change","change":{"action":"create","resource":{"addr":"aws_s3_bucket.b"}}}
+{"type":"planned_change","change":{"action":"noop","resource":{"addr":"aws_s3_bucket.c"}}}
+{"type":"apply_start","hook":{"resource":{"addr":"aws_s3_bucket.a","resource_type":"aws_s3_bucket"}}}
+{"type":"apply_complete","hook":{"resource":{"addr":"aws_s3_bucket.a","resource_type":"aws_s3_bucket"},"elapsed_seconds":1.5}}
+{"type":"apply_start","hook":{"resource":{"addr":"aws_s3_bucket.b","resource_type":"aws_s3_bucket"}}}
+{"type":"apply_complete","hook":{"resource":{"addr":"aws_s3_bucket.b","resource_type":"aws_s3_bucket"},"elapsed_seconds":0.25}}
+`
+	r := &fakeRunner{applyOut: out}
+	l, events := newTestLab(t, r, fakeFloci(t, validate.FlociVersion(), FlociAccount))
+	if _, err := l.Up(context.Background(), testBundle(s3Bundle)); err != nil {
+		t.Fatalf("Up: %v", err)
+	}
+	var created []Event
+	for _, e := range *events {
+		if strings.HasPrefix(e.Message, "Created ") {
+			created = append(created, e)
+		}
+	}
+	if len(created) != 2 {
+		t.Fatalf("created events = %d, want 2", len(created))
+	}
+	if created[0].Total != 2 || created[0].Done != 1 || created[0].ElapsedMs != 1500 {
+		t.Errorf("first = total %d done %d elapsed %d; want 2/1/1500 (noop plan entries are not counted)", created[0].Total, created[0].Done, created[0].ElapsedMs)
+	}
+	if created[1].Total != 2 || created[1].Done != 2 || created[1].ElapsedMs != 250 {
+		t.Errorf("second = total %d done %d elapsed %d; want 2/2/250", created[1].Total, created[1].Done, created[1].ElapsedMs)
+	}
+}
+
+// Live, golden: every golden template's generated bundle is applied to the real pinned
+// Floci by real OpenTofu, outputs are read, and teardown leaves nothing behind. Opt-in
+// like TestLab_Live. A template Floci cannot apply is reported, not skipped silently:
+// that is exactly the second gate (ADR-007 section 1) doing its job.
+func TestLab_Live_GoldenTemplates(t *testing.T) {
+	if os.Getenv("PREFLIGHT_LOCALLAB_LIVE") == "" {
+		t.Skip("PREFLIGHT_LOCALLAB_LIVE not set")
+	}
+	for _, bin := range []string{"docker", "tofu"} {
+		if _, err := exec.LookPath(bin); err != nil {
+			t.Skip(bin + " not on PATH")
+		}
+	}
+	registry, err := awsprovider.Load()
+	if err != nil {
+		t.Fatalf("load registry: %v", err)
+	}
+	ids, err := templates.IDs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range ids {
+		t.Run(id, func(t *testing.T) {
+			tpl, err := templates.Load(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bundle, err := generate.Generate(tpl.Canvas, registry)
+			if err != nil {
+				t.Fatalf("generate: %v", err)
+			}
+			var events []Event
+			l := NewLab("golden-"+id+"-"+strconv.FormatInt(time.Now().UnixNano(), 36), func(e Event) { events = append(events, e) })
+			l.Runner = ExecRunner{}
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+			defer cancel()
+			t.Cleanup(func() { l.Down(context.Background()) })
+
+			res, err := l.Up(ctx, bundle)
+			last := events[len(events)-1]
+			if id == "three-tier-vpc" {
+				// Its security groups are not placed in a VPC: a real gap in the design,
+				// not something the lab may paper over with an invented network.
+				if err == nil || last.Error == nil || last.Error.Code != CodeInputsMissing {
+					t.Fatalf("three-tier-vpc: want a stop with %s, got err=%v last=%+v", CodeInputsMissing, err, last)
+				}
+				t.Logf("three-tier-vpc correctly stopped: %s", last.Error.Detail)
+				return
+			}
+			if err != nil {
+				for _, be := range last.BoxErrors {
+					t.Logf("box error: node=%s addr=%s raw=%s", be.NodeID, be.Address, be.Raw)
+				}
+				t.Fatalf("Up: %v (last event %+v)", err, last)
+			}
+			var maxTotal int
+			for _, e := range events {
+				maxTotal = max(maxTotal, e.Total)
+			}
+			t.Logf("%s applied: %d outputs, plan total %d", id, len(res.Outputs), maxTotal)
+			if (id == "event-driven" || id == "serverless-api") && len(res.Outputs) == 0 {
+				t.Errorf("%s: no apply outputs, so PC-169 would have nothing to inject", id)
+			}
+			if id == "event-driven" && !strings.Contains(string(res.Outputs["sqs_queue_jobs_url"]), "000000000000") {
+				t.Errorf("sqs url output = %s; want a Floci-account queue URL", res.Outputs["sqs_queue_jobs_url"])
+			}
+			if err := l.Down(ctx); err != nil {
+				for _, e := range events {
+					if e.Error != nil {
+						t.Logf("error event: %s %s: %s", e.Error.Code, e.Resource, e.Error.Detail)
+					}
+				}
+				t.Fatalf("Down: %v", err)
+			}
+			if out, _ := exec.Command("docker", "ps", "-aq", "--filter", "name="+ContainerName(l.RunID)).Output(); len(strings.TrimSpace(string(out))) > 0 {
+				t.Errorf("container %s still exists after Down", ContainerName(l.RunID))
+			}
+		})
 	}
 }

@@ -227,6 +227,50 @@ var forbiddenProviderSettings = []string{
 	"http_proxy", "https_proxy", "ec2_metadata_service_endpoint",
 }
 
+// generatedGatedAttrs are the only provider arguments from forbiddenProviderSettings a
+// bundle may set, and only with these exact expressions: the generator's provider block
+// (generate.providersTF), which is null unless var.preflight_target is "floci".
+var generatedGatedAttrs = map[string]string{
+	"access_key": `var.preflight_target == "floci" ? var.floci_access_key : null`,
+	"secret_key": `var.preflight_target == "floci" ? var.floci_secret_key : null`,
+}
+
+// generatedEndpointsFor is the generator's dynamic "endpoints" block for_each.
+const generatedEndpointsFor = `var.preflight_target == "floci" ? [var.floci_endpoint] : []`
+
+// exprText is expr's source text with whitespace collapsed.
+func exprText(src []byte, expr hcl.Expression) string {
+	r := expr.Range()
+	if r.Start.Byte < 0 || r.End.Byte > len(src) || r.Start.Byte > r.End.Byte {
+		return ""
+	}
+	return strings.Join(strings.Fields(string(src[r.Start.Byte:r.End.Byte])), " ")
+}
+
+// isGeneratedEndpoints reports whether body is exactly the generator's dynamic
+// "endpoints" block: for_each gated on var.preflight_target, and a content block whose
+// every argument is endpoints.value. Anything else could name its own URL.
+func isGeneratedEndpoints(src []byte, body hcl.Body) bool {
+	c, _, _ := body.PartialContent(&hcl.BodySchema{
+		Attributes: []hcl.AttributeSchema{{Name: "for_each"}},
+		Blocks:     []hcl.BlockHeaderSchema{{Type: "content"}},
+	})
+	fe, ok := c.Attributes["for_each"]
+	if !ok || exprText(src, fe.Expr) != generatedEndpointsFor || len(c.Blocks) != 1 {
+		return false
+	}
+	attrs, diags := c.Blocks[0].Body.JustAttributes()
+	if diags.HasErrors() || len(attrs) == 0 {
+		return false
+	}
+	for _, a := range attrs {
+		if exprText(src, a.Expr) != "endpoints.value" {
+			return false
+		}
+	}
+	return true
+}
+
 // CheckBundle refuses a bundle whose aws provider configuration could escape the
 // override: an aliased provider (overrides merge only into the matching block, so an
 // alias would be left on real AWS), or any setting that names its own identity or
@@ -252,6 +296,7 @@ func CheckBundle(dir string) error {
 		if diags.HasErrors() {
 			return refuse("bundle", "%s does not parse", name)
 		}
+		src := file.Bytes
 		content, _, _ := file.Body.PartialContent(providerSchema)
 		for _, blk := range content.Blocks {
 			if blk.Labels[0] != "aws" {
@@ -259,15 +304,28 @@ func CheckBundle(dir string) error {
 			}
 			attrs, _ := blk.Body.JustAttributes()
 			for _, setting := range forbiddenProviderSettings {
-				if _, ok := attrs[setting]; ok {
-					return refuse("bundle", "%s: provider \"aws\" sets %q; the local lab owns that setting", name, setting)
+				a, ok := attrs[setting]
+				if !ok {
+					continue
 				}
+				// The generator's own provider block (ADR-008 section 6) gates the
+				// dummy keys on var.preflight_target. Exactly that expression is
+				// accepted; the lab forces the variables on the command line and the
+				// override file replaces the setting regardless.
+				if want, gated := generatedGatedAttrs[setting]; gated && exprText(src, a.Expr) == want {
+					continue
+				}
+				return refuse("bundle", "%s: provider \"aws\" sets %q; the local lab owns that setting", name, setting)
 			}
 			inner, _, _ := blk.Body.PartialContent(&hcl.BodySchema{Blocks: []hcl.BlockHeaderSchema{
 				{Type: "assume_role"}, {Type: "assume_role_with_web_identity"}, {Type: "endpoints"},
+				{Type: "dynamic", LabelNames: []string{"type"}},
 			}})
-			if len(inner.Blocks) > 0 {
-				return refuse("bundle", "%s: provider \"aws\" has a %q block; the local lab owns that setting", name, inner.Blocks[0].Type)
+			for _, ib := range inner.Blocks {
+				if ib.Type == "dynamic" && len(ib.Labels) == 1 && ib.Labels[0] == "endpoints" && isGeneratedEndpoints(src, ib.Body) {
+					continue
+				}
+				return refuse("bundle", "%s: provider \"aws\" has a %q block; the local lab owns that setting", name, ib.Type)
 			}
 		}
 	}

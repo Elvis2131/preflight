@@ -55,11 +55,13 @@ const (
 
 // Error codes a failed Event can carry, besides CodeGuardRefused.
 const (
-	CodeFlociUnavailable = "floci_unavailable" // Floci did not start or never became healthy
-	CodeInitFailed       = "init_failed"       // tofu init failed
-	CodeApplyFailed      = "apply_failed"      // tofu apply failed; BoxErrors says where
-	CodeDestroyFailed    = "destroy_failed"    // tofu destroy failed; the container is still removed
-	CodeInternal         = "internal"          // anything else (a file could not be written, ...)
+	CodeStaticCheckFailed = "static_check_failed" // the static checks blocked the apply; nothing was started
+	CodeFlociUnavailable  = "floci_unavailable"   // Floci did not start or never became healthy
+	CodeInitFailed        = "init_failed"         // tofu init failed
+	CodeInputsMissing     = "inputs_missing"      // a required input has no local value; nothing was started
+	CodeApplyFailed       = "apply_failed"        // tofu apply failed; BoxErrors says where
+	CodeDestroyFailed     = "destroy_failed"      // tofu destroy failed; the container is still removed
+	CodeInternal          = "internal"            // anything else (a file could not be written, ...)
 )
 
 // EventError is why a failed Event failed. Detail is scrubbed and never carries a
@@ -85,6 +87,12 @@ type Event struct {
 	NodeID   string      `json:"nodeId,omitempty"`
 	Message  string      `json:"message"`
 	Error    *EventError `json:"error,omitempty"`
+	// Total and Done are resource counts during apply: Total is how many resources the
+	// plan will change (0 when OpenTofu did not report a plan), Done how many have been
+	// created so far. ElapsedMs is how long the resource took, as OpenTofu measured it.
+	Total     int   `json:"total,omitempty"`
+	Done      int   `json:"done,omitempty"`
+	ElapsedMs int64 `json:"elapsedMs,omitempty"`
 	// BoxErrors is set on an apply_failed event: every apply error, linked to its canvas
 	// node where the generator's address map allows (applyerr.Map, PC-166).
 	BoxErrors []applyerr.BoxError `json:"boxErrors,omitempty"`
@@ -96,6 +104,9 @@ type Result struct {
 	FlociVersion string                     // the version Floci reported; equals the pin
 	TofuVersion  string                     // the OpenTofu version that ran the apply
 	Outputs      map[string]json.RawMessage // `tofu output -json`, values only
+	// Inputs are the placeholder values the lab supplied for variables the design does not
+	// state (ADR-008 section 5), each tagged assumed. Sensitive values are hidden.
+	Inputs []FilledInput
 }
 
 // Runner runs one external command. Tests replace it; production uses ExecRunner.
@@ -143,14 +154,20 @@ type Lab struct {
 	Runner       Runner        // default ExecRunner{}
 	HTTP         *http.Client  // default a client with a 5s timeout
 	Emit         func(Event)   // receives every event, in Seq order; may be nil
-	Now          func() time.Time
+	// StaticCheck is the first gate (ADR-007): the existing assessment engine run over
+	// the design. A non-nil error blocks the whole run before a bundle is written, a
+	// container started or a tofu command run. Floci and apply errors are the second gate.
+	StaticCheck func(ctx context.Context) error
+	Now         func() time.Time
 
 	mu        sync.Mutex
 	seq       int
 	dir       string
 	container string
 	endpoint  string
-	attempted bool // an apply ran, so there may be something for tofu to destroy
+	attempted bool   // an apply ran, so there may be something for tofu to destroy
+	fixDir    string // working directory of the stand-ins stage; "" when none ran
+	fixDone   bool   // the stand-ins apply ran, so there may be something to destroy
 }
 
 // NewLab returns a Lab with production defaults.
@@ -224,6 +241,14 @@ func (l *Lab) Up(ctx context.Context, b generate.Bundle) (*Result, error) {
 	l.defaults()
 	scrub := applyerr.NewScrubber(nil)
 
+	// 0. First gate: the static checks.
+	if l.StaticCheck != nil {
+		l.emit(Event{Phase: PhasePreflight, Message: "Checking your design"})
+		if err := l.StaticCheck(ctx); err != nil {
+			return nil, l.fail(CodeStaticCheckFailed, "", "Static checks blocked the build: "+scrub.Scrub(err.Error()), err)
+		}
+	}
+
 	// 1. Bundle on disk, in a directory this run owns.
 	l.emit(Event{Phase: PhasePreflight, Message: "Writing the generated bundle"})
 	dir, err := os.MkdirTemp("", "preflight-locallab-*")
@@ -242,6 +267,23 @@ func (l *Lab) Up(ctx context.Context, b generate.Bundle) (*Result, error) {
 		}
 	}
 
+	// 1b. Inputs the design does not state. A variable the lab has no value for stops the
+	// run here, before Floci starts, naming the node it belongs to.
+	tfvars, filled, missing, fx, err := BuildInputs(dir, l.Region, b.Addresses)
+	if err != nil {
+		return nil, l.fail(CodeInternal, "", "could not read the bundle's inputs", err)
+	}
+	if len(missing) > 0 {
+		names := make([]string, len(missing))
+		for i, m := range missing {
+			names[i] = m.Variable
+		}
+		first := missing[0]
+		l.emit(Event{Phase: PhaseFailed, Resource: first.Address, NodeID: first.NodeID, Message: "The local build needs values Preflight cannot supply",
+			Error: &EventError{Code: CodeInputsMissing, Resource: first.Address,
+				Detail: "No local value for required input(s): " + strings.Join(names, ", ")}})
+		return nil, errors.New("locallab: required inputs missing: " + strings.Join(names, ", "))
+	}
 	// 2. Floci, published on loopback only.
 	l.emit(Event{Phase: PhasePreflight, Message: "Starting Floci " + l.FlociVersion})
 	port := l.Port
@@ -277,8 +319,26 @@ func (l *Lab) Up(ctx context.Context, b generate.Bundle) (*Result, error) {
 		return nil, l.fail(CodeInternal, "", "could not write the provider override", err)
 	}
 
+	// 3b. Stand-ins, then the inputs file (which needs their IDs).
+	if fx.Any() {
+		ids, err := l.applyFixtures(ctx, fx, override, env, scrub)
+		if err != nil {
+			return nil, err
+		}
+		tfvars = substituteFixtures(tfvars, fx, ids)
+	}
+	if err := writeInputs(dir, tfvars); err != nil {
+		return nil, l.fail(CodeInternal, "", "could not write the local inputs", err)
+	}
+	if ov, entries := teardownOverrides(b.Addresses); ov != nil {
+		if err := os.WriteFile(filepath.Join(dir, teardownOverrideFileName), ov, 0o600); err != nil {
+			return nil, l.fail(CodeInternal, "", "could not write the local teardown settings", err)
+		}
+		filled = append(filled, entries...)
+	}
+
 	// 4. OpenTofu: record the version, init, apply.
-	res := &Result{Endpoint: endpoint, FlociVersion: l.FlociVersion}
+	res := &Result{Endpoint: endpoint, FlociVersion: l.FlociVersion, Inputs: filled}
 	var ver bytes.Buffer
 	if err := l.Runner.Run(ctx, dir, env, &ver, l.TofuBin, "version", "-json"); err == nil {
 		var v struct {
@@ -307,7 +367,7 @@ func (l *Lab) Up(ctx context.Context, b generate.Bundle) (*Result, error) {
 		defer close(streamed)
 		l.streamApply(io.TeeReader(pr, &log), nodeByAddr)
 	}()
-	applyErr := l.Runner.Run(ctx, dir, env, pw, l.TofuBin, "apply", "-json", "-auto-approve", "-input=false")
+	applyErr := l.Runner.Run(ctx, dir, env, pw, l.TofuBin, append([]string{"apply", "-json", "-auto-approve", "-input=false"}, targetVars(endpoint)...)...)
 	pw.Close()
 	<-streamed
 	if applyErr != nil {
@@ -343,14 +403,19 @@ func (l *Lab) Up(ctx context.Context, b generate.Bundle) (*Result, error) {
 func (l *Lab) streamApply(r io.Reader, nodeByAddr map[string]string) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64<<10), 4<<20)
+	total, done := 0, 0
 	for sc.Scan() {
 		var line struct {
-			Type string `json:"type"`
+			Type   string `json:"type"`
+			Change struct {
+				Action string `json:"action"`
+			} `json:"change"`
 			Hook struct {
 				Resource struct {
 					Addr         string `json:"addr"`
 					ResourceType string `json:"resource_type"`
 				} `json:"resource"`
+				ElapsedSeconds float64 `json:"elapsed_seconds"`
 			} `json:"hook"`
 		}
 		if json.Unmarshal(sc.Bytes(), &line) != nil {
@@ -358,10 +423,16 @@ func (l *Lab) streamApply(r io.Reader, nodeByAddr map[string]string) {
 		}
 		rs := line.Hook.Resource
 		switch line.Type {
+		case "planned_change":
+			if a := line.Change.Action; a != "noop" && a != "no-op" && a != "read" {
+				total++
+			}
 		case "apply_start":
-			l.emit(Event{Phase: PhaseApplying, Service: rs.ResourceType, Resource: rs.Addr, NodeID: nodeByAddr[rs.Addr], Message: "Creating " + rs.Addr})
+			l.emit(Event{Phase: PhaseApplying, Service: rs.ResourceType, Resource: rs.Addr, NodeID: nodeByAddr[rs.Addr], Message: "Creating " + rs.Addr, Total: total, Done: done})
 		case "apply_complete":
-			l.emit(Event{Phase: PhaseApplying, Service: rs.ResourceType, Resource: rs.Addr, NodeID: nodeByAddr[rs.Addr], Message: "Created " + rs.Addr})
+			done++
+			l.emit(Event{Phase: PhaseApplying, Service: rs.ResourceType, Resource: rs.Addr, NodeID: nodeByAddr[rs.Addr], Message: "Created " + rs.Addr,
+				Total: total, Done: done, ElapsedMs: int64(line.Hook.ElapsedSeconds * 1000)})
 		}
 	}
 	_, _ = io.Copy(io.Discard, r) // never block the writer
@@ -373,7 +444,8 @@ func (l *Lab) Down(ctx context.Context) error {
 	l.defaults()
 	l.mu.Lock()
 	dir, container, endpoint, attempted := l.dir, l.container, l.endpoint, l.attempted
-	l.dir, l.container, l.attempted = "", "", false
+	fixDir, fixDone := l.fixDir, l.fixDone
+	l.dir, l.container, l.attempted, l.fixDir, l.fixDone = "", "", false, "", false
 	l.mu.Unlock()
 	if dir == "" && container == "" {
 		return nil
@@ -388,9 +460,21 @@ func (l *Lab) Down(ctx context.Context) error {
 		env := Env(l.Region)
 		if err := Check(ctx, l.HTTP, GuardInput{Endpoint: endpoint, Env: env, BundleDir: dir, FlociVersion: l.FlociVersion}); err != nil {
 			destroyErr = l.fail(CodeGuardRefused, "", err.Error(), err)
-		} else if err := l.Runner.Run(ctx, dir, env, io.Discard, l.TofuBin, "destroy", "-auto-approve", "-input=false", "-no-color"); err != nil {
+		} else if err := l.Runner.Run(ctx, dir, env, io.Discard, l.TofuBin, append([]string{"destroy", "-auto-approve", "-input=false", "-no-color"}, targetVars(endpoint)...)...); err != nil {
 			destroyErr = l.fail(CodeDestroyFailed, "", "OpenTofu destroy failed: "+applyerr.NewScrubber(nil).Scrub(lastLines(stderrOf(err), 5)), err)
 		}
+	}
+	if fixDone && destroyErr == nil {
+		// The stand-ins go after the bundle, which may still refer to them.
+		env := Env(l.Region)
+		if err := Check(ctx, l.HTTP, GuardInput{Endpoint: endpoint, Env: env, BundleDir: dir, FlociVersion: l.FlociVersion}); err == nil {
+			if err := l.Runner.Run(ctx, fixDir, env, io.Discard, l.TofuBin, "destroy", "-auto-approve", "-input=false", "-no-color"); err != nil {
+				destroyErr = l.fail(CodeDestroyFailed, "", "OpenTofu destroy failed for the local stand-ins: "+applyerr.NewScrubber(nil).Scrub(lastLines(stderrOf(err), 5)), err)
+			}
+		}
+	}
+	if fixDir != "" {
+		_ = os.RemoveAll(fixDir)
 	}
 	if container != "" {
 		// Removal of a container that never started is not an error worth reporting.
@@ -401,6 +485,72 @@ func (l *Lab) Down(ctx context.Context) error {
 	}
 	l.emit(Event{Phase: PhaseTornDown, Message: "Local environment removed"})
 	return destroyErr
+}
+
+// targetVars selects the generated bundle's floci provider branch (ADR-008 section 6).
+// They are command-line -var flags, which outrank any .tfvars file in the bundle, and
+// carry only the dummy keys and the loopback endpoint CheckEndpoint already accepted.
+func targetVars(endpoint string) []string {
+	return []string{
+		"-var=preflight_target=floci",
+		"-var=floci_endpoint=" + endpoint,
+		"-var=floci_access_key=" + DummyAccessKey,
+		"-var=floci_secret_key=" + DummySecretKey,
+	}
+}
+
+// applyFixtures provisions the stand-ins in their own directory (their own state) on the
+// same Floci, and returns their IDs. Their provider block is the lab's override content
+// written as a plain file: the lab owns this directory entirely.
+func (l *Lab) applyFixtures(ctx context.Context, fx Fixtures, override []byte, env []string, scrub *applyerr.Scrubber) (map[string]string, error) {
+	l.emit(Event{Phase: PhasePreflight, Message: "Preparing local stand-ins the design does not state"})
+	fixDir, err := os.MkdirTemp("", "preflight-locallab-fixtures-*")
+	if err != nil {
+		return nil, l.fail(CodeInternal, "", "could not create a working directory for the stand-ins", err)
+	}
+	l.mu.Lock()
+	l.fixDir = fixDir
+	l.mu.Unlock()
+	if err := os.WriteFile(filepath.Join(fixDir, "provider.tf"), override, 0o600); err != nil {
+		return nil, l.fail(CodeInternal, "", "could not write the stand-ins' provider", err)
+	}
+	if err := os.WriteFile(filepath.Join(fixDir, "fixtures.tf"), fx.HCL(), 0o600); err != nil {
+		return nil, l.fail(CodeInternal, "", "could not write the stand-ins", err)
+	}
+	if err := l.Runner.Run(ctx, fixDir, env, io.Discard, l.TofuBin, "init", "-input=false", "-no-color"); err != nil {
+		return nil, l.fail(CodeInitFailed, "", "OpenTofu init failed for the local stand-ins: "+scrub.Scrub(lastLines(stderrOf(err), 5)), err)
+	}
+	l.mu.Lock()
+	l.fixDone = true
+	l.mu.Unlock()
+	if err := l.Runner.Run(ctx, fixDir, env, io.Discard, l.TofuBin, "apply", "-auto-approve", "-input=false", "-no-color"); err != nil {
+		return nil, l.fail(CodeApplyFailed, "", "Floci could not create the local stand-ins: "+scrub.Scrub(lastLines(stderrOf(err), 5)), err)
+	}
+	var out bytes.Buffer
+	if err := l.Runner.Run(ctx, fixDir, env, &out, l.TofuBin, "output", "-json"); err != nil {
+		return nil, l.fail(CodeApplyFailed, "", "could not read the local stand-ins' IDs", err)
+	}
+	var raw map[string]struct {
+		Value string `json:"value"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &raw); err != nil {
+		return nil, l.fail(CodeInternal, "", "unreadable stand-in outputs", err)
+	}
+	ids := make(map[string]string, len(raw))
+	for k, v := range raw {
+		ids[k] = v.Value
+	}
+	if (fx.Zone && ids["zone"] == "") || func() bool {
+		for i := 0; i < fx.EIPs; i++ {
+			if ids[fmt.Sprintf("eip_%d", i)] == "" {
+				return true
+			}
+		}
+		return false
+	}() {
+		return nil, l.fail(CodeApplyFailed, "", "the local stand-ins did not report their IDs", errors.New("locallab: missing fixture outputs"))
+	}
+	return ids, nil
 }
 
 func freeLoopbackPort() (int, error) {

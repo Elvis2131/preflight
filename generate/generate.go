@@ -280,11 +280,54 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 		return Bundle{}, sc.err
 	}
 
+	refs := make([]outputRef, 0, len(plan))
+	for _, p := range plan {
+		refs = append(refs, outputRef{typ: p.node.ServiceID, name: p.name})
+	}
+	if out := outputsTF(refs); out != nil {
+		b.Files["outputs.tf"] = finish(out)
+	}
 	b.Files["main.tf"] = finish(main.Bytes())
 	b.Files["preflight.tf"] = finish(pf.Bytes())
 	b.Files["variables.tf"] = finish(vars.Bytes())
 	b.Files["providers.tf"] = finish([]byte(providersTF(services)))
 	return b, nil
+}
+
+// outputAttrs are the attributes of each emitted resource type worth reading back after
+// an apply: the endpoints, ports, URLs and names an app needs to reach it (PC-169, and
+// the exported repo's outputs, PC-177). They are real resource attributes, so the same
+// output works on Floci, in an export and in a sandbox.
+var outputAttrs = map[string][]string{
+	"aws_sqs_queue":       {"url"},
+	"aws_dynamodb_table":  {"name"},
+	"aws_db_instance":     {"address", "port"},
+	"aws_lambda_function": {"function_name"},
+	"aws_lb":              {"dns_name"},
+}
+
+// outputRef is one resource that gets outputs: its type and its resource name.
+type outputRef struct{ typ, name string }
+
+// outputsTF writes outputs.tf for refs, in the plan's (sorted) order, or nil if no
+// emitted resource has an output attribute.
+func outputsTF(refs []outputRef) []byte {
+	f := hclwrite.NewEmptyFile()
+	n := 0
+	for _, r := range refs {
+		for _, attr := range outputAttrs[r.typ] {
+			if n > 0 {
+				f.Body().AppendNewline()
+			}
+			n++
+			name := strings.TrimPrefix(r.typ, "aws_") + "_" + r.name + "_" + attr
+			f.Body().AppendNewBlock("output", []string{name}).Body().SetAttributeTraversal("value", attrRef(r.typ+"."+r.name, attr))
+		}
+	}
+	if n == 0 {
+		return nil
+	}
+	return f.Bytes()
 }
 
 // WriteDir writes every bundle file into dir, which must already exist.

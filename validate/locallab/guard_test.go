@@ -151,6 +151,39 @@ resource "aws_s3_bucket" "b" { bucket = "x" }
 	}
 }
 
+// The generator's own provider block is accepted; any variation on it is not.
+func TestCheckBundle_GeneratedProviderShape(t *testing.T) {
+	const gen = `provider "aws" {
+  region = var.region
+
+  access_key = var.preflight_target == "floci" ? var.floci_access_key : null
+  secret_key = var.preflight_target == "floci" ? var.floci_secret_key : null
+
+  dynamic "endpoints" {
+    for_each = var.preflight_target == "floci" ? [var.floci_endpoint] : []
+    content {
+      s3  = endpoints.value
+      sqs = endpoints.value
+    }
+  }
+}
+`
+	if err := CheckBundle(bundle(t, gen)); err != nil {
+		t.Fatalf("generator's provider block refused: %v", err)
+	}
+	for name, src := range map[string]string{
+		"key always on":    strings.Replace(gen, `var.preflight_target == "floci" ? var.floci_access_key : null`, `var.floci_access_key`, 1),
+		"literal key":      strings.Replace(gen, `var.preflight_target == "floci" ? var.floci_secret_key : null`, `"AKIAREAL"`, 1),
+		"ungated for_each": strings.Replace(gen, `var.preflight_target == "floci" ? [var.floci_endpoint] : []`, `["x"]`, 1),
+		"literal url":      strings.Replace(gen, `sqs = endpoints.value`, `sqs = "https://sqs.us-east-1.amazonaws.com"`, 1),
+		"other dynamic":    strings.Replace(gen, `dynamic "endpoints"`, `dynamic "assume_role"`, 1),
+	} {
+		if err := CheckBundle(bundle(t, src)); !IsGuardRefusal(err) {
+			t.Errorf("%s: CheckBundle = %v; want a guard refusal", name, err)
+		}
+	}
+}
+
 // Layer 3: only an endpoint that answers as the pinned Floci passes.
 func TestVerifyIdentity(t *testing.T) {
 	want := validate.FlociVersion()
