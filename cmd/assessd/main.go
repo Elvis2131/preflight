@@ -49,6 +49,9 @@ func main() {
 
 	// PC-154: the reason worker (P2) is reached by URL only. P1 holds no API key and never reads
 	// one; with no URL the annotations endpoint simply reports `degraded` (not configured).
+	if u := os.Getenv("PREFLIGHT_RUNNERD_URL"); u != "" {
+		store.AttachRunner(u)
+	}
 	if u := os.Getenv("PREFLIGHT_REASOND_URL"); u != "" {
 		store.AttachReasonWorker(u)
 	}
@@ -75,10 +78,13 @@ func main() {
 	mux.HandleFunc("GET /sessions/{id}/code-privacy", server.GetCodePrivacyHandler(store))
 	mux.HandleFunc("PUT /sessions/{id}/code-privacy/consent", server.SetConsentHandler(store))
 	mux.HandleFunc("GET /sessions/{id}/code-privacy/runs", server.ListCodeRunsHandler(store))
+	mux.HandleFunc("GET /settings/floci", server.GetFlociSettingsHandler(store))
+	mux.HandleFunc("PUT /settings/floci", server.PutFlociSettingsHandler(store))
+	mux.HandleFunc("POST /settings/floci/check", server.CheckFlociHandler(store))
 	mux.HandleFunc("GET /catalog/services", server.ListServiceCatalogHandler())
 	mux.HandleFunc("GET /catalog/local-coverage", server.ListLocalCoverageHandler())
 	mux.HandleFunc("POST /canvas/derive", server.DeriveCanvasHandler())
-	mux.HandleFunc("POST /canvas/wiring", server.WiringHandler())
+	mux.HandleFunc("POST /canvas/wiring", server.WiringHandler(store))
 	mux.HandleFunc("GET /templates", server.ListTemplatesHandler())
 	mux.HandleFunc("GET /templates/{id}", server.GetTemplateHandler())
 	mux.HandleFunc("/openapi.json", server.OpenAPISpecHandler())

@@ -73,6 +73,9 @@ type AppWiring struct {
 	// Unreachable names resources the app has an edge to that have no value to inject (nothing
 	// was output for them), so the app is not told about them; one line each, in plain words.
 	Unreachable []string `json:"unreachable,omitempty"`
+	// Warnings are things worth knowing about how this app will reach the environment, such as an
+	// address the container cannot use. Set by the caller that knows the endpoint's setting.
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // OutputValues parses `tofu output -json` values (name -> JSON value) into strings.

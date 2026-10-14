@@ -41,6 +41,10 @@ type Store struct {
 	// reasonWorker is PC-154's handle on the reason worker (P2): nil unless AttachReasonWorker
 	// is called. It holds a URL only — never a key (P1 holds no credentials).
 	reasonWorker *ReasonWorker
+
+	// runner is PC-181's handle on the runner (P3), used only for the Floci connection test: nil
+	// unless AttachRunner is called. It holds a URL only.
+	runner *RunnerClient
 }
 
 // AttachPricingStore wires PC-117's cost computation into this Store — /assess reads
@@ -114,7 +118,10 @@ CREATE TABLE IF NOT EXISTS scenarios (
 	if err := s.migrateAnnotations(); err != nil {
 		return err
 	}
-	return s.migrateCodePrivacy()
+	if err := s.migrateCodePrivacy(); err != nil {
+		return err
+	}
+	return s.migrateSettings()
 }
 
 // EnsureSession creates sessionID if it does not already exist. Idempotent — a caller

@@ -40,7 +40,7 @@ func TestWiringHandler_PreviewForARealTemplate_AndRejectsABadLink(t *testing.T) 
 	doc, linked := linkedTemplate(t, "event-driven")
 	body, _ := json.Marshal(server.WiringRequest{Canvas: doc})
 	rec := httptest.NewRecorder()
-	server.WiringHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/canvas/wiring", bytes.NewReader(body)))
+	server.WiringHandler(nil).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/canvas/wiring", bytes.NewReader(body)))
 	if rec.Code != 200 {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
 	}

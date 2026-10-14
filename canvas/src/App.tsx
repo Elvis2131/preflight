@@ -29,6 +29,7 @@ import { serialize } from "./serialize";
 import { TemplateConfirmation } from "./TemplateConfirmation";
 import { ConnectionPicker } from "./ConnectionPicker";
 import { ThemeToggle } from "./ThemeToggle";
+import { SettingsPanel } from "./SettingsPanel";
 import { GoldenNode } from "./GoldenNode";
 import { Inspector } from "./Inspector";
 import { CONTAINER_SIZE, containerRank } from "./containment";
@@ -225,6 +226,7 @@ function CanvasInner() {
   // canvas, the workload form, the session id and latestVersion below — so switching
   // modes can never lose the design or which session/version is being looked at.
   const [mode, setMode] = useState<Mode>("design");
+  const [showSettings, setShowSettings] = useState(false);
   const caps = capabilities(mode);
   // latestVersion is the newest version this session has stored (set whenever a mode
   // assesses the current design); null until something has been assessed.
@@ -998,13 +1000,19 @@ function CanvasInner() {
             </button>
           ))}
         </nav>
-        <div className="navigation-footer"><ThemeToggle /><span className="rail-avatar" title="Local workspace">PF</span></div>
+        <div className="navigation-footer">
+          <button className="theme-toggle" data-testid="open-settings" aria-label="Settings" title="Settings" onClick={() => setShowSettings(true)}>
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 00.3 1.9l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.9-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.9.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.9 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.9l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.9.3h0a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5h0a1.7 1.7 0 001.9-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.9v0a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z" /></svg>
+          </button>
+          <ThemeToggle /><span className="rail-avatar" title="Local workspace">PF</span>
+        </div>
       </aside>
       <main className="workspace-main" id="main-content" tabIndex={-1}>
         <header className="workspace-header">
           <div className="workspace-breadcrumb"><span className="header-product">Preflight</span><span aria-hidden>/</span><strong>Architecture workspace</strong></div><span className="header-mode">{MODES.find((m) => m.id === mode)?.label}</span>
           <span className="session-pill" data-testid="session-label">session {sessionIDRef.current.slice(0, 8)} · {latestVersion === null ? "no version assessed yet" : `latest v${latestVersion}`}</span>
         </header>
+      {showSettings && <SettingsPanel onClose={() => setShowSettings(false)} />}
       {mode === "report" ? (
         <ReportView sessionID={sessionIDRef.current} onReprice={repriceCurrentDesign} />
       ) : mode === "analyze" ? (

@@ -199,3 +199,69 @@ Reasoning, against ADR-003:
   what codegen needs. Reopen §3's "usable with either" promise.
 - **Anything in P1 needs to drive Docker, OpenTofu or Floci directly.** That is a
   request to reopen §6 and ADR-003, never a routine implementation choice.
+
+## Amendment 2026-10-14 (PC-181): a Floci server the user names
+
+**Status:** Accepted. Amends §4 (one environment, swapped) and the local-lab guard's
+endpoint layer. Everything else in this ADR stands.
+
+### Context
+
+§1 assumes Floci runs on the machine Preflight runs on, as a container Preflight starts
+and removes. A user may want to run it elsewhere: a shared box, a bigger machine, a host
+with a Docker socket the laptop does not expose. The local-lab guard (PC-179) holds the
+endpoint to loopback, so that is not possible today.
+
+### Decision
+
+1. **Two modes, chosen in Settings, stored by P1.** *Managed* (the default and unchanged):
+   Preflight starts and removes its own container. *External*: Preflight applies to a Floci
+   server at an address the user gives and never starts a Floci of its own.
+2. **The guard's endpoint layer differs by mode; the others do not.**
+   - Managed keeps the strict loopback rule.
+   - External is held to one shared set of shape rules (`providers/aws.NormalizeFlociEndpoint`),
+     applied by P1 when the address is saved and again by P3 whenever it is used: `http` or
+     `https`, `host:port` only, no username, password, path or query, and never an AWS
+     hostname (`*.amazonaws.com[.cn]`, `*.api.aws`, `*.aws`, `*.aws.dev`), a link-local or
+     instance-metadata address, an unspecified or a multicast address. A hostname is accepted
+     here although the managed rule refuses one: the managed rule exists because DNS can
+     change under a loopback promise, and an external address makes no such promise.
+   - **The identity layer is mandatory and is what actually protects against real AWS.** The
+     endpoint must report the pinned Floci version at `/_floci/health` and STS must return
+     Floci's account `000000000000`. Real AWS cannot pass both. The shape rules refuse what
+     should never be asked; the identity check decides what may be used.
+   - The credentials layer (dummy keys only, no AWS_* from the parent) and the bundle layer
+     (nothing in a design can name its own endpoint or identity) are unchanged.
+3. **A shared server holds one environment at a time.** §4's "build the new one alongside the
+   old, then swap" needs two isolated environments, and on one server they would create the
+   same resource names in the same place. With an external server the manager removes the
+   previous environment first (after the design has passed its static checks, so a design that
+   fails them costs nothing), says so, and a failed rebuild leaves nothing running. There is no
+   last-good fallback in this mode. This is a stated loss of §4's guarantee, not a bug.
+4. **Apps reach the same server.** The wiring plan gives apps the configured address as
+   `AWS_ENDPOINT_URL`, the container guard accepts exactly that address and no other, and the
+   managed-network join is skipped. An address on this machine is flagged: inside a container,
+   `localhost` is the container.
+5. **The connection test runs in P3.** P1 makes no external calls (ADR-003). P3 gains one
+   loopback-only HTTP route, `POST /v1/floci/check`, that runs the shape rules, one reachability
+   probe and the identity check, and sends nothing from any design. Because a web page can post
+   to a localhost port, the route requires `Content-Type: application/json` and a custom header
+   and sends no CORS headers, so a browser cannot call it cross-origin.
+
+### Consequences
+
+- The local-coverage record (PC-178, `validate/locallab/probe/coverage.json`) describes the
+  Floci Preflight starts, with no Docker socket. A different server may support more (a host
+  that gives Floci Docker runs RDS as a real database) or less. The UI says so; coverage for an
+  external server is not probed and is not claimed.
+- Nothing about an external server's own security is checked. It is a Floci that answers as
+  the pinned version, nothing more. Preflight sends it only dummy credentials.
+- Resources from a failed teardown can remain on a shared server, and the failure says so.
+- `https` addresses use the system's certificate trust; a self-signed certificate is not
+  accepted, and nothing here adds a way to skip verification.
+
+### Revisit trigger
+
+- **Two people share one server.** One environment at a time then becomes a conflict between
+  users, not just between builds. The answer is per-run isolation on the server (separate
+  accounts or namespaces), which Floci would have to offer; reopen decision 3 then.

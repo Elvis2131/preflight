@@ -698,3 +698,55 @@ export interface AppWiring {
 export function planWiring(canvas: CanvasDocument, outputs?: Record<string, string>, baseURL: string = ASSESSD_BASE_URL): Promise<AppWiring[]> {
   return postJSON(`${baseURL}/canvas/wiring`, { canvas, ...(outputs ? { outputs } : {}) });
 }
+
+// ---- PC-181: where Floci runs --------------------------------------------------------------
+// Mirrors server/settings.go. The server shape-checks and stores the choice; the connection
+// test is run by the runner (P3). The canvas only shows what they say.
+
+export interface FlociSettings {
+  mode: "managed" | "external";
+  endpoint?: string;
+  warnings?: string[];
+}
+
+// FlociCheck: ok false is a normal outcome (this server is not usable), with the layer that
+// refused: "endpoint" (the address itself), "reachability" or "identity".
+export interface FlociCheck {
+  ok: boolean;
+  managed?: boolean;
+  layer?: "endpoint" | "reachability" | "identity";
+  message: string;
+  flociVersion?: string;
+}
+
+export function getFlociSettings(baseURL: string = ASSESSD_BASE_URL): Promise<FlociSettings> {
+  return getJSON(`${baseURL}/settings/floci`);
+}
+
+export async function putFlociSettings(s: { mode: "managed" | "external"; endpoint?: string }, baseURL: string = ASSESSD_BASE_URL): Promise<FlociSettings> {
+  const res = await fetch(`${baseURL}/settings/floci`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(s) });
+  if (!res.ok) {
+    const text = await res.text();
+    let message = `${res.status} ${res.statusText}`;
+    try {
+      const parsed = JSON.parse(text) as { message?: string };
+      if (parsed.message) message = parsed.message;
+    } catch { /* keep the status line */ }
+    throw new Error(message);
+  }
+  return res.json();
+}
+
+export async function checkFlociConnection(endpoint?: string, baseURL: string = ASSESSD_BASE_URL): Promise<FlociCheck> {
+  const res = await fetch(`${baseURL}/settings/floci/check`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(endpoint ? { endpoint } : {}) });
+  if (!res.ok) {
+    const text = await res.text();
+    let message = `${res.status} ${res.statusText}`;
+    try {
+      const parsed = JSON.parse(text) as { message?: string };
+      if (parsed.message) message = parsed.message;
+    } catch { /* keep the status line */ }
+    throw new Error(message);
+  }
+  return res.json();
+}

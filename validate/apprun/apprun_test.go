@@ -252,3 +252,57 @@ func TestContainerName_IsSafeAndDeterministic(t *testing.T) {
 		t.Errorf("container name = %q", got)
 	}
 }
+
+// A Floci server the user named (PC-181): the apps get exactly that address, nothing is joined
+// to a network, and no other address passes the guard.
+func TestStart_External_UsesTheConfiguredServerOnly(t *testing.T) {
+	ext := "http://10.0.0.5:4566"
+	env := []string{"AWS_ENDPOINT_URL=" + ext, "AWS_ACCESS_KEY_ID=test", "AWS_SECRET_ACCESS_KEY=test", "PREFLIGHT_QUEUE_JOBS_URL=" + ext + "/000000000000/jobs"}
+	r := &fakeRunner{}
+	run := rt(r)
+	run.ExternalEndpoint = ext
+	if _, err := run.Start(context.Background(), "ignored", []App{{NodeID: "api", Image: "i", Env: env}}); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if got := strings.Join(r.subs(), ","); got != "network create,run" {
+		t.Errorf("docker sequence = %s; want no `network connect`: the server is not a container of ours", got)
+	}
+	if err := run.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range r.calls {
+		if len(c.args) > 2 && c.args[1] == "network" && c.args[2] == "disconnect" {
+			t.Error("Stop detached a Floci that Preflight did not attach")
+		}
+	}
+	// Any other endpoint is refused, including the managed alias and real AWS.
+	for name, bad := range map[string]string{
+		"the managed alias":    "http://floci:4566",
+		"another host":         "http://10.0.0.6:4566",
+		"another port":         "http://10.0.0.5:9999",
+		"the same host, https": "https://10.0.0.5:4566",
+		"real AWS":             "https://sqs.us-east-1.amazonaws.com",
+		"a path on the server": ext + "/other",
+	} {
+		r := &fakeRunner{}
+		run := rt(r)
+		run.ExternalEndpoint = ext
+		_, err := run.Start(context.Background(), "x", []App{{NodeID: "api", Image: "i", Env: []string{"AWS_ENDPOINT_URL=" + bad}}})
+		if err == nil || len(r.calls) != 0 {
+			t.Errorf("%s: err=%v calls=%v; want a refusal before docker", name, err, r.subs())
+		}
+	}
+	// The configured address itself must be a valid one.
+	for _, bad := range []string{"https://sts.amazonaws.com:443", "http://169.254.169.254:80", "http://u:p@10.0.0.5:4566"} {
+		r := &fakeRunner{}
+		run := rt(r)
+		run.ExternalEndpoint = bad
+		if _, err := run.Start(context.Background(), "x", []App{{NodeID: "api", Image: "i", Env: goodEnv}}); err == nil || len(r.calls) != 0 {
+			t.Errorf("a configured endpoint of %q was accepted", bad)
+		}
+	}
+	// The managed rule is unchanged: the external address is not accepted without being configured.
+	if err := CheckEnv([]string{"AWS_ENDPOINT_URL=" + ext}); err == nil {
+		t.Error("the managed guard accepted a non-alias endpoint")
+	}
+}

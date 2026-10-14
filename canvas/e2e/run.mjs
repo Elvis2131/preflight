@@ -77,6 +77,11 @@ try {
     process.env.STUB_CONTROL = control;
     start("stubreasond", "go", ["run", "./tests/e2e/stubreasond"], { cwd: root, env: { ...process.env, PREFLIGHT_REASOND_PORT: stubPort, STUB_CONTROL: control } });
     env.PREFLIGHT_REASOND_URL = `http://localhost:${stubPort}`;
+    // PC-181: the REAL runner (P3), for the Settings screen's "Test connection". Loopback only.
+    const runnerPort = "8097";
+    start("runnerd", "go", ["run", "./cmd/runnerd"], { cwd: root, env: { ...process.env, PREFLIGHT_RUNNERD_PORT: runnerPort } });
+    env.PREFLIGHT_RUNNERD_URL = `http://127.0.0.1:${runnerPort}`;
+    process.env.RUNNERD_URL = env.PREFLIGHT_RUNNERD_URL;
     start("assessd", "go", ["run", "./cmd/assessd"], { cwd: root, env });
     // Own dep-optimizer cache, so this Vite never shares node_modules/.vite with a dev server
     // that is already running from canvas/.
@@ -84,6 +89,7 @@ try {
   }
   try {
     await waitFor(`${api}/templates`, "assessd");
+    if (spawnServers) await waitFor(`${process.env.RUNNERD_URL}/healthz`, "runnerd");
     await waitFor(ui, "the Vite dev server");
   } catch (err) {
     dumpLogs();

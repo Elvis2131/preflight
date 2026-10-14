@@ -157,6 +157,10 @@ type Lab struct {
 	Runner       Runner        // default ExecRunner{}
 	HTTP         *http.Client  // default a client with a 5s timeout
 	Emit         func(Event)   // receives every event, in Seq order; may be nil
+	// ExternalEndpoint, when set, is a Floci server the user named (PC-181): the lab applies to it
+	// instead of starting a container, and Down only destroys what Up created. It is held to the
+	// shared shape rules and, as always, to the identity check; it is not held to loopback.
+	ExternalEndpoint string
 	// StaticCheck is the first gate (ADR-007): the existing assessment engine run over
 	// the design. A non-nil error blocks the whole run before a bundle is written, a
 	// container started or a tofu command run. Floci and apply errors are the second gate.
@@ -169,6 +173,7 @@ type Lab struct {
 	container string
 	endpoint  string
 	attempted bool            // an apply ran, so there may be something for tofu to destroy
+	external  bool            // the endpoint is a Floci server the user named, not a container this lab owns
 	fixDir    string          // working directory of the stand-ins stage; "" when none ran
 	fixDone   bool            // the stand-ins apply ran, so there may be something to destroy
 	declared  map[string]bool // variables the bundle declares; decides which -var flags are passed
@@ -305,33 +310,56 @@ func (l *Lab) Up(ctx context.Context, b generate.Bundle) (*Result, error) {
 				Detail: "No local value for required input(s): " + strings.Join(names, ", ")}})
 		return nil, errors.New("locallab: required inputs missing: " + strings.Join(names, ", "))
 	}
-	// 2. Floci, published on loopback only.
-	l.emit(Event{Phase: PhasePreflight, Message: "Starting Floci " + l.FlociVersion})
-	port := l.Port
-	if port == 0 {
-		if port, err = freeLoopbackPort(); err != nil {
-			return nil, l.fail(CodeFlociUnavailable, "", "no free loopback port for Floci", err)
+	// 2. Floci: either the managed container, published on loopback only, or the server the user named.
+	external := l.ExternalEndpoint != ""
+	var endpoint string
+	if external {
+		u, err := CheckEndpointFor(l.ExternalEndpoint, true)
+		if err != nil {
+			return nil, l.fail(CodeGuardRefused, "", err.Error(), err)
 		}
-	}
-	endpoint := "http://127.0.0.1:" + strconv.Itoa(port)
-	name := ContainerName(l.RunID)
-	l.mu.Lock()
-	l.container, l.endpoint = name, endpoint
-	l.mu.Unlock()
-	if err := l.Runner.Run(ctx, "", nil, io.Discard, "docker", FlociRunArgs(name, port, l.FlociImage)...); err != nil {
-		return nil, l.fail(CodeFlociUnavailable, "", "Floci did not start: "+scrub.Scrub(stderrOf(err)), err)
-	}
-	if err := waitHealthy(ctx, l.HTTP, endpoint, l.StartTimeout); err != nil {
-		return nil, l.fail(CodeFlociUnavailable, "", "Floci did not become healthy within "+l.StartTimeout.String(), err)
+		endpoint = u.String()
+		l.mu.Lock()
+		l.endpoint = endpoint
+		l.mu.Unlock()
+		l.emit(Event{Phase: PhasePreflight, Message: "Using the Floci server at " + u.Host})
+		// A server the user named should already be running, so there is nothing to wait for: one
+		// probe tells "nothing is there" (floci_unavailable) from "something answered", and the
+		// identity check below says precisely what answered if it is not the pinned Floci.
+		if err := reachable(ctx, l.HTTP, endpoint); err != nil {
+			return nil, l.fail(CodeFlociUnavailable, "", unreachableReason(u.Host, err), err)
+		}
+	} else {
+		l.emit(Event{Phase: PhasePreflight, Message: "Starting Floci " + l.FlociVersion})
+		port := l.Port
+		if port == 0 {
+			if port, err = freeLoopbackPort(); err != nil {
+				return nil, l.fail(CodeFlociUnavailable, "", "no free loopback port for Floci", err)
+			}
+		}
+		endpoint = "http://127.0.0.1:" + strconv.Itoa(port)
+		name := ContainerName(l.RunID)
+		l.mu.Lock()
+		l.container, l.endpoint = name, endpoint
+		l.mu.Unlock()
+		if err := l.Runner.Run(ctx, "", nil, io.Discard, "docker", FlociRunArgs(name, port, l.FlociImage)...); err != nil {
+			return nil, l.fail(CodeFlociUnavailable, "", "Floci did not start: "+scrub.Scrub(stderrOf(err)), err)
+		}
+		if err := waitHealthy(ctx, l.HTTP, endpoint, l.StartTimeout); err != nil {
+			return nil, l.fail(CodeFlociUnavailable, "", "Floci did not become healthy within "+l.StartTimeout.String(), err)
+		}
 	}
 
 	// 3. The guard. Nothing below this line runs unless every layer passes.
 	l.emit(Event{Phase: PhasePreflight, Message: "Checking that this run can only reach the local Floci"})
 	env := Env(l.Region)
-	if err := Check(ctx, l.HTTP, GuardInput{Endpoint: endpoint, Env: env, BundleDir: dir, FlociVersion: l.FlociVersion}); err != nil {
+	l.mu.Lock()
+	l.external = external
+	l.mu.Unlock()
+	if err := Check(ctx, l.HTTP, GuardInput{Endpoint: endpoint, Env: env, BundleDir: dir, FlociVersion: l.FlociVersion, External: external}); err != nil {
 		return nil, l.fail(CodeGuardRefused, "", err.Error(), err)
 	}
-	override, err := ProviderOverride(endpoint, l.Region)
+	override, err := ProviderOverrideFor(endpoint, l.Region, external)
 	if err != nil {
 		return nil, l.fail(CodeGuardRefused, "", err.Error(), err)
 	}
@@ -463,7 +491,7 @@ func (l *Lab) streamApply(r io.Reader, nodeByAddr map[string]string) {
 func (l *Lab) Down(ctx context.Context) error {
 	l.defaults()
 	l.mu.Lock()
-	dir, container, endpoint, attempted := l.dir, l.container, l.endpoint, l.attempted
+	dir, container, endpoint, attempted, external := l.dir, l.container, l.endpoint, l.attempted, l.external
 	fixDir, fixDone, declared := l.fixDir, l.fixDone, l.declared
 	l.dir, l.container, l.attempted, l.fixDir, l.fixDone = "", "", false, "", false
 	l.mu.Unlock()
@@ -473,23 +501,28 @@ func (l *Lab) Down(ctx context.Context) error {
 	l.emit(Event{Phase: PhaseTearingDown, Message: "Tearing down the local environment"})
 
 	var destroyErr error
+	// On a shared server a failed destroy leaves things behind that no container removal will clean up.
+	remain := ""
+	if external {
+		remain = " Resources from this environment may still be on the Floci server."
+	}
 	if attempted {
 		// Re-run the guard: destroy talks to the endpoint too, and the container could
 		// have been replaced since Up. A refusal skips destroy; removing the container
 		// below still removes everything Floci held.
 		env := Env(l.Region)
-		if err := Check(ctx, l.HTTP, GuardInput{Endpoint: endpoint, Env: env, BundleDir: dir, FlociVersion: l.FlociVersion}); err != nil {
+		if err := Check(ctx, l.HTTP, GuardInput{Endpoint: endpoint, Env: env, BundleDir: dir, FlociVersion: l.FlociVersion, External: external}); err != nil {
 			destroyErr = l.fail(CodeGuardRefused, "", err.Error(), err)
 		} else if err := l.Runner.Run(ctx, dir, env, io.Discard, l.TofuBin, append([]string{"destroy", "-auto-approve", "-input=false", "-no-color"}, targetVars(endpoint, declared)...)...); err != nil {
-			destroyErr = l.fail(CodeDestroyFailed, "", "OpenTofu destroy failed: "+applyerr.NewScrubber(nil).Scrub(lastLines(stderrOf(err), 5)), err)
+			destroyErr = l.fail(CodeDestroyFailed, "", "OpenTofu destroy failed: "+applyerr.NewScrubber(nil).Scrub(lastLines(stderrOf(err), 5))+remain, err)
 		}
 	}
 	if fixDone && destroyErr == nil {
 		// The stand-ins go after the bundle, which may still refer to them.
 		env := Env(l.Region)
-		if err := Check(ctx, l.HTTP, GuardInput{Endpoint: endpoint, Env: env, BundleDir: dir, FlociVersion: l.FlociVersion}); err == nil {
+		if err := Check(ctx, l.HTTP, GuardInput{Endpoint: endpoint, Env: env, BundleDir: dir, FlociVersion: l.FlociVersion, External: external}); err == nil {
 			if err := l.Runner.Run(ctx, fixDir, env, io.Discard, l.TofuBin, "destroy", "-auto-approve", "-input=false", "-no-color"); err != nil {
-				destroyErr = l.fail(CodeDestroyFailed, "", "OpenTofu destroy failed for the local stand-ins: "+applyerr.NewScrubber(nil).Scrub(lastLines(stderrOf(err), 5)), err)
+				destroyErr = l.fail(CodeDestroyFailed, "", "OpenTofu destroy failed for the local stand-ins: "+applyerr.NewScrubber(nil).Scrub(lastLines(stderrOf(err), 5))+remain, err)
 			}
 		}
 	}
@@ -502,6 +535,10 @@ func (l *Lab) Down(ctx context.Context) error {
 	}
 	if dir != "" {
 		_ = os.RemoveAll(dir)
+	}
+	if external {
+		l.emit(Event{Phase: PhaseTornDown, Message: "Environment removed from the Floci server"})
+		return destroyErr
 	}
 	l.emit(Event{Phase: PhaseTornDown, Message: "Local environment removed"})
 	return destroyErr
@@ -589,6 +626,23 @@ func freeLoopbackPort() (int, error) {
 	}
 	defer ln.Close()
 	return ln.Addr().(*net.TCPAddr).Port, nil
+}
+
+// reachable makes one request to the endpoint's health path. Any HTTP answer counts, even a 404:
+// it only tells "something is listening" from "nothing is there".
+func reachable(ctx context.Context, c *http.Client, endpoint string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"/_floci/health", nil)
+	if err != nil {
+		return err
+	}
+	cc := *c
+	cc.CheckRedirect = noRedirects
+	resp, err := cc.Do(req)
+	if err != nil {
+		return err
+	}
+	resp.Body.Close()
+	return nil
 }
 
 // waitHealthy polls Floci's health path until it answers 200 or timeout passes. It only

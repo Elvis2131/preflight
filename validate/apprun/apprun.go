@@ -35,6 +35,7 @@ import (
 
 	"preflight/applyerr"
 	"preflight/core"
+	awsprovider "preflight/providers/aws"
 	"preflight/validate/appbuild"
 )
 
@@ -95,7 +96,11 @@ type Runtime struct {
 	RunID     string
 	Runner    Runner
 	DockerBin string // default "docker"
-	Emit      func(Event)
+	// ExternalEndpoint, when set, is the Floci server the apps talk to (PC-181). It must pass the
+	// shared shape rules; the apps' network is not joined by Floci, and the environment guard
+	// accepts exactly this address as AWS_ENDPOINT_URL.
+	ExternalEndpoint string
+	Emit             func(Event)
 	// MkdirTemp makes the directory the env-files live in; nil means os.MkdirTemp.
 	MkdirTemp func(dir, pattern string) (string, error)
 
@@ -135,8 +140,13 @@ var (
 )
 
 // CheckEnv returns why env may not be given to a container, or nil. It is the guard that runs
-// before any docker command.
-func CheckEnv(env []string) error {
+// before any docker command. AWS_ENDPOINT_URL must be Floci's alias on the apps' network.
+func CheckEnv(env []string) error { return CheckEnvFor(env, "") }
+
+// CheckEnvFor is CheckEnv for a run against a Floci server the user named (PC-181): then
+// AWS_ENDPOINT_URL must be exactly that server (externalEndpoint, normalised, scheme://host:port)
+// and no other address. With externalEndpoint "" the managed rule applies.
+func CheckEnvFor(env []string, externalEndpoint string) error {
 	scrub := applyerr.NewScrubber(nil)
 	seen := map[string]bool{}
 	for _, kv := range env {
@@ -160,7 +170,11 @@ func CheckEnv(env []string) error {
 			return fmt.Errorf("apprun: %s is never passed to an app; the local environment needs no real identity", name)
 		case "AWS_ENDPOINT_URL":
 			u, err := url.Parse(value)
-			if err != nil || u.Scheme != "http" || u.Hostname() != FlociAlias {
+			if externalEndpoint != "" {
+				if err != nil || u.Scheme+"://"+u.Host != externalEndpoint || (u.Path != "" && u.Path != "/") {
+					return errors.New("apprun: AWS_ENDPOINT_URL must be the Floci server you configured, and no other address")
+				}
+			} else if err != nil || u.Scheme != "http" || u.Hostname() != FlociAlias {
 				return fmt.Errorf("apprun: AWS_ENDPOINT_URL must be the local Floci (http://%s:...), not %q", FlociAlias, "a different address")
 			}
 		}
@@ -188,11 +202,19 @@ func (r *Runtime) containerName(nodeID string) string {
 func (r *Runtime) Start(ctx context.Context, flociContainer string, apps []App) ([]Started, error) {
 	r.defaults()
 	// 1. The guard, for every app, before anything exists.
+	external := ""
+	if r.ExternalEndpoint != "" {
+		norm, err := awsprovider.NormalizeFlociEndpoint(r.ExternalEndpoint)
+		if err != nil {
+			return nil, fmt.Errorf("apprun: %w", err)
+		}
+		external = norm
+	}
 	for _, a := range apps {
 		if strings.TrimSpace(a.Image) == "" || strings.HasPrefix(a.Image, "-") {
 			return nil, fmt.Errorf("apprun: %s has no usable image", a.NodeID)
 		}
-		if err := CheckEnv(a.Env); err != nil {
+		if err := CheckEnvFor(a.Env, external); err != nil {
 			return nil, fmt.Errorf("%s: %w", a.NodeID, err)
 		}
 	}
@@ -213,12 +235,17 @@ func (r *Runtime) Start(ctx context.Context, flociContainer string, apps []App) 
 	net := "preflight-net-" + strings.Trim(nameSafeRe.ReplaceAllString(strings.ToLower(r.RunID), "-"), "-._")
 	r.mu.Lock()
 	r.network, r.flociName = net, flociContainer
+	if external != "" {
+		r.flociName = "" // not ours to detach
+	}
 	r.mu.Unlock()
 	if err := docker("network", "create", "--label", "preflight.run="+r.RunID, net); err != nil {
 		return fail(err)
 	}
-	if err := docker("network", "connect", "--alias", FlociAlias, net, flociContainer); err != nil {
-		return fail(err)
+	if external == "" {
+		if err := docker("network", "connect", "--alias", FlociAlias, net, flociContainer); err != nil {
+			return fail(err)
+		}
 	}
 
 	// 3. The apps.

@@ -35,6 +35,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	awsprovider "preflight/providers/aws"
 	"sort"
 	"strings"
 
@@ -150,8 +151,23 @@ func CheckEnv(env []string) error {
 
 // CheckEndpoint accepts only http://<loopback>:<port> with nothing else in the URL.
 // Hostnames other than "localhost" are refused even if they resolve to loopback today:
-// DNS can change, an IP literal cannot.
-func CheckEndpoint(raw string) (*url.URL, error) {
+// DNS can change, an IP literal cannot. This is the rule for the Floci Preflight starts itself.
+func CheckEndpoint(raw string) (*url.URL, error) { return CheckEndpointFor(raw, false) }
+
+// CheckEndpointFor is CheckEndpoint, or, with external set, the rule for a Floci server the user
+// named (PC-181): the shared shape rules in providers/aws (http or https, host and port only, no
+// credentials, never an AWS hostname or the metadata range). External addresses are NOT held to
+// loopback; what makes them safe to use is VerifyIdentity, which always follows, because only
+// the pinned Floci answers it.
+func CheckEndpointFor(raw string, external bool) (*url.URL, error) {
+	if external {
+		norm, err := awsprovider.NormalizeFlociEndpoint(raw)
+		if err != nil {
+			return nil, refuse("endpoint", "%s", err.Error())
+		}
+		u, _ := url.Parse(norm)
+		return &url.URL{Scheme: u.Scheme, Host: u.Host}, nil
+	}
 	u, err := url.Parse(raw)
 	if err != nil {
 		return nil, refuse("endpoint", "endpoint is not a URL")
@@ -192,7 +208,12 @@ var endpointServices = []string{
 // (zz_preflight_locallab_override.tf) that pins the bundle's aws provider to endpoint.
 // It refuses an endpoint CheckEndpoint would refuse.
 func ProviderOverride(endpoint, region string) ([]byte, error) {
-	u, err := CheckEndpoint(endpoint)
+	return ProviderOverrideFor(endpoint, region, false)
+}
+
+// ProviderOverrideFor is ProviderOverride for an external Floci server when external is set.
+func ProviderOverrideFor(endpoint, region string, external bool) ([]byte, error) {
+	u, err := CheckEndpointFor(endpoint, external)
 	if err != nil {
 		return nil, err
 	}
@@ -342,7 +363,14 @@ func noRedirects(*http.Request, []*http.Request) error { return http.ErrUseLastR
 // checks must pass: /_floci/health must report wantVersion, and STS GetCallerIdentity
 // must return FlociAccount.
 func VerifyIdentity(ctx context.Context, client *http.Client, endpoint, wantVersion string) error {
-	u, err := CheckEndpoint(endpoint)
+	return VerifyIdentityFor(ctx, client, endpoint, wantVersion, false)
+}
+
+// VerifyIdentityFor is VerifyIdentity for an external Floci server when external is set. For
+// an external address this check IS the protection against real AWS: a different server, a
+// different version, or AWS itself cannot pass both parts.
+func VerifyIdentityFor(ctx context.Context, client *http.Client, endpoint, wantVersion string, external bool) error {
+	u, err := CheckEndpointFor(endpoint, external)
 	if err != nil {
 		return err
 	}
@@ -353,7 +381,7 @@ func VerifyIdentity(ctx context.Context, client *http.Client, endpoint, wantVers
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u.String()+"/_floci/health", nil)
 	resp, err := c.Do(req)
 	if err != nil {
-		return refuse("identity", "endpoint did not answer the Floci health check")
+		return refuse("identity", "%s", unreachableReason(u.Host, err))
 	}
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	resp.Body.Close()
@@ -377,7 +405,7 @@ func VerifyIdentity(ctx context.Context, client *http.Client, endpoint, wantVers
 	req.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential="+DummyAccessKey+"/20000101/us-east-1/sts/aws4_request, SignedHeaders=host, Signature=0")
 	resp, err = c.Do(req)
 	if err != nil {
-		return refuse("identity", "endpoint did not answer STS GetCallerIdentity")
+		return refuse("identity", "the server stopped answering during the identity check (%s)", netReason(err))
 	}
 	body, _ = io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	resp.Body.Close()
@@ -404,6 +432,9 @@ type GuardInput struct {
 	Env          []string // the exact environment the tofu child will get
 	BundleDir    string   // the generated bundle, before the override is written
 	FlociVersion string   // the pinned version, from validate.FlociVersion()
+	// External is set when the endpoint is a Floci server the user named (PC-181), not the
+	// managed loopback one. The environment, bundle and identity layers apply either way.
+	External bool
 }
 
 // Check runs every guard layer, cheapest first, and returns the first refusal. It must
@@ -412,11 +443,40 @@ func Check(ctx context.Context, client *http.Client, in GuardInput) error {
 	if err := CheckEnv(in.Env); err != nil {
 		return err
 	}
-	if _, err := CheckEndpoint(in.Endpoint); err != nil {
+	if _, err := CheckEndpointFor(in.Endpoint, in.External); err != nil {
 		return err
 	}
 	if err := CheckBundle(in.BundleDir); err != nil {
 		return err
 	}
-	return VerifyIdentity(ctx, client, in.Endpoint, in.FlociVersion)
+	return VerifyIdentityFor(ctx, client, in.Endpoint, in.FlociVersion, in.External)
+}
+
+// netReason names why a connection failed, in words for the settings screen, without echoing the
+// error's own text (which can include internals).
+func netReason(err error) string {
+	var ne net.Error
+	if errors.As(err, &ne) && ne.Timeout() {
+		return "timed out"
+	}
+	var dns *net.DNSError
+	if errors.As(err, &dns) {
+		return "the name could not be found"
+	}
+	var op *net.OpError
+	if errors.As(err, &op) {
+		if strings.Contains(op.Error(), "refused") {
+			return "connection refused"
+		}
+		return "no route to the server"
+	}
+	if strings.Contains(err.Error(), "tls") || strings.Contains(err.Error(), "certificate") {
+		return "the TLS certificate was not accepted"
+	}
+	return "no answer"
+}
+
+// unreachableReason is the identity layer's message when the first request fails.
+func unreachableReason(host string, err error) string {
+	return "could not reach " + host + " (" + netReason(err) + "); is Floci running there and the address and port right?"
 }

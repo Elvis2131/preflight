@@ -35,6 +35,7 @@ const (
 	PhaseKeptPrevious Phase = "kept_previous" // a rebuild failed; the previous environment is still running
 	PhaseCancelling   Phase = "cancelling"    // cancel requested; the build is being stopped and cleaned up
 	PhaseCancelled    Phase = "cancelled"     // the build was stopped and nothing it started remains
+	PhaseReplacing    Phase = "replacing"     // a shared Floci server holds one environment: the previous one is removed first
 )
 
 // DefaultDebounce is how long the design must stay unchanged before a rebuild starts.
@@ -53,8 +54,14 @@ type Manager struct {
 	Debounce time.Duration // default DefaultDebounce
 	// NewLab makes the Lab for one build. Tests replace it; the default is NewLab.
 	NewLab func(runID string, emit func(Event)) *Lab
-	Emit   func(Event)
-	Now    func() time.Time
+	// ExternalEndpoint, when set, makes every build use that Floci server (PC-181) instead of its
+	// own container. A shared server holds ONE environment at a time: two builds would create
+	// the same resource names in the same place. So the manager cannot keep the last good
+	// environment alongside the new one; it removes the previous one first (after the static
+	// checks pass), says so with a replacing event, and a failed rebuild leaves nothing running.
+	ExternalEndpoint string
+	Emit             func(Event)
+	Now              func() time.Time
 
 	mu         sync.Mutex
 	emitMu     sync.Mutex
@@ -174,6 +181,29 @@ func (m *Manager) fire() {
 func (m *Manager) build(ctx context.Context, gen int, d Design) {
 	lab := m.NewLab(fmt.Sprintf("%s-%d", m.RunID, gen), func(e Event) { m.emit(gen, e) })
 	lab.StaticCheck = d.StaticCheck
+	if m.ExternalEndpoint != "" {
+		lab.ExternalEndpoint = m.ExternalEndpoint
+		// The previous environment goes only once the design has passed its static checks, so a
+		// design that fails them costs the user nothing.
+		lab.StaticCheck = func(ctx context.Context) error {
+			if d.StaticCheck != nil {
+				if err := d.StaticCheck(ctx); err != nil {
+					return err
+				}
+			}
+			m.mu.Lock()
+			old := m.current
+			m.current, m.currentRes = nil, nil
+			m.mu.Unlock()
+			if old != nil {
+				m.emit(gen, Event{Phase: PhaseReplacing, Message: "This Floci server holds one environment at a time, so the previous one is being removed before the new one is built"})
+				cctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+				_ = old.Down(cctx)
+				cancel()
+			}
+			return nil
+		}
+	}
 	res, err := lab.Up(ctx, d.Bundle)
 
 	// Cleanup never uses the build's own context: it may be the thing that was cancelled.
@@ -203,7 +233,9 @@ func (m *Manager) build(ctx context.Context, gen int, d Design) {
 			m.emit(gen, Event{Phase: PhaseKeptPrevious, Message: "The rebuild failed — your previous environment is still running"})
 		}
 	default:
-		m.emit(gen, Event{Phase: PhaseSwapping, Message: "New environment is ready; switching over"})
+		if m.ExternalEndpoint == "" {
+			m.emit(gen, Event{Phase: PhaseSwapping, Message: "New environment is ready; switching over"})
+		}
 		m.mu.Lock()
 		old := m.current
 		m.current, m.currentRes = lab, res

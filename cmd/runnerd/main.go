@@ -10,7 +10,9 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -21,6 +23,7 @@ import (
 	"preflight/cmd/runnerd/internal/pricingfetch"
 	"preflight/cmd/runnerd/internal/rung3"
 	"preflight/pricing"
+	"preflight/validate/locallab"
 )
 
 // runFetchPricing is PC-116/ADR-006's one-shot pricing-snapshot fetch subcommand: a
@@ -104,6 +107,23 @@ func main() {
 		return
 	}
 
+	// PC-181: the one HTTP surface P3 has, for the Settings screen's "Test connection". Loopback
+	// only; it holds no credentials and runs only the Floci identity checks (validate/locallab.CheckFloci).
+	port := os.Getenv("PREFLIGHT_RUNNERD_PORT")
+	if port == "" {
+		port = "8097"
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { fmt.Fprintln(w, "runnerd (P3): ok") })
+	mux.Handle("/v1/floci/check", locallab.NewCheckHandler(nil))
+	srv := &http.Server{Addr: "127.0.0.1:" + port, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		log.Printf("runnerd (P3) listening on 127.0.0.1:%s (loopback only)", port)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatalf("runnerd: %v", err)
+		}
+	}()
+
 	log.Println("runnerd (P3) started — experiment runner")
 	log.Println("runnerd (P3): the only process permitted to hold cloud credentials (ADR-003)")
 	log.Println("runnerd (P3): stub — validate/ Rung 1/3 harness not wired up yet (see PC-24, PC-25)")
@@ -114,4 +134,7 @@ func main() {
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	<-sig
 	log.Println("runnerd (P3): shutting down")
+	sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = srv.Shutdown(sctx)
 }

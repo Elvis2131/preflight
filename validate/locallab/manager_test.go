@@ -465,3 +465,84 @@ func TestManager_Live(t *testing.T) {
 		t.Errorf("containers left after Close: %v", c)
 	}
 }
+
+// A shared Floci server (PC-181) holds one environment at a time, so a rebuild removes the
+// previous environment BEFORE building the next, says so, and offers no last-good fallback.
+func externalMgr(t *testing.T) *mgrHarness {
+	h := newMgr(t)
+	port := fakeFloci(t, validate.FlociVersion(), FlociAccount)
+	h.m.ExternalEndpoint = "http://127.0.0.1:" + strconv.Itoa(port)
+	return h
+}
+
+func (r *mgrRunner) order() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []string
+	for _, c := range r.calls {
+		if c[0] == "tofu" && len(c) > 1 && (c[1] == "apply" || c[1] == "destroy") {
+			out = append(out, c[1])
+		}
+		if c[0] == "docker" {
+			out = append(out, "docker-"+c[1])
+		}
+	}
+	return out
+}
+
+func TestManager_External_ReplacesInPlace_RemovingThePreviousEnvironmentFirst(t *testing.T) {
+	h := externalMgr(t)
+	h.m.Submit(h.design())
+	h.waitFor(PhaseReady, 1)
+	first := h.m.Current()
+
+	h.m.Submit(h.design())
+	h.waitFor(PhaseReady, 2)
+	if h.m.Current() == first || h.m.Current() == nil {
+		t.Error("the current environment did not move to the new build")
+	}
+	if got := strings.Join(h.r.order(), ","); got != "apply,destroy,apply" {
+		t.Errorf("tofu order = %s; want the previous environment destroyed BEFORE the new apply (apply,destroy,apply), and no docker at all", got)
+	}
+	if !h.has(PhaseReplacing, 2) {
+		t.Errorf("no replacing event, so the user is not told why there is no fallback; phases %v", h.phases())
+	}
+	if h.has(PhaseSwapping, 2) {
+		t.Error("a swap was announced although a shared server cannot hold two environments")
+	}
+}
+
+func TestManager_External_AFailedRebuildLeavesNothingRunning_AndFailedStaticChecksCostNothing(t *testing.T) {
+	h := externalMgr(t)
+	h.m.Submit(h.design())
+	h.waitFor(PhaseReady, 1)
+
+	// A design that fails the static checks does not touch the running environment.
+	d := h.design()
+	d.StaticCheck = func(context.Context) error { return errors.New("a hard requirement is unsatisfied") }
+	h.m.Submit(d)
+	h.waitFor(PhaseKeptPrevious, 2)
+	if h.m.Current() == nil {
+		t.Fatal("a design that failed its static checks removed the running environment")
+	}
+	if got := strings.Join(h.r.order(), ","); got != "apply" {
+		t.Errorf("tofu order = %s; the static-check failure must not have destroyed anything", got)
+	}
+
+	// A rebuild that fails AFTER the checks has already replaced the previous environment.
+	h.r.mu.Lock()
+	h.r.apply = func(_ context.Context, _ int, stdout io.Writer) error { return errors.New("exit 1") }
+	h.r.mu.Unlock()
+	h.m.Submit(h.design())
+	h.waitFor(PhaseFailed, 3)
+	deadline := time.Now().Add(5 * time.Second)
+	for h.m.Current() != nil && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if h.m.Current() != nil {
+		t.Error("a failed rebuild on a shared server still reports a current environment")
+	}
+	if h.has(PhaseKeptPrevious, 3) {
+		t.Error("kept_previous was claimed although the previous environment was removed first")
+	}
+}

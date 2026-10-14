@@ -11,6 +11,7 @@ import (
 
 	"preflight/core"
 	"preflight/generate"
+	awsprovider "preflight/providers/aws"
 )
 
 // DefaultWiringEndpoint is where an app container reaches Floci: the alias the local lab gives
@@ -24,8 +25,15 @@ type WiringRequest struct {
 	Region  string              `json:"region,omitempty"`
 }
 
-// PlanCanvasWiring validates the design's app links and plans their wiring.
+// PlanCanvasWiring validates the design's app links and plans their wiring against the managed
+// Floci's in-network address.
 func PlanCanvasWiring(req WiringRequest) ([]generate.AppWiring, error) {
+	return PlanCanvasWiringFor(req, DefaultWiringEndpoint, nil)
+}
+
+// PlanCanvasWiringFor is PlanCanvasWiring for a given Floci address (the one apps will use) and
+// any warnings to attach to every app's plan.
+func PlanCanvasWiringFor(req WiringRequest, endpoint string, warnings []string) ([]generate.AppWiring, error) {
 	if violations := core.ValidateCanvasAppLinks(req.Canvas); len(violations) > 0 {
 		msgs := make([]string, len(violations))
 		for i, v := range violations {
@@ -43,22 +51,35 @@ func PlanCanvasWiring(req WiringRequest) ([]generate.AppWiring, error) {
 	if err != nil {
 		return nil, newAPIError(http.StatusUnprocessableEntity, "invalid_canvas", "server: %s", err)
 	}
-	out := generate.PlanWiring(req.Canvas, bundle, req.Outputs, generate.WiringEnv{Endpoint: DefaultWiringEndpoint, Region: req.Region})
+	out := generate.PlanWiring(req.Canvas, bundle, req.Outputs, generate.WiringEnv{Endpoint: endpoint, Region: req.Region})
 	if out == nil {
 		out = []generate.AppWiring{}
+	}
+	for i := range out {
+		out[i].Warnings = append(out[i].Warnings, warnings...)
 	}
 	return out, nil
 }
 
-// WiringHandler serves POST /canvas/wiring.
-func WiringHandler() http.HandlerFunc {
+// WiringHandler serves POST /canvas/wiring. Apps are told the address of the Floci the user
+// configured (PC-181): the managed one's in-network alias by default, or the named server.
+func WiringHandler(store *Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req WiringRequest
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20)).Decode(&req); err != nil {
 			writeError(w, newAPIError(http.StatusBadRequest, "invalid_request_body", "invalid request body: %s", err.Error()))
 			return
 		}
-		plan, err := PlanCanvasWiring(req)
+		endpoint, warnings := DefaultWiringEndpoint, []string(nil)
+		if store != nil {
+			if st, err := store.GetFlociSettings(); err == nil && st.Mode == FlociExternal {
+				endpoint = st.Endpoint
+				if awsprovider.FlociEndpointIsLoopback(st.Endpoint) {
+					warnings = append(warnings, "The Floci address is on this machine. Inside this app's container, localhost is the container itself, so the app cannot reach it. Change the address in Settings to one the container can reach.")
+				}
+			}
+		}
+		plan, err := PlanCanvasWiringFor(req, endpoint, warnings)
 		if err != nil {
 			writeError(w, err)
 			return
