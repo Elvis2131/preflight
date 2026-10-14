@@ -8,9 +8,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"preflight/providers"
 	"testing"
 
 	awsprovider "preflight/providers/aws"
+	azureprovider "preflight/providers/azure"
 	"preflight/server"
 )
 
@@ -106,5 +108,49 @@ func TestListServiceCatalog_OmitsIngestOnlyMappings(t *testing.T) {
 	}
 	if !offered["aws_default_network_acl"] {
 		t.Error("aws_default_network_acl is canvas-authorable (PC-153) and must be offered")
+	}
+}
+
+// PC-178: every node mapping reports its local coverage, ingest-only ones included, edges
+// excluded, sorted, and the service catalog carries it too.
+func TestListLocalCoverage(t *testing.T) {
+	registry, err := awsprovider.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	azureRegistry, err := azureprovider.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range azureRegistry {
+		registry[k] = v
+	}
+	got := server.ListLocalCoverage(registry)
+	byType := map[string]providers.LocalCoverage{}
+	for i, e := range got {
+		byType[e.ResourceType] = e.LocalCoverage
+		if e.LocalCoverage == "" {
+			t.Errorf("%s has no local_coverage", e.ResourceType)
+		}
+		if i > 0 && got[i-1].ResourceType >= e.ResourceType {
+			t.Errorf("not sorted at %s", e.ResourceType)
+		}
+	}
+	if byType["aws_instance"] != providers.LocalAPIOnly {
+		t.Errorf("aws_instance (ingest-only, so absent from the service catalog) = %q, want api_only", byType["aws_instance"])
+	}
+	if byType["aws_sqs_queue"] != providers.LocalRealBackend {
+		t.Errorf("aws_sqs_queue = %q, want real_backend", byType["aws_sqs_queue"])
+	}
+	if byType["azurerm_kubernetes_cluster"] != providers.LocalNotEmulated {
+		t.Errorf("azurerm_kubernetes_cluster = %q, want not_emulated", byType["azurerm_kubernetes_cluster"])
+	}
+	if _, ok := byType["aws_route_table_association"]; ok {
+		t.Error("an edge mapping was listed")
+	}
+	for _, e := range server.ListServiceCatalog(registry) {
+		if e.LocalCoverage == "" {
+			t.Errorf("service catalog entry %s lacks local_coverage", e.ResourceType)
+		}
 	}
 }

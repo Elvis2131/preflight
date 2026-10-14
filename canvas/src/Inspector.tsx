@@ -4,12 +4,13 @@ import type { CanvasNodeData, CanvasSecurityGroupRule, CanvasRoute, CanvasNACLRu
 import { SIZING_FIELDS, type SizingFieldDef } from "./sizingFields";
 import { resolveRegion, rowInRegion, REGION_PRICED_TYPES } from "./region";
 import { labelForService } from "./awsIcons";
-import { listPricingSnapshots, getPricingSnapshot, listServiceCatalog, type PricingSnapshot, type ServiceCatalogEntry } from "./api";
+import { listPricingSnapshots, getPricingSnapshot, type PricingSnapshot, type ServiceCatalogEntry } from "./api";
 import { ServiceMark } from "./ServiceMark";
 import { AppLinkPanel } from "./AppLinkPanel";
 import { isLinkable } from "./appLink";
-import { awsOnlyCatalog } from "./awsCatalog";
+import { awsOnlyCatalog, loadServiceCatalog } from "./awsCatalog";
 import { attachedResources, configurationSpecs, type ConfigurationSpec, type ServiceNode, type ServiceEdge } from "./serviceConfiguration";
+import { LOCAL_COVERAGE_COPY, LocalCoverageBadge, localCoverageOf } from "./LocalCoverageBadge";
 
 // SERVICE_FOR_INSTANCE_TYPE_KIND maps a SizingFieldDef's own instanceTypeKind to the
 // real AWS Price List `service` name PC-117's own cost engine matches against
@@ -71,8 +72,8 @@ function useServiceCatalog(): { entries: ServiceCatalogEntry[]; loading: boolean
     let cancelled = false;
     (async () => {
       try {
-        const list = await listServiceCatalog();
-        if (!cancelled) setEntries(awsOnlyCatalog(list));
+        const list = await loadServiceCatalog();
+        if (!cancelled) setEntries(list);
       } catch {
         if (!cancelled) setEntries(awsOnlyCatalog([]));
       } finally {
@@ -578,6 +579,16 @@ export function Inspector({
           </option>
         ))}
       </select>
+
+      {(() => {
+        const level = localCoverageOf(serviceEntries.find((s) => s.resource_type === node.data.serviceID)?.local_coverage);
+        return level && (
+          <div className="local-coverage-note" data-testid="local-coverage-note">
+            <LocalCoverageBadge coverage={level} />
+            <span>{LOCAL_COVERAGE_COPY[level].help}</span>
+          </div>
+        );
+      })()}
 
       {node.data.serviceID && serviceEntries.find((s) => s.resource_type === node.data.serviceID)?.capability_level === "UNMODELED" && (
         <div className="guide-card compact" role="note">

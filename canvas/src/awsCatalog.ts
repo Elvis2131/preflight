@@ -1,4 +1,4 @@
-import type { ServiceCatalogEntry } from "./api";
+import { listLocalCoverage, listServiceCatalog, type ServiceCatalogEntry } from "./api";
 import { AWS_DIRECTORY_SERVICES } from "./awsServiceDirectory";
 
 export interface AWSServiceCatalogEntry extends ServiceCatalogEntry {
@@ -52,4 +52,19 @@ export function awsOnlyCatalog(entries: ServiceCatalogEntry[]): AWSServiceCatalo
     }
   }
   return Array.from(byID.values());
+}
+
+// withLocalCoverage (PC-178) attaches the server's local-lab coverage to each entry that does
+// not already carry it. Entries the server said nothing about stay without one: the UI shows no
+// badge rather than an invented level.
+export function withLocalCoverage<T extends ServiceCatalogEntry>(entries: T[], coverage: { resource_type: string; local_coverage: string }[]): T[] {
+  const byType = new Map(coverage.map((c) => [c.resource_type, c.local_coverage]));
+  return entries.map((e) => (e.local_coverage || !byType.has(e.resource_type) ? e : { ...e, local_coverage: byType.get(e.resource_type) }));
+}
+
+// loadServiceCatalog fetches the registry's services and its local coverage and merges them with
+// the AWS directory. The coverage request failing never hides the catalog.
+export async function loadServiceCatalog(): Promise<AWSServiceCatalogEntry[]> {
+  const [list, coverage] = await Promise.all([listServiceCatalog(), listLocalCoverage().catch(() => [])]);
+  return withLocalCoverage(awsOnlyCatalog(list), coverage);
 }

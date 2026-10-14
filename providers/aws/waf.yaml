@@ -23,3 +23,7 @@ capabilities:
     # Same reasoning as scope: required argument, no default to assume.
 
 capability_level: CONNECTIVITY
+
+# PC-178. Observed by a probe against the pinned Floci; see validate/locallab/probe/coverage.json.
+# Probe: Floci stores the resource but carries no real traffic through it in the lab configuration (validate/locallab/probe).
+local_coverage: api_only

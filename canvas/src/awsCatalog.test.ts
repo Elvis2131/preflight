@@ -56,3 +56,25 @@ describe("AWS service catalog fallback", () => {
     expect(merged.find((s) => s.resource_type === "aws_instance")?.capability_level).toBe("UNMODELED");
   });
 });
+
+// PC-178: coverage comes from the server, never invented.
+import { withLocalCoverage } from "./awsCatalog";
+describe("withLocalCoverage (PC-178)", () => {
+  const entries = [
+    { resource_type: "aws_instance", node_type: "compute", capability_level: "UNMODELED" },
+    { resource_type: "aws_sqs_queue", node_type: "queue/stream", capability_level: "UNMODELED", local_coverage: "real_backend" },
+    { resource_type: "aws_service:bedrock", node_type: "external_dependency", capability_level: "UNMODELED" },
+  ];
+  it("attaches the server's level to an entry that lacks one, and leaves the rest alone", () => {
+    const out = withLocalCoverage(entries, [
+      { resource_type: "aws_instance", local_coverage: "api_only" },
+      { resource_type: "aws_sqs_queue", local_coverage: "api_only" },
+    ]);
+    expect(out.find((e) => e.resource_type === "aws_instance")?.local_coverage).toBe("api_only");
+    expect(out.find((e) => e.resource_type === "aws_sqs_queue")?.local_coverage).toBe("real_backend");
+    expect(out.find((e) => e.resource_type === "aws_service:bedrock")?.local_coverage).toBeUndefined();
+  });
+  it("does not invent coverage when the server sent none", () => {
+    expect(withLocalCoverage(entries, []).every((e) => e.resource_type === "aws_sqs_queue" || e.local_coverage === undefined)).toBe(true);
+  });
+});

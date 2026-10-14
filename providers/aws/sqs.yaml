@@ -29,3 +29,7 @@ capabilities:
     # Not independently confirmed this pass.
 
 capability_level: REQUEST_SIMULATION
+
+# PC-178. Observed by a probe against the pinned Floci; see validate/locallab/probe/coverage.json.
+# Probe: real traffic flows through Floci (validate/locallab/probe).
+local_coverage: real_backend

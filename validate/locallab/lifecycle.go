@@ -223,6 +223,16 @@ func (l *Lab) fail(code, resource, detail string, err error) error {
 	return err
 }
 
+// FlociRunArgs is the one place the lab's Floci container is configured: the `docker`
+// arguments that start image as name, published on loopback only. The coverage probes
+// (probe/) start Floci with exactly this, so what they observe is what a lab run gets.
+// Floci has no Docker socket here, so services it backs with real containers (RDS,
+// ElastiCache, Lambda) are metadata-only; mounting the socket is a security decision
+// that would change those probe results, and is not made implicitly.
+func FlociRunArgs(name string, port int, image string) []string {
+	return []string{"run", "-d", "--name", name, "-p", "127.0.0.1:" + strconv.Itoa(port) + ":4566", image}
+}
+
 // ContainerName is the Floci container's name for a run. It is derived only from the
 // run ID, so Down can always find it.
 func ContainerName(runID string) string { return "preflight-locallab-" + safeName(runID) }
@@ -308,8 +318,7 @@ func (l *Lab) Up(ctx context.Context, b generate.Bundle) (*Result, error) {
 	l.mu.Lock()
 	l.container, l.endpoint = name, endpoint
 	l.mu.Unlock()
-	if err := l.Runner.Run(ctx, "", nil, io.Discard, "docker", "run", "-d", "--name", name,
-		"-p", "127.0.0.1:"+strconv.Itoa(port)+":4566", l.FlociImage); err != nil {
+	if err := l.Runner.Run(ctx, "", nil, io.Discard, "docker", FlociRunArgs(name, port, l.FlociImage)...); err != nil {
 		return nil, l.fail(CodeFlociUnavailable, "", "Floci did not start: "+scrub.Scrub(stderrOf(err)), err)
 	}
 	if err := waitHealthy(ctx, l.HTTP, endpoint, l.StartTimeout); err != nil {

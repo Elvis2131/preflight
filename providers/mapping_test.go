@@ -38,6 +38,7 @@ func TestValidate_AcceptsA9thResourceTypeWithZeroSpecialCasing(t *testing.T) {
 			{Field: "widget_size", SourceAttribute: "size", OnAbsent: OnAbsentNotAssessable},
 		},
 		CapabilityLevel: core.CapabilityConfiguration,
+		LocalCoverage:   LocalAPIOnly,
 	}
 	if err := ninth.validate(); err != nil {
 		t.Fatalf("a 9th mapping, shaped exactly like any real one, failed validation: %v", err)
@@ -101,6 +102,7 @@ func TestValidate_MultiSourceFieldNeedsExactlyOneEmit(t *testing.T) {
 				{Field: "server_side_encryption", SourceAttribute: "b", OnAbsent: OnAbsentNotAssessable, Emit: emitB},
 			},
 			CapabilityLevel: core.CapabilityConfiguration,
+			LocalCoverage:   LocalAPIOnly,
 		}
 	}
 	if err := m(false, false).validate(); err == nil {
@@ -111,5 +113,44 @@ func TestValidate_MultiSourceFieldNeedsExactlyOneEmit(t *testing.T) {
 	}
 	if err := m(true, false).validate(); err != nil {
 		t.Errorf("two sources, one emit: %v", err)
+	}
+}
+
+// PC-178: every node mapping declares how much of the service the local lab can
+// exercise; an edge mapping, which has no service to cover, may not.
+func TestValidate_LocalCoverage(t *testing.T) {
+	base := ResourceMapping{ResourceType: "test_widget", NodeType: "compute", CapabilityLevel: core.CapabilityConfiguration}
+	if err := base.validate(); err == nil {
+		t.Error("a node mapping with no local_coverage was accepted")
+	}
+	bad := base
+	bad.LocalCoverage = "mostly_works"
+	if err := bad.validate(); err == nil {
+		t.Error("an undefined local_coverage value was accepted")
+	}
+	for _, c := range []LocalCoverage{LocalNotEmulated, LocalAPIOnly, LocalRealBackend} {
+		ok := base
+		ok.LocalCoverage = c
+		if err := ok.validate(); err != nil {
+			t.Errorf("local_coverage %q refused: %v", c, err)
+		}
+	}
+	edge := ResourceMapping{
+		ResourceType:  "test_widget_assoc",
+		Edge:          &EdgeMapping{Type: core.EdgeTypeDependsOn, FromAttribute: "a", ToAttribute: "b"},
+		LocalCoverage: LocalAPIOnly,
+	}
+	if err := edge.validate(); err == nil {
+		t.Error("local_coverage on an edge mapping was accepted")
+	}
+}
+
+// Only real_backend may produce a live pass or fail: api_only and not_emulated must not
+// (PC-172 and PC-174 depend on this, so it is pinned here, at the type).
+func TestLocalCoverage_OnlyRealBackendAllowsALiveVerdict(t *testing.T) {
+	for c, want := range map[LocalCoverage]bool{LocalRealBackend: true, LocalAPIOnly: false, LocalNotEmulated: false, "": false, "bogus": false} {
+		if got := c.AllowsLiveVerdict(); got != want {
+			t.Errorf("%q.AllowsLiveVerdict() = %v, want %v", c, got, want)
+		}
 	}
 }

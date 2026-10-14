@@ -21,6 +21,9 @@ type ServiceCatalogEntry struct {
 	ResourceType    string               `json:"resource_type"`
 	NodeType        core.NodeType        `json:"node_type"`
 	CapabilityLevel core.CapabilityLevel `json:"capability_level"`
+	// LocalCoverage is how much of this service the local lab can exercise (PC-178):
+	// not_emulated, api_only or real_backend. The palette and inspector badge it.
+	LocalCoverage providers.LocalCoverage `json:"local_coverage"`
 }
 
 // ListServiceCatalog projects registry's own node mappings into the wire shape
@@ -37,6 +40,7 @@ func ListServiceCatalog(registry providers.Registry) []ServiceCatalogEntry {
 			ResourceType:    mapping.ResourceType,
 			NodeType:        mapping.NodeType,
 			CapabilityLevel: mapping.CapabilityLevel,
+			LocalCoverage:   mapping.LocalCoverage,
 		})
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].ResourceType < entries[j].ResourceType })
@@ -53,5 +57,40 @@ func ListServiceCatalogHandler() http.HandlerFunc {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(ListServiceCatalog(registry))
+	}
+}
+
+// LocalCoverageEntry is one service's local-lab coverage (PC-178), keyed by resource type.
+type LocalCoverageEntry struct {
+	ResourceType  string                  `json:"resource_type"`
+	LocalCoverage providers.LocalCoverage `json:"local_coverage"`
+}
+
+// ListLocalCoverage projects every node mapping's local_coverage, ingest-only mappings
+// included. The service catalog omits those (the canvas cannot author them), but the
+// palette still shows some of them from the AWS directory (EC2), and a service that is
+// shown must say how much of it the local lab can exercise. Sorted by resource_type (NFR-1).
+func ListLocalCoverage(registry providers.Registry) []LocalCoverageEntry {
+	entries := make([]LocalCoverageEntry, 0, len(registry))
+	for _, mapping := range registry {
+		if mapping.IsEdgeMapping() {
+			continue
+		}
+		entries = append(entries, LocalCoverageEntry{ResourceType: mapping.ResourceType, LocalCoverage: mapping.LocalCoverage})
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].ResourceType < entries[j].ResourceType })
+	return entries
+}
+
+// ListLocalCoverageHandler serves GET /catalog/local-coverage.
+func ListLocalCoverageHandler() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		registry, err := loadMergedRegistry()
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(ListLocalCoverage(registry))
 	}
 }

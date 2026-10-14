@@ -19,6 +19,37 @@ import (
 	"preflight/core"
 )
 
+// LocalCoverage says how much of a service the local lab (Floci, ADR-007) can actually
+// exercise, separate from CapabilityLevel (how much Preflight itself simulates). It is
+// a claim about what Floci DOES, never about what its documentation promises, so every
+// value is backed by a probe (validate/locallab/probe) that must have observed it. A
+// probe can only prove a service up: a service nothing has shown carrying traffic is
+// api_only, never real_backend. PC-178.
+type LocalCoverage string
+
+const (
+	// LocalNotEmulated: Floci refuses the service's API calls (or is not an emulator of
+	// this cloud at all). Nothing about it can be tested locally.
+	LocalNotEmulated LocalCoverage = "not_emulated"
+	// LocalAPIOnly: Floci accepts the service's calls and stores the resources, but a
+	// request sent through it does not behave as the real service would: no real traffic,
+	// no enforcement. A local run may say it was configured, never that it worked.
+	LocalAPIOnly LocalCoverage = "api_only"
+	// LocalRealBackend: a probe sent real traffic through the service and got the real
+	// behaviour back (a message queued and received, an object written and read).
+	LocalRealBackend LocalCoverage = "real_backend"
+)
+
+// Valid reports whether c is one of the three defined levels.
+func (c LocalCoverage) Valid() bool {
+	return c == LocalNotEmulated || c == LocalAPIOnly || c == LocalRealBackend
+}
+
+// AllowsLiveVerdict reports whether a local run may report a pass or fail for traffic
+// through a service at this level. Only real_backend may: anything weaker would present
+// "Floci accepted the call" as "the service worked" (PC-172, PC-174).
+func (c LocalCoverage) AllowsLiveVerdict() bool { return c == LocalRealBackend }
+
 // OnAbsent states what a capability field means when its source_attribute is not
 // present in the user's Terraform. This is the "decided per-field, not per-resource"
 // answer PC-13's Conversation asks for, expressed as a required YAML field rather than
@@ -188,6 +219,11 @@ type ResourceMapping struct {
 	// claim more than its structural NodeType's real engines reach); forbidden for an
 	// edge mapping, which produces no node to have a capability level at all.
 	CapabilityLevel core.CapabilityLevel `yaml:"capability_level,omitempty"`
+
+	// LocalCoverage is PC-178's entry: how much of this service the local lab can exercise,
+	// as observed by a probe against the pinned Floci in the lab's own configuration.
+	// Required for every node mapping, forbidden for an edge mapping.
+	LocalCoverage LocalCoverage `yaml:"local_coverage,omitempty"`
 }
 
 // IsEdgeMapping reports whether this mapping produces an edge rather than a node.
@@ -220,6 +256,9 @@ func (m ResourceMapping) validate() error {
 		if m.CapabilityLevel != "" {
 			return fmt.Errorf("mapping %s: capability_level is not permitted on an edge mapping — an edge produces no node to have a capability level", m.ResourceType)
 		}
+		if m.LocalCoverage != "" {
+			return fmt.Errorf("mapping %s: local_coverage is not permitted on an edge mapping — an edge produces no node to cover", m.ResourceType)
+		}
 		return nil
 	}
 
@@ -234,6 +273,12 @@ func (m ResourceMapping) validate() error {
 	}
 	if ceiling := core.MaxImplementedCapabilityLevel(m.NodeType); !ceiling.AtLeast(m.CapabilityLevel) {
 		return fmt.Errorf("mapping %s: capability_level %q exceeds the real ceiling %q for node_type %q (core.MaxImplementedCapabilityLevel) — no engine in this codebase implements that much behaviour for this structural type yet", m.ResourceType, m.CapabilityLevel, ceiling, m.NodeType)
+	}
+	if m.LocalCoverage == "" {
+		return fmt.Errorf("mapping %s: local_coverage is required (PC-178)", m.ResourceType)
+	}
+	if !m.LocalCoverage.Valid() {
+		return fmt.Errorf("mapping %s: local_coverage %q must be not_emulated, api_only or real_backend", m.ResourceType, m.LocalCoverage)
 	}
 	if m.NetworkRole != "" && m.NetworkRole != "subnet" && m.NetworkRole != "vpc" && m.NetworkRole != "route_table" && m.NetworkRole != "elastic_ip" && m.NetworkRole != "web_acl" {
 		return fmt.Errorf("mapping %s: network_role %q must be \"subnet\", \"vpc\", \"route_table\", \"elastic_ip\" or \"web_acl\"", m.ResourceType, m.NetworkRole)
@@ -304,6 +349,14 @@ func (m ResourceMapping) validate() error {
 // return their own — never a merged multi-provider set, since a single Terraform
 // bundle is unambiguously one provider's resource-type vocabulary.
 type Registry map[string]ResourceMapping
+
+// AllowsLiveVerdict reports whether a local run may report a pass or fail for traffic
+// through resourceType. An unknown type is never allowed: "we have no coverage record" is
+// not "it worked" (PC-178; PC-172 and PC-174 call this before reporting any live result).
+func (r Registry) AllowsLiveVerdict(resourceType string) bool {
+	m, ok := r[resourceType]
+	return ok && !m.IsEdgeMapping() && m.LocalCoverage.AllowsLiveVerdict()
+}
 
 // Load reads and validates every *.yaml file in fs (a provider package's own embedded
 // mapping directory) into a Registry. Called once per provider, typically at process

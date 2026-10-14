@@ -18,6 +18,10 @@
 resource_type: aws_instance
 node_type: compute
 capability_level: REQUEST_SIMULATION
+
+# PC-178. Observed by a probe against the pinned Floci; see validate/locallab/probe/coverage.json.
+# Probe: Floci stores the resource but carries no real traffic through it in the lab configuration (validate/locallab/probe).
+local_coverage: api_only
 public_address_model: launch_attribute
 ingest_only: true
 track_unresolved:

@@ -20,3 +20,7 @@ capabilities:
       raw.githubusercontent.com/hashicorp/terraform-provider-azurerm (2026-09-21).
 
 capability_level: REQUEST_SIMULATION
+
+# PC-178. Observed by a probe against the pinned Floci; see validate/locallab/probe/coverage.json.
+# Floci emulates AWS only; there is no local Azure to exercise.
+local_coverage: not_emulated

@@ -36,11 +36,12 @@ import { applyCanvasNodeChanges } from "./containerResize";
 import { templateToCanvasState } from "./templateLoader";
 import { MODES, capabilities, type Mode } from "./modes";
 import { AnalyzeView } from "./analyze/AnalyzeView";
-import { listTemplates, getTemplate, simulateFaults, evaluateScenarios, deriveCanvas, listServiceCatalog, type ServiceCatalogEntry, type TemplateMeta, type Fault, type ScenarioResult, type SubnetFact } from "./api";
+import { listTemplates, getTemplate, simulateFaults, evaluateScenarios, deriveCanvas, type ServiceCatalogEntry, type TemplateMeta, type Fault, type ScenarioResult, type SubnetFact } from "./api";
 import { FailureLab } from "./FailureLab";
 import { labelForService } from "./awsIcons";
 import { ServiceMark } from "./ServiceMark";
-import { awsOnlyCatalog, type AWSServiceCatalogEntry } from "./awsCatalog";
+import { LocalCoverageBadge } from "./LocalCoverageBadge";
+import { awsOnlyCatalog, loadServiceCatalog, type AWSServiceCatalogEntry } from "./awsCatalog";
 import { killedTargets } from "./faultBuilder";
 import { assessCanvas, simulateNodeLoss, simulateBaseline, describeSimError, type SimulateResponse } from "./api";
 import { ReportView } from "./ReportView";
@@ -68,8 +69,8 @@ function Palette({ children }: { children: React.ReactNode }) {
   const [query, setQuery] = useState("");
   useEffect(() => {
     let cancelled = false;
-    listServiceCatalog()
-      .then((l) => !cancelled && setServices(awsOnlyCatalog(l)))
+    loadServiceCatalog()
+      .then((l) => !cancelled && setServices(l))
       .catch(() => !cancelled && setServices(awsOnlyCatalog([])));
     return () => {
       cancelled = true;
@@ -168,6 +169,7 @@ function ComponentServiceGroup({
     >
       <ServiceMark serviceID={svc.resource_type} size={22} />
       <span>{labelForService(svc.resource_type)}</span>
+      <LocalCoverageBadge coverage={svc.local_coverage} compact />
     </div>
   ));
   const supportingGroups = Array.from(new Set(services.map((svc) => svc.category ?? "Other services"))).sort();

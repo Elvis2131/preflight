@@ -34,6 +34,10 @@ capabilities:
 
 capability_level: REQUEST_SIMULATION
 
+# PC-178. Observed by a probe against the pinned Floci; see validate/locallab/probe/coverage.json.
+# Probe: Floci stores the resource but carries no real traffic through it in the lab configuration (validate/locallab/probe).
+local_coverage: api_only
+
 # PC-158: attributes the engine reads. Declared but unreadable (a variable, a function, or something
 # outside this bundle) is recorded on the node, and the result that depends on it is not_assessable.
 unresolved_matters:

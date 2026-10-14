@@ -1,0 +1,108 @@
+{
+  "floci_image": "floci/floci:2.2.0@sha256:e97cd0c1dc2aa14e7697fb5ef5018404c4d6345169dbd276315f0bed2c7b0520",
+  "lab_config": {
+    "docker_socket": false
+  },
+  "services": {
+    "aws_db_instance": {
+      "level": "api_only",
+      "evidence": "database instance reports available, but its endpoint accepts no connection: Floci starts no database container (no Docker daemon is reachable in the lab)"
+    },
+    "aws_db_subnet_group": {
+      "level": "api_only",
+      "evidence": "RDS CreateDBSubnetGroup is accepted and stored; no probe shows real traffic through it, so it is api_only"
+    },
+    "aws_default_network_acl": {
+      "level": "api_only",
+      "evidence": "VPCs, subnets, gateways, route tables, security groups, network ACLs and addresses are accepted and stored; no probe shows packets being routed or filtered, so none is treated as enforced"
+    },
+    "aws_default_route_table": {
+      "level": "api_only",
+      "evidence": "VPCs, subnets, gateways, route tables, security groups, network ACLs and addresses are accepted and stored; no probe shows packets being routed or filtered, so none is treated as enforced"
+    },
+    "aws_dynamodb_table": {
+      "level": "real_backend",
+      "evidence": "an item written to a table is read back by key"
+    },
+    "aws_eip": {
+      "level": "api_only",
+      "evidence": "VPCs, subnets, gateways, route tables, security groups, network ACLs and addresses are accepted and stored; no probe shows packets being routed or filtered, so none is treated as enforced"
+    },
+    "aws_eks_cluster": {
+      "level": "api_only",
+      "evidence": "EKS CreateCluster is accepted and stored; no probe shows real traffic through it, so it is api_only"
+    },
+    "aws_elasticache_replication_group": {
+      "level": "api_only",
+      "evidence": "replication group reports available, but its endpoint does not answer PING: Floci starts no cache container (no Docker daemon is reachable in the lab)"
+    },
+    "aws_elasticache_subnet_group": {
+      "level": "api_only",
+      "evidence": "ElastiCache CreateCacheSubnetGroup is accepted and stored; no probe shows real traffic through it, so it is api_only"
+    },
+    "aws_iam_role": {
+      "level": "api_only",
+      "evidence": "IAM CreateRole is accepted and stored; no probe shows real traffic through it, so it is api_only"
+    },
+    "aws_instance": {
+      "level": "api_only",
+      "evidence": "EC2 RunInstances is accepted and stored; no probe shows real traffic through it, so it is api_only"
+    },
+    "aws_internet_gateway": {
+      "level": "api_only",
+      "evidence": "VPCs, subnets, gateways, route tables, security groups, network ACLs and addresses are accepted and stored; no probe shows packets being routed or filtered, so none is treated as enforced"
+    },
+    "aws_lambda_function": {
+      "level": "api_only",
+      "evidence": "function created, but invoking it does not run its handler (Floci needs a Docker daemon it cannot reach in the lab)"
+    },
+    "aws_lb": {
+      "level": "api_only",
+      "evidence": "ELBv2 CreateLoadBalancer is accepted and stored; no probe shows real traffic through it, so it is api_only"
+    },
+    "aws_nat_gateway": {
+      "level": "api_only",
+      "evidence": "VPCs, subnets, gateways, route tables, security groups, network ACLs and addresses are accepted and stored; no probe shows packets being routed or filtered, so none is treated as enforced"
+    },
+    "aws_network_acl": {
+      "level": "api_only",
+      "evidence": "VPCs, subnets, gateways, route tables, security groups, network ACLs and addresses are accepted and stored; no probe shows packets being routed or filtered, so none is treated as enforced"
+    },
+    "aws_route53_record": {
+      "level": "api_only",
+      "evidence": "Route 53 CreateHostedZone is accepted and stored; no probe shows real traffic through it, so it is api_only"
+    },
+    "aws_route_table": {
+      "level": "api_only",
+      "evidence": "VPCs, subnets, gateways, route tables, security groups, network ACLs and addresses are accepted and stored; no probe shows packets being routed or filtered, so none is treated as enforced"
+    },
+    "aws_s3_bucket": {
+      "level": "real_backend",
+      "evidence": "an object written to a bucket is read back byte for byte"
+    },
+    "aws_security_group": {
+      "level": "api_only",
+      "evidence": "VPCs, subnets, gateways, route tables, security groups, network ACLs and addresses are accepted and stored; no probe shows packets being routed or filtered, so none is treated as enforced"
+    },
+    "aws_sns_topic": {
+      "level": "real_backend",
+      "evidence": "a message published to a topic is delivered to a subscribed queue"
+    },
+    "aws_sqs_queue": {
+      "level": "real_backend",
+      "evidence": "a message sent to a queue is received back with its body intact"
+    },
+    "aws_subnet": {
+      "level": "api_only",
+      "evidence": "VPCs, subnets, gateways, route tables, security groups, network ACLs and addresses are accepted and stored; no probe shows packets being routed or filtered, so none is treated as enforced"
+    },
+    "aws_vpc": {
+      "level": "api_only",
+      "evidence": "VPCs, subnets, gateways, route tables, security groups, network ACLs and addresses are accepted and stored; no probe shows packets being routed or filtered, so none is treated as enforced"
+    },
+    "aws_wafv2_web_acl": {
+      "level": "api_only",
+      "evidence": "WAFv2 CreateWebACL is accepted and stored; no probe shows real traffic through it, so it is api_only"
+    }
+  }
+}

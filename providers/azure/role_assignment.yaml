@@ -20,3 +20,7 @@ resource_type: azurerm_role_assignment
 node_type: identity
 
 capability_level: CONFIGURATION
+
+# PC-178. Observed by a probe against the pinned Floci; see validate/locallab/probe/coverage.json.
+# Floci emulates AWS only; there is no local Azure to exercise.
+local_coverage: not_emulated

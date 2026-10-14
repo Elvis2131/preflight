@@ -227,6 +227,10 @@ export interface ServiceCatalogEntry {
   resource_type: string;
   node_type: string;
   capability_level: string;
+  // PC-178: how much of this service the local lab (Floci) can exercise — not_emulated,
+  // api_only or real_backend. Absent for entries the server did not describe (the offline
+  // fallback, directory-only services); the UI shows nothing then rather than guess.
+  local_coverage?: string;
 }
 
 // listServiceCatalog (PC-136) backs the Inspector's own Service picker: GET
@@ -236,6 +240,18 @@ export interface ServiceCatalogEntry {
 // data, only a read of what the server already computed from it.
 export function listServiceCatalog(baseURL: string = ASSESSD_BASE_URL): Promise<ServiceCatalogEntry[]> {
   return getJSON(`${baseURL}/catalog/services`);
+}
+
+// listLocalCoverage (PC-178): GET /catalog/local-coverage — every node mapping's local-lab
+// coverage, including services the catalog omits because the canvas cannot author them
+// (EC2), so the palette can badge anything it shows.
+export interface LocalCoverageEntry {
+  resource_type: string;
+  local_coverage: string;
+}
+
+export function listLocalCoverage(baseURL: string = ASSESSD_BASE_URL): Promise<LocalCoverageEntry[]> {
+  return getJSON(`${baseURL}/catalog/local-coverage`);
 }
 
 // listVersions (PC-123) backs the Report mode's own version picker — GET
