@@ -46,9 +46,68 @@ check("it counts what was redacted without showing values", (await snippets.firs
 check("a snippet with no secrets says nothing was redacted", (await snippets.nth(1).innerText()).includes("nothing redacted"));
 
 await page.getByTestId("code-privacy-withdraw").click();
-await page.waitForSelector('[data-testid="code-privacy-state"][data-state="off"]');
+await page.waitForSelector('[data-testid="code-privacy-state"][data-state="withdrawn"]');
 check("turning it off takes effect at once", (await state().innerText()).includes("No code is sent anywhere"));
 check("withdrawing does not erase the record of what was sent", (await runs.count()) === 2);
+
+// A recorded withdrawal reads differently from never having been asked.
+check("after withdrawing it says you turned it off", (await state().getAttribute("data-state")) === "withdrawn" && (await state().innerText()).includes("You turned code analysis off"));
+check("the button offers to turn it back on", (await page.getByTestId("code-privacy-grant").innerText()) === "Turn back on");
+
+// The description changes while the user is reading it: the server refuses (409) and records nothing.
+const consentURL = "**/code-privacy/consent";
+let blockGrant = true;
+await page.route(consentURL, async (route) => {
+  if (blockGrant && route.request().method() === "PUT") {
+    // The real current disclosure with new wording, so agreeing again names a version the server accepts.
+    const real = await (await page.request.get(route.request().url().replace(/\/consent$/, ""))).json();
+    const disclosure = { ...real.disclosure, destination: "https://stub.invalid/v2", willSend: ["Short snippets, now including test files"] };
+    return route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error_code: "disclosure_changed", message: "The description changed.", disclosure }) });
+  }
+  return route.continue();
+});
+await page.getByTestId("code-privacy-grant").click();
+await page.getByTestId("code-privacy-changed").getByText("changed while you were reading").waitFor();
+check("a changed description is announced and nothing is turned on", (await state().getAttribute("data-state")) !== "on");
+check("the new description replaces the old one", (await disclosure.innerText()).includes("now including test files") && (await disclosure.innerText()).includes("https://stub.invalid/v2"));
+check("focus moves to the new description", await disclosure.evaluate((el) => el === document.activeElement));
+check("the user must agree to the updated description", (await page.getByTestId("code-privacy-grant").innerText()) === "Agree to the updated description");
+blockGrant = false;
+await page.unroute(consentURL);
+await page.getByTestId("code-privacy-grant").click();
+await page.waitForSelector('[data-testid="code-privacy-state"][data-state="on"]');
+check("agreeing again turns it on and clears the notice", (await page.getByTestId("code-privacy-changed").innerText()) === "");
+await page.getByTestId("code-privacy-withdraw").click();
+await page.waitForSelector('[data-testid="code-privacy-state"][data-state="off"], [data-testid="code-privacy-state"][data-state="withdrawn"]');
+
+// Consent that was given but went stale says what changed, most significant reason first.
+await page.route("**/code-privacy", async (route) => {
+  const res = await route.fetch();
+  const body = await res.json();
+  return route.fulfill({ response: res, json: { ...body, consent: { sessionId: "e2e-code-privacy-session", granted: true }, covered: false, consentStale: ["provider", "disclosure"] } });
+});
+await page.reload();
+await page.waitForTimeout(800);
+await page.locator('[data-mode="analyze"]').click();
+await page.getByTestId("code-privacy-stale").waitFor();
+check("stale consent says the provider changed", (await page.getByTestId("code-privacy-stale").innerText()).includes("provider changed"));
+check("stale consent is off until agreed again", (await state().getAttribute("data-state")) === "needs_renewal");
+await page.unroute("**/code-privacy");
+
+// A run whose snippets fail to load offers a retry.
+await page.reload();
+await page.waitForTimeout(800);
+await page.locator('[data-mode="analyze"]').click();
+await page.waitForSelector('[data-testid="sent-run"]');
+let failLoad = true;
+await page.route("**/code-privacy/runs/*", (route) => (failLoad ? route.fulfill({ status: 500, body: "boom" }) : route.continue()));
+await runs.filter({ hasText: "2 snippets sent" }).first().locator("summary").click();
+await page.getByTestId("sent-run-error").waitFor();
+failLoad = false;
+await page.getByTestId("sent-run-error").getByRole("button", { name: "Try again" }).click();
+await runs.filter({ hasText: "2 snippets sent" }).first().getByTestId("sent-snippet").first().waitFor();
+check("a failed run load can be retried without closing the row", (await runs.filter({ hasText: "2 snippets sent" }).first().getByTestId("sent-snippet").count()) === 2);
+await page.unroute("**/code-privacy/runs/*");
 
 // The provider goes away: the feature is unavailable and cannot be turned on.
 writeFileSync(control, "nokey");

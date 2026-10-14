@@ -3,6 +3,7 @@ import { getCodeAnalysis, runCodeAnalysis, type CodeAnalysisState } from "./api"
 import type { CanvasDocument } from "./types";
 import { FaultTester } from "./FaultTester";
 import { LoadTester } from "./LoadTester";
+import { CODE_PRIVACY_CHANGED } from "./codePrivacy";
 import { APP_STATUS_COPY, citationText, STATUS_COPY } from "./codeAnalysis";
 
 // CodeAnalysisPanel (PC-171): where the AI thinks the user's own code may fail under load or when a
@@ -23,7 +24,10 @@ export function CodeAnalysisPanel({ sessionID, canvas }: { sessionID: string; ca
     setError(null);
     try { setState(await runCodeAnalysis(sessionID, canvas)); }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-    finally { setBusy(false); }
+    finally {
+      setBusy(false);
+      window.dispatchEvent(new Event(CODE_PRIVACY_CHANGED)); // consent may have been refused; the sent log may have grown
+    }
   };
 
   return (

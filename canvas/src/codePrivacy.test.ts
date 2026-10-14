@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CodePrivacyState, SentRunSummary } from "./api";
-import { consentView, destinationLine, redactionSummary, runSummary } from "./codePrivacy";
+import { consentView, destinationLine, redactionSummary, runSummary, staleLine } from "./codePrivacy";
 
 const disclosure = { version: "v1", provider: "nvidia" as const, destination: "https://x/v1", leavesMachine: true, willSend: [], neverSent: [] };
 const state = (p: Partial<CodePrivacyState>): CodePrivacyState => ({ available: true, disclosure, consent: null, covered: false, consentStale: [], ...p });
@@ -15,6 +15,19 @@ describe("consent view (PC-170)", () => {
   });
   it("asks again when consent was given but no longer covers a send", () => {
     expect(consentView(state({ consent: { sessionId: "s", granted: true }, covered: false }))).toBe("needs_renewal");
+  });
+});
+
+describe("withdrawn and stale consent", () => {
+  it("tells a recorded withdrawal apart from never having been asked", () => {
+    expect(consentView(state({ consent: { sessionId: "s", granted: false } }))).toBe("withdrawn");
+    expect(consentView(state({ consent: null }))).toBe("off");
+  });
+  it("names the most significant reason consent went stale, and says nothing when none", () => {
+    expect(staleLine(state({ consentStale: ["provider", "disclosure"] }))).toContain("provider changed");
+    expect(staleLine(state({ consentStale: ["destination"] }))).toContain("place your code would be sent");
+    expect(staleLine(state({ consentStale: ["something_new"] }))).toContain("description");
+    expect(staleLine(state({ consentStale: [] }))).toBeNull();
   });
 });
 

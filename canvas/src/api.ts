@@ -671,8 +671,10 @@ export interface SentRunSummary {
 // DisclosureChangedError is a refused grant (409 disclosure_changed): the user agreed to a
 // disclosure that is no longer in force. `disclosure` is the current one, to show and ask again.
 export class DisclosureChangedError extends Error {
-  constructor(message: string, public readonly disclosure: CodeDisclosure) {
+  readonly disclosure: CodeDisclosure;
+  constructor(message: string, disclosure: CodeDisclosure) {
     super(message);
+    this.disclosure = disclosure;
   }
 }
 
