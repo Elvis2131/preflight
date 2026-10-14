@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { open, check, done, loadTemplate, select, mode } from "./lib.mjs";
+import { open, check, done, loadTemplate, select, mode, baseline } from "./lib.mjs";
 
 // PC-174 against the REAL stack: a Toxiproxy container between the app and the local AWS, a real
 // latency fault, and a real app. The control (samples/orders-api) gives up after 5 seconds; the
@@ -85,6 +85,35 @@ check("the status label no longer says 'AI suspected'", (await page.getByTestId(
 
 // ---- a fault is removed afterwards: the app works again ------------------------------------
 check("after the test the same request works again", (await tester.getByTestId("fault-observed").innerText()).includes("After: answered 201"));
+
+// ---- PC-176: the report carries the local run, labelled, with the evidence record ------------
+if (await page.getByTestId("local-run-close").count()) await page.getByTestId("local-run-close").click();
+await mode(page, "simulate");
+await baseline(page); // assesses the design, so there is a version to report on
+await mode(page, "report");
+await page.click("text=Generate / view report");
+await page.getByTestId("report-local-run").waitFor({ timeout: 30000 });
+const section = page.getByTestId("report-local-run");
+check("the report has a Local run section headed by the measured-on-your-machine disclaimer", (await section.getByTestId("report-local-run-disclaimer").innerText()).includes("not an AWS performance figure"));
+const hypInReport = section.getByTestId("report-local-hypothesis").first();
+check("the confirmed hypothesis is in the report with its evidence record", (await hypInReport.getAttribute("data-status")) === "confirmed" && /record\s+ft\d+/.test(await hypInReport.innerText()));
+check("the fault test is listed by its record", (await section.getByTestId("report-local-fault").first().innerText()).includes("delayed by 8000 ms"));
+check("what could not be tested locally is listed, with the sandbox pointer", (await section.getByTestId("report-local-not-tested").innerText()).includes("Use the sandbox"));
+const href = await page.locator('a:has(button:has-text("Export PDF"))').getAttribute("href");
+const reportURL = href.replace(/\?format=pdf$/, "");
+const json = await (await fetch(reportURL)).json();
+check("the JSON report carries the disclaimer and the functional tier", json.local_run?.disclaimer.includes("not an AWS performance figure") && json.local_run.tier === "functional");
+check("every item in the JSON traces to a stored record", (() => {
+  const ids = new Set(json.local_run.records.map((r) => r.id));
+  const cited = [...json.local_run.faults.map((f) => f.record_id), ...json.local_run.hypotheses.map((h) => h.evidence_record_id).filter(Boolean), ...json.local_run.hypotheses.map((h) => h.sent_run_id)];
+  return cited.length > 0 && cited.every((id) => ids.has(id));
+})());
+const html = await (await fetch(href.replace("format=pdf", "format=html"))).text();
+check("the HTML export carries the same disclaimer", html.includes("not an AWS performance figure") && html.includes("Local run"));
+const pdf = Buffer.from(await (await fetch(href)).arrayBuffer());
+const label = "includes local-run results: measured on your machine, not AWS performance figures";
+const utf16 = Buffer.from(label, "utf16le").swap16();
+check("the PDF carries the local-measurement label in its title", pdf.includes(label) || pdf.includes(utf16) || pdf.toString("latin1").includes([...label].map((c) => c.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")).join("")));
 
 await mode(page, "design");
 await page.getByTestId("open-local-run").click().catch(() => undefined);

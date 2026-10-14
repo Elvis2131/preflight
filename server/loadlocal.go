@@ -70,7 +70,8 @@ const loadKey = "loadtest:"
 type loadMeta struct {
 	HypothesisID string          `json:"hypothesisId,omitempty"`
 	Applied      bool            `json:"applied"`
-	Final        json.RawMessage `json:"final,omitempty"` // the runner's finished result, kept after the environment is gone
+	RecordID     string          `json:"recordId,omitempty"` // the stored record of the finished run (PC-176)
+	Final        json.RawMessage `json:"final,omitempty"`    // the runner's finished result, kept after the environment is gone
 }
 
 func (s *Store) getSetting(key string) (string, bool) {
@@ -182,6 +183,11 @@ func (s *Store) GetLocalLoad(ctx context.Context, sessionID, runID string) (Load
 
 	if head.Status != "running" && meta.Final == nil {
 		meta.Final = raw
+		recID, err := s.AddLocalRecord(sessionID, "load", map[string]any{"result": json.RawMessage(raw), "hypothesisId": meta.HypothesisID})
+		if err != nil {
+			return nil, err
+		}
+		meta.RecordID = recID
 		if meta.HypothesisID != "" && head.Status == "done" && head.Verdict != nil && !meta.Applied {
 			var hyp *codeanalysis.Hypothesis
 			for _, h := range s.GetCodeAnalysis(sessionID).Hypotheses {
@@ -192,6 +198,7 @@ func (s *Store) GetLocalLoad(ctx context.Context, sessionID, runID string) (Load
 			}
 			if hyp != nil {
 				tr := codeanalysis.NewTestResult(hyp.ID, hyp.CheckKind, codeanalysis.Outcome(head.Verdict.Outcome), head.Verdict.Evidence, "validate/loadtest")
+				tr.RecordID = meta.RecordID
 				refused, err := s.ApplyCodeTestResults(sessionID, []codeanalysis.TestResult{tr})
 				if err != nil {
 					return nil, err

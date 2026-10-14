@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { hypothesisStatusText, locations, untestedCount } from "./reportLocalRun";
 import { LLM_NOTICE, type WithNarratives } from "./analyze/narratives";
 import {
   listVersions,
@@ -114,6 +115,55 @@ function ReportSummary({ report, onRepriced }: { report: Report; onRepriced?: ()
           </div>
         )}
       </div>
+
+      {report.local_run && (
+        <div style={cardStyle} data-testid="report-local-run">
+          <strong>Local run</strong>
+          <div data-testid="report-local-run-disclaimer" style={{ background: "var(--warning-bg, #fef3c7)", border: "1px solid var(--warning-ink, #d97706)", padding: 8, fontSize: 11, margin: "6px 0" }}>{report.local_run.disclaimer}</div>
+          <div style={{ fontSize: 11, color: "var(--muted)" }}>Result type: {report.local_run.tier}. {report.local_run.as_of}</div>
+          {report.local_run.build && (
+            <div data-testid="report-local-build" style={{ fontSize: 11, marginTop: 6 }}>
+              <strong>Build</strong>: {report.local_run.build.status} ({report.local_run.build.boxes_ready} ready, {report.local_run.build.boxes_failed} failed) · record <code>{report.local_run.build.record_id}</code>
+              {report.local_run.build.failures.map((f, i) => (
+                <div key={i} style={{ marginTop: 4 }}>
+                  <strong>{f.code}</strong>{f.address ? ` · ${f.address}` : ""} {f.explanation}
+                  {f.ai_explanation && <div><em>{f.ai_label}</em> {f.ai_explanation}</div>}
+                  <div style={{ color: "var(--muted)" }}>Raw error: {f.raw}</div>
+                </div>
+              ))}
+            </div>
+          )}
+          {report.local_run.journeys.map((j) => (
+            <div key={j.record_id} data-testid="report-local-journey" style={{ fontSize: 11, marginTop: 6 }}>
+              <strong>Journey {j.name || j.journey_id}</strong> · record <code>{j.record_id}</code>{j.mismatches > 0 ? ` · ${j.mismatches} disagreement(s)` : ""}
+              {j.hops.map((hop, i) => <div key={i} data-verdict={hop.verdict}>{hop.from} → {hop.to}: design {hop.static_answer}; running app {hop.live_status}{hop.live_measured_ms !== undefined ? ` (${hop.live_measured_ms} ms, measured on your machine)` : ""} — {hop.verdict}</div>)}
+            </div>
+          ))}
+          <div data-testid="report-local-hypotheses" style={{ fontSize: 11, marginTop: 6 }}>
+            <strong>Code risks suspected by AI</strong> ({report.local_run.hypotheses.length}, {untestedCount(report.local_run)} untested)
+            {report.local_run.hypotheses.map((h) => (
+              <div key={h.id} data-testid="report-local-hypothesis" data-status={h.status} style={{ marginTop: 4 }}>
+                <strong>{h.title}</strong> · {locations(h)} · {hypothesisStatusText(h)}
+                {h.evidence && <div style={{ color: "var(--muted)" }}>{h.evidence} (record <code>{h.evidence_record_id}</code>)</div>}
+              </div>
+            ))}
+          </div>
+          {report.local_run.faults.map((f) => <div key={f.record_id} style={{ fontSize: 11, marginTop: 4 }} data-testid="report-local-fault"><strong>Fault {f.record_id}</strong>: {f.injected} → {f.outcome}. {f.evidence}</div>)}
+          {report.local_run.load_tests.map((l) => (
+            <div key={l.record_id} style={{ fontSize: 11, marginTop: 4 }} data-testid="report-local-load">
+              <strong>Load test {l.record_id}</strong>: {l.shape} to {l.concurrency} users over {l.seconds} s — {l.requests} requests, at most {l.peak_connections} connections (measured on your machine — not an AWS performance figure). {l.claim_timing ? "Timing may be read as what this app did on this machine." : `No claim about timing: ${l.no_claim_reasons.join(" ")}`}
+              {l.verdict && <div style={{ color: "var(--muted)" }}>{l.verdict}: {l.evidence}</div>}
+            </div>
+          ))}
+          <div data-testid="report-local-not-tested" style={{ fontSize: 11, marginTop: 6 }}>
+            <strong>Could not be tested locally</strong>
+            {report.local_run.not_tested_locally.map((n, i) => <div key={i}>{n.what}: <span style={{ color: "var(--muted)" }}>{n.reason}</span></div>)}
+          </div>
+          <div data-testid="report-local-privacy" style={{ fontSize: 11, marginTop: 6 }}>
+            <strong>Privacy</strong>: code analysis was {report.local_run.privacy.code_analysis_enabled ? "enabled" : "not enabled"}. {report.local_run.privacy.pointer}
+          </div>
+        </div>
+      )}
 
       {(report as WithNarratives<typeof report>).narratives && (
         <div style={{ ...cardStyle, border: "1px dashed var(--purple-ink)", background: "var(--purple-soft)" }} data-testid="report-narratives">

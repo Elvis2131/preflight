@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 
 	"preflight/core"
+	"preflight/golden/localrun"
 	"preflight/ingest"
 	"preflight/providers"
 	awsprovider "preflight/providers/aws"
@@ -116,6 +117,18 @@ func main() {
 				fail(err)
 			}
 			fmt.Printf("wrote %s\n", filepath.Join("golden", "fixtures", "aws.report.html"))
+
+			// PC-176: the same report with a fixed local-run section (golden/localrun), JSON and HTML.
+			withLocal := report.WithLocalRun(localrun.Sample())
+			writeJSON(outDir, "aws.report.localrun.json", withLocal)
+			lhtml, err := core.RenderReportHTML(withLocal)
+			if err != nil {
+				fail(fmt.Errorf("render golden local-run report to HTML: %w", err))
+			}
+			if err := os.WriteFile(filepath.Join(outDir, "aws.report.localrun.html"), []byte(lhtml), 0o644); err != nil {
+				fail(err)
+			}
+			fmt.Printf("wrote %s (+ .html)\n", filepath.Join("golden", "fixtures", "aws.report.localrun.json"))
 		}
 	}
 }

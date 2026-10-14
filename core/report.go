@@ -166,7 +166,13 @@ type Report struct {
 	// and carries its own "written by a language model" notice. Absent (omitted) when none are
 	// stored. Filled by the caller that can read storage (server.GetReport) via WithNarratives;
 	// BuildReport stays a pure function of the stored version.
-	Narratives  *LLMAnnotationSet  `json:"narratives,omitempty"`
+	Narratives *LLMAnnotationSet `json:"narratives,omitempty"`
+	// LocalRun is PC-176's own addition: the local lab's results (build, live journeys, AI code
+	// hypotheses and their tests, faults, load tests, what could not be tested, the privacy record),
+	// as their own section headed by a plain statement that they were measured on the user's machine
+	// and are not AWS performance figures. Projection only: filled by the caller that can read the
+	// stored records (server.GetReport) via WithLocalRun. Omitted when the session never ran locally.
+	LocalRun    *ReportLocalRun    `json:"local_run,omitempty"`
 	Assumptions []ReportAssumption `json:"assumptions"`
 	Provenance  Provenance         `json:"provenance" validate:"required" jsonschema:"required"`
 }

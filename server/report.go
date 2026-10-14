@@ -82,6 +82,11 @@ func GetReport(store *Store, sessionID string, versionNumber int) (core.Report, 
 	} else if have {
 		report = report.WithNarratives(narratives)
 	}
+
+	// PC-176: the session's local-run results, when it ran anything locally.
+	if sec, ok := store.BuildLocalRunSection(sessionID); ok {
+		report = report.WithLocalRun(sec)
+	}
 	return report, nil
 }
 

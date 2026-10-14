@@ -1,0 +1,2896 @@
+{
+  "session_id": "golden",
+  "version_number": 1,
+  "graph": "\u003csvg xmlns=\"http://www.w3.org/2000/svg\"\u003e\u003ctitle\u003egolden report diagram placeholder: the real diagram is checked in render/ (structure and determinism in any environment, bytes where the fixture applies)\u003c/title\u003e\u003c/svg\u003e",
+  "executive_summary": {
+    "scorecard_status_counts": {
+      "1 of 4 rules on the security groups and NACLs along this journey's path (every rule on those groups, not only the ones this journey uses) would break it if changed alone": 1,
+      "2 component(s) affected": 1,
+      "4 component(s) affected": 1,
+      "5 of 7 rules on the security groups and NACLs along this journey's path (every rule on those groups, not only the ones this journey uses) would break it if changed alone": 1,
+      "consistent: declared public, and a real default route to an internet gateway confirms it": 3,
+      "not_assessable": 3,
+      "satisfied": 7
+    },
+    "compliance_catalog_counts": {
+      "cis_aws": {
+        "Assessable": 2,
+        "Partial": 0,
+        "NotAssessable": 0
+      },
+      "pci_dss_4": {
+        "Assessable": 1,
+        "Partial": 6,
+        "NotAssessable": 12
+      },
+      "soc2": {
+        "Assessable": 0,
+        "Partial": 5,
+        "NotAssessable": 33
+      }
+    },
+    "compliance_result_counts": {
+      "cis_aws": {
+        "Satisfied": 2,
+        "Applicable": 0,
+        "Partial": 0,
+        "Unsatisfied": 0,
+        "NotAssessable": 0
+      },
+      "pci_dss_4": {
+        "Satisfied": 0,
+        "Applicable": 5,
+        "Partial": 0,
+        "Unsatisfied": 0,
+        "NotAssessable": 16
+      },
+      "soc2": {
+        "Satisfied": 0,
+        "Applicable": 3,
+        "Partial": 0,
+        "Unsatisfied": 0,
+        "NotAssessable": 37
+      }
+    },
+    "nfr_evaluated_count": 1,
+    "nfr_not_evaluated_count": 2
+  },
+  "inventory": [
+    {
+      "node_id": "aws_db_instance.payments",
+      "type": "managed_database",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_db_subnet_group.payments",
+      "type": "network_boundary",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_eip.nat_a",
+      "type": "network_boundary",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_eip.nat_b",
+      "type": "network_boundary",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_eip.nat_c",
+      "type": "network_boundary",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_eks_cluster.payments",
+      "type": "container_workload",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_elasticache_replication_group.payments",
+      "type": "cache",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_elasticache_subnet_group.payments",
+      "type": "network_boundary",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_iam_role.eks_cluster",
+      "type": "identity",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_iam_role.eks_node",
+      "type": "identity",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_iam_role.payments_app",
+      "type": "identity",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_internet_gateway.payments",
+      "type": "network_boundary",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_lb.payments",
+      "type": "load_balancer",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_nat_gateway.nat_a",
+      "type": "network_boundary",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_nat_gateway.nat_b",
+      "type": "network_boundary",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_nat_gateway.nat_c",
+      "type": "network_boundary",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_route53_record.api",
+      "type": "dns",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_route_table.private_a",
+      "type": "network_boundary",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_route_table.private_b",
+      "type": "network_boundary",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_route_table.private_c",
+      "type": "network_boundary",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_route_table.public",
+      "type": "network_boundary",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_security_group.alb",
+      "type": "network_boundary",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_security_group.cache",
+      "type": "network_boundary",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_security_group.database",
+      "type": "network_boundary",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_security_group.workload",
+      "type": "network_boundary",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_sqs_queue.settlement",
+      "type": "queue/stream",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_sqs_queue.settlement_dlq",
+      "type": "queue/stream",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_subnet.data_a",
+      "type": "network_boundary",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_subnet.data_b",
+      "type": "network_boundary",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_subnet.data_c",
+      "type": "network_boundary",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_subnet.private_a",
+      "type": "network_boundary",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_subnet.private_b",
+      "type": "network_boundary",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_subnet.private_c",
+      "type": "network_boundary",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_subnet.public_a",
+      "type": "network_boundary",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_subnet.public_b",
+      "type": "network_boundary",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_subnet.public_c",
+      "type": "network_boundary",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_vpc.payments",
+      "type": "network_boundary",
+      "resolution": "known"
+    },
+    {
+      "node_id": "aws_wafv2_web_acl.payments",
+      "type": "network_boundary",
+      "resolution": "known"
+    }
+  ],
+  "nfr_conformance": [
+    {
+      "requirement_id": "availability.target",
+      "priority": "hard",
+      "value": 99.95,
+      "evaluated": false,
+      "reason": "no finding in this version currently evaluates this requirement"
+    },
+    {
+      "requirement_id": "rto_seconds",
+      "priority": "hard",
+      "value": 60,
+      "evaluated": false,
+      "reason": "no finding in this version currently evaluates this requirement"
+    },
+    {
+      "requirement_id": "rpo_seconds",
+      "priority": "hard",
+      "value": 0,
+      "evaluated": true,
+      "finding_ids": [
+        "finding.compliance.rds-rpo-feasibility.aws_db_instance.payments"
+      ]
+    }
+  ],
+  "compliance": [
+    {
+      "framework": "pci_dss_4",
+      "catalog_counts": {
+        "Assessable": 1,
+        "Partial": 6,
+        "NotAssessable": 12
+      },
+      "result_counts": {
+        "Satisfied": 0,
+        "Applicable": 5,
+        "Partial": 0,
+        "Unsatisfied": 0,
+        "NotAssessable": 16
+      },
+      "controls": [
+        {
+          "ControlID": "pci_dss_4:1.3.1",
+          "Framework": "pci_dss_4",
+          "RequirementID": "1.3.1",
+          "Title": "Inbound traffic to the cardholder environment is limited to what is necessary",
+          "Classification": "partially_assessable",
+          "NodeID": "aws_db_instance.payments",
+          "Result": {
+            "status": "applicable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_pci_dss"
+            }
+          },
+          "Rationale": "no attached security group admits traffic from anywhere (aws_security_group.database); the architectural aspect is supported, but the full requirement also needs evidence a diagram cannot show"
+        },
+        {
+          "ControlID": "pci_dss_4:1.3.2",
+          "Framework": "pci_dss_4",
+          "RequirementID": "1.3.2",
+          "Title": "Outbound traffic from the cardholder environment is limited to what is necessary",
+          "Classification": "partially_assessable",
+          "NodeID": "aws_db_instance.payments",
+          "Result": {
+            "status": "applicable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_pci_dss"
+            }
+          },
+          "Rationale": "no attached security group permits all protocols to anywhere (aws_security_group.database); the architectural aspect is supported, but the full requirement also needs evidence a diagram cannot show"
+        },
+        {
+          "ControlID": "pci_dss_4:1.4.4",
+          "Framework": "pci_dss_4",
+          "RequirementID": "1.4.4",
+          "Title": "Systems storing cardholder data are not directly reachable from untrusted networks",
+          "Classification": "assessable_from_architecture",
+          "NodeID": "aws_db_instance.payments",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_pci_dss"
+            }
+          },
+          "Rationale": "this resource's own subnet has no resolvable effective route table"
+        },
+        {
+          "ControlID": "pci_dss_4:1.rest",
+          "Framework": "pci_dss_4",
+          "RequirementID": "1",
+          "Title": "Rest of Requirement 1: documentation, rule approval and review, other network controls",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_pci_dss"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "pci_dss_4:2",
+          "Framework": "pci_dss_4",
+          "RequirementID": "2",
+          "Title": "Secure configurations applied to all system components",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_pci_dss"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "pci_dss_4:3.5.1.2",
+          "Framework": "pci_dss_4",
+          "RequirementID": "3.5.1.2",
+          "Title": "Stored account data is unreadable; disk-level encryption alone is not enough on non-removable media",
+          "Classification": "partially_assessable",
+          "NodeID": "aws_db_instance.payments",
+          "Result": {
+            "status": "applicable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_pci_dss"
+            }
+          },
+          "Rationale": "storage encryption is enabled — data at rest, snapshots, and automated backups are protected; PCI DSS 3.5.1.2 accepts disk-level encryption on non-removable media only when the data is also rendered unreadable another way — storage encryption supports this but does not satisfy it alone"
+        },
+        {
+          "ControlID": "pci_dss_4:3.rest",
+          "Framework": "pci_dss_4",
+          "RequirementID": "3",
+          "Title": "Rest of Requirement 3: retention, masking, key management, other stored-data controls",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_pci_dss"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "pci_dss_4:4.2.1",
+          "Framework": "pci_dss_4",
+          "RequirementID": "4.2.1",
+          "Title": "Strong cryptography protects account data sent over open public networks",
+          "Classification": "partially_assessable",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_pci_dss"
+            }
+          },
+          "Rationale": "the TLS and protocol settings of listeners and endpoints are not part of the architecture model, so transmission protection is neither confirmed nor refuted"
+        },
+        {
+          "ControlID": "pci_dss_4:4.rest",
+          "Framework": "pci_dss_4",
+          "RequirementID": "4",
+          "Title": "Rest of Requirement 4: certificate inventory, other transmission controls",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_pci_dss"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "pci_dss_4:5",
+          "Framework": "pci_dss_4",
+          "RequirementID": "5",
+          "Title": "Systems and networks protected from malicious software",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_pci_dss"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "pci_dss_4:6.4.2",
+          "Framework": "pci_dss_4",
+          "RequirementID": "6.4.2",
+          "Title": "Public-facing web applications sit behind an automated attack detection and prevention layer",
+          "Classification": "partially_assessable",
+          "NodeID": "aws_lb.payments",
+          "Result": {
+            "status": "applicable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_pci_dss"
+            }
+          },
+          "Rationale": "this internet-facing load balancer has a web application firewall attached (aws_wafv2_web_acl.payments); the architectural aspect is supported, but the full requirement also needs evidence a diagram cannot show"
+        },
+        {
+          "ControlID": "pci_dss_4:6.rest",
+          "Framework": "pci_dss_4",
+          "RequirementID": "6",
+          "Title": "Rest of Requirement 6: secure development, vulnerability handling, change control",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_pci_dss"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "pci_dss_4:7.2.2",
+          "Framework": "pci_dss_4",
+          "RequirementID": "7.2.2",
+          "Title": "Access is granted by job function using least privilege",
+          "Classification": "partially_assessable",
+          "NodeID": "aws_iam_role.eks_cluster",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_pci_dss"
+            }
+          },
+          "Rationale": "principal \"aws_iam_role.eks_cluster\" has identity policies that could not be read: arn:aws:iam::aws:policy/AmazonEKSClusterPolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled"
+        },
+        {
+          "ControlID": "pci_dss_4:7.2.2",
+          "Framework": "pci_dss_4",
+          "RequirementID": "7.2.2",
+          "Title": "Access is granted by job function using least privilege",
+          "Classification": "partially_assessable",
+          "NodeID": "aws_iam_role.eks_node",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_pci_dss"
+            }
+          },
+          "Rationale": "principal \"aws_iam_role.eks_node\" has identity policies that could not be read: arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled"
+        },
+        {
+          "ControlID": "pci_dss_4:7.2.2",
+          "Framework": "pci_dss_4",
+          "RequirementID": "7.2.2",
+          "Title": "Access is granted by job function using least privilege",
+          "Classification": "partially_assessable",
+          "NodeID": "aws_iam_role.payments_app",
+          "Result": {
+            "status": "applicable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_pci_dss"
+            }
+          },
+          "Rationale": "no identity policy statement grants every action on every resource; the architectural aspect is supported, but the full requirement also needs evidence a diagram cannot show"
+        },
+        {
+          "ControlID": "pci_dss_4:7.rest",
+          "Framework": "pci_dss_4",
+          "RequirementID": "7",
+          "Title": "Rest of Requirement 7: access model, account reviews, other access controls",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_pci_dss"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "pci_dss_4:8",
+          "Framework": "pci_dss_4",
+          "RequirementID": "8",
+          "Title": "Users identified and authenticated before access",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_pci_dss"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "pci_dss_4:9",
+          "Framework": "pci_dss_4",
+          "RequirementID": "9",
+          "Title": "Physical access to cardholder data restricted",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_pci_dss"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "pci_dss_4:10",
+          "Framework": "pci_dss_4",
+          "RequirementID": "10",
+          "Title": "Access to system components and cardholder data logged and monitored",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_pci_dss"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "pci_dss_4:11",
+          "Framework": "pci_dss_4",
+          "RequirementID": "11",
+          "Title": "Security of systems and networks tested regularly",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_pci_dss"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "pci_dss_4:12",
+          "Framework": "pci_dss_4",
+          "RequirementID": "12",
+          "Title": "Policies and programs support information security",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_pci_dss"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        }
+      ]
+    },
+    {
+      "framework": "soc2",
+      "catalog_counts": {
+        "Assessable": 0,
+        "Partial": 5,
+        "NotAssessable": 33
+      },
+      "result_counts": {
+        "Satisfied": 0,
+        "Applicable": 3,
+        "Partial": 0,
+        "Unsatisfied": 0,
+        "NotAssessable": 37
+      },
+      "controls": [
+        {
+          "ControlID": "soc2:CC1.1",
+          "Framework": "soc2",
+          "RequirementID": "CC1.1",
+          "Title": "Commitment to integrity and ethical values",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "soc2:CC1.2",
+          "Framework": "soc2",
+          "RequirementID": "CC1.2",
+          "Title": "Board oversight independent of management",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "soc2:CC1.3",
+          "Framework": "soc2",
+          "RequirementID": "CC1.3",
+          "Title": "Structures, reporting lines and authorities established",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "soc2:CC1.4",
+          "Framework": "soc2",
+          "RequirementID": "CC1.4",
+          "Title": "Commitment to attract, develop and retain competent people",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "soc2:CC1.5",
+          "Framework": "soc2",
+          "RequirementID": "CC1.5",
+          "Title": "People held accountable for internal control duties",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "soc2:CC2.1",
+          "Framework": "soc2",
+          "RequirementID": "CC2.1",
+          "Title": "Relevant, quality information used for internal control",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "soc2:CC2.2",
+          "Framework": "soc2",
+          "RequirementID": "CC2.2",
+          "Title": "Control information communicated internally",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "soc2:CC2.3",
+          "Framework": "soc2",
+          "RequirementID": "CC2.3",
+          "Title": "Control matters communicated with external parties",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "soc2:CC3.1",
+          "Framework": "soc2",
+          "RequirementID": "CC3.1",
+          "Title": "Objectives specified clearly enough to assess risk",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "soc2:CC3.2",
+          "Framework": "soc2",
+          "RequirementID": "CC3.2",
+          "Title": "Risks identified and analyzed",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "soc2:CC3.3",
+          "Framework": "soc2",
+          "RequirementID": "CC3.3",
+          "Title": "Fraud potential considered in risk assessment",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "soc2:CC3.4",
+          "Framework": "soc2",
+          "RequirementID": "CC3.4",
+          "Title": "Significant changes affecting controls assessed",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "soc2:CC4.1",
+          "Framework": "soc2",
+          "RequirementID": "CC4.1",
+          "Title": "Ongoing and separate evaluations of controls",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "soc2:CC4.2",
+          "Framework": "soc2",
+          "RequirementID": "CC4.2",
+          "Title": "Control deficiencies communicated for correction",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "soc2:CC5.1",
+          "Framework": "soc2",
+          "RequirementID": "CC5.1",
+          "Title": "Control activities selected to mitigate risk",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "soc2:CC5.2",
+          "Framework": "soc2",
+          "RequirementID": "CC5.2",
+          "Title": "General technology controls selected and developed",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "soc2:CC5.3",
+          "Framework": "soc2",
+          "RequirementID": "CC5.3",
+          "Title": "Controls deployed through policies and procedures",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "soc2:CC6.1",
+          "Framework": "soc2",
+          "RequirementID": "CC6.1",
+          "Title": "Logical access security architecture protects information assets, including encryption",
+          "Classification": "partially_assessable",
+          "NodeID": "aws_db_instance.payments",
+          "Result": {
+            "status": "applicable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "storage encryption is enabled — data at rest, snapshots, and automated backups are protected; SOC 2 CC6.1 leaves the use of encryption to the entity's own risk strategy — storage encryption supports this but does not satisfy it alone"
+        },
+        {
+          "ControlID": "soc2:CC6.2",
+          "Framework": "soc2",
+          "RequirementID": "CC6.2",
+          "Title": "Users registered and authorized before credentials are issued",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "soc2:CC6.3",
+          "Framework": "soc2",
+          "RequirementID": "CC6.3",
+          "Title": "Access is role-based and follows least privilege",
+          "Classification": "partially_assessable",
+          "NodeID": "aws_iam_role.eks_cluster",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "principal \"aws_iam_role.eks_cluster\" has identity policies that could not be read: arn:aws:iam::aws:policy/AmazonEKSClusterPolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled"
+        },
+        {
+          "ControlID": "soc2:CC6.3",
+          "Framework": "soc2",
+          "RequirementID": "CC6.3",
+          "Title": "Access is role-based and follows least privilege",
+          "Classification": "partially_assessable",
+          "NodeID": "aws_iam_role.eks_node",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "principal \"aws_iam_role.eks_node\" has identity policies that could not be read: arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled"
+        },
+        {
+          "ControlID": "soc2:CC6.3",
+          "Framework": "soc2",
+          "RequirementID": "CC6.3",
+          "Title": "Access is role-based and follows least privilege",
+          "Classification": "partially_assessable",
+          "NodeID": "aws_iam_role.payments_app",
+          "Result": {
+            "status": "applicable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "no identity policy statement grants every action on every resource; the architectural aspect is supported, but the full requirement also needs evidence a diagram cannot show"
+        },
+        {
+          "ControlID": "soc2:CC6.4",
+          "Framework": "soc2",
+          "RequirementID": "CC6.4",
+          "Title": "Physical access to facilities and assets restricted",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "soc2:CC6.5",
+          "Framework": "soc2",
+          "RequirementID": "CC6.5",
+          "Title": "Assets and data securely disposed of",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "soc2:CC6.6",
+          "Framework": "soc2",
+          "RequirementID": "CC6.6",
+          "Title": "Logical access measures protect against threats from outside the system boundary",
+          "Classification": "partially_assessable",
+          "NodeID": "aws_db_instance.payments",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this resource's own subnet has no resolvable effective route table"
+        },
+        {
+          "ControlID": "soc2:CC6.7",
+          "Framework": "soc2",
+          "RequirementID": "CC6.7",
+          "Title": "Data transmission, movement and removal restricted and protected",
+          "Classification": "partially_assessable",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "the TLS and protocol settings of listeners and endpoints are not part of the architecture model, so transmission protection is neither confirmed nor refuted"
+        },
+        {
+          "ControlID": "soc2:CC6.8",
+          "Framework": "soc2",
+          "RequirementID": "CC6.8",
+          "Title": "Unauthorized or malicious software prevented or detected",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "soc2:CC7.1",
+          "Framework": "soc2",
+          "RequirementID": "CC7.1",
+          "Title": "Configuration changes and new vulnerabilities detected",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "soc2:CC7.2",
+          "Framework": "soc2",
+          "RequirementID": "CC7.2",
+          "Title": "System components monitored for anomalies",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "soc2:CC7.3",
+          "Framework": "soc2",
+          "RequirementID": "CC7.3",
+          "Title": "Security events evaluated",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "soc2:CC7.4",
+          "Framework": "soc2",
+          "RequirementID": "CC7.4",
+          "Title": "Security incidents responded to",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "soc2:CC7.5",
+          "Framework": "soc2",
+          "RequirementID": "CC7.5",
+          "Title": "Recovery from security incidents",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "soc2:CC8.1",
+          "Framework": "soc2",
+          "RequirementID": "CC8.1",
+          "Title": "Changes authorized, tested, approved and implemented",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "soc2:CC9.1",
+          "Framework": "soc2",
+          "RequirementID": "CC9.1",
+          "Title": "Risk mitigation for business disruption",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "soc2:CC9.2",
+          "Framework": "soc2",
+          "RequirementID": "CC9.2",
+          "Title": "Vendor and business-partner risk managed",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "soc2:A1.1",
+          "Framework": "soc2",
+          "RequirementID": "A1.1",
+          "Title": "Processing capacity monitored and managed",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "soc2:A1.2",
+          "Framework": "soc2",
+          "RequirementID": "A1.2",
+          "Title": "Environmental protections, backups and recovery infrastructure in place",
+          "Classification": "partially_assessable",
+          "NodeID": "aws_db_instance.payments",
+          "Result": {
+            "status": "applicable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this database declares a synchronous standby in another availability zone; the architectural aspect is supported, but the full requirement also needs evidence a diagram cannot show"
+        },
+        {
+          "ControlID": "soc2:A1.3",
+          "Framework": "soc2",
+          "RequirementID": "A1.3",
+          "Title": "Recovery plan procedures tested",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "soc2:C1.1",
+          "Framework": "soc2",
+          "RequirementID": "C1.1",
+          "Title": "Confidential information identified and maintained",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        },
+        {
+          "ControlID": "soc2:C1.2",
+          "Framework": "soc2",
+          "RequirementID": "C1.2",
+          "Title": "Confidential information disposed of",
+          "Classification": "not_assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "not_assessable",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_soc2"
+            }
+          },
+          "Rationale": "this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it"
+        }
+      ]
+    },
+    {
+      "framework": "cis_aws",
+      "catalog_counts": {
+        "Assessable": 2,
+        "Partial": 0,
+        "NotAssessable": 0
+      },
+      "result_counts": {
+        "Satisfied": 2,
+        "Applicable": 0,
+        "Partial": 0,
+        "Unsatisfied": 0,
+        "NotAssessable": 0
+      },
+      "controls": [
+        {
+          "ControlID": "cis_aws.storage_encryption",
+          "Framework": "cis_aws",
+          "RequirementID": "unmapped",
+          "Title": "Managed database storage encryption at rest",
+          "Classification": "assessable_from_architecture",
+          "NodeID": "aws_db_instance.payments",
+          "Result": {
+            "status": "satisfied",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_cis_aws"
+            }
+          },
+          "Rationale": "storage encryption is enabled — data at rest, snapshots, and automated backups are protected"
+        },
+        {
+          "ControlID": "cis_aws.nat_gateway_redundancy",
+          "Framework": "cis_aws",
+          "RequirementID": "unmapped",
+          "Title": "NAT gateway redundancy across public subnets",
+          "Classification": "assessable_from_architecture",
+          "NodeID": "",
+          "Result": {
+            "status": "satisfied",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/compliance_cis_aws"
+            }
+          },
+          "Rationale": "all 3 public subnet(s) have independent NAT gateway coverage"
+        }
+      ]
+    }
+  ],
+  "failure_modes": {
+    "available": true,
+    "findings": [
+      {
+        "id": "finding.zone-kill.public-a",
+        "title": "AZ loss: eu-west-1a public subnet",
+        "dimensions": {
+          "trigger": "availability zone loss",
+          "affected_components": [
+            "aws_subnet.public_a"
+          ],
+          "blast_radius": [
+            "aws_lb.payments",
+            "aws_nat_gateway.nat_a"
+          ],
+          "detection": "modeled",
+          "existing_mitigation": "none stated",
+          "impact": {
+            "state": "assessed",
+            "value": "2 component(s) in blast radius; workload criticality \"tier1\"",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/analyse:zone-kill:aws_subnet.public_a"
+            }
+          },
+          "likelihood": {
+            "state": "not_assessable",
+            "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/analyse:zone-kill:aws_subnet.public_a"
+            }
+          },
+          "detectability": {
+            "state": "assessed",
+            "value": "high — this simulator models the failure directly",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/analyse:zone-kill:aws_subnet.public_a"
+            }
+          },
+          "recoverability": {
+            "failover_path_exists": {
+              "state": "not_assessable",
+              "reason": "recoverability is evaluated per affected resource, not at the zone-kill level — see per-resource RTO/RPO findings",
+              "provenance": {
+                "kind": "derived",
+                "source": "core/analyse:zone-kill:aws_subnet.public_a"
+              }
+            },
+            "rpo_feasible": {
+              "state": "not_assessable",
+              "reason": "recoverability is evaluated per affected resource, not at the zone-kill level",
+              "provenance": {
+                "kind": "derived",
+                "source": "core/analyse:zone-kill:aws_subnet.public_a"
+              }
+            }
+          }
+        },
+        "evidence": [
+          {
+            "node_id": "aws_subnet.public_a",
+            "description": "core.ContainmentBlastRadius over this bundle's real contained_in edges"
+          }
+        ],
+        "outcome": {
+          "state": "assessed",
+          "value": "2 component(s) affected",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/analyse:zone-kill:aws_subnet.public_a"
+          }
+        }
+      },
+      {
+        "id": "finding.zone-kill.data-a",
+        "title": "AZ loss: eu-west-1a data subnet",
+        "dimensions": {
+          "trigger": "availability zone loss",
+          "affected_components": [
+            "aws_subnet.data_a"
+          ],
+          "blast_radius": [
+            "aws_db_instance.payments",
+            "aws_db_subnet_group.payments",
+            "aws_elasticache_replication_group.payments",
+            "aws_elasticache_subnet_group.payments"
+          ],
+          "detection": "modeled",
+          "existing_mitigation": "none stated",
+          "impact": {
+            "state": "assessed",
+            "value": "4 component(s) in blast radius; workload criticality \"tier1\"",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/analyse:zone-kill:aws_subnet.data_a"
+            }
+          },
+          "likelihood": {
+            "state": "not_assessable",
+            "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/analyse:zone-kill:aws_subnet.data_a"
+            }
+          },
+          "detectability": {
+            "state": "assessed",
+            "value": "high — this simulator models the failure directly",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/analyse:zone-kill:aws_subnet.data_a"
+            }
+          },
+          "recoverability": {
+            "failover_path_exists": {
+              "state": "not_assessable",
+              "reason": "recoverability is evaluated per affected resource, not at the zone-kill level — see per-resource RTO/RPO findings",
+              "provenance": {
+                "kind": "derived",
+                "source": "core/analyse:zone-kill:aws_subnet.data_a"
+              }
+            },
+            "rpo_feasible": {
+              "state": "not_assessable",
+              "reason": "recoverability is evaluated per affected resource, not at the zone-kill level",
+              "provenance": {
+                "kind": "derived",
+                "source": "core/analyse:zone-kill:aws_subnet.data_a"
+              }
+            }
+          }
+        },
+        "evidence": [
+          {
+            "node_id": "aws_subnet.data_a",
+            "description": "core.ContainmentBlastRadius over this bundle's real contained_in edges"
+          }
+        ],
+        "outcome": {
+          "state": "assessed",
+          "value": "4 component(s) affected",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/analyse:zone-kill:aws_subnet.data_a"
+          }
+        }
+      },
+      {
+        "id": "finding.compliance.nat-gateway-redundancy",
+        "title": "NAT gateway redundancy across public subnets",
+        "dimensions": {
+          "trigger": "a single NAT gateway's AZ is lost, or the gateway itself fails",
+          "affected_components": [
+            "aws_subnet.public_a",
+            "aws_subnet.public_b",
+            "aws_subnet.public_c"
+          ],
+          "detection": "modeled",
+          "impact": {
+            "state": "not_assessable",
+            "reason": "impact dimension not evaluated by this compliance check",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/analyse:nat-gateway-redundancy"
+            }
+          },
+          "likelihood": {
+            "state": "not_assessable",
+            "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/analyse:nat-gateway-redundancy"
+            }
+          },
+          "detectability": {
+            "state": "assessed",
+            "value": "high — this simulator models the failure directly",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/analyse:nat-gateway-redundancy"
+            }
+          },
+          "recoverability": {
+            "failover_path_exists": {
+              "state": "not_assessable",
+              "reason": "recoverability not evaluated by this compliance check",
+              "provenance": {
+                "kind": "derived",
+                "source": "core/analyse:nat-gateway-redundancy"
+              }
+            },
+            "rpo_feasible": {
+              "state": "not_assessable",
+              "reason": "recoverability not evaluated by this compliance check",
+              "provenance": {
+                "kind": "derived",
+                "source": "core/analyse:nat-gateway-redundancy"
+              }
+            }
+          }
+        },
+        "evidence": [
+          {
+            "description": "all 3 public subnet(s) have independent NAT gateway coverage"
+          }
+        ],
+        "outcome": {
+          "state": "assessed",
+          "value": "satisfied",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/analyse:nat-gateway-redundancy"
+          }
+        }
+      },
+      {
+        "id": "finding.compliance.rds-storage-encryption.aws_db_instance.payments",
+        "title": "RDS storage encryption at rest",
+        "dimensions": {
+          "trigger": "unencrypted storage exposed via snapshot, backup, or storage compromise",
+          "affected_components": [
+            "aws_db_instance.payments"
+          ],
+          "detection": "modeled",
+          "impact": {
+            "state": "not_assessable",
+            "reason": "impact dimension not evaluated by this compliance check",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/analyse:storage-encryption-check:aws_db_instance.payments"
+            }
+          },
+          "likelihood": {
+            "state": "not_assessable",
+            "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/analyse:storage-encryption-check:aws_db_instance.payments"
+            }
+          },
+          "detectability": {
+            "state": "assessed",
+            "value": "high — this simulator models the failure directly",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/analyse:storage-encryption-check:aws_db_instance.payments"
+            }
+          },
+          "recoverability": {
+            "failover_path_exists": {
+              "state": "not_assessable",
+              "reason": "recoverability not evaluated by this compliance check",
+              "provenance": {
+                "kind": "derived",
+                "source": "core/analyse:storage-encryption-check:aws_db_instance.payments"
+              }
+            },
+            "rpo_feasible": {
+              "state": "not_assessable",
+              "reason": "recoverability not evaluated by this compliance check",
+              "provenance": {
+                "kind": "derived",
+                "source": "core/analyse:storage-encryption-check:aws_db_instance.payments"
+              }
+            }
+          }
+        },
+        "evidence": [
+          {
+            "node_id": "aws_db_instance.payments",
+            "description": "storage encryption is enabled — data at rest, snapshots, and automated backups are protected",
+            "attribute": "storage_encrypted"
+          }
+        ],
+        "outcome": {
+          "state": "assessed",
+          "value": "satisfied",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/analyse:storage-encryption-check:aws_db_instance.payments"
+          }
+        }
+      },
+      {
+        "id": "finding.compliance.rds-rpo-feasibility.aws_db_instance.payments",
+        "title": "RDS RPO feasibility against the declared workload requirement",
+        "dimensions": {
+          "trigger": "primary database failure with an infeasible replication mode for the declared RPO",
+          "affected_components": [
+            "aws_db_instance.payments"
+          ],
+          "detection": "modeled",
+          "impact": {
+            "state": "not_assessable",
+            "reason": "impact dimension not evaluated by this compliance check",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/analyse:rpo-feasibility:aws_db_instance.payments"
+            }
+          },
+          "likelihood": {
+            "state": "not_assessable",
+            "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/analyse:rpo-feasibility:aws_db_instance.payments"
+            }
+          },
+          "detectability": {
+            "state": "assessed",
+            "value": "high — this simulator models the failure directly",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/analyse:rpo-feasibility:aws_db_instance.payments"
+            }
+          },
+          "recoverability": {
+            "failover_path_exists": {
+              "state": "not_assessable",
+              "reason": "see this finding's own Outcome for this same underlying check",
+              "provenance": {
+                "kind": "derived",
+                "source": "core/analyse:rpo-feasibility:aws_db_instance.payments"
+              }
+            },
+            "rpo_feasible": {
+              "state": "assessed",
+              "value": true,
+              "provenance": {
+                "kind": "derived",
+                "source": "core/analyse:rpo-feasibility:aws_db_instance.payments"
+              }
+            }
+          }
+        },
+        "evidence": [
+          {
+            "node_id": "aws_db_instance.payments",
+            "description": "declared rpo_seconds requirement is feasible given this resource's replication mode"
+          }
+        ],
+        "outcome": {
+          "state": "assessed",
+          "value": "satisfied",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/analyse:rpo-feasibility:aws_db_instance.payments"
+          }
+        }
+      },
+      {
+        "id": "finding.routing.public-subnet-label.aws_subnet.public_a",
+        "title": "Declared-public subnet's route table actually routes to an internet gateway",
+        "dimensions": {
+          "trigger": "a subnet is tagged Tier=public but its effective route table has no default route to an internet gateway",
+          "affected_components": [
+            "aws_subnet.public_a"
+          ],
+          "detection": "modeled",
+          "impact": {
+            "state": "not_assessable",
+            "reason": "impact dimension not evaluated by this structural check",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/routing:public-subnet-check:aws_subnet.public_a"
+            }
+          },
+          "likelihood": {
+            "state": "not_assessable",
+            "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/routing:public-subnet-check:aws_subnet.public_a"
+            }
+          },
+          "detectability": {
+            "state": "assessed",
+            "value": "high — this simulator models the failure directly",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/routing:public-subnet-check:aws_subnet.public_a"
+            }
+          },
+          "recoverability": {
+            "failover_path_exists": {
+              "state": "not_assessable",
+              "reason": "recoverability not evaluated by this structural check",
+              "provenance": {
+                "kind": "derived",
+                "source": "core/routing:public-subnet-check:aws_subnet.public_a"
+              }
+            },
+            "rpo_feasible": {
+              "state": "not_assessable",
+              "reason": "recoverability not evaluated by this structural check",
+              "provenance": {
+                "kind": "derived",
+                "source": "core/routing:public-subnet-check:aws_subnet.public_a"
+              }
+            }
+          }
+        },
+        "evidence": [
+          {
+            "node_id": "aws_subnet.public_a",
+            "description": "effective route table has a 0.0.0.0/0 route to an internet gateway"
+          }
+        ],
+        "outcome": {
+          "state": "assessed",
+          "value": "consistent: declared public, and a real default route to an internet gateway confirms it",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/routing:public-subnet-check:aws_subnet.public_a"
+          }
+        }
+      },
+      {
+        "id": "finding.routing.public-subnet-label.aws_subnet.public_b",
+        "title": "Declared-public subnet's route table actually routes to an internet gateway",
+        "dimensions": {
+          "trigger": "a subnet is tagged Tier=public but its effective route table has no default route to an internet gateway",
+          "affected_components": [
+            "aws_subnet.public_b"
+          ],
+          "detection": "modeled",
+          "impact": {
+            "state": "not_assessable",
+            "reason": "impact dimension not evaluated by this structural check",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/routing:public-subnet-check:aws_subnet.public_b"
+            }
+          },
+          "likelihood": {
+            "state": "not_assessable",
+            "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/routing:public-subnet-check:aws_subnet.public_b"
+            }
+          },
+          "detectability": {
+            "state": "assessed",
+            "value": "high — this simulator models the failure directly",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/routing:public-subnet-check:aws_subnet.public_b"
+            }
+          },
+          "recoverability": {
+            "failover_path_exists": {
+              "state": "not_assessable",
+              "reason": "recoverability not evaluated by this structural check",
+              "provenance": {
+                "kind": "derived",
+                "source": "core/routing:public-subnet-check:aws_subnet.public_b"
+              }
+            },
+            "rpo_feasible": {
+              "state": "not_assessable",
+              "reason": "recoverability not evaluated by this structural check",
+              "provenance": {
+                "kind": "derived",
+                "source": "core/routing:public-subnet-check:aws_subnet.public_b"
+              }
+            }
+          }
+        },
+        "evidence": [
+          {
+            "node_id": "aws_subnet.public_b",
+            "description": "effective route table has a 0.0.0.0/0 route to an internet gateway"
+          }
+        ],
+        "outcome": {
+          "state": "assessed",
+          "value": "consistent: declared public, and a real default route to an internet gateway confirms it",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/routing:public-subnet-check:aws_subnet.public_b"
+          }
+        }
+      },
+      {
+        "id": "finding.routing.public-subnet-label.aws_subnet.public_c",
+        "title": "Declared-public subnet's route table actually routes to an internet gateway",
+        "dimensions": {
+          "trigger": "a subnet is tagged Tier=public but its effective route table has no default route to an internet gateway",
+          "affected_components": [
+            "aws_subnet.public_c"
+          ],
+          "detection": "modeled",
+          "impact": {
+            "state": "not_assessable",
+            "reason": "impact dimension not evaluated by this structural check",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/routing:public-subnet-check:aws_subnet.public_c"
+            }
+          },
+          "likelihood": {
+            "state": "not_assessable",
+            "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/routing:public-subnet-check:aws_subnet.public_c"
+            }
+          },
+          "detectability": {
+            "state": "assessed",
+            "value": "high — this simulator models the failure directly",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/routing:public-subnet-check:aws_subnet.public_c"
+            }
+          },
+          "recoverability": {
+            "failover_path_exists": {
+              "state": "not_assessable",
+              "reason": "recoverability not evaluated by this structural check",
+              "provenance": {
+                "kind": "derived",
+                "source": "core/routing:public-subnet-check:aws_subnet.public_c"
+              }
+            },
+            "rpo_feasible": {
+              "state": "not_assessable",
+              "reason": "recoverability not evaluated by this structural check",
+              "provenance": {
+                "kind": "derived",
+                "source": "core/routing:public-subnet-check:aws_subnet.public_c"
+              }
+            }
+          }
+        },
+        "evidence": [
+          {
+            "node_id": "aws_subnet.public_c",
+            "description": "effective route table has a 0.0.0.0/0 route to an internet gateway"
+          }
+        ],
+        "outcome": {
+          "state": "assessed",
+          "value": "consistent: declared public, and a real default route to an internet gateway confirms it",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/routing:public-subnet-check:aws_subnet.public_c"
+          }
+        }
+      },
+      {
+        "id": "finding.compliance.iam-least-privilege-wildcard-admin.aws_iam_role.eks_cluster",
+        "title": "IAM role aws_iam_role.eks_cluster: least-privilege check for wildcard administrative access",
+        "dimensions": {
+          "trigger": "a compromised or misused credential for this role has unrestricted access to every resource",
+          "affected_components": [
+            "aws_iam_role.eks_cluster"
+          ],
+          "detection": "modeled",
+          "impact": {
+            "state": "not_assessable",
+            "reason": "impact dimension not evaluated by this compliance check",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_iam_role.eks_cluster"
+            }
+          },
+          "likelihood": {
+            "state": "not_assessable",
+            "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_iam_role.eks_cluster"
+            }
+          },
+          "detectability": {
+            "state": "assessed",
+            "value": "high — this simulator models the failure directly",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_iam_role.eks_cluster"
+            }
+          },
+          "recoverability": {
+            "failover_path_exists": {
+              "state": "not_assessable",
+              "reason": "recoverability not evaluated by this compliance check",
+              "provenance": {
+                "kind": "derived",
+                "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_iam_role.eks_cluster"
+              }
+            },
+            "rpo_feasible": {
+              "state": "not_assessable",
+              "reason": "recoverability not evaluated by this compliance check",
+              "provenance": {
+                "kind": "derived",
+                "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_iam_role.eks_cluster"
+              }
+            }
+          }
+        },
+        "evidence": [
+          {
+            "node_id": "aws_iam_role.eks_cluster",
+            "description": "principal \"aws_iam_role.eks_cluster\" has identity policies that could not be read: arn:aws:iam::aws:policy/AmazonEKSClusterPolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled",
+            "attribute": "iam_identity_policies"
+          }
+        ],
+        "outcome": {
+          "state": "not_assessable",
+          "reason": "principal \"aws_iam_role.eks_cluster\" has identity policies that could not be read: arn:aws:iam::aws:policy/AmazonEKSClusterPolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_iam_role.eks_cluster"
+          }
+        }
+      },
+      {
+        "id": "finding.compliance.iam-least-privilege-assumable-by-any-principal.aws_iam_role.eks_cluster",
+        "title": "IAM role aws_iam_role.eks_cluster: least-privilege check for an overly broad trust policy",
+        "dimensions": {
+          "trigger": "any AWS principal, not just the intended one, can assume this role",
+          "affected_components": [
+            "aws_iam_role.eks_cluster"
+          ],
+          "detection": "modeled",
+          "impact": {
+            "state": "not_assessable",
+            "reason": "impact dimension not evaluated by this compliance check",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_iam_role.eks_cluster"
+            }
+          },
+          "likelihood": {
+            "state": "not_assessable",
+            "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_iam_role.eks_cluster"
+            }
+          },
+          "detectability": {
+            "state": "assessed",
+            "value": "high — this simulator models the failure directly",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_iam_role.eks_cluster"
+            }
+          },
+          "recoverability": {
+            "failover_path_exists": {
+              "state": "not_assessable",
+              "reason": "recoverability not evaluated by this compliance check",
+              "provenance": {
+                "kind": "derived",
+                "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_iam_role.eks_cluster"
+              }
+            },
+            "rpo_feasible": {
+              "state": "not_assessable",
+              "reason": "recoverability not evaluated by this compliance check",
+              "provenance": {
+                "kind": "derived",
+                "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_iam_role.eks_cluster"
+              }
+            }
+          }
+        },
+        "evidence": [
+          {
+            "node_id": "aws_iam_role.eks_cluster",
+            "description": "this role's trust policy does not allow an unrestricted (\"*\") principal to assume it",
+            "attribute": "iam_trust_policy"
+          }
+        ],
+        "outcome": {
+          "state": "assessed",
+          "value": "satisfied",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_iam_role.eks_cluster"
+          }
+        }
+      },
+      {
+        "id": "finding.compliance.iam-least-privilege-wildcard-admin.aws_iam_role.eks_node",
+        "title": "IAM role aws_iam_role.eks_node: least-privilege check for wildcard administrative access",
+        "dimensions": {
+          "trigger": "a compromised or misused credential for this role has unrestricted access to every resource",
+          "affected_components": [
+            "aws_iam_role.eks_node"
+          ],
+          "detection": "modeled",
+          "impact": {
+            "state": "not_assessable",
+            "reason": "impact dimension not evaluated by this compliance check",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_iam_role.eks_node"
+            }
+          },
+          "likelihood": {
+            "state": "not_assessable",
+            "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_iam_role.eks_node"
+            }
+          },
+          "detectability": {
+            "state": "assessed",
+            "value": "high — this simulator models the failure directly",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_iam_role.eks_node"
+            }
+          },
+          "recoverability": {
+            "failover_path_exists": {
+              "state": "not_assessable",
+              "reason": "recoverability not evaluated by this compliance check",
+              "provenance": {
+                "kind": "derived",
+                "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_iam_role.eks_node"
+              }
+            },
+            "rpo_feasible": {
+              "state": "not_assessable",
+              "reason": "recoverability not evaluated by this compliance check",
+              "provenance": {
+                "kind": "derived",
+                "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_iam_role.eks_node"
+              }
+            }
+          }
+        },
+        "evidence": [
+          {
+            "node_id": "aws_iam_role.eks_node",
+            "description": "principal \"aws_iam_role.eks_node\" has identity policies that could not be read: arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled",
+            "attribute": "iam_identity_policies"
+          }
+        ],
+        "outcome": {
+          "state": "not_assessable",
+          "reason": "principal \"aws_iam_role.eks_node\" has identity policies that could not be read: arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_iam_role.eks_node"
+          }
+        }
+      },
+      {
+        "id": "finding.compliance.iam-least-privilege-assumable-by-any-principal.aws_iam_role.eks_node",
+        "title": "IAM role aws_iam_role.eks_node: least-privilege check for an overly broad trust policy",
+        "dimensions": {
+          "trigger": "any AWS principal, not just the intended one, can assume this role",
+          "affected_components": [
+            "aws_iam_role.eks_node"
+          ],
+          "detection": "modeled",
+          "impact": {
+            "state": "not_assessable",
+            "reason": "impact dimension not evaluated by this compliance check",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_iam_role.eks_node"
+            }
+          },
+          "likelihood": {
+            "state": "not_assessable",
+            "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_iam_role.eks_node"
+            }
+          },
+          "detectability": {
+            "state": "assessed",
+            "value": "high — this simulator models the failure directly",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_iam_role.eks_node"
+            }
+          },
+          "recoverability": {
+            "failover_path_exists": {
+              "state": "not_assessable",
+              "reason": "recoverability not evaluated by this compliance check",
+              "provenance": {
+                "kind": "derived",
+                "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_iam_role.eks_node"
+              }
+            },
+            "rpo_feasible": {
+              "state": "not_assessable",
+              "reason": "recoverability not evaluated by this compliance check",
+              "provenance": {
+                "kind": "derived",
+                "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_iam_role.eks_node"
+              }
+            }
+          }
+        },
+        "evidence": [
+          {
+            "node_id": "aws_iam_role.eks_node",
+            "description": "this role's trust policy does not allow an unrestricted (\"*\") principal to assume it",
+            "attribute": "iam_trust_policy"
+          }
+        ],
+        "outcome": {
+          "state": "assessed",
+          "value": "satisfied",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_iam_role.eks_node"
+          }
+        }
+      },
+      {
+        "id": "finding.compliance.iam-least-privilege-wildcard-admin.aws_iam_role.payments_app",
+        "title": "IAM role aws_iam_role.payments_app: least-privilege check for wildcard administrative access",
+        "dimensions": {
+          "trigger": "a compromised or misused credential for this role has unrestricted access to every resource",
+          "affected_components": [
+            "aws_iam_role.payments_app"
+          ],
+          "detection": "modeled",
+          "impact": {
+            "state": "not_assessable",
+            "reason": "impact dimension not evaluated by this compliance check",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_iam_role.payments_app"
+            }
+          },
+          "likelihood": {
+            "state": "not_assessable",
+            "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_iam_role.payments_app"
+            }
+          },
+          "detectability": {
+            "state": "assessed",
+            "value": "high — this simulator models the failure directly",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_iam_role.payments_app"
+            }
+          },
+          "recoverability": {
+            "failover_path_exists": {
+              "state": "not_assessable",
+              "reason": "recoverability not evaluated by this compliance check",
+              "provenance": {
+                "kind": "derived",
+                "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_iam_role.payments_app"
+              }
+            },
+            "rpo_feasible": {
+              "state": "not_assessable",
+              "reason": "recoverability not evaluated by this compliance check",
+              "provenance": {
+                "kind": "derived",
+                "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_iam_role.payments_app"
+              }
+            }
+          }
+        },
+        "evidence": [
+          {
+            "node_id": "aws_iam_role.payments_app",
+            "description": "no identity policy statement grants every action (\"*\") on every resource (\"*\")",
+            "attribute": "iam_identity_policies"
+          }
+        ],
+        "outcome": {
+          "state": "assessed",
+          "value": "satisfied",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_iam_role.payments_app"
+          }
+        }
+      },
+      {
+        "id": "finding.compliance.iam-least-privilege-assumable-by-any-principal.aws_iam_role.payments_app",
+        "title": "IAM role aws_iam_role.payments_app: least-privilege check for an overly broad trust policy",
+        "dimensions": {
+          "trigger": "any AWS principal, not just the intended one, can assume this role",
+          "affected_components": [
+            "aws_iam_role.payments_app"
+          ],
+          "detection": "modeled",
+          "impact": {
+            "state": "not_assessable",
+            "reason": "impact dimension not evaluated by this compliance check",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_iam_role.payments_app"
+            }
+          },
+          "likelihood": {
+            "state": "not_assessable",
+            "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_iam_role.payments_app"
+            }
+          },
+          "detectability": {
+            "state": "assessed",
+            "value": "high — this simulator models the failure directly",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_iam_role.payments_app"
+            }
+          },
+          "recoverability": {
+            "failover_path_exists": {
+              "state": "not_assessable",
+              "reason": "recoverability not evaluated by this compliance check",
+              "provenance": {
+                "kind": "derived",
+                "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_iam_role.payments_app"
+              }
+            },
+            "rpo_feasible": {
+              "state": "not_assessable",
+              "reason": "recoverability not evaluated by this compliance check",
+              "provenance": {
+                "kind": "derived",
+                "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_iam_role.payments_app"
+              }
+            }
+          }
+        },
+        "evidence": [
+          {
+            "node_id": "aws_iam_role.payments_app",
+            "description": "this role's trust policy does not allow an unrestricted (\"*\") principal to assume it",
+            "attribute": "iam_trust_policy"
+          }
+        ],
+        "outcome": {
+          "state": "assessed",
+          "value": "satisfied",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_iam_role.payments_app"
+          }
+        }
+      },
+      {
+        "id": "finding.resilience.configuration-blast-surface.checkout",
+        "title": "Journey \"Checkout: internet -\u003e ALB -\u003e EKS -\u003e RDS\": configuration blast surface (single rule changes that would break it)",
+        "dimensions": {
+          "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
+          "affected_components": [
+            "internet",
+            "aws_lb.payments",
+            "aws_eks_cluster.payments",
+            "aws_db_instance.payments"
+          ],
+          "detection": "unknown",
+          "impact": {
+            "state": "not_assessable",
+            "reason": "impact dimension not evaluated by this check",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/config_blast_surface:checkout"
+            }
+          },
+          "likelihood": {
+            "state": "not_assessable",
+            "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/config_blast_surface:checkout"
+            }
+          },
+          "detectability": {
+            "state": "not_assessable",
+            "reason": "no detection mechanism is known or declared for this failure",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/config_blast_surface:checkout"
+            }
+          },
+          "recoverability": {
+            "failover_path_exists": {
+              "state": "not_assessable",
+              "reason": "recoverability not evaluated by this check",
+              "provenance": {
+                "kind": "derived",
+                "source": "core/config_blast_surface:checkout"
+              }
+            },
+            "rpo_feasible": {
+              "state": "not_assessable",
+              "reason": "recoverability not evaluated by this check",
+              "provenance": {
+                "kind": "derived",
+                "source": "core/config_blast_surface:checkout"
+              }
+            }
+          }
+        },
+        "evidence": [
+          {
+            "description": "5 of 7 rules on the security groups and NACLs along this journey's path (every rule on those groups), if removed alone, would break it"
+          },
+          {
+            "node_id": "aws_security_group.alb",
+            "description": "removing this rule (ingress tcp) alone breaks the journey",
+            "attribute": "security_group_rules"
+          },
+          {
+            "node_id": "aws_security_group.alb",
+            "description": "removing this rule (egress tcp) alone breaks the journey",
+            "attribute": "security_group_rules"
+          },
+          {
+            "node_id": "aws_security_group.workload",
+            "description": "removing this rule (ingress tcp) alone breaks the journey",
+            "attribute": "security_group_rules"
+          },
+          {
+            "node_id": "aws_security_group.workload",
+            "description": "removing this rule (egress tcp) alone breaks the journey",
+            "attribute": "security_group_rules"
+          },
+          {
+            "node_id": "aws_security_group.database",
+            "description": "removing this rule (ingress tcp) alone breaks the journey",
+            "attribute": "security_group_rules"
+          }
+        ],
+        "outcome": {
+          "state": "assessed",
+          "value": "5 of 7 rules on the security groups and NACLs along this journey's path (every rule on those groups, not only the ones this journey uses) would break it if changed alone",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/config_blast_surface:checkout"
+          }
+        }
+      },
+      {
+        "id": "finding.resilience.configuration-blast-surface.settlement",
+        "title": "Journey \"Settlement: EKS -\u003e SQS\": configuration blast surface (single rule changes that would break it)",
+        "dimensions": {
+          "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
+          "affected_components": [
+            "aws_eks_cluster.payments",
+            "aws_sqs_queue.settlement"
+          ],
+          "detection": "unknown",
+          "impact": {
+            "state": "not_assessable",
+            "reason": "impact dimension not evaluated by this check",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/config_blast_surface:settlement"
+            }
+          },
+          "likelihood": {
+            "state": "not_assessable",
+            "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/config_blast_surface:settlement"
+            }
+          },
+          "detectability": {
+            "state": "not_assessable",
+            "reason": "no detection mechanism is known or declared for this failure",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/config_blast_surface:settlement"
+            }
+          },
+          "recoverability": {
+            "failover_path_exists": {
+              "state": "not_assessable",
+              "reason": "recoverability not evaluated by this check",
+              "provenance": {
+                "kind": "derived",
+                "source": "core/config_blast_surface:settlement"
+              }
+            },
+            "rpo_feasible": {
+              "state": "not_assessable",
+              "reason": "recoverability not evaluated by this check",
+              "provenance": {
+                "kind": "derived",
+                "source": "core/config_blast_surface:settlement"
+              }
+            }
+          }
+        },
+        "evidence": [
+          {
+            "description": "journey \"settlement\" does not structurally flow today (Blocked at aws_sqs_queue.settlement (route_selection): destination has no resolvable effective route table) — a configuration blast surface is not meaningful without a working baseline"
+          }
+        ],
+        "outcome": {
+          "state": "not_assessable",
+          "reason": "journey \"settlement\" does not structurally flow today (Blocked at aws_sqs_queue.settlement (route_selection): destination has no resolvable effective route table) — a configuration blast surface is not meaningful without a working baseline",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/config_blast_surface:settlement"
+          }
+        }
+      },
+      {
+        "id": "finding.resilience.configuration-blast-surface.payment-rail",
+        "title": "Journey \"Payment rail: EKS -\u003e NAT -\u003e internet\": configuration blast surface (single rule changes that would break it)",
+        "dimensions": {
+          "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
+          "affected_components": [
+            "aws_eks_cluster.payments",
+            "internet"
+          ],
+          "detection": "unknown",
+          "impact": {
+            "state": "not_assessable",
+            "reason": "impact dimension not evaluated by this check",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/config_blast_surface:payment-rail"
+            }
+          },
+          "likelihood": {
+            "state": "not_assessable",
+            "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/config_blast_surface:payment-rail"
+            }
+          },
+          "detectability": {
+            "state": "not_assessable",
+            "reason": "no detection mechanism is known or declared for this failure",
+            "provenance": {
+              "kind": "derived",
+              "source": "core/config_blast_surface:payment-rail"
+            }
+          },
+          "recoverability": {
+            "failover_path_exists": {
+              "state": "not_assessable",
+              "reason": "recoverability not evaluated by this check",
+              "provenance": {
+                "kind": "derived",
+                "source": "core/config_blast_surface:payment-rail"
+              }
+            },
+            "rpo_feasible": {
+              "state": "not_assessable",
+              "reason": "recoverability not evaluated by this check",
+              "provenance": {
+                "kind": "derived",
+                "source": "core/config_blast_surface:payment-rail"
+              }
+            }
+          }
+        },
+        "evidence": [
+          {
+            "description": "1 of 4 rules on the security groups and NACLs along this journey's path (every rule on those groups), if removed alone, would break it"
+          },
+          {
+            "node_id": "aws_security_group.workload",
+            "description": "removing this rule (egress tcp) alone breaks the journey",
+            "attribute": "security_group_rules"
+          }
+        ],
+        "outcome": {
+          "state": "assessed",
+          "value": "1 of 4 rules on the security groups and NACLs along this journey's path (every rule on those groups, not only the ones this journey uses) would break it if changed alone",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/config_blast_surface:payment-rail"
+          }
+        }
+      }
+    ]
+  },
+  "traffic": {
+    "available": true,
+    "flows": [
+      {
+        "JourneyID": "checkout",
+        "Flows": true,
+        "Hops": [
+          {
+            "From": "internet",
+            "To": "aws_lb.payments",
+            "Allowed": true,
+            "Reason": "Allowed: internet -\u003e aws_lb.payments:443/tcp reaches its destination.",
+            "GroupIndex": 1
+          },
+          {
+            "From": "aws_lb.payments",
+            "To": "aws_eks_cluster.payments",
+            "Allowed": true,
+            "Reason": "Allowed: aws_lb.payments -\u003e aws_eks_cluster.payments:8080/tcp reaches its destination.",
+            "GroupIndex": 2
+          },
+          {
+            "From": "aws_eks_cluster.payments",
+            "To": "aws_db_instance.payments",
+            "Allowed": true,
+            "Reason": "Allowed: aws_eks_cluster.payments -\u003e aws_db_instance.payments:5432/tcp reaches its destination.",
+            "GroupIndex": 3
+          }
+        ],
+        "ReachedByGroup": [
+          [
+            "internet"
+          ],
+          [
+            "aws_lb.payments"
+          ],
+          [
+            "aws_eks_cluster.payments"
+          ],
+          [
+            "aws_db_instance.payments"
+          ]
+        ],
+        "BlockedAt": "",
+        "BlockedReason": ""
+      },
+      {
+        "JourneyID": "settlement",
+        "Flows": false,
+        "Hops": [
+          {
+            "From": "aws_eks_cluster.payments",
+            "To": "aws_sqs_queue.settlement",
+            "Allowed": false,
+            "Reason": "Blocked at aws_sqs_queue.settlement (route_selection): destination has no resolvable effective route table",
+            "GroupIndex": 1,
+            "NotAssessable": true
+          }
+        ],
+        "ReachedByGroup": [
+          [
+            "aws_eks_cluster.payments"
+          ],
+          []
+        ],
+        "BlockedAt": "aws_sqs_queue.settlement",
+        "BlockedReason": "Blocked at aws_sqs_queue.settlement (route_selection): destination has no resolvable effective route table",
+        "NotAssessable": true
+      },
+      {
+        "JourneyID": "payment-rail",
+        "Flows": true,
+        "Hops": [
+          {
+            "From": "aws_eks_cluster.payments",
+            "To": "internet",
+            "Allowed": true,
+            "Reason": "Allowed: aws_eks_cluster.payments -\u003e internet:443/tcp leaves the design.",
+            "GroupIndex": 1
+          }
+        ],
+        "ReachedByGroup": [
+          [
+            "aws_eks_cluster.payments"
+          ],
+          [
+            "internet"
+          ]
+        ],
+        "BlockedAt": "",
+        "BlockedReason": ""
+      }
+    ],
+    "load": [
+      {
+        "NodeID": "aws_db_instance.payments",
+        "NodeType": "managed_database",
+        "OfferedRPS": 800,
+        "CapacityKey": "managed_database_rps",
+        "Capacity": 300,
+        "Utilization": 2.6666666666666665,
+        "NotAssessableReason": "",
+        "LoadDivisionNote": ""
+      },
+      {
+        "NodeID": "aws_eks_cluster.payments",
+        "NodeType": "container_workload",
+        "OfferedRPS": 800,
+        "CapacityKey": "container_workload_rps",
+        "Capacity": 500,
+        "Utilization": 1.6,
+        "NotAssessableReason": "",
+        "LoadDivisionNote": ""
+      },
+      {
+        "NodeID": "aws_lb.payments",
+        "NodeType": "load_balancer",
+        "OfferedRPS": 800,
+        "CapacityKey": "load_balancer_rps",
+        "Capacity": 2000,
+        "Utilization": 0.4,
+        "NotAssessableReason": "",
+        "LoadDivisionNote": ""
+      }
+    ]
+  },
+  "cost": {
+    "available": false,
+    "unavailable_reason": "no pricing snapshot was available when this version was assessed",
+    "disclaimer": "Cost figures are estimates derived from a dated AWS Price List snapshot and declared sizing. They are not a bill, do not reflect any negotiated discount, and do not include usage-based charges (data transfer, request volume, storage I/O) unless separately modelled.",
+    "usage_based_charges": []
+  },
+  "delta": [],
+  "scenarios": [],
+  "local_run": {
+    "available": true,
+    "disclaimer": "Measured on your machine — not an AWS performance figure. Local results are functional: they show what your app and design did in a local emulator, and say nothing about AWS latency, throughput, capacity or failover.",
+    "tier": "functional",
+    "as_of": "These are the session's local-run results as they stood when this report was produced. They are not pinned to this version of the design; run them again after changing it.",
+    "build": {
+      "record_id": "events@14",
+      "status": "ready",
+      "steps": [
+        {
+          "id": "check_design",
+          "label": "Checking your design",
+          "status": "done",
+          "duration_ms": 12
+        },
+        {
+          "id": "start_aws",
+          "label": "Starting local AWS",
+          "status": "done",
+          "duration_ms": 8200
+        },
+        {
+          "id": "create_resources",
+          "label": "Creating resources",
+          "status": "done",
+          "duration_ms": 3100
+        },
+        {
+          "id": "build_apps",
+          "label": "Building your app",
+          "status": "done",
+          "duration_ms": 6400
+        }
+      ],
+      "failures": [],
+      "boxes_ready": 3,
+      "boxes_failed": 0,
+      "notices": []
+    },
+    "journeys": [
+      {
+        "record_id": "jr1",
+        "journey_id": "checkout",
+        "name": "Checkout",
+        "hops": [
+          {
+            "from": "internet",
+            "to": "aws_route53_record.orders",
+            "static_answer": "not_assessable",
+            "live_status": "cant_test_locally",
+            "live_reason": "Orders DNS is configured locally but nothing runs behind it (api_only), so there is no traffic to follow into it.",
+            "verdict": "not_compared"
+          },
+          {
+            "from": "aws_lambda_function.api",
+            "to": "aws_sqs_queue.orders",
+            "static_answer": "not_evaluated",
+            "live_status": "passed",
+            "live_reason": "Orders queue now holds 1 (was 0) after the request.",
+            "live_measured_ms": 212,
+            "verdict": "not_compared"
+          }
+        ],
+        "mismatches": 0
+      }
+    ],
+    "hypotheses": [
+      {
+        "id": "hyp-1111111111",
+        "node_id": "aws_lambda_function.api",
+        "pattern": "no_timeout",
+        "title": "The call to AWS may have no timeout",
+        "citations": [
+          {
+            "path": "app.py",
+            "start_line": 48,
+            "end_line": 48
+          }
+        ],
+        "status": "confirmed",
+        "check_kind": "fault:slow_dependency",
+        "evidence": "Injected: every response from the local AWS delayed by 8000 ms. The app waited at least as long as the delay.",
+        "evidence_record_id": "ft1",
+        "sent_run_id": "run-0001",
+        "provenance": {
+          "kind": "llm_reasoned",
+          "source": "reason/provider:code-analysis:no_timeout",
+          "reason": "reasoned from the code sent in run run-0001"
+        }
+      },
+      {
+        "id": "hyp-2222222222",
+        "node_id": "aws_lambda_function.api",
+        "pattern": "oversized_pool",
+        "title": "The connection pool may be oversized",
+        "citations": [
+          {
+            "path": "app.py",
+            "start_line": 17,
+            "end_line": 17
+          }
+        ],
+        "status": "not_confirmed",
+        "check_kind": "load_test:concurrency",
+        "evidence": "You said the database allows 10 connections; the app stayed within it (8).",
+        "evidence_record_id": "ld1",
+        "sent_run_id": "run-0001",
+        "provenance": {
+          "kind": "llm_reasoned",
+          "source": "reason/provider:code-analysis:oversized_pool",
+          "reason": "reasoned from the code sent in run run-0001"
+        }
+      },
+      {
+        "id": "hyp-3333333333",
+        "node_id": "aws_lambda_function.api",
+        "pattern": "n_plus_one",
+        "title": "A query may run once per order",
+        "citations": [
+          {
+            "path": "app.py",
+            "start_line": 90,
+            "end_line": 94
+          }
+        ],
+        "status": "not_yet_confirmed",
+        "check_kind": "load_test:ramp",
+        "sent_run_id": "run-0001",
+        "provenance": {
+          "kind": "llm_reasoned",
+          "source": "reason/provider:code-analysis:n_plus_one",
+          "reason": "reasoned from the code sent in run run-0001"
+        }
+      }
+    ],
+    "faults": [
+      {
+        "record_id": "ft1",
+        "node_id": "aws_lambda_function.api",
+        "injected": "every response from the local AWS delayed by 8000 ms",
+        "outcome": "confirmed",
+        "evidence": "The app waited 16100 ms against 8000 ms injected (measured on your machine).",
+        "hypothesis_id": "hyp-1111111111"
+      }
+    ],
+    "load_tests": [
+      {
+        "record_id": "ld1",
+        "node_id": "aws_lambda_function.api",
+        "shape": "ramp",
+        "concurrency": 40,
+        "seconds": 20,
+        "status": "done",
+        "requests": 19495,
+        "error_rate": 0,
+        "median_ms": 6.74,
+        "peak_users": 39,
+        "peak_connections": 8,
+        "claim_timing": true,
+        "no_claim_reasons": [],
+        "verdict": "not_confirmed",
+        "evidence": "You said the database allows 10 connections; the app stayed within it (8).",
+        "hypothesis_id": "hyp-2222222222",
+        "costs_accepted": false
+      }
+    ],
+    "not_tested_locally": [
+      {
+        "what": "Orders DNS (aws_route53_record)",
+        "reason": "Configured locally but nothing runs behind it (api_only); the sandbox can test it."
+      },
+      {
+        "what": "Availability zone loss",
+        "reason": "Not reproducible locally: one machine has no zones. Use the sandbox."
+      },
+      {
+        "what": "Region loss",
+        "reason": "Not reproducible locally: one machine has no regions. Use the sandbox."
+      }
+    ],
+    "privacy": {
+      "code_analysis_enabled": true,
+      "provider": "nvidia",
+      "destination": "https://integrate.api.nvidia.com/v1",
+      "sent_runs": [
+        {
+          "run_id": "run-0001",
+          "node_id": "aws_lambda_function.api",
+          "snippets": 3,
+          "locations": [
+            "app.py:40-60",
+            "app.py:10-30",
+            "app.py:85-100"
+          ]
+        }
+      ],
+      "pointer": "The exact snippets that were sent are in the sent-code log under Analyze; this report names them by location only."
+    },
+    "records": [
+      {
+        "id": "events@14",
+        "kind": "build"
+      },
+      {
+        "id": "jr1",
+        "kind": "journey"
+      },
+      {
+        "id": "ft1",
+        "kind": "fault"
+      },
+      {
+        "id": "ld1",
+        "kind": "load"
+      },
+      {
+        "id": "run-0001",
+        "kind": "sent_run"
+      }
+    ],
+    "provenance": {
+      "kind": "derived",
+      "source": "core/report:local-run"
+    }
+  },
+  "assumptions": [],
+  "provenance": {
+    "kind": "derived",
+    "source": "core/report"
+  }
+}

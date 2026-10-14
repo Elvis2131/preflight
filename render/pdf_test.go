@@ -99,3 +99,47 @@ func TestPDF_MissingBinary_ReturnsRealError(t *testing.T) {
 }
 
 func waitOverASecond() { time.Sleep(1100 * time.Millisecond) }
+
+// PC-176: the report with a local-run section prints to a PDF that carries the local-measurement
+// label. A PDF stores its title as a plain (UTF-16) string, which is where a test can read it; the
+// body is the golden local-run HTML, which a core test checks holds the full disclaimer.
+func TestPDF_ALocalRunReportCarriesTheLocalMeasurementLabel(t *testing.T) {
+	skipIfNoChromium(t)
+	b, err := os.ReadFile("../golden/fixtures/aws.report.localrun.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pdf, err := render.PDF(string(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	label := "includes local-run results: measured on your machine, not AWS performance figures"
+	utf16 := func(s string) []byte {
+		var out []byte
+		for _, r := range s {
+			out = append(out, byte(r>>8), byte(r))
+		}
+		return out
+	}
+	if !bytes.Contains(pdf, []byte(label)) && !bytes.Contains(pdf, utf16(label)) && !bytes.Contains(pdf, []byte(hexUTF16(label))) {
+		t.Errorf("the PDF's title does not carry %q", label)
+	}
+	plain, err := render.PDF(goldenReportHTML(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(plain, []byte("measured on your machine")) || bytes.Contains(plain, utf16("measured on your machine")) || bytes.Contains(plain, []byte(hexUTF16("measured on your machine"))) {
+		t.Error("a PDF of a report with no local run carries the local-run label")
+	}
+}
+
+func hexUTF16(s string) string {
+	const digits = "0123456789ABCDEF"
+	var out []byte
+	for _, r := range s {
+		for _, shift := range []uint{12, 8, 4, 0} {
+			out = append(out, digits[(r>>shift)&0xF])
+		}
+	}
+	return string(out)
+}

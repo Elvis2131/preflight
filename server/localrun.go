@@ -292,6 +292,10 @@ func (s *Store) SubmitLocal(ctx context.Context, sessionID string, in LocalSubmi
 	ls.mu.Lock()
 	ls.doc, ls.bundle = in.Canvas, bundle
 	ls.mu.Unlock()
+	// Kept so the report can say which services of this design the local lab could not exercise (PC-176).
+	if b, err := json.Marshal(in.Canvas); err == nil {
+		_ = s.putSetting(localDesignKey+sessionID, string(b))
+	}
 	s.setLocalActive(sessionID, true)
 	s.startPump(sessionID)
 	ls.notify()

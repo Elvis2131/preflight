@@ -99,8 +99,10 @@ type HopComparison struct {
 
 // LiveJourney is one journey's comparison.
 type LiveJourney struct {
-	JourneyID   string          `json:"journeyId"`
-	Entry       *LiveEntry      `json:"entry,omitempty"`
+	JourneyID string     `json:"journeyId"`
+	Entry     *LiveEntry `json:"entry,omitempty"`
+	// RecordID is the stored record of this run (PC-176).
+	RecordID    string          `json:"recordId,omitempty"`
 	Name        string          `json:"name,omitempty"`
 	Hops        []HopComparison `json:"hops"`
 	Mismatches  int             `json:"mismatches"`
@@ -227,6 +229,11 @@ func (s *Store) RunLiveJourneys(ctx context.Context, sessionID string, in LiveJo
 				j.Mismatches++
 			}
 		}
+		id, err := s.AddLocalRecord(sessionID, "journey", j)
+		if err != nil {
+			return LiveJourneysReport{}, err
+		}
+		j.RecordID = id
 		rep.Journeys = append(rep.Journeys, j)
 	}
 	return rep, nil

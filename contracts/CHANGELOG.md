@@ -10,6 +10,25 @@ Each generated `contracts/*.schema.json` carries its own version in `x-schema-ve
 stamped by `cmd/gen-contracts` — check that field against this file, not the other way
 around, since a schema file is regenerated output, not hand-edited.
 
+
+## report.schema.json 1.10.0 — 2026-10-14 (PC-176: Report.local_run added)
+
+**Additive change to `report.schema.json` only.** `Report` gains optional `local_run`: the local lab's
+results as their own section. It carries a `disclaimer` ("Measured on your machine — not an AWS performance
+figure ...") and `tier: "functional"`, an `as_of` note (the results are the session's, not pinned to this
+version of the design), and: `build` (steps, failures with built-in and AI explanations kept apart and the AI
+one labelled, boxes ready/failed), `journeys` (live and static answers per hop with any disagreement flagged),
+`hypotheses` (every AI code hypothesis with its citations and status — untested ones are listed, never
+dropped — and the evidence record that decided it), `faults`, `load_tests` (with the generator self-check:
+`claim_timing` and the reasons when not), `not_tested_locally` (what the local lab cannot exercise, with the
+reason and a pointer to the sandbox), `privacy` (whether code analysis was enabled, and the sent-code log by
+reference, never the code), and `records` (every stored record the section draws on, by ID: each item's
+`record_id` / `evidence_record_id` must appear there). Omitted when the session never ran locally.
+
+**Migration**: none. A report written against 1.9.0 validates unchanged, and a reader that does not know
+`local_run` can ignore it. The section is projection-only: it adds no verdict and no number the lab had not
+already computed and stored.
+
 ## canvas.schema.json 1.8.0 — 2026-10-14 (PC-169: `app_link.env_map`)
 
 **Additive change to `canvas.schema.json` only.** An `app_link` may now carry an optional `env_map`:

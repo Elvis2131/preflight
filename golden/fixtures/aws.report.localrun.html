@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Architecture Assurance Report — golden v1 (includes local-run results: measured on your machine, not AWS performance figures)</title>
+<style>
+body{font-family:Georgia,serif;max-width:960px;margin:2rem auto;padding:0 1rem;color:#0f172a}
+h1,h2,h3{font-family:Arial,sans-serif}
+h1{font-size:1.6rem;border-bottom:2px solid #0f172a;padding-bottom:.5rem}
+h2{font-size:1.2rem;margin-top:2rem;border-bottom:1px solid #cbd5e1;padding-bottom:.25rem}
+table{border-collapse:collapse;width:100%;margin:.5rem 0}
+th,td{border:1px solid #cbd5e1;padding:.35rem .5rem;font-size:.85rem;text-align:left;vertical-align:top}
+th{background:#f1f5f9}
+.disclaimer{background:#fef3c7;border:1px solid #d97706;padding:.75rem;font-size:.85rem;margin:.5rem 0}
+.not-assessable{color:#92400e}
+.reason{font-style:italic;color:#64748b}
+.diagram{border:1px solid #cbd5e1;padding:.5rem;overflow:auto}
+code{background:#f1f5f9;padding:0 .2rem}
+</style>
+</head>
+<body>
+<h1>Architecture Assurance Report</h1>
+<p>Session <code>golden</code> — version 1</p>
+
+<h2>Diagram</h2>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg"><title>golden report diagram placeholder: the real diagram is checked in render/ (structure and determinism in any environment, bytes where the fixture applies)</title></svg></div>
+
+<h2>Executive summary</h2>
+<p>Per-dimension counts only — no composite architecture score.</p>
+<h3>Scorecard status counts</h3>
+<table><tr><th>Status</th><th>Count</th></tr>
+<tr><td>1 of 4 rules on the security groups and NACLs along this journey&#39;s path (every rule on those groups, not only the ones this journey uses) would break it if changed alone</td><td>1</td></tr>
+<tr><td>2 component(s) affected</td><td>1</td></tr>
+<tr><td>4 component(s) affected</td><td>1</td></tr>
+<tr><td>5 of 7 rules on the security groups and NACLs along this journey&#39;s path (every rule on those groups, not only the ones this journey uses) would break it if changed alone</td><td>1</td></tr>
+<tr><td>consistent: declared public, and a real default route to an internet gateway confirms it</td><td>3</td></tr>
+<tr><td>not_assessable</td><td>3</td></tr>
+<tr><td>satisfied</td><td>7</td></tr>
+</table>
+<h3>NFR conformance</h3>
+<p>1 evaluated, 2 not evaluated.</p>
+<h3>Compliance catalog counts</h3>
+<table><tr><th>Framework</th><th>Assessable</th><th>Partial</th><th class="not-assessable">Not assessable from architecture</th></tr>
+<tr><td>cis_aws</td><td>2</td><td>0</td><td class="not-assessable">0</td></tr>
+<tr><td>pci_dss_4</td><td>1</td><td>6</td><td class="not-assessable">12</td></tr>
+<tr><td>soc2</td><td>0</td><td>5</td><td class="not-assessable">33</td></tr>
+</table>
+
+<h2>NFR conformance</h2>
+<table><tr><th>Requirement</th><th>Priority</th><th>Value</th><th>Evaluated</th><th>Finding(s) / reason</th></tr>
+<tr>
+<td>availability.target</td><td>hard</td><td>99.95</td><td>false</td>
+<td><span class="reason">no finding in this version currently evaluates this requirement</span></td>
+</tr><tr>
+<td>rto_seconds</td><td>hard</td><td>60</td><td>false</td>
+<td><span class="reason">no finding in this version currently evaluates this requirement</span></td>
+</tr><tr>
+<td>rpo_seconds</td><td>hard</td><td>0</td><td>true</td>
+<td><code>finding.compliance.rds-rpo-feasibility.aws_db_instance.payments</code> </td>
+</tr></table>
+
+<h2>Compliance by framework</h2>
+
+<h3>pci_dss_4</h3>
+<table><tr><th>Control</th><th>Requirement</th><th>Title</th><th>Classification</th><th>Status</th><th>Rationale</th></tr>
+<tr>
+<td><code>pci_dss_4:1.3.1</code></td><td>1.3.1</td><td>Inbound traffic to the cardholder environment is limited to what is necessary</td><td>partially_assessable</td>
+<td>applicable</td>
+<td class="reason">no attached security group admits traffic from anywhere (aws_security_group.database); the architectural aspect is supported, but the full requirement also needs evidence a diagram cannot show</td>
+</tr><tr>
+<td><code>pci_dss_4:1.3.2</code></td><td>1.3.2</td><td>Outbound traffic from the cardholder environment is limited to what is necessary</td><td>partially_assessable</td>
+<td>applicable</td>
+<td class="reason">no attached security group permits all protocols to anywhere (aws_security_group.database); the architectural aspect is supported, but the full requirement also needs evidence a diagram cannot show</td>
+</tr><tr>
+<td><code>pci_dss_4:1.4.4</code></td><td>1.4.4</td><td>Systems storing cardholder data are not directly reachable from untrusted networks</td><td>assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this resource&#39;s own subnet has no resolvable effective route table</td>
+</tr><tr>
+<td><code>pci_dss_4:1.rest</code></td><td>1</td><td>Rest of Requirement 1: documentation, rule approval and review, other network controls</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>pci_dss_4:2</code></td><td>2</td><td>Secure configurations applied to all system components</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>pci_dss_4:3.5.1.2</code></td><td>3.5.1.2</td><td>Stored account data is unreadable; disk-level encryption alone is not enough on non-removable media</td><td>partially_assessable</td>
+<td>applicable</td>
+<td class="reason">storage encryption is enabled — data at rest, snapshots, and automated backups are protected; PCI DSS 3.5.1.2 accepts disk-level encryption on non-removable media only when the data is also rendered unreadable another way — storage encryption supports this but does not satisfy it alone</td>
+</tr><tr>
+<td><code>pci_dss_4:3.rest</code></td><td>3</td><td>Rest of Requirement 3: retention, masking, key management, other stored-data controls</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>pci_dss_4:4.2.1</code></td><td>4.2.1</td><td>Strong cryptography protects account data sent over open public networks</td><td>partially_assessable</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">the TLS and protocol settings of listeners and endpoints are not part of the architecture model, so transmission protection is neither confirmed nor refuted</td>
+</tr><tr>
+<td><code>pci_dss_4:4.rest</code></td><td>4</td><td>Rest of Requirement 4: certificate inventory, other transmission controls</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>pci_dss_4:5</code></td><td>5</td><td>Systems and networks protected from malicious software</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>pci_dss_4:6.4.2</code></td><td>6.4.2</td><td>Public-facing web applications sit behind an automated attack detection and prevention layer</td><td>partially_assessable</td>
+<td>applicable</td>
+<td class="reason">this internet-facing load balancer has a web application firewall attached (aws_wafv2_web_acl.payments); the architectural aspect is supported, but the full requirement also needs evidence a diagram cannot show</td>
+</tr><tr>
+<td><code>pci_dss_4:6.rest</code></td><td>6</td><td>Rest of Requirement 6: secure development, vulnerability handling, change control</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>pci_dss_4:7.2.2</code></td><td>7.2.2</td><td>Access is granted by job function using least privilege</td><td>partially_assessable</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">principal &#34;aws_iam_role.eks_cluster&#34; has identity policies that could not be read: arn:aws:iam::aws:policy/AmazonEKSClusterPolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled</td>
+</tr><tr>
+<td><code>pci_dss_4:7.2.2</code></td><td>7.2.2</td><td>Access is granted by job function using least privilege</td><td>partially_assessable</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">principal &#34;aws_iam_role.eks_node&#34; has identity policies that could not be read: arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled</td>
+</tr><tr>
+<td><code>pci_dss_4:7.2.2</code></td><td>7.2.2</td><td>Access is granted by job function using least privilege</td><td>partially_assessable</td>
+<td>applicable</td>
+<td class="reason">no identity policy statement grants every action on every resource; the architectural aspect is supported, but the full requirement also needs evidence a diagram cannot show</td>
+</tr><tr>
+<td><code>pci_dss_4:7.rest</code></td><td>7</td><td>Rest of Requirement 7: access model, account reviews, other access controls</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>pci_dss_4:8</code></td><td>8</td><td>Users identified and authenticated before access</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>pci_dss_4:9</code></td><td>9</td><td>Physical access to cardholder data restricted</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>pci_dss_4:10</code></td><td>10</td><td>Access to system components and cardholder data logged and monitored</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>pci_dss_4:11</code></td><td>11</td><td>Security of systems and networks tested regularly</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>pci_dss_4:12</code></td><td>12</td><td>Policies and programs support information security</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr></table>
+
+<h3>soc2</h3>
+<table><tr><th>Control</th><th>Requirement</th><th>Title</th><th>Classification</th><th>Status</th><th>Rationale</th></tr>
+<tr>
+<td><code>soc2:CC1.1</code></td><td>CC1.1</td><td>Commitment to integrity and ethical values</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>soc2:CC1.2</code></td><td>CC1.2</td><td>Board oversight independent of management</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>soc2:CC1.3</code></td><td>CC1.3</td><td>Structures, reporting lines and authorities established</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>soc2:CC1.4</code></td><td>CC1.4</td><td>Commitment to attract, develop and retain competent people</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>soc2:CC1.5</code></td><td>CC1.5</td><td>People held accountable for internal control duties</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>soc2:CC2.1</code></td><td>CC2.1</td><td>Relevant, quality information used for internal control</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>soc2:CC2.2</code></td><td>CC2.2</td><td>Control information communicated internally</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>soc2:CC2.3</code></td><td>CC2.3</td><td>Control matters communicated with external parties</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>soc2:CC3.1</code></td><td>CC3.1</td><td>Objectives specified clearly enough to assess risk</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>soc2:CC3.2</code></td><td>CC3.2</td><td>Risks identified and analyzed</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>soc2:CC3.3</code></td><td>CC3.3</td><td>Fraud potential considered in risk assessment</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>soc2:CC3.4</code></td><td>CC3.4</td><td>Significant changes affecting controls assessed</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>soc2:CC4.1</code></td><td>CC4.1</td><td>Ongoing and separate evaluations of controls</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>soc2:CC4.2</code></td><td>CC4.2</td><td>Control deficiencies communicated for correction</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>soc2:CC5.1</code></td><td>CC5.1</td><td>Control activities selected to mitigate risk</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>soc2:CC5.2</code></td><td>CC5.2</td><td>General technology controls selected and developed</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>soc2:CC5.3</code></td><td>CC5.3</td><td>Controls deployed through policies and procedures</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>soc2:CC6.1</code></td><td>CC6.1</td><td>Logical access security architecture protects information assets, including encryption</td><td>partially_assessable</td>
+<td>applicable</td>
+<td class="reason">storage encryption is enabled — data at rest, snapshots, and automated backups are protected; SOC 2 CC6.1 leaves the use of encryption to the entity&#39;s own risk strategy — storage encryption supports this but does not satisfy it alone</td>
+</tr><tr>
+<td><code>soc2:CC6.2</code></td><td>CC6.2</td><td>Users registered and authorized before credentials are issued</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>soc2:CC6.3</code></td><td>CC6.3</td><td>Access is role-based and follows least privilege</td><td>partially_assessable</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">principal &#34;aws_iam_role.eks_cluster&#34; has identity policies that could not be read: arn:aws:iam::aws:policy/AmazonEKSClusterPolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled</td>
+</tr><tr>
+<td><code>soc2:CC6.3</code></td><td>CC6.3</td><td>Access is role-based and follows least privilege</td><td>partially_assessable</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">principal &#34;aws_iam_role.eks_node&#34; has identity policies that could not be read: arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled</td>
+</tr><tr>
+<td><code>soc2:CC6.3</code></td><td>CC6.3</td><td>Access is role-based and follows least privilege</td><td>partially_assessable</td>
+<td>applicable</td>
+<td class="reason">no identity policy statement grants every action on every resource; the architectural aspect is supported, but the full requirement also needs evidence a diagram cannot show</td>
+</tr><tr>
+<td><code>soc2:CC6.4</code></td><td>CC6.4</td><td>Physical access to facilities and assets restricted</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>soc2:CC6.5</code></td><td>CC6.5</td><td>Assets and data securely disposed of</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>soc2:CC6.6</code></td><td>CC6.6</td><td>Logical access measures protect against threats from outside the system boundary</td><td>partially_assessable</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this resource&#39;s own subnet has no resolvable effective route table</td>
+</tr><tr>
+<td><code>soc2:CC6.7</code></td><td>CC6.7</td><td>Data transmission, movement and removal restricted and protected</td><td>partially_assessable</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">the TLS and protocol settings of listeners and endpoints are not part of the architecture model, so transmission protection is neither confirmed nor refuted</td>
+</tr><tr>
+<td><code>soc2:CC6.8</code></td><td>CC6.8</td><td>Unauthorized or malicious software prevented or detected</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>soc2:CC7.1</code></td><td>CC7.1</td><td>Configuration changes and new vulnerabilities detected</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>soc2:CC7.2</code></td><td>CC7.2</td><td>System components monitored for anomalies</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>soc2:CC7.3</code></td><td>CC7.3</td><td>Security events evaluated</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>soc2:CC7.4</code></td><td>CC7.4</td><td>Security incidents responded to</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>soc2:CC7.5</code></td><td>CC7.5</td><td>Recovery from security incidents</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>soc2:CC8.1</code></td><td>CC8.1</td><td>Changes authorized, tested, approved and implemented</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>soc2:CC9.1</code></td><td>CC9.1</td><td>Risk mitigation for business disruption</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>soc2:CC9.2</code></td><td>CC9.2</td><td>Vendor and business-partner risk managed</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>soc2:A1.1</code></td><td>A1.1</td><td>Processing capacity monitored and managed</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>soc2:A1.2</code></td><td>A1.2</td><td>Environmental protections, backups and recovery infrastructure in place</td><td>partially_assessable</td>
+<td>applicable</td>
+<td class="reason">this database declares a synchronous standby in another availability zone; the architectural aspect is supported, but the full requirement also needs evidence a diagram cannot show</td>
+</tr><tr>
+<td><code>soc2:A1.3</code></td><td>A1.3</td><td>Recovery plan procedures tested</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>soc2:C1.1</code></td><td>C1.1</td><td>Confidential information identified and maintained</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr><tr>
+<td><code>soc2:C1.2</code></td><td>C1.2</td><td>Confidential information disposed of</td><td>not_assessable_from_architecture</td>
+<td class="not-assessable">not_assessable</td>
+<td class="reason">this control concerns people, process, physical security, or organizational policy — no architecture diagram can evidence it</td>
+</tr></table>
+
+<h3>cis_aws</h3>
+<table><tr><th>Control</th><th>Requirement</th><th>Title</th><th>Classification</th><th>Status</th><th>Rationale</th></tr>
+<tr>
+<td><code>cis_aws.storage_encryption</code></td><td>unmapped</td><td>Managed database storage encryption at rest</td><td>assessable_from_architecture</td>
+<td>satisfied</td>
+<td class="reason">storage encryption is enabled — data at rest, snapshots, and automated backups are protected</td>
+</tr><tr>
+<td><code>cis_aws.nat_gateway_redundancy</code></td><td>unmapped</td><td>NAT gateway redundancy across public subnets</td><td>assessable_from_architecture</td>
+<td>satisfied</td>
+<td class="reason">all 3 public subnet(s) have independent NAT gateway coverage</td>
+</tr></table>
+
+
+<h2>Failure modes</h2>
+
+<table><tr><th>Finding</th><th>Trigger</th><th>Detection</th><th>Impact</th><th>Outcome</th></tr>
+<tr>
+<td><code>finding.zone-kill.public-a</code><br>AZ loss: eu-west-1a public subnet</td>
+<td>availability zone loss</td>
+<td>modeled</td>
+<td>
+2 component(s) in blast radius; workload criticality &#34;tier1&#34;
+</td>
+<td>
+2 component(s) affected
+</td>
+</tr><tr>
+<td><code>finding.zone-kill.data-a</code><br>AZ loss: eu-west-1a data subnet</td>
+<td>availability zone loss</td>
+<td>modeled</td>
+<td>
+4 component(s) in blast radius; workload criticality &#34;tier1&#34;
+</td>
+<td>
+4 component(s) affected
+</td>
+</tr><tr>
+<td><code>finding.compliance.nat-gateway-redundancy</code><br>NAT gateway redundancy across public subnets</td>
+<td>a single NAT gateway&#39;s AZ is lost, or the gateway itself fails</td>
+<td>modeled</td>
+<td class="not-assessable">
+<span class="reason">not_assessable: impact dimension not evaluated by this compliance check</span>
+</td>
+<td>
+satisfied
+</td>
+</tr><tr>
+<td><code>finding.compliance.rds-storage-encryption.aws_db_instance.payments</code><br>RDS storage encryption at rest</td>
+<td>unencrypted storage exposed via snapshot, backup, or storage compromise</td>
+<td>modeled</td>
+<td class="not-assessable">
+<span class="reason">not_assessable: impact dimension not evaluated by this compliance check</span>
+</td>
+<td>
+satisfied
+</td>
+</tr><tr>
+<td><code>finding.compliance.rds-rpo-feasibility.aws_db_instance.payments</code><br>RDS RPO feasibility against the declared workload requirement</td>
+<td>primary database failure with an infeasible replication mode for the declared RPO</td>
+<td>modeled</td>
+<td class="not-assessable">
+<span class="reason">not_assessable: impact dimension not evaluated by this compliance check</span>
+</td>
+<td>
+satisfied
+</td>
+</tr><tr>
+<td><code>finding.routing.public-subnet-label.aws_subnet.public_a</code><br>Declared-public subnet&#39;s route table actually routes to an internet gateway</td>
+<td>a subnet is tagged Tier=public but its effective route table has no default route to an internet gateway</td>
+<td>modeled</td>
+<td class="not-assessable">
+<span class="reason">not_assessable: impact dimension not evaluated by this structural check</span>
+</td>
+<td>
+consistent: declared public, and a real default route to an internet gateway confirms it
+</td>
+</tr><tr>
+<td><code>finding.routing.public-subnet-label.aws_subnet.public_b</code><br>Declared-public subnet&#39;s route table actually routes to an internet gateway</td>
+<td>a subnet is tagged Tier=public but its effective route table has no default route to an internet gateway</td>
+<td>modeled</td>
+<td class="not-assessable">
+<span class="reason">not_assessable: impact dimension not evaluated by this structural check</span>
+</td>
+<td>
+consistent: declared public, and a real default route to an internet gateway confirms it
+</td>
+</tr><tr>
+<td><code>finding.routing.public-subnet-label.aws_subnet.public_c</code><br>Declared-public subnet&#39;s route table actually routes to an internet gateway</td>
+<td>a subnet is tagged Tier=public but its effective route table has no default route to an internet gateway</td>
+<td>modeled</td>
+<td class="not-assessable">
+<span class="reason">not_assessable: impact dimension not evaluated by this structural check</span>
+</td>
+<td>
+consistent: declared public, and a real default route to an internet gateway confirms it
+</td>
+</tr><tr>
+<td><code>finding.compliance.iam-least-privilege-wildcard-admin.aws_iam_role.eks_cluster</code><br>IAM role aws_iam_role.eks_cluster: least-privilege check for wildcard administrative access</td>
+<td>a compromised or misused credential for this role has unrestricted access to every resource</td>
+<td>modeled</td>
+<td class="not-assessable">
+<span class="reason">not_assessable: impact dimension not evaluated by this compliance check</span>
+</td>
+<td class="not-assessable">
+<span class="reason">not_assessable: principal &#34;aws_iam_role.eks_cluster&#34; has identity policies that could not be read: arn:aws:iam::aws:policy/AmazonEKSClusterPolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled</span>
+</td>
+</tr><tr>
+<td><code>finding.compliance.iam-least-privilege-assumable-by-any-principal.aws_iam_role.eks_cluster</code><br>IAM role aws_iam_role.eks_cluster: least-privilege check for an overly broad trust policy</td>
+<td>any AWS principal, not just the intended one, can assume this role</td>
+<td>modeled</td>
+<td class="not-assessable">
+<span class="reason">not_assessable: impact dimension not evaluated by this compliance check</span>
+</td>
+<td>
+satisfied
+</td>
+</tr><tr>
+<td><code>finding.compliance.iam-least-privilege-wildcard-admin.aws_iam_role.eks_node</code><br>IAM role aws_iam_role.eks_node: least-privilege check for wildcard administrative access</td>
+<td>a compromised or misused credential for this role has unrestricted access to every resource</td>
+<td>modeled</td>
+<td class="not-assessable">
+<span class="reason">not_assessable: impact dimension not evaluated by this compliance check</span>
+</td>
+<td class="not-assessable">
+<span class="reason">not_assessable: principal &#34;aws_iam_role.eks_node&#34; has identity policies that could not be read: arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled</span>
+</td>
+</tr><tr>
+<td><code>finding.compliance.iam-least-privilege-assumable-by-any-principal.aws_iam_role.eks_node</code><br>IAM role aws_iam_role.eks_node: least-privilege check for an overly broad trust policy</td>
+<td>any AWS principal, not just the intended one, can assume this role</td>
+<td>modeled</td>
+<td class="not-assessable">
+<span class="reason">not_assessable: impact dimension not evaluated by this compliance check</span>
+</td>
+<td>
+satisfied
+</td>
+</tr><tr>
+<td><code>finding.compliance.iam-least-privilege-wildcard-admin.aws_iam_role.payments_app</code><br>IAM role aws_iam_role.payments_app: least-privilege check for wildcard administrative access</td>
+<td>a compromised or misused credential for this role has unrestricted access to every resource</td>
+<td>modeled</td>
+<td class="not-assessable">
+<span class="reason">not_assessable: impact dimension not evaluated by this compliance check</span>
+</td>
+<td>
+satisfied
+</td>
+</tr><tr>
+<td><code>finding.compliance.iam-least-privilege-assumable-by-any-principal.aws_iam_role.payments_app</code><br>IAM role aws_iam_role.payments_app: least-privilege check for an overly broad trust policy</td>
+<td>any AWS principal, not just the intended one, can assume this role</td>
+<td>modeled</td>
+<td class="not-assessable">
+<span class="reason">not_assessable: impact dimension not evaluated by this compliance check</span>
+</td>
+<td>
+satisfied
+</td>
+</tr><tr>
+<td><code>finding.resilience.configuration-blast-surface.checkout</code><br>Journey &#34;Checkout: internet -&gt; ALB -&gt; EKS -&gt; RDS&#34;: configuration blast surface (single rule changes that would break it)</td>
+<td>a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed</td>
+<td>unknown</td>
+<td class="not-assessable">
+<span class="reason">not_assessable: impact dimension not evaluated by this check</span>
+</td>
+<td>
+5 of 7 rules on the security groups and NACLs along this journey&#39;s path (every rule on those groups, not only the ones this journey uses) would break it if changed alone
+</td>
+</tr><tr>
+<td><code>finding.resilience.configuration-blast-surface.settlement</code><br>Journey &#34;Settlement: EKS -&gt; SQS&#34;: configuration blast surface (single rule changes that would break it)</td>
+<td>a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed</td>
+<td>unknown</td>
+<td class="not-assessable">
+<span class="reason">not_assessable: impact dimension not evaluated by this check</span>
+</td>
+<td class="not-assessable">
+<span class="reason">not_assessable: journey &#34;settlement&#34; does not structurally flow today (Blocked at aws_sqs_queue.settlement (route_selection): destination has no resolvable effective route table) — a configuration blast surface is not meaningful without a working baseline</span>
+</td>
+</tr><tr>
+<td><code>finding.resilience.configuration-blast-surface.payment-rail</code><br>Journey &#34;Payment rail: EKS -&gt; NAT -&gt; internet&#34;: configuration blast surface (single rule changes that would break it)</td>
+<td>a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed</td>
+<td>unknown</td>
+<td class="not-assessable">
+<span class="reason">not_assessable: impact dimension not evaluated by this check</span>
+</td>
+<td>
+1 of 4 rules on the security groups and NACLs along this journey&#39;s path (every rule on those groups, not only the ones this journey uses) would break it if changed alone
+</td>
+</tr></table>
+
+
+<h2>Traffic and capacity</h2>
+
+<table><tr><th>Journey</th><th>Flows</th><th>Blocked at</th><th>Reason</th></tr>
+<tr><td>checkout</td><td>true</td><td></td><td class="reason"></td></tr><tr><td>settlement</td><td>false</td><td>aws_sqs_queue.settlement</td><td class="reason">Blocked at aws_sqs_queue.settlement (route_selection): destination has no resolvable effective route table</td></tr><tr><td>payment-rail</td><td>true</td><td></td><td class="reason"></td></tr>
+</table>
+
+
+<h2>Cost</h2>
+<div class="disclaimer">Cost figures are estimates derived from a dated AWS Price List snapshot and declared sizing. They are not a bill, do not reflect any negotiated discount, and do not include usage-based charges (data transfer, request volume, storage I/O) unless separately modelled.</div>
+<p class="reason not-assessable">Not available: no pricing snapshot was available when this version was assessed</p>
+
+<h2>Local run</h2>
+<div class="disclaimer" data-local-run-disclaimer="true">Measured on your machine — not an AWS performance figure. Local results are functional: they show what your app and design did in a local emulator, and say nothing about AWS latency, throughput, capacity or failover.</div>
+<p class="reason">Result type: functional. These are the session&#39;s local-run results as they stood when this report was produced. They are not pinned to this version of the design; run them again after changing it.</p>
+
+<h3>Build</h3>
+<p>Status: ready (3 box(es) ready, 0 failed). Record <code>events@14</code>.</p>
+<table><tr><th>Step</th><th>Status</th><th>Took (measured on your machine)</th></tr>
+<tr><td>Checking your design</td><td>done</td><td>12 ms</td></tr><tr><td>Starting local AWS</td><td>done</td><td>8200 ms</td></tr><tr><td>Creating resources</td><td>done</td><td>3100 ms</td></tr><tr><td>Building your app</td><td>done</td><td>6400 ms</td></tr></table>
+
+
+
+<h3>Journeys, live and predicted</h3>
+<p><strong>Checkout</strong> (record <code>jr1</code>)</p>
+<table><tr><th>Hop</th><th>Design says</th><th>Running app (measured on your machine)</th><th>Result</th></tr>
+<tr><td>internet → aws_route53_record.orders</td><td>not_assessable</td><td>cant_test_locally<br><span class="reason">Orders DNS is configured locally but nothing runs behind it (api_only), so there is no traffic to follow into it.</span></td><td>not_compared</td></tr><tr><td>aws_lambda_function.api → aws_sqs_queue.orders</td><td>not_evaluated</td><td>passed · 212 ms<br><span class="reason">Orders queue now holds 1 (was 0) after the request.</span></td><td>not_compared</td></tr></table>
+
+<h3>Code risks suspected by AI</h3>
+<p class="reason">Each is a hypothesis reasoned from your code, never a finding. Untested ones are listed too: only a local test can confirm or reject one.</p>
+<table><tr><th>Suspected</th><th>Where</th><th>Status</th><th>Evidence</th></tr>
+<tr><td><code>hyp-1111111111</code><br>The call to AWS may have no timeout<br><span class="reason">no_timeout · aws_lambda_function.api</span></td>
+<td>app.py:48-48 </td>
+<td>Confirmed by a local test<br><span class="reason">test: fault:slow_dependency</span></td>
+<td class="reason">Injected: every response from the local AWS delayed by 8000 ms. The app waited at least as long as the delay. (record <code>ft1</code>)</td></tr><tr><td><code>hyp-2222222222</code><br>The connection pool may be oversized<br><span class="reason">oversized_pool · aws_lambda_function.api</span></td>
+<td>app.py:17-17 </td>
+<td>Tested locally — not confirmed<br><span class="reason">test: load_test:concurrency</span></td>
+<td class="reason">You said the database allows 10 connections; the app stayed within it (8). (record <code>ld1</code>)</td></tr><tr><td><code>hyp-3333333333</code><br>A query may run once per order<br><span class="reason">n_plus_one · aws_lambda_function.api</span></td>
+<td>app.py:90-94 </td>
+<td>AI suspected — not yet confirmed (untested)<br><span class="reason">test: load_test:ramp</span></td>
+<td class="reason">No local test has decided this.</td></tr></table>
+
+<h3>Fault injection</h3>
+<table><tr><th>Record</th><th>App</th><th>Injected</th><th>Outcome</th><th>Evidence</th></tr>
+<tr><td><code>ft1</code></td><td>aws_lambda_function.api</td><td>every response from the local AWS delayed by 8000 ms</td><td>confirmed</td><td class="reason">The app waited 16100 ms against 8000 ms injected (measured on your machine).</td></tr></table>
+
+<h3>Load tests</h3>
+<table><tr><th>Record</th><th>Shape</th><th>What it saw (measured on your machine — not an AWS performance figure)</th><th>Generator check</th><th>Verdict</th></tr>
+<tr><td><code>ld1</code><br>aws_lambda_function.api</td><td>ramp to 40 users over 20 s (done)</td>
+<td>19495 requests, 8 connections at most, peak 39 users, median 6.74 ms</td>
+<td>timing may be read as what this app did on this machine</td>
+<td class="reason">not_confirmed: You said the database allows 10 connections; the app stayed within it (8).</td></tr></table>
+
+<h3>What could not be tested locally</h3>
+<p><strong>Orders DNS (aws_route53_record)</strong>: <span class="reason">Configured locally but nothing runs behind it (api_only); the sandbox can test it.</span></p><p><strong>Availability zone loss</strong>: <span class="reason">Not reproducible locally: one machine has no zones. Use the sandbox.</span></p><p><strong>Region loss</strong>: <span class="reason">Not reproducible locally: one machine has no regions. Use the sandbox.</span></p>
+<h3>Privacy record</h3>
+<p>Code analysis was enabled for this project. Destination: nvidia, https://integrate.api.nvidia.com/v1. The exact snippets that were sent are in the sent-code log under Analyze; this report names them by location only.</p>
+<p class="reason"><code>run-0001</code>: 3 snippet(s) app.py:40-60 app.py:10-30 app.py:85-100</p>
+
+
+<h2>Change since previous version</h2>
+<p>No previous version to compare against, or nothing changed.</p>
+
+<h2>Assumptions and provenance appendix</h2>
+<p>Every value in this report tagged <code>assumed</code> or <code>stated</code> — the concrete payoff of provenance-tagged assertions (I2). Empty means every computed value in this report's own findings/compliance/cost/NFR sections is a derived fact today.</p>
+<p><em>No assumed or stated values are present in this report's own computed sections.</em></p>
+
+</body>
+</html>

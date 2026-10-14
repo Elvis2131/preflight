@@ -54,6 +54,7 @@ type Store struct {
 	localRunsState *localRuns
 	// PC-177: exports in progress (guarded by exportMu; created on first use).
 	exportMu sync.Mutex
+	recMu    sync.Mutex
 	exportSt *exportState
 }
 

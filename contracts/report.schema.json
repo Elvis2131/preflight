@@ -940,6 +940,520 @@
         "resolution"
       ]
     },
+    "ReportLocalBuild": {
+      "properties": {
+        "record_id": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/ReportLocalStep"
+          },
+          "type": "array"
+        },
+        "failures": {
+          "items": {
+            "$ref": "#/$defs/ReportLocalFailure"
+          },
+          "type": "array"
+        },
+        "boxes_ready": {
+          "type": "integer"
+        },
+        "boxes_failed": {
+          "type": "integer"
+        },
+        "notices": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "record_id",
+        "status",
+        "steps",
+        "failures",
+        "boxes_ready",
+        "boxes_failed",
+        "notices"
+      ]
+    },
+    "ReportLocalFailure": {
+      "properties": {
+        "node_id": {
+          "type": "string"
+        },
+        "address": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "explanation": {
+          "type": "string"
+        },
+        "fix": {
+          "type": "string"
+        },
+        "ai_explanation": {
+          "type": "string"
+        },
+        "ai_label": {
+          "type": "string"
+        },
+        "raw": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "code",
+        "raw"
+      ]
+    },
+    "ReportLocalFault": {
+      "properties": {
+        "record_id": {
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "injected": {
+          "type": "string"
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "evidence": {
+          "type": "string"
+        },
+        "hypothesis_id": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "record_id",
+        "node_id",
+        "injected",
+        "outcome",
+        "evidence"
+      ]
+    },
+    "ReportLocalHop": {
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "static_answer": {
+          "type": "string"
+        },
+        "live_status": {
+          "type": "string"
+        },
+        "live_reason": {
+          "type": "string"
+        },
+        "live_measured_ms": {
+          "type": "integer"
+        },
+        "verdict": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "from",
+        "to",
+        "static_answer",
+        "live_status",
+        "live_reason",
+        "verdict"
+      ]
+    },
+    "ReportLocalHypothesis": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "pattern": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "citations": {
+          "items": {
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "start_line": {
+                "type": "integer"
+              },
+              "end_line": {
+                "type": "integer"
+              }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "path",
+              "start_line",
+              "end_line"
+            ]
+          },
+          "type": "array"
+        },
+        "status": {
+          "type": "string"
+        },
+        "check_kind": {
+          "type": "string"
+        },
+        "evidence": {
+          "type": "string"
+        },
+        "evidence_record_id": {
+          "type": "string"
+        },
+        "sent_run_id": {
+          "type": "string"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "id",
+        "node_id",
+        "pattern",
+        "title",
+        "citations",
+        "status",
+        "check_kind",
+        "sent_run_id",
+        "provenance"
+      ]
+    },
+    "ReportLocalJourney": {
+      "properties": {
+        "record_id": {
+          "type": "string"
+        },
+        "journey_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "hops": {
+          "items": {
+            "$ref": "#/$defs/ReportLocalHop"
+          },
+          "type": "array"
+        },
+        "mismatches": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "record_id",
+        "journey_id",
+        "hops",
+        "mismatches"
+      ]
+    },
+    "ReportLocalLoad": {
+      "properties": {
+        "record_id": {
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "shape": {
+          "type": "string"
+        },
+        "concurrency": {
+          "type": "integer"
+        },
+        "seconds": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string"
+        },
+        "requests": {
+          "type": "integer"
+        },
+        "error_rate": {
+          "type": "number"
+        },
+        "median_ms": {
+          "type": "number"
+        },
+        "peak_users": {
+          "type": "integer"
+        },
+        "peak_connections": {
+          "type": "integer"
+        },
+        "claim_timing": {
+          "type": "boolean"
+        },
+        "no_claim_reasons": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "verdict": {
+          "type": "string"
+        },
+        "evidence": {
+          "type": "string"
+        },
+        "hypothesis_id": {
+          "type": "string"
+        },
+        "costs_accepted": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "record_id",
+        "node_id",
+        "shape",
+        "concurrency",
+        "seconds",
+        "status",
+        "requests",
+        "error_rate",
+        "median_ms",
+        "peak_users",
+        "peak_connections",
+        "claim_timing",
+        "no_claim_reasons",
+        "costs_accepted"
+      ]
+    },
+    "ReportLocalNotTested": {
+      "properties": {
+        "what": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "what",
+        "reason"
+      ]
+    },
+    "ReportLocalPrivacy": {
+      "properties": {
+        "code_analysis_enabled": {
+          "type": "boolean"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "destination": {
+          "type": "string"
+        },
+        "sent_runs": {
+          "items": {
+            "$ref": "#/$defs/ReportLocalSentRun"
+          },
+          "type": "array"
+        },
+        "pointer": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "code_analysis_enabled",
+        "sent_runs",
+        "pointer"
+      ]
+    },
+    "ReportLocalRecordRef": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "id",
+        "kind"
+      ]
+    },
+    "ReportLocalRun": {
+      "properties": {
+        "available": {
+          "type": "boolean"
+        },
+        "unavailable_reason": {
+          "type": "string"
+        },
+        "disclaimer": {
+          "type": "string"
+        },
+        "tier": {
+          "type": "string"
+        },
+        "as_of": {
+          "type": "string"
+        },
+        "build": {
+          "$ref": "#/$defs/ReportLocalBuild"
+        },
+        "journeys": {
+          "items": {
+            "$ref": "#/$defs/ReportLocalJourney"
+          },
+          "type": "array"
+        },
+        "hypotheses": {
+          "items": {
+            "$ref": "#/$defs/ReportLocalHypothesis"
+          },
+          "type": "array"
+        },
+        "faults": {
+          "items": {
+            "$ref": "#/$defs/ReportLocalFault"
+          },
+          "type": "array"
+        },
+        "load_tests": {
+          "items": {
+            "$ref": "#/$defs/ReportLocalLoad"
+          },
+          "type": "array"
+        },
+        "not_tested_locally": {
+          "items": {
+            "$ref": "#/$defs/ReportLocalNotTested"
+          },
+          "type": "array"
+        },
+        "privacy": {
+          "$ref": "#/$defs/ReportLocalPrivacy"
+        },
+        "records": {
+          "items": {
+            "$ref": "#/$defs/ReportLocalRecordRef"
+          },
+          "type": "array"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "available",
+        "disclaimer",
+        "tier",
+        "as_of",
+        "journeys",
+        "hypotheses",
+        "faults",
+        "load_tests",
+        "not_tested_locally",
+        "privacy",
+        "records",
+        "provenance"
+      ]
+    },
+    "ReportLocalSentRun": {
+      "properties": {
+        "run_id": {
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "snippets": {
+          "type": "integer"
+        },
+        "locations": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "refused": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "run_id",
+        "snippets",
+        "locations"
+      ]
+    },
+    "ReportLocalStep": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "duration_ms": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "id",
+        "label",
+        "status"
+      ]
+    },
     "ReportNFREntry": {
       "properties": {
         "requirement_id": {
@@ -1209,6 +1723,9 @@
     "narratives": {
       "$ref": "#/$defs/LLMAnnotationSet"
     },
+    "local_run": {
+      "$ref": "#/$defs/ReportLocalRun"
+    },
     "assumptions": {
       "items": {
         "$ref": "#/$defs/ReportAssumption"
@@ -1238,5 +1755,5 @@
     "provenance"
   ],
   "x-changelog": "contracts/CHANGELOG.md",
-  "x-schema-version": "1.9.0"
+  "x-schema-version": "1.10.0"
 }

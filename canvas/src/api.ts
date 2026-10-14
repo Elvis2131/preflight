@@ -382,6 +382,8 @@ export interface Report {
   // scenarios (PC-131): saved Failure Lab scenarios evaluated by the server against THIS
   // report's version — shown verbatim, never recomputed here.
   scenarios?: ScenarioResult[];
+  // local_run (PC-176): the local lab's results, when the session ran anything locally.
+  local_run?: ReportLocalRun;
   assumptions: ReportAssumption[];
 }
 
@@ -1072,3 +1074,28 @@ export async function pushExport(sessionID: string, exportID: string, repo: stri
 }
 
 export const exportDownloadURL = (sessionID: string, exportID: string, baseURL: string = ASSESSD_BASE_URL) => `${baseURL}/sessions/${sessionID}/export/repo/${exportID}/download.zip`;
+
+// ---- PC-176: the report's local run section ------------------------------------------------
+// Mirrors core.ReportLocalRun (contracts/report.schema.json 1.10.0). Shown verbatim: the section
+// is a projection of stored records and the canvas computes nothing in it.
+
+export interface ReportLocalRun {
+  available: boolean;
+  unavailable_reason?: string;
+  disclaimer: string;
+  tier: string;
+  as_of: string;
+  build?: { record_id: string; status: string; steps: { id: string; label: string; status: string; duration_ms?: number }[];
+    failures: { node_id?: string; address?: string; code: string; explanation?: string; fix?: string; ai_explanation?: string; ai_label?: string; raw: string }[];
+    boxes_ready: number; boxes_failed: number; notices: string[] };
+  journeys: { record_id: string; journey_id: string; name?: string; mismatches: number;
+    hops: { from: string; to: string; static_answer: string; live_status: string; live_reason: string; live_measured_ms?: number; verdict: string }[] }[];
+  hypotheses: { id: string; node_id: string; pattern: string; title: string; citations: { path: string; start_line: number; end_line: number }[];
+    status: string; check_kind: string; evidence?: string; evidence_record_id?: string; sent_run_id: string }[];
+  faults: { record_id: string; node_id: string; injected: string; outcome: string; evidence: string; hypothesis_id?: string }[];
+  load_tests: { record_id: string; node_id: string; shape: string; concurrency: number; seconds: number; status: string; requests: number; error_rate: number;
+    median_ms: number; peak_users: number; peak_connections: number; claim_timing: boolean; no_claim_reasons: string[]; verdict?: string; evidence?: string }[];
+  not_tested_locally: { what: string; reason: string }[];
+  privacy: { code_analysis_enabled: boolean; provider?: string; destination?: string; sent_runs: { run_id: string; snippets: number; locations: string[]; refused?: string }[]; pointer: string };
+  records: { id: string; kind: string }[];
+}

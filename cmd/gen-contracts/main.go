@@ -46,7 +46,7 @@ func main() {
 		{"finding.schema.json", core.Finding{}, "1.2.0"},   // PC-18: EvidenceRef.Attribute added — see CHANGELOG.md
 		{"adr.schema.json", adrAndWaiver{}, "1.0.0"},
 		{"canvas.schema.json", core.CanvasDocument{}, "1.8.0"}, // PC-169: app_link.env_map (1.7.0 was PC-168: CanvasNode.app_link) — see CHANGELOG.md
-		{"report.schema.json", core.Report{}, "1.9.0"},         // PC-120: seventh frozen contract — see CHANGELOG.md
+		{"report.schema.json", core.Report{}, "1.10.0"},        // PC-120: seventh frozen contract — see CHANGELOG.md
 	}
 
 	for _, c := range contracts {

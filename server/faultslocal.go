@@ -65,6 +65,8 @@ type LocalFaultResult struct {
 // LocalFaultReport is what the canvas gets back.
 type LocalFaultReport struct {
 	Result LocalFaultResult `json:"result"`
+	// RecordID is the stored record of this run (PC-176).
+	RecordID string `json:"recordId,omitempty"`
 	// Hypothesis is the hypothesis after the test, when one was tested.
 	Hypothesis *codeanalysis.Hypothesis `json:"hypothesis,omitempty"`
 	// Recorded says whether the outcome was recorded against the hypothesis.
@@ -180,10 +182,16 @@ func (s *Store) RunLocalFault(ctx context.Context, sessionID string, in LocalFau
 			"server: a fault result was not typed as an observed, functional, rung 1 result, so it was refused")
 	}
 	rep := LocalFaultReport{Result: res}
+	recID, err := s.AddLocalRecord(sessionID, "fault", map[string]any{"result": res, "hypothesisId": in.HypothesisID})
+	if err != nil {
+		return rep, err
+	}
+	rep.RecordID = recID
 	if hyp == nil {
 		return rep, nil
 	}
 	tr := codeanalysis.NewTestResult(hyp.ID, hyp.CheckKind, codeanalysis.Outcome(res.Outcome), res.Evidence, "validate/faultinject")
+	tr.RecordID = recID
 	refused, err := s.ApplyCodeTestResults(sessionID, []codeanalysis.TestResult{tr})
 	if err != nil {
 		return rep, err

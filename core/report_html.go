@@ -31,7 +31,7 @@ const reportHTMLTemplate = `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Architecture Assurance Report — {{.SessionID}} v{{.VersionNumber}}</title>
+<title>Architecture Assurance Report — {{.SessionID}} v{{.VersionNumber}}{{if .LocalRun}} (includes local-run results: measured on your machine, not AWS performance figures){{end}}</title>
 <style>
 body{font-family:Georgia,serif;max-width:960px;margin:2rem auto;padding:0 1rem;color:#0f172a}
 h1,h2,h3{font-family:Arial,sans-serif}
@@ -137,6 +137,51 @@ code{background:#f1f5f9;padding:0 .2rem}
 <td class="reason">{{.Reason}}</td>
 </tr>{{end}}</table>{{end}}
 {{else}}<p class="reason not-assessable">Not available: {{.Cost.UnavailableReason}}</p>{{end}}
+
+{{if .LocalRun}}<h2>Local run</h2>
+<div class="disclaimer" data-local-run-disclaimer="true">{{.LocalRun.Disclaimer}}</div>
+<p class="reason">Result type: {{.LocalRun.Tier}}. {{.LocalRun.AsOf}}</p>
+{{if not .LocalRun.Available}}<p class="reason not-assessable">Not available: {{.LocalRun.UnavailableReason}}</p>{{else}}
+{{if .LocalRun.Build}}<h3>Build</h3>
+<p>Status: {{.LocalRun.Build.Status}} ({{.LocalRun.Build.BoxesReady}} box(es) ready, {{.LocalRun.Build.BoxesFailed}} failed). Record <code>{{.LocalRun.Build.RecordID}}</code>.</p>
+<table><tr><th>Step</th><th>Status</th><th>Took (measured on your machine)</th></tr>
+{{range .LocalRun.Build.Steps}}<tr><td>{{.Label}}</td><td>{{.Status}}</td><td>{{if .DurationMs}}{{.DurationMs}} ms{{end}}</td></tr>{{end}}</table>
+{{range .LocalRun.Build.Failures}}<div class="disclaimer"><strong>{{.Code}}</strong>{{if .Address}} — <code>{{.Address}}</code>{{end}}
+{{if .Explanation}}<p>{{.Explanation}}</p>{{end}}{{if .Fix}}<p>What to do: {{.Fix}}</p>{{end}}
+{{if .AIExplanation}}<p><em>{{.AILabel}}</em> {{.AIExplanation}}</p>{{end}}
+<p class="reason">Raw error: {{.Raw}}</p></div>{{end}}
+{{range .LocalRun.Build.Notices}}<p class="reason">{{.}}</p>{{end}}
+{{end}}
+<h3>Journeys, live and predicted</h3>
+{{if .LocalRun.Journeys}}{{range .LocalRun.Journeys}}<p><strong>{{if .Name}}{{.Name}}{{else}}{{.JourneyID}}{{end}}</strong> (record <code>{{.RecordID}}</code>){{if .Mismatches}} — <span class="not-assessable">{{.Mismatches}} disagreement(s) between the design and the running app</span>{{end}}</p>
+<table><tr><th>Hop</th><th>Design says</th><th>Running app (measured on your machine)</th><th>Result</th></tr>
+{{range .Hops}}<tr><td>{{.From}} → {{.To}}</td><td>{{.StaticAnswer}}</td><td>{{.LiveStatus}}{{if .LiveMeasuredMs}} · {{.LiveMeasuredMs}} ms{{end}}<br><span class="reason">{{.LiveReason}}</span></td><td{{if eq .Verdict "mismatch"}} class="not-assessable"{{end}}>{{.Verdict}}</td></tr>{{end}}</table>{{end}}
+{{else}}<p class="reason">No journey was run on the local environment.</p>{{end}}
+<h3>Code risks suspected by AI</h3>
+<p class="reason">Each is a hypothesis reasoned from your code, never a finding. Untested ones are listed too: only a local test can confirm or reject one.</p>
+{{if .LocalRun.Hypotheses}}<table><tr><th>Suspected</th><th>Where</th><th>Status</th><th>Evidence</th></tr>
+{{range .LocalRun.Hypotheses}}<tr><td><code>{{.ID}}</code><br>{{.Title}}<br><span class="reason">{{.Pattern}} · {{.NodeID}}</span></td>
+<td>{{range .Citations}}{{.Path}}:{{.StartLine}}-{{.EndLine}} {{end}}</td>
+<td>{{if eq .Status "not_yet_confirmed"}}AI suspected — not yet confirmed{{if .Evidence}} (a local test was inconclusive){{else}} (untested){{end}}{{else if eq .Status "confirmed"}}Confirmed by a local test{{else}}Tested locally — not confirmed{{end}}<br><span class="reason">test: {{.CheckKind}}</span></td>
+<td class="reason">{{if .Evidence}}{{.Evidence}} (record <code>{{.EvidenceRecordID}}</code>){{else}}No local test has decided this.{{end}}</td></tr>{{end}}</table>
+{{else}}<p class="reason">Code analysis found no suspected risks, or was not run.</p>{{end}}
+<h3>Fault injection</h3>
+{{if .LocalRun.Faults}}<table><tr><th>Record</th><th>App</th><th>Injected</th><th>Outcome</th><th>Evidence</th></tr>
+{{range .LocalRun.Faults}}<tr><td><code>{{.RecordID}}</code></td><td>{{.NodeID}}</td><td>{{.Injected}}</td><td>{{.Outcome}}</td><td class="reason">{{.Evidence}}</td></tr>{{end}}</table>
+{{else}}<p class="reason">No fault was injected.</p>{{end}}
+<h3>Load tests</h3>
+{{if .LocalRun.LoadTests}}<table><tr><th>Record</th><th>Shape</th><th>What it saw (measured on your machine — not an AWS performance figure)</th><th>Generator check</th><th>Verdict</th></tr>
+{{range .LocalRun.LoadTests}}<tr><td><code>{{.RecordID}}</code><br>{{.NodeID}}</td><td>{{.Shape}} to {{.Concurrency}} users over {{.Seconds}} s ({{.Status}})</td>
+<td>{{.Requests}} requests, {{.PeakConns}} connections at most, peak {{.PeakUsers}} users{{if .ClaimTiming}}, median {{.MedianMs}} ms{{end}}</td>
+<td>{{if .ClaimTiming}}timing may be read as what this app did on this machine{{else}}<span class="not-assessable">no claim about timing:</span> {{range .NoClaimWhy}}{{.}} {{end}}{{end}}</td>
+<td class="reason">{{if .Verdict}}{{.Verdict}}: {{.Evidence}}{{else}}no hypothesis judged{{end}}</td></tr>{{end}}</table>
+{{else}}<p class="reason">No load test was run.</p>{{end}}
+<h3>What could not be tested locally</h3>
+{{range .LocalRun.NotTested}}<p><strong>{{.What}}</strong>: <span class="reason">{{.Reason}}</span></p>{{end}}
+<h3>Privacy record</h3>
+<p>Code analysis was {{if .LocalRun.Privacy.CodeAnalysisEnabled}}enabled{{else}}not enabled{{end}} for this project.{{if .LocalRun.Privacy.Destination}} Destination: {{.LocalRun.Privacy.Provider}}, {{.LocalRun.Privacy.Destination}}.{{end}} {{.LocalRun.Privacy.Pointer}}</p>
+{{range .LocalRun.Privacy.SentRuns}}<p class="reason"><code>{{.RunID}}</code>: {{.Snippets}} snippet(s){{if .Refused}}, refused ({{.Refused}}){{end}}{{range .Locations}} {{.}}{{end}}</p>{{end}}
+{{end}}{{end}}
 
 <h2>Change since previous version</h2>
 {{if .Delta}}<table><tr><th>Finding</th><th>Kind</th><th>Old status</th><th>New status</th><th>Reason</th></tr>

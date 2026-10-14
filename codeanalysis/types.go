@@ -125,12 +125,15 @@ type Rejection struct {
 // for one hypothesis. It is the only input that can change a hypothesis' status. It must carry
 // observed provenance; Apply refuses anything else.
 type TestResult struct {
-	HypothesisID string          `json:"hypothesisId"`
-	Kind         CheckKind       `json:"kind"`
-	Outcome      Outcome         `json:"outcome"`
-	Detail       string          `json:"detail"`
-	At           time.Time       `json:"at"`
-	Provenance   core.Provenance `json:"provenance"`
+	HypothesisID string `json:"hypothesisId"`
+	// RecordID names the stored record of the test run that produced this result (a fault or load
+	// test), so a report can trace the evidence back to it.
+	RecordID   string          `json:"recordId,omitempty"`
+	Kind       CheckKind       `json:"kind"`
+	Outcome    Outcome         `json:"outcome"`
+	Detail     string          `json:"detail"`
+	At         time.Time       `json:"at"`
+	Provenance core.Provenance `json:"provenance"`
 }
 
 // Outcome of a local test.

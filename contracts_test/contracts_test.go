@@ -29,9 +29,10 @@ var pairs = []struct {
 	{"finding.schema.json", "finding.sample.json"},
 	{"finding.schema.json", "finding-compliance.sample.json"}, // PC-18: exercises EvidenceRef.Attribute
 	{"adr.schema.json", "adr.sample.json"},
-	{"canvas.schema.json", "canvas.sample.json"},          // PC-86 groundwork: real output captured from actually driving canvas/ in a live browser (Playwright), not hand-typed
-	{"canvas.schema.json", "canvas-app-link.sample.json"}, // PC-168: a node carrying app_link, local and GitHub
-	{"report.schema.json", "report.sample.json"},          // PC-120: a real BuildReport() run against golden/aws, byte-identical to golden/fixtures/aws.report.json
+	{"canvas.schema.json", "canvas.sample.json"},           // PC-86 groundwork: real output captured from actually driving canvas/ in a live browser (Playwright), not hand-typed
+	{"canvas.schema.json", "canvas-app-link.sample.json"},  // PC-168: a node carrying app_link, local and GitHub
+	{"report.schema.json", "report-local-run.sample.json"}, // PC-176: the same report carrying a local_run section (golden/localrun)
+	{"report.schema.json", "report.sample.json"},           // PC-120: a real BuildReport() run against golden/aws, byte-identical to golden/fixtures/aws.report.json
 }
 
 func TestGeneratedSchemasValidateSamplePayloads(t *testing.T) {
