@@ -286,6 +286,15 @@ func labelOf(a App) string {
 	return a.NodeID
 }
 
+// Network is the name of the Docker network this run's apps and Floci share, or "" before Start
+// and after Stop. Journeys (PC-172) send their request from a short-lived container on it, so no
+// port is ever published on the host.
+func (r *Runtime) Network() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.network
+}
+
 // Wait blocks until the container exits and returns its exit code and combined log.
 func (r *Runtime) Wait(ctx context.Context, container string) (int, string, error) {
 	r.defaults()

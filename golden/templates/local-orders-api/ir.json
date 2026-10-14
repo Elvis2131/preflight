@@ -1,0 +1,98 @@
+{
+  "schema_version": "1.4.0",
+  "version_number": 1,
+  "version_hash": "sha256:fe11e7d4b15a3e5586819b6b7a7a7a2ad8517e8edd94267986a39c74a317f7f4",
+  "nodes": [
+    {
+      "id": "aws_route53_record.orders",
+      "type": "dns",
+      "resolution": "known",
+      "raw_attributes": {
+        "capability_level": "REQUEST_SIMULATION"
+      },
+      "provenance": {
+        "kind": "stated",
+        "source": "canvas"
+      }
+    },
+    {
+      "id": "aws_lambda_function.api",
+      "type": "compute",
+      "resolution": "known",
+      "raw_attributes": {
+        "capability_level": "CONFIGURATION"
+      },
+      "provenance": {
+        "kind": "stated",
+        "source": "canvas"
+      }
+    },
+    {
+      "id": "aws_sqs_queue.orders",
+      "type": "queue/stream",
+      "resolution": "known",
+      "capability": {
+        "encryption_mechanism": "true"
+      },
+      "raw_attributes": {
+        "capability_level": "REQUEST_SIMULATION",
+        "server_side_encryption": "true"
+      },
+      "provenance": {
+        "kind": "stated",
+        "source": "canvas"
+      }
+    },
+    {
+      "id": "aws_dynamodb_table.orders",
+      "type": "managed_database",
+      "resolution": "known",
+      "capability": {
+        "encryption_mechanism": "true"
+      },
+      "raw_attributes": {
+        "capability_level": "CONFIGURATION",
+        "server_side_encryption": "true"
+      },
+      "provenance": {
+        "kind": "stated",
+        "source": "canvas"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e0",
+      "type": "routes_to",
+      "from": "aws_route53_record.orders",
+      "to": "aws_lambda_function.api",
+      "resolution": "known",
+      "provenance": {
+        "kind": "stated",
+        "source": "canvas"
+      }
+    },
+    {
+      "id": "e1",
+      "type": "reads/writes",
+      "from": "aws_lambda_function.api",
+      "to": "aws_sqs_queue.orders",
+      "resolution": "known",
+      "provenance": {
+        "kind": "stated",
+        "source": "canvas"
+      }
+    },
+    {
+      "id": "e2",
+      "type": "reads/writes",
+      "from": "aws_lambda_function.api",
+      "to": "aws_dynamodb_table.orders",
+      "resolution": "known",
+      "provenance": {
+        "kind": "stated",
+        "source": "canvas"
+      }
+    }
+  ]
+}

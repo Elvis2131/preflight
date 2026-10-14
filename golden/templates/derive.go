@@ -21,6 +21,7 @@ var failureTargets = map[string]string{
 	"three-tier-vpc":         "aws_db_instance.db",
 	"serverless-api":         "aws_lambda_function.handler",
 	"event-driven":           "aws_lambda_function.consumer",
+	"local-orders-api":       "aws_lambda_function.api",
 	"simple-aws-network":     "aws_instance.simple",
 	"enterprise-aws-network": "aws_eks_cluster.production",
 }

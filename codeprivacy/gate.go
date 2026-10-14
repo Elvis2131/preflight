@@ -275,3 +275,7 @@ func AsRefusal(err error) (*RefusedError, error) {
 	}
 	return nil, ErrNotRefusal
 }
+
+// SensitivePath reports why a file path may never be sent ("" if it may). Callers that choose
+// snippets use it so they never even read such a file into a candidate.
+func SensitivePath(p string) string { return badPath(p) }

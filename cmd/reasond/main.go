@@ -62,13 +62,16 @@ func main() {
 	// describes exactly it. With no usable provider the endpoint answers 503 and the feature is off.
 	var disclosure *codeprivacy.Disclosure
 	var disclosureErr error
-	if _, d, err := codeprovider.New(codeprovider.ConfigFromEnv(os.Getenv, os.Getenv("NVIDIA_API_KEY"), model, reason.ProductReasoning(os.Getenv("PREFLIGHT_REASON_REASONING")))); err != nil {
+	var completeProvider codeprivacy.Provider
+	if cp, d, err := codeprovider.New(codeprovider.ConfigFromEnv(os.Getenv, os.Getenv("NVIDIA_API_KEY"), model, reason.ProductReasoning(os.Getenv("PREFLIGHT_REASON_REASONING")))); err != nil {
 		disclosureErr = err
 		log.Printf("reasond (P2): code analysis is unavailable: %v", err)
 	} else {
 		disclosure = &d
+		completeProvider = cp
 		log.Printf("reasond (P2): code analysis would go to %s (%s)", d.Destination, d.Provider)
 	}
+	mux.Handle("/v1/complete-code", codeprovider.NewCompleteHandler(completeProvider))
 	mux.Handle("/v1/code-disclosure", codeprovider.NewDisclosureHandler(disclosure, disclosureErr))
 
 	srv := &http.Server{Addr: ":" + port, Handler: mux, ReadHeaderTimeout: 10 * time.Second}

@@ -80,7 +80,12 @@ func (p *ChatProvider) Complete(ctx context.Context, req codeprivacy.ProviderReq
 	var b strings.Builder
 	b.WriteString("TASK:\n" + req.Task + "\n\nSNIPPETS:\n")
 	for _, s := range req.Snippets {
-		fmt.Fprintf(&b, "--- %s:%d-%d (%s) ---\n%s\n", s.Path, s.StartLine, s.EndLine, s.Purpose, s.Content)
+		// Lines are numbered in what the model sees (not in the recorded snippet), so a citation can
+		// point at the lines that matter instead of the whole window.
+		fmt.Fprintf(&b, "--- %s:%d-%d (%s) ---\n", s.Path, s.StartLine, s.EndLine, s.Purpose)
+		for i, line := range strings.Split(s.Content, "\n") {
+			fmt.Fprintf(&b, "%d| %s\n", s.StartLine+i, line)
+		}
 	}
 	res, err := p.client.Chat(ctx, reason.Request{
 		Messages:    []reason.Message{{Role: "system", Content: systemPrompt}, {Role: "user", Content: b.String()}},
@@ -192,5 +197,40 @@ func NewDisclosureHandler(d *codeprivacy.Disclosure, unavailable error) http.Han
 			return
 		}
 		_ = json.NewEncoder(w).Encode(d)
+	})
+}
+
+// NewCompleteHandler serves POST /v1/complete-code on the reason worker: the transport P1's
+// gate uses to reach the configured provider (P1 may not import this package). The request is a
+// codeprivacy.ProviderRequest that the gate has ALREADY checked, limited and scrubbed; this
+// handler is a courier, not a second gate, and it listens only where the reason worker does
+// (loopback by default). It never logs a request or an answer, and its errors never contain
+// either.
+func NewCompleteHandler(p codeprivacy.Provider) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.Header().Set("Allow", http.MethodPost)
+			http.Error(w, "POST only", http.StatusMethodNotAllowed)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if p == nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_ = json.NewEncoder(w).Encode(map[string]string{"degraded": "no_provider"})
+			return
+		}
+		var req codeprivacy.ProviderRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid request body"})
+			return
+		}
+		answer, err := p.Complete(r.Context(), req)
+		if err != nil {
+			w.WriteHeader(http.StatusBadGateway)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "the provider did not return an answer"})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"answer": answer})
 	})
 }

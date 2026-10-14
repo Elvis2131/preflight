@@ -6,7 +6,7 @@ import { isBusy, RUN_STATUS_LABEL, STEP_STATE_LABEL, stepTiming, stepToOpen } fr
 // projection and nothing else: steps, their real durations, estimates from real earlier runs,
 // and — on a failure — the plain-language explanation, the AI's separately labelled suggestion
 // (never applied), and the raw error. Closing the panel does not stop the run.
-export function LocalRunPanel({ view, error, onBuild, onCancel, onStop, onClose, onJumpToNode }: {
+export function LocalRunPanel({ view, error, onBuild, onCancel, onStop, onClose, onJumpToNode, children }: {
   view: LocalView | null;
   error: string | null;
   onBuild: () => void;
@@ -14,6 +14,7 @@ export function LocalRunPanel({ view, error, onBuild, onCancel, onStop, onClose,
   onStop: () => void;
   onClose: () => void;
   onJumpToNode: (nodeId: string) => void;
+  children?: React.ReactNode;
 }) {
   const t = view?.timeline;
   const busy = t ? isBusy(t.status) : false;
@@ -46,6 +47,7 @@ export function LocalRunPanel({ view, error, onBuild, onCancel, onStop, onClose,
         <button data-testid="local-run-cancel" onClick={onCancel} disabled={!busy}>Cancel</button>
         <button data-testid="local-run-stop" onClick={onStop} disabled={!view?.active}>Stop environment</button>
       </div>
+      {children}
     </aside>
   );
 }

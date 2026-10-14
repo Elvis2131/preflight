@@ -1,0 +1,18 @@
+{
+  "aws_route53_record.orders": {
+    "x": 0,
+    "y": 120
+  },
+  "aws_lambda_function.api": {
+    "x": 230,
+    "y": 120
+  },
+  "aws_sqs_queue.orders": {
+    "x": 460,
+    "y": 40
+  },
+  "aws_dynamodb_table.orders": {
+    "x": 460,
+    "y": 200
+  }
+}

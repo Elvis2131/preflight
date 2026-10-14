@@ -847,3 +847,92 @@ export function streamLocalView(sessionID: string, onView: (v: LocalView) => voi
   });
   return () => es.close();
 }
+
+// ---- PC-171: AI code analysis hypotheses ---------------------------------------------------
+// Mirrors server/codeanalysis.go and codeanalysis/types.go. Every hypothesis arrives "not yet
+// confirmed"; only the server, from a real local test result, ever changes that.
+
+export type HypothesisStatus = "not_yet_confirmed" | "confirmed" | "not_confirmed";
+
+export interface CodeCitation { path: string; startLine: number; endLine: number }
+
+export interface CodeHypothesis {
+  id: string;
+  nodeId: string;
+  pattern: string;
+  title: string;
+  explanation: string;
+  citations: CodeCitation[];
+  checkKind: string;
+  checkDetail: string;
+  status: HypothesisStatus;
+  label: string;
+  runId: string;
+  result?: { outcome: string; detail: string; kind: string };
+}
+
+export interface CodeAnalysisApp {
+  nodeId: string;
+  label: string;
+  status: "analysed" | "refused" | "no_snippets" | "source_error";
+  detail?: string;
+  refusalCode?: string;
+  runId?: string;
+  snippetsSent: number;
+}
+
+export interface CodeAnalysisState {
+  hypotheses: CodeHypothesis[];
+  rejected: { pattern?: string; reason: string }[];
+  apps: CodeAnalysisApp[];
+  updatedAt?: string;
+}
+
+export function getCodeAnalysis(sessionID: string, baseURL: string = ASSESSD_BASE_URL): Promise<CodeAnalysisState> {
+  return getJSON(`${baseURL}/sessions/${sessionID}/code-analysis`);
+}
+
+export async function runCodeAnalysis(sessionID: string, canvas: CanvasDocument, baseURL: string = ASSESSD_BASE_URL): Promise<CodeAnalysisState> {
+  const res = await fetch(`${baseURL}/sessions/${sessionID}/code-analysis`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ canvas }),
+  });
+  if (!res.ok) throw await localError(res);
+  return res.json();
+}
+
+// ---- PC-172: live journeys on the local environment ----------------------------------------
+// Mirrors server/journeylive.go. The server compares the live run with the static answer; the
+// canvas shows both side by side and never decides which is right.
+
+export interface LiveRequest { method: string; path: string; body?: string; port: number }
+
+export interface LiveHop { from: string; to: string; status: "passed" | "failed" | "cant_test_locally"; reason: string; measuredMs?: number }
+
+export interface HopComparison {
+  from: string;
+  to: string;
+  static: { evaluated: boolean; allowed: boolean; notAssessable?: boolean; reason?: string };
+  live: LiveHop;
+  verdict: "agree" | "mismatch" | "not_compared";
+  explanation: string;
+}
+
+export interface LiveJourney {
+  journeyId: string;
+  name?: string;
+  entry?: { nodeId: string; status: "passed" | "failed"; reason: string; measuredMs?: number };
+  hops: HopComparison[];
+  mismatches: number;
+  requestSent: boolean;
+  timingLabel: string;
+  evidenceTier: string;
+  startedAt: string;
+}
+
+export async function runLiveJourneys(sessionID: string, versionNumber: number, journeys: { id: string; request: LiveRequest }[], baseURL: string = ASSESSD_BASE_URL): Promise<{ journeys: LiveJourney[] }> {
+  const res = await fetch(`${baseURL}/sessions/${sessionID}/journeys/live`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version_number: versionNumber, journeys }),
+  });
+  if (!res.ok) throw await localError(res);
+  return res.json();
+}

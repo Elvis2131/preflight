@@ -1,0 +1,56 @@
+{
+  "nodes": [
+    {
+      "id": "aws_route53_record.orders",
+      "type": "dns",
+      "label": "Orders DNS",
+      "capability": {},
+      "service_id": "aws_route53_record"
+    },
+    {
+      "id": "aws_lambda_function.api",
+      "type": "compute",
+      "label": "Orders API",
+      "capability": {},
+      "service_id": "aws_lambda_function"
+    },
+    {
+      "id": "aws_sqs_queue.orders",
+      "type": "queue/stream",
+      "label": "Orders queue",
+      "capability": {
+        "server_side_encryption": "true"
+      },
+      "service_id": "aws_sqs_queue"
+    },
+    {
+      "id": "aws_dynamodb_table.orders",
+      "type": "managed_database",
+      "label": "Orders table",
+      "capability": {
+        "server_side_encryption": "true"
+      },
+      "service_id": "aws_dynamodb_table"
+    }
+  ],
+  "edges": [
+    {
+      "id": "e0",
+      "type": "routes_to",
+      "from": "aws_route53_record.orders",
+      "to": "aws_lambda_function.api"
+    },
+    {
+      "id": "e1",
+      "type": "reads/writes",
+      "from": "aws_lambda_function.api",
+      "to": "aws_sqs_queue.orders"
+    },
+    {
+      "id": "e2",
+      "type": "reads/writes",
+      "from": "aws_lambda_function.api",
+      "to": "aws_dynamodb_table.orders"
+    }
+  ]
+}

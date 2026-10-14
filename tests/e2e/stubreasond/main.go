@@ -52,6 +52,31 @@ func main() {
 			NeverSent: []string{"STUB: your whole repository.", "STUB: a secret with no label and no recognisable format cannot be recognised and would be sent as it is."},
 		})
 	})
+	// PC-171: the courier the gate sends scrubbed snippets through. The stand-in "model" answers
+	// with one hypothesis that cites the first line of the first snippet it was sent (and one that
+	// cites a file it was never sent, which the real citation check must reject). The gate,
+	// selection and citation check in front of it are the product's own.
+	http.HandleFunc("/v1/complete-code", func(w http.ResponseWriter, r *http.Request) {
+		if mode() == "nokey" {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			w.Write([]byte(`{"degraded":"no_provider"}`))
+			return
+		}
+		var req codeprivacy.ProviderRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Snippets) == 0 {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		s0 := req.Snippets[0]
+		answer, _ := json.Marshal(map[string]any{"hypotheses": []any{
+			map[string]any{"pattern": "no_circuit_breaker", "title": "STUB: dependency calls are not guarded", "explanation": "STUB explanation for " + s0.Path + ".",
+				"citations": []any{map[string]any{"path": s0.Path, "start_line": s0.StartLine, "end_line": s0.StartLine}}},
+			map[string]any{"pattern": "no_timeout", "title": "STUB: invented citation", "explanation": "STUB.",
+				"citations": []any{map[string]any{"path": "does/not/exist.py", "start_line": 1, "end_line": 2}}},
+		}})
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]string{"answer": string(answer)})
+	})
 	http.HandleFunc("/v1/annotate", func(w http.ResponseWriter, r *http.Request) {
 		if mode() == "nokey" {
 			w.WriteHeader(http.StatusServiceUnavailable)

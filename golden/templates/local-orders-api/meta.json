@@ -1,0 +1,5 @@
+{
+  "id": "local-orders-api",
+  "name": "Orders API for the local environment",
+  "description": "DNS \u2192 orders API \u2192 SQS queue and DynamoDB table. Built to be tried locally: link samples/orders-api to the API box, build locally, then run the checkout journey on your machine. The queue and the table really run in the local AWS; the DNS record and the API's Lambda shell are configuration only."
+}

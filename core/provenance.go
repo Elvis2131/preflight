@@ -153,6 +153,25 @@ func (p Provenance) WithObserved(tier EvidenceTier, rung Rung) Provenance {
 	return p
 }
 
+// NewFunctionalObservation is the one way code outside the Rung 3 runner makes an observed value
+// (PC-171/172): something a real local run (rung 1, a local replica, or rung 2, an emulated
+// control plane) saw, typed functional. It cannot make a rung 3 value or any performance or
+// resilience claim, so a local result can never be mistaken for evidence about the real cloud
+// (I5); the tier ceiling in validateProvenanceEvidenceTierRung enforces the same thing again.
+func NewFunctionalObservation(source string, rung Rung) Provenance {
+	if rung != Rung1TopologyReplica && rung != Rung2Emulated {
+		panic("core: a functional observation is a rung 1 or rung 2 result")
+	}
+	return NewProvenance(KindObserved, source).WithObserved(EvidenceTierFunctional, rung)
+}
+
+// IsFunctionalObservation reports whether p is a valid observed value of the functional tier at
+// rung 1 or 2: what a local run can honestly claim.
+func (p Provenance) IsFunctionalObservation() bool {
+	return p.Kind == KindObserved && p.Validate() == nil && p.EvidenceTier != nil && *p.EvidenceTier == EvidenceTierFunctional &&
+		p.Rung != nil && (*p.Rung == Rung1TopologyReplica || *p.Rung == Rung2Emulated)
+}
+
 // Validate checks this Provenance against the same struct tags contracts/
 // provenance.schema.json is generated from. Use this (not a panic) at any boundary
 // where the Provenance came from outside this process — e.g. server/ deserializing a

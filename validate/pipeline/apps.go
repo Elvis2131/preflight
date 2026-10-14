@@ -37,6 +37,32 @@ type AppsStage struct {
 	// Coverage says how much of a resource type the local lab can exercise (PC-178). Nil means
 	// the AWS registry's recorded values.
 	Coverage func(resourceType string) providers.LocalCoverage
+	// OnLive is told what is running once the apps stage has finished, for journeys (PC-172). It is
+	// called with every build that completes, including one with no apps.
+	OnLive func(*LiveEnv)
+}
+
+// LiveEnv describes a finished local environment well enough to send a request through it.
+type LiveEnv struct {
+	RunID string
+	Doc   core.CanvasDocument
+	// Bundle maps canvas node IDs to resource addresses.
+	Bundle generate.Bundle
+	// Outputs are the apply outputs (queue URLs, table names).
+	Outputs map[string]string
+	// Endpoint is Floci as the runner reaches it from the host; Network the Docker network the apps share.
+	Endpoint string
+	Network  string
+	// Containers maps a canvas node ID to the container running its app.
+	Containers map[string]string
+}
+
+func (a *AppsStage) live(env locallab.StageEnv, network string, containers map[string]string) {
+	if a.OnLive == nil {
+		return
+	}
+	a.OnLive(&LiveEnv{RunID: env.Lab.RunID, Doc: a.Doc, Bundle: a.Bundle, Outputs: generate.OutputValues(env.Result.Outputs),
+		Endpoint: env.Result.Endpoint, Network: network, Containers: containers})
 }
 
 var _ locallab.Stage = (*AppsStage)(nil)
@@ -68,6 +94,7 @@ func (a *AppsStage) Run(ctx context.Context, env locallab.StageEnv, emit func(lo
 	if len(specs) == 0 {
 		emit(locallab.Event{Phase: locallab.PhaseAppBuilding, Step: locallab.StepBuild, StepStatus: locallab.StepSkipped, Message: "No app is linked to a box, so there is nothing to build"})
 		emit(locallab.Event{Phase: locallab.PhaseAppBuilding, Step: locallab.StepConnect, StepStatus: locallab.StepSkipped, Message: "No app to connect"})
+		a.live(env, "", map[string]string{})
 		return nil, nil
 	}
 
@@ -149,9 +176,15 @@ func (a *AppsStage) Run(ctx context.Context, env locallab.StageEnv, emit func(lo
 		}
 		emit(ev)
 	}
-	if _, err := rt.Start(ctx, env.Container, apps); err != nil {
+	running, err := rt.Start(ctx, env.Container, apps)
+	if err != nil {
 		return nil, errors.New("the apps could not be started: " + err.Error())
 	}
+	containers := map[string]string{}
+	for _, st := range running {
+		containers[st.NodeID] = st.Container
+	}
+	a.live(env, rt.Network(), containers)
 	emit(locallab.Event{Phase: locallab.PhaseAppRunning, Step: locallab.StepConnect, StepStatus: locallab.StepDone, Message: "Your apps are running and connected"})
 	return func(ctx context.Context) { _ = rt.Stop(ctx) }, nil
 }

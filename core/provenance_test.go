@@ -47,3 +47,30 @@ func TestNewProvenanceRejectsEmptySource(t *testing.T) {
 	}()
 	core.NewProvenance(core.KindStated, "")
 }
+
+func TestFunctionalObservation_OnlyLocalRungs_NeverACloudOrPerformanceClaim(t *testing.T) {
+	for _, r := range []core.Rung{core.Rung1TopologyReplica, core.Rung2Emulated} {
+		p := core.NewFunctionalObservation("validate/x", r)
+		if !p.IsFunctionalObservation() || p.Validate() != nil {
+			t.Errorf("rung %d: %+v", r, p)
+		}
+	}
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("a rung 3 value was made through the local-observation constructor")
+			}
+		}()
+		core.NewFunctionalObservation("x", core.Rung3RealCloud)
+	}()
+	perf := core.EvidenceTierPerformance
+	for name, p := range map[string]core.Provenance{
+		"derived":            core.NewProvenance(core.KindDerived, "x"),
+		"rung 3 functional":  core.NewProvenance(core.KindObserved, "x").WithObserved(core.EvidenceTierFunctional, core.Rung3RealCloud),
+		"rung 3 performance": core.NewProvenance(core.KindObserved, "x").WithObserved(perf, core.Rung3RealCloud),
+	} {
+		if p.IsFunctionalObservation() {
+			t.Errorf("%s was accepted as a local functional observation", name)
+		}
+	}
+}

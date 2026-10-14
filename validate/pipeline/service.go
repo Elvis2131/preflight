@@ -82,6 +82,10 @@ type session struct {
 	id  string
 	mgr *locallab.Manager
 	log *eventLog
+
+	mu sync.Mutex
+	// live is the newest finished environment's description, for journeys (PC-172).
+	live *LiveEnv
 }
 
 // eventLog is an append-only, replayable event list with a wake-up for waiting readers.
@@ -184,7 +188,8 @@ func (s *Service) Submit(id string, req SubmitRequest) error {
 	ss.mgr.Submit(locallab.Design{
 		Bundle: bundle,
 		Stage: &AppsStage{Doc: req.Canvas, Bundle: bundle, Region: region,
-			BuildRunner: s.BuildRunner, RunRunner: s.RunRunner, Getenv: s.Getenv},
+			BuildRunner: s.BuildRunner, RunRunner: s.RunRunner, Getenv: s.Getenv,
+			OnLive: func(l *LiveEnv) { ss.mu.Lock(); ss.live = l; ss.mu.Unlock() }},
 	})
 	return nil
 }
@@ -287,7 +292,7 @@ func (s *Service) Handler() http.Handler {
 				http.Error(w, "Content-Type must be application/json", http.StatusUnsupportedMediaType)
 				return
 			}
-			if !sessionIDRe.MatchString(r.PathValue("id")) {
+			if id := r.PathValue("id"); id != "" && !sessionIDRe.MatchString(id) {
 				http.Error(w, "bad session id", http.StatusBadRequest)
 				return
 			}
@@ -339,6 +344,31 @@ func (s *Service) Handler() http.Handler {
 	}))
 	mux.HandleFunc("GET /v1/local/sessions/{id}/state", guard(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, s.State(r.PathValue("id")))
+	}))
+	mux.HandleFunc("POST /v1/local/sessions/{id}/journeys", guard(func(w http.ResponseWriter, r *http.Request) {
+		var req JourneysRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+			http.Error(w, "invalid body", http.StatusBadRequest)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+		defer cancel()
+		resp, err := s.RunJourneys(ctx, r.PathValue("id"), req)
+		if err != nil {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, resp)
+	}))
+	mux.HandleFunc("POST /v1/local/code/snippets", guard(func(w http.ResponseWriter, r *http.Request) {
+		var req SnippetRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20)).Decode(&req); err != nil {
+			http.Error(w, "invalid body", http.StatusBadRequest)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+		defer cancel()
+		writeJSON(w, http.StatusOK, s.Snippets(ctx, req))
 	}))
 	return mux
 }

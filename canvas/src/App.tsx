@@ -31,6 +31,9 @@ import { ConnectionPicker } from "./ConnectionPicker";
 import { ThemeToggle } from "./ThemeToggle";
 import { SettingsPanel } from "./SettingsPanel";
 import { LocalRunPanel } from "./LocalRunPanel";
+import { CodeAnalysisPanel } from "./CodeAnalysisPanel";
+import { LiveJourneysSection } from "./LiveJourneysSection";
+import { runLiveJourneys, type LiveJourney, type LiveRequest } from "./api";
 import { cancelLocalRun, getLocalView, stopLocalRun, streamLocalView, submitLocalDesign, type LocalView } from "./api";
 import { finishedTransition } from "./localRun";
 import { GoldenNode } from "./GoldenNode";
@@ -237,6 +240,9 @@ function CanvasInner() {
   const [localError, setLocalError] = useState<string | null>(null);
   const [localToast, setLocalToast] = useState<string | null>(null);
   const localActive = localView?.active ?? false;
+  const [liveReport, setLiveReport] = useState<LiveJourney[] | null>(null);
+  const [liveBusy, setLiveBusy] = useState(false);
+  const [liveError, setLiveError] = useState<string | null>(null);
   const localPrevStatus = useRef<string | undefined>(undefined);
   const localSubmittedKey = useRef<string | null>(null);
   const caps = capabilities(mode);
@@ -1030,6 +1036,23 @@ function CanvasInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [localActive, docKey]);
 
+  // Live journeys (PC-172): assess the design as it is now (so the static answer is for this very
+  // design), then ask the server to run the chosen journeys and compare.
+  const runJourneysLive = async (ids: string[], request: LiveRequest) => {
+    setLiveBusy(true);
+    setLiveError(null);
+    try {
+      const assessed = await assessCanvas(sessionIDRef.current, serialize(nodes, edges), buildWorkload(workloadForm));
+      setLatestVersion(assessed.version_number);
+      const out = await runLiveJourneys(sessionIDRef.current, assessed.version_number, ids.map((id) => ({ id, request })));
+      setLiveReport(out.journeys);
+    } catch (e) {
+      setLiveError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLiveBusy(false);
+    }
+  };
+
   const buildLocally = () => {
     setLocalError(null);
     try { if (typeof Notification !== "undefined" && Notification.permission === "default") void Notification.requestPermission(); } catch { /* optional */ }
@@ -1075,7 +1098,14 @@ function CanvasInner() {
           onCancel={() => { cancelLocalRun(sessionIDRef.current).catch((e) => setLocalError(e instanceof Error ? e.message : String(e))); }}
           onStop={() => { stopLocalRun(sessionIDRef.current).then(() => { localSubmittedKey.current = null; }).catch((e) => setLocalError(e instanceof Error ? e.message : String(e))); }}
           onClose={() => setLocalOpen(false)}
-          onJumpToNode={(id) => setSelectedNodeID(id)} />
+          onJumpToNode={(id) => setSelectedNodeID(id)}>
+          <LiveJourneysSection
+            journeys={(buildWorkload(workloadForm).journeys ?? []).map((j) => ({ id: j.id, name: j.name ?? j.id }))}
+            ready={!!localView?.timeline.hasEnvironment && localView.timeline.status === "ready"}
+            busy={liveBusy} report={liveReport} error={liveError}
+            onRun={(ids, request) => void runJourneysLive(ids, request)}
+            onJumpToNode={(id) => setSelectedNodeID(id)} />
+        </LocalRunPanel>
       )}
       {mode === "report" ? (
         <ReportView sessionID={sessionIDRef.current} onReprice={repriceCurrentDesign} />
@@ -1083,6 +1113,7 @@ function CanvasInner() {
         <>
           <AnalyzeView sessionID={sessionIDRef.current} latestVersion={latestVersion} />
           <CodePrivacyPanel sessionID={sessionIDRef.current} />
+          <CodeAnalysisPanel sessionID={sessionIDRef.current} canvas={serialize(nodes, edges)} />
         </>
       ) : (
     <>

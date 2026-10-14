@@ -1,0 +1,136 @@
+{
+  "journeys": [
+    {
+      "entry_point": "aws_route53_record.orders",
+      "target": "aws_dynamodb_table.orders",
+      "survives": false
+    },
+    {
+      "entry_point": "aws_route53_record.orders",
+      "target": "aws_sqs_queue.orders",
+      "survives": false
+    }
+  ],
+  "capacity": {
+    "state": "not_assessable",
+    "reason": "capacity_unknown: \"app_node_rps\" was not declared in workload.yaml — surviving instance count alone is never treated as a capacity value (CLAUDE.md §9)",
+    "provenance": {
+      "kind": "derived",
+      "source": "template-fixture"
+    }
+  },
+  "severed_paths": [
+    "aws_dynamodb_table.orders",
+    "aws_sqs_queue.orders"
+  ],
+  "cascade": [
+    "aws_lambda_function.api",
+    "aws_dynamodb_table.orders",
+    "aws_sqs_queue.orders"
+  ],
+  "verdict": {
+    "state": "assessed",
+    "value": "total_outage",
+    "provenance": {
+      "kind": "derived",
+      "source": "template-fixture"
+    }
+  },
+  "flow_detail": [
+    {
+      "JourneyID": "checkout",
+      "Flows": false,
+      "Hops": [
+        {
+          "From": "internet",
+          "To": "aws_route53_record.orders",
+          "Allowed": false,
+          "Reason": "Blocked at aws_route53_record.orders (sg_dest_ingress): no security group is attached to aws_route53_record.orders — its own inbound/outbound posture is unknown, never assumed",
+          "GroupIndex": 1,
+          "NotAssessable": true
+        }
+      ],
+      "ReachedByGroup": [
+        [
+          "internet"
+        ],
+        []
+      ],
+      "BlockedAt": "aws_route53_record.orders",
+      "BlockedReason": "Blocked at aws_route53_record.orders (sg_dest_ingress): no security group is attached to aws_route53_record.orders — its own inbound/outbound posture is unknown, never assumed",
+      "NotAssessable": true
+    },
+    {
+      "JourneyID": "order_record",
+      "Flows": false,
+      "Hops": [
+        {
+          "From": "internet",
+          "To": "aws_route53_record.orders",
+          "Allowed": false,
+          "Reason": "Blocked at aws_route53_record.orders (sg_dest_ingress): no security group is attached to aws_route53_record.orders — its own inbound/outbound posture is unknown, never assumed",
+          "GroupIndex": 1,
+          "NotAssessable": true
+        }
+      ],
+      "ReachedByGroup": [
+        [
+          "internet"
+        ],
+        []
+      ],
+      "BlockedAt": "aws_route53_record.orders",
+      "BlockedReason": "Blocked at aws_route53_record.orders (sg_dest_ingress): no security group is attached to aws_route53_record.orders — its own inbound/outbound posture is unknown, never assumed",
+      "NotAssessable": true
+    }
+  ],
+  "load": null,
+  "latency": [
+    {
+      "journey_id": "checkout",
+      "result": {
+        "state": "not_assessable",
+        "reason": "journey \"checkout\" has no declared peak_rps",
+        "provenance": {
+          "kind": "derived",
+          "source": "template-fixture"
+        }
+      }
+    },
+    {
+      "journey_id": "order_record",
+      "result": {
+        "state": "not_assessable",
+        "reason": "journey \"order_record\" has no declared peak_rps",
+        "provenance": {
+          "kind": "derived",
+          "source": "template-fixture"
+        }
+      }
+    }
+  ],
+  "baseline": {
+    "summary": {
+      "state": "not_assessable",
+      "reason": "the baseline of 2 declared journey(s) could not be decided: [checkout (Blocked at aws_route53_record.orders (sg_dest_ingress): no security group is attached to aws_route53_record.orders — its own inbound/outbound posture is unknown, never assumed) order_record (Blocked at aws_route53_record.orders (sg_dest_ingress): no security group is attached to aws_route53_record.orders — its own inbound/outbound posture is unknown, never assumed)]",
+      "provenance": {
+        "kind": "derived",
+        "source": "template-fixture"
+      }
+    },
+    "journeys": [
+      {
+        "journey_id": "checkout",
+        "status": "not_assessable",
+        "baseline_blocked_at": "aws_route53_record.orders",
+        "baseline_reason": "Blocked at aws_route53_record.orders (sg_dest_ingress): no security group is attached to aws_route53_record.orders — its own inbound/outbound posture is unknown, never assumed"
+      },
+      {
+        "journey_id": "order_record",
+        "status": "not_assessable",
+        "baseline_blocked_at": "aws_route53_record.orders",
+        "baseline_reason": "Blocked at aws_route53_record.orders (sg_dest_ingress): no security group is attached to aws_route53_record.orders — its own inbound/outbound posture is unknown, never assumed"
+      }
+    ]
+  }
+}
