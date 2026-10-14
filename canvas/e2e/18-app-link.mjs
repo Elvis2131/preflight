@@ -28,7 +28,12 @@ await page.getByLabel(/Token variable/).fill("GITHUB_TOKEN");
 await panel.getByRole("button", { name: "Link app" }).click();
 check("a valid GitHub link is saved and shown", (await panel.getByTestId("app-link-summary").innerText()).includes("owner/name"));
 check("the node shows the linked state", (await node.getByTestId("app-link-badge").getAttribute("data-state")) === "linked");
-check("the link does not leak into the canvas document", (await page.locator("pre").innerText()) === before);
+// PC-168: the contract (canvas.schema.json 1.7.0) now carries the link. The document holds the
+// repo and the token variable's NAME, in wire form, and nothing UI-only.
+const linkedDoc = JSON.parse(await page.locator("pre").innerText());
+const linkedNode = linkedDoc.nodes[0];
+check("the link is in the canvas document in the contract's shape", JSON.stringify(linkedNode.app_link) === JSON.stringify({ source: { kind: "github", repo: "owner/name", token_env: "GITHUB_TOKEN" }, dockerfile: "Dockerfile" }));
+check("no UI-only or build state leaks into the document", !("appLink" in linkedNode) && !("appBuild" in linkedNode) && !JSON.stringify(linkedDoc).includes("tokenEnv"));
 await page.screenshot({ path: "/tmp/preflight-app-link.png" });
 
 await page.setViewportSize({ width: 600, height: 800 });
@@ -36,5 +41,6 @@ await page.waitForTimeout(200);
 check("the panel is reachable on a small screen", await panel.isVisible());
 await panel.getByRole("button", { name: "Unlink" }).click();
 check("unlinking returns to the neutral state", (await node.getByTestId("app-link-badge").getAttribute("data-state")) === "unlinked");
+check("unlinking removes the link from the document again", (await page.locator("pre").innerText()) === before);
 await close();
-done();
+done("18-app-link");

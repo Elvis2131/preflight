@@ -99,6 +99,13 @@ type CanvasNode struct {
 	// is "not authored" (the key is left unset), never an implied allow-all or deny-all.
 	NACLRules []CanvasNACLRule `json:"nacl_rules,omitempty" validate:"dive" jsonschema:"description=Network ACL rules authored on a NACL node (PC-139), evaluated lowest rule number first. A subnet attaches via a depends_on edge."`
 
+	// AppLink is PC-168's own addition: which Dockerfile builds the service that runs in this
+	// compute or container box. It is NOT an IR fact: ingest ignores it, so assessment results
+	// are identical with or without it (tested), and generate ignores it. It exists so the
+	// link survives a save, a reload and an export of the design. It never carries a secret:
+	// a private repo's token is referenced by the NAME of an environment variable only.
+	AppLink *CanvasAppLink `json:"app_link,omitempty" validate:"omitempty" jsonschema:"description=Which Dockerfile builds the service that runs in this compute or container box (PC-168). Not an IR fact: assessment ignores it. A private repo's token is referenced by environment variable NAME only, never carried here."`
+
 	AvailabilityZone string `json:"availability_zone,omitempty" jsonschema:"description=The Availability Zone a subnet resides in (e.g. eu-west-1a) — one value, since a subnet cannot span zones. Absent means unknown."`
 	CIDRBlock        string `json:"cidr_block,omitempty" jsonschema:"description=IPv4 CIDR block of a VPC or subnet. Absent means unknown."`
 }
@@ -163,4 +170,28 @@ type CanvasDocument struct {
 // contracts/canvas.schema.json is generated from.
 func (d CanvasDocument) Validate() error {
 	return validate.Struct(d)
+}
+
+// CanvasAppLink links a canvas box to the Dockerfile that builds the service running there
+// (PC-168). Local sources come first (no credentials); GitHub is the second.
+type CanvasAppLink struct {
+	Source CanvasAppSource `json:"source" validate:"required" jsonschema:"required"`
+	// Dockerfile is the path to the Dockerfile, relative to the source root.
+	Dockerfile string `json:"dockerfile" validate:"required" jsonschema:"required,minLength=1,description=Path to the Dockerfile relative to the source root. Never absolute, never leaving the root."`
+	// Context is the Docker build context, relative to the source root; empty means the root.
+	Context string `json:"context,omitempty" jsonschema:"description=Docker build context relative to the source root. Empty means the root."`
+}
+
+// CanvasAppSource says where the app code is. Kind "local" uses Path; kind "github" uses Repo,
+// optionally Ref and TokenEnv.
+type CanvasAppSource struct {
+	Kind string `json:"kind" validate:"required,oneof=local github" jsonschema:"required,enum=local,enum=github"`
+	// Path is a folder on the machine running Preflight (kind local).
+	Path string `json:"path,omitempty" jsonschema:"description=Folder containing the app (kind local)."`
+	// Repo is owner/name or an https://github.com/ URL (kind github).
+	Repo string `json:"repo,omitempty" jsonschema:"description=owner/name or an https://github.com/owner/name URL (kind github). A URL carrying credentials is rejected."`
+	Ref  string `json:"ref,omitempty" jsonschema:"description=Branch or tag to build (kind github). Empty means the default branch."`
+	// TokenEnv is the NAME of an environment variable holding a token for a private repo. The
+	// token is read from the runner's environment when needed and is never stored in a design.
+	TokenEnv string `json:"token_env,omitempty" jsonschema:"description=NAME of an environment variable holding a private-repo token (kind github). The token itself is never carried in a design."`
 }

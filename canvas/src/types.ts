@@ -1,6 +1,6 @@
 import type { NodeType, EdgeType } from "./goldenVocabulary";
 import type { SubnetFact } from "./api";
-import type { AppLink, AppBuild } from "./appLink";
+import type { AppLink, AppBuild, WireAppLink } from "./appLink";
 
 // CanvasDocument is the ONLY shape this app ever serializes to — PC-85's own
 // acceptance criterion, verbatim: "canvas state (nodes + edges + capability values)
@@ -63,6 +63,9 @@ export interface CanvasNode {
   // nacl_rules: PC-139's own addition — rules authored on a NETWORK ACL node, mirroring
   // core.CanvasNACLRule. A subnet associates by a depends_on edge to it.
   nacl_rules?: CanvasNACLRule[];
+  // app_link: PC-168 — which Dockerfile builds the service that runs in this compute or container
+  // box (canvas.schema.json 1.7.0). Not an assessment input; the server ignores it for verdicts.
+  app_link?: WireAppLink;
 }
 
 export interface CanvasRoute {

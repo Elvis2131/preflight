@@ -3,6 +3,7 @@ import type { CanvasNodeData, CanvasEdgeData } from "./types";
 import type { Template } from "./api";
 import { AUTO_EDGE_PREFIX, CONTAINER_SIZE, containerRank, innermostContainer } from "./containment";
 import { NODE_TYPE_LABELS } from "./goldenVocabulary";
+import { fromWire } from "./appLink";
 
 // templateToCanvasState (PC-108) turns a template into the SAME React Flow node/edge
 // state a hand-drawn design has — nothing about the result says "template". Positions
@@ -35,6 +36,7 @@ export function templateToCanvasState(t: Template): { nodes: Node<CanvasNodeData
         ...(n.cidr_block ? { cidrBlock: n.cidr_block } : {}),
         ...(n.routes ? { routes: n.routes } : {}),
         ...(n.nacl_rules ? { naclRules: n.nacl_rules } : {}),
+        ...(n.app_link ? { appLink: fromWire(n.app_link) } : {}),
       },
     };
   });

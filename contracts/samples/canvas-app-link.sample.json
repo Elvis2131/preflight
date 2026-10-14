@@ -1,0 +1,27 @@
+{
+  "nodes": [
+    {
+      "id": "compute-1",
+      "type": "compute",
+      "label": "Payments API",
+      "capability": {},
+      "service_id": "aws_instance",
+      "app_link": {
+        "source": { "kind": "local", "path": "/Users/dev/payments" },
+        "dockerfile": "services/api/Dockerfile",
+        "context": "."
+      }
+    },
+    {
+      "id": "container_workload-2",
+      "type": "container_workload",
+      "label": "Worker",
+      "capability": {},
+      "app_link": {
+        "source": { "kind": "github", "repo": "acme/payments", "ref": "main", "token_env": "GITHUB_TOKEN" },
+        "dockerfile": "Dockerfile"
+      }
+    }
+  ],
+  "edges": []
+}

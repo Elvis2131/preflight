@@ -29,8 +29,9 @@ var pairs = []struct {
 	{"finding.schema.json", "finding.sample.json"},
 	{"finding.schema.json", "finding-compliance.sample.json"}, // PC-18: exercises EvidenceRef.Attribute
 	{"adr.schema.json", "adr.sample.json"},
-	{"canvas.schema.json", "canvas.sample.json"}, // PC-86 groundwork: real output captured from actually driving canvas/ in a live browser (Playwright), not hand-typed
-	{"report.schema.json", "report.sample.json"}, // PC-120: a real BuildReport() run against golden/aws, byte-identical to golden/fixtures/aws.report.json
+	{"canvas.schema.json", "canvas.sample.json"},          // PC-86 groundwork: real output captured from actually driving canvas/ in a live browser (Playwright), not hand-typed
+	{"canvas.schema.json", "canvas-app-link.sample.json"}, // PC-168: a node carrying app_link, local and GitHub
+	{"report.schema.json", "report.sample.json"},          // PC-120: a real BuildReport() run against golden/aws, byte-identical to golden/fixtures/aws.report.json
 }
 
 func TestGeneratedSchemasValidateSamplePayloads(t *testing.T) {
@@ -106,5 +107,32 @@ func TestGeneratedSchemasRejectInvalidPayloads(t *testing.T) {
 	}
 	if err := sch.Validate(missingRequired); err == nil {
 		t.Fatal("expected validation error for a missing required 'provenance' field, got nil")
+	}
+}
+
+// PC-168: the canvas schema accepts a well-formed app_link and refuses a malformed one, and an
+// app_link is optional (the plain sample above has none).
+func TestCanvasSchema_AppLink(t *testing.T) {
+	root, _ := os.Getwd()
+	c := jsonschema.NewCompiler()
+	sch, err := c.Compile(filepath.Join(root, "..", "contracts", "canvas.schema.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := func(link any) any {
+		return map[string]any{"nodes": []any{map[string]any{"id": "n", "type": "compute", "label": "L", "capability": map[string]any{}, "app_link": link}}, "edges": []any{}}
+	}
+	if err := sch.Validate(doc(map[string]any{"source": map[string]any{"kind": "local", "path": "/x"}, "dockerfile": "Dockerfile"})); err != nil {
+		t.Errorf("a well-formed app_link was rejected: %v", err)
+	}
+	for name, link := range map[string]any{
+		"unknown source kind": map[string]any{"source": map[string]any{"kind": "ftp"}, "dockerfile": "Dockerfile"},
+		"no dockerfile":       map[string]any{"source": map[string]any{"kind": "local", "path": "/x"}},
+		"no source":           map[string]any{"dockerfile": "Dockerfile"},
+		"empty dockerfile":    map[string]any{"source": map[string]any{"kind": "local", "path": "/x"}, "dockerfile": ""},
+	} {
+		if err := sch.Validate(doc(link)); err == nil {
+			t.Errorf("%s: an invalid app_link was accepted by the schema", name)
+		}
 	}
 }

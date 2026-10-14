@@ -105,6 +105,18 @@ func AssessCanvas(store *Store, req AssessCanvasRequest) (AssessResponse, error)
 			"server: invalid network controls (%d violation(s)): %s", len(violations), strings.Join(msgs, "; "))
 	}
 
+	// PC-168: an app link is shape-checked here, and rejected as a whole if any value could be a
+	// credential. The message names the box and the rule, never the value, and nothing has been
+	// stored yet, so a pasted token cannot end up in storage.
+	if violations := core.ValidateCanvasAppLinks(req.Canvas); len(violations) > 0 {
+		msgs := make([]string, len(violations))
+		for i, v := range violations {
+			msgs[i] = v.String()
+		}
+		return AssessResponse{}, newAPIError(http.StatusUnprocessableEntity, "invalid_app_link",
+			"server: invalid app link (%d violation(s)): %s", len(violations), strings.Join(msgs, "; "))
+	}
+
 	registry, err := loadMergedRegistry()
 	if err != nil {
 		return AssessResponse{}, err

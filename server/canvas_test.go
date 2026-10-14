@@ -6,6 +6,8 @@ package server_test
 // has for the HCL path.
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"path/filepath"
@@ -404,5 +406,74 @@ func TestAssessCanvas_NACLRuleNumberOutOfRange_HasItsOwnErrorCode(t *testing.T) 
 	doc.Nodes[2].NACLRules[0].Number = 32766
 	if _, err := server.AssessCanvas(store, server.AssessCanvasRequest{SessionID: "nr", Canvas: doc, Workload: &workload}); err != nil {
 		t.Fatalf("32766 is the highest authorable number and must assess, got %v", err)
+	}
+}
+
+// PC-168: an app link is not an IR fact. The same design assessed with and without a link yields
+// the same findings, scorecard and IR, so linking an app can never change a verdict.
+func TestAssessCanvas_AppLinkNeverChangesTheAssessment(t *testing.T) {
+	workloadPath, _ := filepath.Abs("../golden/workload.yaml")
+	design := func(link *core.CanvasAppLink) core.CanvasDocument {
+		return core.CanvasDocument{
+			Nodes: []core.CanvasNode{
+				{ID: "dns1", Type: "dns", Label: "DNS", Capability: map[string]string{}},
+				{ID: "app1", Type: "compute", Label: "API", Capability: map[string]string{}, AppLink: link},
+				{ID: "db1", Type: "managed_database", Label: "DB", Capability: map[string]string{"encryption_mechanism": "false"}},
+			},
+			Edges: []core.CanvasEdge{{ID: "e0", Type: "routes_to", From: "dns1", To: "app1"}, {ID: "e1", Type: "reads/writes", From: "app1", To: "db1"}},
+		}
+	}
+	assess := func(sess string, link *core.CanvasAppLink) server.AssessResponse {
+		store, err := server.OpenStore(":memory:")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer store.Close()
+		r, err := server.AssessCanvas(store, server.AssessCanvasRequest{SessionID: sess, Canvas: design(link), WorkloadPath: workloadPath})
+		if err != nil {
+			t.Fatalf("AssessCanvas: %v", err)
+		}
+		return r
+	}
+	plain := assess("s", nil)
+	linked := assess("s", &core.CanvasAppLink{Source: core.CanvasAppSource{Kind: "local", Path: "/Users/dev/api"}, Dockerfile: "Dockerfile"})
+	a, _ := json.Marshal(struct{ F, S any }{plain.Findings, plain.Scorecard})
+	b, _ := json.Marshal(struct{ F, S any }{linked.Findings, linked.Scorecard})
+	if !bytes.Equal(a, b) {
+		t.Error("findings or scorecard differ with an app link; a link must never be an input to a verdict")
+	}
+	if len(plain.Findings) == 0 {
+		t.Error("the control produced no findings, so the comparison proves nothing")
+	}
+}
+
+// PC-168: a link whose values look like a credential is rejected as a whole, with a message
+// that never repeats the value, and nothing is stored.
+func TestAssessCanvas_AppLinkWithACredentialIsRejectedAndNeverStored(t *testing.T) {
+	store, err := server.OpenStore(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	workloadPath, _ := filepath.Abs("../golden/workload.yaml")
+	token := "ghp_PLANTEDtoken1234567890abcdef"
+	_, err = server.AssessCanvas(store, server.AssessCanvasRequest{
+		SessionID:    "applink-secret",
+		WorkloadPath: workloadPath,
+		Canvas: core.CanvasDocument{Nodes: []core.CanvasNode{{ID: "app1", Type: "compute", Label: "API", Capability: map[string]string{},
+			AppLink: &core.CanvasAppLink{Source: core.CanvasAppSource{Kind: "github", Repo: "https://x:" + token + "@github.com/a/b"}, Dockerfile: "Dockerfile"}}}},
+	})
+	var apiErr *server.APIError
+	if !errors.As(err, &apiErr) || apiErr.Status != http.StatusUnprocessableEntity || apiErr.Code != "invalid_app_link" {
+		t.Fatalf("err = %v, want 422 invalid_app_link", err)
+	}
+	if strings.Contains(apiErr.Message, token) || strings.Contains(err.Error(), token) {
+		t.Errorf("the error repeats the credential: %v", err)
+	}
+	if !strings.Contains(apiErr.Message, "app1") || !strings.Contains(apiErr.Message, "APPLINK-SECRET") {
+		t.Errorf("the error does not name the box and the rule: %v", apiErr.Message)
+	}
+	if _, found, _ := store.LatestVersion("applink-secret"); found {
+		t.Error("a version was stored for a rejected design")
 	}
 }

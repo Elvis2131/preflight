@@ -1,8 +1,8 @@
 // App links (PC-168): which Dockerfile builds the service that runs in a compute or
-// container box. UI-side model only until the backend contract exists — serialize.ts
-// deliberately does NOT emit it yet (canvas.schema.json needs a version bump first,
-// per contracts/CHANGELOG.md). The build result is server-reported; this file never
-// decides that a build passed.
+// container box. The canvas contract carries the link since canvas.schema.json 1.7.0
+// (toWire/fromWire below are the only translation between this model and that shape).
+// The build result is server-reported and never serialized; this file never decides that
+// a build passed.
 
 export type AppSource =
   | { kind: "local"; path: string }
@@ -91,4 +91,30 @@ export function emptyLink(kind: AppSource["kind"]): AppLink {
     dockerfile: "Dockerfile",
     context: ".",
   };
+}
+
+// WireAppLink mirrors core.CanvasAppLink (canvas.schema.json 1.7.0) field for field.
+export interface WireAppLink {
+  source: { kind: "local" | "github"; path?: string; repo?: string; ref?: string; token_env?: string };
+  dockerfile: string;
+  context?: string;
+}
+
+// toWire is the one place a link becomes document JSON. The token variable crosses as its NAME
+// (token_env); no field here can hold a token. A context of "." is the default and is omitted.
+export function toWire(link: AppLink): WireAppLink {
+  const s = link.source;
+  const source: WireAppLink["source"] = s.kind === "local"
+    ? { kind: "local", path: s.path }
+    : { kind: "github", repo: s.repo, ...(s.ref ? { ref: s.ref } : {}), ...(s.tokenEnv ? { token_env: s.tokenEnv } : {}) };
+  const context = link.context.trim();
+  return { source, dockerfile: link.dockerfile, ...(context && context !== "." ? { context } : {}) };
+}
+
+export function fromWire(w: WireAppLink): AppLink {
+  const s = w.source;
+  const source: AppSource = s.kind === "local"
+    ? { kind: "local", path: s.path ?? "" }
+    : { kind: "github", repo: s.repo ?? "", ...(s.ref ? { ref: s.ref } : {}), ...(s.token_env ? { tokenEnv: s.token_env } : {}) };
+  return { source, dockerfile: w.dockerfile, context: w.context || "." };
 }

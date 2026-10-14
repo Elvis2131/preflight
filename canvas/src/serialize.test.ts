@@ -178,3 +178,27 @@ describe("serialize", () => {
     expect(doc).toEqual({ nodes: [], edges: [] });
   });
 });
+
+// PC-168: the link crosses into the document in the contract's shape; build state does not.
+describe("serialize app_link (PC-168)", () => {
+  it("emits app_link in wire form and never appLink or appBuild", () => {
+    const node = {
+      id: "c1", type: "golden", position: { x: 0, y: 0 },
+      data: {
+        nodeType: "compute", label: "API", capability: {},
+        appLink: { source: { kind: "github", repo: "acme/payments", tokenEnv: "GITHUB_TOKEN" }, dockerfile: "Dockerfile", context: "." },
+        appBuild: { status: "failed", log: "boom" },
+      },
+    } as unknown as Parameters<typeof serialize>[0][number];
+    const doc = serialize([node], []);
+    const out = doc.nodes[0] as unknown as Record<string, unknown>;
+    expect(out.app_link).toEqual({ source: { kind: "github", repo: "acme/payments", token_env: "GITHUB_TOKEN" }, dockerfile: "Dockerfile" });
+    expect(out.appLink).toBeUndefined();
+    expect(out.appBuild).toBeUndefined();
+    expect(JSON.stringify(doc)).not.toContain("boom");
+  });
+  it("omits app_link for a box with no app attached", () => {
+    const node = { id: "c1", type: "golden", position: { x: 0, y: 0 }, data: { nodeType: "compute", label: "API", capability: {} } } as unknown as Parameters<typeof serialize>[0][number];
+    expect("app_link" in (serialize([node], []).nodes[0] as object)).toBe(false);
+  });
+});

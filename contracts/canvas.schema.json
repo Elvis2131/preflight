@@ -1,6 +1,60 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
+    "CanvasAppLink": {
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/CanvasAppSource"
+        },
+        "dockerfile": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Path to the Dockerfile relative to the source root. Never absolute"
+        },
+        "context": {
+          "type": "string",
+          "description": "Docker build context relative to the source root. Empty means the root."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "source",
+        "dockerfile"
+      ]
+    },
+    "CanvasAppSource": {
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "local",
+            "github"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "description": "Folder containing the app (kind local)."
+        },
+        "repo": {
+          "type": "string",
+          "description": "owner/name or an https://github.com/owner/name URL (kind github). A URL carrying credentials is rejected."
+        },
+        "ref": {
+          "type": "string",
+          "description": "Branch or tag to build (kind github). Empty means the default branch."
+        },
+        "token_env": {
+          "type": "string",
+          "description": "NAME of an environment variable holding a private-repo token (kind github). The token itself is never carried in a design."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "kind"
+      ]
+    },
     "CanvasEdge": {
       "properties": {
         "id": {
@@ -127,6 +181,10 @@
           "type": "array",
           "description": "Network ACL rules authored on a NACL node (PC-139)"
         },
+        "app_link": {
+          "$ref": "#/$defs/CanvasAppLink",
+          "description": "Which Dockerfile builds the service that runs in this compute or container box (PC-168). Not an IR fact: assessment ignores it. A private repo's token is referenced by environment variable NAME only"
+        },
         "availability_zone": {
           "type": "string",
           "description": "The Availability Zone a subnet resides in (e.g. eu-west-1a) — one value"
@@ -222,5 +280,5 @@
     "edges"
   ],
   "x-changelog": "contracts/CHANGELOG.md",
-  "x-schema-version": "1.6.0"
+  "x-schema-version": "1.7.0"
 }

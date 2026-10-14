@@ -1,6 +1,7 @@
 import type { Node, Edge } from "@xyflow/react";
 import type { CanvasNodeData, CanvasEdgeData, CanvasDocument } from "./types";
 import { isDirectoryService } from "./awsCatalog";
+import { toWire } from "./appLink";
 
 // serialize is the ONE function permitted to turn React Flow's live state into a
 // CanvasDocument — PC-85's own acceptance criterion: "no UI-only fields leaking into
@@ -8,7 +9,7 @@ import { isDirectoryService } from "./awsCatalog";
 // draggable, and more (verified directly against @xyflow/system's real NodeBase/
 // EdgeBase type declarations, not assumed) — every one of those is deliberately left
 // out below. Only id/type/label/capability/sizing/service_id/security_group_rules/
-// availability_zone/cidr_block (nodes) and id/type/from/to (edges) ever cross into the serialized document.
+// availability_zone/cidr_block/app_link (nodes) and id/type/from/to (edges) ever cross into the serialized document.
 export function serialize(
   nodes: Node<CanvasNodeData>[],
   edges: Edge<CanvasEdgeData>[],
@@ -44,6 +45,8 @@ export function serialize(
       // touched means (core leaves the NACL key unset: not authored, never allow/deny-all).
       ...(n.data.routes && n.data.routes.length > 0 ? { routes: n.data.routes } : {}),
       ...(n.data.naclRules && n.data.naclRules.length > 0 ? { nacl_rules: n.data.naclRules } : {}),
+      // app_link (PC-168): the link, never the build result (appBuild is server-reported state).
+      ...(n.data.appLink ? { app_link: toWire(n.data.appLink) } : {}),
     })),
     edges: edges.map((e) => ({
       id: e.id,

@@ -32,3 +32,25 @@ describe("app link (PC-168)", () => {
     expect(validateAppLink(gh("o/r", "not a name")).tokenEnv).toBeTruthy();
   });
 });
+
+import { fromWire, toWire, type AppLink } from "./appLink";
+
+describe("app link wire shape (canvas.schema.json 1.7.0, PC-168)", () => {
+  const local: AppLink = { source: { kind: "local", path: "/Users/dev/app" }, dockerfile: "services/api/Dockerfile", context: "." };
+  const github: AppLink = { source: { kind: "github", repo: "acme/payments", ref: "main", tokenEnv: "GITHUB_TOKEN" }, dockerfile: "Dockerfile", context: "services" };
+
+  it("round-trips a local and a GitHub link unchanged", () => {
+    expect(fromWire(toWire(local))).toEqual(local);
+    expect(fromWire(toWire(github))).toEqual(github);
+  });
+  it("sends the token variable as a NAME (token_env) and omits the default context", () => {
+    expect(toWire(github).source).toEqual({ kind: "github", repo: "acme/payments", ref: "main", token_env: "GITHUB_TOKEN" });
+    expect(toWire(local)).toEqual({ source: { kind: "local", path: "/Users/dev/app" }, dockerfile: "services/api/Dockerfile" });
+  });
+  it("has no field that could carry a token or a build result", () => {
+    const keysOf = (v: unknown): string[] => (v && typeof v === "object" ? Object.entries(v).flatMap(([k, x]) => [k, ...keysOf(x)]) : []);
+    const keys = keysOf(toWire(github));
+    expect(keys.sort()).toEqual(["context", "dockerfile", "kind", "ref", "repo", "source", "token_env"]);
+    for (const k of keys) expect(k).not.toMatch(/^(token|secret|password|build|status|log|image)$/i);
+  });
+});

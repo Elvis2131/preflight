@@ -10,6 +10,21 @@ Each generated `contracts/*.schema.json` carries its own version in `x-schema-ve
 stamped by `cmd/gen-contracts` — check that field against this file, not the other way
 around, since a schema file is regenerated output, not hand-edited.
 
+## canvas.schema.json 1.7.0 — 2026-10-14 (PC-168: a canvas node may carry an `app_link`)
+
+**Additive change to `canvas.schema.json` only.** A node may now carry an optional `app_link`: which Dockerfile
+builds the service that runs in that compute or container box. Its shape is `{source, dockerfile, context?}`,
+where `source` is `{kind: "local", path}` or `{kind: "github", repo, ref?, token_env?}`. `dockerfile` and
+`context` are paths relative to the source root. `token_env` is the NAME of an environment variable holding a
+private-repo token; a design never carries the token itself, and the server rejects (422 `invalid_app_link`,
+naming the box and the rule but never the value) any link whose values look like a credential, a path outside
+the source root, or a repo that is not on github.com.
+
+An `app_link` is not an IR fact: assessment, findings and generated bundles are identical with or without it
+(tested). A caller holding a document written against 1.6.0 needs to do nothing: the field is optional and
+absent means "no app attached", which is a valid state and not an error. A caller that wants to preserve links
+must round-trip the field; one that ignores it loses only the link, never a result.
+
 ## report.schema.json 1.9.0 — 2026-10-03 (PC-161: scenario results gain already_blocked_journeys and unchecked_journeys)
 
 **Additive change to `report.schema.json` only.** Each saved-scenario result in the report's `scenarios`
