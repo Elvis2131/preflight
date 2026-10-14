@@ -201,3 +201,28 @@ func TestCodeAnalysis_OnlyARealTestResultConfirms_AndARerunKeepsIt(t *testing.T)
 		t.Error("a later analysis threw away the outcome of a real test")
 	}
 }
+
+// A withdrawal stops the next send, even from a tab that still shows analysis as on.
+func TestCodeAnalysis_ASendAfterAWithdrawalIsRefused(t *testing.T) {
+	store := codePrivacyStore(t)
+	cs := &codeStack{snippets: goodSnippets(), answer: goodAnswer}
+	cs.attach(t, store)
+	grant(t, store)
+	req := httptest.NewRequest("PUT", "/x", strings.NewReader(`{"granted":false}`))
+	req.SetPathValue("id", "s")
+	rec := httptest.NewRecorder()
+	server.SetConsentHandler(store).ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("withdraw = %d %s", rec.Code, rec.Body)
+	}
+	_, err := store.RunCodeAnalysis(context.Background(), "s", linkedDesign())
+	var apiErr *server.APIError
+	if !asAPIError(err, &apiErr) || apiErr.Code != "consent_required" {
+		t.Fatalf("send after withdraw: err = %v, want consent_required", err)
+	}
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	if cs.asked != 0 || len(cs.completed) != 0 {
+		t.Errorf("after a withdrawal the runner was asked %d times and the provider %d times; want 0", cs.asked, len(cs.completed))
+	}
+}

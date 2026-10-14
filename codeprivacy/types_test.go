@@ -68,3 +68,45 @@ func TestSentRun_RefusedRunHasEmptySnippets(t *testing.T) {
 		t.Errorf("refused run JSON %s lacks an empty snippets array", b)
 	}
 }
+
+func TestConsent_StaleAgainstNamesWhatChanged_MostSignificantFirst(t *testing.T) {
+	d := Disclosure{Version: "v2", Provider: ProviderNVIDIA, Destination: "https://b.example/v1"}
+	for name, tc := range map[string]struct {
+		c    Consent
+		want string
+	}{
+		"covers":      {Consent{Granted: true, Provider: ProviderNVIDIA, Destination: "https://b.example/v1", DisclosureVersion: "v2"}, ""},
+		"never given": {Consent{}, ""},
+		"withdrawn":   {Consent{Granted: false, Provider: ProviderLocal, Destination: "x", DisclosureVersion: "v0"}, ""},
+		"wording":     {Consent{Granted: true, Provider: ProviderNVIDIA, Destination: "https://b.example/v1", DisclosureVersion: "v1"}, "disclosure"},
+		"endpoint":    {Consent{Granted: true, Provider: ProviderNVIDIA, Destination: "https://a.example/v1", DisclosureVersion: "v2"}, "destination"},
+		"everything":  {Consent{Granted: true, Provider: ProviderLocal, Destination: "http://127.0.0.1/v1", DisclosureVersion: "v1"}, "provider,destination,disclosure"},
+	} {
+		got := tc.c.StaleAgainst(d)
+		if got == nil || strings.Join(got, ",") != tc.want {
+			t.Errorf("%s: StaleAgainst = %#v, want %q", name, got, tc.want)
+		}
+		if (len(got) == 0 && tc.c.Granted) != tc.c.Allows(d) {
+			t.Errorf("%s: StaleAgainst and Allows disagree", name)
+		}
+	}
+}
+
+func TestSentRun_SummaryCarriesCountsNotCode(t *testing.T) {
+	r := SentRun{RunID: "r", SessionID: "s", Provider: ProviderNVIDIA, Destination: "d", StartedAt: time.Unix(0, 0).UTC(),
+		Snippets: []SentSnippet{
+			{Seq: 1, Path: "secret/path.go", Content: "PLANTED_CONTENT", Redactions: map[string]int{"password": 1}},
+			{Seq: 2, Path: "b.go", Content: "x", Redactions: map[string]int{"password": 2, "aws_access_key": 1}},
+		}}
+	s := r.Summary()
+	if s.SnippetCount != 2 || s.Redactions["password"] != 3 || s.Redactions["aws_access_key"] != 1 {
+		t.Errorf("summary = %+v", s)
+	}
+	b, _ := json.Marshal(s)
+	if strings.Contains(string(b), "PLANTED_CONTENT") || strings.Contains(string(b), "secret/path.go") || strings.Contains(string(b), "snippets\"") {
+		t.Errorf("summary JSON carries code or paths: %s", b)
+	}
+	if empty := (SentRun{RunID: "x"}).Summary(); empty.SnippetCount != 0 || empty.Redactions != nil {
+		t.Errorf("empty run summary = %+v", empty)
+	}
+}

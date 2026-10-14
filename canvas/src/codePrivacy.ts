@@ -1,6 +1,6 @@
 // Wording for the code-analysis privacy panel (PC-170). Every fact shown comes from the
 // server (the disclosure, the recorded consent, the sent-code log); this file only phrases it.
-import type { CodePrivacyState, SentRun } from "./api";
+import type { CodePrivacyState, SentRunSummary } from "./api";
 
 export type ConsentView = "unavailable" | "off" | "on" | "needs_renewal";
 
@@ -9,7 +9,7 @@ export type ConsentView = "unavailable" | "off" | "on" | "needs_renewal";
 export function consentView(s: CodePrivacyState): ConsentView {
   if (!s.available) return "unavailable";
   if (s.covered) return "on";
-  return s.consent.granted ? "needs_renewal" : "off";
+  return s.consent?.granted ? "needs_renewal" : "off";
 }
 
 export const CONSENT_COPY: Record<ConsentView, string> = {
@@ -34,8 +34,8 @@ export const RUN_ERROR_COPY: Record<string, string> = {
 };
 
 // runSummary is one line for the log list: what went out, or that nothing did.
-export function runSummary(r: SentRun): string {
-  const n = r.snippets.length;
+export function runSummary(r: Pick<SentRunSummary, "snippetCount" | "destination" | "error">): string {
+  const n = r.snippetCount;
   if (r.error && n === 0) return RUN_ERROR_COPY[r.error.code] ?? `Not sent: ${r.error.detail}`;
   const sent = `${n} snippet${n === 1 ? "" : "s"} sent to ${r.destination}`;
   return r.error ? `${sent}. ${RUN_ERROR_COPY[r.error.code] ?? r.error.detail}` : sent;

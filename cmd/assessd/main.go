@@ -78,6 +78,7 @@ func main() {
 	mux.HandleFunc("GET /sessions/{id}/code-privacy", server.GetCodePrivacyHandler(store))
 	mux.HandleFunc("PUT /sessions/{id}/code-privacy/consent", server.SetConsentHandler(store))
 	mux.HandleFunc("GET /sessions/{id}/code-privacy/runs", server.ListCodeRunsHandler(store))
+	mux.HandleFunc("GET /sessions/{id}/code-privacy/runs/{runId}", server.GetCodeRunHandler(store))
 	mux.HandleFunc("GET /settings/floci", server.GetFlociSettingsHandler(store))
 	mux.HandleFunc("PUT /settings/floci", server.PutFlociSettingsHandler(store))
 	mux.HandleFunc("GET /settings/k6", server.GetK6SettingsHandler(store))

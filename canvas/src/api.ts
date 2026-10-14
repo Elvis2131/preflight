@@ -627,9 +627,13 @@ export interface CodePrivacyState {
   available: boolean;
   unavailableReason?: string;
   disclosure?: CodeDisclosure;
-  consent: CodeConsent;
+  // consent: null if the user was never asked. A withdrawal is a recorded granted:false.
+  consent: CodeConsent | null;
   // covered: the recorded consent covers sending under the CURRENT disclosure.
   covered: boolean;
+  // consentStale: why a GRANTED consent no longer covers the current disclosure, most significant
+  // first ("provider" | "destination" | "disclosure"). Names what changed, never the new value.
+  consentStale: string[];
 }
 
 export interface SentSnippet {
@@ -652,28 +656,56 @@ export interface SentRun {
   error?: { code: string; detail: string };
 }
 
+// SentRunSummary is one row of the sent-code log list: counts, no code (codeprivacy.SentRunSummary).
+export interface SentRunSummary {
+  runId: string;
+  sessionId: string;
+  provider: string;
+  destination: string;
+  startedAt: string;
+  snippetCount: number;
+  redactions?: Record<string, number>;
+  error?: { code: string; detail: string };
+}
+
+// DisclosureChangedError is a refused grant (409 disclosure_changed): the user agreed to a
+// disclosure that is no longer in force. `disclosure` is the current one, to show and ask again.
+export class DisclosureChangedError extends Error {
+  constructor(message: string, public readonly disclosure: CodeDisclosure) {
+    super(message);
+  }
+}
+
 export function getCodePrivacy(sessionID: string, baseURL: string = ASSESSD_BASE_URL): Promise<CodePrivacyState> {
   return getJSON(`${baseURL}/sessions/${sessionID}/code-privacy`);
 }
 
-export async function setCodeConsent(sessionID: string, granted: boolean, baseURL: string = ASSESSD_BASE_URL): Promise<CodePrivacyState> {
+// setCodeConsent grants (naming the disclosure version the user read) or withdraws. Withdrawing
+// never needs a version and is never refused for a changed disclosure.
+export async function setCodeConsent(sessionID: string, granted: boolean, disclosureVersion?: string, baseURL: string = ASSESSD_BASE_URL): Promise<CodePrivacyState> {
   const res = await fetch(`${baseURL}/sessions/${sessionID}/code-privacy/consent`, {
-    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ granted }),
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(granted ? { granted, disclosureVersion } : { granted }),
   });
   if (!res.ok) {
     const text = await res.text();
     let message = `${res.status} ${res.statusText}`;
+    let parsed: { message?: string; error_code?: string; disclosure?: CodeDisclosure } = {};
     try {
-      const parsed = JSON.parse(text) as { message?: string };
+      parsed = JSON.parse(text);
       if (parsed.message) message = parsed.message;
     } catch { /* plain text or empty: keep the status line */ }
+    if (res.status === 409 && parsed.error_code === "disclosure_changed" && parsed.disclosure) throw new DisclosureChangedError(message, parsed.disclosure);
     throw new Error(message);
   }
   return res.json();
 }
 
-export function listCodeRuns(sessionID: string, baseURL: string = ASSESSD_BASE_URL): Promise<SentRun[]> {
+export function listCodeRuns(sessionID: string, baseURL: string = ASSESSD_BASE_URL): Promise<SentRunSummary[]> {
   return getJSON(`${baseURL}/sessions/${sessionID}/code-privacy/runs`);
+}
+
+export function getCodeRun(sessionID: string, runID: string, baseURL: string = ASSESSD_BASE_URL): Promise<SentRun> {
+  return getJSON(`${baseURL}/sessions/${sessionID}/code-privacy/runs/${encodeURIComponent(runID)}`);
 }
 
 // ---- PC-169: the wiring preview ---------------------------------------------------------------

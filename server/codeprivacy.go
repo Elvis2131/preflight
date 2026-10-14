@@ -134,10 +134,16 @@ type CodePrivacyState struct {
 	Available         bool                    `json:"available"`
 	UnavailableReason string                  `json:"unavailableReason,omitempty"`
 	Disclosure        *codeprivacy.Disclosure `json:"disclosure,omitempty"`
-	Consent           codeprivacy.Consent     `json:"consent"`
+	// Consent is the recorded decision, null if the user was never asked. A withdrawal is a
+	// recorded decision (granted: false), not an absence.
+	Consent *codeprivacy.Consent `json:"consent"`
 	// Covered is whether the recorded consent covers sending under the CURRENT disclosure.
 	// False after the wording, provider or destination changed, until the user agrees again.
 	Covered bool `json:"covered"`
+	// ConsentStale says why a GRANTED consent no longer covers the current disclosure
+	// (codeprivacy.StaleProvider, ...), most significant first. Empty when covered, withdrawn,
+	// never asked, or when there is no disclosure to compare with. Never null.
+	ConsentStale []string `json:"consentStale"`
 }
 
 // fetchDisclosure asks the reason worker for the disclosure of its configured provider.
@@ -178,13 +184,16 @@ func (s *Store) codePrivacyState(ctx context.Context, sessionID string) (CodePri
 	if err != nil {
 		return CodePrivacyState{}, err
 	}
-	st := CodePrivacyState{Consent: consent}
+	st := CodePrivacyState{ConsentStale: []string{}}
+	if consent.DecidedAt != nil {
+		st.Consent = &consent
+	}
 	d, why := s.fetchDisclosure(ctx)
 	if d == nil {
 		st.UnavailableReason = why
 		return st, nil
 	}
-	st.Available, st.Disclosure, st.Covered = true, d, consent.Allows(*d)
+	st.Available, st.Disclosure, st.Covered, st.ConsentStale = true, d, consent.Allows(*d), consent.StaleAgainst(*d)
 	return st, nil
 }
 
@@ -201,15 +210,21 @@ func GetCodePrivacyHandler(store *Store) http.HandlerFunc {
 	}
 }
 
-// SetConsentHandler serves PUT /sessions/{id}/code-privacy/consent with {"granted": bool}.
+// SetConsentHandler serves PUT /sessions/{id}/code-privacy/consent with
+// {"granted": bool, "disclosureVersion": string}.
 // Granting records the consent against the disclosure the worker reports RIGHT NOW (its
 // provider, destination and wording version), so what the user agreed to is what a send is
-// later checked against. With no disclosure available, granting is refused: there is nothing
-// to agree to. Withdrawing always works.
+// later checked against. The grant must name the disclosure version the user read: if that is
+// not the one in force (or is missing) it is refused with 409 disclosure_changed, and the body
+// carries the current disclosure so it can be shown and agreed to again. With no disclosure
+// available, granting is refused: there is nothing to agree to.
+// Withdrawing always works: disclosureVersion is ignored, and the withdrawal is recorded as a
+// decision (granted: false), not deleted. It takes effect on the next send, which re-reads it.
 func SetConsentHandler(store *Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Granted *bool `json:"granted"`
+			Granted           *bool  `json:"granted"`
+			DisclosureVersion string `json:"disclosureVersion"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&body); err != nil || body.Granted == nil {
 			writeError(w, newAPIError(http.StatusBadRequest, "invalid_request_body", `server: body must be {"granted": true|false}`))
@@ -222,6 +237,10 @@ func SetConsentHandler(store *Store) http.HandlerFunc {
 			d, why := store.fetchDisclosure(r.Context())
 			if d == nil {
 				writeError(w, newAPIError(http.StatusServiceUnavailable, "code_analysis_unavailable", "server: %s", why))
+				return
+			}
+			if body.DisclosureVersion != d.Version {
+				writeDisclosureChanged(w, *d)
 				return
 			}
 			c.Granted, c.Provider, c.Destination, c.DisclosureVersion = true, d.Provider, d.Destination, d.Version
@@ -243,7 +262,40 @@ func SetConsentHandler(store *Store) http.HandlerFunc {
 	}
 }
 
-// ListCodeRunsHandler serves GET /sessions/{id}/code-privacy/runs: what was sent, newest first.
+// writeDisclosureChanged is the 409 for a grant made against a disclosure no longer in force.
+// It is the usual error body plus the disclosure the user must read before agreeing again.
+func writeDisclosureChanged(w http.ResponseWriter, d codeprivacy.Disclosure) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusConflict)
+	json.NewEncoder(w).Encode(struct {
+		errorBody
+		Disclosure codeprivacy.Disclosure `json:"disclosure"`
+	}{errorBody{Code: codeprivacy.CodeDisclosureChanged,
+		Message: "server: what would be sent, or where, has changed since you read it. Read the current description and agree again"}, d})
+}
+
+// GetRun returns one sent-code run of a session. A run of another session is not found.
+func (s *Store) GetRun(sessionID, runID string) (codeprivacy.SentRun, error) {
+	var js string
+	err := s.db.QueryRow(`SELECT run_json FROM code_runs WHERE session_id = ? AND run_id = ?`, sessionID, runID).Scan(&js)
+	if errors.Is(err, sql.ErrNoRows) {
+		return codeprivacy.SentRun{}, newAPIError(http.StatusNotFound, "run_not_found", "server: no sent-code run %q in this project", runID)
+	}
+	if err != nil {
+		return codeprivacy.SentRun{}, err
+	}
+	var r codeprivacy.SentRun
+	if err := json.Unmarshal([]byte(js), &r); err != nil {
+		return codeprivacy.SentRun{}, err
+	}
+	if r.Snippets == nil {
+		r.Snippets = []codeprivacy.SentSnippet{}
+	}
+	return r, nil
+}
+
+// ListCodeRunsHandler serves GET /sessions/{id}/code-privacy/runs: one summary per run, newest
+// first, with counts but no code. The snippets are read per run from GetCodeRunHandler.
 func ListCodeRunsHandler(store *Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		runs, err := store.ListRuns(r.PathValue("id"))
@@ -251,7 +303,25 @@ func ListCodeRunsHandler(store *Store) http.HandlerFunc {
 			writeError(w, err)
 			return
 		}
+		out := make([]codeprivacy.SentRunSummary, 0, len(runs))
+		for _, run := range runs {
+			out = append(out, run.Summary())
+		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(runs)
+		json.NewEncoder(w).Encode(out)
+	}
+}
+
+// GetCodeRunHandler serves GET /sessions/{id}/code-privacy/runs/{runId}: one run with the
+// snippets exactly as they were sent.
+func GetCodeRunHandler(store *Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		run, err := store.GetRun(r.PathValue("id"), r.PathValue("runId"))
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(run)
 	}
 }

@@ -38,6 +38,7 @@ const refused = runs.filter({ hasText: "Not sent" });
 check("a refused run says nothing was sent and why", (await refused.count()) === 1 && (await refused.first().innerText()).includes("code analysis was off"));
 const sent = runs.filter({ hasText: "2 snippets sent" });
 await sent.first().locator("summary").click();
+await sent.first().getByTestId("sent-snippet").first().waitFor(); // a run's snippets are read when its row is opened
 const snippets = sent.first().getByTestId("sent-snippet");
 check("the sent run shows each snippet with its file, lines and purpose", (await snippets.count()) === 2 && (await snippets.first().innerText()).includes("service/db.go:9-11") && (await snippets.first().innerText()).includes("how the database connection is configured"));
 check("the snippet text is shown exactly as sent, secrets already redacted", (await snippets.first().innerText()).includes('DB_PASSWORD = "[redacted]"') && !(await sent.first().innerText()).includes("plantedDbPassw0rd"));

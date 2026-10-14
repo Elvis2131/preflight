@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { getCodePrivacy, listCodeRuns, setCodeConsent, type CodePrivacyState, type SentRun } from "./api";
+import { getCodeRun, getCodePrivacy, listCodeRuns, setCodeConsent, type CodePrivacyState, type SentRun, type SentRunSummary } from "./api";
 import { CONSENT_COPY, consentView, destinationLine, redactionSummary, runSummary } from "./codePrivacy";
 
 // CodePrivacyPanel (PC-170): the opt-in for sending snippets of the user's code to an AI
@@ -7,7 +7,8 @@ import { CONSENT_COPY, consentView, destinationLine, redactionSummary, runSummar
 // The panel decides nothing: the disclosure, the recorded consent and the log are the server's.
 export function CodePrivacyPanel({ sessionID }: { sessionID: string }) {
   const [state, setState] = useState<CodePrivacyState | null>(null);
-  const [runs, setRuns] = useState<SentRun[]>([]);
+  const [runs, setRuns] = useState<SentRunSummary[]>([]);
+  const [opened, setOpened] = useState<Record<string, SentRun | "loading" | "error">>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -26,12 +27,24 @@ export function CodePrivacyPanel({ sessionID }: { sessionID: string }) {
   const decide = async (granted: boolean) => {
     setBusy(true);
     try {
-      setState(await setCodeConsent(sessionID, granted));
+      setState(await setCodeConsent(sessionID, granted, state?.disclosure?.version));
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
+    }
+  };
+
+  // The list carries no code; a run's snippets are read when its row is opened.
+  const openRun = async (runId: string) => {
+    if (opened[runId] && opened[runId] !== "error") return;
+    setOpened((o) => ({ ...o, [runId]: "loading" }));
+    try {
+      const run = await getCodeRun(sessionID, runId);
+      setOpened((o) => ({ ...o, [runId]: run }));
+    } catch {
+      setOpened((o) => ({ ...o, [runId]: "error" }));
     }
   };
 
@@ -70,9 +83,11 @@ export function CodePrivacyPanel({ sessionID }: { sessionID: string }) {
       <div data-testid="sent-code-log">
         {runs.length === 0 && <p style={{ fontSize: 12, color: "var(--muted)" }} data-testid="sent-code-empty">Nothing has been sent from this project.</p>}
         {runs.map((r) => (
-          <details key={r.runId} data-testid="sent-run" data-sent={r.snippets.length} style={{ fontSize: 12, borderTop: "1px solid var(--line)", padding: "6px 0" }}>
+          <details key={r.runId} data-testid="sent-run" data-sent={r.snippetCount} onToggle={(e) => { if ((e.target as HTMLDetailsElement).open) void openRun(r.runId); }} style={{ fontSize: 12, borderTop: "1px solid var(--line)", padding: "6px 0" }}>
             <summary>{new Date(r.startedAt).toLocaleString()} — {runSummary(r)}</summary>
-            {r.snippets.map((s) => (
+            {opened[r.runId] === "loading" && <p role="status" style={{ margin: "6px 0 6px 12px" }}>Loading what was sent…</p>}
+            {opened[r.runId] === "error" && <p role="alert" style={{ margin: "6px 0 6px 12px" }}>This run could not be loaded. Close and reopen it to try again.</p>}
+            {typeof opened[r.runId] === "object" && (opened[r.runId] as SentRun).snippets.map((s) => (
               <div key={s.seq} data-testid="sent-snippet" style={{ margin: "6px 0 6px 12px" }}>
                 <div><strong>{s.path}:{s.startLine}-{s.endLine}</strong> — {s.purpose} <span style={{ color: "var(--muted)" }}>({redactionSummary(s.redactions)})</span></div>
                 <pre style={{ margin: "4px 0", padding: 8, overflowX: "auto", background: "var(--surface-soft)" }}>{s.content}</pre>

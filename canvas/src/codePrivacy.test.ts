@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { CodePrivacyState, SentRun } from "./api";
+import type { CodePrivacyState, SentRunSummary } from "./api";
 import { consentView, destinationLine, redactionSummary, runSummary } from "./codePrivacy";
 
 const disclosure = { version: "v1", provider: "nvidia" as const, destination: "https://x/v1", leavesMachine: true, willSend: [], neverSent: [] };
-const state = (p: Partial<CodePrivacyState>): CodePrivacyState => ({ available: true, disclosure, consent: { sessionId: "s", granted: false }, covered: false, ...p });
+const state = (p: Partial<CodePrivacyState>): CodePrivacyState => ({ available: true, disclosure, consent: null, covered: false, consentStale: [], ...p });
 
 describe("consent view (PC-170)", () => {
   it("is off by default and unavailable without a provider", () => {
@@ -24,10 +24,10 @@ describe("wording", () => {
     expect(destinationLine({ destination: "http://127.0.0.1:11434/v1", leavesMachine: false })).toContain("stay on this machine");
   });
   it("describes a refused run as not sent, and a sent run by its snippet count", () => {
-    const base: SentRun = { runId: "r", sessionId: "s", provider: "nvidia", destination: "https://x/v1", startedAt: "2026-10-14T00:00:00Z", snippets: [] };
+    const base: SentRunSummary = { runId: "r", sessionId: "s", provider: "nvidia", destination: "https://x/v1", startedAt: "2026-10-14T00:00:00Z", snippetCount: 0 };
     expect(runSummary({ ...base, error: { code: "consent_required", detail: "off" } })).toMatch(/^Not sent/);
-    expect(runSummary({ ...base, snippets: [{ seq: 1, path: "a.go", startLine: 1, endLine: 2, purpose: "p", content: "c" }] })).toBe("1 snippet sent to https://x/v1");
-    expect(runSummary({ ...base, snippets: [{ seq: 1, path: "a.go", startLine: 1, endLine: 2, purpose: "p", content: "c" }], error: { code: "provider_failed", detail: "x" } })).toContain("did not return an answer");
+    expect(runSummary({ ...base, snippetCount: 1 })).toBe("1 snippet sent to https://x/v1");
+    expect(runSummary({ ...base, snippetCount: 1, error: { code: "provider_failed", detail: "x" } })).toContain("did not return an answer");
   });
   it("counts redactions without values", () => {
     expect(redactionSummary(undefined)).toBe("nothing redacted");

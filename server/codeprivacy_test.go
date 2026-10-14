@@ -77,11 +77,14 @@ func TestCodePrivacy_OffByDefault_AndUnavailableWithoutAWorker(t *testing.T) {
 	if !strings.Contains(st["unavailableReason"].(string), "no reason worker") {
 		t.Errorf("unavailableReason = %v", st["unavailableReason"])
 	}
-	if c := st["consent"].(map[string]any); c["granted"] != false {
-		t.Errorf("a session never asked has consent %v", c)
+	if c, ok := st["consent"]; !ok || c != nil {
+		t.Errorf("a session never asked has consent %v, want null", c)
+	}
+	if s, ok := st["consentStale"].([]any); !ok || len(s) != 0 {
+		t.Errorf("consentStale = %#v, want []", st["consentStale"])
 	}
 	// Granting with nothing to agree to is refused, and nothing is recorded.
-	rec, _ = call(server.SetConsentHandler(store), "PUT", "/sessions/s1/code-privacy/consent", `{"granted":true}`)
+	rec, _ = call(server.SetConsentHandler(store), "PUT", "/sessions/s1/code-privacy/consent", `{"granted":true,"disclosureVersion":"v1"}`)
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("grant with no worker = %d, want 503", rec.Code)
 	}
@@ -96,7 +99,7 @@ func TestCodePrivacy_GrantRecordsTheDisclosureInForce_ChangesInvalidateIt_Withdr
 	fw.set(disclosureV("v1"))
 	store.AttachReasonWorker(fw.serve(t).URL)
 
-	rec, st := call(server.SetConsentHandler(store), "PUT", "/x", `{"granted":true}`)
+	rec, st := call(server.SetConsentHandler(store), "PUT", "/x", `{"granted":true,"disclosureVersion":"v1"}`)
 	if rec.Code != 200 || st["covered"] != true {
 		t.Fatalf("grant = %d %v", rec.Code, st)
 	}
@@ -110,6 +113,9 @@ func TestCodePrivacy_GrantRecordsTheDisclosureInForce_ChangesInvalidateIt_Withdr
 	_, st = call(server.GetCodePrivacyHandler(store), "GET", "/x", "")
 	if st["covered"] != false {
 		t.Errorf("consent still covers a changed disclosure: %v", st)
+	}
+	if stale, _ := st["consentStale"].([]any); len(stale) != 1 || stale[0] != "disclosure" {
+		t.Errorf("consentStale = %v, want [disclosure]", st["consentStale"])
 	}
 	if c, _ := store.GetConsent("s1"); !c.Allows(*disclosureV("v1")) || c.Allows(*disclosureV("v2")) {
 		t.Error("Consent.Allows must hold for v1 and not for v2")
@@ -195,6 +201,94 @@ func TestP1_HasNoPathToTheProviderAdapters(t *testing.T) {
 		}
 		if !strings.Contains(deps, "preflight/codeprivacy\n") {
 			t.Errorf("%s no longer depends on codeprivacy; this test is looking at the wrong thing", pkg)
+		}
+	}
+}
+
+// A grant must name the disclosure the user read. A stale or missing version is refused with 409
+// and the current disclosure, so the UI can show it and ask again; nothing is recorded.
+func TestCodePrivacy_AGrantAgainstAStaleDisclosureIs409WithTheCurrentOne(t *testing.T) {
+	store := codePrivacyStore(t)
+	fw := &fakeWorker{}
+	fw.set(disclosureV("v2"))
+	store.AttachReasonWorker(fw.serve(t).URL)
+	for _, body := range []string{`{"granted":true,"disclosureVersion":"v1"}`, `{"granted":true}`} {
+		rec, m := call(server.SetConsentHandler(store), "PUT", "/x", body)
+		if rec.Code != http.StatusConflict || m["error_code"] != "disclosure_changed" {
+			t.Fatalf("%s = %d %v, want 409 disclosure_changed", body, rec.Code, m)
+		}
+		if d, _ := m["disclosure"].(map[string]any); d["version"] != "v2" || d["destination"] != "https://remote.example/v1" {
+			t.Errorf("%s: 409 disclosure = %v, want the current one (v2)", body, m["disclosure"])
+		}
+		if c, _ := store.GetConsent("s1"); c.Granted || c.DecidedAt != nil {
+			t.Errorf("%s: a refused grant recorded consent %+v", body, c)
+		}
+	}
+}
+
+// Withdrawing is never blocked by the disclosure: stale, missing or no worker at all. It is
+// recorded as a decision, so the state shows "you turned this off", not the first-time prompt.
+func TestCodePrivacy_WithdrawIgnoresTheDisclosureVersion_AndIsRecorded(t *testing.T) {
+	store := codePrivacyStore(t)
+	fw := &fakeWorker{}
+	fw.set(disclosureV("v1"))
+	store.AttachReasonWorker(fw.serve(t).URL)
+	if rec, _ := call(server.SetConsentHandler(store), "PUT", "/x", `{"granted":true,"disclosureVersion":"v1"}`); rec.Code != 200 {
+		t.Fatalf("grant = %d", rec.Code)
+	}
+	fw.set(disclosureV("v2"))
+	for _, body := range []string{`{"granted":false,"disclosureVersion":"v1"}`, `{"granted":false,"disclosureVersion":"nonsense"}`, `{"granted":false}`} {
+		rec, st := call(server.SetConsentHandler(store), "PUT", "/x", body)
+		if rec.Code != 200 {
+			t.Fatalf("withdraw %s = %d %v, want 200", body, rec.Code, st)
+		}
+		c, _ := st["consent"].(map[string]any)
+		if c == nil || c["granted"] != false || c["decidedAt"] == nil {
+			t.Errorf("withdraw %s: consent = %v, want a recorded granted:false", body, st["consent"])
+		}
+		if stale, _ := st["consentStale"].([]any); stale == nil || len(stale) != 0 {
+			t.Errorf("withdraw %s: consentStale = %v, want []", body, st["consentStale"])
+		}
+	}
+}
+
+// The list carries counts, never code; one run is read by id, and only within its own session.
+func TestCodePrivacy_RunListIsSummaries_AndOneRunIsReadByID(t *testing.T) {
+	store := codePrivacyStore(t)
+	ctx := context.Background()
+	t0 := time.Date(2026, 10, 14, 10, 0, 0, 0, time.UTC)
+	_ = store.SaveRun(ctx, codeprivacy.SentRun{RunID: "a", SessionID: "s1", Provider: codeprivacy.ProviderNVIDIA, Destination: "d", StartedAt: t0,
+		Snippets: []codeprivacy.SentSnippet{{Seq: 1, Path: "svc/db.go", StartLine: 9, EndLine: 11, Content: "PW = [redacted] PLANTED_BODY", Redactions: map[string]int{"password": 1}}}})
+	_ = store.SaveRun(ctx, codeprivacy.SentRun{RunID: "b", SessionID: "s1", StartedAt: t0.Add(time.Minute), Error: &codeprivacy.SendError{Code: "consent_required", Detail: "off"}})
+	_ = store.SaveRun(ctx, codeprivacy.SentRun{RunID: "z", SessionID: "other", StartedAt: t0})
+
+	rec, _ := call(server.ListCodeRunsHandler(store), "GET", "/x", "")
+	var list []map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &list)
+	if rec.Code != 200 || len(list) != 2 || list[0]["runId"] != "b" || list[1]["snippetCount"] != float64(1) || list[0]["snippetCount"] != float64(0) {
+		t.Fatalf("list = %d %s", rec.Code, rec.Body)
+	}
+	if strings.Contains(rec.Body.String(), "PLANTED_BODY") || strings.Contains(rec.Body.String(), "svc/db.go") || strings.Contains(rec.Body.String(), `"snippets"`) {
+		t.Errorf("the run list carries code: %s", rec.Body)
+	}
+
+	get := func(runID string) (*httptest.ResponseRecorder, map[string]any) {
+		req := httptest.NewRequest("GET", "/x", nil)
+		req.SetPathValue("id", "s1")
+		req.SetPathValue("runId", runID)
+		rec := httptest.NewRecorder()
+		server.GetCodeRunHandler(store).ServeHTTP(rec, req)
+		var m map[string]any
+		_ = json.Unmarshal(rec.Body.Bytes(), &m)
+		return rec, m
+	}
+	rec, m := get("a")
+	if sn, _ := m["snippets"].([]any); rec.Code != 200 || len(sn) != 1 || !strings.Contains(rec.Body.String(), "PLANTED_BODY") {
+		t.Errorf("run a = %d %s", rec.Code, rec.Body)
+	}
+	for _, id := range []string{"z", "missing"} { // z belongs to another session
+		if rec, m := get(id); rec.Code != 404 || m["error_code"] != "run_not_found" {
+			t.Errorf("run %s = %d %v, want 404 run_not_found", id, rec.Code, m)
 		}
 	}
 }

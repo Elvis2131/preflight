@@ -53,12 +53,46 @@ func (c Consent) Allows(d Disclosure) bool {
 		c.DisclosureVersion == d.Version
 }
 
+// Reasons a granted consent no longer covers the current disclosure, most significant first.
+// They name WHAT changed, never the new value: the new destination is only ever stated by the
+// Disclosure itself.
+const (
+	StaleProvider    = "provider"
+	StaleDestination = "destination"
+	StaleDisclosure  = "disclosure" // the wording (Version) changed
+)
+
+// StaleAgainst lists why this consent does not cover d. It is empty when the consent covers d,
+// and also when nothing was granted: a withdrawn or never-given consent is not stale, it is off.
+// Never nil.
+func (c Consent) StaleAgainst(d Disclosure) []string {
+	out := []string{}
+	if !c.Granted {
+		return out
+	}
+	if c.Provider != d.Provider {
+		out = append(out, StaleProvider)
+	}
+	if c.Destination != d.Destination {
+		out = append(out, StaleDestination)
+	}
+	if c.DisclosureVersion != d.Version {
+		out = append(out, StaleDisclosure)
+	}
+	return out
+}
+
 // Codes a refused or failed send can carry. Every one of them means nothing was sent.
 const (
 	CodeConsentRequired = "consent_required" // no consent, or consent for a different provider/destination/disclosure
 	CodeScrubberFailed  = "scrubber_failed"  // secret scrubbing could not run; fail closed
 	CodeProviderFailed  = "provider_failed"  // the provider rejected or did not answer the request
 )
+
+// CodeDisclosureChanged is a refused grant: the user agreed to a disclosure version that is no
+// longer the one in force, so they must read the current one and agree again. Withdrawing is
+// never refused for this.
+const CodeDisclosureChanged = "disclosure_changed"
 
 // SentSnippet is one snippet exactly as it went out: after scrubbing, never before.
 // It is the only place Preflight stores user code (PC-170).
@@ -93,4 +127,33 @@ type SentRun struct {
 	StartedAt   time.Time     `json:"startedAt"`
 	Snippets    []SentSnippet `json:"snippets"`
 	Error       *SendError    `json:"error,omitempty"`
+}
+
+// SentRunSummary is one row of the sent-code log list. It carries no code: the snippets are
+// read one run at a time (GET .../code-privacy/runs/{runId}).
+type SentRunSummary struct {
+	RunID        string       `json:"runId"`
+	SessionID    string       `json:"sessionId"`
+	Provider     ProviderKind `json:"provider"`
+	Destination  string       `json:"destination"`
+	StartedAt    time.Time    `json:"startedAt"`
+	SnippetCount int          `json:"snippetCount"`
+	// Redactions totals, by kind, what the scrubber removed across the run's snippets.
+	Redactions map[string]int `json:"redactions,omitempty"`
+	Error      *SendError     `json:"error,omitempty"`
+}
+
+// Summary drops the snippets' paths and content and keeps the counts.
+func (r SentRun) Summary() SentRunSummary {
+	s := SentRunSummary{RunID: r.RunID, SessionID: r.SessionID, Provider: r.Provider, Destination: r.Destination,
+		StartedAt: r.StartedAt, SnippetCount: len(r.Snippets), Error: r.Error}
+	for _, sn := range r.Snippets {
+		for k, n := range sn.Redactions {
+			if s.Redactions == nil {
+				s.Redactions = map[string]int{}
+			}
+			s.Redactions[k] += n
+		}
+	}
+	return s
 }
