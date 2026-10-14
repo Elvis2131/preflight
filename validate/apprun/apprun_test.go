@@ -306,3 +306,93 @@ func TestStart_External_UsesTheConfiguredServerOnly(t *testing.T) {
 		t.Error("the managed guard accepted a non-alias endpoint")
 	}
 }
+
+func allCalls(f *fakeRunner) string {
+	var s []string
+	for _, c := range f.calls {
+		s = append(s, strings.Join(c.args, " "))
+	}
+	return strings.Join(s, "\n")
+}
+
+func TestStart_WithAProxy_ToxiproxyTakesTheFlociAlias_AndFlociMovesBehindIt(t *testing.T) {
+	f := &fakeRunner{}
+	r := rt(f)
+	r.Proxy = true
+	if _, err := r.Start(context.Background(), "floci-ctr", []App{{NodeID: "api", Image: "img", Env: goodEnv}}); err != nil {
+		t.Fatal(err)
+	}
+	all := allCalls(f)
+	for _, want := range []string{
+		"network connect --alias floci-upstream", // the real Floci is reachable only under the upstream name
+		"--network-alias floci",                  // the proxy answers to the name the apps use
+		ToxiproxyImage,                           // pinned
+		"exec preflight-proxy-",                  // the proxy to Floci is created inside it
+		"--upstream floci-upstream:4566",
+	} {
+		if !strings.Contains(all, want) {
+			t.Errorf("commands lack %q:\n%s", want, all)
+		}
+	}
+	if strings.Contains(all, "network connect --alias floci ") {
+		t.Errorf("Floci must not keep the apps' alias when a proxy stands in front of it:\n%s", all)
+	}
+	if strings.Index(all, ToxiproxyImage) > strings.Index(all, "--env-file") {
+		t.Error("the proxy must be running before the first app starts")
+	}
+	if r.ProxyContainer() == "" {
+		t.Error("ProxyContainer is empty")
+	}
+	// The apps' environment is untouched: still the guarded address.
+	if env := f.calls[len(f.calls)-1].envFile; env != "" && !strings.Contains(env, "AWS_ENDPOINT_URL=http://floci:4566") {
+		t.Errorf("the app's environment changed: %q", env)
+	}
+	if err := r.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(allCalls(f), "rm -f preflight-proxy-") {
+		t.Errorf("the proxy container was not removed:\n%s", allCalls(f))
+	}
+	if r.ProxyContainer() != "" {
+		t.Error("ProxyContainer is not cleared by Stop")
+	}
+}
+
+func TestStart_WithoutAProxy_NothingChanges_AndAnExternalFlociIgnoresTheProxy(t *testing.T) {
+	f := &fakeRunner{}
+	if _, err := rt(f).Start(context.Background(), "floci-ctr", []App{{NodeID: "api", Image: "img", Env: goodEnv}}); err != nil {
+		t.Fatal(err)
+	}
+	if all := allCalls(f); !strings.Contains(all, "network connect --alias floci ") || strings.Contains(all, ToxiproxyImage) {
+		t.Errorf("default start changed:\n%s", all)
+	}
+	f2 := &fakeRunner{}
+	r := rt(f2)
+	r.Proxy, r.ExternalEndpoint = true, "http://10.0.0.5:4566"
+	env := []string{"AWS_ENDPOINT_URL=http://10.0.0.5:4566", "AWS_ACCESS_KEY_ID=test", "AWS_SECRET_ACCESS_KEY=test", "AWS_REGION=us-east-1"}
+	if _, err := r.Start(context.Background(), "", []App{{NodeID: "api", Image: "img", Env: env}}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(allCalls(f2), ToxiproxyImage) {
+		t.Error("a proxy was started in front of an external Floci, where it cannot sit")
+	}
+}
+
+func TestStart_AProxyThatNeverBecomesReadyFailsTheStartAndCleansUp(t *testing.T) {
+	f := &fakeRunner{fn: func(args []string, out io.Writer) error {
+		if len(args) > 2 && args[1] == "exec" {
+			return errors.New("not ready")
+		}
+		return nil
+	}}
+	r := rt(f)
+	r.Proxy = true
+	ctx, cancel := context.WithTimeout(context.Background(), 600*1e6)
+	defer cancel()
+	if _, err := r.Start(ctx, "floci-ctr", []App{{NodeID: "api", Image: "img", Env: goodEnv}}); err == nil {
+		t.Fatal("a start with a dead proxy succeeded")
+	}
+	if !strings.Contains(allCalls(f), "rm -f preflight-proxy-") || strings.Contains(allCalls(f), "--env-file") {
+		t.Errorf("no app may start behind a dead proxy, and the proxy must be removed:\n%s", allCalls(f))
+	}
+}

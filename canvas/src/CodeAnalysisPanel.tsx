@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { getCodeAnalysis, runCodeAnalysis, type CodeAnalysisState } from "./api";
 import type { CanvasDocument } from "./types";
+import { FaultTester } from "./FaultTester";
+import { LoadTester } from "./LoadTester";
 import { APP_STATUS_COPY, citationText, STATUS_COPY } from "./codeAnalysis";
 
 // CodeAnalysisPanel (PC-171): where the AI thinks the user's own code may fail under load or when a
@@ -54,6 +56,12 @@ export function CodeAnalysisPanel({ sessionID, canvas }: { sessionID: string; ca
               <div data-testid="code-hypothesis-cites">Where: {h.citations.map(citationText).join(", ")}</div>
               <div data-testid="code-hypothesis-check"><strong>How to check:</strong> {h.checkDetail}</div>
               {h.result && <div data-testid="code-hypothesis-result"><strong>Local test:</strong> {h.result.detail}</div>}
+              <details data-testid="code-hypothesis-test">
+                <summary>Test it on my machine</summary>
+                {h.checkKind.startsWith("fault:") && <FaultTester sessionID={sessionID} apps={[]} hypothesis={h} onDone={() => void refresh()} />}
+                {h.checkKind.startsWith("load_test:") && <LoadTester sessionID={sessionID} apps={[]} hypothesis={h} onDone={() => void refresh()} />}
+                {!h.checkKind.startsWith("fault:") && !h.checkKind.startsWith("load_test:") && <p data-testid="test-not-available" style={{ fontSize: 12 }}>This one is checked by a different kind of test ({h.checkKind}), which the local lab does not run yet.</p>}
+              </details>
             </li>
           ))}
         </ul>

@@ -32,6 +32,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 
 	"preflight/applyerr"
 	"preflight/core"
@@ -41,6 +42,15 @@ import (
 
 // FlociAlias is the name apps use for Floci on their network.
 const FlociAlias = "floci"
+
+// With Runtime.Proxy set, a Toxiproxy container takes the FlociAlias on the apps' network and the
+// real Floci is reachable only to it, under FlociUpstreamAlias (PC-174). The apps' environment is
+// the same either way, so they cannot tell.
+const (
+	FlociUpstreamAlias = "floci-upstream"
+	ToxiproxyImage     = "ghcr.io/shopify/toxiproxy:2.9.0"
+	flociPort          = "4566"
+)
 
 // Phase is a step of an app's life, for the timeline.
 type Phase string
@@ -100,7 +110,11 @@ type Runtime struct {
 	// shared shape rules; the apps' network is not joined by Floci, and the environment guard
 	// accepts exactly this address as AWS_ENDPOINT_URL.
 	ExternalEndpoint string
-	Emit             func(Event)
+	// Proxy puts a Toxiproxy container between the apps and the managed Floci so faults can be
+	// injected with no change to the apps. Ignored with an external Floci (the apps then reach it
+	// directly and nothing here can sit in front of it).
+	Proxy bool
+	Emit  func(Event)
 	// MkdirTemp makes the directory the env-files live in; nil means os.MkdirTemp.
 	MkdirTemp func(dir, pattern string) (string, error)
 
@@ -108,6 +122,7 @@ type Runtime struct {
 	seq        int
 	network    string
 	flociName  string
+	proxyName  string
 	containers []string
 }
 
@@ -243,8 +258,17 @@ func (r *Runtime) Start(ctx context.Context, flociContainer string, apps []App) 
 		return fail(err)
 	}
 	if external == "" {
-		if err := docker("network", "connect", "--alias", FlociAlias, net, flociContainer); err != nil {
+		alias := FlociAlias
+		if r.Proxy {
+			alias = FlociUpstreamAlias
+		}
+		if err := docker("network", "connect", "--alias", alias, net, flociContainer); err != nil {
 			return fail(err)
+		}
+		if r.Proxy {
+			if err := r.startProxy(ctx, net, docker); err != nil {
+				return fail(err)
+			}
 		}
 	}
 
@@ -286,6 +310,39 @@ func labelOf(a App) string {
 	return a.NodeID
 }
 
+// startProxy runs Toxiproxy under the Floci alias and creates the one proxy to the real Floci.
+func (r *Runtime) startProxy(ctx context.Context, net string, docker func(args ...string) error) error {
+	name := "preflight-proxy-" + strings.Trim(nameSafeRe.ReplaceAllString(strings.ToLower(r.RunID), "-"), "-._")
+	r.mu.Lock()
+	r.containers = append(r.containers, name)
+	r.proxyName = name
+	r.mu.Unlock()
+	if err := docker("run", "-d", "--name", name, "--network", net, "--network-alias", FlociAlias,
+		"--label", "preflight.run="+r.RunID, "--security-opt", "no-new-privileges", ToxiproxyImage); err != nil {
+		return fmt.Errorf("could not start the fault proxy: %w", err)
+	}
+	var last error
+	for i := 0; i < 40; i++ {
+		last = docker("exec", name, "/toxiproxy-cli", "create", "--listen", "0.0.0.0:"+flociPort, "--upstream", FlociUpstreamAlias+":"+flociPort, "floci")
+		if last == nil {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+	return fmt.Errorf("the fault proxy did not become ready: %w", last)
+}
+
+// ProxyContainer is the Toxiproxy container's name, or "" when this run has no proxy.
+func (r *Runtime) ProxyContainer() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.proxyName
+}
+
 // Network is the name of the Docker network this run's apps and Floci share, or "" before Start
 // and after Stop. Journeys (PC-172) send their request from a short-lived container on it, so no
 // port is ever published on the host.
@@ -317,7 +374,7 @@ func (r *Runtime) Stop(ctx context.Context) error {
 	r.defaults()
 	r.mu.Lock()
 	containers, net, floci := r.containers, r.network, r.flociName
-	r.containers, r.network, r.flociName = nil, "", ""
+	r.containers, r.network, r.flociName, r.proxyName = nil, "", "", ""
 	r.mu.Unlock()
 	var firstErr error
 	for _, c := range containers {

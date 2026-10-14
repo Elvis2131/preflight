@@ -124,15 +124,15 @@ func TestAppsStage_BuildsConnectsAndStarts_WiredFromTheRealOutputs(t *testing.T)
 	if build.count("docker", "build") != 2 {
 		t.Errorf("docker builds = %d, want one per linked box (and none for the unlinked one)", build.count("docker", "build"))
 	}
-	if rt.count("docker", "network") < 2 || rt.count("docker", "run") != 2 {
+	if rt.count("docker", "network") < 2 || rt.count("docker", "run") != 3 { // the fault proxy and the two apps
 		t.Errorf("runtime calls: networks=%d runs=%d", rt.count("docker", "network"), rt.count("docker", "run"))
 	}
 	if stop == nil {
 		t.Fatal("no stop function: the apps could never be retired")
 	}
 	stop(context.Background())
-	if rt.count("docker", "rm") != 2 {
-		t.Errorf("stop removed %d containers, want 2", rt.count("docker", "rm"))
+	if rt.count("docker", "rm") != 3 {
+		t.Errorf("stop removed %d containers, want 3 (two apps and the proxy)", rt.count("docker", "rm"))
 	}
 
 	// Steps: build starts running, connect starts running then ends done.

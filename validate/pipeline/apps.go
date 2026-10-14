@@ -53,16 +53,18 @@ type LiveEnv struct {
 	// Endpoint is Floci as the runner reaches it from the host; Network the Docker network the apps share.
 	Endpoint string
 	Network  string
+	// Proxy is the Toxiproxy container in front of the managed Floci, or "" (external Floci, no apps).
+	Proxy string
 	// Containers maps a canvas node ID to the container running its app.
 	Containers map[string]string
 }
 
-func (a *AppsStage) live(env locallab.StageEnv, network string, containers map[string]string) {
+func (a *AppsStage) live(env locallab.StageEnv, network, proxy string, containers map[string]string) {
 	if a.OnLive == nil {
 		return
 	}
 	a.OnLive(&LiveEnv{RunID: env.Lab.RunID, Doc: a.Doc, Bundle: a.Bundle, Outputs: generate.OutputValues(env.Result.Outputs),
-		Endpoint: env.Result.Endpoint, Network: network, Containers: containers})
+		Endpoint: env.Result.Endpoint, Network: network, Proxy: proxy, Containers: containers})
 }
 
 var _ locallab.Stage = (*AppsStage)(nil)
@@ -94,7 +96,7 @@ func (a *AppsStage) Run(ctx context.Context, env locallab.StageEnv, emit func(lo
 	if len(specs) == 0 {
 		emit(locallab.Event{Phase: locallab.PhaseAppBuilding, Step: locallab.StepBuild, StepStatus: locallab.StepSkipped, Message: "No app is linked to a box, so there is nothing to build"})
 		emit(locallab.Event{Phase: locallab.PhaseAppBuilding, Step: locallab.StepConnect, StepStatus: locallab.StepSkipped, Message: "No app to connect"})
-		a.live(env, "", map[string]string{})
+		a.live(env, "", "", map[string]string{})
 		return nil, nil
 	}
 
@@ -160,7 +162,7 @@ func (a *AppsStage) Run(ctx context.Context, env locallab.StageEnv, emit func(lo
 			emit(locallab.Event{Phase: locallab.PhaseAppLog, Step: locallab.StepConnect, NodeID: s.NodeID, Message: note})
 		}
 	}
-	rt := &apprun.Runtime{RunID: env.Lab.RunID, Runner: a.RunRunner, ExternalEndpoint: env.ExternalEndpoint}
+	rt := &apprun.Runtime{RunID: env.Lab.RunID, Runner: a.RunRunner, ExternalEndpoint: env.ExternalEndpoint, Proxy: env.ExternalEndpoint == ""}
 	rt.Emit = func(e apprun.Event) {
 		ev := locallab.Event{Step: locallab.StepConnect, NodeID: e.NodeID, Message: e.Message}
 		switch e.Phase {
@@ -184,7 +186,7 @@ func (a *AppsStage) Run(ctx context.Context, env locallab.StageEnv, emit func(lo
 	for _, st := range running {
 		containers[st.NodeID] = st.Container
 	}
-	a.live(env, rt.Network(), containers)
+	a.live(env, rt.Network(), rt.ProxyContainer(), containers)
 	emit(locallab.Event{Phase: locallab.PhaseAppRunning, Step: locallab.StepConnect, StepStatus: locallab.StepDone, Message: "Your apps are running and connected"})
 	return func(ctx context.Context) { _ = rt.Stop(ctx) }, nil
 }

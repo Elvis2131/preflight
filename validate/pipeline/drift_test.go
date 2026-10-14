@@ -4,9 +4,13 @@ import (
 	"encoding/json"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 
 	"preflight/server"
+	"preflight/validate/faultinject"
+	"preflight/validate/journeyrun"
+	"preflight/validate/loadtest"
 	"preflight/validate/locallab"
 )
 
@@ -78,4 +82,64 @@ func indexOf(s, sub string) int {
 		}
 	}
 	return -1
+}
+
+// jsonShape lists a struct's json keys with their types, for comparing a P3 type with its P1 mirror.
+func jsonShape(v any) []string {
+	rt := reflect.TypeOf(v)
+	var out []string
+	for i := 0; i < rt.NumField(); i++ {
+		name := rt.Field(i).Tag.Get("json")
+		if j := indexOf(name, ","); j >= 0 {
+			name = name[:j]
+		}
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// P1 mirrors the runner's fault and journey result types by hand (it may not import validate/).
+func TestP1MirrorsOfTheRunnerResultTypesHaveNotDrifted(t *testing.T) {
+	for name, pair := range map[string][2]any{
+		"fault":             {faultinject.Fault{}, server.LocalFault{}},
+		"fault observation": {faultinject.Observation{}, server.FaultObservation{}},
+		"fault result":      {faultinject.Result{}, server.LocalFaultResult{}},
+		"journey hop":       {journeyrun.Hop{}, server.LiveHop{}},
+		"journey entry":     {journeyrun.Entry{}, server.LiveEntry{}},
+		"journey request":   {journeyrun.Request{}, server.LiveRequest{}},
+	} {
+		if a, b := jsonShape(pair[0]), jsonShape(pair[1]); !reflect.DeepEqual(a, b) {
+			t.Errorf("%s drifted:\n runner: %v\n server: %v", name, a, b)
+		}
+	}
+	// The load plan P1 forwards is the runner's plan.
+	var p1Req server.LocalLoadRequest
+	if a, b := jsonShape(loadtest.Plan{}), jsonShape(p1Req.Plan); !reflect.DeepEqual(a, b) {
+		t.Errorf("load plan drifted:\n runner: %v\n server: %v", a, b)
+	}
+	if a, b := jsonShape(loadtest.Request{}), jsonShape(p1Req.Plan.Request); !reflect.DeepEqual(a, b) {
+		t.Errorf("load request drifted:\n runner: %v\n server: %v", a, b)
+	}
+	// The unsupported faults P1 lists are the ones the runner knows about.
+	var runner []string
+	for _, u := range faultinject.Unsupported {
+		runner = append(runner, u.ID+"|"+u.Reason)
+	}
+	var p1 []string
+	for _, u := range server.LocalFaultCatalog().Unsupported {
+		p1 = append(p1, u.ID+"|"+u.Reason)
+	}
+	if !reflect.DeepEqual(runner, p1) {
+		t.Errorf("unsupported faults drifted:\n runner: %v\n server: %v", runner, p1)
+	}
+	var kinds []string
+	for _, f := range server.LocalFaultCatalog().Faults {
+		kinds = append(kinds, f.Kind)
+	}
+	for _, k := range kinds {
+		if err := (faultinject.Fault{Kind: faultinject.Kind(k)}).Validate(); err != nil && strings.Contains(err.Error(), "unknown fault") {
+			t.Errorf("the catalog lists %q, which the runner does not know", k)
+		}
+	}
 }

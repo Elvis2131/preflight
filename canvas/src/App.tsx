@@ -33,6 +33,9 @@ import { SettingsPanel } from "./SettingsPanel";
 import { LocalRunPanel } from "./LocalRunPanel";
 import { CodeAnalysisPanel } from "./CodeAnalysisPanel";
 import { LiveJourneysSection } from "./LiveJourneysSection";
+import { FaultTester } from "./FaultTester";
+import { ExportRepoDialog } from "./ExportRepoDialog";
+import { LoadTester } from "./LoadTester";
 import { runLiveJourneys, type LiveJourney, type LiveRequest } from "./api";
 import { cancelLocalRun, getLocalView, stopLocalRun, streamLocalView, submitLocalDesign, type LocalView } from "./api";
 import { finishedTransition } from "./localRun";
@@ -240,6 +243,7 @@ function CanvasInner() {
   const [localError, setLocalError] = useState<string | null>(null);
   const [localToast, setLocalToast] = useState<string | null>(null);
   const localActive = localView?.active ?? false;
+  const [showExport, setShowExport] = useState(false);
   const [liveReport, setLiveReport] = useState<LiveJourney[] | null>(null);
   const [liveBusy, setLiveBusy] = useState(false);
   const [liveError, setLiveError] = useState<string | null>(null);
@@ -1092,6 +1096,7 @@ function CanvasInner() {
           <span className="session-pill" data-testid="session-label">session {sessionIDRef.current.slice(0, 8)} · {latestVersion === null ? "no version assessed yet" : `latest v${latestVersion}`}</span>
         </header>
       {showSettings && <SettingsPanel onClose={() => setShowSettings(false)} />}
+      {showExport && <ExportRepoDialog sessionID={sessionIDRef.current} canvas={serialize(nodes, edges)} name={workloadForm.name || "Preflight design"} version={latestVersion} onClose={() => setShowExport(false)} />}
       {localToast && <div className="local-toast" role="status" data-testid="local-toast"><span>{localToast}</span><button onClick={() => setLocalToast(null)} aria-label="Dismiss">×</button></div>}
       {localOpen && (
         <LocalRunPanel view={localView} error={localError} onBuild={buildLocally}
@@ -1105,6 +1110,18 @@ function CanvasInner() {
             busy={liveBusy} report={liveReport} error={liveError}
             onRun={(ids, request) => void runJourneysLive(ids, request)}
             onJumpToNode={(id) => setSelectedNodeID(id)} />
+          <details data-testid="local-faults" style={{ borderTop: "1px solid var(--line)", marginTop: 10, paddingTop: 8 }}>
+            <summary><strong style={{ fontSize: 13 }}>Faults on your machine</strong></summary>
+            {!localView?.timeline.hasEnvironment ? <p style={{ fontSize: 12 }}>Build the environment first.</p>
+              : nodes.filter((n) => n.data.appLink).length === 0 ? <p style={{ fontSize: 12 }}>Link an app to a box first.</p>
+              : <FaultTester sessionID={sessionIDRef.current} apps={nodes.filter((n) => n.data.appLink).map((n) => ({ id: n.id, label: n.data.label }))} />}
+          </details>
+          <details data-testid="local-loads" style={{ borderTop: "1px solid var(--line)", marginTop: 10, paddingTop: 8 }}>
+            <summary><strong style={{ fontSize: 13 }}>Load test on your machine</strong></summary>
+            {!localView?.timeline.hasEnvironment ? <p style={{ fontSize: 12 }}>Build the environment first.</p>
+              : nodes.filter((n) => n.data.appLink).length === 0 ? <p style={{ fontSize: 12 }}>Link an app to a box first.</p>
+              : <LoadTester sessionID={sessionIDRef.current} apps={nodes.filter((n) => n.data.appLink).map((n) => ({ id: n.id, label: n.data.label }))} />}
+          </details>
         </LocalRunPanel>
       )}
       {mode === "report" ? (
@@ -1160,6 +1177,7 @@ function CanvasInner() {
             </button>
           )}
           <button onClick={() => void followTraffic()} disabled={simBusy || journeys.length === 0} data-testid="follow-traffic" title={journeys.length ? "Follow a journey hop by hop using the simulation results" : "Add a journey in Workload to follow traffic"}>Follow traffic <span aria-hidden>→</span></button>
+          {caps.canEditDesign && <button onClick={() => setShowExport(true)} disabled={nodes.length === 0} data-testid="open-export" title="Export this design as an infrastructure repository with tests">Export repo</button>}
           {caps.canEditDesign && <button onClick={() => { setLocalOpen(true); }} data-testid="open-local-run" aria-pressed={localOpen} title="Build this design on a local AWS and watch it come up">Local environment</button>}
           {caps.canEditDesign && <button onClick={clearArchitecture} disabled={templateLoading || simBusy || nodes.length === 0} data-testid="clear-architecture" title="Clear all services, connections and template workload">Clear design</button>}
           {caps.canEditDesign && <button onClick={arrangeCanvas} data-testid="arrange-canvas" title="Arrange services in the direction of traffic">Arrange</button>}

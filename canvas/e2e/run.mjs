@@ -52,6 +52,16 @@ function stopAll() {
     try { process.kill(-c.pid, "SIGTERM"); } catch {}
   }
 }
+// A run killed mid-build leaves the local lab's containers and network behind (the runner never got
+// to retire them), and the next run then fails on "container name already in use". Only our own
+// preflight-* names are touched, and only after the runner has been told to stop.
+function sweepLab() {
+  const sh = (args) => spawnSync("docker", args, { encoding: "utf8" });
+  const names = sh(["ps", "-a", "--filter", "name=^preflight-", "--format", "{{.Names}}"]).stdout?.split("\n").filter(Boolean) ?? [];
+  if (names.length) sh(["rm", "-f", ...names]);
+  const nets = sh(["network", "ls", "--filter", "name=^preflight-net-", "--format", "{{.Name}}"]).stdout?.split("\n").filter(Boolean) ?? [];
+  if (nets.length) sh(["network", "rm", ...nets]);
+}
 process.on("exit", stopAll);
 process.on("SIGINT", () => { stopAll(); process.exit(130); });
 
@@ -79,7 +89,7 @@ try {
     env.PREFLIGHT_REASOND_URL = `http://localhost:${stubPort}`;
     // PC-181: the REAL runner (P3), for the Settings screen's "Test connection". Loopback only.
     const runnerPort = "8097";
-    start("runnerd", "go", ["run", "./cmd/runnerd"], { cwd: root, env: { ...process.env, PREFLIGHT_RUNNERD_PORT: runnerPort } });
+    start("runnerd", "go", ["run", "./cmd/runnerd"], { cwd: root, env: { ...process.env, PREFLIGHT_RUNNERD_PORT: runnerPort, PREFLIGHT_EXPORT_ALLOW_FILE_REMOTES: "1" } });
     env.PREFLIGHT_RUNNERD_URL = `http://127.0.0.1:${runnerPort}`;
     process.env.RUNNERD_URL = env.PREFLIGHT_RUNNERD_URL;
     start("assessd", "go", ["run", "./cmd/assessd"], { cwd: root, env });
@@ -108,5 +118,6 @@ try {
   process.exitCode = failed === 0 ? 0 : 1;
 } finally {
   stopAll();
+  if (spawnServers) sweepLab();
   if (tmp) rmSync(tmp, { recursive: true, force: true });
 }

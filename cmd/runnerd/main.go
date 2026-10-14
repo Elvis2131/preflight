@@ -122,7 +122,8 @@ func main() {
 	mux.Handle("/v1/floci/check", locallab.NewCheckHandler(nil))
 	// PC-173: the local-run service. P1 submits designs here and reads back one ordered event log;
 	// P3 owns every Docker, OpenTofu and Floci action (ADR-007 section 6).
-	localRuns := &pipeline.Service{}
+	// Pushing an export to a local repository path is for tests only (PC-177); the product pushes to https and ssh remotes.
+	localRuns := &pipeline.Service{AllowFileRemotes: os.Getenv("PREFLIGHT_EXPORT_ALLOW_FILE_REMOTES") == "1"}
 	mux.Handle("/v1/local/", localRuns.Handler())
 	srv := &http.Server{Addr: "127.0.0.1:" + port, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	go func() {

@@ -68,8 +68,26 @@ func main() {
 			return
 		}
 		s0 := req.Snippets[0]
+		pattern, title := "no_circuit_breaker", "STUB: dependency calls are not guarded"
+		for _, sn := range req.Snippets {
+			// A connection pool in the code: the stand-in suspects it is oversized (PC-175's load test judges that).
+			if strings.Contains(sn.Purpose, "connection pool") {
+				s0, pattern, title = sn, "oversized_pool", "STUB: the connection pool may be oversized"
+				break
+			}
+		}
+		for _, sn := range req.Snippets {
+			if pattern != "no_circuit_breaker" {
+				break
+			}
+			// An outbound call in the code: the stand-in suspects it has no timeout (PC-174's fault test judges that).
+			if strings.Contains(sn.Purpose, "outbound call") {
+				s0, pattern, title = sn, "no_timeout", "STUB: the call to AWS may have no timeout"
+				break
+			}
+		}
 		answer, _ := json.Marshal(map[string]any{"hypotheses": []any{
-			map[string]any{"pattern": "no_circuit_breaker", "title": "STUB: dependency calls are not guarded", "explanation": "STUB explanation for " + s0.Path + ".",
+			map[string]any{"pattern": pattern, "title": title, "explanation": "STUB explanation for " + s0.Path + ".",
 				"citations": []any{map[string]any{"path": s0.Path, "start_line": s0.StartLine, "end_line": s0.StartLine}}},
 			map[string]any{"pattern": "no_timeout", "title": "STUB: invented citation", "explanation": "STUB.",
 				"citations": []any{map[string]any{"path": "does/not/exist.py", "start_line": 1, "end_line": 2}}},

@@ -936,3 +936,139 @@ export async function runLiveJourneys(sessionID: string, versionNumber: number, 
   if (!res.ok) throw await localError(res);
   return res.json();
 }
+
+// ---- PC-174: local fault injection ---------------------------------------------------------
+// Mirrors server/faultslocal.go. The server decides outcomes and records them against
+// hypotheses; the canvas shows the observation and the evidence.
+
+export interface LocalFault { kind: string; latencyMs?: number; jitterMs?: number; dropPercent?: number; rateKBps?: number; deadAfterMs?: number }
+
+export interface FaultObservation { status: number; ms: number; error?: string; timedOut?: boolean }
+
+export interface LocalFaultResult {
+  fault: LocalFault;
+  nodeId: string;
+  baseline: FaultObservation;
+  during: FaultObservation;
+  after: FaultObservation;
+  pattern?: string;
+  outcome: "confirmed" | "not_confirmed" | "inconclusive";
+  evidence: string;
+  label: string;
+  startedAt: string;
+}
+
+export interface LocalFaultReport { result: LocalFaultResult; hypothesis?: CodeHypothesis; recorded: boolean; notes?: string[] }
+
+export interface FaultCatalog {
+  faults: { kind: string; name: string; description: string; params?: string[] }[];
+  unsupported: { id: string; name: string; reason: string }[];
+  scope: string;
+}
+
+export function getFaultCatalog(baseURL: string = ASSESSD_BASE_URL): Promise<FaultCatalog> {
+  return getJSON(`${baseURL}/catalog/local-faults`);
+}
+
+export async function runLocalFault(sessionID: string, body: { nodeId?: string; fault: LocalFault; request: LiveRequest; hypothesisId?: string }, baseURL: string = ASSESSD_BASE_URL): Promise<LocalFaultReport> {
+  const res = await fetch(`${baseURL}/sessions/${sessionID}/faults/local`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  if (!res.ok) throw await localError(res);
+  return res.json();
+}
+
+// ---- PC-175: local load tests --------------------------------------------------------------
+// Mirrors validate/loadtest (the runner's result, passed through by server/loadlocal.go) plus what
+// P1 adds. Every figure is what this machine did; none is a performance claim.
+
+export interface LoadPlan { shape: "ramp" | "spike" | "soak"; concurrency: number; seconds: number; request: LiveRequest }
+
+export interface LoadSample {
+  t: number; requests: number; errors: number; avgMs: number; p95Ms: number; vus: number;
+  appCpuPercent: number; appMemMiB: number; genCpuPercent: number; appConnections: number;
+}
+
+export interface LoadTotals {
+  requests: number; errors: number; errorRate: number; medianMs: number; p95Ms: number; peakVus: number;
+  droppedIterations: number; peakConnections: number; peakAppCpuPercent: number; peakAppMemMiB: number;
+}
+
+export interface LoadResult {
+  runId: string;
+  nodeId: string;
+  status: "running" | "done" | "failed" | "cancelled";
+  error?: string;
+  plan: LoadPlan;
+  samples: LoadSample[];
+  totals: LoadTotals;
+  generatorCheck: { claimTiming: boolean; reasons: string[]; generatorAvgCpuPercent: number; medianMs: number; droppedIterations: number };
+  costs: { available: boolean; cpuMsPerRequest: number; peakMemMiB: number; connectionsPerUser: number; tag: string; why: string };
+  pattern?: string;
+  verdict?: { outcome: "confirmed" | "not_confirmed" | "inconclusive"; evidence: string };
+  label: string;
+  hypothesisId?: string;
+  recorded?: boolean;
+  hypothesis?: CodeHypothesis;
+  acceptedCosts?: { runId: string; tag: string };
+}
+
+export async function startLocalLoad(sessionID: string, body: { nodeId?: string; plan: LoadPlan; hypothesisId?: string; declaredConnectionLimit?: number }, baseURL: string = ASSESSD_BASE_URL): Promise<string> {
+  const res = await fetch(`${baseURL}/sessions/${sessionID}/loadtests/local`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!res.ok) throw await localError(res);
+  return (await res.json()).runId as string;
+}
+
+export function getLocalLoad(sessionID: string, runID: string, baseURL: string = ASSESSD_BASE_URL): Promise<LoadResult> {
+  return getJSON(`${baseURL}/sessions/${sessionID}/loadtests/local/${runID}`);
+}
+
+export async function cancelLocalLoad(sessionID: string, runID: string, baseURL: string = ASSESSD_BASE_URL): Promise<void> {
+  const res = await fetch(`${baseURL}/sessions/${sessionID}/loadtests/local/${runID}/cancel`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  if (!res.ok) throw await localError(res);
+}
+
+export async function acceptLocalCosts(sessionID: string, runID: string, baseURL: string = ASSESSD_BASE_URL): Promise<void> {
+  const res = await fetch(`${baseURL}/sessions/${sessionID}/loadtests/local/${runID}/accept-costs`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  if (!res.ok) throw await localError(res);
+}
+
+// ---- PC-177: export as an infrastructure repository ----------------------------------------
+// Mirrors server/exportrepo.go. The server builds the repository, has the runner check it, and
+// withholds it when a check fails; the canvas only shows the steps and offers what is allowed.
+
+export type ExportStatus = "needs_acknowledgement" | "checking" | "failed" | "needs_unverified_acknowledgement" | "ready";
+
+export interface ExportStep { id: string; label: string; tool?: string; status: "running" | "passed" | "failed" | "not_verified"; detail?: string; durationMs?: number }
+
+export interface ExportView {
+  id?: string;
+  status: ExportStatus;
+  omitted: { node_id: string; service_id?: string; reason: string; dropped_edges?: string[] }[];
+  steps: ExportStep[];
+  unverified: string[];
+  checks: string[];
+  files: string[];
+}
+
+export async function startExport(sessionID: string, body: { canvas: CanvasDocument; name?: string; version_number?: number; acknowledgeOmitted?: boolean }, baseURL: string = ASSESSD_BASE_URL): Promise<ExportView> {
+  const res = await fetch(`${baseURL}/sessions/${sessionID}/export/repo`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!res.ok) throw await localError(res);
+  return res.json();
+}
+
+export function getExport(sessionID: string, exportID: string, baseURL: string = ASSESSD_BASE_URL): Promise<ExportView> {
+  return getJSON(`${baseURL}/sessions/${sessionID}/export/repo/${exportID}`);
+}
+
+export async function acknowledgeExport(sessionID: string, exportID: string, baseURL: string = ASSESSD_BASE_URL): Promise<void> {
+  const res = await fetch(`${baseURL}/sessions/${sessionID}/export/repo/${exportID}/acknowledge`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  if (!res.ok) throw await localError(res);
+}
+
+export async function pushExport(sessionID: string, exportID: string, repo: string, branch: string, baseURL: string = ASSESSD_BASE_URL): Promise<void> {
+  const res = await fetch(`${baseURL}/sessions/${sessionID}/export/repo/${exportID}/push`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repo, branch }) });
+  if (!res.ok) throw await localError(res);
+}
+
+export const exportDownloadURL = (sessionID: string, exportID: string, baseURL: string = ASSESSD_BASE_URL) => `${baseURL}/sessions/${sessionID}/export/repo/${exportID}/download.zip`;

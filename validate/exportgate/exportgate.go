@@ -1,0 +1,396 @@
+// Package exportgate checks an exported repository before it is handed over (PC-177). It runs in
+// P3. The export is the bundle that ran on the local lab; the gate proves that what is about to be
+// given away still passes its own steps:
+//
+//  1. under OpenTofu and under Terraform (when installed): fmt -check, init, validate, test;
+//  2. tflint (when installed);
+//  3. applied to a fresh Floci, the local AWS, through the same lab the design was built with.
+//
+// A failed step blocks the export. A step that could not run at all (a tool is not installed, the
+// design cannot be applied locally) is reported as such, "not verified", and is never counted as a
+// pass; the person decides whether to export knowing that. No cloud credentials are used or needed:
+// the offline steps run with a minimal environment and a mocked provider, and the apply step talks
+// only to the local AWS, guarded as the lab always is.
+package exportgate
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"preflight/applyerr"
+	"preflight/generate"
+	"preflight/validate/locallab"
+)
+
+// Status of one step.
+type Status string
+
+const (
+	Running     Status = "running"
+	Passed      Status = "passed"
+	Failed      Status = "failed"
+	NotVerified Status = "not_verified" // the step could not run; nothing is claimed
+)
+
+// Step is one check and what happened.
+type Step struct {
+	ID     string `json:"id"`
+	Label  string `json:"label"`
+	Tool   string `json:"tool,omitempty"`
+	Status Status `json:"status"`
+	// Detail is why a step failed or was not verified, in words, with the tool's own output trimmed and scrubbed.
+	Detail     string `json:"detail,omitempty"`
+	DurationMs int64  `json:"durationMs,omitempty"`
+}
+
+// Result is the gate so far.
+type Result struct {
+	Done  bool   `json:"done"`
+	Steps []Step `json:"steps"`
+	// Passed: every step that ran passed and none failed. Unverified lists the steps that could not
+	// run; the export needs the person's acknowledgement of those.
+	Passed     bool     `json:"passed"`
+	Unverified []string `json:"unverified"`
+}
+
+// Runner runs one external command with exactly env.
+type Runner interface {
+	Run(ctx context.Context, dir string, env []string, out io.Writer, name string, args ...string) error
+}
+
+// Options configures a run.
+type Options struct {
+	// Runner runs tofu, terraform and tflint; nil means the real ones.
+	Runner Runner
+	// LookPath finds a tool; nil means exec.LookPath.
+	LookPath func(string) (string, error)
+	// Apply replaces the apply-to-Floci step in tests; nil means the real lab. It returns the lab's
+	// error code ("" when none) and detail along with the error.
+	Apply func(ctx context.Context, files map[string][]byte, o Options) (code, detail string, err error)
+	// Addresses maps canvas node IDs to resource addresses (for the lab's error reporting).
+	Addresses map[string]string
+	// ExternalEndpoint, if set, is the Floci server to apply to instead of a container.
+	ExternalEndpoint string
+	// PluginCache is shared by the tools so the AWS provider is downloaded once.
+	PluginCache string
+	// RunID names the lab's container.
+	RunID string
+}
+
+type execRunner struct{}
+
+func (execRunner) Run(ctx context.Context, dir string, env []string, out io.Writer, name string, args ...string) error {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = dir, env, out, out
+	return cmd.Run()
+}
+
+// Gate runs the steps in the background and can be read while it works.
+type Gate struct {
+	mu  sync.Mutex
+	res Result
+}
+
+// Snapshot returns the gate as it stands.
+func (g *Gate) Snapshot() Result {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	r := g.res
+	r.Steps = append([]Step(nil), g.res.Steps...)
+	r.Unverified = append([]string(nil), g.res.Unverified...)
+	return r
+}
+
+func (g *Gate) begin(s Step) int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	s.Status = Running
+	g.res.Steps = append(g.res.Steps, s)
+	return len(g.res.Steps) - 1
+}
+
+func (g *Gate) end(i int, st Status, detail string, took time.Duration) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.res.Steps[i].Status, g.res.Steps[i].Detail, g.res.Steps[i].DurationMs = st, detail, took.Milliseconds()
+}
+
+func (g *Gate) finish() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.res.Done, g.res.Passed, g.res.Unverified = true, true, []string{}
+	for _, s := range g.res.Steps {
+		switch s.Status {
+		case Failed, Running:
+			g.res.Passed = false
+		case NotVerified:
+			g.res.Unverified = append(g.res.Unverified, s.Label)
+		}
+	}
+}
+
+// allowedFile reports whether an export file may be written to the gate's working directory.
+func allowedFile(name string) bool {
+	if name == "" || strings.HasPrefix(name, "/") || strings.Contains(name, "\\") || path.Clean(name) != name || strings.HasPrefix(name, "..") {
+		return false
+	}
+	for _, seg := range strings.Split(name, "/") {
+		if seg == ".." || seg == "." || seg == "" {
+			return false
+		}
+	}
+	return true
+}
+
+// Start runs the gate on files in the background.
+func Start(parent context.Context, files map[string][]byte, o Options) (*Gate, error) {
+	for name := range files {
+		if !allowedFile(name) {
+			return nil, fmt.Errorf("exportgate: %q is not a usable file name", name)
+		}
+	}
+	if o.Runner == nil {
+		o.Runner = execRunner{}
+	}
+	if o.LookPath == nil {
+		o.LookPath = exec.LookPath
+	}
+	if o.RunID == "" {
+		o.RunID = fmt.Sprintf("export-%d", time.Now().UnixNano())
+	}
+	g := &Gate{}
+	ctx := context.WithoutCancel(parent)
+	cp := make(map[string][]byte, len(files))
+	for k, v := range files {
+		cp[k] = append([]byte(nil), v...)
+	}
+	go func() {
+		defer g.finish()
+		g.run(ctx, cp, o)
+	}()
+	return g, nil
+}
+
+func (o Options) env(dir string) []string {
+	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "TF_IN_AUTOMATION=1", "TF_INPUT=0", "CHECKPOINT_DISABLE=1", "AWS_EC2_METADATA_DISABLED=true"}
+	if o.PluginCache != "" {
+		env = append(env, "TF_PLUGIN_CACHE_DIR="+o.PluginCache)
+	}
+	return env
+}
+
+func trimmed(s string) string {
+	s = strings.TrimSpace(applyerr.NewScrubber(nil).Scrub(s))
+	lines := strings.Split(s, "\n")
+	if len(lines) > 12 {
+		lines = lines[len(lines)-12:]
+	}
+	s = strings.Join(lines, "\n")
+	if len(s) > 1500 {
+		s = s[len(s)-1500:]
+	}
+	return s
+}
+
+func (g *Gate) run(ctx context.Context, files map[string][]byte, o Options) {
+	dir, err := os.MkdirTemp("", "preflight-exportgate-*")
+	if err != nil {
+		i := g.begin(Step{ID: "prepare", Label: "Prepare a working copy"})
+		g.end(i, Failed, "could not create a working directory", 0)
+		return
+	}
+	defer os.RemoveAll(dir)
+	for name, data := range files {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil || os.WriteFile(p, data, 0o644) != nil {
+			i := g.begin(Step{ID: "prepare", Label: "Prepare a working copy"})
+			g.end(i, Failed, "could not write the exported files", 0)
+			return
+		}
+	}
+	env := o.env(dir)
+
+	// 1. Each tool through the same four steps.
+	for _, tool := range []string{"tofu", "terraform"} {
+		display := map[string]string{"tofu": "OpenTofu", "terraform": "Terraform"}[tool]
+		if _, err := o.LookPath(tool); err != nil {
+			for _, st := range []string{"fmt", "init", "validate", "test"} {
+				i := g.begin(Step{ID: tool + "-" + st, Label: display + ": " + stepLabel(st), Tool: tool})
+				g.end(i, NotVerified, display+" is not installed on this machine, so this was not run here. The exported CI workflow runs it.", 0)
+			}
+			continue
+		}
+		steps := []struct {
+			id   string
+			args []string
+		}{
+			{"fmt", []string{"fmt", "-check", "-recursive", "-no-color"}},
+			{"init", []string{"init", "-backend=false", "-input=false", "-no-color"}},
+			{"validate", []string{"validate", "-no-color"}},
+			{"test", []string{"test", "-no-color"}},
+		}
+		failed := false
+		for _, st := range steps {
+			i := g.begin(Step{ID: tool + "-" + st.id, Label: display + ": " + stepLabel(st.id), Tool: tool})
+			if failed { // a failed init makes the rest meaningless
+				g.end(i, NotVerified, "Skipped because an earlier step failed.", 0)
+				continue
+			}
+			var out bytes.Buffer
+			began := time.Now()
+			if err := o.Runner.Run(ctx, dir, env, &out, tool, st.args...); err != nil {
+				g.end(i, Failed, trimmed(out.String()), time.Since(began))
+				if st.id == "init" {
+					failed = true // validate and test need an initialised directory
+				}
+				continue
+			}
+			g.end(i, Passed, "", time.Since(began))
+		}
+	}
+
+	// 2. Lint.
+	i := g.begin(Step{ID: "tflint", Label: "tflint", Tool: "tflint"})
+	if _, err := o.LookPath("tflint"); err != nil {
+		g.end(i, NotVerified, "tflint is not installed on this machine, so this was not run here. The exported CI workflow runs it.", 0)
+	} else {
+		var out bytes.Buffer
+		began := time.Now()
+		if err := o.Runner.Run(ctx, dir, env, &out, "tflint", "--no-color"); err != nil {
+			g.end(i, Failed, trimmed(out.String()), time.Since(began))
+		} else {
+			g.end(i, Passed, "", time.Since(began))
+		}
+	}
+
+	// 3. A fresh Floci.
+	g.applyToFloci(ctx, files, o)
+}
+
+func stepLabel(id string) string {
+	return map[string]string{"fmt": "formatting (fmt -check)", "init": "init", "validate": "validate", "test": "the exported tests"}[id]
+}
+
+// labApply applies the export's resource code to a fresh local AWS through the lab.
+func labApply(ctx context.Context, files map[string][]byte, o Options) (string, string, error) {
+	root := map[string][]byte{}
+	for name, data := range files {
+		if !strings.Contains(name, "/") && strings.HasSuffix(name, ".tf") {
+			root[name] = data
+		}
+	}
+	var lastErr *locallab.EventError
+	var mu sync.Mutex
+	lab := locallab.NewLab(o.RunID, func(e locallab.Event) {
+		if e.Error != nil {
+			mu.Lock()
+			lastErr = e.Error
+			mu.Unlock()
+		}
+	})
+	lab.ExternalEndpoint = o.ExternalEndpoint
+	_, err := lab.Up(ctx, generate.Bundle{Files: root, Addresses: o.Addresses})
+	bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
+	defer cancel()
+	_ = lab.Down(bg) // Down is safe after a failed Up and removes the container either way
+	if err == nil {
+		return "", "", nil
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if lastErr != nil {
+		return lastErr.Code, lastErr.Detail, err
+	}
+	return "", err.Error(), err
+}
+
+func (g *Gate) applyToFloci(ctx context.Context, files map[string][]byte, o Options) {
+	i := g.begin(Step{ID: "floci-apply", Label: "Apply to a fresh local AWS (Floci)", Tool: "floci"})
+	began := time.Now()
+	apply := o.Apply
+	if apply == nil {
+		apply = labApply
+	}
+	code, detail, err := apply(ctx, files, o)
+	if err == nil {
+		g.end(i, Passed, "", time.Since(began))
+		return
+	}
+	detail = trimmed(detail)
+	switch code {
+	case locallab.CodeApplyFailed, locallab.CodeInitFailed:
+		g.end(i, Failed, detail, time.Since(began))
+	case locallab.CodeInputsMissing, locallab.CodeStaticCheckFailed, locallab.CodeFlociUnavailable, locallab.CodeGuardRefused:
+		g.end(i, NotVerified, "This design could not be applied to a local AWS here: "+detail, time.Since(began))
+	default:
+		g.end(i, NotVerified, "The apply to a local AWS did not complete: "+detail, time.Since(began))
+	}
+}
+
+// Registry holds recent gates by id.
+type Registry struct {
+	mu    sync.Mutex
+	gates map[string]*Gate
+	order []string
+	n     int
+}
+
+// Begin starts a gate and files it under a new id; the oldest are forgotten after 8.
+func (r *Registry) Begin(ctx context.Context, files map[string][]byte, o Options) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.gates == nil {
+		r.gates = map[string]*Gate{}
+	}
+	for _, id := range r.order {
+		if s := r.gates[id].Snapshot(); !s.Done {
+			return "", errors.New("another export check is running; wait for it to finish")
+		}
+	}
+	r.n++
+	id := fmt.Sprintf("eg%d", r.n)
+	o.RunID = "export-" + id
+	g, err := Start(ctx, files, o)
+	if err != nil {
+		return "", err
+	}
+	r.gates[id] = g
+	r.order = append(r.order, id)
+	for len(r.order) > 8 {
+		delete(r.gates, r.order[0])
+		r.order = r.order[1:]
+	}
+	return id, nil
+}
+
+// Get returns a gate's state.
+func (r *Registry) Get(id string) (Result, bool) {
+	r.mu.Lock()
+	g := r.gates[id]
+	r.mu.Unlock()
+	if g == nil {
+		return Result{}, false
+	}
+	return g.Snapshot(), true
+}
+
+// SortedFiles lists file names in a stable order (for callers that zip them).
+func SortedFiles(files map[string][]byte) []string {
+	out := make([]string, 0, len(files))
+	for k := range files {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}

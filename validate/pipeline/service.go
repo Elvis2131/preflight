@@ -34,6 +34,8 @@ import (
 	awsprovider "preflight/providers/aws"
 	"preflight/validate/appbuild"
 	"preflight/validate/apprun"
+	"preflight/validate/exportgate"
+	"preflight/validate/loadtest"
 	"preflight/validate/locallab"
 )
 
@@ -67,6 +69,12 @@ type StateResponse struct {
 
 // Service runs local environments for many sessions.
 type Service struct {
+	// ExportOptions is the base configuration of export checks (PC-177); the zero value is production.
+	ExportOptions exportgate.Options
+	// AllowFileRemotes lets an export be pushed to a local repository path. Off in the product.
+	AllowFileRemotes bool
+	exports          exportgate.Registry
+
 	Debounce time.Duration // default locallab.DefaultDebounce
 	// Replaceable for tests; nil means the real ones.
 	NewLab      func(runID string, emit func(locallab.Event)) *locallab.Lab
@@ -84,6 +92,9 @@ type session struct {
 	log *eventLog
 
 	mu sync.Mutex
+	// faultMu allows one fault test at a time (the proxy is shared).
+	faultMu sync.Mutex
+	loads   *loadtest.Registry
 	// live is the newest finished environment's description, for journeys (PC-172).
 	live *LiveEnv
 }
@@ -212,6 +223,11 @@ func (s *Service) Stop(ctx context.Context, id string) error {
 	if ss == nil {
 		return nil
 	}
+	ss.mu.Lock()
+	if ss.loads != nil {
+		ss.loads.CancelAll() // a load test must not outlive the containers it hits
+	}
+	ss.mu.Unlock()
 	err := ss.mgr.Close(ctx)
 	ss.log.close()
 	return err
@@ -359,6 +375,84 @@ func (s *Service) Handler() http.Handler {
 			return
 		}
 		writeJSON(w, http.StatusOK, resp)
+	}))
+	mux.HandleFunc("POST /v1/local/sessions/{id}/faults", guard(func(w http.ResponseWriter, r *http.Request) {
+		var req FaultRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+			http.Error(w, "invalid body", http.StatusBadRequest)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Minute)
+		defer cancel()
+		res, err := s.RunFault(ctx, r.PathValue("id"), req)
+		if err != nil {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	}))
+	mux.HandleFunc("POST /v1/local/sessions/{id}/loadtests", guard(func(w http.ResponseWriter, r *http.Request) {
+		var req LoadRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+			http.Error(w, "invalid body", http.StatusBadRequest)
+			return
+		}
+		runID, err := s.StartLoad(r.Context(), r.PathValue("id"), req)
+		if err != nil {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]string{"runId": runID})
+	}))
+	mux.HandleFunc("GET /v1/local/sessions/{id}/loadtests/{runId}", guard(func(w http.ResponseWriter, r *http.Request) {
+		res, err := s.LoadState(r.PathValue("id"), r.PathValue("runId"))
+		if err != nil {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	}))
+	mux.HandleFunc("POST /v1/local/sessions/{id}/loadtests/{runId}/cancel", guard(func(w http.ResponseWriter, r *http.Request) {
+		if err := s.CancelLoad(r.PathValue("id"), r.PathValue("runId")); err != nil {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"cancelled": true})
+	}))
+	mux.HandleFunc("POST /v1/local/export/gates", guard(func(w http.ResponseWriter, r *http.Request) {
+		var req ExportGateRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20)).Decode(&req); err != nil {
+			http.Error(w, "invalid body", http.StatusBadRequest)
+			return
+		}
+		id, err := s.StartExportGate(r.Context(), req)
+		if err != nil {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]string{"gateId": id})
+	}))
+	mux.HandleFunc("GET /v1/local/export/gates/{gid}", guard(func(w http.ResponseWriter, r *http.Request) {
+		res, err := s.ExportGateState(r.PathValue("gid"))
+		if err != nil {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	}))
+	mux.HandleFunc("POST /v1/local/export/push", guard(func(w http.ResponseWriter, r *http.Request) {
+		var req ExportPushRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20)).Decode(&req); err != nil {
+			http.Error(w, "invalid body", http.StatusBadRequest)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+		defer cancel()
+		if err := s.PushExport(ctx, req); err != nil {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"pushed": true})
 	}))
 	mux.HandleFunc("POST /v1/local/code/snippets", guard(func(w http.ResponseWriter, r *http.Request) {
 		var req SnippetRequest

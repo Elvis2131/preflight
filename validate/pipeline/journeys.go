@@ -71,16 +71,27 @@ type dockerProber struct {
 }
 
 func (p dockerProber) Do(ctx context.Context, container string, port int, method, path, body string) (int, int64, error) {
-	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
+	return p.DoWait(ctx, container, port, method, path, body, 15*time.Second)
+}
+
+// DoWait is Do with the longest the request may take before curl gives up.
+func (p dockerProber) DoWait(ctx context.Context, container string, port int, method, path, body string, maxWait time.Duration) (int, int64, error) {
+	secs := int(maxWait.Seconds())
+	if secs < 1 {
+		secs = 1
+	}
+	ctx, cancel := context.WithTimeout(ctx, maxWait+25*time.Second)
 	defer cancel()
 	args := []string{"run", "--rm", "--network", p.network, "--label", "preflight.run=" + p.runID, "--security-opt", "no-new-privileges",
-		CurlImage, "-sS", "-m", "15", "-o", "/dev/null", "-w", "%{http_code} %{time_total}", "-X", method}
+		CurlImage, "-sS", "-m", strconv.Itoa(secs), "-o", "/dev/null", "-w", "%{http_code} %{time_total}", "-X", method}
 	if body != "" {
 		args = append(args, "-H", "Content-Type: application/json", "--data-raw", body)
 	}
 	args = append(args, "http://"+container+":"+strconv.Itoa(port)+path)
 	var out bytes.Buffer
+	began := time.Now()
 	if err := p.runner.Run(ctx, "", appbuild.DockerEnv(), &out, "docker", args...); err != nil {
+		elapsed := time.Since(began).Milliseconds()
 		msg := strings.TrimSpace(applyerr.NewScrubber(nil).Scrub(out.String()))
 		if i := strings.LastIndex(msg, "curl:"); i >= 0 {
 			msg = strings.TrimSpace(msg[i:])
@@ -91,7 +102,7 @@ func (p dockerProber) Do(ctx context.Context, container string, port int, method
 		if len(msg) > 200 {
 			msg = msg[:200]
 		}
-		return 0, 0, errors.New(msg)
+		return 0, elapsed, errors.New(msg)
 	}
 	fields := strings.Fields(out.String())
 	if len(fields) < 2 {
@@ -101,8 +112,8 @@ func (p dockerProber) Do(ctx context.Context, container string, port int, method
 	if err != nil {
 		return 0, 0, errors.New("the answer could not be read")
 	}
-	secs, _ := strconv.ParseFloat(fields[len(fields)-1], 64)
-	return status, int64(secs * 1000), nil
+	took, _ := strconv.ParseFloat(fields[len(fields)-1], 64)
+	return status, int64(took * 1000), nil
 }
 
 // flociCounter reads queue depth and table size from Floci with plain, unsigned HTTP (Floci accepts

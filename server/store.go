@@ -52,6 +52,9 @@ type Store struct {
 	localMu        sync.Mutex
 	appendMu       sync.Mutex
 	localRunsState *localRuns
+	// PC-177: exports in progress (guarded by exportMu; created on first use).
+	exportMu sync.Mutex
+	exportSt *exportState
 }
 
 // AttachPricingStore wires PC-117's cost computation into this Store — /assess reads
