@@ -750,3 +750,100 @@ export async function checkFlociConnection(endpoint?: string, baseURL: string = 
   }
   return res.json();
 }
+
+// ---- PC-173: the local run (progress timeline) ---------------------------------------------
+// Mirrors server/timeline.go. The canvas only displays this projection; it never decides what
+// happened, how long a step will take, or whether the environment is usable.
+
+export type RunStatus = "idle" | "running" | "ready" | "failed" | "cancelling" | "cancelled" | "stopped";
+export type StepState = "waiting" | "running" | "done" | "failed" | "skipped";
+
+export interface AIExplanation {
+  what_went_wrong: string;
+  likely_cause: string;
+  suggested_fix: string;
+  cited: string[];
+  label: string;
+  applied: false;
+}
+
+export interface StepFailure {
+  nodeId?: string;
+  address?: string;
+  code: string;
+  explanation?: string;
+  fix?: string;
+  ai?: AIExplanation;
+  aiPending?: boolean;
+  raw: string;
+  logTail?: string[];
+}
+
+export interface TimelineLine { at: string; nodeId?: string; text: string; kind: "info" | "log" | "ok" | "warn" | "error" }
+
+export interface TimelineStep {
+  id: string;
+  label: string;
+  status: StepState;
+  startedAt?: string;
+  finishedAt?: string;
+  durationMs?: number;
+  estimateMs?: number;
+  progress?: { done: number; total: number };
+  detail: TimelineLine[];
+  failures?: StepFailure[];
+}
+
+export interface NodeRunState { state: "waiting" | "building" | "ready" | "failed"; message?: string; failure?: StepFailure }
+
+export interface Timeline {
+  generation: number;
+  status: RunStatus;
+  pendingChanges: boolean;
+  startedAt?: string;
+  finishedAt?: string;
+  steps: TimelineStep[];
+  nodes: Record<string, NodeRunState>;
+  notices: string[];
+  hasEnvironment: boolean;
+}
+
+export interface LocalView { runnerAvailable: boolean; active: boolean; timeline: Timeline }
+
+async function localError(res: Response): Promise<Error> {
+  const text = await res.text();
+  let message = `${res.status} ${res.statusText}`;
+  try {
+    const parsed = JSON.parse(text) as { message?: string };
+    if (parsed.message) message = parsed.message;
+  } catch { /* keep the status line */ }
+  return new Error(message);
+}
+
+export async function submitLocalDesign(sessionID: string, canvas: CanvasDocument, region?: string, baseURL: string = ASSESSD_BASE_URL): Promise<void> {
+  const res = await fetch(`${baseURL}/sessions/${sessionID}/local/design`, {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ canvas, ...(region ? { region } : {}) }),
+  });
+  if (!res.ok) throw await localError(res);
+}
+
+async function postLocal(path: string, sessionID: string, baseURL: string): Promise<void> {
+  const res = await fetch(`${baseURL}/sessions/${sessionID}/local/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  if (!res.ok) throw await localError(res);
+}
+export const cancelLocalRun = (sessionID: string, baseURL: string = ASSESSD_BASE_URL) => postLocal("cancel", sessionID, baseURL);
+export const stopLocalRun = (sessionID: string, baseURL: string = ASSESSD_BASE_URL) => postLocal("stop", sessionID, baseURL);
+
+export function getLocalView(sessionID: string, baseURL: string = ASSESSD_BASE_URL): Promise<LocalView> {
+  return getJSON(`${baseURL}/sessions/${sessionID}/local`);
+}
+
+// streamLocalView follows the server's projected view. The server sends the whole view on every
+// change, so a dropped connection loses nothing: the next message is complete. Returns a closer.
+export function streamLocalView(sessionID: string, onView: (v: LocalView) => void, baseURL: string = ASSESSD_BASE_URL): () => void {
+  const es = new EventSource(`${baseURL}/sessions/${sessionID}/local/stream`);
+  es.addEventListener("view", (e) => {
+    try { onView(JSON.parse((e as MessageEvent).data) as LocalView); } catch { /* a malformed frame is skipped; the next is complete */ }
+  });
+  return () => es.close();
+}

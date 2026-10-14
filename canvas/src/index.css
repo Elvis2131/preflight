@@ -659,3 +659,23 @@ summary:focus-visible {
 .local-coverage-badge[data-coverage="not_emulated"] { border-style: dashed; }
 .local-coverage-note { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0; font-size: 11px; color: var(--muted); }
 .local-coverage-note .local-coverage-badge { margin-left: 0; flex: none; }
+
+/* PC-173: local environment panel */
+.local-run-panel { position: fixed; right: 16px; bottom: 16px; width: min(420px, calc(100vw - 32px)); max-height: 70vh; overflow: auto; z-index: 30;
+  background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; box-shadow: 0 8px 30px rgba(0,0,0,.18); }
+.local-run-panel header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.local-run-steps { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 4px; }
+.local-step-head { display: flex; gap: 8px; align-items: baseline; width: 100%; text-align: left; background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+.local-step-state { font-size: 11px; min-width: 74px; color: var(--muted); }
+.local-step-label { flex: 1; }
+.local-step-time, .local-step-progress { font-size: 11px; color: var(--muted); }
+.local-step-done .local-step-state { color: var(--success-ink); }
+.local-step-failed .local-step-state { color: var(--danger-ink); font-weight: 600; }
+.local-step-running .local-step-state { color: var(--accent); }
+.local-step-body { padding: 6px 8px 2px; font-size: 12px; }
+.local-step-log { margin: 4px 0; padding-left: 16px; }
+.local-step-log li[data-kind="error"] { color: var(--danger-ink); }
+.local-failure pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; }
+.local-failure-ai { border-left: 3px solid var(--purple-ink); padding-left: 8px; margin: 6px 0; }
+.local-run-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.local-toast { position: fixed; top: 16px; right: 16px; z-index: 40; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; display: flex; gap: 10px; }

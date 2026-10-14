@@ -1,0 +1,81 @@
+package pipeline_test
+
+import (
+	"encoding/json"
+	"reflect"
+	"sort"
+	"testing"
+
+	"preflight/server"
+	"preflight/validate/locallab"
+)
+
+// P1 may not import validate/, so server.LabEvent mirrors locallab.Event by hand. This test lives
+// here, outside assessd's dependency graph, and fails when the two drift apart.
+func TestLabEventMirrorsLocallabEvent(t *testing.T) {
+	jsonKeys := func(v any) []string {
+		var out []string
+		rt := reflect.TypeOf(v)
+		for i := 0; i < rt.NumField(); i++ {
+			tag := rt.Field(i).Tag.Get("json")
+			name := tag
+			for j := range tag {
+				if tag[j] == ',' {
+					name = tag[:j]
+					break
+				}
+			}
+			out = append(out, name+"|"+rt.Field(i).Type.String())
+		}
+		sort.Strings(out)
+		return out
+	}
+	norm := func(in []string) []string {
+		out := make([]string, len(in))
+		for i, s := range in {
+			// Phase/Step/StepStatus are typed strings in locallab and plain strings in P1.
+			for _, pair := range [][2]string{{"locallab.Phase", "string"}, {"locallab.StepStatus", "string"}, {"locallab.Step", "string"}, {"locallab.EventError", "server.LabEventError"}} {
+				s = replace(s, pair[0], pair[1])
+			}
+			out[i] = s
+		}
+		return out
+	}
+	if a, b := norm(jsonKeys(locallab.Event{})), jsonKeys(server.LabEvent{}); !reflect.DeepEqual(a, b) {
+		t.Errorf("locallab.Event and server.LabEvent have drifted:\n locallab: %v\n server:   %v", a, b)
+	}
+	if a, b := jsonKeys(locallab.EventError{}), jsonKeys(server.LabEventError{}); !reflect.DeepEqual(a, b) {
+		t.Errorf("EventError drifted:\n %v\n %v", a, b)
+	}
+	// A real event survives the trip through the mirror unchanged.
+	in := locallab.Event{RunID: "r", Seq: 3, Generation: 2, Phase: locallab.PhaseAppFailed, Step: locallab.StepBuild, StepStatus: locallab.StepRunning,
+		NodeID: "a", Message: "m", Image: "i", LogTail: []string{"x"}, Error: &locallab.EventError{Code: "c", Resource: "r", Detail: "d"}}
+	raw, _ := json.Marshal(in)
+	var mid server.LabEvent
+	if err := json.Unmarshal(raw, &mid); err != nil {
+		t.Fatal(err)
+	}
+	back, _ := json.Marshal(mid)
+	if string(raw) != string(back) {
+		t.Errorf("round trip changed the event:\n %s\n %s", raw, back)
+	}
+}
+
+func replace(s, old, new string) string {
+	for {
+		i := indexOf(s, old)
+		if i < 0 {
+			return s
+		}
+		s = s[:i] + new + s[i+len(old):]
+	}
+}
+
+func indexOf(s, sub string) int {
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if s[i:i+len(sub)] == sub {
+			return i
+		}
+	}
+	return -1
+}

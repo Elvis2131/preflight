@@ -1,0 +1,329 @@
+package pipeline_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"preflight/core"
+	"preflight/generate"
+	awsprovider "preflight/providers/aws"
+	"preflight/validate"
+	"preflight/validate/locallab"
+	"preflight/validate/pipeline"
+)
+
+// fakeFloci answers the lab's health and identity checks as the pinned Floci.
+func fakeFloci(t *testing.T) int {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/_floci/health" {
+			fmt.Fprintf(w, `{"version":%q}`, validate.FlociVersion())
+			return
+		}
+		fmt.Fprint(w, `<GetCallerIdentityResponse><GetCallerIdentityResult><Account>000000000000</Account></GetCallerIdentityResult></GetCallerIdentityResponse>`)
+	}))
+	t.Cleanup(srv.Close)
+	_, p, _ := net.SplitHostPort(strings.TrimPrefix(srv.URL, "http://"))
+	port, _ := strconv.Atoi(p)
+	return port
+}
+
+// labRunner is tofu and docker for the lab: apply reports each resource, output reports queue urls.
+type labRunner struct {
+	mu    sync.Mutex
+	calls [][]string
+	addrs map[string]string
+}
+
+func (r *labRunner) Run(_ context.Context, _ string, _ []string, out io.Writer, name string, args ...string) error {
+	r.mu.Lock()
+	r.calls = append(r.calls, append([]string{name}, args...))
+	addrs := r.addrs
+	r.mu.Unlock()
+	if name != "tofu" {
+		return nil
+	}
+	switch args[0] {
+	case "version":
+		io.WriteString(out, `{"terraform_version":"1.13.1"}`)
+	case "apply":
+		for _, a := range addrs {
+			typ, _, _ := strings.Cut(a, ".")
+			fmt.Fprintf(out, `{"type":"planned_change","change":{"action":"create","resource":{"addr":%q,"resource_type":%q}}}`+"\n", a, typ)
+		}
+		for _, a := range addrs {
+			typ, _, _ := strings.Cut(a, ".")
+			fmt.Fprintf(out, `{"type":"apply_start","hook":{"resource":{"addr":%q,"resource_type":%q}}}`+"\n", a, typ)
+			fmt.Fprintf(out, `{"type":"apply_complete","hook":{"resource":{"addr":%q,"resource_type":%q},"elapsed_seconds":0.5}}`+"\n", a, typ)
+		}
+	case "output":
+		fmt.Fprint(out, `{"sqs_queue_jobs_url":{"value":"http://localhost:4566/000000000000/jobs"}}`)
+	}
+	return nil
+}
+
+func (r *labRunner) count(name, sub string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := 0
+	for _, c := range r.calls {
+		if c[0] == name && len(c) > 1 && c[1] == sub {
+			n++
+		}
+	}
+	return n
+}
+
+func queueDoc() core.CanvasDocument {
+	return core.CanvasDocument{Nodes: []core.CanvasNode{
+		{ID: "jobs", Type: core.NodeTypeQueueStream, Label: "Jobs", Capability: map[string]string{}, ServiceID: "aws_sqs_queue"},
+	}}
+}
+
+func newService(t *testing.T, doc core.CanvasDocument) (*pipeline.Service, *labRunner) {
+	t.Helper()
+	reg, err := awsprovider.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := generate.Generate(doc, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &labRunner{addrs: b.Addresses}
+	s := &pipeline.Service{Debounce: 30 * time.Millisecond, BuildRunner: nil, RunRunner: &dockerOK{}}
+	s.NewLab = func(runID string, emit func(locallab.Event)) *locallab.Lab {
+		l := locallab.NewLab(runID, emit)
+		l.Runner, l.Port, l.StartTimeout = r, fakeFloci(t), 5*time.Second
+		return l
+	}
+	t.Cleanup(func() { s.Close(context.Background()) })
+	return s, r
+}
+
+type dockerOK struct{}
+
+func (dockerOK) Run(context.Context, string, []string, io.Writer, string, ...string) error {
+	return nil
+}
+
+// wait polls the log until pred holds for the events so far.
+func wait(t *testing.T, s *pipeline.Service, id string, pred func([]locallab.Event) bool) []locallab.Event {
+	t.Helper()
+	var all []locallab.Event
+	after := 0
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		resp := s.Events(context.Background(), id, after, 500*time.Millisecond)
+		all = append(all, resp.Events...)
+		after = resp.Next
+		if pred(all) {
+			return all
+		}
+	}
+	t.Fatalf("timed out; saw phases %v", phases(all))
+	return nil
+}
+
+func phases(evs []locallab.Event) []string {
+	var out []string
+	for _, e := range evs {
+		out = append(out, string(e.Phase))
+	}
+	return out
+}
+
+func has(evs []locallab.Event, p locallab.Phase) bool {
+	for _, e := range evs {
+		if e.Phase == p {
+			return true
+		}
+	}
+	return false
+}
+
+func TestService_SubmitRunsTheLab_AndStreamsOneOrderedReplayableLog(t *testing.T) {
+	s, _ := newService(t, queueDoc())
+	if err := s.Submit("s1", pipeline.SubmitRequest{Canvas: queueDoc()}); err != nil {
+		t.Fatal(err)
+	}
+	evs := wait(t, s, "s1", func(e []locallab.Event) bool { return has(e, locallab.PhaseReady) })
+
+	for i, e := range evs {
+		if e.Seq != i+1 {
+			t.Fatalf("event %d has seq %d; the log must be contiguous", i, e.Seq)
+		}
+	}
+	steps := map[locallab.Step]bool{}
+	for _, e := range evs {
+		if e.StepStatus == locallab.StepRunning || e.StepStatus == locallab.StepSkipped {
+			steps[e.Step] = true
+		}
+	}
+	for _, want := range []locallab.Step{locallab.StepPrepare, locallab.StepStart, locallab.StepCreate, locallab.StepBuild, locallab.StepConnect} {
+		if !steps[want] {
+			t.Errorf("no event started or skipped step %s", want)
+		}
+	}
+	if !has(evs, locallab.PhasePlanned) || !has(evs, locallab.PhaseApplied) {
+		t.Errorf("phases %v lack planned/applied", phases(evs))
+	}
+	if st := s.State("s1"); !st.HasEnvironment || string(st.Outputs["sqs_queue_jobs_url"]) == "" {
+		t.Errorf("state = %+v; want an environment with its outputs", st)
+	}
+
+	// Replay: asking from 0 again returns the same history; asking from the end returns nothing.
+	again := s.Events(context.Background(), "s1", 0, 0)
+	if len(again.Events) < len(evs) || again.Events[0].Seq != 1 {
+		t.Errorf("replay returned %d events, want at least %d from seq 1", len(again.Events), len(evs))
+	}
+	tail := s.Events(context.Background(), "s1", evs[len(evs)-1].Seq, 0)
+	if len(tail.Events) != 0 || tail.Next != evs[len(evs)-1].Seq {
+		t.Errorf("tail = %+v; want no new events and the cursor unchanged", tail)
+	}
+}
+
+func TestService_LongPollWakesOnNews_UnknownSessionsAreGoneAtOnce_AndSessionsAreIsolated(t *testing.T) {
+	s, _ := newService(t, queueDoc())
+
+	// A session that does not exist is reported gone immediately, not waited for.
+	start := time.Now()
+	if r := s.Events(context.Background(), "nope", 0, 5*time.Second); !r.Gone || time.Since(start) > time.Second {
+		t.Errorf("unknown session = %+v after %v; want gone at once", r, time.Since(start))
+	}
+
+	// A poll that is already waiting is woken by the first event, well before its timeout.
+	if err := s.Submit("a", pipeline.SubmitRequest{Canvas: queueDoc()}); err != nil {
+		t.Fatal(err)
+	}
+	start = time.Now()
+	r := s.Events(context.Background(), "a", 0, 10*time.Second)
+	if len(r.Events) == 0 || time.Since(start) > 5*time.Second {
+		t.Errorf("long poll returned %d events after %v; want it woken by the first event", len(r.Events), time.Since(start))
+	}
+	wait(t, s, "a", func(e []locallab.Event) bool { return has(e, locallab.PhaseReady) })
+	if got := s.Events(context.Background(), "b", 0, 0); !got.Gone || len(got.Events) != 0 {
+		t.Errorf("session b saw session a's events: %+v", got)
+	}
+}
+
+func TestService_BadDesignsAreRefusedBeforeAnythingStarts(t *testing.T) {
+	s, r := newService(t, queueDoc())
+	token := "ghp_PLANTEDservicetoken1234567890"
+	linked := queueDoc()
+	linked.Nodes = append(linked.Nodes, core.CanvasNode{ID: "app", Type: core.NodeTypeCompute, Label: "App",
+		AppLink: &core.CanvasAppLink{Source: core.CanvasAppSource{Kind: "github", Repo: "https://x:" + token + "@github.com/a/b"}, Dockerfile: "Dockerfile"}})
+	for name, req := range map[string]pipeline.SubmitRequest{
+		"a credential in an app link": {Canvas: linked},
+		"an AWS endpoint":             {Canvas: queueDoc(), ExternalEndpoint: "https://sqs.us-east-1.amazonaws.com:443"},
+		"nothing buildable":           {Canvas: core.CanvasDocument{Nodes: []core.CanvasNode{{ID: "d", Type: core.NodeTypeDNS, Label: "DNS"}}}},
+	} {
+		err := s.Submit("bad", req)
+		if err == nil {
+			t.Errorf("%s: accepted", name)
+			continue
+		}
+		if strings.Contains(err.Error(), token) {
+			t.Errorf("%s: the error repeats the credential: %v", name, err)
+		}
+	}
+	if got := s.Events(context.Background(), "bad", 0, 0); !got.Gone {
+		t.Error("a refused design still created a session")
+	}
+	time.Sleep(100 * time.Millisecond)
+	if len(r.calls) != 0 {
+		t.Errorf("commands ran for refused designs: %v", r.calls)
+	}
+	if err := s.Submit("../etc", pipeline.SubmitRequest{Canvas: queueDoc()}); err == nil {
+		t.Error("a path-like session id was accepted")
+	}
+}
+
+func TestService_StopTearsDownAndForgetsTheSession(t *testing.T) {
+	s, r := newService(t, queueDoc())
+	if err := s.Submit("s", pipeline.SubmitRequest{Canvas: queueDoc()}); err != nil {
+		t.Fatal(err)
+	}
+	wait(t, s, "s", func(e []locallab.Event) bool { return has(e, locallab.PhaseReady) })
+	if err := s.Stop(context.Background(), "s"); err != nil {
+		t.Fatal(err)
+	}
+	if r.count("tofu", "destroy") != 1 || r.count("docker", "rm") != 1 {
+		t.Errorf("destroy=%d rm=%d; want the environment torn down", r.count("tofu", "destroy"), r.count("docker", "rm"))
+	}
+	if st := s.State("s"); st.HasEnvironment {
+		t.Error("state still reports an environment")
+	}
+	if got := s.Events(context.Background(), "s", 0, 0); !got.Gone {
+		t.Error("the session is still there after Stop")
+	}
+	if err := s.Stop(context.Background(), "s"); err != nil {
+		t.Errorf("a second Stop failed: %v", err)
+	}
+}
+
+func TestService_HTTP_RequiresTheRunnerHeaderAndJSON_AndRoundTrips(t *testing.T) {
+	s, _ := newService(t, queueDoc())
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+	body, _ := json.Marshal(pipeline.SubmitRequest{Canvas: queueDoc()})
+	do := func(method, path, ct, header string, b []byte) *http.Response {
+		req, _ := http.NewRequest(method, srv.URL+path, bytes.NewReader(b))
+		if ct != "" {
+			req.Header.Set("Content-Type", ct)
+		}
+		if header != "" {
+			req.Header.Set(locallab.RunnerHeader, header)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { resp.Body.Close() })
+		return resp
+	}
+	if c := do("PUT", "/v1/local/sessions/h/design", "application/json", "", body).StatusCode; c != 403 {
+		t.Errorf("no header = %d, want 403", c)
+	}
+	if c := do("PUT", "/v1/local/sessions/h/design", "text/plain", "1", body).StatusCode; c != 415 {
+		t.Errorf("text/plain = %d, want 415", c)
+	}
+	if c := do("PUT", "/v1/local/sessions/..%2Fx/design", "application/json", "1", body).StatusCode; c == 202 {
+		t.Error("a path-like session id was accepted over HTTP")
+	}
+	if c := do("PUT", "/v1/local/sessions/h/design", "application/json", "1", []byte("not json")).StatusCode; c != 400 {
+		t.Errorf("bad body = %d, want 400", c)
+	}
+	if c := do("PUT", "/v1/local/sessions/h/design", "application/json", "1", body).StatusCode; c != 202 {
+		t.Fatalf("a good design = %d, want 202", c)
+	}
+	wait(t, s, "h", func(e []locallab.Event) bool { return has(e, locallab.PhaseReady) })
+
+	resp := do("GET", "/v1/local/sessions/h/events?after=0&waitMs=100", "", "1", nil)
+	var er pipeline.EventsResponse
+	if err := json.NewDecoder(resp.Body).Decode(&er); err != nil || len(er.Events) == 0 || er.Events[0].Seq != 1 {
+		t.Errorf("events over HTTP: %v %+v", err, er)
+	}
+	if resp.Header.Get("Access-Control-Allow-Origin") != "" {
+		t.Error("the service sends CORS headers, which would let a web page call it")
+	}
+	var st pipeline.StateResponse
+	json.NewDecoder(do("GET", "/v1/local/sessions/h/state", "", "1", nil).Body).Decode(&st)
+	if !st.HasEnvironment {
+		t.Errorf("state = %+v", st)
+	}
+	if c := do("POST", "/v1/local/sessions/h/stop", "application/json", "1", []byte("{}")).StatusCode; c != 200 {
+		t.Errorf("stop = %d", c)
+	}
+}

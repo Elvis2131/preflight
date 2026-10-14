@@ -546,3 +546,116 @@ func TestManager_External_AFailedRebuildLeavesNothingRunning_AndFailedStaticChec
 		t.Error("kept_previous was claimed although the previous environment was removed first")
 	}
 }
+
+// fakeStage records its lifecycle. A Stage is the work after apply (build apps, connect, run).
+type fakeStage struct {
+	mu      sync.Mutex
+	runs    int
+	stops   []int // generations whose stop was called
+	failGen int   // fail this generation's Run
+	block   chan struct{}
+}
+
+func (f *fakeStage) Run(ctx context.Context, env StageEnv, emit func(Event)) (func(context.Context), error) {
+	f.mu.Lock()
+	f.runs++
+	fail, gen := f.failGen == env.Generation, env.Generation
+	f.mu.Unlock()
+	emit(Event{Phase: PhaseAppBuilding, Step: StepBuild, StepStatus: StepRunning, NodeID: "app", Message: "Building"})
+	if f.block != nil {
+		select {
+		case <-f.block:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	stop := func(context.Context) { f.mu.Lock(); f.stops = append(f.stops, gen); f.mu.Unlock() }
+	if fail {
+		return stop, errors.New("an app could not be built")
+	}
+	emit(Event{Phase: PhaseAppRunning, Step: StepConnect, NodeID: "app", Message: "Running"})
+	return stop, nil
+}
+
+func (f *fakeStage) stopped() []int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]int(nil), f.stops...)
+}
+
+func (h *mgrHarness) stagedDesign(st Stage) Design { d := h.design(); d.Stage = st; return d }
+
+func TestManager_Stage_RunsAfterApply_EventsJoinTheStream_AndIsRetiredAtSwapAndClose(t *testing.T) {
+	h := newMgr(t)
+	st := &fakeStage{}
+	h.m.Submit(h.stagedDesign(st))
+	h.waitFor(PhaseReady, 1)
+	if st.runs != 1 || !h.has(PhaseAppBuilding, 1) || !h.has(PhaseAppRunning, 1) {
+		t.Fatalf("runs=%d phases=%v; want the stage to run once and its events on generation 1's stream", st.runs, h.phases())
+	}
+	// Order: applied, then the stage's events, then swapping/ready.
+	order := h.phases()
+	idx := func(p Phase) int {
+		for i, x := range order {
+			if x == p {
+				return i
+			}
+		}
+		return -1
+	}
+	if !(idx(PhaseApplied) < idx(PhaseAppBuilding) && idx(PhaseAppRunning) < idx(PhaseReady)) {
+		t.Errorf("order = %v; want applied, the stage's events, then ready", order)
+	}
+
+	h.m.Submit(h.stagedDesign(st))
+	h.waitFor(PhaseReady, 2)
+	if got := st.stopped(); len(got) != 1 || got[0] != 1 {
+		t.Errorf("stopped generations = %v; want generation 1's apps stopped when generation 2 took over", got)
+	}
+	if err := h.m.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := st.stopped(); len(got) != 2 || got[1] != 2 {
+		t.Errorf("stopped generations after Close = %v; want 1 then 2", got)
+	}
+}
+
+func TestManager_Stage_AFailingStageFailsTheBuild_KeepsThePreviousEnvironment_AndStopsWhatItStarted(t *testing.T) {
+	h := newMgr(t)
+	st := &fakeStage{failGen: 2}
+	h.m.Submit(h.stagedDesign(st))
+	h.waitFor(PhaseReady, 1)
+	first := h.m.Current()
+
+	h.m.Submit(h.stagedDesign(st))
+	h.waitFor(PhaseKeptPrevious, 2)
+	if h.m.Current() != first {
+		t.Error("a build whose stage failed replaced the previous environment")
+	}
+	if got := st.stopped(); len(got) != 1 || got[0] != 2 {
+		t.Errorf("stopped = %v; want only the failed generation's apps stopped (the previous ones keep running)", got)
+	}
+	rm := strings.Join(h.r.removed(), ",")
+	if !strings.Contains(rm, ContainerName("run-2")) || strings.Contains(rm, ContainerName("run-1")) {
+		t.Errorf("removed = %s; want the failed build's Floci removed and the good one kept", rm)
+	}
+}
+
+func TestManager_Stage_CancelWhileTheStageRunsStopsItAndCleansUp(t *testing.T) {
+	h := newMgr(t)
+	st := &fakeStage{block: make(chan struct{})}
+	h.m.Submit(h.stagedDesign(st))
+	deadline := time.Now().Add(10 * time.Second)
+	for !h.has(PhaseAppBuilding, 1) && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if err := h.m.Cancel(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !h.has(PhaseCancelled, 1) || h.m.Current() != nil {
+		t.Errorf("phases %v current %v", h.phases(), h.m.Current())
+	}
+	if !strings.Contains(strings.Join(h.r.removed(), ","), ContainerName("run-1")) {
+		t.Error("the cancelled build's Floci was not removed")
+	}
+}

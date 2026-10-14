@@ -1,3 +1,4 @@
+import { NODE_STATE_LABEL } from "./localRun";
 import { Handle, NodeResizer, Position, type NodeProps, type Node } from "@xyflow/react";
 import type { CanvasNodeData } from "./types";
 import { NODE_TYPE_LABELS } from "./goldenVocabulary";
@@ -134,6 +135,7 @@ export function GoldenNode({ data, selected }: NodeProps<GoldenNodeType>) {
         <div className="node-configuration-summary" title="Edit these settings in the service inspector">{data.configurationSummary.join(" · ")}</div>
       )}
       {isLinkable(data.nodeType) && <AppLinkBadge data={data} />}
+      {data.localRun && <LocalStateChip run={data.localRun} />}
       {data.simState && data.simState !== "normal" && (
         <div style={{ fontSize: 10, fontWeight: 600, marginTop: 2, color: "var(--danger-ink)" }}>
           {data.simState.toUpperCase()}
@@ -206,6 +208,19 @@ function AppLinkBadge({ data }: { data: CanvasNodeData }) {
     <div data-testid="app-link-badge" data-state={state} title={data.appLink ? data.appLink.dockerfile : undefined}
       style={{ fontSize: 10, margin: "2px 12px 6px", color, fontWeight: state === "failed" ? 600 : 400 }}>
       {state === "failed" ? "⚠ " : ""}{APP_LINK_STATE_LABELS[state]}
+    </div>
+  );
+}
+
+// LocalStateChip (PC-173): grey while the box waits for its turn, accent while it builds, green
+// once it runs locally, red when it failed. The state is the server's; the title carries its
+// words, so the colour is never the only signal.
+function LocalStateChip({ run }: { run: NonNullable<CanvasNodeData["localRun"]> }) {
+  const color = run.state === "failed" ? "var(--danger-ink)" : run.state === "ready" ? "var(--success-ink)" : run.state === "building" ? "var(--accent)" : "var(--subtle)";
+  return (
+    <div data-testid="local-state-chip" data-state={run.state} title={run.message}
+      style={{ fontSize: 10, margin: "2px 12px 6px", color, fontWeight: run.state === "failed" ? 600 : 400 }}>
+      {NODE_STATE_LABEL[run.state]}
     </div>
   );
 }

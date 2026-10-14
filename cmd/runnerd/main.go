@@ -1,6 +1,9 @@
 // Command runnerd is P3, the experiment runner (CLAUDE.md §7): long-lived, credentialed.
 // validate/ Rung 1 + Rung 3. THE ONLY PROCESS THAT EVER HOLDS CREDENTIALS.
 //
+// Besides the Floci connection test (PC-181) it serves the local-run service (PC-173): the
+// environments, app builds and app containers of the local lab. Everything it starts it also removes.
+//
 // Stub: proves the process boundary. Real credential handling and the validation-ladder
 // harness land in validate/ (PC-24, PC-25). Nothing here reads a credential yet — the
 // point of standing up the binary now is that the boundary is structural before there is
@@ -24,6 +27,7 @@ import (
 	"preflight/cmd/runnerd/internal/rung3"
 	"preflight/pricing"
 	"preflight/validate/locallab"
+	"preflight/validate/pipeline"
 )
 
 // runFetchPricing is PC-116/ADR-006's one-shot pricing-snapshot fetch subcommand: a
@@ -116,6 +120,10 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { fmt.Fprintln(w, "runnerd (P3): ok") })
 	mux.Handle("/v1/floci/check", locallab.NewCheckHandler(nil))
+	// PC-173: the local-run service. P1 submits designs here and reads back one ordered event log;
+	// P3 owns every Docker, OpenTofu and Floci action (ADR-007 section 6).
+	localRuns := &pipeline.Service{}
+	mux.Handle("/v1/local/", localRuns.Handler())
 	srv := &http.Server{Addr: "127.0.0.1:" + port, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		log.Printf("runnerd (P3) listening on 127.0.0.1:%s (loopback only)", port)
@@ -137,4 +145,5 @@ func main() {
 	sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(sctx)
+	_ = localRuns.Close(sctx) // tears down every environment this process started
 }

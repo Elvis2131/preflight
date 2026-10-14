@@ -53,6 +53,44 @@ const (
 	PhaseTornDown    Phase = "torn_down"
 )
 
+// Step is one line of the progress timeline (PC-173): what the user is told Preflight is doing.
+// Events carry the step they belong to so the timeline is projected from the stream, never guessed
+// from message text. A step that starts running implies every earlier step that was still running
+// has finished; only the last step needs an explicit done.
+type Step string
+
+const (
+	StepCheck   Step = "check_design"     // Checking your design
+	StepPrepare Step = "prepare_infra"    // Preparing infrastructure
+	StepStart   Step = "start_aws"        // Starting local AWS
+	StepCreate  Step = "create_resources" // Creating resources
+	StepBuild   Step = "build_apps"       // Building your app
+	StepConnect Step = "connect_apps"     // Connecting app to infrastructure
+	StepAnalyse Step = "analyse"          // Analysing code and infrastructure
+	StepReady   Step = "ready"            // Ready to test
+)
+
+// StepStatus is the status an event puts its Step in.
+type StepStatus string
+
+const (
+	StepRunning StepStatus = "running"
+	StepDone    StepStatus = "done"
+	StepSkipped StepStatus = "skipped"
+)
+
+// Phases the pipeline stages add (PC-173). PhasePlanned says a resource WILL be created, so its
+// box can show as waiting before it starts.
+const (
+	PhasePlanned     Phase = "planned"
+	PhaseAppBuilding Phase = "app_building"
+	PhaseAppLog      Phase = "app_log"
+	PhaseAppBuilt    Phase = "app_built"
+	PhaseAppFailed   Phase = "app_failed"
+	PhaseAppStarting Phase = "app_starting"
+	PhaseAppRunning  Phase = "app_running"
+)
+
 // Error codes a failed Event can carry, besides CodeGuardRefused.
 const (
 	CodeStaticCheckFailed = "static_check_failed" // the static checks blocked the apply; nothing was started
@@ -96,6 +134,13 @@ type Event struct {
 	Total     int   `json:"total,omitempty"`
 	Done      int   `json:"done,omitempty"`
 	ElapsedMs int64 `json:"elapsedMs,omitempty"`
+	// Step and StepStatus place the event on the progress timeline (PC-173).
+	Step       Step       `json:"step,omitempty"`
+	StepStatus StepStatus `json:"stepStatus,omitempty"`
+	// Image is the tag of a built app image (app_built); LogTail the scrubbed last lines of a
+	// failed app build, shown on the box it belongs to.
+	Image   string   `json:"image,omitempty"`
+	LogTail []string `json:"logTail,omitempty"`
 	// BoxErrors is set on an apply_failed event: every apply error, linked to its canvas
 	// node where the generator's address map allows (applyerr.Map, PC-166).
 	BoxErrors []applyerr.BoxError `json:"boxErrors,omitempty"`
@@ -238,6 +283,14 @@ func FlociRunArgs(name string, port int, image string) []string {
 	return []string{"run", "-d", "--name", name, "-p", "127.0.0.1:" + strconv.Itoa(port) + ":4566", image}
 }
 
+// Container returns the name of the Floci container this lab started, or "" when it has none
+// (an external server, or Up has not run).
+func (l *Lab) Container() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.container
+}
+
 // ContainerName is the Floci container's name for a run. It is derived only from the
 // run ID, so Down can always find it.
 func ContainerName(runID string) string { return "preflight-locallab-" + safeName(runID) }
@@ -262,14 +315,14 @@ func (l *Lab) Up(ctx context.Context, b generate.Bundle) (*Result, error) {
 
 	// 0. First gate: the static checks.
 	if l.StaticCheck != nil {
-		l.emit(Event{Phase: PhasePreflight, Message: "Checking your design"})
+		l.emit(Event{Phase: PhasePreflight, Step: StepCheck, StepStatus: StepRunning, Message: "Checking your design"})
 		if err := l.StaticCheck(ctx); err != nil {
 			return nil, l.fail(CodeStaticCheckFailed, "", "Static checks blocked the build: "+scrub.Scrub(err.Error()), err)
 		}
 	}
 
 	// 1. Bundle on disk, in a directory this run owns.
-	l.emit(Event{Phase: PhasePreflight, Message: "Writing the generated bundle"})
+	l.emit(Event{Phase: PhasePreflight, Step: StepPrepare, StepStatus: StepRunning, Message: "Writing the generated bundle"})
 	dir, err := os.MkdirTemp("", "preflight-locallab-*")
 	if err != nil {
 		return nil, l.fail(CodeInternal, "", "could not create a working directory", err)
@@ -322,7 +375,7 @@ func (l *Lab) Up(ctx context.Context, b generate.Bundle) (*Result, error) {
 		l.mu.Lock()
 		l.endpoint = endpoint
 		l.mu.Unlock()
-		l.emit(Event{Phase: PhasePreflight, Message: "Using the Floci server at " + u.Host})
+		l.emit(Event{Phase: PhasePreflight, Step: StepStart, StepStatus: StepRunning, Message: "Using the Floci server at " + u.Host})
 		// A server the user named should already be running, so there is nothing to wait for: one
 		// probe tells "nothing is there" (floci_unavailable) from "something answered", and the
 		// identity check below says precisely what answered if it is not the pinned Floci.
@@ -330,7 +383,7 @@ func (l *Lab) Up(ctx context.Context, b generate.Bundle) (*Result, error) {
 			return nil, l.fail(CodeFlociUnavailable, "", unreachableReason(u.Host, err), err)
 		}
 	} else {
-		l.emit(Event{Phase: PhasePreflight, Message: "Starting Floci " + l.FlociVersion})
+		l.emit(Event{Phase: PhasePreflight, Step: StepStart, StepStatus: StepRunning, Message: "Starting Floci " + l.FlociVersion})
 		port := l.Port
 		if port == 0 {
 			if port, err = freeLoopbackPort(); err != nil {
@@ -400,7 +453,7 @@ func (l *Lab) Up(ctx context.Context, b generate.Bundle) (*Result, error) {
 		return nil, l.fail(CodeInitFailed, "", "OpenTofu init failed: "+scrub.Scrub(lastLines(stderrOf(err), 5)), err)
 	}
 
-	l.emit(Event{Phase: PhaseApplying, Message: "Applying the bundle to Floci"})
+	l.emit(Event{Phase: PhaseApplying, Step: StepCreate, StepStatus: StepRunning, Message: "Applying the bundle to Floci"})
 	l.mu.Lock()
 	l.attempted = true
 	l.mu.Unlock()
@@ -442,7 +495,7 @@ func (l *Lab) Up(ctx context.Context, b generate.Bundle) (*Result, error) {
 			}
 		}
 	}
-	l.emit(Event{Phase: PhaseApplied, Message: "Applied to Floci " + l.FlociVersion})
+	l.emit(Event{Phase: PhaseApplied, Step: StepCreate, StepStatus: StepDone, Message: "Applied to Floci " + l.FlociVersion})
 	return res, nil
 }
 
@@ -456,7 +509,11 @@ func (l *Lab) streamApply(r io.Reader, nodeByAddr map[string]string) {
 		var line struct {
 			Type   string `json:"type"`
 			Change struct {
-				Action string `json:"action"`
+				Action   string `json:"action"`
+				Resource struct {
+					Addr         string `json:"addr"`
+					ResourceType string `json:"resource_type"`
+				} `json:"resource"`
 			} `json:"change"`
 			Hook struct {
 				Resource struct {
@@ -474,6 +531,8 @@ func (l *Lab) streamApply(r io.Reader, nodeByAddr map[string]string) {
 		case "planned_change":
 			if a := line.Change.Action; a != "noop" && a != "no-op" && a != "read" {
 				total++
+				addr := line.Change.Resource.Addr
+				l.emit(Event{Phase: PhasePlanned, Step: StepCreate, Resource: addr, NodeID: nodeByAddr[addr], Service: line.Change.Resource.ResourceType, Message: "Will create " + addr, Total: total})
 			}
 		case "apply_start":
 			l.emit(Event{Phase: PhaseApplying, Service: rs.ResourceType, Resource: rs.Addr, NodeID: nodeByAddr[rs.Addr], Message: "Creating " + rs.Addr, Total: total, Done: done})

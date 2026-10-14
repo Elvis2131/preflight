@@ -1,0 +1,344 @@
+package pipeline
+
+// The local-run service (PC-173): the HTTP surface P1 uses to run the local lab, in P3. P1 never
+// drives Docker, OpenTofu or Floci itself (ADR-007 section 6); it asks this service, and reads
+// back one ordered stream of events.
+//
+// One session is one design being kept running locally: its own locallab.Manager (debounce, build
+// from empty, keep the last good environment, cancel), the apps stage, and an event log that can
+// be replayed from any sequence number, so a reload or a slow reader loses nothing.
+//
+//	PUT  /v1/local/sessions/{id}/design   submit the wanted design (debounced rebuild)
+//	POST /v1/local/sessions/{id}/cancel   stop the running build, keep the last good environment
+//	POST /v1/local/sessions/{id}/stop     tear the environment down and forget the session
+//	GET  /v1/local/sessions/{id}/events   events after ?after=N, waiting up to ?waitMs for news
+//	GET  /v1/local/sessions/{id}/state    whether an environment exists, and its outputs
+//
+// The service listens on loopback only. Like the Floci connection test, a request must be JSON
+// with a custom header; a browser cannot send either cross-origin without a preflight this
+// server never approves, so a web page cannot drive it.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"regexp"
+	"strconv"
+	"sync"
+	"time"
+
+	"preflight/core"
+	"preflight/generate"
+	awsprovider "preflight/providers/aws"
+	"preflight/validate/appbuild"
+	"preflight/validate/apprun"
+	"preflight/validate/locallab"
+)
+
+// maxLogEvents bounds one session's replayable log.
+const maxLogEvents = 5000
+
+// SubmitRequest is the body of PUT .../design.
+type SubmitRequest struct {
+	Canvas core.CanvasDocument `json:"canvas"`
+	Region string              `json:"region,omitempty"`
+	// ExternalEndpoint is the Floci server the user named (PC-181); empty means Preflight starts
+	// its own.
+	ExternalEndpoint string `json:"externalEndpoint,omitempty"`
+}
+
+// EventsResponse is the body of GET .../events.
+type EventsResponse struct {
+	Events []locallab.Event `json:"events"`
+	// Next is the sequence number to pass as ?after= next time.
+	Next int `json:"next"`
+	// Gone is set when the session no longer exists (it was stopped).
+	Gone bool `json:"gone,omitempty"`
+}
+
+// StateResponse is the body of GET .../state.
+type StateResponse struct {
+	HasEnvironment bool                       `json:"hasEnvironment"`
+	Endpoint       string                     `json:"endpoint,omitempty"`
+	Outputs        map[string]json.RawMessage `json:"outputs,omitempty"`
+}
+
+// Service runs local environments for many sessions.
+type Service struct {
+	Debounce time.Duration // default locallab.DefaultDebounce
+	// Replaceable for tests; nil means the real ones.
+	NewLab      func(runID string, emit func(locallab.Event)) *locallab.Lab
+	BuildRunner appbuild.Runner
+	RunRunner   apprun.Runner
+	Getenv      func(string) string
+
+	mu       sync.Mutex
+	sessions map[string]*session
+}
+
+type session struct {
+	id  string
+	mgr *locallab.Manager
+	log *eventLog
+}
+
+// eventLog is an append-only, replayable event list with a wake-up for waiting readers.
+type eventLog struct {
+	mu     sync.Mutex
+	events []locallab.Event
+	notify chan struct{}
+	closed bool
+}
+
+func newEventLog() *eventLog { return &eventLog{notify: make(chan struct{})} }
+
+func (l *eventLog) add(e locallab.Event) {
+	l.mu.Lock()
+	l.events = append(l.events, e)
+	if len(l.events) > maxLogEvents {
+		l.events = l.events[len(l.events)-maxLogEvents:]
+	}
+	close(l.notify)
+	l.notify = make(chan struct{})
+	l.mu.Unlock()
+}
+
+func (l *eventLog) close() {
+	l.mu.Lock()
+	l.closed = true
+	close(l.notify)
+	l.notify = make(chan struct{})
+	l.mu.Unlock()
+}
+
+// after returns events with Seq > after and the channel to wait on for more.
+func (l *eventLog) after(after int) ([]locallab.Event, <-chan struct{}, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var out []locallab.Event
+	for _, e := range l.events {
+		if e.Seq > after {
+			out = append(out, e)
+		}
+	}
+	return out, l.notify, l.closed
+}
+
+var sessionIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,100}$`)
+
+func (s *Service) session(id string, create bool) *session {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sessions == nil {
+		s.sessions = map[string]*session{}
+	}
+	if ss, ok := s.sessions[id]; ok || !create {
+		return ss
+	}
+	log := newEventLog()
+	mgr := locallab.NewManager("local-"+id, log.add)
+	if s.Debounce > 0 {
+		mgr.Debounce = s.Debounce
+	}
+	if s.NewLab != nil {
+		mgr.NewLab = s.NewLab
+	}
+	ss := &session{id: id, mgr: mgr, log: log}
+	s.sessions[id] = ss
+	return ss
+}
+
+// Submit validates and records the wanted design for a session; the manager rebuilds after the
+// debounce. It returns an error for a design that cannot be built at all, before anything starts.
+func (s *Service) Submit(id string, req SubmitRequest) error {
+	if !sessionIDRe.MatchString(id) {
+		return errors.New("the session id is not usable")
+	}
+	if v := core.ValidateCanvasAppLinks(req.Canvas); len(v) > 0 {
+		return fmt.Errorf("invalid app link: %s", v[0].String())
+	}
+	if req.ExternalEndpoint != "" {
+		if _, err := awsprovider.NormalizeFlociEndpoint(req.ExternalEndpoint); err != nil {
+			return err
+		}
+	}
+	registry, err := awsprovider.Load()
+	if err != nil {
+		return err
+	}
+	bundle, err := generate.Generate(req.Canvas, registry)
+	if err != nil {
+		return fmt.Errorf("the design cannot be generated: %w", err)
+	}
+	if len(bundle.Addresses) == 0 {
+		return errors.New("the design has nothing the local environment can build yet")
+	}
+	region := req.Region
+	if region == "" {
+		region = "us-east-1"
+	}
+	ss := s.session(id, true)
+	ss.mgr.SetExternalEndpoint(req.ExternalEndpoint)
+	ss.mgr.Submit(locallab.Design{
+		Bundle: bundle,
+		Stage: &AppsStage{Doc: req.Canvas, Bundle: bundle, Region: region,
+			BuildRunner: s.BuildRunner, RunRunner: s.RunRunner, Getenv: s.Getenv},
+	})
+	return nil
+}
+
+// Cancel stops the running build of a session, keeping its last good environment.
+func (s *Service) Cancel(ctx context.Context, id string) error {
+	ss := s.session(id, false)
+	if ss == nil {
+		return nil
+	}
+	return ss.mgr.Cancel(ctx)
+}
+
+// Stop tears a session's environment down and forgets it.
+func (s *Service) Stop(ctx context.Context, id string) error {
+	s.mu.Lock()
+	ss := s.sessions[id]
+	delete(s.sessions, id)
+	s.mu.Unlock()
+	if ss == nil {
+		return nil
+	}
+	err := ss.mgr.Close(ctx)
+	ss.log.close()
+	return err
+}
+
+// Close stops every session.
+func (s *Service) Close(ctx context.Context) error {
+	s.mu.Lock()
+	ids := make([]string, 0, len(s.sessions))
+	for id := range s.sessions {
+		ids = append(ids, id)
+	}
+	s.mu.Unlock()
+	var first error
+	for _, id := range ids {
+		if err := s.Stop(ctx, id); err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
+}
+
+// Events returns the session's events after `after`, waiting up to `wait` for the first new one.
+func (s *Service) Events(ctx context.Context, id string, after int, wait time.Duration) EventsResponse {
+	ss := s.session(id, false)
+	if ss == nil {
+		return EventsResponse{Events: []locallab.Event{}, Next: after, Gone: true}
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	for {
+		evs, notify, closed := ss.log.after(after)
+		if len(evs) > 0 || closed || wait <= 0 {
+			next := after
+			if len(evs) > 0 {
+				next = evs[len(evs)-1].Seq
+			}
+			if evs == nil {
+				evs = []locallab.Event{}
+			}
+			return EventsResponse{Events: evs, Next: next, Gone: closed && len(evs) == 0}
+		}
+		select {
+		case <-notify:
+		case <-timer.C:
+			return EventsResponse{Events: []locallab.Event{}, Next: after}
+		case <-ctx.Done():
+			return EventsResponse{Events: []locallab.Event{}, Next: after}
+		}
+	}
+}
+
+// State reports whether the session has an environment and its outputs.
+func (s *Service) State(id string) StateResponse {
+	ss := s.session(id, false)
+	if ss == nil {
+		return StateResponse{}
+	}
+	res := ss.mgr.Current()
+	if res == nil {
+		return StateResponse{}
+	}
+	return StateResponse{HasEnvironment: true, Endpoint: res.Endpoint, Outputs: res.Outputs}
+}
+
+// ---- HTTP ------------------------------------------------------------------------
+
+// Handler returns the service's routes, to be mounted on the runner's loopback listener.
+func (s *Service) Handler() http.Handler {
+	mux := http.NewServeMux()
+	guard := func(h http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get(locallab.RunnerHeader) != "1" {
+				http.Error(w, "missing "+locallab.RunnerHeader, http.StatusForbidden)
+				return
+			}
+			if r.Method != http.MethodGet && r.Header.Get("Content-Type") != "application/json" {
+				http.Error(w, "Content-Type must be application/json", http.StatusUnsupportedMediaType)
+				return
+			}
+			if !sessionIDRe.MatchString(r.PathValue("id")) {
+				http.Error(w, "bad session id", http.StatusBadRequest)
+				return
+			}
+			h(w, r)
+		}
+	}
+	writeJSON := func(w http.ResponseWriter, code int, v any) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(code)
+		_ = json.NewEncoder(w).Encode(v)
+	}
+	mux.HandleFunc("PUT /v1/local/sessions/{id}/design", guard(func(w http.ResponseWriter, r *http.Request) {
+		var req SubmitRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20)).Decode(&req); err != nil {
+			http.Error(w, "invalid body", http.StatusBadRequest)
+			return
+		}
+		if err := s.Submit(r.PathValue("id"), req); err != nil {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]bool{"accepted": true})
+	}))
+	mux.HandleFunc("POST /v1/local/sessions/{id}/cancel", guard(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+		defer cancel()
+		if err := s.Cancel(ctx, r.PathValue("id")); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "the cancel did not finish cleanly"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"cancelled": true})
+	}))
+	mux.HandleFunc("POST /v1/local/sessions/{id}/stop", guard(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+		defer cancel()
+		if err := s.Stop(ctx, r.PathValue("id")); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "teardown did not finish cleanly"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"stopped": true})
+	}))
+	mux.HandleFunc("GET /v1/local/sessions/{id}/events", guard(func(w http.ResponseWriter, r *http.Request) {
+		after, _ := strconv.Atoi(r.URL.Query().Get("after"))
+		waitMs, _ := strconv.Atoi(r.URL.Query().Get("waitMs"))
+		if waitMs > 30000 {
+			waitMs = 30000
+		}
+		writeJSON(w, http.StatusOK, s.Events(r.Context(), r.PathValue("id"), after, time.Duration(waitMs)*time.Millisecond))
+	}))
+	mux.HandleFunc("GET /v1/local/sessions/{id}/state", guard(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, s.State(r.PathValue("id")))
+	}))
+	return mux
+}

@@ -15,6 +15,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"sync"
 
 	_ "modernc.org/sqlite" // pure-Go driver, registered under "sqlite" — no CGO, simpler cross-platform builds than mattn/go-sqlite3
 
@@ -45,6 +46,12 @@ type Store struct {
 	// runner is PC-181's handle on the runner (P3), used only for the Floci connection test: nil
 	// unless AttachRunner is called. It holds a URL only.
 	runner *RunnerClient
+
+	// PC-173: the local run. localMu guards localRunsState (created on first use); appendMu
+	// serialises appends to a session's event stream so Seq is gapless.
+	localMu        sync.Mutex
+	appendMu       sync.Mutex
+	localRunsState *localRuns
 }
 
 // AttachPricingStore wires PC-117's cost computation into this Store — /assess reads
@@ -74,7 +81,10 @@ func OpenStore(path string) (*Store, error) {
 	return s, nil
 }
 
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error {
+	s.closeLocalRuns() // stop the event pumps before the database goes away
+	return s.db.Close()
+}
 
 func (s *Store) migrate() error {
 	const schema = `
@@ -121,7 +131,10 @@ CREATE TABLE IF NOT EXISTS scenarios (
 	if err := s.migrateCodePrivacy(); err != nil {
 		return err
 	}
-	return s.migrateSettings()
+	if err := s.migrateSettings(); err != nil {
+		return err
+	}
+	return s.migrateLocalRuns()
 }
 
 // EnsureSession creates sessionID if it does not already exist. Idempotent — a caller

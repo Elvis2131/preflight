@@ -46,6 +46,28 @@ const DefaultDebounce = 2 * time.Second
 type Design struct {
 	Bundle      generate.Bundle
 	StaticCheck func(ctx context.Context) error
+	// Stage runs after the infrastructure is applied (PC-173): it builds the apps, connects them
+	// to the infrastructure and starts them. Nil means infrastructure only. A stage that fails
+	// fails the whole build, so the previous environment stays; a stage that succeeds returns a
+	// stop function the manager calls when this environment is retired.
+	Stage Stage
+}
+
+// StageEnv is what a Stage is given about the environment that was just applied.
+type StageEnv struct {
+	Generation int
+	Lab        *Lab
+	Result     *Result
+	// Container is the managed Floci container name, or "" when Floci is an external server.
+	Container string
+	// ExternalEndpoint is the Floci server the user named, or "".
+	ExternalEndpoint string
+}
+
+// Stage is the work after apply. It emits its own events (they are re-stamped onto the manager
+// stream) and must stop everything it started when stop is called, and also when it returns an error.
+type Stage interface {
+	Run(ctx context.Context, env StageEnv, emit func(Event)) (stop func(context.Context), err error)
 }
 
 // Manager keeps one current environment and rebuilds it as the design changes.
@@ -75,7 +97,9 @@ type Manager struct {
 	done       chan struct{} // closed when the running build has finished and cleaned up
 	current    *Lab
 	currentRes *Result
-	closed     bool
+	// currentStop retires what the current environment Stage started; may be nil.
+	currentStop func(context.Context)
+	closed      bool
 }
 
 // NewManager returns a Manager with production defaults.
@@ -104,6 +128,20 @@ func (m *Manager) emit(gen int, e Event) {
 	if m.Emit != nil {
 		m.Emit(e)
 	}
+}
+
+// SetExternalEndpoint changes the Floci server used by the NEXT build ("" means a managed
+// container). A build already running keeps the one it started with.
+func (m *Manager) SetExternalEndpoint(endpoint string) {
+	m.mu.Lock()
+	m.ExternalEndpoint = endpoint
+	m.mu.Unlock()
+}
+
+func (m *Manager) externalEndpoint() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.ExternalEndpoint
 }
 
 // Current returns the environment a consumer should talk to: the last good build's
@@ -181,8 +219,9 @@ func (m *Manager) fire() {
 func (m *Manager) build(ctx context.Context, gen int, d Design) {
 	lab := m.NewLab(fmt.Sprintf("%s-%d", m.RunID, gen), func(e Event) { m.emit(gen, e) })
 	lab.StaticCheck = d.StaticCheck
-	if m.ExternalEndpoint != "" {
-		lab.ExternalEndpoint = m.ExternalEndpoint
+	ext := m.externalEndpoint() // fixed for this whole build, even if the setting changes meanwhile
+	if ext != "" {
+		lab.ExternalEndpoint = ext
 		// The previous environment goes only once the design has passed its static checks, so a
 		// design that fails them costs the user nothing.
 		lab.StaticCheck = func(ctx context.Context) error {
@@ -192,12 +231,15 @@ func (m *Manager) build(ctx context.Context, gen int, d Design) {
 				}
 			}
 			m.mu.Lock()
-			old := m.current
-			m.current, m.currentRes = nil, nil
+			old, oldStop := m.current, m.currentStop
+			m.current, m.currentRes, m.currentStop = nil, nil, nil
 			m.mu.Unlock()
 			if old != nil {
 				m.emit(gen, Event{Phase: PhaseReplacing, Message: "This Floci server holds one environment at a time, so the previous one is being removed before the new one is built"})
 				cctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+				if oldStop != nil {
+					oldStop(cctx)
+				}
 				_ = old.Down(cctx)
 				cancel()
 			}
@@ -205,6 +247,21 @@ func (m *Manager) build(ctx context.Context, gen int, d Design) {
 		}
 	}
 	res, err := lab.Up(ctx, d.Bundle)
+	var stageStop func(context.Context)
+	if err == nil && d.Stage != nil {
+		stop, serr := d.Stage.Run(ctx, StageEnv{Generation: gen, Lab: lab, Result: res, Container: lab.Container(), ExternalEndpoint: ext},
+			func(e Event) { m.emit(gen, e) })
+		stageStop = stop
+		if serr != nil {
+			err = serr
+			if stageStop != nil {
+				cctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+				stageStop(cctx)
+				cancel()
+				stageStop = nil
+			}
+		}
+	}
 
 	// Cleanup never uses the build's own context: it may be the thing that was cancelled.
 	cleanup := func() {
@@ -220,6 +277,11 @@ func (m *Manager) build(ctx context.Context, gen int, d Design) {
 	switch {
 	case wasCancelled:
 		m.emit(gen, Event{Phase: PhaseCancelling, Message: "Stopping the build and cleaning up"})
+		if stageStop != nil {
+			cctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			stageStop(cctx)
+			cancel()
+		}
 		cleanup()
 		m.emit(gen, Event{Phase: PhaseCancelled, Message: "Build cancelled; nothing it started is left running"})
 	case err != nil:
@@ -233,15 +295,18 @@ func (m *Manager) build(ctx context.Context, gen int, d Design) {
 			m.emit(gen, Event{Phase: PhaseKeptPrevious, Message: "The rebuild failed — your previous environment is still running"})
 		}
 	default:
-		if m.ExternalEndpoint == "" {
+		if ext == "" {
 			m.emit(gen, Event{Phase: PhaseSwapping, Message: "New environment is ready; switching over"})
 		}
 		m.mu.Lock()
-		old := m.current
-		m.current, m.currentRes = lab, res
+		old, oldStop := m.current, m.currentStop
+		m.current, m.currentRes, m.currentStop = lab, res, stageStop
 		m.mu.Unlock()
 		if old != nil {
 			cctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			if oldStop != nil {
+				oldStop(cctx)
+			}
 			_ = old.Down(cctx)
 			cancel()
 		}
@@ -299,9 +364,12 @@ func (m *Manager) Close(ctx context.Context) error {
 		return err
 	}
 	m.mu.Lock()
-	cur := m.current
-	m.current, m.currentRes = nil, nil
+	cur, curStop := m.current, m.currentStop
+	m.current, m.currentRes, m.currentStop = nil, nil, nil
 	m.mu.Unlock()
+	if curStop != nil {
+		curStop(ctx)
+	}
 	if cur != nil {
 		return cur.Down(ctx)
 	}

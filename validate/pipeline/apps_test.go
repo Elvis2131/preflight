@@ -1,0 +1,290 @@
+package pipeline
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"preflight/core"
+	"preflight/generate"
+	"preflight/providers"
+	"preflight/validate/locallab"
+)
+
+type run struct {
+	name string
+	args []string
+}
+
+type fake struct {
+	mu    sync.Mutex
+	calls []run
+	fn    func(r run, out io.Writer) error
+}
+
+func (f *fake) Run(_ context.Context, _ string, _ []string, out io.Writer, name string, args ...string) error {
+	r := run{name, append([]string(nil), args...)}
+	f.mu.Lock()
+	f.calls = append(f.calls, r)
+	f.mu.Unlock()
+	if f.fn != nil {
+		return f.fn(r, out)
+	}
+	return nil
+}
+
+func (f *fake) count(name, sub string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, c := range f.calls {
+		if c.name == name && len(c.args) > 0 && c.args[0] == sub {
+			n++
+		}
+	}
+	return n
+}
+
+func appDir(t *testing.T) string {
+	t.Helper()
+	d := t.TempDir()
+	if err := os.WriteFile(filepath.Join(d, "Dockerfile"), []byte("FROM scratch\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	real, _ := filepath.EvalSymlinks(d)
+	return real
+}
+
+func link(dir string) *core.CanvasAppLink {
+	return &core.CanvasAppLink{Source: core.CanvasAppSource{Kind: "local", Path: dir}, Dockerfile: "Dockerfile"}
+}
+
+// design: api -> jobs queue and -> payments db; worker has no edges; a third box has no link.
+func design(t *testing.T, apiDir, workerDir string) (core.CanvasDocument, generate.Bundle) {
+	doc := core.CanvasDocument{
+		Nodes: []core.CanvasNode{
+			{ID: "api", Type: core.NodeTypeCompute, Label: "Orders API", AppLink: link(apiDir)},
+			{ID: "worker", Type: core.NodeTypeCompute, Label: "Worker", AppLink: link(workerDir)},
+			{ID: "plain", Type: core.NodeTypeCompute, Label: "No app"},
+			{ID: "jobs", Type: core.NodeTypeQueueStream, Label: "Jobs"},
+			{ID: "db", Type: core.NodeTypeManagedDatabase, Label: "Payments"},
+		},
+		Edges: []core.CanvasEdge{
+			{ID: "e1", Type: core.EdgeTypeReadsWrites, From: "api", To: "jobs"},
+			{ID: "e2", Type: core.EdgeTypeDependsOn, From: "api", To: "db"},
+		},
+	}
+	b := generate.Bundle{Addresses: map[string]string{"jobs": "aws_sqs_queue.jobs", "db": "aws_db_instance.payments"}}
+	return doc, b
+}
+
+func result() *locallab.Result {
+	return &locallab.Result{Outputs: map[string]json.RawMessage{
+		"sqs_queue_jobs_url":           json.RawMessage(`"http://localhost:4566/000000000000/jobs"`),
+		"db_instance_payments_address": json.RawMessage(`"172.17.0.2"`),
+		"db_instance_payments_port":    json.RawMessage(`5432`),
+	}}
+}
+
+func cov(t string) providers.LocalCoverage {
+	if t == "aws_sqs_queue" {
+		return providers.LocalRealBackend
+	}
+	return providers.LocalAPIOnly
+}
+
+func stage(t *testing.T, doc core.CanvasDocument, b generate.Bundle, build, rt *fake) *AppsStage {
+	return &AppsStage{Doc: doc, Bundle: b, Region: "us-east-1", BuildRunner: build, RunRunner: rt, Coverage: cov}
+}
+
+func env() locallab.StageEnv {
+	return locallab.StageEnv{Generation: 1, Lab: &locallab.Lab{RunID: "r-1"}, Result: result(), Container: "preflight-locallab-r-1"}
+}
+
+func collect() (func(locallab.Event), *[]locallab.Event) {
+	var evs []locallab.Event
+	var mu sync.Mutex
+	return func(e locallab.Event) { mu.Lock(); evs = append(evs, e); mu.Unlock() }, &evs
+}
+
+func TestAppsStage_BuildsConnectsAndStarts_WiredFromTheRealOutputs(t *testing.T) {
+	doc, b := design(t, appDir(t), appDir(t))
+	build, rt := &fake{}, &fake{}
+	emit, evs := collect()
+	stop, err := stage(t, doc, b, build, rt).Run(context.Background(), env(), emit)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if build.count("docker", "build") != 2 {
+		t.Errorf("docker builds = %d, want one per linked box (and none for the unlinked one)", build.count("docker", "build"))
+	}
+	if rt.count("docker", "network") < 2 || rt.count("docker", "run") != 2 {
+		t.Errorf("runtime calls: networks=%d runs=%d", rt.count("docker", "network"), rt.count("docker", "run"))
+	}
+	if stop == nil {
+		t.Fatal("no stop function: the apps could never be retired")
+	}
+	stop(context.Background())
+	if rt.count("docker", "rm") != 2 {
+		t.Errorf("stop removed %d containers, want 2", rt.count("docker", "rm"))
+	}
+
+	// Steps: build starts running, connect starts running then ends done.
+	var phases []locallab.Phase
+	var stepStarts []locallab.Step
+	for _, e := range *evs {
+		phases = append(phases, e.Phase)
+		if e.StepStatus == locallab.StepRunning {
+			stepStarts = append(stepStarts, e.Step)
+		}
+	}
+	if got := strings.Join(stepNames(stepStarts), ","); got != "build_apps,connect_apps" {
+		t.Errorf("steps started = %s", got)
+	}
+	last := (*evs)[len(*evs)-1]
+	if last.Step != locallab.StepConnect || last.StepStatus != locallab.StepDone {
+		t.Errorf("last event = %+v; want connect_apps done", last)
+	}
+	var built, running int
+	for _, e := range *evs {
+		if e.Phase == locallab.PhaseAppBuilt && e.Image != "" && e.NodeID != "" {
+			built++
+		}
+		if e.Phase == locallab.PhaseAppRunning && e.NodeID != "" {
+			running++
+		}
+	}
+	if built != 2 || running != 2 {
+		t.Errorf("built=%d running=%d; want an event per box for each", built, running)
+	}
+}
+
+func stepNames(s []locallab.Step) []string {
+	out := make([]string, len(s))
+	for i, x := range s {
+		out[i] = string(x)
+	}
+	return out
+}
+
+func TestAppsStage_NoLinkedApp_SkipsBothStepsAndStartsNothing(t *testing.T) {
+	doc, b := design(t, "", "")
+	for i := range doc.Nodes {
+		doc.Nodes[i].AppLink = nil
+	}
+	build, rt := &fake{}, &fake{}
+	emit, evs := collect()
+	stop, err := stage(t, doc, b, build, rt).Run(context.Background(), env(), emit)
+	if err != nil || stop != nil {
+		t.Fatalf("stop=%v err=%v; want neither", stop != nil, err)
+	}
+	if len(build.calls)+len(rt.calls) != 0 {
+		t.Error("a command ran although no app is linked")
+	}
+	var skipped []locallab.Step
+	for _, e := range *evs {
+		if e.StepStatus == locallab.StepSkipped {
+			skipped = append(skipped, e.Step)
+		}
+	}
+	if got := strings.Join(stepNames(skipped), ","); got != "build_apps,connect_apps" {
+		t.Errorf("skipped = %s", got)
+	}
+}
+
+// One broken box is reported on that box with its log; the good box is still built (so one run
+// shows every problem), nothing is started, and the stage fails.
+func TestAppsStage_ABrokenBuildIsPinnedToItsBoxWithItsLog_NothingStarts(t *testing.T) {
+	good, bad := appDir(t), appDir(t)
+	doc, b := design(t, good, bad)
+	build := &fake{fn: func(r run, out io.Writer) error {
+		if strings.Contains(strings.Join(r.args, " "), bad) {
+			io.WriteString(out, "#5 ERROR: failed to compute cache key: \"/missing\": not found\n")
+			return errors.New("exit status 1")
+		}
+		return nil
+	}}
+	rt := &fake{}
+	emit, evs := collect()
+	stop, err := stage(t, doc, b, build, rt).Run(context.Background(), env(), emit)
+	if err == nil || !strings.Contains(err.Error(), "app build(s) failed") || !strings.Contains(err.Error(), "worker") {
+		t.Fatalf("err = %v; want the build failure itself, naming the broken box (not a later symptom)", err)
+	}
+	if stop != nil {
+		t.Error("a stop function was returned for a stage that started nothing")
+	}
+	if len(rt.calls) != 0 {
+		t.Errorf("containers were started although a build failed: %v", rt.calls)
+	}
+	if build.count("docker", "build") != 2 {
+		t.Error("the good box was not built, so the run could not show it works")
+	}
+	var failed *locallab.Event
+	for i, e := range *evs {
+		if e.Phase == locallab.PhaseAppFailed {
+			failed = &(*evs)[i]
+		}
+	}
+	if failed == nil || failed.NodeID != "worker" || failed.Error == nil || failed.Error.Code != "build_failed" ||
+		!strings.Contains(strings.Join(failed.LogTail, "\n"), "failed to compute cache key") {
+		t.Fatalf("failed event = %+v; want it pinned to the worker with the log", failed)
+	}
+}
+
+// What the lab can only configure is said plainly, per app, with the coverage the registry recorded.
+func TestAppsStage_SaysWhatTheAppCannotUseLocally_FromTheCoverageRecord(t *testing.T) {
+	doc, b := design(t, appDir(t), appDir(t))
+	emit, evs := collect()
+	if _, err := stage(t, doc, b, &fake{}, &fake{}).Run(context.Background(), env(), emit); err != nil {
+		t.Fatal(err)
+	}
+	var notes []string
+	for _, e := range *evs {
+		if e.Phase == locallab.PhaseAppLog && e.NodeID == "api" && e.Step == locallab.StepConnect {
+			notes = append(notes, e.Message)
+		}
+	}
+	joined := strings.Join(notes, "\n")
+	if !strings.Contains(joined, "Payments is configured locally but nothing runs behind it (api_only)") {
+		t.Errorf("notes = %q; want the database called out as config-only", joined)
+	}
+	if strings.Contains(joined, "Jobs is configured") {
+		t.Errorf("the queue (real_backend) was called config-only: %q", joined)
+	}
+}
+
+func TestAppsStage_AnExternalServerIsWhatTheAppsAreTold(t *testing.T) {
+	doc, b := design(t, appDir(t), appDir(t))
+	rt := &fake{}
+	e := env()
+	e.ExternalEndpoint, e.Container = "http://10.0.0.5:4566", ""
+	emit, _ := collect()
+	var envFile string
+	rt.fn = func(r run, _ io.Writer) error {
+		for i, a := range r.args {
+			if a == "--env-file" && i+1 < len(r.args) {
+				if bts, err := os.ReadFile(r.args[i+1]); err == nil && strings.Contains(string(bts), "PREFLIGHT_QUEUE_JOBS_URL") {
+					envFile = string(bts)
+				}
+			}
+		}
+		return nil
+	}
+	if _, err := stage(t, doc, b, &fake{}, rt).Run(context.Background(), e, emit); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(envFile, "AWS_ENDPOINT_URL=http://10.0.0.5:4566") || !strings.Contains(envFile, "PREFLIGHT_QUEUE_JOBS_URL=http://10.0.0.5:4566/000000000000/jobs") {
+		t.Errorf("api env file = %q; want the configured server's address", envFile)
+	}
+	for _, c := range rt.calls {
+		if len(c.args) > 1 && c.args[0] == "network" && c.args[1] == "connect" {
+			t.Error("a Floci that is not ours was joined to the apps network")
+		}
+	}
+}

@@ -1,0 +1,193 @@
+// Package pipeline holds the stages that run after the infrastructure is applied (PC-173): build
+// each linked app, connect it to the infrastructure, start it. It is the glue between
+// validate/appbuild, validate/apprun and generate.PlanWiring, and it speaks the local lab's event
+// stream (validate/locallab) so the progress timeline can be projected from one place.
+//
+// It runs in P3. A stage that fails fails the whole build: the previous environment keeps
+// running (locallab.Manager), and the failure is pinned to the app's box with its log.
+package pipeline
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+
+	"preflight/core"
+	"preflight/generate"
+	"preflight/providers"
+	awsprovider "preflight/providers/aws"
+	"preflight/validate/appbuild"
+	"preflight/validate/apprun"
+	"preflight/validate/locallab"
+)
+
+// AppsStage builds and runs the apps linked in Doc against the environment just applied.
+type AppsStage struct {
+	Doc    core.CanvasDocument
+	Bundle generate.Bundle
+	Region string
+
+	// BuildRunner and RunRunner replace docker and git execution in tests; nil means the real ones.
+	BuildRunner appbuild.Runner
+	RunRunner   apprun.Runner
+	// Getenv reads a private-repo token by variable name; nil means os.Getenv.
+	Getenv func(string) string
+	// Coverage says how much of a resource type the local lab can exercise (PC-178). Nil means
+	// the AWS registry's recorded values.
+	Coverage func(resourceType string) providers.LocalCoverage
+}
+
+var _ locallab.Stage = (*AppsStage)(nil)
+
+func (a *AppsStage) coverage(resourceType string) providers.LocalCoverage {
+	if a.Coverage != nil {
+		return a.Coverage(resourceType)
+	}
+	reg, err := awsprovider.Load()
+	if err != nil {
+		return providers.LocalAPIOnly // unknown is never claimed to work
+	}
+	if m, ok := reg[resourceType]; ok {
+		return m.LocalCoverage
+	}
+	return providers.LocalAPIOnly
+}
+
+// Run implements locallab.Stage.
+func (a *AppsStage) Run(ctx context.Context, env locallab.StageEnv, emit func(locallab.Event)) (func(context.Context), error) {
+	var specs []appbuild.Spec
+	nodes := append([]core.CanvasNode(nil), a.Doc.Nodes...)
+	sort.Slice(nodes, func(i, j int) bool { return nodes[i].ID < nodes[j].ID })
+	for _, n := range nodes {
+		if n.AppLink != nil {
+			specs = append(specs, appbuild.Spec{NodeID: n.ID, Label: n.Label, Link: *n.AppLink})
+		}
+	}
+	if len(specs) == 0 {
+		emit(locallab.Event{Phase: locallab.PhaseAppBuilding, Step: locallab.StepBuild, StepStatus: locallab.StepSkipped, Message: "No app is linked to a box, so there is nothing to build"})
+		emit(locallab.Event{Phase: locallab.PhaseAppBuilding, Step: locallab.StepConnect, StepStatus: locallab.StepSkipped, Message: "No app to connect"})
+		return nil, nil
+	}
+
+	// 1. Build every linked app. A failed build does not stop the others being built, so one
+	// run reports every broken box at once.
+	started := false
+	b := &appbuild.Builder{Runner: a.BuildRunner, Getenv: a.Getenv}
+	b.Emit = func(e appbuild.Event) {
+		ev := locallab.Event{Step: locallab.StepBuild, NodeID: e.NodeID, Message: e.Message}
+		if !started {
+			ev.StepStatus, started = locallab.StepRunning, true
+		}
+		switch e.Phase {
+		case appbuild.PhaseLog:
+			ev.Phase = locallab.PhaseAppLog
+		case appbuild.PhaseBuilt:
+			ev.Phase, ev.Image = locallab.PhaseAppBuilt, e.Image
+		case appbuild.PhaseFailed:
+			ev.Phase, ev.LogTail = locallab.PhaseAppFailed, e.LogTail
+			if e.Error != nil {
+				ev.Error = &locallab.EventError{Code: e.Error.Code, Resource: e.NodeID, Detail: e.Error.Detail}
+			}
+		default:
+			ev.Phase = locallab.PhaseAppBuilding
+		}
+		emit(ev)
+	}
+	results := b.BuildAll(ctx, specs)
+	images := map[string]string{}
+	var failed []string
+	for _, r := range results {
+		if r.Err != nil {
+			failed = append(failed, r.NodeID)
+			continue
+		}
+		images[r.NodeID] = r.Image
+	}
+	if len(failed) > 0 {
+		return nil, fmt.Errorf("%d app build(s) failed: %s", len(failed), strings.Join(failed, ", "))
+	}
+
+	// 2. Connect: the wiring comes from the REAL apply outputs.
+	endpoint := "http://" + apprun.FlociAlias + ":4566"
+	if env.ExternalEndpoint != "" {
+		norm, err := awsprovider.NormalizeFlociEndpoint(env.ExternalEndpoint)
+		if err != nil {
+			return nil, err
+		}
+		endpoint = norm
+	}
+	plan := generate.PlanWiring(a.Doc, a.Bundle, generate.OutputValues(env.Result.Outputs), generate.WiringEnv{Endpoint: endpoint, Region: a.Region})
+	byApp := map[string]generate.AppWiring{}
+	for _, w := range plan {
+		byApp[w.NodeID] = w
+	}
+	emit(locallab.Event{Phase: locallab.PhaseAppStarting, Step: locallab.StepConnect, StepStatus: locallab.StepRunning, Message: "Connecting your apps to the infrastructure"})
+
+	var apps []apprun.App
+	for _, s := range specs {
+		w := byApp[s.NodeID]
+		apps = append(apps, apprun.App{NodeID: s.NodeID, Label: s.Label, Image: images[s.NodeID], Env: w.ContainerEnv()})
+		for _, note := range a.notes(s.NodeID, w) {
+			emit(locallab.Event{Phase: locallab.PhaseAppLog, Step: locallab.StepConnect, NodeID: s.NodeID, Message: note})
+		}
+	}
+	rt := &apprun.Runtime{RunID: env.Lab.RunID, Runner: a.RunRunner, ExternalEndpoint: env.ExternalEndpoint}
+	rt.Emit = func(e apprun.Event) {
+		ev := locallab.Event{Step: locallab.StepConnect, NodeID: e.NodeID, Message: e.Message}
+		switch e.Phase {
+		case apprun.PhaseStarting:
+			ev.Phase = locallab.PhaseAppStarting
+		case apprun.PhaseRunning:
+			ev.Phase = locallab.PhaseAppRunning
+		case apprun.PhaseFailed:
+			ev.Phase = locallab.PhaseAppFailed
+			ev.Error = &locallab.EventError{Code: "start_failed", Resource: e.NodeID, Detail: e.Message}
+		default:
+			return // the stopped notice belongs to teardown, not to this step
+		}
+		emit(ev)
+	}
+	if _, err := rt.Start(ctx, env.Container, apps); err != nil {
+		return nil, errors.New("the apps could not be started: " + err.Error())
+	}
+	emit(locallab.Event{Phase: locallab.PhaseAppRunning, Step: locallab.StepConnect, StepStatus: locallab.StepDone, Message: "Your apps are running and connected"})
+	return func(ctx context.Context) { _ = rt.Stop(ctx) }, nil
+}
+
+// notes are plain-language things worth saying about one app's wiring: resources it connects to
+// that the local lab only configures (so the app will not find anything behind them), and
+// resources with no value to inject. Honest, not alarming: they are facts about the lab.
+func (a *AppsStage) notes(appID string, w generate.AppWiring) []string {
+	var out []string
+	label := map[string]string{}
+	for _, n := range a.Doc.Nodes {
+		label[n.ID] = n.Label
+	}
+	seen := map[string]bool{}
+	for _, e := range a.Doc.Edges {
+		if e.From != appID || seen[e.To] {
+			continue
+		}
+		addr, ok := a.Bundle.Addresses[e.To]
+		if !ok {
+			continue
+		}
+		typ, _, _ := strings.Cut(addr, ".")
+		if cov := a.coverage(typ); !cov.AllowsLiveVerdict() {
+			seen[e.To] = true
+			out = append(out, fmt.Sprintf("%s is configured locally but nothing runs behind it (%s), so %s cannot use it here.", nameOr(label[e.To], e.To), cov, nameOr(label[appID], appID)))
+		}
+	}
+	out = append(out, w.Unreachable...)
+	out = append(out, w.Warnings...)
+	return out
+}
+
+func nameOr(s, fallback string) string {
+	if s != "" {
+		return s
+	}
+	return fallback
+}

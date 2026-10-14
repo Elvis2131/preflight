@@ -30,6 +30,9 @@ import { TemplateConfirmation } from "./TemplateConfirmation";
 import { ConnectionPicker } from "./ConnectionPicker";
 import { ThemeToggle } from "./ThemeToggle";
 import { SettingsPanel } from "./SettingsPanel";
+import { LocalRunPanel } from "./LocalRunPanel";
+import { cancelLocalRun, getLocalView, stopLocalRun, streamLocalView, submitLocalDesign, type LocalView } from "./api";
+import { finishedTransition } from "./localRun";
 import { GoldenNode } from "./GoldenNode";
 import { Inspector } from "./Inspector";
 import { CONTAINER_SIZE, containerRank } from "./containment";
@@ -227,6 +230,15 @@ function CanvasInner() {
   // modes can never lose the design or which session/version is being looked at.
   const [mode, setMode] = useState<Mode>("design");
   const [showSettings, setShowSettings] = useState(false);
+  // PC-173: the local environment. The view is the server's projection of the run; this holds
+  // nothing but the latest copy of it and whether the panel is open.
+  const [localOpen, setLocalOpen] = useState(false);
+  const [localView, setLocalView] = useState<LocalView | null>(null);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const [localToast, setLocalToast] = useState<string | null>(null);
+  const localActive = localView?.active ?? false;
+  const localPrevStatus = useRef<string | undefined>(undefined);
+  const localSubmittedKey = useRef<string | null>(null);
   const caps = capabilities(mode);
   // latestVersion is the newest version this session has stored (set whenever a mode
   // assesses the current design); null until something has been assessed.
@@ -928,6 +940,7 @@ function CanvasInner() {
         data: {
           ...n.data,
           canResizeContainer: caps.canEditDesign && containerRank(n.data.serviceID) > 0,
+          localRun: localActive || localView?.timeline.status !== "idle" ? localView?.timeline.nodes[n.id] : undefined,
           journeyOnPath: journeyNodeIDs.has(n.data.trafficExternal ? "internet" : n.id),
           trafficStep: trafficVisible && activeNodeIDs.has(n.id) ? traffic.index + 1 : undefined,
           trafficDimmed: trafficVisible && !!selectedFlow && !journeyNodeIDs.has(n.data.trafficExternal ? "internet" : n.id),
@@ -983,6 +996,49 @@ function CanvasInner() {
         reducedMotion: traffic.reducedMotion, duration: traffic.duration, packetKey: traffic.packetKey } : undefined } };
   });
 
+  // ---- PC-173: following and feeding the local run ----------------------------------------
+  useEffect(() => {
+    if (!localOpen && !localActive) return;
+    let closed = false;
+    void getLocalView(sessionIDRef.current).then((v) => { if (!closed) setLocalView(v); }).catch(() => undefined);
+    const close = streamLocalView(sessionIDRef.current, (v) => { if (!closed) setLocalView(v); });
+    return () => { closed = true; close(); };
+  }, [localOpen, localActive]);
+
+  useEffect(() => {
+    const status = localView?.timeline.status;
+    if (!status) return;
+    const done = finishedTransition(localPrevStatus.current as never, status);
+    localPrevStatus.current = status;
+    if (!done) return;
+    const text = done === "ready" ? "Your local environment is ready." : "The local build failed. Open the local environment panel for the reason.";
+    setLocalToast(text);
+    try { if (typeof Notification !== "undefined" && Notification.permission === "granted" && document.hidden) new Notification("Preflight", { body: text }); } catch { /* notifications are a convenience */ }
+  }, [localView?.timeline.status]);
+
+  // While the environment is up, every edit to the design is sent on (the server builds when the
+  // person pauses, and tells us "changes pending" until then).
+  useEffect(() => {
+    if (!localActive || nodes.length === 0) return;
+    if (localSubmittedKey.current === null || localSubmittedKey.current === docKey) return;
+    const timer = setTimeout(() => {
+      localSubmittedKey.current = docKey;
+      submitLocalDesign(sessionIDRef.current, serialize(nodes, edges)).catch((e) => setLocalError(e instanceof Error ? e.message : String(e)));
+    }, 600);
+    return () => clearTimeout(timer);
+    // docKey is the whole serialized design; nodes/edges only feed it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [localActive, docKey]);
+
+  const buildLocally = () => {
+    setLocalError(null);
+    try { if (typeof Notification !== "undefined" && Notification.permission === "default") void Notification.requestPermission(); } catch { /* optional */ }
+    localSubmittedKey.current = docKey;
+    submitLocalDesign(sessionIDRef.current, serialize(nodes, edges))
+      .then(() => { setLocalOpen(true); })
+      .catch((e) => { setLocalError(e instanceof Error ? e.message : String(e)); });
+  };
+
   return (
     <div className="app-shell">
       <a href="#main-content" className="skip-link">Skip to workspace</a>
@@ -1013,6 +1069,14 @@ function CanvasInner() {
           <span className="session-pill" data-testid="session-label">session {sessionIDRef.current.slice(0, 8)} · {latestVersion === null ? "no version assessed yet" : `latest v${latestVersion}`}</span>
         </header>
       {showSettings && <SettingsPanel onClose={() => setShowSettings(false)} />}
+      {localToast && <div className="local-toast" role="status" data-testid="local-toast"><span>{localToast}</span><button onClick={() => setLocalToast(null)} aria-label="Dismiss">×</button></div>}
+      {localOpen && (
+        <LocalRunPanel view={localView} error={localError} onBuild={buildLocally}
+          onCancel={() => { cancelLocalRun(sessionIDRef.current).catch((e) => setLocalError(e instanceof Error ? e.message : String(e))); }}
+          onStop={() => { stopLocalRun(sessionIDRef.current).then(() => { localSubmittedKey.current = null; }).catch((e) => setLocalError(e instanceof Error ? e.message : String(e))); }}
+          onClose={() => setLocalOpen(false)}
+          onJumpToNode={(id) => setSelectedNodeID(id)} />
+      )}
       {mode === "report" ? (
         <ReportView sessionID={sessionIDRef.current} onReprice={repriceCurrentDesign} />
       ) : mode === "analyze" ? (
@@ -1065,6 +1129,7 @@ function CanvasInner() {
             </button>
           )}
           <button onClick={() => void followTraffic()} disabled={simBusy || journeys.length === 0} data-testid="follow-traffic" title={journeys.length ? "Follow a journey hop by hop using the simulation results" : "Add a journey in Workload to follow traffic"}>Follow traffic <span aria-hidden>→</span></button>
+          {caps.canEditDesign && <button onClick={() => { setLocalOpen(true); }} data-testid="open-local-run" aria-pressed={localOpen} title="Build this design on a local AWS and watch it come up">Local environment</button>}
           {caps.canEditDesign && <button onClick={clearArchitecture} disabled={templateLoading || simBusy || nodes.length === 0} data-testid="clear-architecture" title="Clear all services, connections and template workload">Clear design</button>}
           {caps.canEditDesign && <button onClick={arrangeCanvas} data-testid="arrange-canvas" title="Arrange services in the direction of traffic">Arrange</button>}
         </div>

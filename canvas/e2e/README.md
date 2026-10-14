@@ -36,6 +36,7 @@ pricing snapshot (`tests/e2e/seedpricing`) so report/re-price are verified witho
 | `20-code-privacy` | PC-170 | Code analysis is off by default; the disclosure states the destination and the limits of redaction; consent is recorded with the project and survives a reload; the sent-code log shows each snippet exactly as sent; with no provider it is unavailable and cannot be turned on |
 | `21-app-wiring` | PC-169 | A linked app is shown the variables it will be given, scoped to the services its box connects to; dummy credentials are hidden; a rename travels with the design, a reserved name is refused inline |
 | `22-floci-settings` | PC-181 | The Settings dialog: Floci managed by default; choosing a server asks for its address; an AWS or metadata address is refused with the reason; the real runner tests the connection and tells apart connected, wrong version, and unreachable; the choice survives a reload; apps are told the configured address; back to managed |
+| `23-local-run` | PC-173 | Against the real stack (assessd, runner, OpenTofu, real Floci in Docker — needs Docker, first run pulls Floci): Build locally shows the step timeline with real durations; closing the panel does not stop the run; a toast announces the result; boxes show their local state; Stop shows "stopped", not "ready"; a design that fails shows the explanation and the raw error |
 Selectors here are deliberately the app's own stable hooks (`data-testid`, `data-mode`,
 `data-id`); if a spec breaks after a UI change, fix the spec's selector, never loosen an assertion.
 
