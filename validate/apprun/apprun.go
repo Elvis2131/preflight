@@ -1,0 +1,306 @@
+// Package apprun starts the built app containers next to the local AWS (Floci) and stops them
+// again (PC-169). It runs in P3 (ADR-007 section 6). It does the Docker half of wiring: the
+// variables each container gets come from generate.PlanWiring, and this package refuses to start
+// anything whose environment is not exactly that kind of thing.
+//
+// What it guarantees:
+//
+//   - Fail closed before docker: every container's environment is checked first. The only AWS
+//     credentials allowed are Floci's dummy ones; AWS_ENDPOINT_URL must point at Floci's alias on
+//     the apps' network; nothing may look like a secret; no variable that changes how a process
+//     loads code (LD_*, PATH, ...) is passed. One bad container stops the whole start, with
+//     nothing created.
+//   - Variables travel in a 0600 env-file that is deleted at once, never as -e arguments, so
+//     they are not in a process listing.
+//   - Containers get no published ports, no host mounts, no extra privileges, and join one
+//     per-run network together with Floci (alias "floci"); nothing else on the host is reachable
+//     through it.
+//   - Everything it creates carries a preflight.run label and is removed by Stop, which is
+//     idempotent and safe after a partial Start.
+package apprun
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+
+	"preflight/applyerr"
+	"preflight/core"
+	"preflight/validate/appbuild"
+)
+
+// FlociAlias is the name apps use for Floci on their network.
+const FlociAlias = "floci"
+
+// Phase is a step of an app's life, for the timeline.
+type Phase string
+
+const (
+	PhaseStarting Phase = "starting"
+	PhaseRunning  Phase = "running"
+	PhaseStopped  Phase = "stopped"
+	PhaseFailed   Phase = "failed"
+)
+
+// Event is one update on the stream.
+type Event struct {
+	Seq       int    `json:"seq"`
+	NodeID    string `json:"nodeId,omitempty"`
+	Phase     Phase  `json:"phase"`
+	Message   string `json:"message"`
+	Container string `json:"container,omitempty"`
+}
+
+// App is one container to start: the built image and exactly the environment it gets
+// (NAME=VALUE, from generate.AppWiring.ContainerEnv).
+type App struct {
+	NodeID string
+	Label  string
+	Image  string
+	Env    []string
+}
+
+// Started is a running container.
+type Started struct {
+	NodeID    string
+	Container string
+}
+
+// Runner runs one external command, capturing its output in out.
+type Runner interface {
+	Run(ctx context.Context, dir string, env []string, out io.Writer, name string, args ...string) error
+}
+
+// ExecRunner runs commands with os/exec, with exactly the environment given.
+type ExecRunner struct{}
+
+func (ExecRunner) Run(ctx context.Context, dir string, env []string, out io.Writer, name string, args ...string) error {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir, cmd.Env = dir, env
+	cmd.Stdout, cmd.Stderr = out, out
+	return cmd.Run()
+}
+
+// Runtime runs apps for one run.
+type Runtime struct {
+	RunID     string
+	Runner    Runner
+	DockerBin string // default "docker"
+	Emit      func(Event)
+	// MkdirTemp makes the directory the env-files live in; nil means os.MkdirTemp.
+	MkdirTemp func(dir, pattern string) (string, error)
+
+	mu         sync.Mutex
+	seq        int
+	network    string
+	flociName  string
+	containers []string
+}
+
+func (r *Runtime) defaults() {
+	if r.Runner == nil {
+		r.Runner = ExecRunner{}
+	}
+	if r.DockerBin == "" {
+		r.DockerBin = "docker"
+	}
+	if r.MkdirTemp == nil {
+		r.MkdirTemp = os.MkdirTemp
+	}
+}
+
+func (r *Runtime) emit(e Event) {
+	r.mu.Lock()
+	r.seq++
+	e.Seq = r.seq
+	emit := r.Emit
+	r.mu.Unlock()
+	if emit != nil {
+		emit(e)
+	}
+}
+
+var (
+	envNameRe  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	nameSafeRe = regexp.MustCompile(`[^a-z0-9_.-]+`)
+)
+
+// CheckEnv returns why env may not be given to a container, or nil. It is the guard that runs
+// before any docker command.
+func CheckEnv(env []string) error {
+	scrub := applyerr.NewScrubber(nil)
+	seen := map[string]bool{}
+	for _, kv := range env {
+		name, value, ok := strings.Cut(kv, "=")
+		if !ok || !envNameRe.MatchString(name) {
+			return fmt.Errorf("apprun: %q is not a NAME=VALUE variable", name)
+		}
+		if seen[name] {
+			return fmt.Errorf("apprun: %s is set twice", name)
+		}
+		seen[name] = true
+		if strings.ContainsAny(value, "\r\n\x00") {
+			return fmt.Errorf("apprun: %s has a newline or NUL in its value", name)
+		}
+		switch strings.ToUpper(name) {
+		case "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY":
+			if value != "test" {
+				return fmt.Errorf("apprun: %s must be Floci's dummy value; a real credential is never passed to an app", name)
+			}
+		case "AWS_SESSION_TOKEN", "AWS_SECURITY_TOKEN", "AWS_PROFILE", "AWS_SHARED_CREDENTIALS_FILE", "AWS_CONFIG_FILE", "AWS_ROLE_ARN", "AWS_WEB_IDENTITY_TOKEN_FILE":
+			return fmt.Errorf("apprun: %s is never passed to an app; the local environment needs no real identity", name)
+		case "AWS_ENDPOINT_URL":
+			u, err := url.Parse(value)
+			if err != nil || u.Scheme != "http" || u.Hostname() != FlociAlias {
+				return fmt.Errorf("apprun: AWS_ENDPOINT_URL must be the local Floci (http://%s:...), not %q", FlociAlias, "a different address")
+			}
+		}
+		if core.ReservedEnvName(name) && !strings.HasPrefix(strings.ToUpper(name), "AWS_") && !strings.HasPrefix(strings.ToUpper(name), "PREFLIGHT_") {
+			return fmt.Errorf("apprun: %s changes how a process starts and is never passed to an app", name)
+		}
+		if _, counts := scrub.ScrubCounted(value); len(counts) > 0 {
+			return fmt.Errorf("apprun: the value of %s looks like a secret; nothing is started", name)
+		}
+	}
+	return nil
+}
+
+func (r *Runtime) containerName(nodeID string) string {
+	safe := strings.Trim(nameSafeRe.ReplaceAllString(strings.ToLower(nodeID), "-"), "-._")
+	if safe == "" {
+		safe = "app"
+	}
+	run := strings.Trim(nameSafeRe.ReplaceAllString(strings.ToLower(r.RunID), "-"), "-._")
+	return "preflight-app-" + run + "-" + safe
+}
+
+// Start creates the run's network, joins Floci to it, and starts every app. flociContainer is the
+// name of the running Floci container. On any failure everything created so far is removed.
+func (r *Runtime) Start(ctx context.Context, flociContainer string, apps []App) ([]Started, error) {
+	r.defaults()
+	// 1. The guard, for every app, before anything exists.
+	for _, a := range apps {
+		if strings.TrimSpace(a.Image) == "" || strings.HasPrefix(a.Image, "-") {
+			return nil, fmt.Errorf("apprun: %s has no usable image", a.NodeID)
+		}
+		if err := CheckEnv(a.Env); err != nil {
+			return nil, fmt.Errorf("%s: %w", a.NodeID, err)
+		}
+	}
+	docker := func(args ...string) error {
+		var out bytes.Buffer
+		if err := r.Runner.Run(ctx, "", appbuild.DockerEnv(), &out, r.DockerBin, args...); err != nil {
+			return fmt.Errorf("docker %s: %w", args[0], err)
+		}
+		return nil
+	}
+	fail := func(err error) ([]Started, error) {
+		r.emit(Event{Phase: PhaseFailed, Message: "Could not start the apps: " + err.Error()})
+		_ = r.Stop(context.WithoutCancel(ctx))
+		return nil, err
+	}
+
+	// 2. The network, with Floci on it.
+	net := "preflight-net-" + strings.Trim(nameSafeRe.ReplaceAllString(strings.ToLower(r.RunID), "-"), "-._")
+	r.mu.Lock()
+	r.network, r.flociName = net, flociContainer
+	r.mu.Unlock()
+	if err := docker("network", "create", "--label", "preflight.run="+r.RunID, net); err != nil {
+		return fail(err)
+	}
+	if err := docker("network", "connect", "--alias", FlociAlias, net, flociContainer); err != nil {
+		return fail(err)
+	}
+
+	// 3. The apps.
+	dir, err := r.MkdirTemp("", "preflight-appenv-*")
+	if err != nil {
+		return fail(errors.New("could not create a directory for the environment files"))
+	}
+	defer os.RemoveAll(dir)
+	var started []Started
+	for _, a := range apps {
+		name := r.containerName(a.NodeID)
+		r.emit(Event{NodeID: a.NodeID, Phase: PhaseStarting, Message: "Starting " + labelOf(a), Container: name})
+		envFile := filepath.Join(dir, strings.ReplaceAll(name, "/", "_")+".env")
+		if err := os.WriteFile(envFile, []byte(strings.Join(a.Env, "\n")+"\n"), 0o600); err != nil {
+			return fail(errors.New("could not write the environment file"))
+		}
+		args := []string{"run", "-d", "--name", name, "--network", net,
+			"--label", "preflight.run=" + r.RunID, "--label", "preflight.node=" + a.NodeID,
+			"--security-opt", "no-new-privileges", "--env-file", envFile, a.Image}
+		r.mu.Lock()
+		r.containers = append(r.containers, name)
+		r.mu.Unlock()
+		err := docker(args...)
+		_ = os.Remove(envFile) // the values do not stay on disk
+		if err != nil {
+			return fail(fmt.Errorf("%s: %w", labelOf(a), err))
+		}
+		r.emit(Event{NodeID: a.NodeID, Phase: PhaseRunning, Message: labelOf(a) + " is running", Container: name})
+		started = append(started, Started{NodeID: a.NodeID, Container: name})
+	}
+	return started, nil
+}
+
+func labelOf(a App) string {
+	if a.Label != "" {
+		return a.Label
+	}
+	return a.NodeID
+}
+
+// Wait blocks until the container exits and returns its exit code and combined log.
+func (r *Runtime) Wait(ctx context.Context, container string) (int, string, error) {
+	r.defaults()
+	var out bytes.Buffer
+	if err := r.Runner.Run(ctx, "", appbuild.DockerEnv(), &out, r.DockerBin, "wait", container); err != nil {
+		return 0, "", err
+	}
+	var code int
+	if _, err := fmt.Sscanf(strings.TrimSpace(out.String()), "%d", &code); err != nil {
+		return 0, "", fmt.Errorf("apprun: unreadable exit code %q", strings.TrimSpace(out.String()))
+	}
+	var logs bytes.Buffer
+	_ = r.Runner.Run(ctx, "", appbuild.DockerEnv(), &logs, r.DockerBin, "logs", container)
+	return code, applyerr.NewScrubber(nil).Scrub(logs.String()), nil
+}
+
+// Stop removes every container this run started, detaches Floci and removes the network. It is
+// safe to call twice and after a partial Start.
+func (r *Runtime) Stop(ctx context.Context) error {
+	r.defaults()
+	r.mu.Lock()
+	containers, net, floci := r.containers, r.network, r.flociName
+	r.containers, r.network, r.flociName = nil, "", ""
+	r.mu.Unlock()
+	var firstErr error
+	for _, c := range containers {
+		var out bytes.Buffer
+		if err := r.Runner.Run(ctx, "", appbuild.DockerEnv(), &out, r.DockerBin, "rm", "-f", c); err != nil && firstErr == nil {
+			firstErr = fmt.Errorf("apprun: remove %s: %w", c, err)
+		}
+	}
+	if net != "" {
+		var out bytes.Buffer
+		if floci != "" {
+			_ = r.Runner.Run(ctx, "", appbuild.DockerEnv(), &out, r.DockerBin, "network", "disconnect", "--force", net, floci)
+		}
+		if err := r.Runner.Run(ctx, "", appbuild.DockerEnv(), &out, r.DockerBin, "network", "rm", net); err != nil && firstErr == nil {
+			firstErr = fmt.Errorf("apprun: remove network: %w", err)
+		}
+	}
+	if len(containers) > 0 || net != "" {
+		r.emit(Event{Phase: PhaseStopped, Message: "App containers and their network removed"})
+	}
+	return firstErr
+}

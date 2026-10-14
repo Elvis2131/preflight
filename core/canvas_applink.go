@@ -21,6 +21,7 @@ const (
 	AppLinkPath     = "APPLINK-PATH"     // dockerfile / context / folder path is unsafe
 	AppLinkSecret   = "APPLINK-SECRET"   // a value looks like a credential
 	AppLinkTokenEnv = "APPLINK-TOKENENV" // token_env is not an environment variable name
+	AppLinkEnvMap   = "APPLINK-ENVMAP"   // env_map renames something it may not
 )
 
 var (
@@ -31,6 +32,8 @@ var (
 	appLinkRef = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_./-]*$`)
 	// Credential shapes, kept in step with the canvas UI (canvas/src/appLink.ts) and the
 	// scrubber (applyerr), which core may not import.
+	appLinkMapKey  = regexp.MustCompile(`^PREFLIGHT_[A-Z0-9_]+$`)
+	appLinkMapName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	appLinkSecrets = []*regexp.Regexp{
 		regexp.MustCompile(`ghp_[A-Za-z0-9]{10,}`), regexp.MustCompile(`github_pat_[A-Za-z0-9_]{10,}`),
 		regexp.MustCompile(`gh[ousr]_[A-Za-z0-9]{10,}`), regexp.MustCompile(`//[^/\s@]+:[^/\s@]+@`),
@@ -127,6 +130,30 @@ func ValidateCanvasAppLinks(doc CanvasDocument) []PlacementViolation {
 		default:
 			add(AppLinkSource, `the source kind must be "local" or "github"`)
 		}
+		if len(l.EnvMap) > 0 {
+			keys := make([]string, 0, len(l.EnvMap))
+			for k := range l.EnvMap {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			seen := map[string]bool{}
+			for _, k := range keys {
+				v := l.EnvMap[k]
+				switch {
+				case !appLinkMapKey.MatchString(k):
+					add(AppLinkEnvMap, "env_map keys must be Preflight variable names such as PREFLIGHT_QUEUE_JOBS_URL")
+				case appLinkLooksSecret(v) || appLinkLooksSecret(k):
+					add(AppLinkSecret, "an env_map entry looks like a credential; env_map holds variable names only")
+				case !appLinkMapName.MatchString(v):
+					add(AppLinkEnvMap, "env_map values must be environment variable names such as JOBS_QUEUE_URL")
+				case ReservedEnvName(v):
+					add(AppLinkEnvMap, "env_map cannot rename onto a name Preflight reserves (AWS_*, PREFLIGHT_*, PATH, HOME, LD_*, DYLD_*)")
+				case seen[v]:
+					add(AppLinkEnvMap, "two env_map entries rename onto the same name")
+				}
+				seen[v] = true
+			}
+		}
 		if r := SafeRelPath(l.Dockerfile); r != "" {
 			add(AppLinkPath, "the Dockerfile path "+r)
 		}
@@ -143,4 +170,13 @@ func ValidateCanvasAppLinks(doc CanvasDocument) []PlacementViolation {
 		return out[i].Rule < out[j].Rule
 	})
 	return out
+}
+
+// ReservedEnvName reports whether an app's own variable name is one Preflight (or the
+// platform) owns: the AWS_* set carrying the local endpoint and dummy credentials, anything
+// starting PREFLIGHT_, and the variables that change how a process loads or finds things.
+func ReservedEnvName(n string) bool {
+	u := strings.ToUpper(n)
+	return strings.HasPrefix(u, "AWS_") || strings.HasPrefix(u, "PREFLIGHT_") || strings.HasPrefix(u, "LD_") ||
+		strings.HasPrefix(u, "DYLD_") || u == "PATH" || u == "HOME" || u == "SHELL" || u == "USER"
 }

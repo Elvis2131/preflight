@@ -8,7 +8,7 @@ exits non-zero.
 ```bash
 cd canvas
 npm run e2e                 # starts assessd + Vite on throwaway state, runs all specs, tears down
-E2E_ONLY=02 npm run e2e     # only specs whose filename starts with 02
+E2E_ONLY=02 npm run e2e     # only specs whose filename starts with 02 (comma-separate several: E2E_ONLY=09-narr,20)
 E2E_THEME=dark npm run e2e  # exercise every workflow with system dark appearance
 ```
 
@@ -31,6 +31,10 @@ pricing snapshot (`tests/e2e/seedpricing`) so report/re-price are verified witho
 | `10-traffic-playback` | Traffic animation | Packets move along directional edges; pause freezes them; sequential hops stop at actual rejections; fresh assessments replace old frames; reduced motion supports manual stepping; DNS-first network templates distinguish declared lookup from assessed HTTPS; status explains unknown capacity with a working edit action; playback never changes the saved graph or API input |
 | `13-container-resizing` | VPC/subnet editing | Dragging corners expands real containers; minimap does not obscure handles; explicitly authored container sizes survive panel layout changes; resize metadata stays out of the API document and existing traffic still flows; simulation modes have no resize controls |
 
+| `18-app-link` | PC-168 | Linking a box to a Dockerfile; a pasted token is refused; the link is in the canvas document in the contract's shape (token variable as a NAME, no UI-only or build state); unlinking restores the document |
+| `19-local-coverage` | PC-178 | The palette and inspector say, in words, how much of a service the local lab can exercise, from the server's answer; a directory-only service carries no invented badge |
+| `20-code-privacy` | PC-170 | Code analysis is off by default; the disclosure states the destination and the limits of redaction; consent is recorded with the project and survives a reload; the sent-code log shows each snippet exactly as sent; with no provider it is unavailable and cannot be turned on |
+| `21-app-wiring` | PC-169 | A linked app is shown the variables it will be given, scoped to the services its box connects to; dummy credentials are hidden; a rename travels with the design, a reserved name is refused inline |
 Selectors here are deliberately the app's own stable hooks (`data-testid`, `data-mode`,
 `data-id`); if a spec breaks after a UI change, fix the spec's selector, never loosen an assertion.
 

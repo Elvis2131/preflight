@@ -4,6 +4,7 @@
 //
 //   npm run e2e                      # from canvas/ — needs Go, Node and a Playwright Chromium
 //   E2E_ONLY=02 npm run e2e          # just specs whose filename starts with 02
+//   E2E_ONLY=09-narr,20 npm run e2e  # several, comma-separated (run in filename order)
 //   UI_URL=... API_URL=... npm run e2e   # use servers you already started (nothing is spawned)
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -90,7 +91,7 @@ try {
   }
 
   const only = process.env.E2E_ONLY;
-  const specs = readdirSync(here).filter((f) => /^\d\d-.*\.mjs$/.test(f) && (!only || f.startsWith(only))).sort();
+  const specs = readdirSync(here).filter((f) => /^\d\d-.*\.mjs$/.test(f) && (!only || only.split(",").some((p) => f.startsWith(p)))).sort();
   let failed = 0;
   for (const spec of specs) {
     console.log(`\n=== ${spec}`);

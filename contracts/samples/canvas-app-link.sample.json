@@ -7,9 +7,16 @@
       "capability": {},
       "service_id": "aws_instance",
       "app_link": {
-        "source": { "kind": "local", "path": "/Users/dev/payments" },
+        "source": {
+          "kind": "local",
+          "path": "/Users/dev/payments"
+        },
         "dockerfile": "services/api/Dockerfile",
-        "context": "."
+        "context": ".",
+        "env_map": {
+          "PREFLIGHT_QUEUE_JOBS_URL": "JOBS_QUEUE_URL",
+          "PREFLIGHT_DB_PAYMENTS_HOST": "DATABASE_HOST"
+        }
       }
     },
     {
@@ -18,7 +25,12 @@
       "label": "Worker",
       "capability": {},
       "app_link": {
-        "source": { "kind": "github", "repo": "acme/payments", "ref": "main", "token_env": "GITHUB_TOKEN" },
+        "source": {
+          "kind": "github",
+          "repo": "acme/payments",
+          "ref": "main",
+          "token_env": "GITHUB_TOKEN"
+        },
         "dockerfile": "Dockerfile"
       }
     }

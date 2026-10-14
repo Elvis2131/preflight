@@ -14,6 +14,13 @@
         "context": {
           "type": "string",
           "description": "Docker build context relative to the source root. Empty means the root."
+        },
+        "env_map": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object",
+          "description": "Maps a Preflight-injected variable name (PREFLIGHT_...) to the name this app already reads. The app receives both. Names only; never a value."
         }
       },
       "additionalProperties": false,
@@ -280,5 +287,5 @@
     "edges"
   ],
   "x-changelog": "contracts/CHANGELOG.md",
-  "x-schema-version": "1.7.0"
+  "x-schema-version": "1.8.0"
 }

@@ -78,6 +78,7 @@ func main() {
 	mux.HandleFunc("GET /catalog/services", server.ListServiceCatalogHandler())
 	mux.HandleFunc("GET /catalog/local-coverage", server.ListLocalCoverageHandler())
 	mux.HandleFunc("POST /canvas/derive", server.DeriveCanvasHandler())
+	mux.HandleFunc("POST /canvas/wiring", server.WiringHandler())
 	mux.HandleFunc("GET /templates", server.ListTemplatesHandler())
 	mux.HandleFunc("GET /templates/{id}", server.GetTemplateHandler())
 	mux.HandleFunc("/openapi.json", server.OpenAPISpecHandler())

@@ -180,6 +180,10 @@ type CanvasAppLink struct {
 	Dockerfile string `json:"dockerfile" validate:"required" jsonschema:"required,minLength=1,description=Path to the Dockerfile relative to the source root. Never absolute, never leaving the root."`
 	// Context is the Docker build context, relative to the source root; empty means the root.
 	Context string `json:"context,omitempty" jsonschema:"description=Docker build context relative to the source root. Empty means the root."`
+	// EnvMap renames the variables Preflight injects into this app's container (PC-169): key is
+	// Preflight's name (PREFLIGHT_QUEUE_JOBS_URL), value the name the app already reads
+	// (JOBS_QUEUE_URL). The app gets both. Names only: a value is never carried here.
+	EnvMap map[string]string `json:"env_map,omitempty" jsonschema:"description=Maps a Preflight-injected variable name (PREFLIGHT_...) to the name this app already reads. The app receives both. Names only; never a value."`
 }
 
 // CanvasAppSource says where the app code is. Kind "local" uses Path; kind "github" uses Repo,

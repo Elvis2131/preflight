@@ -364,6 +364,11 @@ func gitEnv(home, token string) []string {
 	return env
 }
 
+// DockerEnv is docker's environment: the user's own (docker needs HOME, DOCKER_HOST and friends
+// to find the daemon), but no variable that looks like a credential is passed on. Exported so the
+// run-time (validate/apprun) starts docker the same way.
+func DockerEnv() []string { return buildEnv() }
+
 // buildEnv is docker's environment: the user's own (docker needs HOME, DOCKER_HOST and friends to
 // find the daemon), but no variable that looks like a credential is passed on to a build.
 func buildEnv() []string {

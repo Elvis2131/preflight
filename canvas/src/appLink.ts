@@ -14,6 +14,9 @@ export interface AppLink {
   source: AppSource;
   dockerfile: string; // path relative to the source root
   context: string; // build context relative to the source root
+  // envMap (PC-169): Preflight's injected variable name -> the name this app already reads.
+  // Names only; the app receives both.
+  envMap?: Record<string, string>;
 }
 
 export type AppBuild =
@@ -98,6 +101,7 @@ export interface WireAppLink {
   source: { kind: "local" | "github"; path?: string; repo?: string; ref?: string; token_env?: string };
   dockerfile: string;
   context?: string;
+  env_map?: Record<string, string>;
 }
 
 // toWire is the one place a link becomes document JSON. The token variable crosses as its NAME
@@ -108,7 +112,8 @@ export function toWire(link: AppLink): WireAppLink {
     ? { kind: "local", path: s.path }
     : { kind: "github", repo: s.repo, ...(s.ref ? { ref: s.ref } : {}), ...(s.tokenEnv ? { token_env: s.tokenEnv } : {}) };
   const context = link.context.trim();
-  return { source, dockerfile: link.dockerfile, ...(context && context !== "." ? { context } : {}) };
+  const envMap = link.envMap && Object.keys(link.envMap).length > 0 ? { env_map: link.envMap } : {};
+  return { source, dockerfile: link.dockerfile, ...(context && context !== "." ? { context } : {}), ...envMap };
 }
 
 export function fromWire(w: WireAppLink): AppLink {
@@ -116,5 +121,35 @@ export function fromWire(w: WireAppLink): AppLink {
   const source: AppSource = s.kind === "local"
     ? { kind: "local", path: s.path ?? "" }
     : { kind: "github", repo: s.repo ?? "", ...(s.ref ? { ref: s.ref } : {}), ...(s.token_env ? { tokenEnv: s.token_env } : {}) };
-  return { source, dockerfile: w.dockerfile, context: w.context || "." };
+  return { source, dockerfile: w.dockerfile, context: w.context || ".", ...(w.env_map && Object.keys(w.env_map).length > 0 ? { envMap: w.env_map } : {}) };
+}
+
+// ---- env_map (PC-169) --------------------------------------------------------------------
+// These mirror core.ReservedEnvName and the env_map rules in core/canvas_applink.go. They are
+// hints so a bad name is refused before it is sent; the server decides.
+
+const APP_ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+export function isReservedEnvName(n: string): boolean {
+  const u = n.toUpperCase();
+  return u.startsWith("AWS_") || u.startsWith("PREFLIGHT_") || u.startsWith("LD_") || u.startsWith("DYLD_") || ["PATH", "HOME", "SHELL", "USER"].includes(u);
+}
+
+// validateAppName says why `name` cannot be the name an app reads for a Preflight variable, or
+// "" if it can. `others` are the names already mapped for the app's other variables.
+export function validateAppName(name: string, others: string[]): string {
+  if (!APP_ENV_NAME.test(name)) return "Use a variable name: letters, digits and underscores, not starting with a digit.";
+  if (isReservedEnvName(name)) return "That name is reserved (AWS_*, PREFLIGHT_*, PATH, HOME, LD_*).";
+  if (others.includes(name)) return "Another variable is already renamed to that.";
+  return "";
+}
+
+// withRename returns the link with `preflightName` mapped to `appName`; an empty appName removes it.
+export function withRename(link: AppLink, preflightName: string, appName: string): AppLink {
+  const next = { ...(link.envMap ?? {}) };
+  if (appName.trim() === "") delete next[preflightName];
+  else next[preflightName] = appName.trim();
+  const { envMap: _drop, ...rest } = link;
+  void _drop;
+  return Object.keys(next).length > 0 ? { ...rest, envMap: next } : rest;
 }

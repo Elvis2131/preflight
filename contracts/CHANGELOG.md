@@ -10,6 +10,18 @@ Each generated `contracts/*.schema.json` carries its own version in `x-schema-ve
 stamped by `cmd/gen-contracts` — check that field against this file, not the other way
 around, since a schema file is regenerated output, not hand-edited.
 
+## canvas.schema.json 1.8.0 — 2026-10-14 (PC-169: `app_link.env_map`)
+
+**Additive change to `canvas.schema.json` only.** An `app_link` may now carry an optional `env_map`:
+`{"PREFLIGHT_QUEUE_JOBS_URL": "JOBS_QUEUE_URL", ...}`, naming the variable an app already reads for each
+variable Preflight injects into its container. The app receives both names. Keys must be `PREFLIGHT_*`
+names; values must be plain variable names and may not be one Preflight reserves (`AWS_*`, `PREFLIGHT_*`,
+`PATH`, `HOME`, `LD_*`, `DYLD_*`); two entries may not rename onto the same name. The map holds names only,
+so the server rejects (422 `invalid_app_link`, never repeating the value) any entry that looks like a
+credential. A caller holding a document written against 1.7.0 needs to do nothing: the field is optional, and
+absent means the app gets the Preflight names only. As with `app_link` itself, it is not an IR fact:
+assessment is identical with or without it.
+
 ## canvas.schema.json 1.7.0 — 2026-10-14 (PC-168: a canvas node may carry an `app_link`)
 
 **Additive change to `canvas.schema.json` only.** A node may now carry an optional `app_link`: which Dockerfile

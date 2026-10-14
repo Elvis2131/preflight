@@ -1,0 +1,254 @@
+package apprun
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+)
+
+type call struct {
+	args    []string
+	envFile string // contents of the --env-file at the moment docker ran, if any
+}
+
+type fakeRunner struct {
+	mu    sync.Mutex
+	calls []call
+	fn    func(args []string, out io.Writer) error
+}
+
+func (f *fakeRunner) Run(_ context.Context, _ string, _ []string, out io.Writer, name string, args ...string) error {
+	c := call{args: append([]string{name}, args...)}
+	for i, a := range args {
+		if a == "--env-file" && i+1 < len(args) {
+			if b, err := os.ReadFile(args[i+1]); err == nil {
+				c.envFile = string(b)
+			}
+		}
+	}
+	f.mu.Lock()
+	f.calls = append(f.calls, c)
+	f.mu.Unlock()
+	if f.fn != nil {
+		return f.fn(append([]string{name}, args...), out)
+	}
+	return nil
+}
+
+func (f *fakeRunner) subs() []string {
+	var out []string
+	for _, c := range f.calls {
+		if len(c.args) > 1 {
+			s := c.args[1]
+			if s == "network" && len(c.args) > 2 {
+				s += " " + c.args[2]
+			}
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+var goodEnv = []string{"AWS_ENDPOINT_URL=http://floci:4566", "AWS_ACCESS_KEY_ID=test", "AWS_SECRET_ACCESS_KEY=test", "AWS_REGION=us-east-1",
+	"PREFLIGHT_QUEUE_JOBS_URL=http://floci:4566/000000000000/jobs", "JOBS_QUEUE_URL=http://floci:4566/000000000000/jobs"}
+
+func rt(r Runner) *Runtime {
+	var seqs []Event
+	_ = seqs
+	return &Runtime{RunID: "Run-1", Runner: r}
+}
+
+func TestStart_NetworkWithFlociThenEachAppThroughAnEnvFile(t *testing.T) {
+	r := &fakeRunner{}
+	var events []Event
+	run := rt(r)
+	run.Emit = func(e Event) { events = append(events, e) }
+	started, err := run.Start(context.Background(), "preflight-locallab-x", []App{
+		{NodeID: "api", Label: "API", Image: "preflight-app-api:abc", Env: goodEnv},
+		{NodeID: "worker", Image: "preflight-app-worker:def", Env: goodEnv[:4]},
+	})
+	if err != nil || len(started) != 2 {
+		t.Fatalf("Start: %v %v", started, err)
+	}
+	if got := strings.Join(r.subs(), ","); got != "network create,network connect,run,run" {
+		t.Fatalf("docker sequence = %s", got)
+	}
+	if a := strings.Join(r.calls[1].args, " "); !strings.Contains(a, "--alias floci preflight-net-run-1 preflight-locallab-x") {
+		t.Errorf("Floci was not joined to the apps' network under the alias: %s", a)
+	}
+	runAPI := r.calls[2]
+	a := strings.Join(runAPI.args, " ")
+	for _, want := range []string{"run -d", "--name preflight-app-run-1-api", "--network preflight-net-run-1", "--security-opt no-new-privileges", "--label preflight.node=api", "preflight-app-api:abc"} {
+		if !strings.Contains(a, want) {
+			t.Errorf("run args %q lack %q", a, want)
+		}
+	}
+	// Values travel in the env-file only, never as arguments.
+	if strings.Contains(a, "http://floci") || strings.Contains(a, "AWS_") || strings.Contains(a, " -e ") {
+		t.Errorf("variables appear in docker's arguments, where a process listing shows them: %s", a)
+	}
+	if !strings.Contains(runAPI.envFile, "PREFLIGHT_QUEUE_JOBS_URL=http://floci:4566/000000000000/jobs") || !strings.Contains(runAPI.envFile, "JOBS_QUEUE_URL=") {
+		t.Errorf("the env-file docker read lacks the variables: %q", runAPI.envFile)
+	}
+	if strings.Contains(r.calls[3].envFile, "PREFLIGHT_QUEUE") {
+		t.Error("the worker (no queue variable in its env) was given the api's variables")
+	}
+	// Nothing published, mounted or privileged.
+	for _, banned := range []string{" -p ", "--publish", " -v ", "--volume", "--mount", "--privileged", "--cap-add", "--pid", "--net host", "--network host", "--device"} {
+		if strings.Contains(" "+a+" ", banned) {
+			t.Errorf("run args contain %q: %s", banned, a)
+		}
+	}
+	if events[0].Phase != PhaseStarting || events[len(events)-1].Phase != PhaseRunning {
+		t.Errorf("events = %+v", events)
+	}
+	for i, e := range events {
+		if e.Seq != i+1 {
+			t.Fatalf("event %d has seq %d", i, e.Seq)
+		}
+	}
+}
+
+func TestStart_TheEnvFileIsGoneOnceDockerHasRead(t *testing.T) {
+	dir := t.TempDir()
+	r := &fakeRunner{}
+	run := rt(r)
+	run.MkdirTemp = func(_, _ string) (string, error) { return dir, nil }
+	if _, err := run.Start(context.Background(), "floci", []App{{NodeID: "api", Image: "i", Env: goodEnv}}); err != nil {
+		t.Fatal(err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Errorf("env files left on disk after start: %v", entries)
+	}
+}
+
+// The guard runs for every app before docker is touched: one bad environment starts nothing.
+func TestStart_RefusesUnsafeEnvironmentsBeforeAnyDockerCommand(t *testing.T) {
+	cases := map[string][]string{
+		"a real access key":      {"AWS_ACCESS_KEY_ID=AKIAREALREALREAL1234"},
+		"a real secret key":      {"AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"},
+		"a session token":        {"AWS_SESSION_TOKEN=anything"},
+		"a profile":              {"AWS_PROFILE=prod"},
+		"a credentials file":     {"AWS_SHARED_CREDENTIALS_FILE=/Users/me/.aws/credentials"},
+		"a web identity":         {"AWS_WEB_IDENTITY_TOKEN_FILE=/x", "AWS_ROLE_ARN=arn:aws:iam::1:role/x"},
+		"the real AWS endpoint":  {"AWS_ENDPOINT_URL=https://sqs.us-east-1.amazonaws.com"},
+		"another local address":  {"AWS_ENDPOINT_URL=http://127.0.0.1:4566"},
+		"https to floci":         {"AWS_ENDPOINT_URL=https://floci:4566"},
+		"LD_PRELOAD":             {"LD_PRELOAD=/tmp/evil.so"},
+		"PATH":                   {"PATH=/tmp"},
+		"a secret-looking value": {"DB_URL=postgres://u:supersecretpw@db:5432/x"},
+		"a bearer token":         {"AUTH=Bearer abcdefghijklmnopqrstuvwxyz"},
+		"a labelled password":    {"CONFIG=password=hunter2"},
+		"a newline":              {"A=line1\nB=injected"},
+		"a variable set twice":   {"A=1", "A=2"},
+		"a bad name":             {"1BAD=x"},
+		"no equals sign":         {"JUSTANAME"},
+	}
+	for name, env := range cases {
+		r := &fakeRunner{}
+		_, err := rt(r).Start(context.Background(), "floci", []App{{NodeID: "api", Image: "i", Env: env}})
+		if err == nil {
+			t.Errorf("%s: an unsafe environment was accepted", name)
+		}
+		if len(r.calls) != 0 {
+			t.Errorf("%s: docker ran (%v) before the guard refused", name, r.subs())
+		}
+	}
+	// One bad app among good ones starts none of them.
+	r := &fakeRunner{}
+	_, err := rt(r).Start(context.Background(), "floci", []App{
+		{NodeID: "good", Image: "i", Env: goodEnv},
+		{NodeID: "bad", Image: "i", Env: []string{"AWS_ACCESS_KEY_ID=AKIAREALREALREAL1234"}},
+	})
+	if err == nil || len(r.calls) != 0 {
+		t.Errorf("err=%v calls=%v; want nothing started because one app is unsafe", err, r.subs())
+	}
+	if err := CheckEnv(goodEnv); err != nil {
+		t.Errorf("the plan's own environment was refused: %v", err)
+	}
+	for _, img := range []string{"", "  ", "-rf"} {
+		if _, err := rt(&fakeRunner{}).Start(context.Background(), "floci", []App{{NodeID: "a", Image: img}}); err == nil {
+			t.Errorf("image %q accepted", img)
+		}
+	}
+}
+
+func TestStart_AFailurePartwayRemovesEverythingItMade(t *testing.T) {
+	r := &fakeRunner{fn: func(args []string, _ io.Writer) error {
+		if len(args) > 1 && args[1] == "run" && strings.Contains(strings.Join(args, " "), "preflight-app-b") {
+			return errors.New("exit status 125")
+		}
+		return nil
+	}}
+	_, err := rt(r).Start(context.Background(), "floci", []App{
+		{NodeID: "a", Image: "preflight-app-a:1", Env: goodEnv},
+		{NodeID: "b", Image: "preflight-app-b:1", Env: goodEnv},
+	})
+	if err == nil {
+		t.Fatal("a failed docker run was not reported")
+	}
+	joined := strings.Join(r.subs(), ",")
+	for _, want := range []string{"rm", "network disconnect", "network rm"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("cleanup lacks %q: %s", want, joined)
+		}
+	}
+	removed := 0
+	for _, c := range r.calls {
+		if len(c.args) > 3 && c.args[1] == "rm" && c.args[2] == "-f" {
+			removed++
+		}
+	}
+	if removed != 2 {
+		t.Errorf("removed %d containers, want both a and the failed b", removed)
+	}
+}
+
+func TestStop_IsIdempotentAndSafeBeforeStart(t *testing.T) {
+	r := &fakeRunner{}
+	run := rt(r)
+	if err := run.Stop(context.Background()); err != nil || len(r.calls) != 0 {
+		t.Fatalf("Stop before Start ran docker: %v %v", err, r.subs())
+	}
+	if _, err := run.Start(context.Background(), "floci", []App{{NodeID: "a", Image: "i", Env: goodEnv}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := run.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	n := len(r.calls)
+	if err := run.Stop(context.Background()); err != nil || len(r.calls) != n {
+		t.Errorf("a second Stop ran docker again: %v", r.subs()[n:])
+	}
+}
+
+func TestWait_ReturnsTheExitCodeAndAScrubbedLog(t *testing.T) {
+	r := &fakeRunner{fn: func(args []string, out io.Writer) error {
+		switch args[1] {
+		case "wait":
+			io.WriteString(out, "3\n")
+		case "logs":
+			io.WriteString(out, "starting\nusing password=hunter2 to connect\n")
+		}
+		return nil
+	}}
+	code, logs, err := rt(r).Wait(context.Background(), "c")
+	if err != nil || code != 3 {
+		t.Fatalf("Wait = %d %v", code, err)
+	}
+	if strings.Contains(logs, "hunter2") || !strings.Contains(logs, "starting") {
+		t.Errorf("logs = %q; want the log with the secret redacted", logs)
+	}
+}
+
+func TestContainerName_IsSafeAndDeterministic(t *testing.T) {
+	run := &Runtime{RunID: "Run 1/../x"}
+	got := run.containerName("Compute #1!")
+	if got != run.containerName("Compute #1!") || strings.ContainsAny(got, " /#!") || !strings.HasPrefix(got, "preflight-app-") {
+		t.Errorf("container name = %q", got)
+	}
+}

@@ -673,3 +673,28 @@ export async function setCodeConsent(sessionID: string, granted: boolean, baseUR
 export function listCodeRuns(sessionID: string, baseURL: string = ASSESSD_BASE_URL): Promise<SentRun[]> {
   return getJSON(`${baseURL}/sessions/${sessionID}/code-privacy/runs`);
 }
+
+// ---- PC-169: the wiring preview ---------------------------------------------------------------
+// Mirrors generate.AppWiring (generate/wiring.go). Names and values are the server's; the
+// canvas only displays them and lets the user rename a variable for their own app.
+
+export interface WiredVar {
+  name: string;
+  value: string;
+  secret?: boolean;
+  source: string;
+  alias?: string;
+  // pending: the name is known from the design; the value only after the environment is built.
+  pending?: boolean;
+}
+
+export interface AppWiring {
+  nodeId: string;
+  vars: WiredVar[];
+  unusedMappings?: string[];
+  unreachable?: string[];
+}
+
+export function planWiring(canvas: CanvasDocument, outputs?: Record<string, string>, baseURL: string = ASSESSD_BASE_URL): Promise<AppWiring[]> {
+  return postJSON(`${baseURL}/canvas/wiring`, { canvas, ...(outputs ? { outputs } : {}) });
+}

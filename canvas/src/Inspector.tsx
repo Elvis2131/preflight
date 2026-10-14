@@ -7,6 +7,7 @@ import { labelForService } from "./awsIcons";
 import { listPricingSnapshots, getPricingSnapshot, type PricingSnapshot, type ServiceCatalogEntry } from "./api";
 import { ServiceMark } from "./ServiceMark";
 import { AppLinkPanel } from "./AppLinkPanel";
+import { WiringPanel } from "./WiringPanel";
 import { isLinkable } from "./appLink";
 import { awsOnlyCatalog, loadServiceCatalog } from "./awsCatalog";
 import { attachedResources, configurationSpecs, type ConfigurationSpec, type ServiceNode, type ServiceEdge } from "./serviceConfiguration";
@@ -662,6 +663,9 @@ export function Inspector({
 
       {onAppLinkChange && isLinkable(node.data.nodeType) && (
         <AppLinkPanel key={node.id} link={node.data.appLink} build={node.data.appBuild} editable={canEdit} onChange={(l) => onAppLinkChange(node.id, l)} />
+      )}
+      {onAppLinkChange && isLinkable(node.data.nodeType) && node.data.appLink && (
+        <WiringPanel key={`wiring-${node.id}`} nodeID={node.id} nodes={nodes} edges={edges} link={node.data.appLink} editable={canEdit} onLinkChange={(l) => onAppLinkChange(node.id, l)} />
       )}
 
       {!fields || fields.length === 0 ? (
