@@ -6,7 +6,8 @@
 //
 //	NVIDIA_API_KEY=...  PREFLIGHT_REASOND_PORT=8098  reasond
 //
-// Without a key it still starts and answers POST /v1/annotate with 503 {"degraded":"no_api_key"}.
+// Without a key it still starts and answers POST /v1/annotate and POST /v1/explain-error (apply-error
+// explanations, PC-167) with 503 {"degraded":"no_api_key"}.
 package main
 
 import (
@@ -53,6 +54,7 @@ func main() {
 		fmt.Fprintf(w, "reasond (P2): ok — key configured: %v\n", client != nil)
 	})
 	mux.Handle("/v1/annotate", reason.NewAnnotateHandler(client))
+	mux.Handle("/v1/explain-error", reason.NewExplainErrorHandler(client))
 
 	srv := &http.Server{Addr: ":" + port, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	go func() {

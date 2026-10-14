@@ -38,25 +38,30 @@ var patterns = []struct {
 	{"private_key", regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----`), redacted, 0},
 	// AWS access key IDs (long-term and STS).
 	{"aws_access_key", regexp.MustCompile(`\b(?:AKIA|ASIA)[A-Z0-9]{16}\b`), redacted, 0},
-	// Labelled secrets: secret key, session token, password, generic token/secret.
-	{"", regexp.MustCompile(`(?i)\b(aws_secret_access_key|secret_access_key|SecretAccessKey|aws_session_token|session_token|SessionToken|password|passwd|secret|token|api_key|apikey)(["']?\s*[:=]\s*["']?)([^\s"',}]+)`), "${1}${2}" + redacted, 3},
+	// Labelled secrets: secret key, session token, password, generic token/secret. The label
+	// may carry a prefix (master_password, db-password, api_token): PC-167 found that a
+	// plain \b before the label word misses those, because "_" is a word character.
+	{"", regexp.MustCompile(`(?i)\b((?:[a-z0-9]+[_-])*(?:aws_secret_access_key|secret_access_key|SecretAccessKey|aws_session_token|session_token|SessionToken|password|passwd|secret|token|api_key|apikey))(["']?\s*[:=]\s*["']?)([^\s"',}]+)`), "${1}${2}" + redacted, 3},
 	// HTTP bearer tokens.
 	{"bearer_token", regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+`), "Bearer " + redacted, 0},
 }
 
 // labelKind names what a labelled secret was, from its label, for redaction counts.
 func labelKind(label string) string {
-	switch l := strings.ToLower(label); l {
-	case "aws_secret_access_key", "secret_access_key", "secretaccesskey":
+	l := strings.ToLower(label)
+	switch {
+	case strings.HasSuffix(l, "secret_access_key") || strings.HasSuffix(l, "secretaccesskey"):
 		return "aws_secret_key"
-	case "aws_session_token", "session_token", "sessiontoken":
+	case strings.HasSuffix(l, "session_token") || strings.HasSuffix(l, "sessiontoken"):
 		return "aws_session_token"
-	case "password", "passwd":
+	case strings.HasSuffix(l, "password") || strings.HasSuffix(l, "passwd"):
 		return "password"
-	case "api_key", "apikey":
+	case strings.HasSuffix(l, "api_key") || strings.HasSuffix(l, "apikey"):
 		return "api_key"
+	case strings.HasSuffix(l, "secret"):
+		return "secret"
 	default:
-		return l // "secret", "token"
+		return "token"
 	}
 }
 

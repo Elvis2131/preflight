@@ -15,7 +15,7 @@ import (
 
 func TestReason_ImportsOnlyStdlibAndCore(t *testing.T) {
 	files, _ := filepath.Glob("*.go")
-	for _, dir := range []string{"../cmd/reasond", "../cmd/reason-eval"} {
+	for _, dir := range []string{"../cmd/reasond", "../cmd/reason-eval", "../cmd/reason-eval-errors"} {
 		more, _ := filepath.Glob(dir + "/*.go")
 		files = append(files, more...)
 	}
@@ -30,11 +30,14 @@ func TestReason_ImportsOnlyStdlibAndCore(t *testing.T) {
 			path := strings.Trim(imp.Path.Value, `"`)
 			first := strings.SplitN(path, "/", 2)[0]
 			stdlib := !strings.Contains(first, ".") && first != "preflight"
-			if stdlib || path == "preflight/core" || (strings.HasPrefix(f, "../cmd/") && path == "preflight/reason") {
+			// preflight/applyerr is allowed so apply-error explanations (PC-167) scrub with the
+			// one shared scrubber (NFR-18) instead of a second copy that could drift. It imports
+			// only the standard library.
+			if stdlib || path == "preflight/core" || path == "preflight/applyerr" || (strings.HasPrefix(f, "../cmd/") && path == "preflight/reason") {
 				checked++
 				continue
 			}
-			t.Errorf("%s imports %q — reason/ may use only the standard library and preflight/core (ADR-005: no SDK)", f, path)
+			t.Errorf("%s imports %q — reason/ may use only the standard library, preflight/core and preflight/applyerr (ADR-005: no SDK)", f, path)
 		}
 	}
 	if checked == 0 {
