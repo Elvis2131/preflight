@@ -114,3 +114,27 @@ func TestScrubber(t *testing.T) {
 		}
 	}
 }
+
+func TestScrubCounted(t *testing.T) {
+	s := NewScrubber([]string{"hunter2-db"})
+	in := "key AKIAIOSFODNN7EXAMPLE\npassword = \"p@ss\"\nAuthorization: Bearer abc.def\n" +
+		"-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----\nconn hunter2-db"
+	out, counts := s.ScrubCounted(in)
+	want := map[string]int{"aws_access_key": 1, "password": 1, "bearer_token": 1, "private_key": 1, "sensitive_value": 1}
+	for k, n := range want {
+		if counts[k] != n {
+			t.Errorf("counts[%q] = %d, want %d (all: %v)", k, counts[k], n, counts)
+		}
+	}
+	for _, leak := range []string{"AKIAIOSFODNN7EXAMPLE", "p@ss", "abc.def", "MIIEow", "hunter2-db"} {
+		if strings.Contains(out, leak) {
+			t.Errorf("secret %q survived scrubbing: %q", leak, out)
+		}
+	}
+	if out != s.Scrub(in) {
+		t.Error("ScrubCounted and Scrub disagree on the scrubbed text")
+	}
+	if _, again := s.ScrubCounted(out); len(again) != 0 {
+		t.Errorf("scrubbing scrubbed text counted %v; already-redacted text must not count", again)
+	}
+}
