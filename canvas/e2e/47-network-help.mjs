@@ -21,6 +21,8 @@ const placesOf = (doc, id) => doc.edges.filter((e) => e.type === "contained_in" 
 const groupsOf = (doc, id) => doc.edges.filter((e) => e.type === "depends_on" && e.from === id).map((e) => part(doc, e.to).label).join();
 // What a drop did is said in one line. The server has answered when it is there.
 const line = async (text) => { await offer.getByText(text, { exact: true }).waitFor({ timeout: 5000 }).catch(() => {}); return (await words(offer)).replace(/ Undo ×$/, ""); };
+// The settings follow the server too, a moment after that line.
+const shows = async (text) => { for (let i = 0; i < 50 && !(await words(settings)).includes(text); i++) await page.waitForTimeout(100); return (await words(settings)).includes(text); };
 const undo = async () => { await offer.getByRole("button", { name: "Undo" }).click(); await page.waitForTimeout(500); };
 const middle = async (...ids) => {
   const stage = await page.locator(".canvas-stage").boundingBox();
@@ -35,11 +37,11 @@ const ofIreland = { network_ranges: [{ region: "eu-west-1", cidr: "10.20.0.0/14"
 await goTo(await project({ workload: ofIreland, view: { network: true } }));
 const vpc = await drop(page, "network_boundary", "aws_vpc", 60, 80);
 check("a VPC gets the first free part of the project's range", (await line("VPC gets 10.20.0.0/16.")) === "VPC gets 10.20.0.0/16.", await words(offer));
-check("its settings show it, with the number of addresses", await range.inputValue() === "10.20.0.0/16" && (await words(settings)).includes("65,536 addresses"), await words(settings));
+check("its settings show it, with the number of addresses", await shows("65,536 addresses") && await range.inputValue() === "10.20.0.0/16", await words(settings));
 const box = await page.locator(`.react-flow__node[data-id="${vpc}"]`).boundingBox(), stage = await page.locator(".canvas-stage").boundingBox();
 const first = await drop(page, "network_boundary", "aws_subnet", box.x - stage.x + 40, box.y - stage.y + 80);
 check("a subnet gets a free part of the VPC and the first zone", (await line("Subnet gets 10.20.0.0/24 in eu-west-1a.")) === "Subnet gets 10.20.0.0/24 in eu-west-1a.", await words(offer));
-check("of its addresses AWS keeps 5", (await words(settings)).includes("251 addresses for you, 5 kept by AWS"), await words(settings));
+check("of its addresses AWS keeps 5", await shows("251 addresses for you, 5 kept by AWS"), await words(settings));
 const beside = await page.locator(`.react-flow__node[data-id="${first}"]`).boundingBox();
 const second = await drop(page, "network_boundary", "aws_subnet", beside.x - stage.x + beside.width + 40, beside.y - stage.y + 40);
 check("the next one the next part, and the next zone", (await line("Subnet 2 gets 10.20.1.0/24 in eu-west-1b.")) === "Subnet 2 gets 10.20.1.0/24 in eu-west-1b.", await words(offer));
@@ -146,6 +148,7 @@ await zone.selectOption("eu-west-1c");
 await problems.first().getByRole("button", { name: "Give Private A its own range" }).click();
 await page.waitForTimeout(2600);
 await page.unroute("**/canvas/derive");
+await problems.first().waitFor({ state: "hidden", timeout: 10000 }).catch(() => {});
 check("a repair pressed while the server still looks at the drawing keeps what was chosen since", await zone.inputValue() === "eu-west-1c" && await range.inputValue() === "10.20.2.0/24" && await problems.count() === 0, `${await range.inputValue()} in ${await zone.inputValue()}`);
 await zone.selectOption("eu-west-1a");
 await page.waitForTimeout(900);
