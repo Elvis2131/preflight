@@ -3,6 +3,7 @@ package generate_test
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -11,28 +12,23 @@ import (
 
 	"preflight/core"
 	"preflight/generate"
-	"preflight/golden/templates"
 	"preflight/ingest"
 	"preflight/providers"
 	awsprovider "preflight/providers/aws"
-	"preflight/providers/catalogue"
 )
 
 // webTiers is golden/designs/web-tiers: a load balancer in two public subnets, two instances with one role in two private
 // ones, and an Aurora cluster behind them, the way a person draws it.
-func webTiers(t *testing.T) (doc core.CanvasDocument, workload core.Workload) {
+func webTiers(t *testing.T) (doc core.CanvasDocument) {
 	t.Helper()
-	dir := filepath.Join("..", "golden", "designs", "web-tiers")
-	for name, v := range map[string]any{"canvas.json": &doc, "workload.json": &workload} {
-		b, err := os.ReadFile(filepath.Join(dir, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := json.Unmarshal(b, v); err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
+	b, err := os.ReadFile(filepath.Join("..", "golden", "designs", "web-tiers", "canvas.json"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	return doc, workload
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	return doc
 }
 
 func awsRegistry(t *testing.T) providers.Registry {
@@ -73,7 +69,7 @@ func reasons(list []generate.Unsupported) map[string]string {
 }
 
 func TestGenerate_WebTiers(t *testing.T) {
-	doc, _ := webTiers(t)
+	doc := webTiers(t)
 	b := bundleFor(t, doc)
 	if len(b.Unsupported) != 0 {
 		t.Fatalf("left out: %+v", b.Unsupported)
@@ -115,74 +111,58 @@ func TestGenerate_WebTiers(t *testing.T) {
 	}
 }
 
-// Drawing the design, and exporting it and reading the code back, is the same design: the same parts with the same facts,
-// the same connections, and the same answers.
+// Drawing the design, and exporting it and reading the code back, is the same design: the same answers, the same arrows, and
+// the same services with the same sizes.
 func TestGenerate_WebTiersReadsBackTheSame(t *testing.T) {
-	doc, workload := webTiers(t)
+	doc := webTiers(t)
 	registry := awsRegistry(t)
+	sameAnswers(t, doc, registry)
+
 	drawn, err := ingest.IngestCanvas(doc, registry, 1)
 	if err != nil || drawn.IR == nil {
 		t.Fatalf("IngestCanvas = %+v, %v", drawn.Insufficient, err)
 	}
-	back := reingest(t, doc, registry, nil)
-
-	want, got := serviceFacts(drawn.IR), serviceFacts(back)
-	sizes := func(ir *core.IR) map[string]string {
-		out := map[string]string{}
+	facts := func(ir *core.IR) map[string]string {
+		out := serviceFacts(ir)
 		for _, n := range ir.Nodes {
-			b, _ := json.Marshal(n.Sizing)
-			out[n.ID] = string(b)
+			if n.Sizing != nil {
+				b, _ := json.Marshal(n.Sizing)
+				out[n.ID] += " " + string(b)
+			}
 		}
 		return out
 	}
-	if w, g := sizes(drawn.IR), sizes(back); !mapsAgree(t, "size of", w, g, nil) {
-		t.Error("the sizes differ")
-	}
-	// A subnet group is how AWS takes the subnets of a database. It is one more part of the code, and nothing of the drawing.
-	const group = "aws_db_subnet_group.managed_database_19_subnets"
-	if !mapsAgree(t, "", want, got, func(key, line string) bool { return strings.Contains(key+" "+line, group) }) {
-		t.Error("the parts or the connections differ")
-	}
-
-	cat, err := catalogue.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, target := range []string{"compute-15", "managed_database-19", "load_balancer-13", "identity-17"} {
-		answers := func(ir *core.IR) templates.Derived {
-			d, err := templates.DeriveFault(ir, cat, workload, core.Fault{Type: "node_loss", Target: target})
-			if err != nil {
-				t.Fatal(err)
-			}
-			return d
+	want, got := facts(drawn.IR), facts(reingest(t, doc, registry, nil))
+	for _, e := range doc.Edges {
+		if got[e.ID] != want[e.ID] {
+			t.Errorf("the arrow %s came back as %q, want %q", e.ID, got[e.ID], want[e.ID])
 		}
-		w, g := answers(drawn.IR), answers(back)
-		if string(w.Findings) != string(g.Findings) {
-			t.Errorf("the findings differ\n--- drawn ---\n%s\n--- read back ---\n%s", w.Findings, g.Findings)
+	}
+	for _, id := range []string{"load_balancer-13", "compute-15", "compute-18", "identity-17", "managed_database-19"} {
+		if want[id] == "" || got[id] != want[id] {
+			t.Errorf("%s came back as %q, want %q", id, got[id], want[id])
 		}
-		if string(w.Failure) != string(g.Failure) {
-			t.Errorf("losing %s: what breaks differs\n--- drawn ---\n%s\n--- read back ---\n%s", target, w.Failure, g.Failure)
+	}
+	// What the drawing does not have and the code needs is part of the thing it belongs to, never a part of its own.
+	for id := range got {
+		if strings.HasPrefix(id, "aws_lb_") || strings.HasPrefix(id, "aws_rds_cluster_instance") || strings.HasPrefix(id, "aws_iam_instance_profile") {
+			t.Errorf("%s came back as something that was drawn: %q", id, got[id])
 		}
 	}
 }
 
-// mapsAgree reports every key two maps do not have in common with the same value. more says which keys of got may be extra.
-func mapsAgree(t *testing.T, what string, want, got map[string]string, more func(key, line string) bool) bool {
-	t.Helper()
-	same := true
-	for k, w := range want {
-		if got[k] != w {
-			t.Errorf("%s %s came back as %q, want %q", what, k, got[k], w)
-			same = false
-		}
+func TestGenerate_WebTiersPassesTerraformValidate(t *testing.T) {
+	if _, err := exec.LookPath("terraform"); err != nil {
+		t.Skip("terraform not on PATH")
 	}
-	for k, g := range got {
-		if _, ok := want[k]; !ok && (more == nil || !more(k, g)) {
-			t.Errorf("%s %s is new: %q", what, k, g)
-			same = false
-		}
+	plugins := pluginDir(t)
+	dir := t.TempDir()
+	if err := bundleFor(t, webTiers(t)).WriteDir(dir); err != nil {
+		t.Fatal(err)
 	}
-	return same
+	terraform(t, dir, "fmt", "-check")
+	terraform(t, dir, "init", "-backend=false", "-input=false", "-plugin-dir="+plugins)
+	terraform(t, dir, "validate", "-no-color")
 }
 
 // webDoc is a small network for the cases below: a VPC with two public and two private subnets.

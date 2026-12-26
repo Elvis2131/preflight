@@ -15,6 +15,7 @@
 package generate
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -83,6 +84,8 @@ type emitter struct {
 	// handles are the structured canvas fields structure writes; any other one set on
 	// a node makes it unsupported (unemittedFeatures).
 	handles []string
+	// leaveOut says why this one cannot be written although the service can, or "".
+	leaveOut func(c *structCtx, n core.CanvasNode) string
 	// lacks says what the written resource needs before it works and the bundle does not have, or "".
 	lacks func(c *structCtx, n core.CanvasNode) string
 	// sizing maps canvas sizing keys to the argument ingest's buildSizing reads them
@@ -93,7 +96,7 @@ type emitter struct {
 
 var emitters = map[string]emitter{
 	"aws_route53_record":  {inputs: []requiredInput{{Arg: "zone_id", Type: "string"}, {Arg: "name", Type: "string"}, {Arg: "type", Type: "string"}, {Arg: "ttl", Type: "number"}, {Arg: "records", Type: "list(string)"}}, rawArgs: []string{"name", "type"}},
-	"aws_lambda_function": {inputs: []requiredInput{{Arg: "function_name", Type: "string"}, {Arg: "role", Type: "string"}, {Arg: "filename", Type: "string"}, {Arg: "handler", Type: "string"}, {Arg: "runtime", Type: "string"}}, structure: serviceStructure["aws_lambda_function"]},
+	"aws_lambda_function": {inputs: []requiredInput{{Arg: "function_name", Type: "string"}, {Arg: "filename", Type: "string"}, {Arg: "handler", Type: "string"}, {Arg: "runtime", Type: "string"}}, structure: serviceStructure["aws_lambda_function"]},
 	"aws_sqs_queue":       {inputs: []requiredInput{{Arg: "name", Type: "string"}}},
 	"aws_dynamodb_table": {
 		inputs:      []requiredInput{{Arg: "name", Type: "string"}, {Arg: "hash_key", Type: "string"}, {Arg: "billing_mode", Type: "string"}},
@@ -126,7 +129,7 @@ var emitters = map[string]emitter{
 	},
 	"aws_db_subnet_group":          {structure: serviceStructure["aws_db_subnet_group"]},
 	"aws_elasticache_subnet_group": {inputs: []requiredInput{{Arg: "name", Type: "string"}}, structure: serviceStructure["aws_elasticache_subnet_group"]},
-	"aws_iam_role":                 {rawArgs: []string{"assume_role_policy"}, structure: serviceStructure["aws_iam_role"]},
+	"aws_iam_role":                 {rawArgs: []string{"assume_role_policy"}, structure: serviceStructure["aws_iam_role"], leaveOut: roleWithoutUsers},
 }
 
 // Generate builds the bundle for doc. registry is the provider mapping registry the
@@ -166,13 +169,20 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 			regions[r] = true
 		}
 	}
+	edges := append([]core.CanvasEdge(nil), doc.Edges...)
+	sort.Slice(edges, func(i, j int) bool { return edges[i].ID < edges[j].ID })
+	main, vars := hclwrite.NewEmptyFile(), hclwrite.NewEmptyFile()
+	sc := &structCtx{registry: registry, addrs: b.Addresses, nodes: byID, edges: edges, main: main.Body(), vars: vars.Body(), declared: map[string]string{}, derived: map[string]map[string]string{}}
 	for _, n := range nodes {
 		p, reason := planNode(n, registry, byID)
+		if leaveOut := emitters[n.ServiceID].leaveOut; reason == "" && leaveOut != nil {
+			reason = leaveOut(sc, n)
+		}
 		// No resource argument carries a node's region: re-ingest falls back to the
 		// workload's single region (core.ResolveComponentRegion). That is lossless only
 		// while the design names one region, so a design naming several is reported.
 		if reason == "" && n.Sizing["region"] != "" && len(regions) > 1 {
-			reason = "the design places nodes in more than one region, and the generator has no way to carry this node's region " + n.Sizing["region"]
+			reason = "the design uses more than one region, and Preflight cannot write yet that this part is in " + n.Sizing["region"]
 		}
 		if reason != "" {
 			unsupported[n.ID] = &Unsupported{NodeID: n.ID, ServiceID: n.ServiceID, Reason: reason}
@@ -189,8 +199,6 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 			settings: p.settings, annotatedSettings: p.annotatedSettings, sizing: p.sizing, annotatedSizing: p.annotatedSizing, contradicts: p.contradicts, emitter: emitters[n.ServiceID]})
 	}
 
-	edges := append([]core.CanvasEdge(nil), doc.Edges...)
-	sort.Slice(edges, func(i, j int) bool { return edges[i].ID < edges[j].ID })
 	var keptEdges []core.CanvasEdge
 	for _, e := range edges {
 		dropped := false
@@ -217,10 +225,7 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 	}
 
 	// main.tf — one resource per generated node, preceded by its node-ID comment.
-	main := hclwrite.NewEmptyFile()
-	vars := hclwrite.NewEmptyFile()
 	services := map[string]bool{}
-	sc := &structCtx{registry: registry, addrs: b.Addresses, nodes: byID, edges: edges, main: main.Body(), vars: vars.Body(), declared: map[string]string{}}
 	for i, p := range plan {
 		services[p.node.ServiceID] = true
 		if i > 0 {
@@ -263,6 +268,8 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 		if p.emitter.structure != nil {
 			p.emitter.structure(sc, p.node, p.name, res)
 		}
+		b.Incomplete = append(b.Incomplete, sc.needs...)
+		sc.needs = nil
 		for _, c := range p.contradicts {
 			b.Incomplete = append(b.Incomplete, Unsupported{NodeID: p.node.ID, ServiceID: p.node.ServiceID, Reason: c, Incomplete: true})
 		}
@@ -279,6 +286,9 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 		val := map[string]cty.Value{
 			"id": cty.StringVal(p.node.ID), "type": cty.StringVal(string(p.node.Type)),
 			"label": cty.StringVal(p.node.Label), "design": stringMap(p.design),
+		}
+		if derived := sc.derived[p.node.ID]; len(derived) > 0 {
+			val["derived"] = stringMap(derived)
 		}
 		for key, stated := range map[string]map[string]string{"settings": p.annotatedSettings, "sizing": p.annotatedSizing} {
 			if len(stated) == 0 {
@@ -416,21 +426,21 @@ func planNode(n core.CanvasNode, registry providers.Registry, byID map[string]co
 		return nodePlan{}, notWritten
 	}
 	if mapping.IsEdgeMapping() || mapping.IngestOnly {
-		return nodePlan{}, fmt.Sprintf("%s is not a canvas-placeable node type in the registry", n.ServiceID)
+		return nodePlan{}, notWritten
 	}
 	if mapping.NodeType != n.Type {
-		return nodePlan{}, fmt.Sprintf("node type %q disagrees with the registry's %q for %s", n.Type, mapping.NodeType, n.ServiceID)
+		return nodePlan{}, "it is drawn as another kind of part (" + words(string(n.Type)) + ") than the AWS service chosen for it (" + words(string(mapping.NodeType)) + ")"
 	}
 	em, ok := emitters[n.ServiceID]
 	if !ok {
 		return nodePlan{}, notWritten
 	}
 	if f := unemittedFeatures(n, em, mapping); len(f) > 0 {
-		return nodePlan{}, "generator cannot yet emit this node's " + strings.Join(f, ", ")
+		return nodePlan{}, "Preflight cannot write its " + strings.Join(f, ", ") + " yet"
 	}
 	for _, r := range n.Routes {
 		if _, ok := routeTargetArg[byID[r.Target].ServiceID]; !ok {
-			return nodePlan{}, fmt.Sprintf("route to %s targets %q, which the generator cannot emit a route to", r.DestinationCIDR, r.Target)
+			return nodePlan{}, fmt.Sprintf("Preflight cannot write its route for %s to %s yet", r.DestinationCIDR, cmp.Or(byID[r.Target].Label, r.Target))
 		}
 	}
 
@@ -464,7 +474,7 @@ func planNode(n core.CanvasNode, registry providers.Registry, byID map[string]co
 			case 1:
 				p.settings[s.Attribute] = stated[0]
 			default:
-				p.contradicts = append(p.contradicts, "one answer to whether "+s.Label+" should be on: the design states both "+strings.Join(stated, " and ")+", so "+s.Attribute+" is left out")
+				p.contradicts = append(p.contradicts, "one answer to whether "+s.Label+" should be on: the design states both "+strings.Join(stated, " and ")+", so neither is written")
 			}
 		}
 	}
@@ -493,11 +503,11 @@ func planNode(n core.CanvasNode, registry providers.Registry, byID map[string]co
 		}
 		cm, ok := capabilityFor(mapping, k)
 		if !ok {
-			return nodePlan{}, fmt.Sprintf("capability %q has no source_attribute in the %s mapping to generate it through", k, n.ServiceID)
+			return nodePlan{}, "Preflight cannot write its setting for " + words(k) + " yet"
 		}
 		parts := strings.Split(cm.SourceAttribute, ".")
 		if len(parts) > 2 || !validIdent(parts[0]) || !validIdent(parts[len(parts)-1]) {
-			return nodePlan{}, fmt.Sprintf("capability %q maps to %q, which the generator cannot emit", k, cm.SourceAttribute)
+			return nodePlan{}, "Preflight cannot write its setting for " + words(k) + " yet"
 		}
 		a := argument{name: parts[len(parts)-1], value: literal(v)}
 		if len(parts) == 2 {
@@ -524,18 +534,21 @@ func unemittedFeatures(n core.CanvasNode, e emitter, m providers.ResourceMapping
 	var f []string
 	for _, s := range set {
 		if s.on && !contains(e.handles, s.name) {
-			f = append(f, s.name)
+			f = append(f, words(s.name))
 		}
 	}
 	for _, k := range sortedKeys(n.Sizing) {
 		_, written := e.sizing[k]
 		_, limited := m.SizingLimit(k)
 		if !written && !limited && k != "region" && n.Sizing[k] != "" {
-			f = append(f, "sizing."+k)
+			f = append(f, words(k))
 		}
 	}
 	return f
 }
+
+// words is a name from the design's own file as a person reads it: instance_type is "instance type".
+func words(name string) string { return strings.ReplaceAll(name, "_", " ") }
 
 func contains(list []string, s string) bool {
 	for _, v := range list {

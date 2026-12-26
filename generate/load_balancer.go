@@ -149,13 +149,13 @@ func (c *structCtx) passesOn(n core.CanvasNode) passing {
 		registered := typ.TargetTypes[t.ServiceID]
 		switch here, there := c.vpcOf(n), c.vpcOf(t); {
 		case registered == "":
-			none = append(none, fmt.Sprintf("%s, which is no kind of target that Preflight can attach to this load balancer", c.label(t.ID)))
+			none = append(none, fmt.Sprintf("%s, which is no kind of target that Preflight can attach to this load balancer", c.name(t.ID)))
 		case c.addrs[t.ID] == "":
-			none = append(none, fmt.Sprintf("%s, which is not in the code", c.label(t.ID)))
+			none = append(none, fmt.Sprintf("%s, which is not in the code", c.name(t.ID)))
 		case registered != targetFunction && here != "" && there != "" && here != there:
 			// "You can't register instances by instance ID if they are in a VPC that is peered to the load balancer VPC"
 			// (Elastic Load Balancing, load-balancer-target-groups.html, fetched 2026-12-26)
-			none = append(none, fmt.Sprintf("%s, which is in another VPC. AWS takes it there by its address only", c.label(t.ID)))
+			none = append(none, fmt.Sprintf("%s, which is in another VPC. AWS takes it there by its address only", c.name(t.ID)))
 		default:
 			p.targets = append(p.targets, t.ID)
 			kinds[registered], p.kind = true, registered
@@ -164,7 +164,7 @@ func (c *structCtx) passesOn(n core.CanvasNode) passing {
 	if len(kinds) > 1 || (p.kind == targetFunction && len(p.targets) > 1) {
 		// "You can't specify targets for a target group using more than one target type." "You can register one Lambda
 		// function per target group." So this takes several target groups, and rules that choose between them.
-		p.missing = []string{fmt.Sprintf("%s. It sends to %s. AWS keeps those in separate target groups, and the design does not state which request goes to which", parts, c.labels(p.targets, "and"))}
+		p.missing = []string{fmt.Sprintf("%s. It sends to %s. AWS keeps those in separate target groups, and the design does not state which request goes to which", parts, c.names(p.targets))}
 		p.targets = nil
 		return p
 	}
@@ -199,7 +199,7 @@ func (c *structCtx) listenerPort(n core.CanvasNode) portAnswer {
 	if only {
 		return portAnswer{port: in[0]}
 	}
-	return portAnswer{why: fmt.Sprintf("Its security group %s lets in %s", c.labels(groups, "and"), portList(in))}
+	return portAnswer{why: fmt.Sprintf("Its security group %s lets in %s", c.names(groups), portList(in))}
 }
 
 // targetPort is the port the targets listen on: what their security groups let in from the load balancer. A rule that
@@ -230,7 +230,7 @@ func (c *structCtx) targetPort(n core.CanvasNode, targets []string) portAnswer {
 				ports = append(ports, p)
 			}
 		}
-		why = append(why, fmt.Sprintf("%s lets it in on %s", c.label(t), portList(in)))
+		why = append(why, fmt.Sprintf("%s lets it in on %s", c.name(t), portList(in)))
 	}
 	if clear && len(ports) == 1 {
 		return portAnswer{port: ports[0]}

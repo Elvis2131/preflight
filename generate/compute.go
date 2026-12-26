@@ -30,9 +30,9 @@ func instance(c *structCtx, n core.CanvasNode, _ string, res *hclwrite.Body) {
 // iam-roles-for-amazon-ec2.html, fetched 2026-12-26), so instances with the same role share one profile.
 func (c *structCtx) instanceProfile(n core.CanvasNode, res *hclwrite.Body) {
 	const typ, arg = "aws_iam_instance_profile", "iam_instance_profile"
-	role := c.sole(n, core.EdgeTypeAuthenticatesVia, "aws_iam_role")
+	role := c.sole(n, core.EdgeTypeAuthenticatesVia, roleService)
 	if role == "" {
-		if len(c.outgoing(n, core.EdgeTypeAuthenticatesVia, "aws_iam_role")) > 1 {
+		if len(c.outgoing(n, core.EdgeTypeAuthenticatesVia, roleService)) > 1 {
 			c.input(res, c.addrs[n.ID], arg, "string")
 		}
 		return
@@ -58,29 +58,13 @@ func instanceNeeds(c *structCtx, n core.CanvasNode) string {
 		// Reference, RunInstances, fetched 2026-12-26)
 		parts = append(parts, "a subnet. The drawing has it in none, and AWS then puts it in the default VPC of the account")
 	case len(subnets) > 1:
-		parts = append(parts, fmt.Sprintf("one subnet. The drawing has it in %s, and an instance is in one", c.labels(subnets, "and")))
+		parts = append(parts, fmt.Sprintf("one subnet. The drawing has it in %s, and an instance is in one", c.names(subnets)))
 	}
-	if roles := c.outgoing(n, core.EdgeTypeAuthenticatesVia, "aws_iam_role"); len(roles) > 1 {
+	if roles := c.outgoing(n, core.EdgeTypeAuthenticatesVia, roleService); len(roles) > 1 {
 		// "An instance profile can contain only one IAM role." (Amazon EC2 User Guide, same page)
-		parts = append(parts, fmt.Sprintf("one role. The drawing gives it %s, and an instance uses one", c.labels(roles, "and")))
+		parts = append(parts, fmt.Sprintf("one role. The drawing gives it %s, and an instance uses one", c.names(roles)))
 	}
 	return sentences(parts)
-}
-
-// labels are the names of nodes as the person reads them, the last one after the word last.
-func (c *structCtx) labels(ids []string, last string) string {
-	names := make([]string, len(ids))
-	for i, id := range ids {
-		names[i] = c.label(id)
-	}
-	return listOf(names, last)
-}
-
-func (c *structCtx) label(id string) string {
-	if l := c.nodes[id].Label; !blank(l) {
-		return l
-	}
-	return id
 }
 
 // companionFor is the address of the companion of type typ that belongs to the nodes of key, and whether it still has to

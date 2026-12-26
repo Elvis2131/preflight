@@ -3,6 +3,7 @@ package ingest
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -29,6 +30,8 @@ type AnnotationNode struct {
 	Settings []AnnotationSetting `json:"settings"`
 	// Sizing are the sizes the design states and no resource argument can (core.CanvasNode.Sizing).
 	Sizing []AnnotationSetting `json:"sizing"`
+	// Derived are the arguments Preflight worked out from the drawing, with the value it wrote. The design does not state them.
+	Derived map[string]string `json:"derived"`
 }
 
 // AnnotationSetting is one stated setting. They are a list, not a map, because a design may name a setting with a
@@ -145,6 +148,24 @@ var attributesNamingANode = map[string]string{
 	"security_group_rules":   "source_security_group",
 }
 
+// forgetDerived takes out the arguments that still have the value Preflight wrote from the drawing, so that a design reads the
+// same drawn and exported. One that someone has changed since is theirs, and stays.
+func forgetDerived(n *core.Node, derived map[string]string) {
+	raw := maps.Clone(n.RawAttributes)
+	for arg, wrote := range derived {
+		if raw[arg] != wrote {
+			continue
+		}
+		delete(raw, arg)
+		if arg == trustPolicyArgument {
+			n.IAMTrustPolicy = nil
+		}
+	}
+	if len(derived) > 0 {
+		n.RawAttributes = raw
+	}
+}
+
 // applyAnnotations is ADR-008 §4: rename annotated nodes to their canvas IDs, add their
 // design values, and add or retype annotated edges. It never removes a node, never
 // overrides a resource argument, and never removes a relationship a real reference made.
@@ -159,6 +180,7 @@ func applyAnnotations(nodes []core.Node, edges []core.Edge, a *Annotations) ([]c
 		}
 		exists[nodes[i].ID] = true
 		nodes[i].Sizing = annotateSizing(nodes[i].Sizing, ann.Sizing)
+		forgetDerived(&nodes[i], ann.Derived)
 		if !ok || len(ann.Design) == 0 {
 			continue
 		}

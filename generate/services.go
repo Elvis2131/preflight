@@ -30,6 +30,11 @@ var serviceStructure = map[string]structure{
 		c.refList(res, c.addrs[n.ID], "vpc_security_group_ids", c.outgoing(n, core.EdgeTypeDependsOn, "aws_security_group"), false)
 	},
 	"aws_lambda_function": func(c *structCtx, n core.CanvasNode, name string, res *hclwrite.Body) {
+		if role := c.sole(n, core.EdgeTypeAuthenticatesVia, roleService); c.addrs[role] != "" {
+			c.refAttr(res, c.addrs[n.ID], "role", role, "arn")
+		} else {
+			c.input(res, c.addrs[n.ID], "role", "string")
+		}
 		if n.ServiceSettings["vpc_attached"] != "true" {
 			return
 		}
@@ -37,9 +42,5 @@ var serviceStructure = map[string]structure{
 		c.refList(vpc, owner, "subnet_ids", c.outgoing(n, core.EdgeTypeContainedIn, "aws_subnet"), true)
 		c.refList(vpc, owner, "security_group_ids", c.outgoing(n, core.EdgeTypeDependsOn, "aws_security_group"), true)
 	},
-	"aws_iam_role": func(c *structCtx, n core.CanvasNode, name string, res *hclwrite.Body) {
-		if n.Capability["assume_role_policy"] == "" {
-			c.input(res, c.addrs[n.ID], "assume_role_policy", "string")
-		}
-	},
+	"aws_iam_role": iamRole,
 }

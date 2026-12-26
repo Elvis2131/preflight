@@ -362,6 +362,8 @@ func buildNode(r ParsedResource, mapping providers.ResourceMapping) core.Node {
 	}
 }
 
+const trustPolicyArgument = "assume_role_policy"
+
 // buildTrustPolicy is PC-133's own addition: an aws_iam_role's own real
 // assume_role_policy attribute is a literal JSON document string (Terraform's
 // jsonencode()/heredoc), already captured verbatim in r.Attributes like any other
@@ -369,7 +371,7 @@ func buildNode(r ParsedResource, mapping providers.ResourceMapping) core.Node {
 // opaque raw string. Returns nil for any resource without this attribute (everything
 // except aws_iam_role) — never a guessed or empty policy.
 func buildTrustPolicy(r ParsedResource, prov core.Provenance) *core.PolicyDocument {
-	raw, ok := r.Attributes["assume_role_policy"].(string)
+	raw, ok := r.Attributes[trustPolicyArgument].(string)
 	if !ok || raw == "" {
 		return nil
 	}
