@@ -266,6 +266,9 @@ func TestREADME_OfACompleteDesign(t *testing.T) {
 			t.Errorf("the README has no\n%s\n%s", want, readme)
 		}
 	}
+	if want := []string{"Network: DNS works in it", "Network: what stands in it can get a DNS name"}; !slices.Equal(r.Checks, want) {
+		t.Errorf("what its tests check is said as %q, want %q", r.Checks, want)
+	}
 	if rows := strings.Count(readme, "| `aws_"); rows != len(doc.Nodes) {
 		t.Errorf("%d parts in the table, want the %d that are drawn", rows, len(doc.Nodes))
 	}

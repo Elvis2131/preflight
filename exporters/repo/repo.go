@@ -198,8 +198,12 @@ func Build(doc core.CanvasDocument, b generate.Bundle, m Meta) (Repo, error) {
 	for _, v := range vars {
 		r.Open = append(r.Open, OpenValue{Name: v.name, What: v.sentence()})
 	}
+	called := map[string]string{} // the label of a part, by its address
+	for _, n := range doc.Nodes {
+		called[b.Addresses[n.ID]] = strings.Join(strings.Fields(n.Label), " ")
+	}
 	for _, a := range asserts {
-		r.Checks = append(r.Checks, a.message)
+		r.Checks = append(r.Checks, firstNonEmpty(called[a.addr], a.addr)+": "+a.says)
 	}
 	files["README.md"] = readme(doc, m, r, vars, b.Addresses, fileOf)
 	return r, nil
@@ -247,14 +251,24 @@ func requiredVariables(src []byte) ([]variable, error) {
 	return out, nil
 }
 
+// assertion is one check of the exported tests. message is for the person who runs them and sees one fail; says is what it
+// checks in the words of the drawing, for one who does not read code.
 type assertion struct {
 	cond, message string
+	addr, says    string
 }
 
-// keyAttrs are the arguments worth asserting, when the design states them as a literal.
-var keyAttrs = []string{
-	"storage_encrypted", "multi_az", "publicly_accessible", "deletion_protection", "backup_retention_period",
-	"enable_dns_support", "enable_dns_hostnames", "map_public_ip_on_launch",
+// keyAttrs are the arguments worth asserting, when the design states them as a literal, and what each one says when it is true
+// and when it is false. A number stands where %d is.
+var keyAttrs = []struct{ name, on, off string }{
+	{"storage_encrypted", "its storage is encrypted", "its storage is not encrypted"},
+	{"multi_az", "it has a standby in another zone", "it has no standby in another zone"},
+	{"publicly_accessible", "it has a public address", "it has no public address"},
+	{"deletion_protection", "it is protected against deletion", "it is not protected against deletion"},
+	{"backup_retention_period", "its backups are kept this many days: %d", ""},
+	{"enable_dns_support", "DNS works in it", "DNS does not work in it"},
+	{"enable_dns_hostnames", "what stands in it can get a DNS name", "what stands in it gets no DNS name"},
+	{"map_public_ip_on_launch", "what starts in it gets a public address", "what starts in it gets no public address"},
 }
 
 // keyAssertions finds literal values the design states for the properties that matter. Only literals
@@ -271,7 +285,8 @@ func keyAssertions(blocks []block) []assertion {
 				continue
 			}
 			addr := blk.Labels[0] + "." + blk.Labels[1]
-			for _, name := range keyAttrs {
+			for _, k := range keyAttrs {
+				name := k.name
 				a, ok := blk.Body.Attributes[name]
 				if !ok {
 					continue
@@ -282,13 +297,19 @@ func keyAssertions(blocks []block) []assertion {
 				}
 				switch val.Type() {
 				case cty.Bool:
+					says := k.off
+					if val.True() {
+						says = k.on
+					}
 					out = append(out, assertion{
+						addr: addr, says: says,
 						cond:    fmt.Sprintf("%s.%s == %t", addr, name, val.True()),
 						message: fmt.Sprintf("%s: %s is %t in the design", addr, name, val.True()),
 					})
 				case cty.Number:
 					n, _ := val.AsBigFloat().Int64()
 					out = append(out, assertion{
+						addr: addr, says: fmt.Sprintf(k.on, n),
 						cond:    fmt.Sprintf("%s.%s == %d", addr, name, n),
 						message: fmt.Sprintf("%s: %s is %d in the design", addr, name, n),
 					})
@@ -301,7 +322,12 @@ func keyAssertions(blocks []block) []assertion {
 				}
 				if a, ok := nb.Body.Attributes["enabled"]; ok {
 					if val, d := a.Expr.Value(nil); !d.HasErrors() && val.Type() == cty.Bool {
+						says := "its setting for encryption is off"
+						if val.True() {
+							says = "its setting for encryption is on"
+						}
 						out = append(out, assertion{
+							addr: addr, says: says,
 							cond:    fmt.Sprintf("%s.server_side_encryption[0].enabled == %t", addr, val.True()),
 							message: fmt.Sprintf("%s: server-side encryption is %t in the design", addr, val.True()),
 						})
