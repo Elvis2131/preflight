@@ -40,6 +40,7 @@ import (
 	"preflight/generate"
 	"preflight/providers"
 	"preflight/validate"
+	"preflight/validate/command"
 	"preflight/validate/plugincache"
 )
 
@@ -197,13 +198,8 @@ type Runner interface {
 type ExecRunner struct{}
 
 func (ExecRunner) Run(ctx context.Context, dir string, env []string, stdout io.Writer, name string, args ...string) error {
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Dir = dir
-	cmd.Env = env
-	cmd.Stdout = stdout
 	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	if err := command.Run(ctx, dir, env, stdout, &stderr, name, args...); err != nil {
 		return &CommandError{Name: name, Err: err, Stderr: stderr.String()}
 	}
 	return nil
