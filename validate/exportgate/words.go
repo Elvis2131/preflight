@@ -89,6 +89,8 @@ func notBuilt(code, raw string) string {
 		return "Docker could not download the image of the local AWS. " + tryAgain
 	case locallab.CodeDiskFull:
 		return "This computer has no disk space left for a build."
+	case locallab.CodeDockerDiskFull:
+		return "Docker has no disk space left for a build. Remove images and containers you no longer use, or give Docker more space in its settings."
 	case locallab.CodeTofuMissing:
 		return "OpenTofu is not installed on this computer, and Preflight builds with it."
 	case locallab.CodeInputsMissing:

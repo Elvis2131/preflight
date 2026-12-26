@@ -86,6 +86,7 @@ type Manager struct {
 	ExternalEndpoint string
 	Emit             func(Event)
 	Now              func() time.Time
+	LookEvery        time.Duration // how often to look whether the environment is still there (lost.go); default 3s
 
 	mu         sync.Mutex
 	emitMu     sync.Mutex
@@ -101,6 +102,7 @@ type Manager struct {
 	currentRes *Result
 	// currentStop retires what the current environment Stage started; may be nil.
 	currentStop func(context.Context)
+	remains     []func(context.Context) // what is left of lost environments (lost.go)
 	closed      bool
 }
 
@@ -219,6 +221,7 @@ func (m *Manager) fire() {
 
 // build runs one full rebuild and decides between swap, keep-previous and cancel.
 func (m *Manager) build(ctx context.Context, gen int, d Design) {
+	m.clearRemains(context.WithoutCancel(ctx)) // also when this build is cancelled at once
 	var said atomic.Bool // whether the stream has the failure
 	tell := func(e Event) {
 		if e.Phase == PhaseFailed || e.Phase == PhaseAppFailed {
@@ -314,6 +317,9 @@ func (m *Manager) build(ctx context.Context, gen int, d Design) {
 		old, oldStop := m.current, m.currentStop
 		m.current, m.currentRes, m.currentStop = lab, res, stageStop
 		m.mu.Unlock()
+		if ext == "" { // a server of the person's own is theirs to watch
+			go m.watch(lab)
+		}
 		// Nobody waits for the old one to be removed: the new one does not depend on it.
 		m.emit(gen, Event{Phase: PhaseReady, Message: "Environment ready"})
 		if old != nil {
@@ -392,6 +398,7 @@ func (m *Manager) Close(ctx context.Context) error {
 	cur, curStop := m.current, m.currentStop
 	m.current, m.currentRes, m.currentStop = nil, nil, nil
 	m.mu.Unlock()
+	m.clearRemains(ctx)
 	if curStop != nil {
 		curStop(ctx)
 	}

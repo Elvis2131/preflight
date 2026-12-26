@@ -309,6 +309,7 @@ func TestGate_WhatWasNotCheckedSaysWhy(t *testing.T) {
 		{locallab.CodeFlociUnavailable, "Floci did not start: docker: port is already allocated", "The local AWS did not start or did not answer."},
 		{locallab.CodeFlociUnavailable, "Floci did not become healthy within 1m0s", "The local AWS did not start or did not answer."},
 		{locallab.CodeDiskFull, "no space left on device", "This computer has no disk space left for a build."},
+		{locallab.CodeDockerDiskFull, "no space left on device", "Docker has no disk space left for a build. Remove images and containers you no longer use, or give Docker more space in its settings."},
 		{locallab.CodeInputsMissing, "No local value for required input(s): aws_lb_x_subnets", "Preflight has no value to try out for something the design leaves open."},
 		{locallab.CodeTofuMissing, "", "OpenTofu is not installed on this computer, and Preflight builds with it."},
 		{"something_new", "context canceled", "The build did not get to an end."},

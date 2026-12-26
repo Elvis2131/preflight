@@ -32,6 +32,7 @@ const (
 	CodeDockerStopped  = "docker_stopped"   // docker is installed, and nothing answers it
 	CodeDockerRefused  = "docker_refused"   // docker answers, and does not let this runner in
 	CodeDockerNoAnswer = "docker_no_answer" // docker did not answer in time; it may be starting
+	CodeDockerUnclear  = "docker_unclear"   // docker failed with words Preflight does not know, so whether it runs is not known
 	CodeTofuBroken     = "tofu_broken"      // there is a tofu command, and it does not run
 	CodeServerSilent   = "server_silent"    // nothing listens at the Floci address the person named
 )
@@ -131,7 +132,7 @@ func dockerNeed(ctx context.Context, runner Runner) *Need {
 	}
 	code := DockerProblem(err)
 	if code == "" { // it answered, and not with its version
-		code = CodeDockerRefused
+		code = CodeDockerUnclear
 	}
 	return &Need{Code: code, Output: toolOutput(err)}
 }
