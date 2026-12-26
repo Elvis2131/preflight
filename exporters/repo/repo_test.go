@@ -152,7 +152,7 @@ func TestTheTestFile_MocksTheProvider_FillsEveryOpenVariable_AndAssertsWhatTheDe
 	sawAssert := false
 	for _, b := range buildAll(t) {
 		tf := string(b.repo.Files["tests/design.tftest.hcl"])
-		if !strings.Contains(tf, `mock_provider "aws" {}`) || !strings.Contains(tf, `command = plan`) {
+		if !strings.Contains(tf, `mock_provider "aws" {`) || !strings.Contains(tf, `command = plan`) {
 			t.Errorf("%s: tests are not mocked plan-mode runs:\n%s", b.id, tf)
 		}
 		f, _ := hclsyntax.ParseConfig(b.repo.Files["variables.tf"], "variables.tf", hcl.InitialPos)

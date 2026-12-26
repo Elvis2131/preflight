@@ -3,6 +3,7 @@ package repo_test
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -84,7 +85,31 @@ func openDesigns(t *testing.T) map[string]core.CanvasDocument {
 	if err := json.Unmarshal(raw, &drawn); err != nil {
 		t.Fatal(err)
 	}
-	return map[string]core.CanvasDocument{"nothing stated": bare, "joined to what is left out": joined, "drawn by hand": drawn}
+	tiers := golden(t, "web-tiers")
+	// The same behind a Network Load Balancer, with nothing said about zones: other protocols, and the number of database
+	// instances is open.
+	network := golden(t, "web-tiers")
+	for i := range network.Nodes {
+		n := &network.Nodes[i]
+		n.AvailabilityZone = ""
+		if n.ServiceID == "aws_lb" {
+			n.Sizing = map[string]string{"load_balancer_type": "network"}
+		}
+	}
+	return map[string]core.CanvasDocument{"nothing stated": bare, "joined to what is left out": joined, "drawn by hand": drawn, "web tiers": tiers, "web tiers, network load balancer": network}
+}
+
+// golden is a design of golden/designs.
+func golden(t *testing.T, name string) (doc core.CanvasDocument) {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", "golden", "designs", name, "canvas.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	return doc
 }
 
 func buildOpen(t *testing.T) []built {
