@@ -283,7 +283,7 @@
       ]
     },
     {
-      "id": "aws_security_group.endpoints",
+      "id": "aws_security_group.endpoint",
       "type": "network_boundary",
       "label": "Endpoint security group",
       "capability": {},
@@ -760,9 +760,9 @@
       "to": "aws_vpc.fleet"
     },
     {
-      "id": "c-sg-endpoints",
+      "id": "c-sg-endpoint",
       "type": "contained_in",
-      "from": "aws_security_group.endpoints",
+      "from": "aws_security_group.endpoint",
       "to": "aws_vpc.fleet"
     },
     {
@@ -1119,7 +1119,7 @@
       "id": "sg-ke",
       "type": "depends_on",
       "from": "aws_vpc_endpoint.kinesis",
-      "to": "aws_security_group.endpoints"
+      "to": "aws_security_group.endpoint"
     }
   ]
 }

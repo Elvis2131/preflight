@@ -99,7 +99,7 @@
     "x": 2700,
     "y": 220
   },
-  "aws_security_group.endpoints": {
+  "aws_security_group.endpoint": {
     "x": 2950,
     "y": 220
   },

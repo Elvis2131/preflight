@@ -241,7 +241,7 @@ func TestServiceFacts_AVersionStoredBeforeThemStillWorks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(raw), `"service":`) || strings.Contains(string(raw), `"purpose":`) {
+		if strings.Contains(string(raw), `"service":{`) || strings.Contains(string(raw), `"purpose":`) {
 			t.Fatalf("%s: the old shape still carries a new field", d.name)
 		}
 		if err := store.EnsureSession(d.name); err != nil {

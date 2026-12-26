@@ -1,7 +1,7 @@
 {
   "schema_version": "1.5.0",
   "version_number": 1,
-  "version_hash": "sha256:790e0463c3ec52a67bfec305f1861a809ad3d916fec584521159e573c4ca3ccd",
+  "version_hash": "sha256:388cb38bc018230998bfbb0e679243ca956bcb22dd1e920d24a170a0e127b308",
   "nodes": [
     {
       "id": "aws_vpc.fleet",
@@ -511,7 +511,7 @@
       }
     },
     {
-      "id": "aws_security_group.endpoints",
+      "id": "aws_security_group.endpoint",
       "type": "network_boundary",
       "resolution": "known",
       "service": {
@@ -1625,9 +1625,9 @@
       }
     },
     {
-      "id": "c-sg-endpoints",
+      "id": "c-sg-endpoint",
       "type": "contained_in",
-      "from": "aws_security_group.endpoints",
+      "from": "aws_security_group.endpoint",
       "to": "aws_vpc.fleet",
       "resolution": "known",
       "provenance": {
@@ -2269,7 +2269,7 @@
       "id": "sg-ke",
       "type": "depends_on",
       "from": "aws_vpc_endpoint.kinesis",
-      "to": "aws_security_group.endpoints",
+      "to": "aws_security_group.endpoint",
       "resolution": "known",
       "provenance": {
         "kind": "stated",
