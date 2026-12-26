@@ -315,6 +315,23 @@ func TestStart_RefusesFileNamesThatEscapeTheWorkingDirectory(t *testing.T) {
 	}
 }
 
+// The server asks for a check by its id, also after this process was started again. That id must not lead to another check.
+func TestRegistry_AnIDIsNotUsedAgainAfterARestart(t *testing.T) {
+	seen := map[string]bool{}
+	for range 3 { // three processes, one after the other
+		reg := &Registry{}
+		id, err := reg.Begin(context.Background(), export(), Options{Runner: &fakeRunner{}, LookPath: found, Apply: okApply})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if seen[id] {
+			t.Errorf("the id %s was used by the process before", id)
+		}
+		seen[id] = true
+		_ = reg.Close(context.Background())
+	}
+}
+
 func TestRegistry_OneGateAtATime_AndOldOnesAreForgotten(t *testing.T) {
 	slow := func(context.Context, map[string][]byte, Options) (string, string, error) {
 		time.Sleep(200 * time.Millisecond)

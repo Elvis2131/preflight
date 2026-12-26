@@ -17,6 +17,8 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -386,7 +388,6 @@ type Registry struct {
 	mu    sync.Mutex
 	gates map[string]*Gate
 	order []string
-	n     int
 	// closed: Preflight is being stopped, and nothing new starts.
 	closed bool
 }
@@ -428,8 +429,10 @@ func (r *Registry) Begin(ctx context.Context, files map[string][]byte, o Options
 			return "", errors.New("another export check is running; wait for it to finish")
 		}
 	}
-	r.n++
-	id := fmt.Sprintf("eg%d", r.n)
+	// Whoever holds an id asks for it again after this process was started anew. It must not find another check under it.
+	var random [8]byte
+	_, _ = rand.Read(random[:])
+	id := "eg" + hex.EncodeToString(random[:])
 	o.RunID = "export-" + id
 	g, err := Start(ctx, files, o)
 	if err != nil {

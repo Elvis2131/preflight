@@ -25,6 +25,8 @@ type gateRunner struct {
 	posted []map[string]any
 	pushed []map[string]any
 	pushOK bool
+	// forgotten: the runner was started again, and has no checks.
+	forgotten bool
 }
 
 func (g *gateRunner) serve(t *testing.T) string {
@@ -38,7 +40,7 @@ func (g *gateRunner) serve(t *testing.T) string {
 			g.posted = append(g.posted, b)
 			w.WriteHeader(202)
 			json.NewEncoder(w).Encode(map[string]string{"gateId": "eg1"})
-		case r.Method == "GET" && r.URL.Path == "/v1/local/export/gates/eg1":
+		case r.Method == "GET" && r.URL.Path == "/v1/local/export/gates/eg1" && !g.forgotten:
 			json.NewEncoder(w).Encode(g.gate)
 		case r.Method == "POST" && r.URL.Path == "/v1/local/export/push":
 			var b map[string]any
@@ -351,6 +353,30 @@ func TestExport_AFailureCarriesItsSentenceWhatToDoAndTheToolsText(t *testing.T) 
 	}
 	if len(got.Included) == 0 || len(got.Omitted) == 0 {
 		t.Errorf("the lists of what is in the repository are gone: %+v", got)
+	}
+}
+
+// The runner was started again while it checked, and does not know the check any more. Nothing is handed over, and the person is not left waiting.
+func TestExport_ACheckTheRunnerNoLongerKnowsIsNotAPassedOne(t *testing.T) {
+	store, g := exportStore(t)
+	v, err := store.StartExport(context.Background(), "s", orders(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.forgotten = true
+	got, err := store.GetExport(context.Background(), "s", v.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != server.ExportFailed || len(got.Steps) != 1 || got.Steps[0].Status != "failed" || !strings.Contains(got.Steps[0].Detail, "started again") || got.Steps[0].Todo == "" {
+		t.Errorf("status %q, steps %+v; want a failed check that says what happened and what to do", got.Status, got.Steps)
+	}
+	if _, err := store.ExportZip("s", v.ID); err == nil {
+		t.Error("a check without a result handed the repository over")
+	}
+	g.forgotten = false // even if somebody answers under that name again
+	if got, _ = store.GetExport(context.Background(), "s", v.ID); got.Status != server.ExportFailed {
+		t.Errorf("status %q; want it to stay failed", got.Status)
 	}
 }
 

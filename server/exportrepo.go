@@ -314,7 +314,10 @@ func (s *Store) GetExport(ctx context.Context, sessionID, id string) (ExportView
 			return ExportView{}, err
 		}
 		defer resp.Body.Close()
-		if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&g) != nil {
+		if resp.StatusCode == http.StatusNotFound { // the runner keeps its checks in memory
+			g = exportGate{Done: true, Steps: []ExportStep{{ID: "interrupted", Label: "The check of the code", Status: "failed",
+				Detail: "Preflight no longer has the result of this check. That happens when it is started again while a check runs.", Todo: "Check the code again."}}}
+		} else if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&g) != nil {
 			return ExportView{}, newAPIError(http.StatusBadGateway, "runner_error", "Preflight could not read how the check of the code is going.")
 		}
 		if g.Done {
