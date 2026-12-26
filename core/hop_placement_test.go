@@ -237,7 +237,7 @@ func TestTrace_ClusterWithoutWorkerNodes_IsNotDecided(t *testing.T) {
 // One of the database's subnets has a route to an internet gateway, the other has not.
 func TestCompliance_DatabaseInAPublicAndAPrivateSubnet_IsNotDecided(t *testing.T) {
 	status := func(a, b string) core.ComplianceControlResult {
-		for _, r := range core.BuildPCIDSS4Catalog(entryIR(t, entry{"ROUTE_A": a, "ROUTE_B": b}), core.Workload{}) {
+		for _, r := range core.BuildPCIDSS4Catalog(entryIR(t, entry{"ROUTE_A": a, "ROUTE_B": b}), core.ServiceCatalogue{}, core.Workload{}) {
 			if r.NodeID == "aws_db_instance.db" && strings.Contains(r.Rationale, "Internet Gateway") {
 				return r
 			}

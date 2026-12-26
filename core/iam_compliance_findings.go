@@ -20,15 +20,26 @@
 // yet express.
 package core
 
+import "fmt"
+
+// mayDoEverything asks whether role has every action on every resource. That no policy says so means nothing for a component
+// nobody knows to be a role, so there the answer is not_assessable and never "no".
+func mayDoEverything(ir *IR, cat ServiceCatalogue, role Node, prov Provenance) IAMEvaluationResult {
+	if _, listed := cat.serviceOf(role); !listed && cat.permissionsOf(role) == holdsUnread {
+		return notAssessableResult(fmt.Sprintf("Preflight does not know what kind of identity %q is, and the design shows no policy for it, so what it may do is not known", role.ID), prov)
+	}
+	return EvaluateIAMRequest(ir, cat, IAMRequest{PrincipalID: role.ID, Action: "*", ResourceARN: "*"}, prov)
+}
+
 // iamWildcardAdminFinding calls EvaluateIAMRequest(role, "*", "*") — reusing PC-134
 // verbatim — to ask "does this role's own identity policy grant every action on every
 // resource." An Allow decision is a real, structural over-permission (unsatisfied); a
 // Deny decision (implicit or explicit) is satisfied; a not_assessable IAM decision
 // (e.g. an unsupported Condition guarding the only matching statement) makes the
 // control itself not_assessable, never satisfied — the Card's own explicit rule.
-func iamWildcardAdminFinding(ir *IR, role Node) Finding {
+func iamWildcardAdminFinding(ir *IR, cat ServiceCatalogue, role Node) Finding {
 	prov := NewProvenance(KindDerived, "core/iam_evaluate:least-privilege-wildcard-admin:"+role.ID)
-	result := EvaluateIAMRequest(ir, IAMRequest{PrincipalID: role.ID, Action: "*", ResourceARN: "*"}, prov)
+	result := mayDoEverything(ir, cat, role, prov)
 
 	status, rationale := iamDecisionToCompliance(result, "no identity policy statement grants every action (\"*\") on every resource (\"*\")",
 		"an identity policy statement grants every action (\"*\") on every resource (\"*\") — full administrative access")
@@ -42,7 +53,7 @@ func iamWildcardAdminFinding(ir *IR, role Node) Finding {
 
 	return Finding{
 		ID:    "finding.compliance.iam-least-privilege-wildcard-admin." + role.ID,
-		Title: "IAM role " + role.ID + ": least-privilege check for wildcard administrative access",
+		Title: cat.roleName(role) + ": least-privilege check for wildcard administrative access",
 		Dimensions: FailureMode{
 			Trigger:            "a compromised or misused credential for this role has unrestricted access to every resource",
 			AffectedComponents: []string{nodeID},
@@ -69,7 +80,7 @@ func iamWildcardAdminFinding(ir *IR, role Node) Finding {
 // "*") — principalApplies's own glob match against a concrete, non-wildcard ARN never
 // matches the literal string "*" — so an Allow here is real evidence of an overly
 // broad trust policy, not a false positive from the test identifier itself.
-func iamAssumableByAnyPrincipalFinding(ir *IR, role Node) Finding {
+func iamAssumableByAnyPrincipalFinding(ir *IR, cat ServiceCatalogue, role Node) Finding {
 	prov := NewProvenance(KindDerived, "core/iam_evaluate:least-privilege-assumable-by-any-principal:"+role.ID)
 	result := EvaluateAssumeRole(ir, IAMAssumeRoleRequest{RoleID: role.ID, PrincipalIdentifier: "*"}, prov)
 
@@ -85,7 +96,7 @@ func iamAssumableByAnyPrincipalFinding(ir *IR, role Node) Finding {
 
 	return Finding{
 		ID:    "finding.compliance.iam-least-privilege-assumable-by-any-principal." + role.ID,
-		Title: "IAM role " + role.ID + ": least-privilege check for an overly broad trust policy",
+		Title: cat.roleName(role) + ": least-privilege check for an overly broad trust policy",
 		Dimensions: FailureMode{
 			Trigger:            "any AWS principal, not just the intended one, can assume this role",
 			AffectedComponents: []string{nodeID},
@@ -121,17 +132,28 @@ func iamDecisionToCompliance(result IAMEvaluationResult, satisfiedRationale, uns
 	}
 }
 
-// IAMLeastPrivilegeFindings runs both least-privilege controls against every identity
-// node in ir — BuildFindings' own caller, generic over any IR (not hardcoded to
-// golden's own role IDs), matching PC-29's "any node of this type" discipline.
-func IAMLeastPrivilegeFindings(ir *IR) []Finding {
+// roleName is what a finding calls a component that can hold permissions. Only one with policy documents is an IAM role.
+func (c ServiceCatalogue) roleName(n Node) string {
+	service, listed := c.serviceOf(n)
+	switch {
+	case c.permissionsOf(n) == holdsPolicies:
+		return "IAM role " + n.ID
+	case listed:
+		return service.Name + " " + n.ID
+	}
+	return "Identity " + n.ID
+}
+
+// IAMLeastPrivilegeFindings runs both least-privilege controls against every role in ir — BuildFindings' own caller,
+// generic over any IR (not hardcoded to golden's own role IDs), matching PC-29's "any node of this type" discipline.
+// What is no role gets no finding. A listed identity without policy documents has no trust policy to ask about.
+func IAMLeastPrivilegeFindings(ir *IR, cat ServiceCatalogue) []Finding {
 	var findings []Finding
-	for _, n := range ir.Nodes {
-		if n.Type != NodeTypeIdentity {
-			continue
+	for _, n := range roleNodes(ir, cat) {
+		findings = append(findings, iamWildcardAdminFinding(ir, cat, n))
+		if _, listed := cat.serviceOf(n); !listed || cat.permissionsOf(n) == holdsPolicies {
+			findings = append(findings, iamAssumableByAnyPrincipalFinding(ir, cat, n))
 		}
-		findings = append(findings, iamWildcardAdminFinding(ir, n))
-		findings = append(findings, iamAssumableByAnyPrincipalFinding(ir, n))
 	}
 	return findings
 }

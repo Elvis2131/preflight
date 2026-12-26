@@ -45,7 +45,7 @@ resource "aws_iam_role" "app" {
 `
 
 func wildcardProbe(ir *core.IR) core.IAMEvaluationResult {
-	return core.EvaluateIAMRequest(ir, core.IAMRequest{PrincipalID: "aws_iam_role.app", Action: "*", ResourceARN: "*"}, core.NewProvenance(core.KindDerived, "test"))
+	return core.EvaluateIAMRequest(ir, core.ServiceCatalogue{}, core.IAMRequest{PrincipalID: "aws_iam_role.app", Action: "*", ResourceARN: "*"}, core.NewProvenance(core.KindDerived, "test"))
 }
 
 func TestIAMJsonencodePolicy_IsRead(t *testing.T) {
@@ -156,7 +156,7 @@ func TestIAMGolden_Defect7DetectedAndGoodBundleHonest(t *testing.T) {
 		if err != nil || res.IR == nil {
 			t.Fatalf("Ingest %s: %v", dir, err)
 		}
-		f := findFinding(core.IAMLeastPrivilegeFindings(res.IR), "finding.compliance.iam-least-privilege-wildcard-admin.aws_iam_role.payments_app")
+		f := findFinding(core.IAMLeastPrivilegeFindings(res.IR, core.ServiceCatalogue{}), "finding.compliance.iam-least-privilege-wildcard-admin.aws_iam_role.payments_app")
 		if f == nil {
 			t.Fatalf("%s: no wildcard-admin finding for payments_app", dir)
 		}

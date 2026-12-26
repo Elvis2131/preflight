@@ -25,12 +25,12 @@ const stepPermission = "iam_check"
 func BuildTraceWithIAM(ir *IR, cat ServiceCatalogue, sourceID, destID, principalID, action, resourceARN, sourceCIDR, protocol string, port int) Trace {
 	trace := checkAsDrawn(WithDrawnCalls(ir, cat), cat, nil, Hop{From: sourceID, To: destID, SourceCIDR: sourceCIDR, Protocol: protocol, Port: port,
 		Permission: &JourneyIAMCheck{PrincipalID: principalID, Action: action, ResourceARN: resourceARN}})
-	return withIAMStep(ir, trace, destID, principalID, action, resourceARN)
+	return withIAMStep(ir, cat, trace, destID, principalID, action, resourceARN)
 }
 
 // withIAMStep appends the IAM step to a network trace that already ran, whatever its source or
 // destination was (a component or the internet).
-func withIAMStep(ir *IR, trace Trace, destID, principalID, action, resourceARN string) Trace {
+func withIAMStep(ir *IR, cat ServiceCatalogue, trace Trace, destID, principalID, action, resourceARN string) Trace {
 	prov := NewProvenance(KindDerived, fmt.Sprintf("core/trace_iam:%s->%s:%s", principalID, destID, action))
 
 	if trace.Network != NetworkOpen {
@@ -45,7 +45,7 @@ func withIAMStep(ir *IR, trace Trace, destID, principalID, action, resourceARN s
 	if destID == JourneyInternetSentinel {
 		result = notAssessableResult("the service called is outside the design, so its own access policy cannot be read", prov)
 	} else {
-		result = EvaluateIAMRequest(ir, IAMRequest{PrincipalID: principalID, Action: action, ResourceARN: resourceARN, ResourceID: destID}, prov)
+		result = EvaluateIAMRequest(ir, cat, IAMRequest{PrincipalID: principalID, Action: action, ResourceARN: resourceARN, ResourceID: destID}, prov)
 	}
 
 	decision := TraceDeny

@@ -25,7 +25,7 @@ func TestIAMLeastPrivilegeFindings_WildcardAdmin_Unsatisfied(t *testing.T) {
 	))
 	ir := &core.IR{Nodes: []core.Node{role}}
 
-	findings := core.IAMLeastPrivilegeFindings(ir)
+	findings := core.IAMLeastPrivilegeFindings(ir, core.ServiceCatalogue{})
 	f := findFinding(findings, "finding.compliance.iam-least-privilege-wildcard-admin.role")
 	if f == nil {
 		t.Fatal("expected a wildcard-admin finding for role")
@@ -41,7 +41,7 @@ func TestIAMLeastPrivilegeFindings_ScopedPolicy_Satisfied(t *testing.T) {
 	))
 	ir := &core.IR{Nodes: []core.Node{role}}
 
-	findings := core.IAMLeastPrivilegeFindings(ir)
+	findings := core.IAMLeastPrivilegeFindings(ir, core.ServiceCatalogue{})
 	f := findFinding(findings, "finding.compliance.iam-least-privilege-wildcard-admin.role")
 	if f == nil {
 		t.Fatal("expected a wildcard-admin finding for role")
@@ -60,7 +60,7 @@ func TestIAMLeastPrivilegeFindings_AssumableByAnyPrincipal_Unsatisfied(t *testin
 	}
 	ir := &core.IR{Nodes: []core.Node{role}}
 
-	findings := core.IAMLeastPrivilegeFindings(ir)
+	findings := core.IAMLeastPrivilegeFindings(ir, core.ServiceCatalogue{})
 	f := findFinding(findings, "finding.compliance.iam-least-privilege-assumable-by-any-principal.role")
 	if f == nil {
 		t.Fatal("expected an assumable-by-any-principal finding for role")
@@ -81,7 +81,7 @@ func TestIAMLeastPrivilegeFindings_ScopedTrustPolicy_Satisfied(t *testing.T) {
 	}
 	ir := &core.IR{Nodes: []core.Node{role}}
 
-	findings := core.IAMLeastPrivilegeFindings(ir)
+	findings := core.IAMLeastPrivilegeFindings(ir, core.ServiceCatalogue{})
 	f := findFinding(findings, "finding.compliance.iam-least-privilege-assumable-by-any-principal.role")
 	if f == nil {
 		t.Fatal("expected an assumable-by-any-principal finding for role")
@@ -103,7 +103,7 @@ func TestIAMLeastPrivilegeFindings_UnsupportedCondition_NotAssessable_NeverSatis
 	))
 	ir := &core.IR{Nodes: []core.Node{role}}
 
-	findings := core.IAMLeastPrivilegeFindings(ir)
+	findings := core.IAMLeastPrivilegeFindings(ir, core.ServiceCatalogue{})
 	f := findFinding(findings, "finding.compliance.iam-least-privilege-wildcard-admin.role")
 	if f == nil {
 		t.Fatal("expected a wildcard-admin finding for role")
@@ -118,7 +118,7 @@ func TestIAMLeastPrivilegeFindings_UnsupportedCondition_NotAssessable_NeverSatis
 
 func TestIAMLeastPrivilegeFindings_SkipsNonIdentityNodes(t *testing.T) {
 	ir := &core.IR{Nodes: []core.Node{rt("bucket", core.NodeTypeObjectStore)}}
-	findings := core.IAMLeastPrivilegeFindings(ir)
+	findings := core.IAMLeastPrivilegeFindings(ir, core.ServiceCatalogue{})
 	if len(findings) != 0 {
 		t.Fatalf("got %d findings for a non-identity node, want 0", len(findings))
 	}

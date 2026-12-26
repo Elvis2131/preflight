@@ -26,7 +26,7 @@ package core
 const pciFramework = FrameworkPCIDSS4
 
 // BuildPCIDSS4Catalog runs every PCI DSS control this catalog declares against ir.
-func BuildPCIDSS4Catalog(ir *IR, workload Workload) []ComplianceControlResult {
+func BuildPCIDSS4Catalog(ir *IR, cat ServiceCatalogue, workload Workload) []ComplianceControlResult {
 	prov := NewProvenance(KindDerived, "core/compliance_pci_dss")
 	rest := func(req, what string) ComplianceControlResult {
 		return notAssessableFromArchitectureResult("pci_dss_4:"+req+".rest", pciFramework, req, "Rest of Requirement "+req+": "+what, prov)
@@ -59,7 +59,7 @@ func BuildPCIDSS4Catalog(ir *IR, workload Workload) []ComplianceControlResult {
 	out = append(out, checkPublicFacingBehindWAF(ir, c("6.4.2", "Public-facing web applications sit behind an automated attack detection and prevention layer", ClassificationPartial), prov)...)
 	out = append(out, rest("6", "secure development, vulnerability handling, change control"))
 	// Requirement 7
-	out = append(out, checkLeastPrivilege(ir, c("7.2.2", "Access is granted by job function using least privilege", ClassificationPartial), prov)...)
+	out = append(out, checkLeastPrivilege(ir, cat, c("7.2.2", "Access is granted by job function using least privilege", ClassificationPartial), prov)...)
 	out = append(out, rest("7", "access model, account reviews, other access controls"))
 	// Requirements with no architecture-evidenced sub-requirement in this model
 	out = append(out, whole("8", "Users identified and authenticated before access"))

@@ -343,7 +343,7 @@ func computeJourneyPathFlow(ir *IR, cat ServiceCatalogue, j DeclaredJourney, kil
 				if checkPermission && !trace.Allowed && trace.Network == NetworkOpen {
 					// Something before the network could not be checked. The permission is part of the network's
 					// own answer, so that answer is only complete with it.
-					trace = withIAMStep(ir, trace, d, j.IAMCheck.PrincipalID, j.IAMCheck.Action, j.IAMCheck.ResourceARN)
+					trace = withIAMStep(ir, cat, trace, d, j.IAMCheck.PrincipalID, j.IAMCheck.Action, j.IAMCheck.ResourceARN)
 				}
 				hop := hopFlow(s, d, i+1, trace)
 				result.Hops = append(result.Hops, hop)
@@ -368,7 +368,7 @@ func computeJourneyPathFlow(ir *IR, cat ServiceCatalogue, j DeclaredJourney, kil
 			// it is the actual real answer. It extends the trace of a source that got
 			// through, so the network part is never run again with a different answer.
 			if checkPermission {
-				hop := hopFlow(allowedSource, d, i+1, withIAMStep(ir, allowedTrace, d, j.IAMCheck.PrincipalID, j.IAMCheck.Action, j.IAMCheck.ResourceARN))
+				hop := hopFlow(allowedSource, d, i+1, withIAMStep(ir, cat, allowedTrace, d, j.IAMCheck.PrincipalID, j.IAMCheck.Action, j.IAMCheck.ResourceARN))
 				if !hop.Allowed {
 					result.Hops = append(result.Hops, hop)
 					reasonFor[d], naFor[d] = hop.Reason, hop.NotAssessable

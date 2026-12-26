@@ -87,8 +87,9 @@ func observe(t *testing.T, dir string, workload core.Workload, blind bool) (obs 
 	for _, f := range openservices.BuildFindings(ir, workload) {
 		obs["finding|"+f.ID] = verdictOf(f)
 	}
+	open, cat := openservices.For(ir)
 	for _, set := range [][]core.ComplianceControlResult{
-		core.BuildPCIDSS4Catalog(ir, workload), core.BuildSOC2Catalog(ir, workload), core.BuildCISAWSCatalog(ir, workload),
+		core.BuildPCIDSS4Catalog(open, cat, workload), core.BuildSOC2Catalog(open, cat, workload), core.BuildCISAWSCatalog(ir, workload),
 	} {
 		for _, r := range set {
 			obs["compliance|"+r.ControlID+"|"+r.NodeID] = string(r.Result.Status)
@@ -105,7 +106,7 @@ func observe(t *testing.T, dir string, workload core.Workload, blind bool) (obs 
 				continue
 			}
 			for _, action := range []string{"s3:GetObject", "s3:PutObject", "sqs:SendMessage"} {
-				res := core.EvaluateIAMRequest(ir, core.IAMRequest{PrincipalID: role.ID, Action: action, ResourceARN: "arn:aws:s3:::data/obj", ResourceID: store.ID,
+				res := core.EvaluateIAMRequest(open, cat, core.IAMRequest{PrincipalID: role.ID, Action: action, ResourceARN: "arn:aws:s3:::data/obj", ResourceID: store.ID,
 					PrincipalIdentifier: "arn:aws:iam::123456789012:role/" + strings.TrimPrefix(role.ID, "aws_iam_role.")}, core.NewProvenance(core.KindDerived, "sweep"))
 				v := string(res.Decision)
 				if res.Decision == core.IAMDecisionNotAssessable {

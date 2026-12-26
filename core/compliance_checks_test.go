@@ -142,7 +142,7 @@ func TestPCI_1_3_1_and_1_3_2_SecurityGroupDirections(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			res := core.BuildPCIDSS4Catalog(complianceIR(t, cfg{route: privateRoute, sgrules: c.sg}), core.Workload{})
+			res := core.BuildPCIDSS4Catalog(complianceIR(t, cfg{route: privateRoute, sgrules: c.sg}), core.ServiceCatalogue{}, core.Workload{})
 			if got := statusOf(t, res, "pci_dss_4:1.3.1", db); got != c.in {
 				t.Errorf("1.3.1 = %s, want %s", got, c.in)
 			}
@@ -158,16 +158,16 @@ func TestPCI_1_4_4_and_SOC2_CC6_6_DatabaseReachability(t *testing.T) {
 	pub := complianceIR(t, cfg{route: publicRoute, sgrules: closedSG})
 	priv := complianceIR(t, cfg{route: privateRoute, sgrules: closedSG})
 	// 1.4.4 is assessable, so a private database is plainly satisfied; CC6.6 is partial, so it is applicable.
-	if got := statusOf(t, core.BuildPCIDSS4Catalog(pub, core.Workload{}), "pci_dss_4:1.4.4", db); got != core.ComplianceUnsatisfied {
+	if got := statusOf(t, core.BuildPCIDSS4Catalog(pub, core.ServiceCatalogue{}, core.Workload{}), "pci_dss_4:1.4.4", db); got != core.ComplianceUnsatisfied {
 		t.Errorf("1.4.4 with a route to an internet gateway = %s, want unsatisfied", got)
 	}
-	if got := statusOf(t, core.BuildPCIDSS4Catalog(priv, core.Workload{}), "pci_dss_4:1.4.4", db); got != core.ComplianceSatisfied {
+	if got := statusOf(t, core.BuildPCIDSS4Catalog(priv, core.ServiceCatalogue{}, core.Workload{}), "pci_dss_4:1.4.4", db); got != core.ComplianceSatisfied {
 		t.Errorf("1.4.4 with no such route = %s, want satisfied", got)
 	}
-	if got := statusOf(t, core.BuildSOC2Catalog(pub, core.Workload{}), "soc2:CC6.6", db); got != core.ComplianceUnsatisfied {
+	if got := statusOf(t, core.BuildSOC2Catalog(pub, core.ServiceCatalogue{}, core.Workload{}), "soc2:CC6.6", db); got != core.ComplianceUnsatisfied {
 		t.Errorf("CC6.6 public = %s, want unsatisfied", got)
 	}
-	if got := statusOf(t, core.BuildSOC2Catalog(priv, core.Workload{}), "soc2:CC6.6", db); got != core.ComplianceApplicable {
+	if got := statusOf(t, core.BuildSOC2Catalog(priv, core.ServiceCatalogue{}, core.Workload{}), "soc2:CC6.6", db); got != core.ComplianceApplicable {
 		t.Errorf("CC6.6 private = %s, want applicable (partial controls never read satisfied)", got)
 	}
 }
@@ -180,9 +180,9 @@ func TestPCI_3_5_1_2_and_CC6_1_StorageEncryptionIsSupportNeverAPassOrAFail(t *te
 	for _, id := range []string{"pci_dss_4:3.5.1.2", "soc2:CC6.1"} {
 		build := func(ir *core.IR) []core.ComplianceControlResult {
 			if strings.HasPrefix(id, "pci") {
-				return core.BuildPCIDSS4Catalog(ir, core.Workload{})
+				return core.BuildPCIDSS4Catalog(ir, core.ServiceCatalogue{}, core.Workload{})
 			}
-			return core.BuildSOC2Catalog(ir, core.Workload{})
+			return core.BuildSOC2Catalog(ir, core.ServiceCatalogue{}, core.Workload{})
 		}
 		if got := statusOf(t, build(enc), id, db); got != core.ComplianceApplicable {
 			t.Errorf("%s encrypted = %s, want applicable (disk-level encryption supports but does not satisfy)", id, got)
@@ -227,7 +227,7 @@ resource "aws_wafv2_web_acl_association" "assoc" {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			c.c.route, c.c.sgrules = privateRoute, closedSG
-			res := core.BuildPCIDSS4Catalog(complianceIR(t, c.c), core.Workload{})
+			res := core.BuildPCIDSS4Catalog(complianceIR(t, c.c), core.ServiceCatalogue{}, core.Workload{})
 			var found bool
 			for _, r := range res {
 				if r.ControlID == "pci_dss_4:6.4.2" && r.NodeID == lb {
@@ -243,7 +243,7 @@ resource "aws_wafv2_web_acl_association" "assoc" {
 		})
 	}
 	// No public-facing load balancer at all: one not_assessable row, never a silent omission.
-	res := core.BuildPCIDSS4Catalog(&core.IR{}, core.Workload{})
+	res := core.BuildPCIDSS4Catalog(&core.IR{}, core.ServiceCatalogue{}, core.Workload{})
 	if got := statusOf(t, res, "pci_dss_4:6.4.2", ""); got != core.ComplianceNotAssessable {
 		t.Errorf("6.4.2 with nothing to evaluate = %s, want not_assessable", got)
 	}
@@ -261,7 +261,7 @@ func TestSOC2_A1_2_RecoveryInfrastructure(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			ir := complianceIR(t, cfg{route: privateRoute, sgrules: closedSG, dbattrs: c.attrs})
-			if got := statusOf(t, core.BuildSOC2Catalog(ir, core.Workload{}), "soc2:A1.2", db); got != c.want {
+			if got := statusOf(t, core.BuildSOC2Catalog(ir, core.ServiceCatalogue{}, core.Workload{}), "soc2:A1.2", db); got != c.want {
 				t.Errorf("A1.2 = %s, want %s", got, c.want)
 			}
 		})
@@ -290,16 +290,16 @@ resource "aws_iam_role_policy" "p" {
 		"scoped grant":           {mk(`["s3:GetObject"]`, `"arn:aws:s3:::b/*"`), core.ComplianceApplicable},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := statusOf(t, core.BuildPCIDSS4Catalog(c.ir, core.Workload{}), "pci_dss_4:7.2.2", "aws_iam_role.app"); got != c.want {
+			if got := statusOf(t, core.BuildPCIDSS4Catalog(c.ir, core.ServiceCatalogue{}, core.Workload{}), "pci_dss_4:7.2.2", "aws_iam_role.app"); got != c.want {
 				t.Errorf("7.2.2 = %s, want %s", got, c.want)
 			}
-			if got := statusOf(t, core.BuildSOC2Catalog(c.ir, core.Workload{}), "soc2:CC6.3", "aws_iam_role.app"); got != c.want {
+			if got := statusOf(t, core.BuildSOC2Catalog(c.ir, core.ServiceCatalogue{}, core.Workload{}), "soc2:CC6.3", "aws_iam_role.app"); got != c.want {
 				t.Errorf("CC6.3 = %s, want %s", got, c.want)
 			}
 		})
 	}
 	// No identity node at all: a not_assessable row, never omitted.
-	if got := statusOf(t, core.BuildPCIDSS4Catalog(&core.IR{}, core.Workload{}), "pci_dss_4:7.2.2", ""); got != core.ComplianceNotAssessable {
+	if got := statusOf(t, core.BuildPCIDSS4Catalog(&core.IR{}, core.ServiceCatalogue{}, core.Workload{}), "pci_dss_4:7.2.2", ""); got != core.ComplianceNotAssessable {
 		t.Errorf("7.2.2 with no identity = %s, want not_assessable", got)
 	}
 }
