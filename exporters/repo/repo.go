@@ -52,10 +52,18 @@ type Repo struct {
 	// Omitted is everything the repo lacks, by node ID: the nodes the generator could not emit, and what the ones it
 	// did emit still need (Incomplete).
 	Omitted []generate.Unsupported
+	// Open lists the values the design does not state, which a person has to supply.
+	Open []OpenValue
 	// Checks lists, in words, what the generated tests assert.
 	Checks []string
 	// Concerns maps each file to the resource addresses it holds.
 	Concerns map[string][]string
+}
+
+// OpenValue is an input variable without a default, and the sentence that says which part it is for and what to put there.
+type OpenValue struct {
+	Name string `json:"name"`
+	What string `json:"what"`
 }
 
 // ErrNothingToExport is returned for a design that generated no resources.
@@ -190,6 +198,9 @@ func Build(doc core.CanvasDocument, b generate.Bundle, m Meta) (Repo, error) {
 	omitted := append(append([]generate.Unsupported(nil), b.Unsupported...), b.Incomplete...)
 	sort.SliceStable(omitted, func(i, j int) bool { return omitted[i].NodeID < omitted[j].NodeID })
 	r := Repo{Files: files, Omitted: omitted, Concerns: concerns}
+	for _, v := range vars {
+		r.Open = append(r.Open, OpenValue{Name: v.name, What: v.sentence()})
+	}
 	for _, a := range asserts {
 		r.Checks = append(r.Checks, a.message)
 	}
@@ -203,6 +214,8 @@ type variable struct {
 	name, typ, description string
 	sensitive              bool
 }
+
+func (v variable) sentence() string { return firstNonEmpty(v.description, v.name) }
 
 // requiredVariables lists the variables with no default, in file order.
 func requiredVariables(src []byte) ([]variable, error) {
@@ -334,10 +347,10 @@ func tfvarsExample(vars []variable) []byte {
 	b.WriteString("# Git ignores terraform.tfvars. A password is better set in your shell than written in a file.\n\n")
 	for _, v := range vars {
 		if v.sensitive {
-			fmt.Fprintf(&b, "# %s\n# The name of that variable is TF_VAR_%s.\n\n", firstNonEmpty(v.description, v.name), v.name)
+			fmt.Fprintf(&b, "# %s\n# The name of that variable is TF_VAR_%s.\n\n", v.sentence(), v.name)
 			continue
 		}
-		fmt.Fprintf(&b, "# %s\n# %s = ...\n\n", firstNonEmpty(v.description, v.name), v.name)
+		fmt.Fprintf(&b, "# %s\n# %s = ...\n\n", v.sentence(), v.name)
 	}
 	return b.Bytes()
 }

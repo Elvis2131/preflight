@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 
+	"preflight/core"
+	"preflight/exporters/repo"
 	"preflight/golden/templates"
 	"preflight/server"
 )
@@ -201,6 +203,76 @@ func TestExport_SaysThatALoadBalancerHasNoListener(t *testing.T) {
 	}
 	if len(v.Omitted) != 1 || v.Omitted[0].ServiceID != "aws_lb" || !v.Omitted[0].Incomplete || !strings.Contains(v.Omitted[0].Reason, "its listener, its target group") {
 		t.Errorf("omitted = %+v, want what the load balancer still needs", v.Omitted)
+	}
+}
+
+// A person can ask what they would get before anything runs, and the answer names everything they drew once: in the
+// repository, or not in it.
+func TestExport_SaysWhatWillBeInTheRepositoryBeforeAnythingIsChecked(t *testing.T) {
+	for _, id := range []string{"three-tier-vpc", "local-orders-api"} {
+		store, g := exportStore(t)
+		req := template(t, id)
+		req.PlanOnly = true
+		v, err := store.StartExport(context.Background(), "s", req)
+		if err != nil || v.Status != server.ExportPlanned || v.ID != "" || len(g.posted) != 0 || len(v.Steps) != 0 {
+			t.Fatalf("%s: %+v %v posted=%d", id, v, err, len(g.posted))
+		}
+		seen := map[string]int{}
+		for _, p := range v.Included {
+			seen[p.NodeID]++
+		}
+		for _, o := range v.Omitted {
+			if !o.Incomplete {
+				seen[o.NodeID]++
+			}
+		}
+		for _, n := range req.Canvas.Nodes {
+			if seen[n.ID] != 1 {
+				t.Errorf("%s: %s is named %d times", id, n.Label, seen[n.ID])
+			}
+		}
+		if len(seen) != len(req.Canvas.Nodes) || len(v.Included) == 0 || len(v.Files) == 0 {
+			t.Errorf("%s: %d parts named of %d, %d in the repository, %d files", id, len(seen), len(req.Canvas.Nodes), len(v.Included), len(v.Files))
+		}
+		if len(v.OpenValues) == 0 || v.OpenValues[len(v.OpenValues)-1] != (repo.OpenValue{Name: "region", What: "The AWS region to deploy to, such as us-east-1."}) {
+			t.Errorf("%s: the values that are still open are not listed: %+v", id, v.OpenValues)
+		}
+	}
+}
+
+// A design of which nothing can be written gets the list of why, not an error.
+func TestExport_ADesignWithNothingToExportSaysWhy(t *testing.T) {
+	store := codePrivacyStore(t)
+	req := server.ExportRequest{Canvas: core.CanvasDocument{Nodes: []core.CanvasNode{{ID: "x", Type: core.NodeTypeCompute, Label: "Desk", ServiceID: "aws_workspaces_workspace", Capability: map[string]string{}}}}, PlanOnly: true}
+	v, err := store.StartExport(context.Background(), "s", req)
+	if err != nil || v.Status != server.ExportPlanned || len(v.Included) != 0 || len(v.Files) != 0 || len(v.Omitted) != 1 || v.Omitted[0].Reason == "" {
+		t.Errorf("plan: %+v %v", v, err)
+	}
+	var apiErr *server.APIError
+	req.PlanOnly = false
+	if _, err := store.StartExport(context.Background(), "s", req); !asAPIError(err, &apiErr) || apiErr.Code != "nothing_to_export" {
+		t.Errorf("export: %v", err)
+	}
+}
+
+// The runner names a part by the label the person gave it, and what it says reaches the canvas whole.
+func TestExport_AFailureCarriesItsSentenceWhatToDoAndTheToolsText(t *testing.T) {
+	store, g := exportStore(t)
+	step := map[string]any{"id": "tofu-test", "label": "OpenTofu: the tests of the code", "status": "failed", "detail": "The code for Orders did not pass.", "todo": "Open its settings.", "output": "Error: x"}
+	g.gate = map[string]any{"done": true, "passed": false, "steps": []any{step}}
+	v, err := store.StartExport(context.Background(), "s", orders(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if labels, _ := g.posted[0]["labels"].(map[string]any); labels["aws_sqs_queue.orders"] == nil || labels["aws_sqs_queue.orders"] == "" {
+		t.Errorf("the runner was not told the names of the parts: %v", g.posted[0]["labels"])
+	}
+	got, err := store.GetExport(context.Background(), "s", v.ID)
+	if err != nil || len(got.Steps) != 1 || got.Steps[0].Detail != step["detail"] || got.Steps[0].Todo != step["todo"] || got.Steps[0].Output != step["output"] {
+		t.Errorf("steps = %+v %v", got.Steps, err)
+	}
+	if len(got.Included) == 0 || len(got.Omitted) == 0 {
+		t.Errorf("the lists of what is in the repository are gone: %+v", got)
 	}
 }
 
