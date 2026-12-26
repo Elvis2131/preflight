@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -162,6 +163,53 @@ func TestAppsStage_BuildsConnectsAndStarts_WiredFromTheRealOutputs(t *testing.T)
 	}
 	if built != 2 || running != 2 {
 		t.Errorf("built=%d running=%d; want an event per box for each", built, running)
+	}
+}
+
+// An image needs nothing of the infrastructure, so it is built while that is being created. What happened is
+// told by Run, in the order of the steps, and nothing is built twice.
+func TestAppsStage_Prepare_BuildsBeforeRun_AndRunTellsIt(t *testing.T) {
+	doc, b := design(t, appDir(t), appDir(t))
+	build, rt := &fake{}, &fake{}
+	s := stage(t, doc, b, build, rt)
+	s.Prepare(context.Background())()
+	if n := build.count("docker", "build"); n != 2 || rt.count("docker", "run") != 0 {
+		t.Fatalf("after Prepare: %d builds, %d containers; want the two images and nothing started", n, rt.count("docker", "run"))
+	}
+	emit, early := collect()
+	if _, err := s.Run(context.Background(), env(), emit); err != nil {
+		t.Fatal(err)
+	}
+	if n := build.count("docker", "build"); n != 2 {
+		t.Errorf("docker builds = %d; want no second build", n)
+	}
+	emit, late := collect()
+	if _, err := stage(t, doc, b, &fake{}, &fake{}).Run(context.Background(), env(), emit); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(*early, *late) {
+		t.Errorf("events differ from a build without Prepare:\n got %+v\nwant %+v", *early, *late)
+	}
+}
+
+// A build that did not work is told by Run as well, on its box.
+func TestAppsStage_Prepare_AFailedBuildFailsRun(t *testing.T) {
+	doc, b := design(t, appDir(t), appDir(t))
+	build := &fake{fn: func(r run, out io.Writer) error { return errors.New("exit status 1") }}
+	s := stage(t, doc, b, build, &fake{})
+	s.Prepare(context.Background())()
+	emit, evs := collect()
+	if _, err := s.Run(context.Background(), env(), emit); err == nil {
+		t.Fatal("Run succeeded")
+	}
+	failed := 0
+	for _, e := range *evs {
+		if e.Phase == locallab.PhaseAppFailed && e.NodeID != "" {
+			failed++
+		}
+	}
+	if failed != 2 {
+		t.Errorf("%d boxes told that they failed; want 2", failed)
 	}
 }
 

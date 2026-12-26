@@ -43,6 +43,10 @@ const (
 // DefaultDebounce is how long the design must stay unchanged before a rebuild starts.
 const DefaultDebounce = 2 * time.Second
 
+// firstDelay is the pause before a build when there is no environment yet. That build was asked for with a
+// press of a button, not by an edit, so there is no more to wait for.
+const firstDelay = 100 * time.Millisecond
+
 // Design is one wanted environment: the bundle to build and the static check that must
 // pass first (Lab.StaticCheck; may be nil).
 type Design struct {
@@ -70,6 +74,14 @@ type StageEnv struct {
 // stream) and must stop everything it started when stop is called, and also when it returns an error.
 type Stage interface {
 	Run(ctx context.Context, env StageEnv, emit func(Event)) (stop func(context.Context), err error)
+}
+
+// Preparer is a Stage with work that needs nothing of the infrastructure. The manager starts it as soon as
+// the guard has passed, so it runs while the infrastructure is being created. Prepare returns at once and
+// emits nothing: Run says what happened, in the order of the steps. wait returns when the work has ended,
+// which it does soon after ctx.
+type Preparer interface {
+	Prepare(ctx context.Context) (wait func())
 }
 
 // Manager keeps one current environment and rebuilds it as the design changes.
@@ -188,7 +200,11 @@ func (m *Manager) armLocked() {
 	if m.timer != nil {
 		m.timer.Stop()
 	}
-	m.timer = time.AfterFunc(m.Debounce, m.fire)
+	wait := m.Debounce
+	if m.current == nil {
+		wait = min(wait, firstDelay)
+	}
+	m.timer = time.AfterFunc(wait, m.fire)
 }
 
 // fire is the debounce timer: start a build of the latest wanted design.
@@ -255,7 +271,17 @@ func (m *Manager) build(ctx context.Context, gen int, d Design) {
 			return nil
 		}
 	}
+	prepCtx, stopPrep := context.WithCancel(ctx)
+	defer stopPrep()
+	waitPrep := func() {}
+	if p, ok := d.Stage.(Preparer); ok {
+		lab.AfterGuard = func() { waitPrep = p.Prepare(prepCtx) }
+	}
 	res, err := lab.Up(ctx, d.Bundle)
+	if err != nil { // there is nothing left to prepare for
+		stopPrep()
+		waitPrep()
+	}
 	var stageStop func(context.Context)
 	if err == nil && d.Stage != nil {
 		stop, serr := d.Stage.Run(ctx, StageEnv{Generation: gen, Lab: lab, Result: res, Container: lab.Container(), ExternalEndpoint: ext}, tell)

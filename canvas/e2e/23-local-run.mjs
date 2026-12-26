@@ -12,6 +12,7 @@ const panel = page.getByTestId("local-run-panel");
 check("the Local environment button opens the panel", await panel.isVisible());
 check("nothing is running before Build is pressed, so there is nothing to cancel or to stop", (await page.getByTestId("local-run-cancel").count()) + (await page.getByTestId("local-run-stop").count()) === 0);
 
+const pressed = Date.now();
 await page.getByTestId("local-run-build").click();
 const status = page.getByTestId("local-run-status");
 await status.waitFor();
@@ -37,6 +38,9 @@ check("creating the resources is done", (await stepStatus("create_resources")) =
 check("building apps is skipped, not done: none is linked", (await stepStatus("build_apps")) === "skipped");
 const ready = await stepStatus("ready");
 check("the final step is done", ready === "done");
+// Where the time of a real build goes, for the log: a build here is the only one that is measured on GitHub.
+const times = await panel.locator('[data-testid^="local-step-time-"]').evaluateAll((els) => els.map((e) => `${e.getAttribute("data-testid").slice("local-step-time-".length)} ${e.textContent.trim()}`));
+console.log(`TIMES ${times.join(", ")}; until the result was on screen ${Math.round((Date.now() - pressed) / 1000)} s`);
 check("a finished step shows how long it really took", (await page.getByTestId("local-step-time-create_resources").innerText()).length > 0);
 
 // Every box that was built shows its state on the canvas. The load balancer has parts that the local AWS may not be able to

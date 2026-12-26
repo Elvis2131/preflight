@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 
 	"preflight/core"
 	"preflight/generate"
@@ -41,6 +42,68 @@ type AppsStage struct {
 	// OnLive is told what is running once the apps stage has finished, for journeys (PC-172). It is
 	// called with every build that completes, including one with no apps.
 	OnLive func(*LiveEnv)
+
+	early *earlyBuild // set by Prepare
+}
+
+// earlyBuild is the build of the apps when it began before Run. Its events wait for Run.
+type earlyBuild struct {
+	done    chan struct{}
+	results []appbuild.Result
+
+	mu   sync.Mutex
+	to   func(appbuild.Event)
+	kept []appbuild.Event
+}
+
+func (b *earlyBuild) emit(e appbuild.Event) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.to == nil {
+		b.kept = append(b.kept, e)
+		return
+	}
+	b.to(e)
+}
+
+// follow hands over what was said so far, and from then on everything as it is said.
+func (b *earlyBuild) follow(to func(appbuild.Event)) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, e := range b.kept {
+		to(e)
+	}
+	b.kept, b.to = nil, to
+}
+
+var _ locallab.Preparer = (*AppsStage)(nil)
+
+// Prepare implements locallab.Preparer: an app's image needs nothing of the infrastructure.
+func (a *AppsStage) Prepare(ctx context.Context) func() {
+	specs := a.specs()
+	if len(specs) == 0 {
+		return func() {}
+	}
+	b := &earlyBuild{done: make(chan struct{})}
+	a.early = b
+	go func() {
+		defer close(b.done)
+		b.results = (&appbuild.Builder{Runner: a.BuildRunner, Getenv: a.Getenv, Emit: b.emit}).BuildAll(ctx, specs)
+	}()
+	return func() { <-b.done }
+}
+
+// specs are the linked apps, in a stable order.
+func (a *AppsStage) specs() []appbuild.Spec {
+	var specs []appbuild.Spec
+	nodes := append([]core.CanvasNode(nil), a.Doc.Nodes...)
+	sort.Slice(nodes, func(i, j int) bool { return nodes[i].ID < nodes[j].ID })
+	for _, n := range nodes {
+		if n.AppLink != nil {
+			specs = append(specs, appbuild.Spec{NodeID: n.ID, Label: n.Label, Link: *n.AppLink})
+		}
+	}
+	return specs
 }
 
 // LiveEnv describes a finished local environment well enough to send a request through it.
@@ -86,14 +149,7 @@ func (a *AppsStage) coverage(resourceType string) providers.LocalCoverage {
 
 // Run implements locallab.Stage.
 func (a *AppsStage) Run(ctx context.Context, env locallab.StageEnv, emit func(locallab.Event)) (func(context.Context), error) {
-	var specs []appbuild.Spec
-	nodes := append([]core.CanvasNode(nil), a.Doc.Nodes...)
-	sort.Slice(nodes, func(i, j int) bool { return nodes[i].ID < nodes[j].ID })
-	for _, n := range nodes {
-		if n.AppLink != nil {
-			specs = append(specs, appbuild.Spec{NodeID: n.ID, Label: n.Label, Link: *n.AppLink})
-		}
-	}
+	specs := a.specs()
 	if len(specs) == 0 {
 		emit(locallab.Event{Phase: locallab.PhaseAppBuilding, Step: locallab.StepBuild, StepStatus: locallab.StepSkipped, Message: "No app is linked to a service, so there is nothing to build"})
 		emit(locallab.Event{Phase: locallab.PhaseAppBuilding, Step: locallab.StepConnect, StepStatus: locallab.StepSkipped, Message: "No app to connect"})
@@ -102,10 +158,12 @@ func (a *AppsStage) Run(ctx context.Context, env locallab.StageEnv, emit func(lo
 	}
 
 	// 1. Build every linked app. A failed build does not stop the others being built, so one
-	// run reports every broken box at once.
+	// run reports every broken box at once. The build began after the guard, if the manager could do that.
+	if a.early == nil {
+		a.Prepare(ctx)
+	}
 	started := false
-	b := &appbuild.Builder{Runner: a.BuildRunner, Getenv: a.Getenv}
-	b.Emit = func(e appbuild.Event) {
+	a.early.follow(func(e appbuild.Event) {
 		ev := locallab.Event{Step: locallab.StepBuild, NodeID: e.NodeID, Message: e.Message}
 		if !started {
 			ev.StepStatus, started = locallab.StepRunning, true
@@ -128,8 +186,9 @@ func (a *AppsStage) Run(ctx context.Context, env locallab.StageEnv, emit func(lo
 			ev.Phase = locallab.PhaseAppBuilding
 		}
 		emit(ev)
-	}
-	results := b.BuildAll(ctx, specs)
+	})
+	<-a.early.done
+	results := a.early.results
 	images := map[string]string{}
 	var failed []string
 	for _, r := range results {

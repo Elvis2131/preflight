@@ -240,7 +240,9 @@ type Lab struct {
 	// the design. A non-nil error blocks the whole run before a bundle is written, a
 	// container started or a tofu command run. Floci and apply errors are the second gate.
 	StaticCheck func(ctx context.Context) error
-	Now         func() time.Time
+	// AfterGuard, when set, is called once the guard has passed, before anything is created. It must not block.
+	AfterGuard func()
+	Now        func() time.Time
 	// Untried are the resource types whose refusal does not end the run (left_out.go); nil means the provider's list.
 	Untried map[string]providers.UntriedLocally
 
@@ -483,6 +485,9 @@ func (l *Lab) Up(ctx context.Context, b generate.Bundle) (*Result, error) {
 		return nil, l.fail(CodeInternal, "", "could not write the provider override", err)
 	}
 
+	if l.AfterGuard != nil {
+		l.AfterGuard()
+	}
 	l.tofu = plugincache.Version(ctx, l.Runner, dir, env, l.TofuBin)
 
 	// 3b. Stand-ins, then the inputs file (which needs their IDs).
