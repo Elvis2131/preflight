@@ -33,7 +33,10 @@ const stepStatus = async (id) => dialog.getByTestId(`export-step-${id}`).getAttr
 for (const id of ["tofu-fmt", "tofu-init", "tofu-validate", "tofu-test"]) check(`OpenTofu: ${id.split("-")[1]} passed`, (await stepStatus(id)) === "passed", await stepStatus(id));
 for (const id of ["terraform-fmt", "terraform-init", "terraform-validate", "terraform-test"]) check(`Terraform: ${id.split("-")[1]} passed`, (await stepStatus(id)) === "passed", await stepStatus(id));
 check("tflint passed", (await stepStatus("tflint")) === "passed", await stepStatus("tflint"));
-check("applied to a fresh local AWS", (await stepStatus("floci-apply")) === "passed", await stepStatus("floci-apply"));
+// The listener, the target group and the attachment are types the local AWS may not know yet. It then applies the rest, and the check is
+// not called passed: it could not be made for those parts, and says for which.
+const applied = await stepStatus("floci-apply");
+check("applied to a fresh local AWS, or it says which parts the local AWS could not create", applied === "passed" || (applied === "not_verified" && /in the local environment/.test(await dialog.getByTestId("export-unverified").innerText())), applied);
 
 if (status === "needs_unverified_acknowledgement") {
   check("checks that could not run are named with the reason, and the zip is withheld until the person exports without them", (await dialog.getByTestId("export-unverified").innerText()).length > 0 && (await dialog.getByTestId("export-download").count()) === 0);
@@ -51,6 +54,7 @@ for (const want of ["README.md", "providers.tf", "variables.tf", "outputs.tf", "
   check(`the zip holds ${want}`, listing.includes(want), listing.join(","));
 }
 const read = (f) => execFileSync("unzip", ["-p", zipPath, f], { encoding: "utf8" });
+check("the load balancer has its listener, its target group and its target", ["aws_lb_listener", "aws_lb_target_group", "aws_lb_target_group_attachment"].every((t) => read("compute.tf").includes(`resource "${t}"`)));
 check("the provider block is the real AWS alone: no local-emulator settings, no credentials", !/floci|endpoints|access_key|secret_key|localhost/i.test(read("providers.tf").split("\n").filter((l) => !l.trim().startsWith("#")).join("\n")));
 check("the README links back to the report version and says what the tests check", read("README.md").includes("session `e2e-export-repo`") && read("README.md").includes("What the tests check"));
 check("the CI workflow runs both tools", /opentofu, terraform/.test(read(".github/workflows/ci.yml")));

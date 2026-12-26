@@ -39,9 +39,13 @@ const ready = await stepStatus("ready");
 check("the final step is done", ready === "done");
 check("a finished step shows how long it really took", (await page.getByTestId("local-step-time-create_resources").innerText()).length > 0);
 
-// Every box that was built shows its state on the canvas.
+// Every box that was built shows its state on the canvas. The load balancer has parts that the local AWS may not be able to
+// create yet. Its box then says so, and the panel says what is not there: nothing is quietly missing.
 const chips = await page.getByTestId("local-state-chip").evaluateAll((els) => els.map((e) => e.getAttribute("data-state")));
-check("boxes show their local state on the canvas", chips.length > 0 && chips.every((s) => s === "ready"), JSON.stringify(chips));
+const notThere = chips.filter((s) => s === "partly" || s === "left_out").length;
+check("boxes show their local state on the canvas", chips.length > 0 && chips.every((s) => ["ready", "partly", "left_out"].includes(s)) && chips.filter((s) => s === "ready").length >= chips.length - 1, JSON.stringify(chips));
+const notices = (await page.getByTestId("local-run-notice").allInnerTexts()).join("\n");
+check("a box that is not all there is named in the panel, and only then", /in the local environment/.test(notices) === notThere > 0, `${JSON.stringify(chips)} ${notices}`);
 
 await page.getByTestId("local-run-stop").click();
 await page.waitForFunction(() => document.querySelector('[data-testid="local-run-status"]')?.getAttribute("data-status") === "stopped", null, { timeout: 120000 });

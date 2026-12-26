@@ -2,15 +2,18 @@ package locallab
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -414,5 +417,66 @@ func TestTheLocalCopyOfTheWebTiersIsValid(t *testing.T) {
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("terraform %s: %v\n%s", args[0], err, out)
 		}
+	}
+}
+
+// Live: a web design with instances, an Aurora cluster and a load balancer, in the real pinned Floci. Whatever that Floci
+// can create of it, the build succeeds. What it created and what it refused is the finding, and goes to the page of the run
+// on GitHub: a type that is created there can lose its untried_locally entry in providers/aws.
+func TestLab_Live_WebTiers(t *testing.T) {
+	if os.Getenv("PREFLIGHT_LOCALLAB_LIVE") == "" {
+		t.Skip("PREFLIGHT_LOCALLAB_LIVE not set")
+	}
+	for _, bin := range []string{"docker", "tofu"} {
+		if _, err := exec.LookPath(bin); err != nil {
+			t.Skip(bin + " not on PATH")
+		}
+	}
+	b := webTiersBundle(t, nil)
+	var events []Event
+	l := NewLab("web-tiers-"+strconv.FormatInt(time.Now().UnixNano(), 36), func(e Event) { events = append(events, e) })
+	l.Runner = ExecRunner{}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+	t.Cleanup(func() { _ = l.Down(context.Background()) })
+	res, err := l.Up(ctx, b)
+	if err != nil {
+		t.Fatalf("Up: %v (last event %+v)", err, events[len(events)-1])
+	}
+	created := map[string]int{}
+	for _, e := range events {
+		if strings.HasPrefix(e.Message, "Created ") {
+			typ, _, _ := strings.Cut(e.Resource, ".")
+			created[typ]++
+		}
+	}
+	page := "### What the local AWS creates of a web design\n\n| Type nobody had created there | Created | Refused |\n|---|---|---|\n"
+	refused := map[string]string{}
+	for _, lo := range res.LeftOut {
+		t.Logf("left out: %s: %s (%s)", lo.Address, lo.Message, lo.Detail)
+		typ, _, _ := strings.Cut(lo.Address, ".")
+		refused[typ] = strings.Join(strings.Fields(strings.ReplaceAll(cmp.Or(lo.Detail, lo.Message), "|", "/")), " ")
+	}
+	parts, _ := partsOf(b.Files)
+	for _, typ := range slices.Sorted(maps.Keys(l.Untried)) {
+		used := slices.ContainsFunc(slices.Collect(maps.Keys(parts)), func(a string) bool { return strings.HasPrefix(a, typ+".") })
+		if !used {
+			continue
+		}
+		t.Logf("%-34s created %d, refused %q", typ, created[typ], refused[typ])
+		page += fmt.Sprintf("| `%s` | %d | %s |\n", typ, created[typ], refused[typ])
+	}
+	if name := os.Getenv("GITHUB_STEP_SUMMARY"); name != "" {
+		f, err := os.OpenFile(name, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if _, err := f.WriteString(page + "\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := l.Down(ctx); err != nil {
+		t.Errorf("Down: %v", err)
 	}
 }

@@ -8,7 +8,7 @@
 resource_type: aws_rds_cluster
 node_type: managed_database
 capability_level: REQUEST_SIMULATION
-local_coverage_unprobed: no probe has asked the local lab for an Aurora cluster
+local_coverage_unprobed: the answer of the probe for an Aurora cluster is not recorded yet
 untried_locally:
   - {type: aws_rds_cluster, why: no run has created one in the local AWS yet}
   - {type: aws_rds_cluster_instance, name: its instances, why: no run has created one in the local AWS yet}

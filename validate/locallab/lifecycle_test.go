@@ -485,7 +485,9 @@ func TestLab_ApplyEventsCarryCountsAndTimings(t *testing.T) {
 // Live, golden: every golden template's generated bundle is applied to the real pinned
 // Floci by real OpenTofu, outputs are read, and teardown leaves nothing behind. Opt-in
 // like TestLab_Live. A template Floci cannot apply is reported, not skipped silently:
-// that is exactly the second gate (ADR-007 section 1) doing its job.
+// that is exactly the second gate (ADR-007 section 1) doing its job. three-tier-vpc used
+// to stop for a value: no security group was placed in a VPC. The generator now reads the
+// VPC off the drawing, and every template builds.
 func TestLab_Live_GoldenTemplates(t *testing.T) {
 	if os.Getenv("PREFLIGHT_LOCALLAB_LIVE") == "" {
 		t.Skip("PREFLIGHT_LOCALLAB_LIVE not set")
@@ -522,15 +524,6 @@ func TestLab_Live_GoldenTemplates(t *testing.T) {
 
 			res, err := l.Up(ctx, bundle)
 			last := events[len(events)-1]
-			if id == "three-tier-vpc" {
-				// Its security groups are not placed in a VPC: a real gap in the design,
-				// not something the lab may paper over with an invented network.
-				if err == nil || last.Error == nil || last.Error.Code != CodeInputsMissing {
-					t.Fatalf("three-tier-vpc: want a stop with %s, got err=%v last=%+v", CodeInputsMissing, err, last)
-				}
-				t.Logf("three-tier-vpc correctly stopped: %s", last.Error.Detail)
-				return
-			}
 			if err != nil {
 				for _, be := range last.BoxErrors {
 					t.Logf("box error: node=%s addr=%s raw=%s", be.NodeID, be.Address, be.Raw)
@@ -542,6 +535,9 @@ func TestLab_Live_GoldenTemplates(t *testing.T) {
 				maxTotal = max(maxTotal, e.Total)
 			}
 			t.Logf("%s applied: %d outputs, plan total %d", id, len(res.Outputs), maxTotal)
+			for _, lo := range res.LeftOut {
+				t.Logf("%s, %s: %s (%s)", id, lo.Address, lo.Message, lo.Detail)
+			}
 			if (id == "event-driven" || id == "serverless-api") && len(res.Outputs) == 0 {
 				t.Errorf("%s: no apply outputs, so PC-169 would have nothing to inject", id)
 			}

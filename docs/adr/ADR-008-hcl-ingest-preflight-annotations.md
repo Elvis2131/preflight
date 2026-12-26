@@ -206,3 +206,31 @@ sentence: a role has to name who may use it, and there is no one to name.
 argument it would be `stated`, and the exported design would pass a check the drawing leaves `not_assessable`. So the node's
 annotation gets `derived`, a map from argument to the value the generator wrote. While the argument still has that value, ingest
 treats it as absent. Once someone changes it, the argument is theirs and is read like any other.
+## Amendment 2026-12-26: a service that is several resources
+
+**Status:** Accepted. Extends §1, §3, §4 and §5. `schema` stays `"preflight-bundle/1"`: the new key is optional.
+
+**Why:** one box is not always one resource. An instance takes its role through an instance profile, an Aurora cluster has no
+compute without instances, and a load balancer passes nothing on without a listener and a target group. The generator wrote
+one resource for each box, so an ordinary web design came out as code that applies and does nothing, or was left out.
+
+**Decision:** the generator also writes the resources that stand between two boxes, or that one box needs to do its work. They
+are written under the `# preflight:node` line of the box they belong to, and have no entry in `nodes`: they are not in the
+drawing.
+
+- **What the drawing says is written.** An arrow from a load balancer to an instance is one attachment. An Aurora cluster drawn
+  in subnets of two zones has one instance in each. A listener and a target group get their port from the inbound rules of the
+  security groups when those give exactly one, and are inputs when they do not. A load balancer and its targets in security
+  groups that open two ports have two answers, so neither is written.
+- **What it does not say is an input, or is not written at all.** The image of an instance and the engine of a database are
+  inputs. The certificate of a listener that speaks HTTPS is an input that may stay empty until there is one: the code is
+  then valid, and AWS refuses the listener, which is the truth. A health check is never written, because AWS has a default for
+  each part of it.
+- **What one target group cannot hold is said, by name.** Targets of two kinds, or in another VPC, are not split over groups
+  the drawing does not have.
+
+**Reading it back.** Ingest joins an instance to its role through the profile, and puts the class of the cluster's instances on
+the cluster, for any Terraform and not only for a bundle of its own. The other companions add nothing to the graph: the arrow
+that they came from is in `edges`. A size the design states and no argument can carry goes into the node's annotation as
+`sizing`, a list of `{key, value}` like `settings`. An argument wins over it.
+

@@ -169,6 +169,16 @@ jobs:
         with:
           tflint_version: v0.47.0
 
+      # What the local AWS can create. For some resource types nobody knows yet (untried_locally in providers/aws). This
+      # asks the pinned Floci for each of them, builds a web design there with OpenTofu, and puts the answers on the page
+      # of this run. It also asks again for every service whose coverage is recorded. It does not block: a refusal is a
+      # finding about Floci, not a mistake in this repository. When a type works, record it and take its entry away.
+      - name: what the local AWS can create (reports, does not block)
+        continue-on-error: true
+        env:
+          PREFLIGHT_LOCALLAB_LIVE: "1"
+        run: go test ./validate/locallab/... -count=1 -timeout 40m -v -run 'TestProbe_Live|TestLab_Live_WebTiers'
+
       # canvas/e2e: the re-runnable evidence behind every "verified live in a browser" claim —
       # real headless Chromium against a real assessd on throwaway state, with assertions (a
       # failed check exits non-zero). Uses the Chromium installed above.

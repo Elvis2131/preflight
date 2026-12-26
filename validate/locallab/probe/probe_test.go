@@ -175,10 +175,9 @@ func TestDiffNamesLevelChangesAndRegressions(t *testing.T) {
 	}
 }
 
-// Live: start the pinned Floci exactly as the lab does and run every probe. Opt-in.
-// PREFLIGHT_PROBE_ENDPOINT / PREFLIGHT_PROBE_CONTAINER point at a Floci you already run
-// (a development shortcut); PREFLIGHT_PROBE_UPDATE=1 rewrites coverage.json.
-func TestProbe_Live(t *testing.T) {
+// liveFloci starts the pinned Floci exactly as the lab does, or takes the one that is named, and skips without the opt-in.
+func liveFloci(t *testing.T) (string, func(context.Context, string) error) {
+	t.Helper()
 	if os.Getenv("PREFLIGHT_LOCALLAB_LIVE") == "" {
 		t.Skip("PREFLIGHT_LOCALLAB_LIVE not set")
 	}
@@ -202,6 +201,14 @@ func TestProbe_Live(t *testing.T) {
 			return exec.CommandContext(ctx, "docker", "run", "--rm", "--network", "container:"+container, "ubuntu:24.04", "bash", "-c", script).Run()
 		}
 	}
+	return endpoint, execFn
+}
+
+// Live: start the pinned Floci exactly as the lab does and run every probe. Opt-in.
+// PREFLIGHT_PROBE_ENDPOINT / PREFLIGHT_PROBE_CONTAINER point at a Floci you already run
+// (a development shortcut); PREFLIGHT_PROBE_UPDATE=1 rewrites coverage.json.
+func TestProbe_Live(t *testing.T) {
+	endpoint, execFn := liveFloci(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 	got := probe.Coverage{FlociImage: validate.FlociImage(), Lab: probe.LabConfig{DockerSocket: false}, Services: probe.RunAll(ctx, probe.NewClient(endpoint, execFn), probe.All())}

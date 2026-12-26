@@ -265,3 +265,25 @@ endpoint to loopback, so that is not possible today.
 - **Two people share one server.** One environment at a time then becomes a conflict between
   users, not just between builds. The answer is per-run isolation on the server (separate
   accounts or namespaces), which Floci would have to offer; reopen decision 3 then.
+
+## Amendment 2026-12-26: a type nobody has tried there does not end the build
+
+**Status:** Accepted. Extends §1.
+
+**Why:** the generator now writes instances, Aurora clusters and the parts of a load balancer (ADR-008). Whether the pinned Floci
+creates them is not known: no run has asked it. Before, the first refusal ended the build, so one unknown service would have
+cost a person the whole local environment, for a reason that is not in their design.
+
+**Decision:**
+
+1. The provider data lists the resource types the generator writes and nobody has created in Floci yet (`untried_locally` in
+   `providers/aws`, each with what is known). Being on the list claims nothing.
+2. The lab applies everything. If the only refusals are of listed types, it applies again without those and without what needs
+   them (`-exclude`, OpenTofu 1.9 or later). The build is then ready, and every service that is missing, or is there without
+   one of its parts, is named with the label the person gave it. It never shows as running.
+3. A refusal of any other type, or an error in the code itself, ends the build as before. This is not a way to hide a defect.
+4. The export check counts such a build as not verified, never as passed.
+5. CI asks the pinned Floci for each listed type, builds a web design in it, and puts the answers on the page of the run. That
+   step does not block. When a type works, its answer is recorded in `coverage.json` and its entry goes away.
+
+**Revisit trigger:** the list is empty, or a new Floci is pinned.
