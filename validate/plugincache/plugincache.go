@@ -11,6 +11,10 @@
 // runs, once, as if there were no cache. A cache that turned out to be bad is emptied, so that the next
 // build fills it again.
 //
+// A working folder links into the cache for as long as it exists. So the init that fetches packages, which
+// can fail or be stopped half way, writes them to a folder of its own. Only whole packages come into the
+// cache, and none that is there already is written again.
+//
 // A lock file is kept per tool, version of the tool, platform and provider constraints. A newer provider
 // that the constraints also allow is therefore picked up when one of those changes, or when the folder
 // is deleted.
@@ -96,24 +100,28 @@ func Init(ctx context.Context, r Runner, cache, dir string, env []string, out io
 	defer release()
 
 	kept := filepath.Join(cache+"-locks", key+".hcl")
-	seeded := copyFile(kept, filepath.Join(dir, lockFile)) == nil
 	var said bytes.Buffer
-	err := r.Run(ctx, dir, append(env[:len(env):len(env)], EnvVar+"="+cache), &said, bin, args...)
-	if err == nil {
-		if !seeded {
+	from := func(cache string) error {
+		said.Reset()
+		return r.Run(ctx, dir, append(env[:len(env):len(env)], EnvVar+"="+cache), &said, bin, args...)
+	}
+	var err error
+	seeded := copyFile(kept, filepath.Join(dir, lockFile)) == nil
+	if !seeded {
+		if err = fetch(cache, from); err == nil {
+			seeded = true
 			_ = copyFile(filepath.Join(dir, lockFile), kept)
 		}
-		_, _ = out.Write(said.Bytes())
-		return nil
+		_ = os.RemoveAll(filepath.Join(dir, workDir)) // it links to the folder the packages came in
 	}
-	if errors.Is(err, exec.ErrNotFound) {
+	if seeded {
+		err = from(cache)
+	}
+	if err == nil || ctx.Err() != nil {
+		_, _ = out.Write(said.Bytes())
 		return err
 	}
-	if !seeded { // the init that fills the cache stopped half way, or met a package that it does not trust
-		empty(cache, bin)
-	}
-	if ctx.Err() != nil {
-		_, _ = out.Write(said.Bytes())
+	if errors.Is(err, exec.ErrNotFound) {
 		return err
 	}
 	_ = os.RemoveAll(filepath.Join(dir, workDir))
@@ -124,6 +132,40 @@ func Init(ctx context.Context, r Runner, cache, dir string, env []string, out io
 	if seeded { // it works without the cache, so the cache was the reason
 		_ = os.Remove(kept)
 		empty(cache, bin)
+	}
+	return nil
+}
+
+// fetch runs an init that fetches its packages into an empty folder, and moves the ones the cache does not have there.
+func fetch(cache string, initFrom func(cache string) error) error {
+	stale, _ := filepath.Glob(filepath.Join(cache+"-locks", "new-*")) // of a Preflight that was killed: only one fetches at a time
+	for _, dir := range stale {
+		_ = os.RemoveAll(dir)
+	}
+	fresh, err := os.MkdirTemp(cache+"-locks", "new-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(fresh) }()
+	if err := initFrom(fresh); err != nil {
+		return err
+	}
+	packages, err := filepath.Glob(filepath.Join(fresh, "*", "*", "*", "*", "*")) // registry, owner, name, version, platform
+	if err != nil {
+		return err
+	}
+	for _, p := range packages {
+		name, err := filepath.Rel(fresh, p)
+		if err != nil {
+			return err
+		}
+		to := filepath.Join(cache, name)
+		if exists(to) {
+			continue
+		}
+		if err := errors.Join(os.MkdirAll(filepath.Dir(to), 0o755), os.Rename(p, to)); err != nil {
+			return err
+		}
 	}
 	return nil
 }
