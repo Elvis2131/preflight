@@ -46,6 +46,22 @@ func (c *structCtx) stillNeeds(n core.CanvasNode, what string) {
 	c.needs = append(c.needs, Unsupported{NodeID: n.ID, ServiceID: n.ServiceID, Reason: what, Incomplete: true})
 }
 
+// notInCode records that the code of n has not taken a value of the drawing, and needs nothing. why is the whole sentence.
+func (c *structCtx) notInCode(n core.CanvasNode, why string) {
+	c.needs = append(c.needs, Unsupported{NodeID: n.ID, ServiceID: n.ServiceID, Reason: why, Incomplete: true, NotInCode: true})
+}
+
+// onOff is a setting the canvas keeps as true or false, as a person says it.
+func onOff(stated string) string {
+	switch stated {
+	case "true":
+		return "on"
+	case "false":
+		return "off"
+	}
+	return stated
+}
+
 // structure writes a node's relationships and structured fields (cidr, routes, rules)
 // into its resource, and appends any companion resources (associations, rules) to
 // main.tf. name is the node's resource name.
@@ -150,7 +166,9 @@ func (c *structCtx) incoming(n core.CanvasNode, t core.EdgeType, service string)
 // companion appends a resource block after the current one in main.tf.
 func (c *structCtx) companion(typ, name string) *hclwrite.Body {
 	c.main.AppendNewline()
-	return c.main.AppendNewBlock("resource", []string{typ, name}).Body()
+	res := c.main.AppendNewBlock("resource", []string{typ, name}).Body()
+	startName(res, typ, name)
+	return res
 }
 
 // comment appends an empty line and one of comment, for the reader of the code.

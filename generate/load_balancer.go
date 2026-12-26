@@ -22,8 +22,13 @@ import (
 //
 // The ports are not on the arrow. They come from the security groups when those give exactly one answer, and are inputs
 // when they do not. A health check is not written: the drawing states none, and AWS has a default for each part of it.
-func loadBalancer(c *structCtx, n core.CanvasNode, _ string, res *hclwrite.Body) {
+func loadBalancer(c *structCtx, n core.CanvasNode, name string, res *hclwrite.Body) {
 	owner := c.addrs[n.ID]
+	var vpc []string // the ID of its VPC, for its name. Without a VPC in the drawing there is none
+	if addr := c.addrs[c.vpcOf(n)]; addr != "" {
+		vpc = []string{addr + ".id"}
+	}
+	nameWithCode(res, name, vpc...)
 	c.refList(res, owner, "subnets", c.outgoing(n, core.EdgeTypeContainedIn, "aws_subnet"), true)
 	c.refList(res, owner, "security_groups", c.outgoing(n, core.EdgeTypeDependsOn, "aws_security_group"), false)
 	if n.Capability["internal"] != "true" {
@@ -41,11 +46,15 @@ func loadBalancer(c *structCtx, n core.CanvasNode, _ string, res *hclwrite.Body)
 	c.listener(n, to, group)
 
 	g := c.companionAt(group)
-	g.SetAttributeValue("target_type", cty.StringVal(to.kind))
+	kind := `"` + to.kind + `"`
 	if to.kind == targetFunction {
+		nameWithCode(g, name, append(vpc, kind)...)
+		g.SetAttributeValue("target_type", cty.StringVal(to.kind))
 		c.functionTarget(n, to.targets[0], group)
 		return
 	}
+	nameWithCode(g, name) // its place in the code; what it is made of comes below
+	g.SetAttributeValue("target_type", cty.StringVal(to.kind))
 	port := c.targetPort(n, to)
 	c.portAndProtocol(g, owner, "target_port", "target_protocol", port, to.typ, "its targets listen on", "its targets speak")
 	if vpc := c.vpcOf(n); vpc != "" {
@@ -53,6 +62,7 @@ func loadBalancer(c *structCtx, n core.CanvasNode, _ string, res *hclwrite.Body)
 	} else {
 		c.input(g, owner, "vpc_id", "string")
 	}
+	nameWithCode(g, name, written(g, "vpc_id"), kind, written(g, "port"), written(g, "protocol"))
 	// "You can delete a target group if it is not referenced by any actions." (Elastic Load Balancing API Reference,
 	// DeleteTargetGroup, fetched 2026-12-26) Its port and protocol are "Forces new resource" (Terraform AWS provider,
 	// aws_lb_target_group), so a change of either would end in an error halfway.

@@ -278,3 +278,25 @@ a zone is lost. So the number is an input. The code spreads the instances over t
 
 **Reading it back:** a security group, a route table or an internet gateway that nothing uses may have no VPC. That makes answers about
 the network unknown (`affects: network`), and no longer answers about zones, which do not depend on it.
+
+## Amendment 2026-12-26: names start with `preflight-`
+
+**Status:** Accepted. Extends §5. `schema` stays `"preflight-bundle/1"`.
+
+**Why:** §5 asks for the name of a resource that needs one. A bucket, a database, a security group, a load balancer, a role and
+the groups around them do not need one: without it the Terraform provider makes up "terraform-" or "tf-lb-" and a number. In a
+list of resources that says nothing about the design or the part.
+
+**Decision:** the code gives these the start of a name, `preflight-` and the name of the part in the code, through the argument
+the provider has for it (`name_prefix`, `bucket_prefix`, `identifier_prefix`, `cluster_identifier_prefix`). The number the
+provider puts after it stays, so a second copy of the design in one account still gets names of its own.
+
+- **The name in the code is used, not the label.** AWS cannot rename most of these. A label is changed freely, and that must
+  not replace a bucket.
+- **A load balancer and a target group get a whole name.** The provider takes at most 6 characters as the start of theirs. The
+  name ends in a code made of what AWS cannot change in one that exists, such as the VPC and the port. So the resource that
+  replaces another has another name, and a new target group can be made before the old one goes.
+- **It is no statement of the design.** No check reads a name.
+
+**Consequence:** code that was exported before this and applied has other names. Applying the new code there **replaces** those
+resources, databases and buckets with it. Someone who has applied such code keeps the old names by leaving these arguments out.

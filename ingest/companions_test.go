@@ -220,3 +220,31 @@ resource "aws_lambda_permission" "it" {
 		}
 	}
 }
+
+// How a bucket encrypts is a resource of its own in Terraform. It says something about the bucket, and is nothing left unread.
+func TestIngest_ABucketHasTheEncryptionOfItsConfiguration(t *testing.T) {
+	const encryption = `
+resource "aws_s3_bucket" "files" {}
+resource "aws_s3_bucket" "logs" {}
+resource "aws_s3_bucket_server_side_encryption_configuration" "files" {
+  bucket = aws_s3_bucket.files.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "aws:kms"
+    }
+  }
+}
+`
+	res := readCode(t, map[string]string{"main.tf": webCode + encryption})
+	if got := nodeByID(t, res.IR, "aws_s3_bucket.files").RawAttributes["server_side_encryption"]; got != true {
+		t.Errorf("the encryption of the bucket is %v, want true", got)
+	}
+	if got, stated := nodeByID(t, res.IR, "aws_s3_bucket.logs").RawAttributes["server_side_encryption"]; stated {
+		t.Errorf("the other bucket got it too: %v", got)
+	}
+	for _, r := range append(res.NotChecked(), res.NotPriced()...) {
+		if r.Kind == "aws_s3_bucket_server_side_encryption_configuration" {
+			t.Errorf("said to be unread or unpriced: %+v", r)
+		}
+	}
+}

@@ -88,6 +88,9 @@ type emitter struct {
 	// rawBlocks are canvas capability keys written as an argument of a nested block, as "block.argument". The annotation keeps
 	// them under their own key, because the block reads back under another one.
 	rawBlocks map[string]string
+	// writes are canvas capability keys that structure writes as something else than an argument of this resource. The annotation
+	// keeps them, because nothing in the code reads back under their key.
+	writes []string
 	// structure writes relationships and structured canvas fields (network.go).
 	structure structure
 	// handles are the structured canvas fields structure writes; any other one set on
@@ -107,7 +110,7 @@ var emitters = map[string]emitter{
 	"aws_route53_record":  {inputs: []requiredInput{{Arg: "zone_id", Type: "string"}, {Arg: "name", Type: "string"}}, rawArgs: []string{"name", "type"}, structure: dnsRecord},
 	"aws_lambda_function": {inputs: []requiredInput{{Arg: "function_name", Type: "string"}, {Arg: "filename", Type: "string"}, {Arg: "handler", Type: "string"}, {Arg: "runtime", Type: "string"}}, structure: serviceStructure["aws_lambda_function"]},
 	"aws_sqs_queue":       {inputs: []requiredInput{{Arg: "name", Type: "string"}}, structure: queueTriggers, lacks: failedMessages},
-	"aws_s3_bucket":       {lacks: bucketEvents},
+	"aws_s3_bucket":       {writes: []string{bucketEncryption}, structure: bucket, lacks: bucketEvents},
 	"aws_dynamodb_table": {
 		inputs:      []requiredInput{{Arg: "name", Type: "string"}, {Arg: "hash_key", Type: "string"}, {Arg: "billing_mode", Type: "string"}},
 		blockInputs: map[string][]requiredInput{"attribute": {{Arg: "name", Shares: "hash_key"}, {Arg: "type", Type: "string"}}},
@@ -246,6 +249,7 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 		}
 		main.Body().AppendUnstructuredTokens(hclwrite.Tokens{{Type: hclsyntax.TokenComment, Bytes: []byte(nodeMarker + commentSafe(p.node.ID) + "\n" + labelComment(p.node))}})
 		res := main.Body().AppendNewBlock("resource", []string{p.node.ServiceID, p.name}).Body()
+		startName(res, p.node.ServiceID, p.name)
 		for _, in := range p.emitter.inputs {
 			// A required argument the design states is written by emitArguments instead.
 			if contains(p.emitter.rawArgs, in.Arg) && p.node.Capability[in.Arg] != "" {
@@ -513,6 +517,10 @@ func planNode(n core.CanvasNode, registry providers.Registry, byID map[string]co
 			continue
 		}
 		if named[k] {
+			continue
+		}
+		if contains(em.writes, k) {
+			p.design[k] = v
 			continue
 		}
 		if contains(em.rawArgs, k) {

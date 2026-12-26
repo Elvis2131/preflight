@@ -13,6 +13,10 @@ capabilities:
     on_absent: not_assessable
     # PC-164 / ADR-008 §1: the reverse mapping the generator emits a canvas-stated
     # server_side_encryption value through. It chooses the key and nothing else: see always_encrypted.
+  - field: point_in_time_recovery
+    source_attribute: point_in_time_recovery.enabled
+    on_absent: not_assessable
+    # The setting as the design states it, so that its code has it too. No result depends on it yet.
 capability_level: CONFIGURATION
 
 # PC-178. Observed by a probe against the pinned Floci; see validate/locallab/probe/coverage.json.

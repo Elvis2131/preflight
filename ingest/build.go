@@ -232,6 +232,7 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 	markMainRouteTables(nodes, parsed)
 	mergeEKSNodeGroupSizing(nodes, parsed)
 	mergeClusterInstanceSizing(nodes, parsed)
+	mergeBucketEncryption(nodes, parsed)
 	mergeIAMPolicies(nodes, parsed)
 
 	annotations, err := parseAnnotations(dir)

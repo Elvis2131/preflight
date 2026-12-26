@@ -55,3 +55,43 @@ func TestGenerate_ABucketIsWritten_AndItsEventsAreNamed(t *testing.T) {
 		}
 	}
 }
+
+// The encryption a drawing states is in the code: for a bucket as a resource of its own, and never as off, because Amazon S3
+// always encrypts. The backups of a table are a block of the table.
+func TestGenerate_StatedEncryptionAndBackupsAreWritten(t *testing.T) {
+	files, table := part("files", "aws_s3_bucket", "Invoices"), part("orders", "aws_dynamodb_table", "Orders")
+	files.Type, table.Type = core.NodeTypeObjectStore, core.NodeTypeManagedDatabase
+	fn := part("fn", "aws_lambda_function", "Reader")
+	files.Capability = map[string]string{"server_side_encryption": "true"}
+	table.Capability = map[string]string{"server_side_encryption": "true", "point_in_time_recovery": "true"}
+	name := part("name", "aws_route53_record", "Site name")
+	name.Type = core.NodeTypeDNS
+	doc := core.CanvasDocument{Nodes: []core.CanvasNode{fn, files, table, name}, Edges: []core.CanvasEdge{
+		{ID: "a", From: "fn", To: "files", Type: core.EdgeTypeReadsWrites}, {ID: "b", From: "fn", To: "orders", Type: core.EdgeTypeReadsWrites},
+		{ID: "c", From: "name", To: "fn", Type: core.EdgeTypeRoutesTo}}}
+	b := bundleFor(t, doc)
+	if len(b.Unsupported) != 0 {
+		t.Fatalf("left out: %+v", b.Unsupported)
+	}
+	if got := resource(b, "aws_s3_bucket_server_side_encryption_configuration.files"); got != `bucket = aws_s3_bucket.files.id rule { apply_server_side_encryption_by_default { sse_algorithm = "AES256" } }` {
+		t.Errorf("the encryption of the bucket is %q", got)
+	}
+	if got := resource(b, "aws_dynamodb_table.orders"); !strings.Contains(got, "point_in_time_recovery { enabled = true }") {
+		t.Errorf("the backups of the table are not in the code: %s", got)
+	}
+	sameAnswers(t, doc, awsRegistry(t))
+
+	doc.Nodes[1].Capability = map[string]string{"server_side_encryption": "false"}
+	b = bundleFor(t, doc)
+	if got := resource(b, "aws_s3_bucket_server_side_encryption_configuration.files"); got != "" {
+		t.Errorf("encryption that is off is written: %s", got)
+	}
+	told := false
+	for _, u := range b.Incomplete {
+		told = told || u.NodeID == "files" && u.NotInCode && strings.HasPrefix(u.Reason, "Its encryption, off in the drawing, is not in the code.")
+	}
+	if !told {
+		t.Errorf("nobody is told that Amazon S3 always encrypts: %+v", b.Incomplete)
+	}
+	sameAnswers(t, doc, awsRegistry(t))
+}

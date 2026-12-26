@@ -3,6 +3,7 @@ package ingest
 import (
 	"cmp"
 	"encoding/json"
+	"maps"
 
 	"preflight/core"
 	"preflight/providers"
@@ -64,6 +65,36 @@ func mergeClusterInstanceSizing(nodes []core.Node, parsed []ParsedResource) {
 			nodes[i].Sizing = &core.Sizing{}
 		}
 		nodes[i].Sizing.InstanceClass = &all[0]
+	}
+}
+
+const bucketEncryptionType = "aws_s3_bucket_server_side_encryption_configuration"
+
+// mergeBucketEncryption puts the encryption of a bucket on the bucket. In Terraform it is a resource of its own, and to have one
+// is to state it: the provider takes none without a rule, and Amazon S3 has no rule that turns encryption off ("Amazon S3 now
+// applies server-side encryption with Amazon S3 managed keys (SSE-S3) as the base level of encryption for every bucket in
+// Amazon S3.", Amazon S3 User Guide, default-bucket-encryption.html, fetched 2026-12-26).
+func mergeBucketEncryption(nodes []core.Node, parsed []ParsedResource) {
+	encrypted := map[string]bool{}
+	for _, r := range parsed {
+		if bucket, ok := soleReference(r, "bucket"); ok && r.Type == bucketEncryptionType {
+			encrypted[bucket.Key()] = true
+		}
+	}
+	for i := range nodes {
+		if !encrypted[nodes[i].ID] {
+			continue
+		}
+		raw := maps.Clone(nodes[i].RawAttributes)
+		if raw == nil {
+			raw = map[string]any{}
+		}
+		raw["server_side_encryption"] = true
+		nodes[i].RawAttributes = raw
+		if nodes[i].Capability == nil {
+			nodes[i].Capability = &core.CapabilityModel{}
+		}
+		assignCapabilityField(nodes[i].Capability, "server_side_encryption", true)
 	}
 }
 
