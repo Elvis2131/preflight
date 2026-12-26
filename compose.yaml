@@ -1,0 +1,43 @@
+# docker compose up --build, then open http://localhost:8080. docs/DOCKER.md has the details.
+name: preflight
+
+x-locked-down: &locked-down
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+services:
+  # The engine and the canvas. Preflight has no login, so the port is open to this computer only.
+  assessd:
+    <<: *locked-down
+    build: .
+    ports: ["127.0.0.1:${PREFLIGHT_PORT:-8080}:8080"]
+    volumes: [data:/data]
+    environment:
+      PREFLIGHT_REASOND_URL: http://reasond:8098
+      PREFLIGHT_RUNNERD_URL: ${PREFLIGHT_RUNNERD_URL:-}
+    restart: unless-stopped
+
+  # Explanations by a language model. Without a key it says so, and everything else works. The values come from your
+  # shell or from .env, and reach this container only.
+  reasond:
+    <<: *locked-down
+    build: .
+    command: [reasond]
+    environment: [NVIDIA_API_KEY, PREFLIGHT_REASON_MODEL, PREFLIGHT_REASON_REASONING]
+    healthcheck:
+      test: [CMD, curl, -fsS, -o, /dev/null, "http://127.0.0.1:8098/healthz"]
+    restart: unless-stopped
+
+  # Loads AWS prices once and ends: docker compose run --rm prices
+  prices:
+    <<: *locked-down
+    build: .
+    command: [runnerd, -fetch-pricing, -pricing-db, /data/pricing.db, -pricing-region, "${PREFLIGHT_PRICE_REGION:-us-east-1}"]
+    volumes: [data:/data]
+    healthcheck: {disable: true}
+    profiles: [prices]
+
+volumes:
+  data:

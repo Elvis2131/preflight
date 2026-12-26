@@ -213,3 +213,21 @@ jobs:
         env:
           E2E_SHARD: ${{ matrix.part }}/6
         run: npm run e2e
+
+  # The image people start with `docker compose up`: built from nothing, then asked for the page, an assessment, the
+  # graph, the PDF and its data after a restart, and used in a browser from an empty project to a report.
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: install headless chromium
+        working-directory: canvas
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: build the image and use it
+        env:
+          E2E_ONLY: "49"
+        run: tests/container/check.sh npm run e2e

@@ -1,0 +1,33 @@
+# Only what the image is built from goes to Docker. A new folder of Go code that the programs use needs a line here;
+# without it the build stops and names the missing package.
+*
+!go.mod
+!go.sum
+!applyerr
+!canvas
+!cmd
+!codeanalysis
+!codeprivacy
+!core
+!exporters
+!generate
+!golden
+!ingest
+!llmendpoint
+!pricing
+!providers
+!reason
+!render
+!server
+!validate
+
+# Keys, databases and what the tools leave behind, wherever they are.
+**/.env*
+**/*.db
+**/*.db-shm
+**/*.db-wal
+**/*.tfstate*
+**/.terraform
+**/node_modules
+**/dist
+**/.DS_Store

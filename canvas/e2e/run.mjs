@@ -45,7 +45,8 @@ function run(cmd, args, opts, what) {
 
 const docker = (args) => spawnSync("docker", args, { encoding: "utf8", timeout: 20000 });
 const names = (args) => docker(args).stdout?.split("\n").filter(Boolean) ?? [];
-const containers = () => names(["ps", "-a", "--filter", "name=^preflight-", "--format", "{{.Names}}"]);
+// Only what a local environment starts: with `docker compose up` Preflight itself is preflight-assessd-1 and the like.
+const containers = () => names(["ps", "-a", "--filter", "name=^preflight-(app|k6|locallab|proxy)-", "--format", "{{.Names}}"]);
 const networks = () => names(["network", "ls", "--filter", "name=^preflight-net-", "--format", "{{.Name}}"]);
 
 function freePort() {

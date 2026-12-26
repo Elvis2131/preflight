@@ -136,6 +136,13 @@ func main() {
 	mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return mcpServer }, nil)
 	mux.Handle("/mcp", mcpHandler)
 
+	var handler http.Handler = mux
+	if dir := os.Getenv("PREFLIGHT_CANVAS_DIR"); dir != "" { // the container image; elsewhere Vite serves the canvas
+		if handler, err = server.WithCanvas(dir, mux); err != nil {
+			log.Fatalf("assessd: PREFLIGHT_CANVAS_DIR: %v", err)
+		}
+	}
+
 	port := os.Getenv("PREFLIGHT_ASSESSD_PORT")
 	if port == "" {
 		port = "8080"
@@ -143,5 +150,5 @@ func main() {
 	addr := ":" + port
 	log.Printf("assessd (P1) listening on %s — deterministic assessment engine, no credentials", addr)
 	log.Printf("assessd (P1): SQLite store at %s (ADR-002)", dbPath)
-	log.Fatal(http.ListenAndServe(addr, server.WithCORS(mux)))
+	log.Fatal(http.ListenAndServe(addr, server.WithCORS(handler)))
 }

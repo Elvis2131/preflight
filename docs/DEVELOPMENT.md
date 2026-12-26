@@ -37,7 +37,8 @@ preflight/
 │
 ├── golden/          the reference architecture, clean and deliberately broken, for both clouds; templates; expected results
 ├── demo/            recorded agent runs and the exported region-loss experiment
-├── tests/           AWS conformance tests, the value-mutation sweep and helpers for other tests
+├── tests/           AWS conformance tests, the value-mutation sweep, the check of the container image, helpers for other tests
+├── Dockerfile       one image with the canvas and the programs; compose.yaml runs it (docs/DOCKER.md)
 └── reasond          a compiled copy of cmd/reasond; nothing in the repository uses it
 ```
 

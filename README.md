@@ -30,11 +30,22 @@ Every answer says where it comes from. When Preflight can't tell, it says "not a
 
 ## Quick start
 
-You need [Go](https://go.dev/dl/) 1.25.7+ and [Node.js](https://nodejs.org/) 22.12+. No cloud account is needed.
+With [Docker](https://docs.docker.com/get-started/get-docker/):
 
 ```bash
 git clone https://github.com/Elvis2131/preflight.git
 cd preflight
+docker compose up --build   # open http://localhost:8080
+```
+
+Create a project, pick a template, and press **Test design**. No cloud account is needed. [More on Docker](docs/DOCKER.md): your data, prices, explanations and the local environment.
+
+<details>
+<summary><b>Without Docker</b></summary>
+
+You need [Go](https://go.dev/dl/) 1.25.7+ and [Node.js](https://nodejs.org/) 22.12+. In the same folder:
+
+```bash
 go run ./cmd/assessd        # the engine, on port 8080
 ```
 
@@ -46,10 +57,7 @@ npm ci
 npm run dev                 # open http://localhost:5173
 ```
 
-Create a project, pick a template, and press **Test design**.
-
-<details>
-<summary><b>Optional extras</b></summary>
+Some parts need more:
 
 | For | You need |
 |---|---|
@@ -141,6 +149,7 @@ Known limits:
 | | |
 |---|---|
 | [Canvas guide](canvas/README.md) | Projects, connections, testing and network help |
+| [Preflight in Docker](docs/DOCKER.md) | Settings, your data, prices and the local environment |
 | [Product brief](docs/architecture-assurance-prd.md) and [technical design](docs/preflight-technical-design.md) | What it is for and how it is built |
 | [Decision records](docs/adr/README.md) | Why Go, SQLite, three processes and the rest |
 | [The model behind it](docs/IR_DESIGN_NOTE.md) | How a design is represented |
