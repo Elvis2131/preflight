@@ -29,7 +29,7 @@ func TestGenerate_EveryOpenValueSaysWhatToPutThere(t *testing.T) {
 	table, gateway, elsewhere := part("rt", "aws_route_table", "Way out"), part("nat", "aws_nat_gateway", "NAT"), part("lb", "aws_lb", "Front")
 	gateway.Sizing, elsewhere.Sizing = map[string]string{"region": "eu-west-1"}, map[string]string{"region": "us-east-1"}
 	table.Routes = []core.CanvasRoute{{DestinationCIDR: "0.0.0.0/0", Target: "nat"}}
-	got := descriptions(bundleOf(t, core.CanvasDocument{Nodes: []core.CanvasNode{fn, twin, queue, table, gateway, elsewhere}}))
+	got := descriptions(bundleFor(t, core.CanvasDocument{Nodes: []core.CanvasNode{fn, twin, queue, table, gateway, elsewhere}}))
 	for name, want := range map[string]string{
 		"aws_lambda_function_fn_filename":           "Take orders (aws_lambda_function.fn): where the .zip file with its code is, as a path from this folder, such as build/orders.zip.",
 		"aws_lambda_function_twin_runtime":          "Take orders (aws_lambda_function.twin): the language its code runs on, by the name AWS has for it, such as python3.14 or nodejs24.x.",
@@ -45,7 +45,7 @@ func TestGenerate_EveryOpenValueSaysWhatToPutThere(t *testing.T) {
 
 // Two roles are two answers: neither is written, and the export names both.
 func TestGenerate_AFunctionWithTwoRoles(t *testing.T) {
-	b := bundleOf(t, core.CanvasDocument{
+	b := bundleFor(t, core.CanvasDocument{
 		Nodes: []core.CanvasNode{part("fn", "aws_lambda_function", "Orders"), part("a", "aws_iam_role", "Read"), part("b", "aws_iam_role", "Write")},
 		Edges: []core.CanvasEdge{{ID: "1", From: "fn", To: "a", Type: core.EdgeTypeAuthenticatesVia}, {ID: "2", From: "fn", To: "b", Type: core.EdgeTypeAuthenticatesVia}},
 	})

@@ -1,12 +1,12 @@
 package generate_test
 
 import (
+	"cmp"
 	"encoding/json"
 	"strings"
 	"testing"
 
 	"preflight/core"
-	"preflight/generate"
 	"preflight/ingest"
 	"preflight/providers"
 	awsprovider "preflight/providers/aws"
@@ -31,7 +31,7 @@ func answers(t *testing.T, ir *core.IR, doc core.CanvasDocument, cat core.Servic
 	zones := map[string]bool{}
 	for _, n := range doc.Nodes {
 		add("without "+n.Label, core.Simulate(ir, cat, wl, []core.Fault{{Type: "node_loss", Target: n.ID}}, prov))
-		if z := n.Capability["availability_zone"]; z != "" && !zones[z] {
+		if z := cmp.Or(n.AvailabilityZone, n.Capability["availability_zone"]); z != "" && !zones[z] {
 			zones[z] = true
 			add("without zone "+z, core.Simulate(ir, cat, wl, []core.Fault{{Type: "zone_loss", Target: z}}, prov))
 		}
@@ -74,35 +74,23 @@ func sameAnswers(t *testing.T, doc core.CanvasDocument, registry providers.Regis
 }
 
 // What Preflight worked out from the drawing is not a statement of the person who drew it, so writing it into the code must
-// not change any answer (ADR-008).
+// not change any answer (ADR-008). This is the web design with functions and an RDS database in it;
+// TestGenerate_WebTiersReadsBackTheSame has it as drawn.
 func TestGenerate_TheCodeGivesTheSameAnswersAsTheDrawing(t *testing.T) {
 	registry, err := awsprovider.Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Run("as drawn", func(t *testing.T) {
-		doc := drawnByHand(t)
-		b, err := generate.Generate(doc, registry)
-		if err != nil {
-			t.Fatal(err)
+	doc := webTiers(t)
+	for i := range doc.Nodes {
+		switch n := &doc.Nodes[i]; n.ServiceID {
+		case "aws_instance":
+			n.ServiceID, n.ServiceSettings = "aws_lambda_function", map[string]string{"vpc_attached": "true"}
+		case "aws_rds_cluster":
+			n.ServiceID, n.ServiceSettings = "aws_db_instance", map[string]string{"engine": "postgres"}
 		}
-		if len(b.Unsupported) > 0 {
-			t.Skipf("Preflight cannot write all of it yet: %+v", b.Unsupported)
-		}
-		sameAnswers(t, doc, registry)
-	})
-	t.Run("with services of the first set", func(t *testing.T) {
-		doc := drawnByHand(t)
-		for i := range doc.Nodes {
-			switch n := &doc.Nodes[i]; n.ServiceID {
-			case "aws_instance":
-				n.ServiceID, n.ServiceSettings = "aws_lambda_function", map[string]string{"vpc_attached": "true"}
-			case "aws_rds_cluster":
-				n.ServiceID, n.ServiceSettings = "aws_db_instance", map[string]string{"engine": "postgres"}
-			}
-		}
-		sameAnswers(t, doc, registry)
-	})
+	}
+	sameAnswers(t, doc, registry)
 }
 
 // A role someone changed in the code is what they say it is.

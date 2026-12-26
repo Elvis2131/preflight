@@ -1,44 +1,13 @@
 package generate_test
 
 import (
-	"encoding/json"
-	"os"
 	"slices"
 	"strings"
 	"testing"
 
 	"preflight/core"
 	"preflight/generate"
-	awsprovider "preflight/providers/aws"
 )
-
-// drawnByHand is an ordinary network as someone drew it: the subnets lie in the VPC, and everything else is joined to a
-// subnet or a service and to nothing more.
-func drawnByHand(t *testing.T) core.CanvasDocument {
-	t.Helper()
-	raw, err := os.ReadFile("testdata/network_drawn_by_hand.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var doc core.CanvasDocument
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		t.Fatal(err)
-	}
-	return doc
-}
-
-func bundleOf(t *testing.T, doc core.CanvasDocument) generate.Bundle {
-	t.Helper()
-	registry, err := awsprovider.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, err := generate.Generate(doc, registry)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
-}
 
 // block is the text of one generated resource.
 func block(t *testing.T, b generate.Bundle, address string) string {
@@ -55,25 +24,25 @@ func block(t *testing.T, b generate.Bundle, address string) string {
 // What the drawing says is in the code: nobody is asked which VPC a security group is in when the services that use it lie
 // in one.
 func TestGenerate_WhatTheDrawingSaysIsWritten(t *testing.T) {
-	b := bundleOf(t, drawnByHand(t))
+	b := bundleFor(t, webTiers(t))
 	for _, address := range []string{
-		"aws_network_acl.config_5", "aws_network_acl.config_16", // by the subnets they are drawn to
-		"aws_route_table.config_3", "aws_route_table.config_15",
-		"aws_security_group.config_24", "aws_security_group.config_26", "aws_security_group.config_33", // by the services that use them
-		"aws_internet_gateway.config_4", "aws_subnet.config_10",
+		"aws_network_acl.network_boundary_5", "aws_network_acl.network_boundary_10", // by the subnets they are drawn to
+		"aws_route_table.network_boundary_3", "aws_route_table.network_boundary_9",
+		"aws_security_group.network_boundary_14", "aws_security_group.network_boundary_16", "aws_security_group.network_boundary_20", // by the services that use them
+		"aws_internet_gateway.network_boundary_4", "aws_subnet.network_boundary_7",
 	} {
 		if got := block(t, b, address); !strings.Contains(got, "vpc_id = aws_vpc.network_boundary_1.id") {
 			t.Errorf("%s does not say which VPC it is in: %s", address, got)
 		}
 	}
 	for address, want := range map[string]string{
-		"aws_network_acl.config_5":                        "subnet_ids = [aws_subnet.config_6.id, aws_subnet.network_boundary_2.id]",
-		"aws_route_table.config_3":                        "gateway_id = aws_internet_gateway.config_4.id",
-		"aws_route_table.config_15":                       "nat_gateway_id = aws_nat_gateway.config_14.id",
-		"aws_route_table_association.config_15_config_17": "subnet_id = aws_subnet.config_17.id route_table_id = aws_route_table.config_15.id",
-		"aws_nat_gateway.config_14":                       "subnet_id = aws_subnet.config_6.id allocation_id = aws_eip.config_14.id depends_on = [aws_internet_gateway.config_4]",
-		"aws_eip.config_14":                               `domain = "vpc"`,
-		"aws_iam_role.config_27":                          `assume_role_policy = jsonencode({ Statement = [{ Action = "sts:AssumeRole" Effect = "Allow" Principal = { Service = "ec2.amazonaws.com" } }] Version = "2012-10-17" })`,
+		"aws_network_acl.network_boundary_5":                                 "subnet_ids = [aws_subnet.network_boundary_2.id, aws_subnet.network_boundary_6.id]",
+		"aws_route_table.network_boundary_3":                                 "gateway_id = aws_internet_gateway.network_boundary_4.id",
+		"aws_route_table.network_boundary_9":                                 "nat_gateway_id = aws_nat_gateway.network_boundary_8.id",
+		"aws_route_table_association.network_boundary_9_network_boundary_11": "subnet_id = aws_subnet.network_boundary_11.id route_table_id = aws_route_table.network_boundary_9.id",
+		"aws_nat_gateway.network_boundary_8":                                 "subnet_id = aws_subnet.network_boundary_6.id allocation_id = aws_eip.network_boundary_8.id depends_on = [aws_internet_gateway.network_boundary_4]",
+		"aws_eip.network_boundary_8":                                         `domain = "vpc"`,
+		"aws_iam_role.identity_17":                                           `assume_role_policy = jsonencode({ Statement = [{ Action = "sts:AssumeRole" Effect = "Allow" Principal = { Service = "ec2.amazonaws.com" } }] Version = "2012-10-17" })`,
 	} {
 		if got := block(t, b, address); !strings.Contains(got, want) {
 			t.Errorf("%s:\n got %s\nwant %s", address, got, want)
@@ -115,7 +84,7 @@ func TestGenerate_WhichRegion(t *testing.T) {
 		{"two regions", []core.CanvasNode{subnet("a", "eu-west-1a"), subnet("b", "us-east-1a")}, ""},
 		{"nothing says it", []core.CanvasNode{subnet("a", ""), subnet("b", "somewhere")}, ""},
 	} {
-		_, region, _ := strings.Cut(squeeze(bundleOf(t, core.CanvasDocument{Nodes: c.nodes}).Files["variables.tf"]), `variable "region" {`)
+		_, region, _ := strings.Cut(squeeze(bundleFor(t, core.CanvasDocument{Nodes: c.nodes}).Files["variables.tf"]), `variable "region" {`)
 		region, _, _ = strings.Cut(region, "}")
 		if got := strings.Contains(region, "default ="); got != (c.want != "") || !strings.Contains(region, c.want) {
 			t.Errorf("%s: %s, want %q", c.name, region, c.want)
@@ -199,7 +168,7 @@ func TestGenerate_WhichVPC(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			doc := twoNetworks()
 			doc.Nodes, doc.Edges = append(doc.Nodes, c.nodes...), append(doc.Edges, c.edges...)
-			b := bundleOf(t, doc)
+			b := bundleFor(t, doc)
 			i := slices.IndexFunc(b.Incomplete, func(u generate.Unsupported) bool { return u.NodeID == "x" })
 			if c.want != "" {
 				if got := block(t, b, b.Addresses["x"]); !strings.Contains(got, "vpc_id = aws_vpc."+c.want+".id") {
@@ -226,7 +195,7 @@ func TestGenerate_TwoVPCsWithOneName(t *testing.T) {
 	doc.Nodes[0].Label, doc.Nodes[0].CIDRBlock, doc.Nodes[1].Label, doc.Nodes[1].CIDRBlock = "VPC", "10.0.0.0/16", "VPC", "10.1.0.0/16"
 	doc.Nodes = append(doc.Nodes, part("x", "aws_security_group", "Web"))
 	doc.Edges = append(doc.Edges, line("a", core.EdgeTypeDependsOn, "shop-lb", "x"), line("b", core.EdgeTypeDependsOn, "office-lb", "x"))
-	b := bundleOf(t, doc)
+	b := bundleFor(t, doc)
 	if !slices.ContainsFunc(b.Incomplete, func(u generate.Unsupported) bool {
 		return u.NodeID == "x" && strings.Contains(u.Reason, "VPC (10.1.0.0/16) and VPC (10.0.0.0/16)")
 	}) {
@@ -255,7 +224,7 @@ func TestGenerate_NATGateway(t *testing.T) {
 		for _, s := range c.subnets {
 			doc.Edges = append(doc.Edges, line("nat-"+s, core.EdgeTypeContainedIn, "nat", s))
 		}
-		b := bundleOf(t, doc)
+		b := bundleFor(t, doc)
 		if got := block(t, b, "aws_nat_gateway.nat"); !strings.Contains(got, c.want) || strings.Contains(got, "depends_on") {
 			t.Errorf("%s: %s", c.name, got)
 		}
@@ -296,7 +265,7 @@ func TestGenerate_WhoMayUseARole(t *testing.T) {
 		for _, u := range c.users {
 			doc.Edges = append(doc.Edges, line("use-"+u.ID, core.EdgeTypeAuthenticatesVia, u.ID, "role"))
 		}
-		b := bundleOf(t, doc)
+		b := bundleFor(t, doc)
 		if c.want != "" {
 			if got := block(t, b, "aws_iam_role.role"); !strings.Contains(got, c.want) || strings.Count(got, "assume_role_policy") != 1 {
 				t.Errorf("%s: %s", c.name, got)
@@ -328,7 +297,7 @@ func TestGenerate_AFunctionGetsTheRoleItIsDrawnWith(t *testing.T) {
 		Nodes: []core.CanvasNode{part("fn", "aws_lambda_function", "Orders"), part("bare", "aws_lambda_function", "Mail"), part("role", "aws_iam_role", "Reader")},
 		Edges: []core.CanvasEdge{line("a", core.EdgeTypeAuthenticatesVia, "fn", "role")},
 	}
-	b := bundleOf(t, doc)
+	b := bundleFor(t, doc)
 	if got := block(t, b, "aws_lambda_function.fn"); !strings.Contains(got, "role = aws_iam_role.role.arn") {
 		t.Errorf("fn: %s", got)
 	}

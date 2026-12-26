@@ -77,14 +77,6 @@ func openDesigns(t *testing.T) map[string]core.CanvasDocument {
 			}
 		}
 	}
-	raw, err := os.ReadFile("../../generate/testdata/network_drawn_by_hand.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var drawn core.CanvasDocument
-	if err := json.Unmarshal(raw, &drawn); err != nil {
-		t.Fatal(err)
-	}
 	tiers := golden(t, "web-tiers")
 	// The same behind a Network Load Balancer, with nothing said about zones: other protocols, and the number of database
 	// instances is open.
@@ -96,7 +88,7 @@ func openDesigns(t *testing.T) map[string]core.CanvasDocument {
 			n.Sizing = map[string]string{"load_balancer_type": "network"}
 		}
 	}
-	return map[string]core.CanvasDocument{"nothing stated": bare, "joined to what is left out": joined, "drawn by hand": drawn, "web tiers": tiers, "web tiers, network load balancer": network}
+	return map[string]core.CanvasDocument{"nothing stated": bare, "joined to what is left out": joined, "web tiers": tiers, "web tiers, network load balancer": network}
 }
 
 // golden is a design of golden/designs.
