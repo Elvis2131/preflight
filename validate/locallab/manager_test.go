@@ -211,6 +211,7 @@ func TestManager_KeepsPreviousUntilSwap(t *testing.T) {
 	if h.m.Current() == first {
 		t.Error("Current() did not move to the new environment after the swap")
 	}
+	h.waitFor(PhaseTornDown, 1)
 	if rm := h.r.removed(); len(rm) != 1 || rm[0] != ContainerName("run-1") {
 		t.Errorf("removed = %v, want exactly the old environment %s", rm, ContainerName("run-1"))
 	}
@@ -225,6 +226,36 @@ func TestManager_KeepsPreviousUntilSwap(t *testing.T) {
 	}
 	if sw == 0 || rdy < sw {
 		t.Errorf("swapping must precede ready; phases %v", h.phases())
+	}
+}
+
+// Removing the old environment can take a while. The new one is ready before that, a change that comes
+// meanwhile is built afterwards, and Close still waits until everything is gone.
+func TestManager_ReadyDoesNotWaitForTheOldEnvironmentToGo(t *testing.T) {
+	h := newMgr(t)
+	h.m.Submit(h.design())
+	h.waitFor(PhaseReady, 1)
+	removing, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	h.r.mu.Lock()
+	h.r.destroy = func() { once.Do(func() { close(removing); <-release }) }
+	h.r.mu.Unlock()
+	h.m.Submit(h.design())
+	<-removing
+	if !h.has(PhaseReady, 2) || h.has(PhaseTornDown, 1) {
+		t.Fatalf("phases = %v; want the new environment ready while the old one is still being removed", h.phases())
+	}
+	h.m.Submit(h.design())
+	if n := h.r.count("docker", "run"); n != 2 {
+		t.Errorf("%d builds; the third must wait", n)
+	}
+	close(release)
+	h.waitFor(PhaseReady, 3)
+	if err := h.m.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if rm := h.r.removed(); len(rm) != 3 {
+		t.Errorf("removed = %v; want all three environments", rm)
 	}
 }
 
@@ -640,6 +671,7 @@ func TestManager_Stage_RunsAfterApply_EventsJoinTheStream_AndIsRetiredAtSwapAndC
 
 	h.m.Submit(h.stagedDesign(st))
 	h.waitFor(PhaseReady, 2)
+	h.waitFor(PhaseTornDown, 1)
 	if got := st.stopped(); len(got) != 1 || got[0] != 1 {
 		t.Errorf("stopped generations = %v; want generation 1's apps stopped when generation 2 took over", got)
 	}

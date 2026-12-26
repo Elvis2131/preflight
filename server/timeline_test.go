@@ -3,6 +3,7 @@ package server_test
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -558,6 +559,32 @@ func TestTimeline_AFailureWhileCleaningUpIsNotASecondFailure(t *testing.T) {
 	}
 	if tl := run("server"); len(step(tl, "create_resources").Failures) != 1 || len(tl.Notices) != 1 || !strings.Contains(tl.Notices[0], "may still be on your Floci server") {
 		t.Errorf("on a shared server something can stay: %+v", tl.Notices)
+	}
+}
+
+// The environment before this one is removed around the time the new one is ready. That says nothing about
+// the new one: its steps, their times and its boxes stay.
+func TestTimeline_RetiringThePreviousEnvironmentIsNotANewAttempt(t *testing.T) {
+	retire := func(s *stream) {
+		s.lab(1, server.LabEvent{Generation: 1, Phase: "tearing_down", Message: "x"})
+		s.lab(1, server.LabEvent{Generation: 1, Phase: "failed", Message: "destroy", Error: &server.LabEventError{Code: "destroy_failed", Kind: "managed", Detail: "d"}})
+		s.lab(1, server.LabEvent{Generation: 1, Phase: "torn_down", Message: "x"})
+	}
+	plain, after, before := newStream(), newStream(), newStream()
+	for _, s := range []*stream{plain, after, before} {
+		s.goodRun(1)
+		s.goodRun(2)
+	}
+	retire(after)
+	last := before.evs[len(before.evs)-1] // streams stored earlier have the removal before "ready"
+	before.evs = before.evs[:len(before.evs)-1]
+	retire(before)
+	before.evs = append(before.evs, last)
+	want := server.ProjectTimeline(plain.evs, nil)
+	for name, s := range map[string]*stream{"after ready": after, "before ready": before} {
+		if got := server.ProjectTimeline(s.evs, nil); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s:\n got %+v\nwant %+v", name, got, want)
+		}
 	}
 }
 

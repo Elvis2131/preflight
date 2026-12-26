@@ -355,6 +355,7 @@ func ProjectTimeline(events []RunEvent, history StepHistory) Timeline {
 		return &t.Steps[0]
 	}
 
+	retiring := false
 	for _, ev := range events {
 		switch {
 		case ev.Check != nil:
@@ -392,6 +393,11 @@ func ProjectTimeline(events []RunEvent, history StepHistory) Timeline {
 			}
 		case ev.Lab != nil:
 			e := ev.Lab
+			// The environment before this one is being removed. That says nothing about this one.
+			if e.Generation > 0 && e.Generation < gen && (e.Phase == "tearing_down" || retiring) {
+				retiring = e.Phase != "torn_down"
+				continue
+			}
 			// A new generation is a new attempt: the timeline starts again for it.
 			if e.Generation > 0 && e.Generation != gen && e.Phase != "pending" {
 				reset(e.Generation)
