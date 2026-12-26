@@ -84,9 +84,6 @@ func TraceHandler(store *Store) http.HandlerFunc {
 			return
 		}
 
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(resp); err != nil {
-			return
-		}
+		writeJSON(w, resp)
 	}
 }

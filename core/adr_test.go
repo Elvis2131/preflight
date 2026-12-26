@@ -31,7 +31,7 @@ func TestADRLinksFailureModesAndControlsByID(t *testing.T) {
 		Decision:              "Accept single-AZ RDS in staging",
 		Reason:                "Cost outweighs risk for a non-production environment",
 		ControlsSatisfied:     []string{"control.rds-storage-encryption"},
-		FailureModesAddressed: []string{"finding.zone-kill.data-a"},
+		FailureModesAddressed: []string{"finding.zone-kill.eu-west-1a"},
 		Provenance:            core.NewProvenance(core.KindStated, "test"),
 	}
 	if err := adr.Validate(); err != nil {

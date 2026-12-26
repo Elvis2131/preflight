@@ -7,9 +7,13 @@ package ingest_test
 // coverage rather than being asserted only by reading the code.
 
 import (
+	"fmt"
+	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
+	"preflight/core"
 	"preflight/ingest"
 )
 
@@ -76,5 +80,105 @@ func TestRouteEdges_BothShapes_AndUnsupportedTarget(t *testing.T) {
 	}
 	if !foundEdgeOnly {
 		t.Error("expected aws_route.unsupported in EdgeOnlyResources")
+	}
+}
+
+const routesBundle = `
+resource "aws_vpc" "v" { cidr_block = "10.0.0.0/16" }
+resource "aws_internet_gateway" "igw" { vpc_id = aws_vpc.v.id }
+resource "aws_vpn_gateway" "vpn" { vpc_id = aws_vpc.v.id }
+resource "aws_route_table" "rt" {
+  vpc_id = aws_vpc.v.id
+  %s
+}
+resource "aws_lb" "front" { name = "front" }
+resource "aws_db_instance" "db" { identifier = "db" }
+%s
+`
+
+func ingestRoutes(t *testing.T, inTable, extra string) core.Node {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "main.tf"), []byte(fmt.Sprintf(routesBundle, inTable, extra)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := ingest.Ingest(dir, loadRegistry(t), 1)
+	if err != nil || res.Insufficient != nil {
+		t.Fatalf("Ingest: %v %+v", err, res.Insufficient)
+	}
+	for _, n := range res.IR.Nodes {
+		if n.ID == "aws_route_table.rt" {
+			return n
+		}
+	}
+	t.Fatal("no route table node")
+	return core.Node{}
+}
+
+// A route the project cannot follow must stay visible on its table: silently dropped, the table would read
+// as having no such route, and "no route" is a deny.
+func TestUnmodelledRoutes_AreRecordedOnTheTable(t *testing.T) {
+	route := func(dest, target string) string { return "route {\n    " + dest + "\n    " + target + "\n  }" }
+	const all = `cidr_block = "0.0.0.0/0"`
+	entry := func(cidr, kind string) []map[string]any {
+		return []map[string]any{{"destination_cidr": cidr, "target_kind": kind}}
+	}
+	for _, c := range []struct {
+		name, inTable, extra string
+		want                 []map[string]any
+	}{
+		{"a modelled gateway", route(all, `gateway_id = aws_internet_gateway.igw.id`), "", nil},
+		{"a transit gateway by id", route(all, `transit_gateway_id = "tgw-1"`), "", entry("0.0.0.0/0", "transit_gateway")},
+		{"a peering connection", route(`cidr_block = "10.9.0.0/16"`, `vpc_peering_connection_id = aws_vpc_peering_connection.p.id`), "", entry("10.9.0.0/16", "vpc_peering_connection")},
+		{"a core network", route("cidr_block = \"10.9.0.0/16\"", `core_network_arn = "arn:aws:networkmanager::111122223333:core-network/c-1"`), "", entry("10.9.0.0/16", "cloudwan_core_network")},
+		{"a network interface", route(all, `network_interface_id = "eni-1"`), "", entry("0.0.0.0/0", "network_interface")},
+		{"a VPN gateway", route(`cidr_block = "192.168.0.0/16"`, `gateway_id = aws_vpn_gateway.vpn.id`), "", entry("192.168.0.0/16", "")},
+		{"a gateway by id", route(all, `gateway_id = "igw-1"`), "", entry("0.0.0.0/0", "")},
+		{"a prefix list", route(`destination_prefix_list_id = "pl-1"`, `transit_gateway_id = "tgw-1"`), "", entry("", "transit_gateway")},
+		{"the VPC's own local route", route(`cidr_block = "10.0.0.0/16"`, `gateway_id = "local"`), "", nil},
+		{"an IPv6 route", route(`ipv6_cidr_block = "::/0"`, `egress_only_gateway_id = "eigw-1"`), "", nil},
+		{"a separate route resource", "", `resource "aws_route" "r" {
+  route_table_id         = aws_route_table.rt.id
+  destination_cidr_block = "0.0.0.0/0"
+  transit_gateway_id     = "tgw-1"
+}`, entry("0.0.0.0/0", "transit_gateway")},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got, _ := ingestRoutes(t, c.inTable, c.extra).RawAttributes[core.UnmodelledRoutesAttr].([]map[string]any)
+			if !reflect.DeepEqual(got, c.want) {
+				t.Errorf("got %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+// Routes ingest cannot read make the table's routes unknown, never empty.
+func TestUnreadableRoutes_MarkTheTable(t *testing.T) {
+	for _, c := range []struct {
+		name, inTable, extra string
+		unread               bool
+	}{
+		{"no routes at all", "", "", false},
+		{"an explicitly empty list", `route = []`, "", false},
+		{"routes written as a list value", `route = [{ cidr_block = "0.0.0.0/0", gateway_id = aws_internet_gateway.igw.id }]`, "", true},
+		{"a route to a core network that is not known", "route {\n    cidr_block = \"0.0.0.0/0\"\n    core_network_arn = lookup(var.networks, \"main\")\n  }", "", true},
+		{"a route that may not exist", "", `resource "aws_route" "r" {
+  count                  = var.public ? 1 : 0
+  route_table_id         = aws_route_table.rt.id
+  destination_cidr_block = "0.0.0.0/0"
+  gateway_id             = aws_internet_gateway.igw.id
+}`, true},
+		{"a route on the VPC's main table", "", `resource "aws_route" "r" {
+  route_table_id         = aws_vpc.v.main_route_table_id
+  destination_cidr_block = "0.0.0.0/0"
+  gateway_id             = aws_internet_gateway.igw.id
+}`, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := core.UnresolvedInputs(ingestRoutes(t, c.inTable, c.extra), core.AffectsRoutes)
+			if (len(got) > 0) != c.unread {
+				t.Errorf("unreadable routes = %v, want any: %v", got, c.unread)
+			}
+		})
 	}
 }

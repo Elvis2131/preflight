@@ -18,6 +18,7 @@ package core
 
 import (
 	"bytes"
+	"fmt"
 	"html/template"
 )
 
@@ -107,13 +108,13 @@ code{background:#f1f5f9;padding:0 .2rem}
 {{if .Narratives.Annotations}}<table><tr><th>Finding</th><th>Narrative (LLM-written)</th><th>Evidence it cites</th></tr>
 {{range .Narratives.Annotations}}<tr><td>{{.FindingID}}</td><td>{{.Narrative}}</td><td class="reason">{{range .CitedEvidence}}{{.}} {{end}}</td></tr>{{end}}</table>{{end}}
 {{end}}{{if .Scenarios}}<h2>Saved failure scenarios</h2>
-<p class="reason">Each scenario is re-run against this version; results are never carried over from an earlier one.</p>
-<table><tr><th>scenario</th><th>verdict</th><th>failed by the fault</th><th>degraded</th><th>already blocked before the fault</th><th>not checked</th><th>severed paths</th></tr>
-{{range .Scenarios}}<tr><td>{{.Name}}</td><td>{{if eq .Verdict.State "assessed"}}{{.Verdict.Value}}{{else}}not assessable: {{.Verdict.Reason}}{{end}}</td><td>{{range .FailedJourneys}}{{.}} {{end}}</td><td>{{range .DegradedJourneys}}{{.}} {{end}}</td><td>{{range .AlreadyBlockedJourneys}}{{.}} {{end}}</td><td>{{range .UncheckedJourneys}}{{.}} {{end}}</td><td>{{range .SeveredPaths}}{{.}} {{end}}</td></tr>{{end}}</table>
+<p class="reason">Each scenario is re-run against this version; results are never carried over from an earlier one. "Traffic" is what the fault does to the declared journeys. "Connections" only says whether the services are still joined up; it does not look at ports, security groups, network ACLs or routes.</p>
+<table><tr><th>scenario</th><th>traffic</th><th>connections</th><th>failed by the fault</th><th>degraded</th><th>already blocked before the fault</th><th>not checked</th><th>severed paths</th></tr>
+{{range .Scenarios}}<tr><td>{{.Name}}</td><td{{if ne .Traffic.State "assessed"}} class="not-assessable"{{end}}>{{if eq .Traffic.State "assessed"}}{{trafficText .Traffic.Value}}{{else}}not assessable: {{.Traffic.Reason}}{{end}}</td><td{{if ne .Verdict.State "assessed"}} class="not-assessable"{{end}}>{{if eq .Verdict.State "assessed"}}{{.Verdict.Value}}{{else}}not assessable: {{.Verdict.Reason}}{{end}}</td><td>{{range .FailedJourneys}}{{.}} {{end}}</td><td>{{range .DegradedJourneys}}{{.}} {{end}}</td><td>{{range .AlreadyBlockedJourneys}}{{.}} {{end}}</td><td>{{range .UncheckedJourneys}}{{.}} {{end}}</td><td>{{range .SeveredPaths}}{{.}} {{end}}</td></tr>{{end}}</table>
 {{end}}<h2>Traffic and capacity</h2>
 {{if .Traffic.Available}}
 <table><tr><th>Journey</th><th>Flows</th><th>Blocked at</th><th>Reason</th></tr>
-{{range .Traffic.Flows}}<tr><td>{{.JourneyID}}</td><td>{{.Flows}}</td><td>{{.BlockedAt}}</td><td class="reason">{{.BlockedReason}}</td></tr>{{end}}
+{{range .Traffic.Flows}}<tr><td>{{.JourneyID}}</td><td>{{if .NotAssessable}}could not check{{else}}{{.Flows}}{{end}}</td><td>{{.BlockedAt}}</td><td class="reason">{{.BlockedReason}}</td></tr>{{end}}
 </table>
 {{else}}<p class="reason not-assessable">Not available: {{.Traffic.UnavailableReason}}</p>{{end}}
 
@@ -198,7 +199,21 @@ code{background:#f1f5f9;padding:0 .2rem}
 </html>
 `
 
-var reportHTMLTmpl = template.Must(template.New("report").Parse(reportHTMLTemplate))
+var reportHTMLTmpl = template.Must(template.New("report").Funcs(template.FuncMap{"trafficText": trafficText}).Parse(reportHTMLTemplate))
+
+// trafficText words an assessed SimulateResponse.Traffic value for a reader. A value it does not know is
+// shown as it is, never dropped.
+func trafficText(v any) string {
+	switch v {
+	case TrafficAllJourneysFlow:
+		return "every declared journey still flows"
+	case TrafficSomeJourneysBroken:
+		return "some declared journeys are broken"
+	case TrafficAllJourneysBroken:
+		return "every declared journey is broken"
+	}
+	return fmt.Sprint(v)
+}
 
 // RenderReportHTML renders r to a single, self-contained HTML page — pure, no I/O,
 // deterministic for the same Report value (see this file's own doc comment for why

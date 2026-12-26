@@ -10,6 +10,7 @@ package core
 
 import (
 	"reflect"
+	"slices"
 	"sort"
 )
 
@@ -303,7 +304,7 @@ func BuildReport(sessionID string, versionNumber int, graphSVG string, ir *IR, w
 // paper over with a guessed evaluation.
 func buildNFRConformance(requirements []Requirement, findings []Finding) []ReportNFREntry {
 	out := make([]ReportNFREntry, 0, len(requirements))
-	for _, req := range requirements {
+	for i, req := range requirements {
 		var addressing []string
 		for _, f := range findings {
 			if requirementAddressedBy(req.ID, f) {
@@ -311,8 +312,12 @@ func buildNFRConformance(requirements []Requirement, findings []Finding) []Repor
 			}
 		}
 		entry := ReportNFREntry{RequirementID: req.ID, Priority: req.Priority, Value: req.Value, FindingIDs: addressing}
-		if len(addressing) == 0 {
+		if _, isNumber := req.numericValue(); !isNumber && slices.Contains(NumericRequirementIDs, req.ID) {
+			entry.FindingIDs, entry.Reason = nil, req.notANumberReason()
+		} else if len(addressing) == 0 {
 			entry.Reason = "no finding in this version currently evaluates this requirement"
+		} else if decidingRequirement(requirements, req.ID) != i {
+			entry.FindingIDs, entry.Reason = nil, "another "+req.ID+" requirement in this workload was checked instead of this one"
 		} else {
 			entry.Evaluated = true
 		}

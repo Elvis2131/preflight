@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { buildWorkload, workloadToFormValue, emptyWorkloadFormValue, COMPLIANCE_FRAMEWORK_OPTIONS } from "./WorkloadForm";
+import { buildWorkload, workloadToFormValue, emptyWorkloadFormValue, capacityProblem, COMPLIANCE_FRAMEWORK_OPTIONS } from "./WorkloadForm";
+import { NUMERIC_REQUIREMENT_IDS, type Workload } from "./workloadTypes";
+import requirementSource from "../../core/workload.go?raw";
+import costSource from "../../core/cost.go?raw";
+
+const templateWorkloads = import.meta.glob<Workload>("../../golden/templates/*/workload.json", { eager: true, import: "default" });
 
 // PC-87's own acceptance criteria, verbatim: (1) "form output validates against the
 // same workload.schema.json contract" — buildWorkload must never invent a field the
@@ -81,7 +86,7 @@ describe("buildWorkload", () => {
       requirementRows: [{ id: "rto", value: "4h", priority: "hard", rankText: "1" }],
     });
     expect(w.requirements).toEqual([{ id: "rto", value: "4h", priority: "hard" }]);
-    expect(Object.prototype.hasOwnProperty.call(w.requirements[0], "rank")).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(w.requirements![0], "rank")).toBe(false);
   });
 
   it("attaches a numeric rank to a preference requirement", () => {
@@ -144,5 +149,116 @@ describe("buildWorkload", () => {
       requirementRows: [{ id: "", value: "x", priority: "hard", rankText: "" }],
     });
     expect(w.requirements).toEqual([]);
+  });
+});
+
+describe("a workload survives the form unchanged", () => {
+  it.each(Object.entries(templateWorkloads))("%s", (_path, workload) => {
+    expect(buildWorkload(workloadToFormValue(workload))).toEqual(workload);
+  });
+
+  it("covers every template", () => {
+    expect(Object.keys(templateWorkloads).length).toBeGreaterThanOrEqual(6);
+  });
+
+  // Everything the contract allows, including what the form does not show and a field it has never heard of.
+  const full = {
+    schema_version: "1.7.0", name: "shop", criticality: "tier1", data_classification: "internal", regions: ["eu-west-1"],
+    compliance_profiles: [],
+    requirements: [
+      { id: "rpo_seconds", value: 0, priority: "hard" },
+      { id: "rto_seconds", value: "60s", priority: "hard" },
+      { id: "monthly_cost_budget_usd", value: 1234.5, priority: "preference" },
+      { id: "encrypted", value: true, priority: "hard" },
+      { id: "windows", value: { from: 1, to: 5 }, priority: "preference", rank: 0 },
+      { id: "version", value: "3", priority: "hard" },
+    ],
+    capacity: { app_node_rps: 0.5 },
+    node_capacity_rps: { db: 80 },
+    service_time_scv: { managed_database_rps: 0 },
+    service_time_ms: { managed_database_rps: 4 },
+    journeys: [{
+      id: "checkout", name: "Checkout", path: ["internet", "a|b", "db"], protocol: "tcp", port: 443, criticality: "tier1",
+      peak_rps: 0, steady_rps: 0, hop_ports: { "a|b": 8080 }, avg_request_bytes: 10, avg_response_bytes: 0,
+      iam_check: { principal_id: "role", action: "s3:GetObject", resource_arn: "arn:x" },
+      fallback: { description: "queued", path: ["internet", "queue"] },
+      added_later: "kept",
+    }],
+    added_later: { kept: true },
+  } as unknown as Workload;
+
+  it("keeps fields the form does not show", () => {
+    expect(buildWorkload(workloadToFormValue(full))).toEqual(full);
+  });
+
+  it("keeps them when something else is edited", () => {
+    const form = workloadToFormValue(full);
+    form.name = "store";
+    form.journeyRows[0].peakRPSText = "900";
+    const w = buildWorkload(form);
+    expect(w).toEqual({ ...full, name: "store", journeys: [{ ...full.journeys![0], peak_rps: 900 }] });
+  });
+
+  it("does not carry them into a new design", () => {
+    expect(buildWorkload(emptyWorkloadFormValue()).node_capacity_rps).toBeUndefined();
+  });
+});
+
+describe("requirement values", () => {
+  const typed = (id: string, value: string) =>
+    buildWorkload({ ...emptyWorkloadFormValue(), requirementRows: [{ id, value, priority: "hard", rankText: "" }] }).requirements![0].value;
+
+  it("sends a number for a target that is compared as a number", () => {
+    expect(typed("rpo_seconds", "0")).toBe(0);
+    expect(typed("availability.target", " 99.95 ")).toBe(99.95);
+    expect(typed("monthly_cost_budget_usd", "500")).toBe(500);
+  });
+
+  it("sends text as typed when it is not a number, so the server can say so", () => {
+    expect(typed("rpo_seconds", "60s")).toBe("60s");
+    expect(typed("rto_seconds", "")).toBe("");
+    expect(typed("latency", "200")).toBe("200");
+  });
+
+  it("uses the edited value, not the loaded one", () => {
+    const w = { ...buildWorkload(emptyWorkloadFormValue()), requirements: [{ id: "rpo_seconds", value: 0, priority: "hard" as const }] };
+    const form = workloadToFormValue(w);
+    form.requirementRows[0].value = "5";
+    expect(buildWorkload(form).requirements![0].value).toBe(5);
+    form.requirementRows[0] = { ...form.requirementRows[0], id: "note", value: "0" };
+    expect(buildWorkload(form).requirements![0].value).toBe("0");
+  });
+
+  it("knows the same numeric targets as the server", () => {
+    const list = /NumericRequirementIDs = \[\]string\{([^}]*)\}/.exec(requirementSource)![1];
+    const budget = /CostBudgetRequirementID = ("[^"]+")/.exec(costSource)![1];
+    const ids = list.replace("CostBudgetRequirementID", budget).split(",").map((s) => JSON.parse(s.trim()));
+    expect([...NUMERIC_REQUIREMENT_IDS].sort()).toEqual(ids.sort());
+  });
+});
+
+describe("a blank field is never sent as 0", () => {
+  it("omits a blank rank", () => {
+    const w = buildWorkload({ ...emptyWorkloadFormValue(), requirementRows: [{ id: "rpo_seconds", value: "5", priority: "preference", rankText: " " }] });
+    expect(w.requirements).toEqual([{ id: "rpo_seconds", value: 5, priority: "preference" }]);
+  });
+
+  it("treats a journey with no port as incomplete", () => {
+    const row = { id: "j", name: "J", pathText: "a, b", protocol: "tcp", port: " ", criticality: "tier1", peakRPSText: "", steadyRPSText: "" };
+    expect(buildWorkload({ ...emptyWorkloadFormValue(), journeyRows: [row] }).journeys).toBeUndefined();
+    expect(buildWorkload({ ...emptyWorkloadFormValue(), journeyRows: [{ ...row, port: "443" }] }).journeys![0].port).toBe(443);
+  });
+
+  it("leaves out a criticality and data classification that are not stated", () => {
+    const w = JSON.parse(JSON.stringify(buildWorkload({ ...emptyWorkloadFormValue(), name: "w", regionsText: "eu-west-1" })));
+    expect("criticality" in w).toBe(false);
+    expect("data_classification" in w).toBe(false);
+  });
+});
+
+describe("capacityProblem", () => {
+  it("explains a value that cannot be a capacity, and accepts blank as unknown", () => {
+    for (const bad of ["0", "-5", "fast", "Infinity", "1e999"]) expect(capacityProblem(bad)).toContain("greater than 0");
+    for (const ok of ["", " ", "0.5", "800"]) expect(capacityProblem(ok)).toBeNull();
   });
 });

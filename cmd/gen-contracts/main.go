@@ -42,11 +42,11 @@ func main() {
 	contracts := []contract{
 		{"ir.schema.json", core.IR{}, "1.4.0"},
 		{"provenance.schema.json", core.TaggedEnvelope{}, "1.0.0"},
-		{"workload.schema.json", core.Workload{}, "1.6.0"}, // PC-128: Workload.service_time_scv — see CHANGELOG.md
+		{"workload.schema.json", core.Workload{}, "1.7.0"}, // node_capacity_rps, optional criticality — see CHANGELOG.md
 		{"finding.schema.json", core.Finding{}, "1.2.0"},   // PC-18: EvidenceRef.Attribute added — see CHANGELOG.md
 		{"adr.schema.json", adrAndWaiver{}, "1.0.0"},
 		{"canvas.schema.json", core.CanvasDocument{}, "1.8.0"}, // PC-169: app_link.env_map (1.7.0 was PC-168: CanvasNode.app_link) — see CHANGELOG.md
-		{"report.schema.json", core.Report{}, "1.10.0"},        // PC-120: seventh frozen contract — see CHANGELOG.md
+		{"report.schema.json", core.Report{}, "1.11.0"},        // PC-120: seventh frozen contract — see CHANGELOG.md
 	}
 
 	for _, c := range contracts {
@@ -81,6 +81,16 @@ func generate(outDir string, c contract) error {
 
 	schema := r.ReflectFromType(reflect.TypeOf(c.typ))
 	schema.Version = "https://json-schema.org/draft/2020-12/schema"
+	// Capacities are maps, and a struct tag cannot constrain a map's values.
+	if _, ok := c.typ.(core.Workload); ok {
+		for _, field := range []string{"capacity", "node_capacity_rps"} {
+			p, ok := schema.Properties.Get(field)
+			if !ok || p.AdditionalProperties == nil {
+				return fmt.Errorf("workload has no %s map", field)
+			}
+			p.AdditionalProperties.ExclusiveMinimum = "0"
+		}
+	}
 	if schema.Extras == nil {
 		schema.Extras = map[string]any{}
 	}

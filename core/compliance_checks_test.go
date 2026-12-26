@@ -222,6 +222,7 @@ resource "aws_wafv2_web_acl_association" "assoc" {
 		{"default (internet-facing) with a web ACL attached", cfg{extra: waf}, core.ComplianceApplicable, true},
 		{"internet-facing with none: absence is not a failure", cfg{lbattrs: `internal = false`}, core.ComplianceNotAssessable, true},
 		{"internal load balancer is not public-facing, so no row", cfg{lbattrs: `internal = true`}, "", false},
+		{"internal, written in quotes", cfg{lbattrs: `internal = "true"`}, "", false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

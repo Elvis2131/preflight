@@ -29,16 +29,20 @@
           "description": "e.g. tier1 — the same workload-declared vocabulary as Workload.Criticality"
         },
         "peak_rps": {
-          "type": "number"
+          "type": "number",
+          "minimum": 0
         },
         "steady_rps": {
-          "type": "number"
+          "type": "number",
+          "minimum": 0
         },
         "avg_request_bytes": {
-          "type": "number"
+          "type": "number",
+          "minimum": 0
         },
         "avg_response_bytes": {
-          "type": "number"
+          "type": "number",
+          "minimum": 0
         },
         "iam_check": {
           "$ref": "#/$defs/JourneyIAMCheck"
@@ -124,7 +128,7 @@
         },
         "rank": {
           "type": "integer",
-          "description": "Required when Priority is preference; must be absent when Priority is hard."
+          "description": "Optional order among preferences; must be absent when Priority is hard. No check reads it."
         }
       },
       "additionalProperties": false,
@@ -146,10 +150,11 @@
     },
     "criticality": {
       "type": "string",
-      "description": "e.g. tier1 — the golden reference architecture's own vocabulary (CLAUDE.md §14)"
+      "description": "e.g. tier1 — the workload's own vocabulary and not a fixed enum. Leave it out if it is not decided: impact is then reported as not assessable."
     },
     "data_classification": {
-      "type": "string"
+      "type": "string",
+      "description": "e.g. PCI or internal. Recorded only: no check reads it. Leave it out if it is not decided."
     },
     "regions": {
       "items": {
@@ -163,7 +168,7 @@
         "type": "string"
       },
       "type": "array",
-      "description": "e.g. PCI — may be empty; not every workload has a stated compliance profile."
+      "description": "e.g. PCI — may be empty or absent; not every workload has a stated compliance profile."
     },
     "requirements": {
       "items": {
@@ -173,9 +178,19 @@
     },
     "capacity": {
       "additionalProperties": {
-        "type": "number"
+        "type": "number",
+        "exclusiveMinimum": 0
       },
-      "type": "object"
+      "type": "object",
+      "description": "Requests per second one component of a type can carry: keyed by type name plus _rps (e.g. managed_database_rps). app_node_rps covers every compute and container component whose type has no entry of its own. Leave a type out if its capacity is not known; 0 is rejected."
+    },
+    "node_capacity_rps": {
+      "additionalProperties": {
+        "type": "number",
+        "exclusiveMinimum": 0
+      },
+      "type": "object",
+      "description": "Requests per second one named component can carry: keyed by component ID. Takes precedence over capacity for that component. Every key must be a component of the design."
     },
     "service_time_scv": {
       "additionalProperties": {
@@ -202,12 +217,8 @@
   "required": [
     "schema_version",
     "name",
-    "criticality",
-    "data_classification",
-    "regions",
-    "compliance_profiles",
-    "requirements"
+    "regions"
   ],
   "x-changelog": "contracts/CHANGELOG.md",
-  "x-schema-version": "1.6.0"
+  "x-schema-version": "1.7.0"
 }

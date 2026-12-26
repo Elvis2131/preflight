@@ -200,10 +200,24 @@
           "type": "string"
         },
         "Capacity": {
-          "type": "number"
+          "oneOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "Utilization": {
-          "type": "number"
+          "oneOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "NotAssessableReason": {
           "type": "string"
@@ -397,10 +411,12 @@
     "Fault": {
       "properties": {
         "type": {
-          "type": "string"
+          "type": "string",
+          "description": "One of: zone_loss; region_loss; node_loss; nat_gateway_loss; external_dependency_outage; route_removal; sg_rule_change; nacl_rule_change; target_deregistration; iam_policy_change. Any other type gives not_assessable."
         },
         "target": {
-          "type": "string"
+          "type": "string",
+          "description": "What the fault hits. zone_loss: an availability zone that the design's subnets use (e.g. eu-west-1a). region_loss: the workload's region. Every other type: the ID of a component in the design (for iam_policy_change a policy document ID)."
         },
         "destination_cidr": {
           "type": "string",
@@ -1561,6 +1577,9 @@
         "verdict": {
           "$ref": "#/$defs/AssessmentEnvelope"
         },
+        "traffic": {
+          "$ref": "#/$defs/AssessmentEnvelope"
+        },
         "severed_paths": {
           "items": {
             "type": "string"
@@ -1604,6 +1623,7 @@
         "name",
         "faults",
         "verdict",
+        "traffic",
         "severed_paths",
         "cascade",
         "failed_journeys",
@@ -1755,5 +1775,5 @@
     "provenance"
   ],
   "x-changelog": "contracts/CHANGELOG.md",
-  "x-schema-version": "1.10.0"
+  "x-schema-version": "1.11.0"
 }

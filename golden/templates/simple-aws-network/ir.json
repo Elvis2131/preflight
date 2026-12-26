@@ -1,7 +1,7 @@
 {
   "schema_version": "1.4.0",
   "version_number": 1,
-  "version_hash": "sha256:ba60f8fe31ea5cee610c49b287e7c2765f8286a1f6f056e3f6b4f5877dc9fe5a",
+  "version_hash": "sha256:7c6d79642cc56f342a3d87114ffcf875f6c54e205cb109980eeddae0b630211a",
   "nodes": [
     {
       "id": "aws_vpc.simple",
@@ -157,7 +157,8 @@
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "connectivity_type": "public",
-        "design_elastic_ip": "Allocate an Elastic IP at deployment"
+        "design_elastic_ip": "Allocate an Elastic IP at deployment",
+        "zone_spread": "single_zone"
       },
       "provenance": {
         "kind": "stated",
@@ -205,7 +206,8 @@
         "design_dns_client": "internet",
         "name": "app.example.com",
         "network_role": "name_resolution",
-        "type": "A"
+        "type": "A",
+        "zone_spread": "regional"
       },
       "provenance": {
         "kind": "stated",
@@ -225,7 +227,15 @@
         "capability_level": "REQUEST_SIMULATION",
         "deletion_protection": "true",
         "design_listener": "HTTPS 443; attach an ACM certificate for app.example.com",
-        "internal": "false"
+        "internal": "false",
+        "public_address_flag": {
+          "attribute": "internal",
+          "default_public": true,
+          "public_when": false,
+          "rule": "Elastic Load Balancing API Reference, CreateLoadBalancer: internal load balancers can route requests only from clients with access to the VPC for the load balancer",
+          "when_undeclared": "AWS makes a load balancer internet-facing unless it is told otherwise (\"The default is an Internet-facing load balancer\")"
+        },
+        "public_address_model": "declared_flag"
       },
       "provenance": {
         "kind": "stated",
@@ -244,7 +254,8 @@
       "raw_attributes": {
         "associate_public_ip_address": "false",
         "design_administration": "Systems Manager through outbound HTTPS; no inbound SSH",
-        "metadata_http_tokens": "required"
+        "metadata_http_tokens": "required",
+        "zone_spread": "single_zone"
       },
       "provenance": {
         "kind": "stated",
@@ -268,6 +279,8 @@
       "type": "managed_database",
       "resolution": "known",
       "capability": {
+        "replication_mode": "none",
+        "failover_mechanism": "none",
         "backup_semantics": "7",
         "encryption_mechanism": "true",
         "multi_az_implementation": "false"
@@ -281,8 +294,16 @@
         "deletion_protection": "true",
         "design_engine": "PostgreSQL; port 5432",
         "multi_az": "false",
+        "public_address_flag": {
+          "attribute": "publicly_accessible",
+          "public_when": true,
+          "rule": "Amazon RDS API Reference, CreateDBInstance: a DB instance that isn't publicly accessible has a DNS name that resolves to a private IP address",
+          "when_undeclared": "AWS's own default depends on how the database is created (\"The default behavior when PubliclyAccessible is not specified depends on whether a DBSubnetGroup is specified\")"
+        },
+        "public_address_model": "declared_flag",
         "publicly_accessible": "false",
-        "storage_encrypted": "true"
+        "storage_encrypted": "true",
+        "zone_spread": "single_zone"
       },
       "provenance": {
         "kind": "stated",
@@ -389,7 +410,8 @@
       "raw_attributes": {
         "assume_role_policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"ec2.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]}",
         "capability_level": "CONFIGURATION",
-        "design_permissions": "Attach only the workload-specific permissions required at deployment; no wildcard policy supplied."
+        "design_permissions": "Attach only the workload-specific permissions required at deployment; no wildcard policy supplied.",
+        "zone_spread": "regional"
       },
       "provenance": {
         "kind": "stated",

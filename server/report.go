@@ -6,7 +6,6 @@
 package server
 
 import (
-	"encoding/json"
 	"net/http"
 	"strconv"
 
@@ -138,8 +137,7 @@ func GetReportHandler(store *Store) http.HandlerFunc {
 			w.Write(pdf)
 			return
 		default:
-			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(report)
+			writeJSON(w, report)
 		}
 	}
 }

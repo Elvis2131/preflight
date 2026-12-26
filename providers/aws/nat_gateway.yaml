@@ -19,3 +19,13 @@ unresolved_matters:
   - attribute: subnet_id
     affects: placement
 
+# Losing one availability zone. This is the zonal gateway, placed in a subnet. "A regional NAT gateway
+# automatically expands across Availability Zones based on your workload presence" and has no subnet
+# (docs.aws.amazon.com/vpc/latest/userguide/nat-gateways-regional.html, fetched 2026-12-25). Which zones it has
+# reached is not in a design, so without a subnet the answer stays not_assessable.
+zone_spread:
+  single: true
+  citation: >-
+    Amazon VPC User Guide, "NAT gateway basics": "Each NAT gateway is created in a specific Availability Zone
+    and implemented with redundancy in that zone."
+    docs.aws.amazon.com/vpc/latest/userguide/nat-gateway-basics.html (fetched 2026-12-25).

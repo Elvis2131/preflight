@@ -10,3 +10,19 @@ capability_level: CONFIGURATION
 # PC-178. Observed by a probe against the pinned Floci; see validate/locallab/probe/coverage.json.
 # Probe: Floci stores the resource but carries no real traffic through it in the lab configuration (validate/locallab/probe).
 local_coverage: api_only
+
+# Losing one availability zone. A function attached to a VPC depends on the subnets it names: "If you
+# configure your function to connect to a virtual private cloud (VPC) in your account, specify subnets in
+# multiple Availability Zones to ensure high availability." (same page)
+zone_spread:
+  always: true
+  unless_in_subnets: true
+  citation: >-
+    AWS Lambda Developer Guide, "Resilience in AWS Lambda": "Lambda runs your function in multiple
+    Availability Zones to ensure that it is available to process events in case of a service interruption in
+    a single zone." docs.aws.amazon.com/lambda/latest/dg/security-resilience.html (fetched 2026-12-25).
+
+# Declared but unreadable subnets must not read as "not attached to a VPC".
+unresolved_matters:
+  - attribute: vpc_config.subnet_ids
+    affects: placement

@@ -133,3 +133,73 @@ func TestComputeJourneyFlow_NoIAMCheck_Unaffected(t *testing.T) {
 		t.Fatalf("got Flows=false, want true: %+v", flow)
 	}
 }
+
+// withRole adds an identity whose only policy allows the given action.
+func withRole(ir *core.IR, action string) *core.IR {
+	ir.Nodes = append(ir.Nodes, identityNode("role", identityPolicy("policy",
+		core.PolicyStatement{Sid: "Only", Effect: "Allow", Action: []string{action}, Resource: []string{"*"}},
+	)))
+	return ir
+}
+
+// "internet" is not a component, so the permission step must reuse the hop's own internet trace. It used
+// to look "internet" up as a component and report a deny for every such journey.
+func TestComputeJourneyFlow_IAMCheck_FromTheInternet(t *testing.T) {
+	j := journeyOver(443, core.JourneyInternetSentinel, ttLB)
+	j.IAMCheck = &core.JourneyIAMCheck{PrincipalID: "role", Action: "app:Call", ResourceARN: "*"}
+
+	if flow := core.ComputeJourneyFlow(withRole(canvasIR(t, threeTierDoc(t)), "app:Call"), j, nil); !flow.Flows {
+		t.Errorf("the role is allowed, got blocked: %s", flow.BlockedReason)
+	}
+
+	denied := core.ComputeJourneyFlow(withRole(canvasIR(t, threeTierDoc(t)), "app:Other"), j, nil)
+	if denied.Flows || denied.NotAssessable || !strings.Contains(denied.BlockedReason, "iam_check") {
+		t.Errorf("got %+v, want denied by the permission check", denied)
+	}
+	if strings.Contains(denied.BlockedReason, "resolve_source") {
+		t.Errorf("reason %q treats the internet as a component", denied.BlockedReason)
+	}
+
+	// No such principal in the design: the permission answer is unknown, never a deny.
+	unknown := core.ComputeJourneyFlow(canvasIR(t, threeTierDoc(t)), j, nil)
+	if unknown.Flows || !unknown.NotAssessable || !strings.Contains(unknown.BlockedReason, "iam_check") {
+		t.Errorf("got %+v, want not assessable at the permission check", unknown)
+	}
+}
+
+// The permission step belongs to the source that got through, not to whichever was tried last.
+func TestComputeJourneyFlow_IAMCheck_UsesTheSourceThatGotThrough(t *testing.T) {
+	const app2 = "aws_eks_cluster.app2"
+	doc := withArrow(withSecondApp(threeTierDoc(t), app2), core.EdgeTypeReadsWrites, app2, ttDB)
+	for i, e := range doc.Edges { // app2 loses the security group the database admits
+		if e.From == app2 && e.To == "aws_security_group.app" {
+			doc.Edges[i].To = "aws_security_group.lb"
+		}
+	}
+	j := journeyOver(5432, ttApp+"|"+app2, ttDB)
+	j.IAMCheck = &core.JourneyIAMCheck{PrincipalID: "role", Action: "rds-db:connect", ResourceARN: "*"}
+	if flow := core.ComputeJourneyFlow(withRole(canvasIR(t, doc), "rds-db:connect"), j, nil); !flow.Flows {
+		t.Errorf("%s reaches the database and the role is allowed, got blocked: %s", ttApp, flow.BlockedReason)
+	}
+}
+
+// A call that leaves the design reaches a service whose own policy the design does not hold.
+func TestComputeJourneyFlow_IAMCheck_ToTheInternetIsNotAssessable(t *testing.T) {
+	j := journeyOver(443, ttApp, core.JourneyInternetSentinel)
+	j.IAMCheck = &core.JourneyIAMCheck{PrincipalID: "role", Action: "app:Call", ResourceARN: "*"}
+	flow := core.ComputeJourneyFlow(withRole(canvasIR(t, threeTierDoc(t)), "app:Call"), j, nil)
+	if flow.Flows || !flow.NotAssessable || !strings.Contains(flow.BlockedReason, "iam_check") {
+		t.Errorf("got %+v, want not assessable at the permission check", flow)
+	}
+}
+
+// One undecidable member and one denied member: the journey might still run, so it is not a deny.
+func TestComputeJourneyFlow_UndecidableMemberKeepsTheJourneyUndecided(t *testing.T) {
+	const app2 = "aws_eks_cluster.app2"
+	doc := withArrow(withSecondApp(threeTierDoc(t), app2), core.EdgeTypeRoutesTo, ttLB, app2)
+	doc = withoutArrow(doc, app2, "aws_security_group.app") // app2 now has no security group: unknown
+	flow := core.ComputeJourneyFlow(canvasIR(t, doc), journeyOver(9999, ttLB, ttApp+"|"+app2), nil)
+	if flow.Flows || !flow.NotAssessable || flow.BlockedAt != app2 {
+		t.Errorf("got flows=%v na=%v at %q (%s), want not assessable at %s", flow.Flows, flow.NotAssessable, flow.BlockedAt, flow.BlockedReason, app2)
+	}
+}

@@ -62,7 +62,7 @@ export const flowOf = async (page, journey) => {
   await panel.locator("select").selectOption(journey);
   await page.waitForTimeout(250);
   const lines = (await panel.innerText()).split("\n").map((l) => l.trim()).filter(Boolean);
-  const i = lines.findIndex((l) => /^(Flows end-to-end|Blocked at)/.test(l));
+  const i = lines.findIndex((l) => /^(Flows end-to-end|Blocked at|Could not check)/.test(l));
   return i >= 0 ? lines[i] : "";
 };
 export const sessionLabel = async (page) => (await page.locator('[data-testid="session-label"]').innerText()).trim();

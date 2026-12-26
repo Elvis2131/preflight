@@ -31,12 +31,13 @@ against the template before regenerating — the files are checked-in output, no
 
 ## Known engine behaviour visible in the fixtures (not template bugs)
 
-- `core.BuildFindings` still names golden's own subnet IDs for its two zone-kill findings and
-  its NAT-coverage finding. `three-tier-vpc` uses golden-style IDs so those apply; the two
-  Lambda/DynamoDB templates have no such subnets, so those three findings read
-  `not_assessable` with their stated reason.
-- Zone-kill counts a node contained in several subnets (the ALB) as affected by the loss of
-  any one — the same containment semantics golden/aws has.
+- `core.BuildFindings` still names golden's own subnet IDs for its NAT-coverage finding.
+  `three-tier-vpc` uses golden-style IDs so it applies; in the other templates it reads
+  `not_assessable` with its stated reason.
+- There is one zone-loss finding for each availability zone the subnets use. A template with no
+  subnets has a single one, `finding.zone-kill.unknown-zone`, which reads `not_assessable`.
+- A zone-loss finding counts a node placed in several zones (the ALB) as affected by the loss of
+  any one. Its evidence says which components stop and which keep running in another zone.
 - No `rpo_seconds` requirement is declared, so RPO feasibility is `not_assessable`.
 
 ## Layout

@@ -1,7 +1,7 @@
 {
   "schema_version": "1.4.0",
   "version_number": 1,
-  "version_hash": "sha256:bde34650c3ebdbd76ba7e425c7a98fe6e7595c3dc605c11953149210f79aebd0",
+  "version_hash": "sha256:3c45e19453e3e326bda51795543e0cf4ec0bc50c762b670d8c0af97e3de6a01f",
   "nodes": [
     {
       "id": "aws_vpc.main",
@@ -113,7 +113,8 @@
       "resolution": "known",
       "raw_attributes": {
         "capability_level": "REQUEST_SIMULATION",
-        "network_role": "name_resolution"
+        "network_role": "name_resolution",
+        "zone_spread": "regional"
       },
       "provenance": {
         "kind": "stated",
@@ -128,7 +129,15 @@
         "load_balancer_type": "application"
       },
       "raw_attributes": {
-        "capability_level": "REQUEST_SIMULATION"
+        "capability_level": "REQUEST_SIMULATION",
+        "public_address_flag": {
+          "attribute": "internal",
+          "default_public": true,
+          "public_when": false,
+          "rule": "Elastic Load Balancing API Reference, CreateLoadBalancer: internal load balancers can route requests only from clients with access to the VPC for the load balancer",
+          "when_undeclared": "AWS makes a load balancer internet-facing unless it is told otherwise (\"The default is an Internet-facing load balancer\")"
+        },
+        "public_address_model": "declared_flag"
       },
       "provenance": {
         "kind": "stated",
@@ -164,13 +173,23 @@
       "type": "managed_database",
       "resolution": "known",
       "capability": {
+        "replication_mode": "sync",
+        "failover_mechanism": "Multi-AZ automatic failover to a synchronous standby replica",
         "encryption_mechanism": "true",
         "multi_az_implementation": "true"
       },
       "raw_attributes": {
         "capability_level": "FAILURE_SIMULATION",
         "multi_az": "true",
-        "storage_encrypted": "true"
+        "public_address_flag": {
+          "attribute": "publicly_accessible",
+          "public_when": true,
+          "rule": "Amazon RDS API Reference, CreateDBInstance: a DB instance that isn't publicly accessible has a DNS name that resolves to a private IP address",
+          "when_undeclared": "AWS's own default depends on how the database is created (\"The default behavior when PubliclyAccessible is not specified depends on whether a DBSubnetGroup is specified\")"
+        },
+        "public_address_model": "declared_flag",
+        "storage_encrypted": "true",
+        "zone_spread": "multi_zone"
       },
       "provenance": {
         "kind": "stated",
@@ -206,7 +225,8 @@
       "type": "network_boundary",
       "resolution": "known",
       "raw_attributes": {
-        "capability_level": "NETWORK_BEHAVIOR"
+        "capability_level": "NETWORK_BEHAVIOR",
+        "zone_spread": "single_zone"
       },
       "provenance": {
         "kind": "stated",
@@ -218,7 +238,8 @@
       "type": "network_boundary",
       "resolution": "known",
       "raw_attributes": {
-        "capability_level": "NETWORK_BEHAVIOR"
+        "capability_level": "NETWORK_BEHAVIOR",
+        "zone_spread": "single_zone"
       },
       "provenance": {
         "kind": "stated",

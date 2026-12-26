@@ -14,10 +14,9 @@ import (
 )
 
 // withoutNACLAssociations drops both subnets' NACL association edges from the fully
-// flowing synthetic baseline, and puts both subnets in one VPC node.
+// flowing synthetic baseline (both subnets are in one VPC node).
 func withoutNACLAssociations() *core.IR {
 	ir := buildFlowTestIR(true, true)
-	prov := syntheticProv()
 	var edges []core.Edge
 	for _, e := range ir.Edges {
 		if e.To == "naclA" || e.To == "naclB" {
@@ -25,11 +24,6 @@ func withoutNACLAssociations() *core.IR {
 		}
 		edges = append(edges, e)
 	}
-	ir.Nodes = append(ir.Nodes, rt("vpc", core.NodeTypeNetworkBoundary))
-	edges = append(edges,
-		core.Edge{ID: "v1", Type: core.EdgeTypeContainedIn, From: "subnetA", To: "vpc", Resolution: core.ResolutionKnown, Provenance: prov},
-		core.Edge{ID: "v2", Type: core.EdgeTypeContainedIn, From: "subnetB", To: "vpc", Resolution: core.ResolutionKnown, Provenance: prov},
-	)
 	ir.Edges = edges
 	return ir
 }
@@ -130,7 +124,7 @@ func TestResolveSubnetNACL_DeclaredDefaultsButSubnetVPCUnknown_NotAssessable(t *
 	ir := withoutNACLAssociations()
 	var edges []core.Edge
 	for _, e := range ir.Edges {
-		if e.ID != "v2" {
+		if e.ID != "subnetB-in-vpc" {
 			edges = append(edges, e)
 		}
 	}

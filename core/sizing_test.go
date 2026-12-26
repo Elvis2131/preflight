@@ -2,10 +2,10 @@ package core_test
 
 // PC-115's own acceptance criterion, verbatim: "Test proves capacity/bottleneck logic
 // doesn't read instance count from sizing fields." Structural, not behavioral: parses
-// core/simulate.go and core/workload.go (the only files that touch Workload.Capacity,
-// the real, only source of truth for capacity — PRD §4's own capacity semantics) and
-// confirms neither ever references the Sizing identifier at all — not "happens not to
-// read it today" but "cannot, because it never sees the type."
+// every file that touches Workload.Capacity/NodeCapacityRPS (the real, only source of
+// truth for capacity — PRD §4's own capacity semantics) and confirms none ever
+// references the Sizing identifier at all — not "happens not to read it today" but
+// "cannot, because it never sees the type."
 
 import (
 	"go/ast"
@@ -21,7 +21,7 @@ func TestCapacityLogicNeverReferencesSizing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, file := range []string{"simulate.go", "workload.go"} {
+	for _, file := range []string{"simulate.go", "workload.go", "journey.go", "load.go", "load_findings.go", "latency.go"} {
 		path := filepath.Join(root, file)
 		fset := token.NewFileSet()
 		f, err := parser.ParseFile(fset, path, nil, 0)

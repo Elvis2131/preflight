@@ -30,12 +30,12 @@ code{background:#f1f5f9;padding:0 .2rem}
 <h3>Scorecard status counts</h3>
 <table><tr><th>Status</th><th>Count</th></tr>
 <tr><td>1 of 4 rules on the security groups and NACLs along this journey&#39;s path (every rule on those groups, not only the ones this journey uses) would break it if changed alone</td><td>1</td></tr>
-<tr><td>2 component(s) affected</td><td>1</td></tr>
-<tr><td>4 component(s) affected</td><td>1</td></tr>
+<tr><td>5 component(s) affected</td><td>3</td></tr>
 <tr><td>5 of 7 rules on the security groups and NACLs along this journey&#39;s path (every rule on those groups, not only the ones this journey uses) would break it if changed alone</td><td>1</td></tr>
 <tr><td>consistent: declared public, and a real default route to an internet gateway confirms it</td><td>3</td></tr>
 <tr><td>not_assessable</td><td>3</td></tr>
-<tr><td>satisfied</td><td>7</td></tr>
+<tr><td>satisfied</td><td>8</td></tr>
+<tr><td>unsatisfied</td><td>2</td></tr>
 </table>
 <h3>NFR conformance</h3>
 <p>1 evaluated, 2 not evaluated.</p>
@@ -330,24 +330,34 @@ code{background:#f1f5f9;padding:0 .2rem}
 
 <table><tr><th>Finding</th><th>Trigger</th><th>Detection</th><th>Impact</th><th>Outcome</th></tr>
 <tr>
-<td><code>finding.zone-kill.public-a</code><br>AZ loss: eu-west-1a public subnet</td>
+<td><code>finding.zone-kill.eu-west-1a</code><br>AZ loss: eu-west-1a</td>
 <td>availability zone loss</td>
 <td>modeled</td>
 <td>
-2 component(s) in blast radius; workload criticality &#34;tier1&#34;
+5 component(s) in blast radius; workload criticality &#34;tier1&#34;
 </td>
 <td>
-2 component(s) affected
+5 component(s) affected
 </td>
 </tr><tr>
-<td><code>finding.zone-kill.data-a</code><br>AZ loss: eu-west-1a data subnet</td>
+<td><code>finding.zone-kill.eu-west-1b</code><br>AZ loss: eu-west-1b</td>
 <td>availability zone loss</td>
 <td>modeled</td>
 <td>
-4 component(s) in blast radius; workload criticality &#34;tier1&#34;
+5 component(s) in blast radius; workload criticality &#34;tier1&#34;
 </td>
 <td>
-4 component(s) affected
+5 component(s) affected
+</td>
+</tr><tr>
+<td><code>finding.zone-kill.eu-west-1c</code><br>AZ loss: eu-west-1c</td>
+<td>availability zone loss</td>
+<td>modeled</td>
+<td>
+5 component(s) in blast radius; workload criticality &#34;tier1&#34;
+</td>
+<td>
+5 component(s) affected
 </td>
 </tr><tr>
 <td><code>finding.compliance.nat-gateway-redundancy</code><br>NAT gateway redundancy across public subnets</td>
@@ -499,13 +509,43 @@ satisfied
 <td>
 1 of 4 rules on the security groups and NACLs along this journey&#39;s path (every rule on those groups, not only the ones this journey uses) would break it if changed alone
 </td>
+</tr><tr>
+<td><code>finding.load.bottleneck.aws_db_instance.payments</code><br>Offered load vs. declared capacity: aws_db_instance.payments</td>
+<td>declared peak traffic exceeds this component&#39;s own declared capacity</td>
+<td>modeled</td>
+<td class="not-assessable">
+<span class="reason">not_assessable: impact dimension not evaluated by this structural check</span>
+</td>
+<td>
+unsatisfied
+</td>
+</tr><tr>
+<td><code>finding.load.bottleneck.aws_eks_cluster.payments</code><br>Offered load vs. declared capacity: aws_eks_cluster.payments</td>
+<td>declared peak traffic exceeds this component&#39;s own declared capacity</td>
+<td>modeled</td>
+<td class="not-assessable">
+<span class="reason">not_assessable: impact dimension not evaluated by this structural check</span>
+</td>
+<td>
+unsatisfied
+</td>
+</tr><tr>
+<td><code>finding.load.bottleneck.aws_lb.payments</code><br>Offered load vs. declared capacity: aws_lb.payments</td>
+<td>declared peak traffic exceeds this component&#39;s own declared capacity</td>
+<td>modeled</td>
+<td class="not-assessable">
+<span class="reason">not_assessable: impact dimension not evaluated by this structural check</span>
+</td>
+<td>
+satisfied
+</td>
 </tr></table>
 
 
 <h2>Traffic and capacity</h2>
 
 <table><tr><th>Journey</th><th>Flows</th><th>Blocked at</th><th>Reason</th></tr>
-<tr><td>checkout</td><td>true</td><td></td><td class="reason"></td></tr><tr><td>settlement</td><td>false</td><td>aws_sqs_queue.settlement</td><td class="reason">Blocked at aws_sqs_queue.settlement (route_selection): destination has no resolvable effective route table</td></tr><tr><td>payment-rail</td><td>true</td><td></td><td class="reason"></td></tr>
+<tr><td>checkout</td><td>true</td><td></td><td class="reason"></td></tr><tr><td>settlement</td><td>could not check</td><td>aws_sqs_queue.settlement</td><td class="reason">Blocked at aws_sqs_queue.settlement (route_selection): destination has no resolvable effective route table</td></tr><tr><td>payment-rail</td><td>true</td><td></td><td class="reason"></td></tr>
 </table>
 
 

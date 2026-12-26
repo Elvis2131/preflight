@@ -1,7 +1,7 @@
 {
   "schema_version": "1.4.0",
   "version_number": 1,
-  "version_hash": "sha256:399f19967eba7ae29708dff579cb8b4e51c06059c2f18aa2727ae0f37f3d9743",
+  "version_hash": "sha256:e18924fdb4b69ccb6de83323fb5f67d80280a4939fe5cffd54fbc7b265e55922",
   "nodes": [
     {
       "id": "aws_route53_record.orders",
@@ -9,7 +9,8 @@
       "resolution": "known",
       "raw_attributes": {
         "capability_level": "REQUEST_SIMULATION",
-        "network_role": "name_resolution"
+        "network_role": "name_resolution",
+        "zone_spread": "regional"
       },
       "provenance": {
         "kind": "stated",
@@ -21,7 +22,8 @@
       "type": "compute",
       "resolution": "known",
       "raw_attributes": {
-        "capability_level": "CONFIGURATION"
+        "capability_level": "CONFIGURATION",
+        "zone_spread": "multi_zone"
       },
       "provenance": {
         "kind": "stated",
@@ -37,7 +39,8 @@
       },
       "raw_attributes": {
         "capability_level": "REQUEST_SIMULATION",
-        "server_side_encryption": "true"
+        "server_side_encryption": "true",
+        "zone_spread": "regional"
       },
       "provenance": {
         "kind": "stated",
@@ -53,7 +56,8 @@
       },
       "raw_attributes": {
         "capability_level": "CONFIGURATION",
-        "server_side_encryption": "true"
+        "server_side_encryption": "true",
+        "zone_spread": "regional"
       },
       "provenance": {
         "kind": "stated",

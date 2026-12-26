@@ -44,7 +44,7 @@ import { Inspector } from "./Inspector";
 import { CONTAINER_SIZE, containerRank } from "./containment";
 import { applyCanvasNodeChanges } from "./containerResize";
 import { templateToCanvasState } from "./templateLoader";
-import { MODES, capabilities, type Mode } from "./modes";
+import { MODES, canvasHint, capabilities, type Mode } from "./modes";
 import { AnalyzeView } from "./analyze/AnalyzeView";
 import { CodePrivacyPanel } from "./CodePrivacyPanel";
 import { listTemplates, getTemplate, simulateFaults, evaluateScenarios, deriveCanvas, type ServiceCatalogEntry, type TemplateMeta, type Fault, type ScenarioResult, type SubnetFact } from "./api";
@@ -64,6 +64,7 @@ import { FlowTracePanel } from "./FlowTracePanel";
 import type { DeclaredJourney } from "./workloadTypes";
 import { FLOW_CHECK_JOURNEY_ID, flowNodeOptions, replayPath } from "./flowTrace";
 import { SimulationStatus } from "./SimulationStatus";
+import { DESIGN_CHANGED, loadNote } from "./simulationLabels";
 import { useTrafficPlayback } from "./useTrafficPlayback";
 import { dnsLookupForJourney, trafficHopKey } from "./trafficPlayback";
 import { arrangeServiceView, attachedResources, configurationSummary, replaceAttachment, visibleServiceNodes, type ConfigurationSpec } from "./serviceConfiguration";
@@ -247,7 +248,7 @@ function CanvasInner() {
   const [localToast, setLocalToast] = useState<string | null>(null);
   const localActive = localView?.active ?? false;
   const [showExport, setShowExport] = useState(false);
-  const [liveReport, setLiveReport] = useState<LiveJourney[] | null>(null);
+  const [liveReport, setLiveReport] = useState<{ inputKey: string; journeys: LiveJourney[] } | null>(null);
   const [liveBusy, setLiveBusy] = useState(false);
   const [liveError, setLiveError] = useState<string | null>(null);
   const localPrevStatus = useRef<string | undefined>(undefined);
@@ -263,12 +264,17 @@ function CanvasInner() {
   const [simSummary, setSimSummary] = useState<SimulateResponse | null>(null);
   const [simInputKey, setSimInputKey] = useState<string | null>(null);
   const [simRunKind, setSimRunKind] = useState<"baseline" | "fault">("baseline");
+  const [scenarioResults, setScenarioResults] = useState<{ inputKey: string; version: number; results: ScenarioResult[] } | null>(null);
   const [trafficEnabled, setTrafficEnabled] = useState(false);
   // "Trace a flow": a path the user picked on the spot. UI state only; the path and the verdict come from the
   // server, and nothing here is saved to the workload. inputKey ties it to the design it was checked against.
   const [flowOpen, setFlowOpen] = useState(false);
   const [flowCheck, setFlowCheck] = useState<{ inputKey: string; journey: DeclaredJourney; flow: JourneyFlowResult } | null>(null);
   const flowVersionRef = useRef<{ key: string; version: number } | null>(null);
+  // Counts replaced designs. The trace panel is keyed on it, so a new design starts with an empty panel. A test
+  // reads the ref when it starts: an answer that arrives after its design was replaced is dropped.
+  const [designCount, setDesignCount] = useState(0);
+  const designRef = useRef(0);
   // selectedJourneyID (PC-127): which declared journey the JourneyPanel/canvas
   // highlight currently reflects — independent of selectedNodeID (killing a node and
   // inspecting a journey's flow are separate concerns).
@@ -397,6 +403,29 @@ function CanvasInner() {
     setSimError(null);
   }, [setNodes, setEdges, stopAnimation]);
 
+  // T5: a result belongs to the design it was run on. Replacing the whole design drops every result with it.
+  // (An edit keeps them, marked out of date: see currentSimulation.)
+  const dropResults = useCallback(() => {
+    clearSimulation();
+    setFlowCheck(null);
+    flowVersionRef.current = null;
+    setScenarioResults(null);
+    setLiveReport(null);
+    setLiveError(null);
+    setLatestVersion(null);
+    designRef.current += 1;
+    setDesignCount(designRef.current);
+  }, [clearSimulation]);
+
+  // Every assessment of the design on screen goes through here. A version made for a design that has been
+  // replaced meanwhile never becomes the new design's latest version.
+  const assessDesign = useCallback(async (doc: ReturnType<typeof serialize>, workload: ReturnType<typeof buildWorkload>) => {
+    const design = designRef.current;
+    const assessed = await assessCanvas(sessionIDRef.current, doc, workload);
+    if (designRef.current === design) setLatestVersion(assessed.version_number);
+    return assessed;
+  }, []);
+
   const loadTemplate = useCallback(
     async (id: string) => {
       if (!id) return;
@@ -405,13 +434,9 @@ function CanvasInner() {
       try {
         const t = await getTemplate(id);
         const { nodes: tn, edges: te } = templateToCanvasState(t);
-        stopAnimation();
+        dropResults();
         setSelectedNodeID(null);
-        setSimSummary(null);
-        setSimInputKey(null);
-        setTrafficEnabled(false);
         setSelectedJourneyID(null);
-        setSimError(null);
         setNodes(arrangeServiceView(tn, te).map((n) => n.data.servicePosition ? { ...n, position: n.data.servicePosition } : n));
         setEdges(te);
         setLoadedTemplate(t.meta);
@@ -424,7 +449,7 @@ function CanvasInner() {
         setTemplateLoading(false);
       }
     },
-    [setNodes, setEdges, stopAnimation],
+    [setNodes, setEdges, dropResults],
   );
 
   const requestTemplate = (id: string) => {
@@ -436,7 +461,7 @@ function CanvasInner() {
   };
 
   const clearArchitecture = () => {
-    clearSimulation();
+    dropResults();
     setNodes([]);
     setEdges([]);
     setConnectionPicker(null);
@@ -446,9 +471,6 @@ function CanvasInner() {
     setLoadedTemplate(null);
     setTemplateError(null);
     setWorkloadForm(emptyWorkloadFormValue());
-    setLatestVersion(null);
-    setScenarioResults(null);
-    setScenarioResultsVersion(null);
   };
 
   // applySimResult paints the /simulate response onto the current graph — presentation
@@ -510,6 +532,7 @@ function CanvasInner() {
 
   const killSelectedNode = useCallback(async () => {
     if (!selectedNodeID) return;
+    const design = designRef.current;
     setSimBusy(true);
     setSimError(null);
     try {
@@ -519,20 +542,20 @@ function CanvasInner() {
       // way: assessCanvas/simulateNodeLoss are both thin wrappers, see api.ts).
       const doc = serialize(nodes, edges);
       const workload = buildWorkload(workloadForm);
-      const assessed = await assessCanvas(sessionIDRef.current, doc, workload);
-      setLatestVersion(assessed.version_number);
+      const assessed = await assessDesign(doc, workload);
       const sim = await simulateNodeLoss(
         sessionIDRef.current,
         assessed.version_number,
         selectedNodeID,
       );
+      if (designRef.current !== design) return;
       applySimResult(sim, selectedNodeID, JSON.stringify([doc, workload]));
     } catch (err) {
-      setSimError(describeSimError(err));
+      if (designRef.current === design) setSimError(describeSimError(err));
     } finally {
       setSimBusy(false);
     }
-  }, [selectedNodeID, nodes, edges, workloadForm, applySimResult]);
+  }, [selectedNodeID, nodes, edges, workloadForm, assessDesign, applySimResult]);
 
   // runBaseline (PC-127) is the "before" half of the fault before/after comparison
   // the Card asks for: a real /simulate call with an empty faults list (a genuine
@@ -540,69 +563,69 @@ function CanvasInner() {
   // so the JourneyPanel/canvas highlight can show real flow/utilization even before
   // any node has been killed.
   const runBaseline = useCallback(async () => {
+    const design = designRef.current;
     setSimBusy(true);
     setSimError(null);
     try {
       const doc = serialize(nodes, edges);
       const workload = buildWorkload(workloadForm);
-      const assessed = await assessCanvas(sessionIDRef.current, doc, workload);
-      setLatestVersion(assessed.version_number);
+      const assessed = await assessDesign(doc, workload);
       const sim = await simulateBaseline(sessionIDRef.current, assessed.version_number);
+      if (designRef.current !== design) return null;
       applySimResult(sim, [], JSON.stringify([doc, workload]), "baseline");
       return sim;
     } catch (err) {
-      setSimError(describeSimError(err));
+      if (designRef.current === design) setSimError(describeSimError(err));
       return null;
     } finally {
       setSimBusy(false);
     }
-  }, [nodes, edges, workloadForm, applySimResult]);
+  }, [nodes, edges, workloadForm, assessDesign, applySimResult]);
 
   // Failure Lab scenarios (PC-131). Running assesses the CURRENT design fresh (a new
   // version), then asks the server to simulate the declared faults against it — the
   // canvas only ever names faults, never decides what they break.
-  const [scenarioResults, setScenarioResults] = useState<ScenarioResult[] | null>(null);
-  const [scenarioResultsVersion, setScenarioResultsVersion] = useState<number | null>(null);
-
   const runFaults = useCallback(
     async (faults: Fault[]) => {
+      const design = designRef.current;
       setSimBusy(true);
       setSimError(null);
       try {
         const doc = serialize(nodes, edges);
         const workload = buildWorkload(workloadForm);
-        const assessed = await assessCanvas(sessionIDRef.current, doc, workload);
-        setLatestVersion(assessed.version_number);
+        const assessed = await assessDesign(doc, workload);
         const sim = await simulateFaults(sessionIDRef.current, assessed.version_number, faults);
+        if (designRef.current !== design) return;
         applySimResult(sim, killedTargets(faults), JSON.stringify([doc, workload]));
       } catch (err) {
-        setSimError(describeSimError(err));
+        if (designRef.current === design) setSimError(describeSimError(err));
       } finally {
         setSimBusy(false);
       }
     },
-    [nodes, edges, workloadForm, applySimResult],
+    [nodes, edges, workloadForm, assessDesign, applySimResult],
   );
 
   // rerunAllScenarios re-evaluates every SAVED scenario against the design as it is now:
   // assess the current canvas (a new version), then have the server run each saved
   // definition against that version. Nothing here replays an earlier result.
   const rerunAllScenarios = useCallback(async () => {
+    const design = designRef.current;
     setSimBusy(true);
     setSimError(null);
     try {
       const doc = serialize(nodes, edges);
       const workload = buildWorkload(workloadForm);
-      const assessed = await assessCanvas(sessionIDRef.current, doc, workload);
-      setLatestVersion(assessed.version_number);
-      setScenarioResults(await evaluateScenarios(sessionIDRef.current, assessed.version_number));
-      setScenarioResultsVersion(assessed.version_number);
+      const assessed = await assessDesign(doc, workload);
+      const results = await evaluateScenarios(sessionIDRef.current, assessed.version_number);
+      if (designRef.current !== design) return;
+      setScenarioResults({ inputKey: JSON.stringify([doc, workload]), version: assessed.version_number, results });
     } catch (err) {
-      setSimError(describeSimError(err));
+      if (designRef.current === design) setSimError(describeSimError(err));
     } finally {
       setSimBusy(false);
     }
-  }, [nodes, edges, workloadForm]);
+  }, [nodes, edges, workloadForm, assessDesign]);
 
   // repriceCurrentDesign (PC-123) re-runs assessCanvas against the CURRENT canvas
   // state, no explicit price_snapshot_id — the server's own already-documented
@@ -613,10 +636,9 @@ function CanvasInner() {
   const repriceCurrentDesign = useCallback(async (): Promise<number> => {
     const doc = serialize(nodes, edges);
     const workload = buildWorkload(workloadForm);
-    const assessed = await assessCanvas(sessionIDRef.current, doc, workload);
-    setLatestVersion(assessed.version_number);
+    const assessed = await assessDesign(doc, workload);
     return assessed.version_number;
-  }, [nodes, edges, workloadForm]);
+  }, [nodes, edges, workloadForm, assessDesign]);
 
   const selectedNodeLabel = useMemo(
     () => nodes.find((n) => n.id === selectedNodeID)?.data.label,
@@ -859,6 +881,7 @@ function CanvasInner() {
   // current canvas: which node IDs and which from/to edge pairs to highlight. Purely
   // a lookup against server-returned hop pairs, not a flow computation of its own.
   const currentSimulation = simInputKey === simulationInputKey ? simSummary : null;
+  const simulationStale = simSummary !== null && currentSimulation === null;
   const checkedFlow = selectedJourneyID === FLOW_CHECK_JOURNEY_ID && flowCheck?.inputKey === simulationInputKey ? flowCheck : null;
   const playerJourneys = useMemo(() => flowCheck ? [...journeys, flowCheck.journey] : journeys, [journeys, flowCheck]);
   const selectedFlow = checkedFlow?.flow ?? currentSimulation?.flow_detail.find((f) => f.JourneyID === selectedJourneyID) ?? null;
@@ -887,8 +910,7 @@ function CanvasInner() {
   // design reuses the version it already made.
   const assessForFlow = async () => {
     if (flowVersionRef.current?.key === simulationInputKey) return flowVersionRef.current.version;
-    const assessed = await assessCanvas(sessionIDRef.current, serialize(nodes, edges), buildWorkload(workloadForm));
-    setLatestVersion(assessed.version_number);
+    const assessed = await assessDesign(serialize(nodes, edges), buildWorkload(workloadForm));
     flowVersionRef.current = { key: simulationInputKey, version: assessed.version_number };
     return assessed.version_number;
   };
@@ -897,9 +919,11 @@ function CanvasInner() {
     try { return await findFlowPaths(sessionIDRef.current, await assessForFlow(), start, end); } finally { setSimBusy(false); }
   };
   const checkChosenFlow = async (path: FlowPath, protocol: string, ports: Record<string, number>) => {
+    const design = designRef.current;
     setSimBusy(true);
     let res;
     try { res = await checkFlow(sessionIDRef.current, await assessForFlow(), path.nodes, protocol, ports); } finally { setSimBusy(false); }
+    if (designRef.current !== design) return res;
     const ends = `${labelForNode(path.nodes[0])} → ${labelForNode(path.nodes[path.nodes.length - 1])}`;
     const journey: DeclaredJourney = { id: FLOW_CHECK_JOURNEY_ID, name: `Checked flow: ${ends}`, protocol, port: Object.values(ports)[0] ?? 0, criticality: "",
       path: replayPath(path.nodes, path.hops), hop_ports: ports };
@@ -965,7 +989,7 @@ function CanvasInner() {
   // time only, same "never written back into node state" discipline displayEdges
   // below already applies to severed.
   const authoredVisibleNodes = visibleServiceNodes(nodes, false);
-  const internetHop = trafficVisible ? selectedFlow?.Hops.find((h) => h.From === "internet") : undefined;
+  const internetHop = trafficVisible ? selectedFlow?.Hops?.find((h) => h.From === "internet") : undefined;
   const internetTarget = authoredVisibleNodes.find((n) => n.id === internetHop?.To);
   const dnsTarget = authoredVisibleNodes.find((n) => n.id === architectureDns?.To);
   // The client represents the workload's internet sentinel. Saved DNS intent also
@@ -989,13 +1013,15 @@ function CanvasInner() {
         ...n,
         data: {
           ...n.data,
+          // The marks a fault left on the picture belong to the design it was run on.
+          simState: currentSimulation ? n.data.simState : undefined,
           canResizeContainer: caps.canEditDesign && containerRank(n.data.serviceID) > 0,
           localRun: localActive || localView?.timeline.status !== "idle" ? localView?.timeline.nodes[n.id] : undefined,
           journeyOnPath: journeyNodeIDs.has(n.data.trafficExternal ? "internet" : n.id),
           trafficStep: trafficVisible && activeNodeIDs.has(n.id) ? traffic.index + 1 : undefined,
           trafficDimmed: trafficVisible && !!selectedFlow && !journeyNodeIDs.has(n.data.trafficExternal ? "internet" : n.id),
           utilization: load ? load.Utilization : undefined,
-          notAssessableLoad: load ? load.Capacity === null : false,
+          loadNote: loadNote(load),
           subnetFact: factByNode.get(n.id),
           configurationSummary: configurationSummary(n, nodes, edges),
         },
@@ -1027,22 +1053,23 @@ function CanvasInner() {
     const from = edge.source === internetDisplayID ? "internet" : edge.source;
     const key = trafficHopKey(from, edge.target);
     const onPath = journeyHopKeys.has(key);
+    const severed = !!currentSimulation && !!edge.data?.severed;
     const activeHop = trafficVisible ? traffic.active?.hops.find((h) => trafficHopKey(h.From, h.To) === key) : undefined;
     const activeDns = trafficVisible && traffic.active?.dns && trafficHopKey(traffic.active.dns.From, traffic.active.dns.To) === key;
     const dnsEdge = edge.id === "traffic-display:dns-lookup";
     const aliasEdge = nodes.find((n) => n.id === edge.source)?.data.capability.design_alias === edge.target;
-    const hop = activeHop ?? selectedFlow?.Hops.findLast((h) => trafficHopKey(h.From, h.To) === key);
+    const hop = activeHop ?? selectedFlow?.Hops?.findLast((h) => trafficHopKey(h.From, h.To) === key);
     const step = traffic.steps.findIndex((s) => s.dns ? trafficHopKey(s.dns.From, s.dns.To) === key : s.hops.some((h) => trafficHopKey(h.From, h.To) === key));
     const label = aliasEdge ? "Resolves to ALB address" : edge.id.startsWith("traffic-display:") ? edge.label : edge.data?.edgeType ? EDGE_TYPE_LABELS[edge.data.edgeType] : edge.label;
-    const color = edge.data?.severed ? "var(--danger-ink)" : dnsEdge ? "var(--cyan-ink)" : onPath && hop && !hop.Allowed ? "var(--warning-ink)" : onPath ? "var(--purple-ink)" : "var(--subtle)";
+    const color = severed ? "var(--danger-ink)" : dnsEdge ? "var(--cyan-ink)" : onPath && hop && !hop.Allowed ? hop.NotAssessable ? "var(--muted)" : "var(--warning-ink)" : onPath ? "var(--purple-ink)" : "var(--subtle)";
     return { ...edge, type: "traffic", animated: false,
       label: trafficVisible && onPath ? `${activeHop || activeDns ? traffic.index + 1 : step + 1}. ${label}` : label,
       labelStyle: { fontSize: 10, fontWeight: 500, fill: "var(--ink-secondary)" }, labelBgStyle: { fill: "var(--surface)", stroke: "var(--line)", strokeWidth: 1 }, labelBgBorderRadius: 6, labelBgPadding: [9, 5] as [number, number],
       markerEnd: { type: MarkerType.ArrowClosed, color, width: 18, height: 18 },
       style: { stroke: color, strokeWidth: activeHop || activeDns ? 3.5 : onPath || edge.selected ? 2.5 : 1.7,
-        strokeDasharray: dnsEdge || aliasEdge || edge.data?.severed || onPath && hop && !hop.Allowed ? "6 4" : undefined,
-        opacity: trafficVisible && !onPath && !edge.data?.severed ? 0.25 : 1 },
-      data: { ...edge.data!, traffic: activeHop || activeDns ? { active: true, allowed: activeHop?.Allowed, kind: activeDns ? "dns" as const : undefined, playing: traffic.playing,
+        strokeDasharray: dnsEdge || aliasEdge || severed || onPath && hop && !hop.Allowed ? "6 4" : undefined,
+        opacity: trafficVisible && !onPath && !severed ? 0.25 : 1 },
+      data: { ...edge.data!, traffic: activeHop || activeDns ? { active: true, allowed: activeHop?.Allowed, unchecked: activeHop?.NotAssessable, kind: activeDns ? "dns" as const : undefined, playing: traffic.playing,
         reducedMotion: traffic.reducedMotion, duration: traffic.duration, packetKey: traffic.packetKey } : undefined } };
   });
 
@@ -1083,14 +1110,17 @@ function CanvasInner() {
   // Live journeys (PC-172): assess the design as it is now (so the static answer is for this very
   // design), then ask the server to run the chosen journeys and compare.
   const runJourneysLive = async (ids: string[], request: LiveRequest) => {
+    const design = designRef.current;
     setLiveBusy(true);
     setLiveError(null);
     try {
-      const assessed = await assessCanvas(sessionIDRef.current, serialize(nodes, edges), buildWorkload(workloadForm));
-      setLatestVersion(assessed.version_number);
+      const inputKey = simulationInputKey;
+      const assessed = await assessDesign(serialize(nodes, edges), buildWorkload(workloadForm));
       const out = await runLiveJourneys(sessionIDRef.current, assessed.version_number, ids.map((id) => ({ id, request })));
-      setLiveReport(out.journeys);
+      if (designRef.current !== design) return;
+      setLiveReport({ inputKey, journeys: out.journeys });
     } catch (e) {
+      if (designRef.current !== design) return;
       setLiveError(e instanceof Error ? e.message : String(e));
     } finally {
       setLiveBusy(false);
@@ -1133,7 +1163,7 @@ function CanvasInner() {
       <main className="workspace-main" id="main-content" tabIndex={-1}>
         <header className="workspace-header">
           <div className="workspace-breadcrumb"><span className="header-product">Preflight</span><span aria-hidden>/</span><strong>Architecture workspace</strong></div><span className="header-mode">{MODES.find((m) => m.id === mode)?.label}</span>
-          <span className="session-pill" data-testid="session-label">session {sessionIDRef.current.slice(0, 8)} · {latestVersion === null ? "no version assessed yet" : `latest v${latestVersion}`}</span>
+          <span className="session-pill" data-testid="session-label">session {sessionIDRef.current.slice(0, 8)} · {latestVersion === null ? "design not assessed yet" : `latest v${latestVersion}`}</span>
         </header>
       {showSettings && <SettingsPanel onClose={() => setShowSettings(false)} />}
       {showExport && <ExportRepoDialog sessionID={sessionIDRef.current} canvas={serialize(nodes, edges)} name={workloadForm.name || "Preflight design"} version={latestVersion} onClose={() => setShowExport(false)} />}
@@ -1147,7 +1177,7 @@ function CanvasInner() {
           <LiveJourneysSection
             journeys={(buildWorkload(workloadForm).journeys ?? []).map((j) => ({ id: j.id, name: j.name ?? j.id }))}
             ready={!!localView?.timeline.hasEnvironment && localView.timeline.status === "ready"}
-            busy={liveBusy} report={liveReport} error={liveError}
+            busy={liveBusy} report={liveReport?.journeys ?? null} stale={!!liveReport && liveReport.inputKey !== simulationInputKey} error={liveError}
             onRun={(ids, request) => void runJourneysLive(ids, request)}
             onJumpToNode={(id) => setSelectedNodeID(id)} />
           <details data-testid="local-faults" style={{ borderTop: "1px solid var(--line)", marginTop: 10, paddingTop: 8 }}>
@@ -1232,9 +1262,10 @@ function CanvasInner() {
           </div>
         )}
       </div>
-      {flowOpen && <FlowTracePanel options={flowNodeOptions(doc.nodes)} busy={simBusy} onFindPaths={findPathsForFlow} onCheck={checkChosenFlow} onClose={() => setFlowOpen(false)} />}
+      {flowOpen && <FlowTracePanel key={designCount} options={flowNodeOptions(doc.nodes)} busy={simBusy} designKey={simulationInputKey} onFindPaths={findPathsForFlow} onCheck={checkChosenFlow} onClose={() => setFlowOpen(false)} />}
       {trafficVisible && <TrafficPlayer journeys={playerJourneys} selectedJourneyID={selectedJourneyID} onSelectJourney={selectTrafficJourney}
         flow={selectedFlow} playback={traffic} labelForNode={labelForNode} busy={simBusy}
+        stale={selectedJourneyID === FLOW_CHECK_JOURNEY_ID ? !!flowCheck : simulationStale}
         onFocus={() => void fitCanvas()}
         onClose={() => { traffic.pause(); setTrafficEnabled(false); }} />}
     <div className="workspace">
@@ -1258,6 +1289,7 @@ function CanvasInner() {
       </Palette>}
       <div className="canvas-column">
         {simError ? <div className="status-strip mode-error" role="alert">Simulation could not run: {simError}</div>
+          : simulationStale && !simBusy ? <div className="status-strip results-stale" role="status" data-testid="results-stale">{DESIGN_CHANGED}</div>
           : currentSimulation && <SimulationStatus result={currentSimulation} runKind={simRunKind} labelForNode={labelForNode} animationStep={animStep} journeyLabel={(id) => journeys.find((j) => j.id === id)?.name || id}
             onSetCapacity={() => { traffic.pause(); setMode("design"); setSelectedNodeID(null); setShowWorkloadForm(true); }} />}
         <div className="canvas-stage" data-editable={caps.canEditDesign}
@@ -1320,10 +1352,8 @@ function CanvasInner() {
               <span className="connection-guide-arrow" aria-hidden>↗</span>
               Drag between service ports, then choose a connection type. Click a connection to edit it.
             </span>
-          ) : journeys.length === 0 && caps.canRunBaseline ? (
-            <span>Add a journey in Design → Workload to run a baseline.</span>
           ) : (
-            <span>Select a service on the canvas to inspect a failure.</span>
+            <span data-testid="canvas-hint">{canvasHint(mode, journeys.length > 0)}</span>
           )}
           <span className="canvas-count">{authoredVisibleNodes.length} services · {visibleEdges.length} connections{nodes.length > authoredVisibleNodes.length ? ` · ${nodes.length - authoredVisibleNodes.length} settings` : ""}</span>
         </div>
@@ -1393,8 +1423,9 @@ function CanvasInner() {
             busy={simBusy}
             onRun={(f) => void runFaults(f)}
             onRerunAll={() => void rerunAllScenarios()}
-            results={scenarioResults}
-            resultsVersion={scenarioResultsVersion}
+            results={scenarioResults?.results ?? null}
+            resultsVersion={scenarioResults?.version ?? null}
+            resultsStale={!!scenarioResults && scenarioResults.inputKey !== simulationInputKey}
           />
         </div>
       )}
@@ -1402,9 +1433,11 @@ function CanvasInner() {
         <div style={{ width: 320, borderLeft: "1px solid var(--line)", overflowY: "auto" }}>
           <JourneyPanel
             journeys={journeys}
-            flowDetail={currentSimulation?.flow_detail ?? []}
+            flowDetail={currentSimulation ? currentSimulation.flow_detail ?? [] : null}
+            stale={simulationStale}
             latency={currentSimulation?.latency}
-            load={currentSimulation?.load ?? []}
+            load={currentSimulation?.load ?? null}
+            labelForNode={labelForNode}
             selectedJourneyID={selectedJourneyID}
             onSelectJourney={selectTrafficJourney}
           />

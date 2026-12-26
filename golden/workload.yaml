@@ -30,16 +30,13 @@ requirements:
     value: 0
     priority: hard
 
-# Per-node-type declared capacity. "app_node_rps" is PRE-EXISTING and load-bearing —
-# core/simulate.go's own /simulate capacity check hardcodes exactly that key (do not
-# rename or remove it; core/simulate_golden_test.go depends on it being declared here).
-# The rest are new, added under PC-124's own recorded convention
-# (core.JourneyCapacityKey: a node's canonical NodeType string, suffixed "_rps") so the
-# "checkout" journey below can be fully assessed — a second, more general key scheme
-# living alongside the older single-purpose one, not a second CAPACITY CONCEPT (the
-# Card's own instruction was against a second field, not a second key name). Every
-# OTHER node type (object_store, identity, external_dependency, ...) stays undeclared,
-# so a capacity check against one of those is still correctly capacity_unknown.
+# Per-node-type declared capacity, keyed by the node's canonical type plus "_rps"
+# (core.JourneyCapacityKey). "app_node_rps" covers every compute and container component
+# whose type has no entry of its own; here container_workload_rps states the same 500, so
+# either one alone would give the same results (core/journey.go, resolveNodeCapacity). A
+# single component's own value would go in node_capacity_rps. Every OTHER node type
+# (object_store, identity, external_dependency, ...) stays undeclared, so a capacity check
+# against one of those is still correctly capacity_unknown.
 capacity:
   app_node_rps: 500
   dns_rps: 1000

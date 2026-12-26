@@ -35,3 +35,13 @@ unresolved_matters:
   - attribute: vpc_security_group_ids
     affects: security_groups
 
+# Losing one availability zone. An instance is in one subnet, so in one zone, even when a canvas draws it in
+# several.
+zone_spread:
+  single: true
+  citation: >-
+    Amazon EC2 User Guide, "Regions and Zones", Instances in Availability Zones: "you can either select a subnet
+    from one of the Availability Zones or let us choose a subnet for you."
+    docs.aws.amazon.com/AWSEC2/latest/UserGuide/using-regions-availability-zones.html. Amazon VPC User Guide,
+    "Subnet basics": "Each subnet must reside entirely within one Availability Zone and cannot span zones."
+    docs.aws.amazon.com/vpc/latest/userguide/configure-subnets.html (both fetched 2026-12-25).

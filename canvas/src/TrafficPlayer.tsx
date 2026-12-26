@@ -1,7 +1,8 @@
 import type { JourneyFlowResult } from "./api";
 import type { DeclaredJourney } from "./workloadTypes";
 import type { TrafficPlayback } from "./useTrafficPlayback";
-import { trafficStepStopped } from "./trafficPlayback";
+import { trafficStepStopped, trafficStepUnchecked } from "./trafficPlayback";
+import { DESIGN_CHANGED, flowLabel, uncheckedReason } from "./simulationLabels";
 
 interface Props {
   journeys: DeclaredJourney[];
@@ -13,11 +14,18 @@ interface Props {
   onClose: () => void;
   onFocus: () => void;
   busy: boolean;
+  // There is a result for this journey, but the design has changed since.
+  stale?: boolean;
 }
 
-export function TrafficPlayer({ journeys, selectedJourneyID, onSelectJourney, flow, playback: p, labelForNode, onClose, onFocus, busy }: Props) {
+export function TrafficPlayer({ journeys, selectedJourneyID, onSelectJourney, flow, playback: p, labelForNode, onClose, onFocus, busy, stale }: Props) {
   const stopped = trafficStepStopped(p.active);
+  const unchecked = trafficStepUnchecked(p.active);
   const dns = p.active?.dns;
+  // The server's answer for the whole journey, whenever the hop on screen does not already give it: the replay
+  // is over, no hop could be shown, or every hop passed and something the hops rely on is in doubt.
+  const shownOnHop = p.steps.some(flow?.NotAssessable ? trafficStepUnchecked : trafficStepStopped);
+  const answer = flow && !flow.Flows && (p.complete || !shownOnHop) ? flowLabel(flow, labelForNode) : null;
   return (
     <section className="traffic-player" aria-label="Traffic playback" data-testid="traffic-player">
       <div className="traffic-player-controls">
@@ -42,15 +50,16 @@ export function TrafficPlayer({ journeys, selectedJourneyID, onSelectJourney, fl
         <span className="traffic-playback-note">{p.reducedMotion ? "Reduced motion · use Next hop" : "Visual replay · not network timing"}</span>
         <button className="traffic-close" aria-label="Close traffic playback" onClick={onClose}>×</button>
       </div>
-      <div className={`traffic-player-progress${stopped ? " traffic-stopped" : ""}`} data-testid="traffic-progress" aria-live="polite">
-        <strong>{busy ? "Checking traffic…" : !flow ? "Run a baseline to check this journey." : !p.steps.length ? flow.BlockedReason || "No traffic hops returned." : p.complete ? "Replay complete" : `${dns ? "DNS lookup" : stopped ? "Stopped at hop" : "Hop"} ${p.index + 1} of ${p.steps.length}`}</strong>
+      <div className={`traffic-player-progress${unchecked ? " traffic-unchecked" : stopped ? " traffic-stopped" : ""}`} data-testid="traffic-progress" aria-live="polite">
+        <strong>{busy ? "Checking traffic…" : !flow ? (stale ? DESIGN_CHANGED : "Run a baseline to check this journey.") : !p.steps.length ? "No traffic hops returned." : p.complete ? "Replay complete" : `${dns ? "DNS lookup" : unchecked ? "Could not check hop" : stopped ? "Stopped at hop" : "Hop"} ${p.index + 1} of ${p.steps.length}`}</strong>
         {p.active && <span className="traffic-current-hop">{dns ? `${labelForNode(dns.From)} → ${labelForNode(dns.To)}` : p.active.hops.map((h) => `${labelForNode(h.From)} → ${labelForNode(h.To)}`).join(" · ")}</span>}
         <div className="traffic-step-buttons" aria-label="Playback hops">
-          {p.steps.map((s, i) => <button key={i} aria-label={`Show hop ${i + 1}`} title={s.dns ? "DNS lookup · declared architecture" : "Traffic check · simulation result"} aria-current={p.index === i ? "step" : undefined} className={trafficStepStopped(s) ? "stopped" : ""} onClick={() => p.goTo(i)} disabled={busy}>{i + 1}</button>)}
+          {p.steps.map((s, i) => <button key={i} aria-label={`Show hop ${i + 1}`} title={s.dns ? "DNS lookup · declared architecture" : "Traffic check · simulation result"} aria-current={p.index === i ? "step" : undefined} className={trafficStepUnchecked(s) ? "unchecked" : trafficStepStopped(s) ? "stopped" : ""} onClick={() => p.goTo(i)} disabled={busy}>{i + 1}</button>)}
         </div>
       </div>
       {dns && <p className="traffic-dns-note">DNS lookup via the client's resolver returns the load balancer's address. This step illustrates the declared architecture; DNS resolution is not assessed. The HTTPS request follows separately.</p>}
-      {p.active?.hops.filter((h) => !h.Allowed).map((h, i) => <p className="traffic-hop-reason" key={i}>{h.Reason}</p>)}
+      {p.active?.hops.filter((h) => !h.Allowed).map((h, i) => <p className={`traffic-hop-reason${h.NotAssessable ? " unchecked" : ""}`} key={i}>{h.NotAssessable ? `Could not check: ${uncheckedReason(h.Reason)}` : h.Reason}</p>)}
+      {answer && <p className={`traffic-hop-reason${answer.tone === "unknown" ? " unchecked" : ""}`} data-testid="traffic-answer">{answer.text}{flow?.Degraded ? ` The declared fallback flows: ${flow.DegradedVia}.` : ""}</p>}
     </section>
   );
 }

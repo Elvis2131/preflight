@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { JourneyFlowResult, JourneyHopFlow } from "./api";
-import { dnsLookupForJourney, trafficHopKey, trafficSteps, trafficStepCanPlay, trafficStepStopped } from "./trafficPlayback";
+import { dnsLookupForJourney, trafficHopKey, trafficSteps, trafficStepCanPlay, trafficStepStopped, trafficStepUnchecked } from "./trafficPlayback";
 import type { CanvasNode } from "./types";
 import type { DeclaredJourney } from "./workloadTypes";
 
@@ -21,6 +21,21 @@ describe("traffic replay projects only returned hop results", () => {
     const result = flow([hop("internet", "lb", 1), hop("lb", "app", 2, false), hop("internet", "fallback", 1)]);
     expect(trafficSteps(result).map((s) => s.hops[0].To)).toEqual(["lb", "app", "fallback"]);
     expect(trafficSteps(null)).toEqual([]);
+  });
+  it("tells a hop the server could not decide from one it denied", () => {
+    const denied = hop("lb", "app", 1, false);
+    const undecided: JourneyHopFlow = { ...hop("lb", "fn", 1, false), NotAssessable: true };
+    expect(trafficStepUnchecked({ hops: [undecided] })).toBe(true);
+    expect(trafficStepStopped({ hops: [undecided] })).toBe(true); // the replay goes no further either way
+    expect(trafficStepUnchecked({ hops: [denied] })).toBe(false);
+    // One undecided branch is enough for the request to have got through, so the server calls the journey
+    // undecided too. The denied branch still shows its own marker and reason.
+    expect(trafficStepUnchecked({ hops: [denied, undecided] })).toBe(true);
+    expect(trafficStepUnchecked({ hops: [hop("lb", "app", 1), undecided] })).toBe(false); // one branch passed
+    expect(trafficStepUnchecked(null)).toBe(false);
+  });
+  it("has no steps for a journey that stopped before its first hop (the server sends null hops)", () => {
+    expect(trafficSteps({ ...flow([]), Hops: null }, { From: "internet", To: "dns", ResolvesTo: "lb" })).toEqual([]);
   });
   it("retains the final backend gate when authorization rejects an otherwise allowed network hop", () => {
     const network = hop("app", "db", 1);
@@ -45,7 +60,7 @@ describe("traffic replay projects only returned hop results", () => {
     expect(steps.slice(1)).toEqual(trafficSteps(result));
     expect(trafficStepStopped(steps[2])).toBe(true);
     expect(JSON.stringify(result)).toBe(before);
-    expect(result.Hops.some((h) => h.From === "dns" || h.To === "dns")).toBe(false);
+    expect(result.Hops?.some((h) => h.From === "dns" || h.To === "dns")).toBe(false);
     expect(dnsLookupForJourney(savedNodes, { ...journey, path: ["lb", "app"] })).toBeNull();
     expect(dnsLookupForJourney(savedNodes, { ...journey, path: ["internet", "other-lb"] })).toBeNull();
     expect(dnsLookupForJourney([{ ...savedNodes[0], capability: { design_alias: "lb" } }], journey)).toBeNull();

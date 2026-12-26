@@ -32,16 +32,16 @@ func TestExportFISAndLitmus_AgainstGoldenAWSBundle(t *testing.T) {
 	var zoneKillFinding core.Finding
 	found := false
 	for _, f := range findings {
-		if f.ID == "finding.zone-kill.public-a" {
+		if f.ID == "finding.zone-kill.eu-west-1a" {
 			zoneKillFinding = f
 			found = true
 		}
 	}
 	if !found {
-		t.Fatal("expected finding.zone-kill.public-a in the real golden findings")
+		t.Fatal("expected finding.zone-kill.eu-west-1a in the real golden findings")
 	}
 
-	fisProv := core.NewProvenance(core.KindDerived, "exporters:fis:finding.zone-kill.public-a")
+	fisProv := core.NewProvenance(core.KindDerived, "exporters:fis:finding.zone-kill.eu-west-1a")
 	fisExp, err := exporters.ExportFIS(zoneKillFinding, result.IR, fisProv)
 	if err != nil {
 		t.Fatalf("ExportFIS against the real golden bundle: %v", err)
@@ -50,7 +50,7 @@ func TestExportFISAndLitmus_AgainstGoldenAWSBundle(t *testing.T) {
 	// "Runs without manual editing" — checked as structural completeness: every
 	// required FIS field present, real values (not empty strings/placeholders that
 	// would need filling in before this is even syntactically submittable), and the
-	// AZ actually matches golden/aws/network.tf's own real public_a subnet.
+	// AZ actually matches the finding's own zone in golden/aws/network.tf.
 	var fisParsed map[string]any
 	if err := json.Unmarshal([]byte(fisExp.Content), &fisParsed); err != nil {
 		t.Fatalf("FIS Content is not valid JSON: %v", err)
@@ -64,7 +64,7 @@ func TestExportFISAndLitmus_AgainstGoldenAWSBundle(t *testing.T) {
 		if fm["path"] == "Placement.AvailabilityZone" {
 			values := fm["values"].([]any)
 			if values[0] != "eu-west-1a" {
-				t.Errorf("AZ = %v, want eu-west-1a (golden/aws/network.tf's own public_a subnet)", values[0])
+				t.Errorf("AZ = %v, want eu-west-1a (the zone the finding is about, from golden/aws/network.tf)", values[0])
 			}
 			azFound = true
 		}
@@ -76,7 +76,7 @@ func TestExportFISAndLitmus_AgainstGoldenAWSBundle(t *testing.T) {
 		t.Error("FIS export has zero Provenance")
 	}
 
-	litmusProv := core.NewProvenance(core.KindDerived, "exporters:litmus:finding.zone-kill.public-a")
+	litmusProv := core.NewProvenance(core.KindDerived, "exporters:litmus:finding.zone-kill.eu-west-1a")
 	litmusExp, err := exporters.ExportLitmus(zoneKillFinding, result.IR, litmusProv)
 	if err != nil {
 		t.Fatalf("ExportLitmus against the real golden bundle: %v", err)

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { describeSimError, type FlowCheckResponse, type FlowPath, type FlowPathsResponse } from "./api";
 import { collectPorts, INTERNET_ID, suggestedPorts, type FlowNodeOption } from "./flowTrace";
+import { DESIGN_CHANGED, flowLabel } from "./simulationLabels";
 
 // "Trace a flow": pick where traffic starts and where it should end, with no journey declared first.
 // The server finds the connections the design draws between the two and gives the verdict; this panel only
@@ -8,15 +9,17 @@ import { collectPorts, INTERNET_ID, suggestedPorts, type FlowNodeOption } from "
 interface Props {
   options: FlowNodeOption[];
   busy: boolean;
+  // Identifies the design on screen. A path or verdict found for a different one is out of date.
+  designKey: string;
   onFindPaths: (start: string, end: string) => Promise<FlowPathsResponse>;
   onCheck: (path: FlowPath, protocol: string, ports: Record<string, number>) => Promise<FlowCheckResponse>;
   onClose: () => void;
 }
 
-export function FlowTracePanel({ options, busy, onFindPaths, onCheck, onClose }: Props) {
+export function FlowTracePanel({ options, busy, designKey, onFindPaths, onCheck, onClose }: Props) {
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
-  const [found, setFound] = useState<FlowPathsResponse | null>(null);
+  const [result, setResult] = useState<{ designKey: string; found: FlowPathsResponse } | null>(null);
   const [pathIndex, setPathIndex] = useState(0);
   const [typed, setTyped] = useState<Record<string, string>>({});
   const [protocol, setProtocol] = useState("tcp");
@@ -25,18 +28,21 @@ export function FlowTracePanel({ options, busy, onFindPaths, onCheck, onClose }:
   const [working, setWorking] = useState(false);
 
   const label = (id: string) => (id === INTERNET_ID ? "Internet clients" : options.find((o) => o.id === id)?.label ?? id);
+  const stale = result !== null && result.designKey !== designKey;
+  const found = result && !stale ? result.found : null;
   const path = found?.paths[pathIndex] ?? null;
   const { ports, missing } = path ? collectPorts(path.hops, typed) : { ports: {}, missing: null };
   const idle = busy || working;
+  const answer = found && verdict ? flowLabel(verdict.flow, label) : null;
 
   const choosePath = (p: FlowPath, index: number) => { setPathIndex(index); setTyped(suggestedPorts(p.hops)); setVerdict(null); };
-  const reset = () => { setFound(null); setVerdict(null); setError(null); };
+  const reset = () => { setResult(null); setVerdict(null); setError(null); };
 
   const find = async () => {
     setWorking(true); reset();
     try {
       const res = await onFindPaths(start, end);
-      setFound(res);
+      setResult({ designKey, found: res });
       choosePath(res.paths[0] ?? { nodes: [], hops: [] }, 0);
     } catch (err) {
       setError(describeSimError(err));
@@ -84,6 +90,7 @@ export function FlowTracePanel({ options, busy, onFindPaths, onCheck, onClose }:
       </div>
 
       {error && <p className="flow-trace-error" role="alert">{error}</p>}
+      {stale && <p className="flow-trace-none" data-testid="flow-stale" role="status">{DESIGN_CHANGED}</p>}
       {found && found.paths.length === 0 && <p className="flow-trace-none" data-testid="flow-no-path" role="status">{found.reason}</p>}
 
       {found && found.paths.length > 1 && (
@@ -114,11 +121,7 @@ export function FlowTracePanel({ options, busy, onFindPaths, onCheck, onClose }:
         </div>
       )}
 
-      {verdict && (
-        <p className={`flow-trace-verdict ${verdict.flow.Flows ? "flows" : "blocked"}`} data-testid="flow-verdict" role="status">
-          {verdict.flow.Flows ? "Flows end to end." : `Does not flow: ${verdict.flow.BlockedReason || `blocked at ${label(verdict.flow.BlockedAt)}`}`}
-        </p>
-      )}
+      {answer && <p className="flow-trace-verdict" data-tone={answer.tone} data-testid="flow-verdict" role="status">{answer.text}</p>}
     </section>
   );
 }

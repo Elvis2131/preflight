@@ -205,8 +205,7 @@ func GetCodePrivacyHandler(store *Store) http.HandlerFunc {
 			writeError(w, err)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(st)
+		writeJSON(w, st)
 	}
 }
 
@@ -257,17 +256,14 @@ func SetConsentHandler(store *Store) http.HandlerFunc {
 			writeError(w, err)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(st)
+		writeJSON(w, st)
 	}
 }
 
 // writeDisclosureChanged is the 409 for a grant made against a disclosure no longer in force.
 // It is the usual error body plus the disclosure the user must read before agreeing again.
 func writeDisclosureChanged(w http.ResponseWriter, d codeprivacy.Disclosure) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusConflict)
-	json.NewEncoder(w).Encode(struct {
+	writeJSONStatus(w, http.StatusConflict, struct {
 		errorBody
 		Disclosure codeprivacy.Disclosure `json:"disclosure"`
 	}{errorBody{Code: codeprivacy.CodeDisclosureChanged,
@@ -307,8 +303,7 @@ func ListCodeRunsHandler(store *Store) http.HandlerFunc {
 		for _, run := range runs {
 			out = append(out, run.Summary())
 		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(out)
+		writeJSON(w, out)
 	}
 }
 
@@ -321,7 +316,6 @@ func GetCodeRunHandler(store *Store) http.HandlerFunc {
 			writeError(w, err)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(run)
+		writeJSON(w, run)
 	}
 }

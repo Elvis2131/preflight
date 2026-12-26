@@ -11,6 +11,79 @@ stamped by `cmd/gen-contracts` — check that field against this file, not the o
 around, since a schema file is regenerated output, not hand-edited.
 
 
+## workload.schema.json 1.7.0 — 2026-12-25 (per-component capacity; only a name and a region are required; numbers are checked)
+
+**Change to `workload.schema.json` only: one new field, some fields relaxed, some values tightened.**
+
+Added: optional `node_capacity_rps`, a map from a component ID to the requests per second that component can
+carry. A component's capacity is now found the same way everywhere (surviving capacity, utilisation, latency):
+its `node_capacity_rps` entry, then `capacity["<type>_rps"]`, then `capacity["app_node_rps"]` for compute and
+container components, otherwise unknown. An entry for a component the design does not have is refused by the
+server (422 `invalid_workload`), because a typo would otherwise fall back to the type's value unnoticed.
+
+Relaxed: `criticality`, `data_classification`, `compliance_profiles` and `requirements` may be left out, and a
+preference no longer needs a `rank`. With no criticality, a finding's impact is `not_assessable`.
+
+Tightened: every `capacity` value must be greater than 0 (0 and negative values used to produce an empty
+answer); `peak_rps`, `steady_rps`, `avg_request_bytes` and `avg_response_bytes` must be 0 or more. The server also
+refuses `.inf`/`.nan` anywhere YAML allows them, a negative `service_time_ms`, `rpo_seconds`, `rto_seconds`,
+`availability.target` or `monthly_cost_budget_usd`, a capacity below 1e-9 or any of these amounts above 1e15 (the
+arithmetic would stop giving a number), and a journey step that names no component (such as `"|"`).
+
+**Migration**: a document written against 1.6.0 needs no change unless it declares a capacity of 0 or less (delete
+the entry: absent means unknown) or another value listed above. A reader must accept the four optional fields
+being absent. Three results change for an unchanged document:
+- `app_node_rps` alone now also gives utilisation and latency for the app tier, and surviving capacity now counts
+  compute components (EC2, Lambda) as well as containers and uses each one's own value.
+- `rpo_seconds` missed as a `preference` is reported as `trade_off`, not `unsatisfied`.
+- `rpo_seconds`, `rto_seconds`, `availability.target` and `monthly_cost_budget_usd` written as text (`"60"`,
+  `"60s"`) are reported as not a number. They are still accepted and never parsed; send a number.
+
+## report.schema.json 1.11.0 — 2026-12-25 (scenario results gain traffic; faults gain zone_loss; a component load may have no capacity or utilisation)
+
+**Change to `report.schema.json` only: one new required field, two fields relaxed.**
+
+`ScenarioResult` gains a required `traffic`: what the scenario does to the declared journeys, as an
+assessment envelope. Its assessed value is `all_journeys_flow`, `some_journeys_broken` (including a journey
+left with only its declared fallback) or `all_journeys_broken`. It is `not_assessable`, with the reason, when
+no journey is declared, when a journey was already blocked, or when one that could not be decided would change
+the answer.
+
+`verdict` keeps its values and its place, but it now has a stated meaning: the drawn connections between
+services only. It does not look at ports, security groups, network ACLs or routes, so `unaffected` never
+meant "traffic still flows"; read `traffic` for that. It is `not_assessable` for a design that draws no
+traffic connection (Terraform), unless the fault removes every entry point or everything. Before, containment
+and security-group links counted as connections, so such a design could read `unaffected` or `degraded` with
+nothing to base it on. It is also `not_assessable` when a lost service lies outside every path from an entry
+point, such as a function drawn as reading from a queue: the design does not say what relied on it.
+`severed_paths` no longer lists a store that nothing was connected to, and `cascade` no longer lists subnets,
+route tables and the like that were only "reachable" through those links. `unchecked_journeys` also names a
+journey that flowed before the fault when what happens to it under the fault could not be decided; such a
+journey used to be in `failed_journeys`.
+
+`Fault.type` accepts `zone_loss`, with `target` naming an availability zone the design's subnets use. Everything
+placed only in that zone is lost together; a component also placed in another zone keeps running, and how much
+capacity it has left is reported as not known. So does a service its provider runs across zones, wherever it is
+drawn. A design whose subnets state no zone gets `not_assessable`.
+`Fault.type` and `Fault.target` now carry descriptions listing what they accept; both are still plain strings.
+
+Finding IDs changed (no schema change): `finding.zone-kill.public-a` and `finding.zone-kill.data-a`, which each
+lost one subnet, are replaced by one `finding.zone-kill.<zone>` for each zone the subnets use, for example
+`finding.zone-kill.eu-west-1a`. A design with no zone, or with a subnet whose zone is not stated, also gets
+`finding.zone-kill.unknown-zone`, which is `not_assessable`. Comparing a stored version from before this change
+with a new one lists the two old IDs as gone and the new ones as added.
+
+In `traffic.load`, `Capacity` and `Utilization` may be `null`. The list now also contains components that
+receive traffic but could not be assessed, after the assessed ones, each with `NotAssessableReason`. Before, they were left out, so a component with no declared capacity looked as if
+nothing reached it. `Capacity` can be a number while `Utilization` is `null`: more traffic may arrive than could be
+counted (it could not be followed, it took a fallback path, or its journey declares no `peak_rps`), and `OfferedRPS`
+is then the part that is certain. DNS records are not listed: they are looked up, not sent the request.
+
+**Migration**: scenario results are computed when a report is requested and never stored, so there is no
+stored document to convert. A reader that validates a saved 1.10.0 report with scenarios against 1.11.0 must
+add `traffic`; a reader that only displays reports can treat a missing `traffic` as "not reported". A reader
+must also handle `null` in `Capacity` and `Utilization`, and must not treat it as 0.
+
 ## report.schema.json 1.10.0 — 2026-10-14 (PC-176: Report.local_run added)
 
 **Additive change to `report.schema.json` only.** `Report` gains optional `local_run`: the local lab's

@@ -93,10 +93,10 @@ export function GoldenNode({ data, selected }: NodeProps<GoldenNodeType>) {
   // legible) — a journey highlight must never mask that a node is also killed.
   const journeyRing = data.journeyOnPath ? "0 0 0 3px var(--purple-ink)" : undefined;
   const baseShadow = journeyRing ?? "0 2px 0 var(--line), 0 3px 5px rgba(24,32,51,0.04)";
-  // notAssessableLoad (PC-127): a diagonal hatch, distinct from any simState color,
-  // for a component core.ComponentLoad itself marked not_assessable (no declared
-  // capacity) — never silently shown as 0% utilized.
-  const hatch = data.notAssessableLoad
+  // loadNote (PC-127): a diagonal hatch, distinct from any simState color, for a
+  // component core.ComponentLoad gave no utilisation for (no declared capacity, or not
+  // all of its traffic could be counted) — never silently shown as 0% utilized.
+  const hatch = data.loadNote
     ? {
         backgroundImage:
           "repeating-linear-gradient(45deg, var(--line), var(--line) 4px, var(--surface-soft) 4px, var(--surface-soft) 8px)",
@@ -153,8 +153,8 @@ export function GoldenNode({ data, selected }: NodeProps<GoldenNodeType>) {
           />
         </div>
       )}
-      {data.notAssessableLoad && (
-        <div style={{ fontSize: 9, color: "var(--subtle)", marginTop: 2 }}>utilization not_assessable</div>
+      {data.loadNote && (
+        <div style={{ fontSize: 10, color: "var(--muted)", padding: "2px 12px 6px" }}>{data.loadNote}</div>
       )}
       <Handle type="source" position={Position.Bottom} />
       {data.trafficExternal && <Handle type="source" position={Position.Right} id="dns-query" />}

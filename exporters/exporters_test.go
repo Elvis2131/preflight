@@ -191,3 +191,20 @@ func TestExportLitmus_And_ExportFIS_HaveDistinctProvenanceFromEachOther(t *testi
 		t.Error("expected FIS and Litmus exports to carry distinct provenance sources, not the same one copy-pasted")
 	}
 }
+
+// The finding about a zone that is not known can name a database that states a zone of its own. That is not the
+// zone the finding is about, so no experiment may be aimed at it.
+func TestExport_UnknownZone_IsNotTheZoneOfADatabase(t *testing.T) {
+	finding := syntheticZoneKillFinding()
+	finding.ID, finding.Title = "finding.zone-kill.unknown-zone", "Loss of an availability zone that is not known"
+	finding.Dimensions.AffectedComponents = []string{"aws_db_instance.d"}
+	ir := syntheticIRWithAZ("eu-test-1a")
+	ir.Nodes[0].ID, ir.Nodes[0].Type = "aws_db_instance.d", core.NodeTypeManagedDatabase
+	prov := core.NewProvenance(core.KindDerived, "test")
+	if exp, err := exporters.ExportFIS(finding, ir, prov); err == nil {
+		t.Errorf("FIS experiment = %s, want an error", exp.Content)
+	}
+	if exp, err := exporters.ExportLitmus(finding, ir, prov); err == nil {
+		t.Errorf("Litmus experiment = %s, want an error", exp.Content)
+	}
+}

@@ -111,8 +111,7 @@ func SaveScenarioHandler(store *Store) http.HandlerFunc {
 			writeError(w, err)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(sc)
+		writeJSON(w, sc)
 	}
 }
 
@@ -124,8 +123,7 @@ func ListScenariosHandler(store *Store) http.HandlerFunc {
 			writeError(w, err)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(list)
+		writeJSON(w, list)
 	}
 }
 
@@ -181,7 +179,6 @@ func EvaluateScenariosHandler(store *Store) http.HandlerFunc {
 			writeError(w, err)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(res)
+		writeJSON(w, res)
 	}
 }

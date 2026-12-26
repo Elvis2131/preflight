@@ -154,3 +154,103 @@ func TestLocalCoverage_OnlyRealBackendAllowsALiveVerdict(t *testing.T) {
 		}
 	}
 }
+
+// A declared public-address flag is a fact a verdict rests on, so it must be complete and cited, and a
+// value ingest cannot read must be recorded rather than read as "not declared".
+func TestValidate_PublicAddressFlag(t *testing.T) {
+	yes := true
+	base := func() ResourceMapping {
+		return ResourceMapping{
+			ResourceType: "x_lb", NodeType: core.NodeTypeLoadBalancer, CapabilityLevel: core.CapabilityRequestSimulation, LocalCoverage: LocalAPIOnly,
+			PublicAddressModel: PublicAddressDeclaredFlag,
+			PublicAddressFlag:  &PublicAddressFlag{Attribute: "open", PublicWhen: &yes, WhenUndeclared: "why", Rule: "source"},
+			UnresolvedMatters:  []UnresolvedMatter{{Attribute: "open", Affects: core.AffectsExposure, Value: true}},
+		}
+	}
+	if err := base().validate(); err != nil {
+		t.Fatalf("a complete flag was rejected: %v", err)
+	}
+	for name, breakIt := range map[string]func(*ResourceMapping){
+		"unknown model":              func(m *ResourceMapping) { m.PublicAddressModel = "guess" },
+		"model without its flag":     func(m *ResourceMapping) { m.PublicAddressFlag = nil },
+		"flag without its model":     func(m *ResourceMapping) { m.PublicAddressModel = "" },
+		"no attribute":               func(m *ResourceMapping) { m.PublicAddressFlag.Attribute = "" },
+		"no value that means public": func(m *ResourceMapping) { m.PublicAddressFlag.PublicWhen = nil },
+		"no reason when undeclared":  func(m *ResourceMapping) { m.PublicAddressFlag.WhenUndeclared = "" },
+		"no source":                  func(m *ResourceMapping) { m.PublicAddressFlag.Rule = "" },
+		"exception to no default": func(m *ResourceMapping) {
+			m.PublicAddressFlag.NoDefaultWhen = &DefaultException{Attribute: "kind", Value: "x", Reason: "why"}
+		},
+		"exception without a reason": func(m *ResourceMapping) {
+			m.PublicAddressFlag.DefaultPublic = &yes
+			m.PublicAddressFlag.NoDefaultWhen = &DefaultException{Attribute: "kind", Value: "x"}
+		},
+		"unreadable value untracked": func(m *ResourceMapping) { m.UnresolvedMatters = nil },
+	} {
+		m := base()
+		breakIt(&m)
+		if err := m.validate(); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+// Where a service runs is a provider fact, so it comes with its source and says exactly one thing.
+func TestValidate_ZoneSpread(t *testing.T) {
+	base := ResourceMapping{ResourceType: "test_widget", NodeType: "compute", CapabilityLevel: core.CapabilityConfiguration, LocalCoverage: LocalAPIOnly}
+	for name, c := range map[string]struct {
+		spread ZoneSpreadMapping
+		ok     bool
+	}{
+		"always":         {ZoneSpreadMapping{Always: true, Citation: "docs"}, true},
+		"single":         {ZoneSpreadMapping{Single: true, Citation: "docs"}, true},
+		"when attribute": {ZoneSpreadMapping{WhenAttribute: "ha", Citation: "docs"}, true},
+		"no source":      {ZoneSpreadMapping{Always: true}, false},
+		"says nothing":   {ZoneSpreadMapping{Citation: "docs"}, false},
+		"says two":       {ZoneSpreadMapping{Always: true, WhenAttribute: "ha", Citation: "docs"}, false},
+		"always, unless": {ZoneSpreadMapping{Always: true, UnlessInSubnets: true, Citation: "docs"}, true},
+		"single, unless": {ZoneSpreadMapping{Single: true, UnlessInSubnets: true, Citation: "docs"}, false},
+	} {
+		m := base
+		m.ZoneSpread = &c.spread
+		if err := m.validate(); (err == nil) != c.ok {
+			t.Errorf("%s: err = %v, want accepted = %v", name, err, c.ok)
+		}
+	}
+	edge := ResourceMapping{
+		ResourceType: "test_widget_assoc",
+		Edge:         &EdgeMapping{Type: core.EdgeTypeDependsOn, FromAttribute: "a", ToAttribute: "b"},
+		ZoneSpread:   &ZoneSpreadMapping{Always: true, Citation: "docs"},
+	}
+	if err := edge.validate(); err == nil {
+		t.Error("zone_spread on an edge mapping was accepted")
+	}
+}
+
+func TestValidate_Workers(t *testing.T) {
+	linked := WorkerSource{ResourceType: "test_group", OwnerAttribute: "widget", SubnetsAttribute: "subnets"}
+	for name, c := range map[string]struct {
+		workers WorkersMapping
+		ok      bool
+	}{
+		"linked":               {WorkersMapping{From: []WorkerSource{linked}, Citation: "docs"}, true},
+		"cannot be linked":     {WorkersMapping{From: []WorkerSource{{ResourceType: "test_group"}}, Citation: "docs"}, true},
+		"no source":            {WorkersMapping{Citation: "docs"}, false},
+		"no citation":          {WorkersMapping{From: []WorkerSource{linked}}, false},
+		"no resource type":     {WorkersMapping{From: []WorkerSource{{OwnerAttribute: "widget", SubnetsAttribute: "subnets"}}, Citation: "docs"}, false},
+		"owner but no subnets": {WorkersMapping{From: []WorkerSource{{ResourceType: "test_group", OwnerAttribute: "widget"}}, Citation: "docs"}, false},
+	} {
+		m := ResourceMapping{ResourceType: "test_widget", NodeType: "compute", CapabilityLevel: core.CapabilityConfiguration, LocalCoverage: LocalAPIOnly, Workers: &c.workers}
+		if err := m.validate(); (err == nil) != c.ok {
+			t.Errorf("%s: err = %v, want accepted = %v", name, err, c.ok)
+		}
+	}
+	edge := ResourceMapping{
+		ResourceType: "test_widget_assoc",
+		Edge:         &EdgeMapping{Type: core.EdgeTypeDependsOn, FromAttribute: "a", ToAttribute: "b"},
+		Workers:      &WorkersMapping{From: []WorkerSource{linked}, Citation: "docs"},
+	}
+	if err := edge.validate(); err == nil {
+		t.Error("workers on an edge mapping was accepted")
+	}
+}

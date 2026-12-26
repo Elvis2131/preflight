@@ -8,7 +8,9 @@ package ingest
 
 import (
 	"fmt"
+	"slices"
 	"sort"
+	"strings"
 
 	"preflight/core"
 	"preflight/providers"
@@ -86,23 +88,56 @@ func (s *unresolvedStamper) stampMatters(parsed []ParsedResource) {
 			continue
 		}
 		for _, m := range mapping.UnresolvedMatters {
-			info, declared := r.AttrInfo[m.Attribute]
-			if !declared {
-				continue // genuinely absent: a documented state, handled where the attribute is read
-			}
-			var problem string
-			if m.Value {
-				if info.Shape == ShapeOther {
+			for _, d := range declarations(r, m.Attribute) {
+				var problem string
+				switch {
+				case d.generated:
+					problem = "a dynamic block generates it, which ingest cannot expand"
+				case !m.Value:
+					problem = s.relationshipProblem(d.info)
+				case d.info.Shape == ShapeOther:
 					problem = "its value is not a static value (a variable, function or expression)"
 				}
-			} else {
-				problem = s.relationshipProblem(info)
-			}
-			if problem != "" {
-				s.add(r.Key(), m.Affects, m.Attribute+": "+problem)
+				if problem != "" {
+					s.add(r.Key(), m.Affects, d.name+": "+problem)
+				}
 			}
 		}
 	}
+}
+
+// declaration is one place a resource declares an attribute.
+type declaration struct {
+	name      string
+	info      AttrInfo
+	generated bool // by a dynamic block, so nothing about it is known
+}
+
+// declarations finds every place r declares attr. A "block.attr" name covers each occurrence of the block,
+// because one unreadable occurrence is enough to leave the answer open. None means genuinely absent: a
+// documented state, handled where the attribute is read.
+func declarations(r ParsedResource, attr string) []declaration {
+	block, name, nested := strings.Cut(attr, ".")
+	if !nested {
+		if info, ok := r.AttrInfo[attr]; ok {
+			return []declaration{{name: attr, info: info}}
+		}
+		return nil
+	}
+	var out []declaration
+	for i, nb := range r.NestedBlocks[block] {
+		if info, ok := nb.Info[name]; ok {
+			at := attr
+			if len(r.NestedBlocks[block]) > 1 {
+				at = fmt.Sprintf("%s[%d].%s", block, i, name)
+			}
+			out = append(out, declaration{name: at, info: info})
+		}
+	}
+	if r.DynamicBlocks[block] {
+		out = append(out, declaration{name: attr, generated: true})
+	}
+	return out
 }
 
 // stampAssociations records, on every subnet, an association resource that failed to produce its edge.
@@ -298,7 +333,7 @@ func (s *unresolvedStamper) stampResourcePolicies(parsed []ParsedResource) {
 
 // routeTargetAttrs are the attributes that name a route's target.
 var routeTargetAttrs = []string{"gateway_id", "nat_gateway_id", "transit_gateway_id", "vpc_endpoint_id",
-	"vpc_peering_connection_id", "network_interface_id", "egress_only_gateway_id", "carrier_gateway_id", "local_gateway_id"}
+	"vpc_peering_connection_id", "network_interface_id", "egress_only_gateway_id", "carrier_gateway_id", "local_gateway_id", "core_network_arn"}
 
 func routeProblems(info map[string]AttrInfo, cidrAttr string) []string {
 	var out []string
@@ -341,6 +376,12 @@ func (s *unresolvedStamper) stampRoutes(parsed []ParsedResource) {
 			if r.HasDynamicBlock {
 				s.unresolvedRoute(r.Key(), "a dynamic block generates routes ingest cannot expand")
 			}
+			// Terraform also accepts the blocks as one list value. Only an empty list is read ("no routes").
+			if _, ok := r.AttrInfo["route"]; ok {
+				if list, isList := r.Attributes["route"].([]any); !isList || len(list) > 0 {
+					s.unresolvedRoute(r.Key(), "route: routes written as a list value are not read")
+				}
+			}
 			for i, nb := range r.NestedBlocks["route"] {
 				for _, p := range routeProblems(nb.Info, inlineRouteCIDRAttr) {
 					s.unresolvedRoute(r.Key(), fmt.Sprintf("route[%d].%s", i, p))
@@ -348,11 +389,15 @@ func (s *unresolvedStamper) stampRoutes(parsed []ParsedResource) {
 			}
 		case "aws_route":
 			owner := r.AttrInfo["route_table_id"]
-			if s.relationshipProblem(owner) != "" || len(owner.Refs) != 1 {
+			// A VPC's main_route_table_id is a reference too, but not to a table in the bundle.
+			if s.relationshipProblem(owner) != "" || len(owner.Refs) != 1 || !slices.Contains(tableKeys, owner.Refs[0].Key()) {
 				for _, k := range tableKeys {
 					s.unresolvedRoute(k, r.Key()+": route_table_id: the owning route table could not be read")
 				}
 				continue
+			}
+			if r.HasCount || r.HasForEach {
+				s.unresolvedRoute(owner.Refs[0].Key(), r.Key()+": it uses count or for_each, so which routes exist is unknown")
 			}
 			for _, p := range routeProblems(r.AttrInfo, standaloneRouteCIDRAttr) {
 				s.unresolvedRoute(owner.Refs[0].Key(), r.Key()+"."+p)

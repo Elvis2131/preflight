@@ -6,7 +6,6 @@
 package server
 
 import (
-	"encoding/json"
 	"net/http"
 
 	"preflight/golden/templates"
@@ -20,8 +19,7 @@ func ListTemplatesHandler() http.HandlerFunc {
 			writeError(w, err)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(list)
+		writeJSON(w, list)
 	}
 }
 
@@ -50,7 +48,6 @@ func GetTemplateHandler() http.HandlerFunc {
 			writeError(w, err)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(t)
+		writeJSON(w, t)
 	}
 }

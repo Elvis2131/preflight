@@ -1,7 +1,7 @@
 {
   "schema_version": "1.4.0",
   "version_number": 1,
-  "version_hash": "sha256:c9c6480c21f3e736a7d967e7c8ea83c4216a85b6cd9e71a84d19367ee65729ab",
+  "version_hash": "sha256:5ac1de284d7e180893e334786eeca517dc0ab83692fc2fd3192bebd48ee457c2",
   "nodes": [
     {
       "id": "aws_vpc.prod",
@@ -470,7 +470,8 @@
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "connectivity_type": "public",
-        "design_elastic_ip": "Allocate an Elastic IP at deployment"
+        "design_elastic_ip": "Allocate an Elastic IP at deployment",
+        "zone_spread": "single_zone"
       },
       "provenance": {
         "kind": "stated",
@@ -485,7 +486,8 @@
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "connectivity_type": "public",
-        "design_elastic_ip": "Allocate an Elastic IP at deployment"
+        "design_elastic_ip": "Allocate an Elastic IP at deployment",
+        "zone_spread": "single_zone"
       },
       "provenance": {
         "kind": "stated",
@@ -559,7 +561,8 @@
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "connectivity_type": "public",
-        "design_elastic_ip": "Allocate an Elastic IP at deployment"
+        "design_elastic_ip": "Allocate an Elastic IP at deployment",
+        "zone_spread": "single_zone"
       },
       "provenance": {
         "kind": "stated",
@@ -574,7 +577,8 @@
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "connectivity_type": "public",
-        "design_elastic_ip": "Allocate an Elastic IP at deployment"
+        "design_elastic_ip": "Allocate an Elastic IP at deployment",
+        "zone_spread": "single_zone"
       },
       "provenance": {
         "kind": "stated",
@@ -851,7 +855,8 @@
         "design_dns_client": "internet",
         "name": "app.example.com",
         "network_role": "name_resolution",
-        "type": "A"
+        "type": "A",
+        "zone_spread": "regional"
       },
       "provenance": {
         "kind": "stated",
@@ -871,7 +876,15 @@
         "capability_level": "REQUEST_SIMULATION",
         "deletion_protection": "true",
         "design_listener": "HTTPS 443 with HTTPS targets on 8443; attach certificates and set TLS policy at deployment",
-        "internal": "false"
+        "internal": "false",
+        "public_address_flag": {
+          "attribute": "internal",
+          "default_public": true,
+          "public_when": false,
+          "rule": "Elastic Load Balancing API Reference, CreateLoadBalancer: internal load balancers can route requests only from clients with access to the VPC for the load balancer",
+          "when_undeclared": "AWS makes a load balancer internet-facing unless it is told otherwise (\"The default is an Internet-facing load balancer\")"
+        },
+        "public_address_model": "declared_flag"
       },
       "provenance": {
         "kind": "stated",
@@ -932,6 +945,8 @@
       "type": "managed_database",
       "resolution": "known",
       "capability": {
+        "replication_mode": "sync",
+        "failover_mechanism": "Multi-AZ automatic failover to a synchronous standby replica",
         "backup_semantics": "35",
         "encryption_mechanism": "true",
         "multi_az_implementation": "true"
@@ -945,8 +960,16 @@
         "deletion_protection": "true",
         "design_engine": "PostgreSQL; port 5432; primary and synchronous standby in distinct AZs",
         "multi_az": "true",
+        "public_address_flag": {
+          "attribute": "publicly_accessible",
+          "public_when": true,
+          "rule": "Amazon RDS API Reference, CreateDBInstance: a DB instance that isn't publicly accessible has a DNS name that resolves to a private IP address",
+          "when_undeclared": "AWS's own default depends on how the database is created (\"The default behavior when PubliclyAccessible is not specified depends on whether a DBSubnetGroup is specified\")"
+        },
+        "public_address_model": "declared_flag",
         "publicly_accessible": "false",
-        "storage_encrypted": "true"
+        "storage_encrypted": "true",
+        "zone_spread": "multi_zone"
       },
       "provenance": {
         "kind": "stated",
@@ -1076,7 +1099,8 @@
       "raw_attributes": {
         "assume_role_policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"eks.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]}",
         "capability_level": "CONFIGURATION",
-        "design_permissions": "Attach only the workload-specific permissions required at deployment; no wildcard policy supplied."
+        "design_permissions": "Attach only the workload-specific permissions required at deployment; no wildcard policy supplied.",
+        "zone_spread": "regional"
       },
       "provenance": {
         "kind": "stated",
@@ -1091,7 +1115,8 @@
       "raw_attributes": {
         "assume_role_policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"eks.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]}",
         "capability_level": "CONFIGURATION",
-        "design_permissions": "Attach only the workload-specific permissions required at deployment; no wildcard policy supplied."
+        "design_permissions": "Attach only the workload-specific permissions required at deployment; no wildcard policy supplied.",
+        "zone_spread": "regional"
       },
       "provenance": {
         "kind": "stated",
@@ -1448,7 +1473,8 @@
         "design_bucket_policy": "Restrict delivery and readers to approved accounts; configure log delivery policies at deployment",
         "design_log_retention": "90 days hot, archive through lifecycle; choose retention to match policy",
         "design_public_access_block": "Block all public access",
-        "server_side_encryption": "true"
+        "server_side_encryption": "true",
+        "zone_spread": "regional"
       },
       "provenance": {
         "kind": "stated",

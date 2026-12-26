@@ -1,17 +1,17 @@
 package core
 
-import (
-	"sort"
+import "strings"
 
-	"preflight/core/internal/analyse"
-)
+// FaultTypes is every fault type Simulate can apply, in the order they are described to a caller. The API
+// description, the MCP tool and the schema each name them all (TestFaultTypes_AreNamedEverywhere).
+var FaultTypes = []string{"zone_loss", "region_loss", "node_loss", "nat_gateway_loss", "external_dependency_outage",
+	"route_removal", "sg_rule_change", "nacl_rule_change", "target_deregistration", "iam_policy_change"}
 
-// Fault is one declared failure condition for /simulate (PC-82). Only "region_loss"
-// is hand-verified in this version — see Simulate's own doc comment for the full
-// scope statement.
+// Fault is one declared failure condition for /simulate (PC-82). See Simulate's own doc comment for what each
+// type does.
 type Fault struct {
-	Type   string `json:"type" validate:"required" jsonschema:"required"`
-	Target string `json:"target" validate:"required" jsonschema:"required"`
+	Type   string `json:"type" validate:"required" jsonschema:"required,description=One of: zone_loss; region_loss; node_loss; nat_gateway_loss; external_dependency_outage; route_removal; sg_rule_change; nacl_rule_change; target_deregistration; iam_policy_change. Any other type gives not_assessable."`
+	Target string `json:"target" validate:"required" jsonschema:"required,description=What the fault hits. zone_loss: an availability zone that the design's subnets use (e.g. eu-west-1a). region_loss: the workload's region. Every other type: the ID of a component in the design (for iam_policy_change a policy document ID)."`
 
 	// DestinationCIDR is PC-129's own addition — required only for "route_removal":
 	// the specific route's own destination_cidr on the named route table (Target).
@@ -42,34 +42,53 @@ type Fault struct {
 	DeregisterTarget string `json:"deregister_target,omitempty" jsonschema:"description=Required only for target_deregistration — the node ID of the registered target to drop from the load balancer named by Target."`
 }
 
-// Journey is one entry-point-to-stateful-node path's fate under the declared faults —
-// PC-82's own response shape names "journeys[]" without further detail (the source
-// PRD/Design text was unavailable when this was built), so the cross product of every
-// surviving entry point against every stateful node is the design decision made here:
-// it is the most informative shape ("which specific paths survive") without inventing
-// a narrower concept the ticket never named.
+// Journey is one entry point and one data store, and what the fault did to the connection between them.
+// Every surviving entry point is paired with every data store in the design; Status says whether the
+// design connected the two at all, so an unconnected store is never listed as a survivor.
 type Journey struct {
 	EntryPoint string `json:"entry_point"`
 	Target     string `json:"target"`
-	Survives   bool   `json:"survives"`
+	// Survives is true only when Status is "survives".
+	Survives bool          `json:"survives"`
+	Status   JourneyStatus `json:"status" jsonschema:"enum=survives,enum=lost,enum=never_connected,enum=not_assessable,description=survives: connected before the fault and still connected. lost: connected before and no path is left. never_connected: the design draws no path between the two. not_assessable: the design does not say whether the two are connected."`
 }
 
 // SimulateResponse is /simulate's full response shape (PC-82: "{journeys[], capacity,
 // severed_paths[], cascade[], verdict}", PRD §6 — verbatim from the ticket's own
 // Confirmation criterion, since the referenced PRD/Design doc pages were unavailable).
 type SimulateResponse struct {
-	Journeys     []Journey          `json:"journeys"`
-	Capacity     AssessmentEnvelope `json:"capacity"`
-	SeveredPaths []string           `json:"severed_paths"`
-	Cascade      []string           `json:"cascade"`
-	Verdict      AssessmentEnvelope `json:"verdict"`
+	Journeys []Journey `json:"journeys"`
+	// Capacity is the declared capacity of the compute and container components still running, added up.
+	// not_assessable when one of them declares none, when the design has no such component, or when one of
+	// them lost a zone.
+	Capacity AssessmentEnvelope `json:"capacity"`
+	// SeveredPaths is the data stores the fault cut off from every entry point that reached them. A store
+	// no entry point was connected to is never in it.
+	SeveredPaths []string `json:"severed_paths"`
+	// Cascade is the lost components plus every service no entry point can reach any more.
+	Cascade []string `json:"cascade"`
 
-	// FlowDetail is PC-125/PC-129's own real, per-declared-journey structural flow
-	// (core.ComputeAllJourneyFlows) against the fault-mutated IR — strictly more
-	// precise than Journeys above (which only sees generic graph connectivity, not a
-	// real SG/NACL/route decision). Empty (never nil, same "no null in JSON"
-	// discipline as Journeys/SeveredPaths/Cascade) when the workload declares no
-	// journeys at all.
+	// Verdict is the STRUCTURAL answer only: over the connections the design draws between services, does a
+	// path still lead from an entry point to the data stores it reached before the fault? "unaffected",
+	// "degraded" (some stores cut off) or "total_outage" (all of them, or no entry point left). A design
+	// with no data store is judged on the services behind its entry points. It knows nothing about ports,
+	// security groups, network ACLs or routes, so "unaffected" does not mean traffic still flows: Traffic
+	// says that. not_assessable when the design draws no traffic connection to reason over (Terraform),
+	// unless the fault removes every entry point or everything, and when a lost service lies outside every
+	// path from an entry point, because the design then does not say what relied on it.
+	Verdict AssessmentEnvelope `json:"verdict"`
+
+	// Traffic is what the fault did to the declared journeys, all of which flowed before it:
+	// "all_journeys_flow", "some_journeys_broken" (including any left with only its declared fallback) or
+	// "all_journeys_broken". Baseline has the result for each one. not_assessable, with the reason, when no
+	// journey is declared, when one was already blocked, or when one that could not be decided would change
+	// the answer.
+	Traffic AssessmentEnvelope `json:"traffic"`
+
+	// FlowDetail is the per-declared-journey flow under the fault, hop by hop, with the security group,
+	// network ACL and route decisions Verdict does not look at. A journey that relies on a lost component
+	// the flow engine does not model is not_assessable, never "flows". Empty (never nil) when the workload
+	// declares no journeys.
 	FlowDetail []JourneyFlowResult `json:"flow_detail"`
 
 	// Load is PC-127's own addition — PC-126's real per-component utilization
@@ -87,9 +106,9 @@ type SimulateResponse struct {
 
 	// Baseline (PC-161) is whether the design carried the declared traffic BEFORE the fault, kept
 	// separate from the result after it, so a journey that was already broken is never reported as
-	// having survived. Verdict is graph reachability only; when a declared journey was already
-	// blocked, Verdict is not_assessable and says why. With no journeys declared there is nothing to
-	// validate and Baseline.Summary says so.
+	// having survived. When a declared journey was already blocked, Verdict and Traffic are
+	// not_assessable and say why. With no journeys declared there is nothing to validate and
+	// Baseline.Summary says so.
 	Baseline BaselineValidity `json:"baseline"`
 }
 
@@ -100,10 +119,14 @@ type SimulateResponse struct {
 // fault-injection logic ... rather than duplicating it — this is the same engine, a
 // different entry point."
 //
-// SCOPE, stated explicitly per PC-82's own Confirmation criterion ("declaring a
-// region_loss fault against the golden architecture produces a real, hand-verified
-// verdict" — not every conceivable fault type): two fault types are implemented and
-// hand-verified here, "region_loss" and "node_loss".
+// SCOPE: the types in FaultTypes, and nothing else.
+//
+// "zone_loss": Target is an availability zone that the design's subnets use. Everything
+// placed only in that zone is lost together (core/zone_loss.go), and what is also placed in
+// another zone keeps running there. How much capacity went with the zone is never in the
+// design, so a capacity, load or latency figure for a component that lost one of its zones
+// is not_assessable. So is any answer that depends on a component whose zone the design
+// does not settle.
 //
 // "region_loss": region is not a modeled containment level in the IR — no node
 // carries a "region" attribute; AWS subnets carry availability_zone, one level below
@@ -135,115 +158,73 @@ type SimulateResponse struct {
 // nothing — see that function's own doc comment for why retargeting, not deletion);
 // Simulate runs its entire pipeline against that mutated copy instead of the original.
 //
-// Both new fault types additionally populate FlowDetail (PC-125's real per-journey
+// Every fault type also populates FlowDetail (PC-125's real per-journey
 // structural flow, itself built on PC-114's request engine) — this is computed for
 // EVERY fault type, not specially cased, since it is strictly more precise than the
 // pre-existing entryPoint×statefulNode Journey cross-product (which only sees generic
 // graph connectivity, not real SG/NACL/route decisions).
 //
-// Any other fault type, a region_loss target that doesn't match the workload's own
+// Any other fault type, a zone_loss in a design that gives no subnet a zone or does not
+// use the named one, a region_loss target that doesn't match the workload's own
 // declared region(s), a node_loss/nat_gateway_loss target that doesn't exist in the
 // IR, or a route_removal target route table that doesn't exist, returns
 // not_assessable with a stated reason rather than guessing — never a fabricated
 // partial result.
 func Simulate(ir *IR, workload Workload, faults []Fault, prov Provenance) SimulateResponse {
 	baselineIR := ir // the design as drawn, before any fault (resolveFaults may return a mutated copy)
-	mutatedIR, killed, ok, reason := resolveFaults(ir, workload, faults)
+	effect, ok, reason := resolveFaults(ir, workload, faults)
 	if !ok {
 		na := NotAssessable[any](reason, prov).ToEnvelope()
-		return SimulateResponse{Journeys: make([]Journey, 0), SeveredPaths: make([]string, 0), Cascade: make([]string, 0), FlowDetail: make([]JourneyFlowResult, 0), Load: make([]ComponentLoad, 0), Latency: make([]JourneyLatency, 0), Capacity: na, Verdict: na,
+		return SimulateResponse{Journeys: make([]Journey, 0), SeveredPaths: make([]string, 0), Cascade: make([]string, 0), FlowDetail: make([]JourneyFlowResult, 0), Load: make([]ComponentLoad, 0), Latency: make([]JourneyLatency, 0), Capacity: na, Verdict: na, Traffic: na,
 			Baseline: BaselineValidity{Summary: na, Journeys: make([]JourneyBaseline, 0)}}
 	}
-	ir = mutatedIR
-
-	var allEdges []DirectedEdge
-	for _, e := range ir.Edges {
-		allEdges = append(allEdges, DirectedEdge{From: e.From, To: e.To})
+	ir = effect.after
+	killed, zone := effect.killed, effect.zone
+	// The same faults with every component that may be in a lost zone gone too. An answer is given only when
+	// it is the same either way.
+	worstIR, worstKilled := ir, killed
+	if len(zone.unknown) > 0 {
+		worstKilled = zone.allLost(killed)
+		worstIR = withGatewaysLost(ir, worstKilled)
 	}
 
-	var entryPoints, statefulNodes []string
-	for _, n := range ir.Nodes {
-		switch n.Type {
-		case NodeTypeDNS, NodeTypeLoadBalancer:
-			if !killed[n.ID] {
-				entryPoints = append(entryPoints, n.ID)
-			}
-		case NodeTypeManagedDatabase, NodeTypeCache, NodeTypeQueueStream, NodeTypeObjectStore:
-			statefulNodes = append(statefulNodes, n.ID)
-		}
-	}
-	sort.Strings(entryPoints)
-	sort.Strings(statefulNodes)
-
-	unreachable := map[string]bool{}
-	if len(entryPoints) > 0 {
-		for _, id := range SimulateLoss(allEdges, entryPoints, killed) {
-			unreachable[id] = true
-		}
+	structure := structuralImpact(baselineIR, ir, killed, prov)
+	if len(zone.unknown) > 0 {
+		structure = zone.settleStructure(baselineIR, structure, structuralImpact(baselineIR, worstIR, worstKilled, prov), prov)
 	}
 
-	// journeys/severedPaths are initialized non-nil, deliberately, like cascade below
-	// — a Go nil slice marshals to JSON `null`, not `[]`, and every consumer of this
-	// wire response reasonably expects an array it can iterate/range over
-	// unconditionally. Guarding against `null` only in one TS consumer (as this
-	// codebase briefly did) is exactly the symptomatic fix PC-83 already rejected
-	// elsewhere — the real fix is here, at the one place that produces the response,
-	// so it's fixed for every current and future caller (a CLI script, the
-	// "simulate" MCP tool's own real output schema — PC-93 — anything else that
-	// calls /simulate directly).
-	journeys := make([]Journey, 0)
-	severedSet := map[string]bool{}
-	for _, target := range statefulNodes {
-		survives := len(entryPoints) > 0 && !killed[target] && !unreachable[target]
-		if !survives {
-			severedSet[target] = true
-		}
-		for _, ep := range entryPoints {
-			journeys = append(journeys, Journey{EntryPoint: ep, Target: target, Survives: survives})
-		}
-	}
-
-	cascadeSet := map[string]bool{}
-	for id := range killed {
-		cascadeSet[id] = true
-	}
-	for id := range unreachable {
-		cascadeSet[id] = true
-	}
-
-	// Ordered by hop distance from the point of failure (PC-89), not alphabetically —
-	// see analyse.CascadeOrder's own doc comment for why this is a structural fact, not
-	// a timing claim. severedPaths is ordered the same way since it's always a subset
-	// of cascade: the same "how far from the failure" story applies to both.
-	cascade := analyse.CascadeOrder(allEdges, killed, cascadeSet)
-	severedPaths := analyse.CascadeOrder(allEdges, killed, severedSet)
-
-	survivingWorkloadInstances := 0
-	for _, n := range ir.Nodes {
-		if n.Type == NodeTypeContainerWorkload && !killed[n.ID] {
-			survivingWorkloadInstances++
-		}
-	}
-	capValue, capOK, capReason := analyse.SurvivingCapacity(workload.Capacity, "app_node_rps", survivingWorkloadInstances)
+	capValue, capOK, capReason := survivingAppCapacity(ir, workload, killed)
 	var capacity AssessmentEnvelope
 	if !capOK {
 		capacity = NotAssessable[any](capReason, prov).ToEnvelope()
 	} else {
 		capacity = Assessed[any](capValue, prov).ToEnvelope()
 	}
+	capacity = zone.settleCapacity(ir, capacity, killed, prov)
 
-	verdict := deriveVerdict(len(entryPoints), len(statefulNodes), len(severedPaths), prov)
+	verdict := structure.verdict
 
-	// FlowDetail (PC-125/PC-129): real, per-declared-journey structural flow against
-	// the (possibly fault-mutated) IR — always computed when the workload declares
-	// journeys, for every fault type, not specially cased to the two new ones.
+	// Per-journey flow against the faulted design, for every fault type.
 	flowDetail := make([]JourneyFlowResult, 0)
 	load := make([]ComponentLoad, 0)
 	latency := make([]JourneyLatency, 0)
 	if len(workload.Journeys) > 0 {
-		flowDetail = ComputeAllJourneyFlows(ir, workload, killed)
-		load = RankBottlenecks(ComputeComponentLoad(ir, workload, killed))
-		latency = ComputeDegradedLatency(ir, workload, killed, prov)
+		flowDetail = journeyFlowsUnderFault(effect.placed, ir, workload, killed)
+		if len(zone.unknown) > 0 {
+			zone.settleFlows(effect.placed, workload, killed, flowDetail, journeyFlowsUnderFault(effect.placed, worstIR, workload, worstKilled))
+		}
+		cases := []faultedDesign{{ir, killed}}
+		if len(zone.unknown) > 0 {
+			cases = append(cases, faultedDesign{worstIR, worstKilled})
+		}
+		componentLoad := ComputeComponentLoad(ir, workload, killed)
+		if len(faults) > 0 {
+			keepCertainLoad(effect.placed, cases, workload, flowDetail, componentLoad)
+			zone.settleLoad(componentLoad)
+		}
+		latency = latencyUnderLoad(ir, workload, componentLoad, flowDetail, prov)
+		// Never nil: a JSON null here is not a list (every slice in this response is kept non-nil).
+		load = append(load, RankBottlenecks(componentLoad)...)
 	}
 
 	// PC-161: validate the baseline first. The same flow engine, on the design as drawn and with no fault.
@@ -253,11 +234,12 @@ func Simulate(ir *IR, workload Workload, faults []Fault, prov Provenance) Simula
 	}
 
 	return SimulateResponse{
-		Journeys:     journeys,
+		Journeys:     structure.journeys,
 		Capacity:     capacity,
-		SeveredPaths: severedPaths,
-		Cascade:      cascade,
+		SeveredPaths: structure.severed,
+		Cascade:      structure.cascade,
 		Verdict:      verdict,
+		Traffic:      TrafficOutcome(workload, baseline, prov),
 		FlowDetail:   flowDetail,
 		Load:         load,
 		Latency:      latency,
@@ -265,39 +247,66 @@ func Simulate(ir *IR, workload Workload, faults []Fault, prov Provenance) Simula
 	}
 }
 
+// faultEffect is a fault set applied to a design.
+type faultEffect struct {
+	// placed is the design before the fault, except that after the loss of a zone what keeps running is placed
+	// only in the subnets that are left.
+	placed *IR
+	// after is placed with the fault's changes to routes, rules, policies and registrations.
+	after  *IR
+	killed map[string]bool
+	zone   zoneImpact // empty unless a zone is lost
+}
+
 // resolveFaults is killedNodesForFaults, extended (PC-129) to also produce a mutated
 // IR copy for edge-level faults (route_removal) that cannot be expressed as a killed
 // node set at all. Every pre-existing fault type's own behavior is unchanged — this
 // only adds two new cases and threads the (possibly mutated) IR through.
-func resolveFaults(ir *IR, workload Workload, faults []Fault) (mutatedIR *IR, killed map[string]bool, ok bool, reason string) {
-	mutatedIR = ir
+func resolveFaults(ir *IR, workload Workload, faults []Fault) (effect faultEffect, ok bool, reason string) {
+	refuse := func(reason string) (faultEffect, bool, string) { return faultEffect{}, false, reason }
+	// Zones first, all together: a component in two zones survives the loss of either and not of both.
+	var zones []string
+	for _, f := range faults {
+		if f.Type == "zone_loss" {
+			zones = append(zones, f.Target)
+		}
+	}
+	effect.placed = ir
+	if len(zones) > 0 {
+		zone, ok, reason := placementOf(ir).lose(zones)
+		if !ok {
+			return refuse(reason)
+		}
+		effect.zone, effect.placed = zone, zone.withoutLostSubnets(ir)
+	}
+	mutatedIR := effect.placed
 	for _, f := range faults {
 		switch f.Type {
 		case "route_removal":
 			if !nodeExists(mutatedIR, f.Target) {
-				return nil, nil, false, "route_removal target \"" + f.Target + "\" (a route table) does not exist in this IR — refusing to guess which route table was meant"
+				return refuse("route_removal target \"" + f.Target + "\" (a route table) does not exist in this IR — refusing to guess which route table was meant")
 			}
 			if f.DestinationCIDR == "" {
-				return nil, nil, false, "route_removal requires destination_cidr — refusing to guess which route on \"" + f.Target + "\" was meant"
+				return refuse("route_removal requires destination_cidr — refusing to guess which route on \"" + f.Target + "\" was meant")
 			}
 			mutatedIR = WithRouteRemoved(mutatedIR, f.Target, f.DestinationCIDR)
 		case "iam_policy_change":
 			hasRemove := f.IAMRemoveStatementSid != ""
 			hasAdd := f.IAMAddDenyStatement != nil
 			if hasRemove == hasAdd {
-				return nil, nil, false, "iam_policy_change requires exactly one of iam_remove_statement_sid or iam_add_deny_statement, not both or neither"
+				return refuse("iam_policy_change requires exactly one of iam_remove_statement_sid or iam_add_deny_statement, not both or neither")
 			}
 			var mutated *IR
 			var ok bool
 			if hasRemove {
 				mutated, ok = WithIAMStatementRemoved(mutatedIR, f.Target, f.IAMRemoveStatementSid)
 				if !ok {
-					return nil, nil, false, "iam_policy_change target \"" + f.Target + "\" (a policy document ID) or statement Sid \"" + f.IAMRemoveStatementSid + "\" does not exist in this IR — refusing to guess which statement was meant"
+					return refuse("iam_policy_change target \"" + f.Target + "\" (a policy document ID) or statement Sid \"" + f.IAMRemoveStatementSid + "\" does not exist in this IR — refusing to guess which statement was meant")
 				}
 			} else {
 				mutated, ok = WithIAMDenyStatementAdded(mutatedIR, f.Target, *f.IAMAddDenyStatement)
 				if !ok {
-					return nil, nil, false, "iam_policy_change target \"" + f.Target + "\" (a policy document ID) does not exist in this IR — refusing to guess which policy was meant"
+					return refuse("iam_policy_change target \"" + f.Target + "\" (a policy document ID) does not exist in this IR — refusing to guess which policy was meant")
 				}
 			}
 			mutatedIR = mutated
@@ -305,60 +314,76 @@ func resolveFaults(ir *IR, workload Workload, faults []Fault) (mutatedIR *IR, ki
 			hasRemove := f.SGRuleRemove != nil
 			hasAdd := f.SGRuleAdd != nil
 			if hasRemove == hasAdd {
-				return nil, nil, false, "sg_rule_change requires exactly one of sg_rule_remove or sg_rule_add, not both or neither"
+				return refuse("sg_rule_change requires exactly one of sg_rule_remove or sg_rule_add, not both or neither")
 			}
 			var mutated *IR
 			var ok bool
 			if hasRemove {
 				mutated, ok = WithSGRuleRemoved(mutatedIR, f.Target, *f.SGRuleRemove)
 				if !ok {
-					return nil, nil, false, "sg_rule_change target \"" + f.Target + "\" does not exist, or has no rule exactly matching sg_rule_remove — refusing to guess which rule was meant"
+					return refuse("sg_rule_change target \"" + f.Target + "\" does not exist, or has no rule exactly matching sg_rule_remove — refusing to guess which rule was meant")
 				}
 			} else {
 				mutated, ok = WithSGRuleAdded(mutatedIR, f.Target, *f.SGRuleAdd)
 				if !ok {
-					return nil, nil, false, "sg_rule_change target \"" + f.Target + "\" (a security group) does not exist in this IR"
+					return refuse("sg_rule_change target \"" + f.Target + "\" (a security group) does not exist in this IR")
 				}
 			}
 			mutatedIR = mutated
 		case "target_deregistration":
 			mutated, ok := WithTargetDeregistered(mutatedIR, f.Target, f.DeregisterTarget)
 			if !ok {
-				return nil, nil, false, "target_deregistration target \"" + f.Target + "\" is not a load balancer with a modelled registration of \"" + f.DeregisterTarget + "\" (registrations come from canvas-authored targets or HCL aws_lb_target_group_attachment resources; targets registered by an Auto Scaling group, ECS service or controller are not visible) — refusing to guess"
+				return refuse("target_deregistration target \"" + f.Target + "\" is not a load balancer with a modelled registration of \"" + f.DeregisterTarget + "\" (registrations come from canvas-authored targets or HCL aws_lb_target_group_attachment resources; targets registered by an Auto Scaling group, ECS service or controller are not visible) — refusing to guess")
 			}
 			mutatedIR = mutated
 		case "nacl_rule_change":
 			hasRemove := f.NACLRuleRemove != nil
 			hasAdd := f.NACLRuleAdd != nil
 			if hasRemove == hasAdd {
-				return nil, nil, false, "nacl_rule_change requires exactly one of nacl_rule_remove or nacl_rule_add, not both or neither"
+				return refuse("nacl_rule_change requires exactly one of nacl_rule_remove or nacl_rule_add, not both or neither")
 			}
 			var mutated *IR
 			var ok bool
 			if hasRemove {
 				mutated, ok = WithNACLRuleRemoved(mutatedIR, f.Target, *f.NACLRuleRemove)
 				if !ok {
-					return nil, nil, false, "nacl_rule_change target \"" + f.Target + "\" does not exist, or has no rule exactly matching nacl_rule_remove — refusing to guess which rule was meant"
+					return refuse("nacl_rule_change target \"" + f.Target + "\" does not exist, or has no rule exactly matching nacl_rule_remove — refusing to guess which rule was meant")
 				}
 			} else {
 				mutated, ok = WithNACLRuleAdded(mutatedIR, f.Target, *f.NACLRuleAdd)
 				if !ok {
-					return nil, nil, false, "nacl_rule_change target \"" + f.Target + "\" (a NACL) does not exist in this IR"
+					return refuse("nacl_rule_change target \"" + f.Target + "\" (a NACL) does not exist in this IR")
 				}
 			}
 			mutatedIR = mutated
+		case "nat_gateway_loss", "node_loss":
+			// A lost gateway stays the target of the routes that name it, and those routes lead nowhere.
+			if n, ok := findNode(mutatedIR, f.Target); ok && n.Type == NodeTypeNetworkBoundary {
+				mutatedIR = WithNATGatewayLost(mutatedIR, f.Target)
+			}
 		}
 	}
-	killed, ok, reason = killedNodesForFaults(mutatedIR, workload, faults)
+	killed, ok, reason := killedNodesForFaults(mutatedIR, workload, faults)
 	if !ok {
-		return nil, nil, false, reason
+		return refuse(reason)
 	}
-	return mutatedIR, killed, true, ""
+	if len(zones) > 0 {
+		for id := range effect.zone.stops {
+			killed[id] = true
+		}
+		mutatedIR = withGatewaysLost(mutatedIR, effect.zone.stops)
+	}
+	effect.after, effect.killed = mutatedIR, killed
+	// Another fault may settle what the zone left open.
+	for id := range killed {
+		delete(effect.zone.unknown, id)
+		delete(effect.zone.reduced, id)
+	}
+	return effect, true, ""
 }
 
 // killedNodesForFaults resolves a fault list into the concrete set of killed node
-// IDs. See Simulate's own doc comment for the full scope statement on why only
-// region_loss is implemented.
+// IDs. See Simulate's own doc comment for the full scope statement.
 func killedNodesForFaults(ir *IR, workload Workload, faults []Fault) (killed map[string]bool, ok bool, reason string) {
 	killed = map[string]bool{}
 	for _, f := range faults {
@@ -393,12 +418,12 @@ func killedNodesForFaults(ir *IR, workload Workload, faults []Fault) (killed map
 				return nil, false, "nat_gateway_loss target \"" + f.Target + "\" does not exist in this IR — refusing to guess which NAT gateway was meant"
 			}
 			killed[f.Target] = true
-		case "route_removal", "iam_policy_change", "sg_rule_change", "nacl_rule_change", "target_deregistration":
+		case "zone_loss", "route_removal", "iam_policy_change", "sg_rule_change", "nacl_rule_change", "target_deregistration":
 			// Already applied as an IR mutation by resolveFaults, before ir (this
 			// function's own parameter) was even built — nothing to add to the
 			// killed-node set for any of these; ir already reflects the change.
 		default:
-			return nil, false, "fault type \"" + f.Type + "\" is not implemented — only region_loss, node_loss, nat_gateway_loss, external_dependency_outage, route_removal, iam_policy_change, sg_rule_change, nacl_rule_change, and target_deregistration are hand-verified in this version (PC-82, PC-88, PC-129, PC-130, PC-131, PC-135)"
+			return nil, false, "fault type \"" + f.Type + "\" is not supported. The fault types are " + strings.Join(FaultTypes, ", ")
 		}
 	}
 	return killed, true, ""
@@ -420,22 +445,4 @@ func nodeExists(ir *IR, id string) bool {
 		}
 	}
 	return false
-}
-
-// deriveVerdict classifies the outcome from what Simulate already computed — a real
-// derived conclusion (CLAUDE.md §5 forbids FABRICATION, not derivation from a fact
-// this function already has in hand). Three values, mirroring this codebase's
-// established discipline of small, named, non-numeric outcome vocabularies rather
-// than an invented score: "total_outage" (no entry point survives, or every stateful
-// target is severed), "degraded" (some but not all severed), "unaffected" (none
-// severed — including the vacuous case of no stateful targets in the graph at all).
-func deriveVerdict(survivingEntryPoints, totalStatefulTargets, severedCount int, prov Provenance) AssessmentEnvelope {
-	switch {
-	case survivingEntryPoints == 0 || (totalStatefulTargets > 0 && severedCount == totalStatefulTargets):
-		return Assessed[any]("total_outage", prov).ToEnvelope()
-	case severedCount > 0:
-		return Assessed[any]("degraded", prov).ToEnvelope()
-	default:
-		return Assessed[any]("unaffected", prov).ToEnvelope()
-	}
 }

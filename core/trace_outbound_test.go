@@ -128,3 +128,37 @@ func TestGoldenUsageCost_PaymentRail_HandVerified(t *testing.T) {
 		t.Errorf("nat = %v $%.4f, want priced $43.3081", nat.Decision, nat.MonthlyAmount)
 	}
 }
+
+// The way out is a deny only when the table certainly has no working default route.
+func TestOutbound_DefaultRouteTheEngineCannotFollowIsNotAssessable(t *testing.T) {
+	elsewhere := strings.Replace(routeToNAT, "0.0.0.0/0", "203.0.113.0/24", 1) // so the table still has a route the engine follows
+	missing := strings.Replace(routeToIGW, "igw.id", "gone.id", 1)
+	const cluster, instance = "aws_eks_cluster.app", "aws_instance.app"
+	for _, c := range []struct {
+		name, from string
+		over       entry
+		want       core.TraceDecision
+		reason     string
+	}{
+		{"NAT gateway", cluster, entry{"ROUTE_A": routeToNAT}, core.TraceAllow, ""},
+		{"no default route", cluster, entry{"ROUTE_A": elsewhere}, core.TraceDeny, "no default route"},
+		{"default route to a transit gateway", cluster, entry{"ROUTE_A": elsewhere + "\n" + routeToTGW}, core.TraceNotAssessable, "a transit gateway"},
+		{"default route to a gateway outside the bundle", cluster, entry{"ROUTE_A": elsewhere + "\n" + missing}, core.TraceNotAssessable, "an internet gateway"},
+		{"a module may add the default route", cluster, entry{"ROUTE_A": elsewhere, "EXTRA": moduleGiven("aws_route_table.a.id")}, core.TraceNotAssessable, "module.m"},
+		{"an unmodelled route that is no default", cluster, entry{"ROUTE_A": elsewhere + "\n" + strings.Replace(routeToTGW, "0.0.0.0/0", "10.0.0.0/8", 1)}, core.TraceDeny, "no default route"},
+		{"internet gateway", instance, entry{"INSTANCE": "associate_public_ip_address = true"}, core.TraceAllow, ""},
+		{"internet gateway of another VPC", instance, entry{"INSTANCE": "associate_public_ip_address = true", "IGW_VPC": "aws_vpc.other.id", "EXTRA": otherVPC}, core.TraceDeny, "attached to aws_vpc.other"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := blockedStep(core.BuildOutboundTrace(entryIR(t, c.over), c.from, "tcp", 443))
+			if s.Decision != c.want || (c.want != core.TraceAllow && s.Step != "route_selection") || !strings.Contains(s.Reason, c.reason) {
+				t.Errorf("got %s at %q (%s), want %s mentioning %q", s.Decision, s.Step, s.Reason, c.want, c.reason)
+			}
+		})
+	}
+	// A route a fault removed is known to be gone, so it stays a deny.
+	lost := core.WithRouteRemoved(entryIR(t, entry{"ROUTE_A": routeToNAT}), "aws_route_table.a", "0.0.0.0/0")
+	if s := blockedStep(core.BuildOutboundTrace(lost, cluster, "tcp", 443)); s.Decision != core.TraceDeny {
+		t.Errorf("removed route: got %s (%s), want deny", s.Decision, s.Reason)
+	}
+}

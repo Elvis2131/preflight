@@ -57,8 +57,12 @@ type Result struct {
 // Ingest parses dir, maps resources through registry, runs the MVG check, and returns
 // exactly one of a usable IR or a structured InsufficientModel.
 func Ingest(dir string, registry providers.Registry, versionNumber int) (Result, error) {
-	parsed, err := ParseDir(dir)
+	files, err := parseFiles(dir)
 	if err != nil {
+		return Result{}, err
+	}
+	parsed := resourcesIn(files)
+	if err := resolveZoneLocals(dir, parsed, registry); err != nil {
 		return Result{}, err
 	}
 
@@ -68,6 +72,7 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 	}
 
 	var nodes []core.Node
+	var nodeMappings []providers.ResourceMapping // same order as nodes
 	var oov []OutOfVocabularyResource
 	var edgeOnly []EdgeOnlyResource
 	var mappedEdges []core.Edge
@@ -148,13 +153,17 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 			continue
 		}
 		nodes = append(nodes, buildNode(r, mapping))
+		nodeMappings = append(nodeMappings, mapping)
 	}
 
 	if insufficient := CheckMVG(nodes); insufficient != nil {
 		return Result{Insufficient: insufficient, OutOfVocabulary: oov, EdgeOnlyResources: edgeOnly}, nil
 	}
 
-	routeEdges, unsupportedRoutes, ownedRouteRefs, routeProducedFor := buildRouteEdges(parsed, byKey, registry)
+	routeEdges, unsupportedRoutes, ownedRouteRefs, routeProducedFor, unmodelledRoutes := buildRouteEdges(parsed, byKey, registry)
+	stampUnmodelledRoutes(nodes, unmodelledRoutes)
+	stampVPCLinks(nodes, parsed, byKey, registry)
+	stampModuleInputs(nodes, moduleCallsIn(files), byKey)
 	for _, r := range parsed {
 		if r.Type != "aws_route" {
 			continue
@@ -182,8 +191,19 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 	if err != nil {
 		return Result{}, err
 	}
+	addresses := make([]string, len(nodes)) // before the annotations rename them; same order as nodes
+	for i, n := range nodes {
+		addresses[i] = n.ID
+	}
 	if annotations != nil {
 		nodes, edges = applyAnnotations(nodes, edges, annotations)
+	}
+	// After the annotations, which may state what the resource arguments leave out.
+	for i := range nodes {
+		nodes[i].RawAttributes = withZoneSpread(nodes[i].RawAttributes, nodeMappings[i])
+	}
+	if err := stampWorkerSubnets(dir, nodes, addresses, nodeMappings, parsed, byKey, registry); err != nil {
+		return Result{}, err
 	}
 
 	sort.Slice(nodes, func(i, j int) bool { return nodes[i].ID < nodes[j].ID })
@@ -268,7 +288,7 @@ func buildNode(r ParsedResource, mapping providers.ResourceMapping) core.Node {
 		Capability:     buildCapability(r, mapping),
 		Sizing:         buildSizing(r.Attributes),
 		IAMTrustPolicy: buildTrustPolicy(r, prov),
-		RawAttributes:  withTrackedUnresolved(withPublicAddressModel(withNetworkRole(withCapabilityLevel(r.Attributes, mapping.CapabilityLevel), mapping.NetworkRole), mapping.PublicAddressModel), r, mapping),
+		RawAttributes:  withTrackedUnresolved(withPublicAddressModel(withNetworkRole(withCapabilityLevel(r.Attributes, mapping.CapabilityLevel), mapping.NetworkRole), mapping, func(name string) any { return r.Attributes[name] }), r, mapping),
 		Provenance:     prov,
 	}
 }
@@ -315,12 +335,23 @@ func withNetworkRole(attrs map[string]any, role string) map[string]any {
 	return attrs
 }
 
-// withPublicAddressModel stamps the mapping's public-address model (PC-156), when it has one.
-func withPublicAddressModel(attrs map[string]any, model string) map[string]any {
-	if model == "" {
+// withPublicAddressModel stamps the mapping's public-address model (PC-156), when it has one, and the
+// attribute that decides it where the model names one. Both producers use it; setting reads one of the
+// resource's own settings.
+func withPublicAddressModel(attrs map[string]any, mapping providers.ResourceMapping, setting func(string) any) map[string]any {
+	if mapping.PublicAddressModel == "" {
 		return attrs
 	}
-	attrs["public_address_model"] = model
+	attrs["public_address_model"] = mapping.PublicAddressModel
+	if f := mapping.PublicAddressFlag; f != nil {
+		flag := map[string]any{"attribute": f.Attribute, "public_when": *f.PublicWhen, "when_undeclared": f.WhenUndeclared, "rule": f.Rule}
+		if x := f.NoDefaultWhen; x != nil && setting(x.Attribute) == x.Value {
+			flag["when_undeclared"] = x.Reason
+		} else if f.DefaultPublic != nil {
+			flag["default_public"] = *f.DefaultPublic
+		}
+		attrs["public_address_flag"] = flag
+	}
 	return attrs
 }
 

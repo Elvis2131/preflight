@@ -3,12 +3,14 @@
     {
       "entry_point": "aws_route53_record.ingest",
       "target": "aws_dynamodb_table.results",
-      "survives": true
+      "survives": false,
+      "status": "never_connected"
     },
     {
       "entry_point": "aws_route53_record.ingest",
       "target": "aws_sqs_queue.jobs",
-      "survives": true
+      "survives": true,
+      "status": "survives"
     }
   ],
   "capacity": {
@@ -24,8 +26,16 @@
     "aws_lambda_function.consumer"
   ],
   "verdict": {
-    "state": "assessed",
-    "value": "unaffected",
+    "state": "not_assessable",
+    "reason": "no drawn path leads from an entry point to aws_lambda_function.consumer, so what its loss cuts off could not be worked out",
+    "provenance": {
+      "kind": "derived",
+      "source": "template-fixture"
+    }
+  },
+  "traffic": {
+    "state": "not_assessable",
+    "reason": "no journey is declared, so what the fault does to real traffic was not checked. Declare a journey to check it",
     "provenance": {
       "kind": "derived",
       "source": "template-fixture"

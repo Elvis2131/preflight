@@ -20,3 +20,11 @@ capability_level: CONFIGURATION
 # PC-178. Observed by a probe against the pinned Floci; see validate/locallab/probe/coverage.json.
 # Probe: Floci stores the resource but carries no real traffic through it in the lab configuration (validate/locallab/probe).
 local_coverage: api_only
+
+zone_spread:
+  always: true
+  citation: >-
+    IAM User Guide, "Resilience in AWS Identity and Access Management": "In each Region, the IAM data plane is
+    distributed across at least three Availability Zones, and has sufficient capacity to tolerate the loss of
+    an Availability Zone without any customer impairment."
+    docs.aws.amazon.com/IAM/latest/UserGuide/disaster-recovery-resiliency.html (fetched 2026-12-25).

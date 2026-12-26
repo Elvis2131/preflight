@@ -15,6 +15,7 @@ package core
 
 import (
 	"fmt"
+	"net/netip"
 	"strings"
 )
 
@@ -52,21 +53,33 @@ func BuildOutboundTrace(ir *IR, sourceID, protocol string, port int) Trace {
 
 	// An undeterminable route table (an association or route ingest could not read, or no declared main
 	// table) is not a denial: the engine cannot tell, so it says so (PC-158).
-	if _, _, resolvable := ResolveSubnetRouteTable(ir, subnetID); !resolvable {
+	tableID, _, resolvable := ResolveSubnetRouteTable(ir, subnetID)
+	if !resolvable {
 		step("route_selection", subnetID, "select the subnet's default route (0.0.0.0/0) toward the internet", TraceNotAssessable,
 			"subnet has no resolvable effective route table (an association or route could not be read, or the design declares no main route table)", "")
 		return finalizeOutbound(trace)
 	}
 	// Route: the default route must exist and its target must still exist.
 	allowed, targetKind, reason := EvaluateEgressRoute(ir, subnetID)
+	gatewayID, unmodelled := defaultRoute(ir, tableID)
 	switch {
 	case !allowed:
-		step("route_selection", subnetID, "select the subnet's default route (0.0.0.0/0) toward the internet", TraceDeny, reason, "")
+		decision := TraceDeny
+		if unmodelled != nil {
+			decision, reason = TraceNotAssessable, unmodelled.mayCover(tableID, "traffic to the internet")
+		}
+		step("route_selection", subnetID, "select the subnet's default route (0.0.0.0/0) toward the internet", decision, reason, "")
 		return finalizeOutbound(trace)
 	case targetKind != "nat_gateway" && targetKind != "internet_gateway":
 		step("route_selection", subnetID, "select the subnet's default route (0.0.0.0/0) toward the internet", TraceNotAssessable,
 			"the default route targets a "+orUnknown(targetKind)+", which is not modelled as an outbound path", "")
 		return finalizeOutbound(trace)
+	}
+	if targetKind == "internet_gateway" {
+		if decision, why := gatewayServesSubnet(ir, gatewayID, subnetID); decision != TraceAllow {
+			step("route_selection", subnetID, "select the subnet's default route (0.0.0.0/0) toward the internet", decision, why, internetGatewayRule)
+			return finalizeOutbound(trace)
+		}
 	}
 	step("route_selection", subnetID, "select the subnet's default route (0.0.0.0/0) toward the internet", TraceAllow, reason, "")
 
@@ -139,6 +152,22 @@ func BuildOutboundTrace(ir *IR, sourceID, protocol string, port int) Trace {
 	return finalizeOutbound(trace)
 }
 
+// defaultRoute returns the gateway a table's default route leads to, and a route the engine cannot follow
+// that may be a default route itself (nil when there is none).
+func defaultRoute(ir *IR, tableID string) (gatewayID string, unmodelled *tableRoute) {
+	bits := -1
+	routes := tableRoutes(ir, tableID)
+	for i, r := range routes {
+		switch {
+		case !r.modelled && (!r.destKnown || r.dest.Bits() == 0):
+			unmodelled = &routes[i]
+		case r.modelled && r.dest.Contains(netip.IPv4Unspecified()) && r.dest.Bits() > bits:
+			gatewayID, bits = r.target, r.dest.Bits()
+		}
+	}
+	return gatewayID, unmodelled
+}
+
 // PublicAddress is ResolvePublicIPv4's answer: whether a resource holds a public IPv4 address,
 // and from which declared fact.
 type PublicAddress struct {
@@ -186,7 +215,9 @@ func ResolvePublicIPv4(ir *IR, sourceID, subnetID string) PublicAddress {
 	if attrUnresolved(src, instanceAttr) {
 		return PublicAddress{Decision: TraceNotAssessable, Reason: sourceID + " sets " + instanceAttr + " to a value the design does not resolve, and no Elastic IP is associated"}
 	}
-	if v, ok := src.RawAttributes[instanceAttr].(bool); ok {
+	if v, declared, unread := declaredBool(src, instanceAttr); unread != "" {
+		return PublicAddress{Decision: TraceNotAssessable, Reason: unread}
+	} else if declared {
 		rule := "VPC User Guide, IP addressing: the launch-time setting overrides the subnet's attribute"
 		if v {
 			return PublicAddress{Decision: TraceAllow, Reason: sourceID + " is launched with " + instanceAttr + " = true", Rule: rule}
@@ -202,7 +233,9 @@ func ResolvePublicIPv4(ir *IR, sourceID, subnetID string) PublicAddress {
 		return PublicAddress{Decision: TraceNotAssessable, Reason: subnetID + " sets " + subnetAttr + " to a value the design does not resolve, and " + sourceID + " neither overrides it nor has an Elastic IP"}
 	}
 	rule := "VPC User Guide, IP addressing: the subnet attribute decides whether a network interface created in it receives a public IPv4 address"
-	if v, ok := sub.RawAttributes[subnetAttr].(bool); ok {
+	if v, declared, unread := declaredBool(sub, subnetAttr); unread != "" {
+		return PublicAddress{Decision: TraceNotAssessable, Reason: unread}
+	} else if declared {
 		if v {
 			return PublicAddress{Decision: TraceAllow, Reason: subnetID + " auto-assigns a public IPv4 address (" + subnetAttr + " = true) and " + sourceID + " does not override it", Rule: rule}
 		}

@@ -65,7 +65,7 @@ export function AnalyzeView({ sessionID, latestVersion }: { sessionID: string; l
   if (latestVersion === null) {
     return (
       <div className="mode-empty" style={{ padding: 16, fontSize: 13, color: "var(--muted)" }} data-testid="analyze-empty">
-        Nothing to analyse yet — this session has no assessed version. Run a baseline in Simulate or inject a fault
+        Nothing to analyse yet — this design has not been assessed. Run a baseline in Simulate or inject a fault
         in Failure Lab (each assesses the current design), then come back.
       </div>
     );

@@ -1,7 +1,7 @@
 {
   "schema_version": "1.4.0",
   "version_number": 1,
-  "version_hash": "sha256:d2427a4c18a9fadc19456feb32d9fc557799fcd04902ca439375b6b7e80ee7d0",
+  "version_hash": "sha256:257287e71fd54843ebb15b521f962a9fbb58207ab1deb6da6b2e6cb23996a5ce",
   "nodes": [
     {
       "id": "azurerm_application_gateway.payments",
@@ -36,7 +36,7 @@
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/azure-broken/application_gateway.tf:23:azurerm_application_gateway.payments"
+        "source": "golden/azure-broken/application_gateway.tf:23:azurerm_application_gateway.payments"
       }
     },
     {
@@ -50,7 +50,7 @@
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/azure-broken/dns.tf:19:azurerm_dns_a_record.api"
+        "source": "golden/azure-broken/dns.tf:19:azurerm_dns_a_record.api"
       }
     },
     {
@@ -70,7 +70,7 @@
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/azure-broken/aks.tf:2:azurerm_kubernetes_cluster.payments"
+        "source": "golden/azure-broken/aks.tf:2:azurerm_kubernetes_cluster.payments"
       }
     },
     {
@@ -91,7 +91,7 @@
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/azure-broken/sql.tf:17:azurerm_mssql_database.payments"
+        "source": "golden/azure-broken/sql.tf:17:azurerm_mssql_database.payments"
       }
     },
     {
@@ -109,7 +109,7 @@
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/azure-broken/cache.tf:2:azurerm_redis_cache.payments"
+        "source": "golden/azure-broken/cache.tf:2:azurerm_redis_cache.payments"
       }
     },
     {
@@ -122,7 +122,7 @@
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/azure-broken/rbac.tf:7:azurerm_role_assignment.aks_to_rg"
+        "source": "golden/azure-broken/rbac.tf:7:azurerm_role_assignment.aks_to_rg"
       }
     },
     {
@@ -137,7 +137,7 @@
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/azure-broken/queue.tf:9:azurerm_servicebus_queue.settlement"
+        "source": "golden/azure-broken/queue.tf:9:azurerm_servicebus_queue.settlement"
       }
     },
     {
@@ -153,7 +153,7 @@
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/azure-broken/application_gateway.tf:5:azurerm_web_application_firewall_policy.payments"
+        "source": "golden/azure-broken/application_gateway.tf:5:azurerm_web_application_firewall_policy.payments"
       }
     }
   ],
@@ -166,7 +166,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/azure-broken/application_gateway.tf:23:azurerm_application_gateway.payments"
+        "source": "golden/azure-broken/application_gateway.tf:23:azurerm_application_gateway.payments"
       }
     },
     {
@@ -177,7 +177,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/azure-broken/rbac.tf:7:azurerm_role_assignment.aks_to_rg"
+        "source": "golden/azure-broken/rbac.tf:7:azurerm_role_assignment.aks_to_rg"
       }
     }
   ]

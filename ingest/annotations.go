@@ -48,6 +48,40 @@ type Annotations struct {
 // parseAnnotations returns the bundle's local.preflight value, or nil when the bundle
 // carries none (or carries one with a schema this ingest does not know — ADR-008 §2).
 func parseAnnotations(dir string) (*Annotations, error) {
+	blocks, err := topLevelBlocks(dir, "locals")
+	if err != nil {
+		return nil, err
+	}
+	for _, block := range blocks {
+		attr, ok := block.Body.Attributes["preflight"]
+		if !ok {
+			continue
+		}
+		path := attr.SrcRange.Filename
+		val, diags := attr.Expr.Value(nil)
+		if diags.HasErrors() {
+			return nil, fmt.Errorf("ingest: %s:%d: local.preflight is not a literal value: %s", path, attr.SrcRange.Start.Line, diags.Error())
+		}
+		buf, err := ctyjson.Marshal(val, val.Type())
+		if err != nil {
+			return nil, fmt.Errorf("ingest: %s: local.preflight: %w", path, err)
+		}
+		var a Annotations
+		if err := json.Unmarshal(buf, &a); err != nil {
+			return nil, fmt.Errorf("ingest: %s: local.preflight does not match %s: %w", path, BundleSchema, err)
+		}
+		if a.Schema != BundleSchema {
+			return nil, nil
+		}
+		a.sourceFile, a.sourceLine = path, attr.SrcRange.Start.Line
+		return &a, nil
+	}
+	return nil, nil
+}
+
+// topLevelBlocks returns every top-level block of the bundle of one kind ("locals", "module"), in file name
+// order and then source order.
+func topLevelBlocks(dir, kind string) ([]*hclsyntax.Block, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("ingest: read dir %s: %w", dir, err)
@@ -61,6 +95,7 @@ func parseAnnotations(dir string) (*Annotations, error) {
 	sort.Strings(files)
 
 	parser := hclparse.NewParser()
+	var out []*hclsyntax.Block
 	for _, path := range files {
 		f, diags := parser.ParseHCLFile(path)
 		if diags.HasErrors() {
@@ -71,33 +106,18 @@ func parseAnnotations(dir string) (*Annotations, error) {
 			continue
 		}
 		for _, block := range body.Blocks {
-			if block.Type != "locals" {
-				continue
+			if block.Type == kind {
+				out = append(out, block)
 			}
-			attr, ok := block.Body.Attributes["preflight"]
-			if !ok {
-				continue
-			}
-			val, diags := attr.Expr.Value(nil)
-			if diags.HasErrors() {
-				return nil, fmt.Errorf("ingest: %s:%d: local.preflight is not a literal value: %s", path, attr.SrcRange.Start.Line, diags.Error())
-			}
-			buf, err := ctyjson.Marshal(val, val.Type())
-			if err != nil {
-				return nil, fmt.Errorf("ingest: %s: local.preflight: %w", path, err)
-			}
-			var a Annotations
-			if err := json.Unmarshal(buf, &a); err != nil {
-				return nil, fmt.Errorf("ingest: %s: local.preflight does not match %s: %w", path, BundleSchema, err)
-			}
-			if a.Schema != BundleSchema {
-				return nil, nil
-			}
-			a.sourceFile, a.sourceLine = path, attr.SrcRange.Start.Line
-			return &a, nil
 		}
 	}
-	return nil, nil
+	return out, nil
+}
+
+// attributesNamingANode lists the facts stamped on a node that name another one, and the field that does.
+var attributesNamingANode = map[string]string{
+	core.UnmodelledLinksAttr: "peer",
+	"security_group_rules":   "source_security_group",
 }
 
 // applyAnnotations is ADR-008 §4: rename annotated nodes to their canvas IDs, add their
@@ -145,6 +165,16 @@ func applyAnnotations(nodes []core.Node, edges []core.Edge, a *Annotations) ([]c
 	}
 	for i := range edges {
 		edges[i].From, edges[i].To = id(edges[i].From), id(edges[i].To)
+	}
+	for i := range nodes {
+		for attr, field := range attributesNamingANode {
+			entries, _ := nodes[i].RawAttributes[attr].([]map[string]any)
+			for _, entry := range entries {
+				if addr, ok := entry[field].(string); ok {
+					entry[field] = id(addr)
+				}
+			}
+		}
 	}
 
 	claimed := map[int]bool{} // a reference edge carries one canvas edge; a second annotation is added beside it

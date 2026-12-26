@@ -111,6 +111,75 @@ func TestGeneratedSchemasRejectInvalidPayloads(t *testing.T) {
 	}
 }
 
+func compileContract(t *testing.T, name string) *jsonschema.Schema {
+	t.Helper()
+	sch, err := jsonschema.NewCompiler().Compile(filepath.Join("..", "contracts", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sch
+}
+
+// A name and a region are enough to start, and the numbers the server refuses are refused here too.
+func TestWorkloadSchema_MinimalAndCapacityValues(t *testing.T) {
+	sch := compileContract(t, "workload.schema.json")
+	doc := func(extra map[string]any) map[string]any {
+		d := map[string]any{"schema_version": "1.7.0", "name": "w", "regions": []any{"eu-west-1"}}
+		for k, v := range extra {
+			d[k] = v
+		}
+		return d
+	}
+	journey := func(peak float64) map[string]any {
+		return map[string]any{"journeys": []any{map[string]any{"id": "j", "name": "j", "path": []any{"a", "b"}, "protocol": "tcp", "port": 443, "criticality": "tier1", "peak_rps": peak}}}
+	}
+	for name, extra := range map[string]map[string]any{
+		"only a name and a region":  nil,
+		"a component capacity":      {"node_capacity_rps": map[string]any{"db": 0.5}},
+		"a preference with no rank": {"requirements": []any{map[string]any{"id": "rpo_seconds", "value": 5, "priority": "preference"}}},
+		"a peak rate of 0":          journey(0),
+	} {
+		if err := sch.Validate(doc(extra)); err != nil {
+			t.Errorf("%s was rejected: %v", name, err)
+		}
+	}
+	for name, extra := range map[string]map[string]any{
+		"capacity 0":                  {"capacity": map[string]any{"app_node_rps": 0}},
+		"negative capacity":           {"capacity": map[string]any{"app_node_rps": -5}},
+		"component capacity 0":        {"node_capacity_rps": map[string]any{"db": 0}},
+		"component capacity as text":  {"node_capacity_rps": map[string]any{"db": "100"}},
+		"negative peak rate":          journey(-1),
+		"no region":                   {"regions": []any{}},
+		"a name that is not a string": {"name": 5},
+	} {
+		if err := sch.Validate(doc(extra)); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+}
+
+// A component that receives traffic but has no declared capacity is in the report, with null rather than 0.
+func TestReportSchema_AcceptsUnknownCapacity(t *testing.T) {
+	sch := compileContract(t, "report.schema.json")
+	data, err := os.ReadFile(filepath.Join("..", "golden", "fixtures", "aws.report.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report map[string]any
+	if err := json.Unmarshal(data, &report); err != nil {
+		t.Fatal(err)
+	}
+	load := report["traffic"].(map[string]any)["load"].([]any)[0].(map[string]any)
+	load["Capacity"], load["Utilization"], load["NotAssessableReason"] = nil, nil, "no capacity is declared"
+	if err := sch.Validate(report); err != nil {
+		t.Errorf("an unknown capacity was rejected: %v", err)
+	}
+	load["Capacity"] = "unknown"
+	if sch.Validate(report) == nil {
+		t.Error("a capacity that is text was accepted")
+	}
+}
+
 // PC-168: the canvas schema accepts a well-formed app_link and refuses a malformed one, and an
 // app_link is optional (the plain sample above has none).
 func TestCanvasSchema_AppLink(t *testing.T) {

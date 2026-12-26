@@ -24,6 +24,9 @@ export interface TrafficStep {
 
 export const trafficStepCanPlay = (step?: TrafficStep | null) => !!step && (!!step.dns || step.hops.some((h) => h.Allowed));
 export const trafficStepStopped = (step?: TrafficStep | null) => !!step && !step.dns && step.hops.length > 0 && step.hops.every((h) => !h.Allowed);
+// A stopped step with an undecided hop: the request may have got through there, so the server calls the journey
+// undecided and the step reads "could not check". Hops of the same step that were denied keep their own marker.
+export const trafficStepUnchecked = (step?: TrafficStep | null) => !!step && trafficStepStopped(step) && step.hops.some((h) => h.NotAssessable);
 
 // Presentation groups only. Preserve the server's order and rejected branches;
 // consecutive members of one GroupIndex are simultaneous, not extra serial hops.
@@ -31,7 +34,7 @@ export const trafficStepStopped = (step?: TrafficStep | null) => !!step && !step
 // last returned decision must win, so a later denial never gets an allowed packet.
 export function trafficSteps(flow: JourneyFlowResult | null, dns?: DnsLookup | null): TrafficStep[] {
   const steps: TrafficStep[] = [];
-  if (dns && flow?.Hops.some((h) => h.From === dns.From && h.To === dns.ResolvesTo)) steps.push({ hops: [], dns });
+  if (dns && flow?.Hops?.some((h) => h.From === dns.From && h.To === dns.ResolvesTo)) steps.push({ hops: [], dns });
   for (const hop of flow?.Hops ?? []) {
     const previous = steps.at(-1);
     if (previous?.hops[0]?.GroupIndex === hop.GroupIndex) {

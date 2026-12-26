@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -50,7 +51,7 @@ func NewMCPServer(store *Store) *mcp.Server {
 	}, assessTool(store))
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "simulate",
-		Description: "Declare a single fault (region_loss, node_loss, nat_gateway_loss, or route_removal) against an already-assessed version and get back severed paths, cascade, surviving capacity, per-journey structural flow, and a verdict — without re-running the full /assess pipeline. PC-82, PC-88, PC-129.",
+		Description: "Apply one or more faults to an already-assessed version and get back what they cut off, which declared journeys still flow, surviving capacity, and why anything could not be decided, without re-running the assessment. Fault types: " + strings.Join(core.FaultTypes, ", ") + ". zone_loss takes the name of an availability zone the design's subnets use.",
 		// InputSchema is supplied explicitly (PC-129) — core.Fault's own new
 		// DestinationCIDR field carries a long, prose-style jsonschema description
 		// that trips the MCP SDK's default reflection the exact same way PC-93 (see

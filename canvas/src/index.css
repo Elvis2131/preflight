@@ -297,11 +297,14 @@ summary:focus-visible {
 .traffic-player-progress { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 9px; font-size: 11px; color: var(--purple-ink); }
 .traffic-current-hop { color: var(--ink); }
 .traffic-stopped { color: var(--warning-ink); }
+.traffic-unchecked { color: var(--muted); }
 .traffic-step-buttons { display: flex; gap: 4px; }
 .traffic-step-buttons button { width: 25px; min-height: 25px; padding: 2px; border-radius: 50%; font-size: 10px; }
 .traffic-step-buttons button[aria-current="step"] { background: var(--purple-soft); color: var(--purple-ink); border-color: var(--purple-line); }
 .traffic-step-buttons button.stopped { border-color: #f59e0b; }
+.traffic-step-buttons button.unchecked { border: 1px dashed var(--muted); }
 .traffic-hop-reason { margin: 7px 0 0; color: var(--warning-ink); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.traffic-hop-reason.unchecked { color: var(--muted); }
 .traffic-active-node { outline: 4px solid var(--purple-line); outline-offset: 3px; }
 .traffic-node-step { position: absolute; right: -10px; top: -10px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--purple-ink); color: white; border: 2px solid white; font-size: 11px; font-weight: 700; }
 .traffic-packet { pointer-events: none; offset-rotate: 0deg; animation: traffic-packet-travel linear both; }
@@ -471,7 +474,12 @@ summary:focus-visible {
 .simulation-status { font-size: 12px; }
 .simulation-status-heading, .simulation-impact { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
 .simulation-status-heading strong { color: var(--ink); font-size: 13px; }
-.simulation-status-heading span, .simulation-status-note { color: var(--muted); }
+.simulation-status-heading strong[data-tone="ok"] { color: var(--success-ink); }
+.simulation-status-heading strong[data-tone="warn"] { color: var(--warning-ink); }
+.simulation-status-heading strong[data-tone="bad"] { color: var(--danger-ink); }
+.simulation-status-heading strong[data-tone="unknown"] { color: var(--ink-secondary); }
+.simulation-status-heading span, .simulation-status-note, .simulation-reason { color: var(--muted); }
+.simulation-reason { margin: 4px 0 0; overflow-wrap: anywhere; }
 .simulation-impact { margin-top: 6px; }
 /* PC-161: baseline validity comes first in the result: did traffic flow BEFORE the fault. */
 .simulation-baseline { display: grid; gap: 4px; margin-bottom: 10px; padding: 8px 10px; border: 1px solid var(--line); border-left-width: 4px; border-radius: var(--radius-sm); background: var(--surface-soft); }
@@ -482,10 +490,11 @@ summary:focus-visible {
 .simulation-baseline[data-tone="ok"] { border-left-color: var(--success-ink); }
 .simulation-baseline[data-tone="warn"] { border-left-color: var(--warning-ink); background: var(--warning-soft); }
 .simulation-baseline[data-tone="unknown"] { border-left-color: var(--subtle); }
+.results-stale { color: var(--ink-secondary); font-size: 12px; }
 .simulation-baseline li[data-tone="ok"] { color: var(--success-ink); }
 .simulation-baseline li[data-tone="warn"] { color: var(--warning-ink); }
 .simulation-baseline li[data-tone="bad"] { color: var(--danger-ink); }
-.simulation-baseline li[data-tone="unknown"] { color: var(--subtle); }
+.simulation-baseline li[data-tone="unknown"] { color: var(--muted); }
 .simulation-capacity { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 0; color: var(--warning-ink); }
 .simulation-capacity button { padding: 3px 8px; font-size: 11px; }
 .simulation-status-note { margin: 6px 0; font-size: 11px; }
@@ -700,5 +709,6 @@ summary:focus-visible {
 .flow-trace-error { margin: 0; font-size: 12px; color: var(--danger-ink); }
 .flow-trace-none { margin: 0; font-size: 12px; color: var(--muted); }
 .flow-trace-verdict { margin: 0; font-size: 12px; font-weight: 600; }
-.flow-trace-verdict.flows { color: var(--success-ink); }
-.flow-trace-verdict.blocked { color: var(--danger-ink); }
+.flow-trace-verdict[data-tone="ok"] { color: var(--success-ink); }
+.flow-trace-verdict[data-tone="bad"] { color: var(--danger-ink); }
+.flow-trace-verdict[data-tone="unknown"] { color: var(--muted); }

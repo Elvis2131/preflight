@@ -32,7 +32,7 @@ func goldenReportGraphSVG(t *testing.T, _ *core.IR) string {
 func TestGoldenReport_ByteIdentical(t *testing.T) {
 	ir := realGoldenIR(t)
 	workload := loadGoldenWorkload(t)
-	findings := core.BuildFindings(ir, workload)
+	findings := append(core.BuildFindings(ir, workload), core.LoadFindingsFor(ir, workload)...)
 	scorecard := core.BuildScorecard(findings, 1)
 	report := core.BuildReport("golden", 1, goldenReportGraphSVG(t, ir), ir, workload, findings, scorecard, nil, core.PriceTable{}, nil)
 
@@ -60,7 +60,7 @@ func TestGoldenReport_ByteIdentical(t *testing.T) {
 func TestGoldenReport_ByteIdentical_NegativeControl(t *testing.T) {
 	ir := realGoldenIR(t)
 	workload := loadGoldenWorkload(t)
-	findings := core.BuildFindings(ir, workload)
+	findings := append(core.BuildFindings(ir, workload), core.LoadFindingsFor(ir, workload)...)
 	scorecard := core.BuildScorecard(findings, 1)
 	report := core.BuildReport("deliberately-different-session-id", 1, goldenReportGraphSVG(t, ir), ir, workload, findings, scorecard, nil, core.PriceTable{}, nil)
 

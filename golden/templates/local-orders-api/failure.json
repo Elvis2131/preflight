@@ -3,12 +3,14 @@
     {
       "entry_point": "aws_route53_record.orders",
       "target": "aws_dynamodb_table.orders",
-      "survives": false
+      "survives": false,
+      "status": "lost"
     },
     {
       "entry_point": "aws_route53_record.orders",
       "target": "aws_sqs_queue.orders",
-      "survives": false
+      "survives": false,
+      "status": "lost"
     }
   ],
   "capacity": {
@@ -31,6 +33,14 @@
   "verdict": {
     "state": "assessed",
     "value": "total_outage",
+    "provenance": {
+      "kind": "derived",
+      "source": "template-fixture"
+    }
+  },
+  "traffic": {
+    "state": "not_assessable",
+    "reason": "the declared journeys cannot be judged as a whole: whether checkout flowed before the fault could not be decided (Blocked at aws_lambda_function.api (capability_check): service aws_lambda_function.api (capability_level CONFIGURATION) does not reach REQUEST_SIMULATION); whether order_record flowed before the fault could not be decided (Blocked at aws_lambda_function.api (capability_check): service aws_lambda_function.api (capability_level CONFIGURATION) does not reach REQUEST_SIMULATION)",
     "provenance": {
       "kind": "derived",
       "source": "template-fixture"
@@ -86,7 +96,7 @@
       "BlockedReason": "component aws_lambda_function.api is unreachable under the declared fault"
     }
   ],
-  "load": null,
+  "load": [],
   "latency": [
     {
       "journey_id": "checkout",

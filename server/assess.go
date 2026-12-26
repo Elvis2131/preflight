@@ -189,9 +189,13 @@ func assessFromResult(store *Store, sessionID string, versionNumber int, hadPrev
 		return AssessResponse{}, newAPIError(http.StatusUnprocessableEntity, "insufficient_model",
 			"server: bundle below the Minimum Viable Graph threshold: %+v", result.Insufficient)
 	}
+	if err := workload.ValidateAgainst(result.IR); err != nil {
+		return AssessResponse{}, newAPIError(http.StatusUnprocessableEntity, "invalid_workload", "server: %s", err)
+	}
 
 	findings := core.BuildFindings(result.IR, workload)
 	findings = append(findings, core.BuildUnsupportedRouteFindings(toUnsupportedRouteInfos(result.UnsupportedRoutes))...)
+	findings = append(findings, core.LoadFindingsFor(result.IR, workload)...)
 
 	// PC-118: cost is computed and budget-checked BEFORE the scorecard is built, so a
 	// declared hard-budget finding is just one more entry in the same scorecard the

@@ -3,7 +3,8 @@
     {
       "entry_point": "aws_route53_record.api",
       "target": "aws_dynamodb_table.items",
-      "survives": false
+      "survives": false,
+      "status": "lost"
     }
   ],
   "capacity": {
@@ -24,6 +25,14 @@
   "verdict": {
     "state": "assessed",
     "value": "total_outage",
+    "provenance": {
+      "kind": "derived",
+      "source": "template-fixture"
+    }
+  },
+  "traffic": {
+    "state": "not_assessable",
+    "reason": "no journey is declared, so what the fault does to real traffic was not checked. Declare a journey to check it",
     "provenance": {
       "kind": "derived",
       "source": "template-fixture"

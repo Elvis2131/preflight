@@ -20,3 +20,11 @@ capability_level: CONFIGURATION
 # PC-178. Observed by a probe against the pinned Floci; see validate/locallab/probe/coverage.json.
 # Probe: real traffic flows through Floci (validate/locallab/probe).
 local_coverage: real_backend
+
+zone_spread:
+  always: true
+  citation: >-
+    Amazon DynamoDB Developer Guide, "Resilience and disaster recovery in Amazon DynamoDB": "All of your data
+    is stored on solid-state disks (SSDs) and is automatically replicated across multiple Availability Zones
+    in an AWS Region". docs.aws.amazon.com/amazondynamodb/latest/developerguide/disaster-recovery-resiliency.html
+    (fetched 2026-12-25).

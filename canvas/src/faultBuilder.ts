@@ -8,12 +8,13 @@ import type { Fault, FaultSGRule } from "./api";
 // the fault breaks anything is the server's answer. Faults are always declared precisely
 // (the Card: no "random misconfiguration" generator), so results are reproducible.
 
-export type FaultKind = "node_loss" | "external_dependency_outage" | "nat_gateway_loss" | "region_loss" | "sg_rule_removal" | "target_deregistration";
+export type FaultKind = "node_loss" | "external_dependency_outage" | "nat_gateway_loss" | "zone_loss" | "region_loss" | "sg_rule_removal" | "target_deregistration";
 
 export const FAULT_KINDS: ReadonlyArray<{ id: FaultKind; label: string }> = [
   { id: "node_loss", label: "Node loss" },
   { id: "external_dependency_outage", label: "External dependency outage" },
   { id: "nat_gateway_loss", label: "NAT gateway loss" },
+  { id: "zone_loss", label: "Availability zone loss" },
   { id: "region_loss", label: "Region loss" },
   { id: "sg_rule_removal", label: "Security group rule removal" },
   { id: "target_deregistration", label: "Load balancer target deregistration" },
@@ -25,7 +26,7 @@ export interface TargetOption {
 }
 
 // targetsFor lists what the architect may pick for a kind, from what is actually on the
-// canvas (or declared in the workload, for a region). An empty list means the design has
+// canvas (or declared in the workload, for a region; a zone is one the subnets state). An empty list means the design has
 // nothing that kind of fault could apply to.
 export function targetsFor(kind: FaultKind, nodes: Node<CanvasNodeData>[], regions: string[], edges: Edge<CanvasEdgeData>[] = []): TargetOption[] {
   const opt = (n: Node<CanvasNodeData>) => ({ value: n.id, label: `${n.data.label} (${n.id})` });
@@ -36,6 +37,11 @@ export function targetsFor(kind: FaultKind, nodes: Node<CanvasNodeData>[], regio
       return nodes.filter((n) => n.data.nodeType === "external_dependency").map(opt);
     case "nat_gateway_loss":
       return nodes.filter((n) => n.data.serviceID === "aws_nat_gateway").map(opt);
+    case "zone_loss": {
+      // The zones the subnets are in: the only zones the server can work out a loss for.
+      const zones = nodes.filter((n) => n.data.serviceID === "aws_subnet").flatMap((n) => n.data.availabilityZone ? [n.data.availabilityZone] : []);
+      return [...new Set(zones)].sort().map((z) => ({ value: z, label: z }));
+    }
     case "region_loss":
       return regions.map((r) => ({ value: r, label: r }));
     case "sg_rule_removal":
@@ -100,6 +106,8 @@ export function describeFault(f: Fault): string {
       return `${f.target} outage`;
     case "nat_gateway_loss":
       return `lose NAT ${f.target}`;
+    case "zone_loss":
+      return `lose availability zone ${f.target}`;
     case "region_loss":
       return `lose region ${f.target}`;
     case "sg_rule_change":

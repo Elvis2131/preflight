@@ -109,14 +109,14 @@ func RTOFeasibility(failoverMechanism *string, prov Provenance) Assessment[bool]
 	return Assessed(value, prov)
 }
 
-// RequirementValue wraps core/internal/analyse's plain-Requirement version with the
-// real core.Workload.
+// RequirementValue is the numeric value of the requirement named id, or false if none is declared or the
+// declared one is not a number.
 func RequirementValue(w Workload, id string) (float64, bool) {
-	reqs := make([]analyse.Requirement, len(w.Requirements))
-	for i, r := range w.Requirements {
-		reqs[i] = analyse.Requirement{ID: r.ID, Value: r.Value}
+	r, ok := declaredRequirement(w.Requirements, id)
+	if !ok {
+		return 0, false
 	}
-	return analyse.RequirementValue(reqs, id)
+	return r.numericValue()
 }
 
 // SPOFCandidate mirrors core/internal/analyse's own type exactly.

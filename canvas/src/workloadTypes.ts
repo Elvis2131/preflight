@@ -9,15 +9,23 @@ export interface Requirement {
   id: string;
   // Value mirrors core.Requirement.Value (Go `any`) — PRD §4 gives no single type
   // (an RTO is a duration, an availability target a percentage, a profile membership
-  // a string). The form only ever captures free text here; a plain string is a valid
-  // value against workload.schema.json's own `value: true` (literally any JSON value).
-  value: string;
+  // a string). NUMERIC_REQUIREMENT_IDS must be sent as numbers: the server never
+  // parses text, it reports it as not a number.
+  value: unknown;
   priority: RequirementPriority;
-  // rank is required when priority is "preference", must be absent when "hard" —
-  // core.Requirement's own validate tag (required_if/excluded_if), enforced here in
-  // the form too (see WorkloadForm) rather than only being caught server-side.
+  // rank is optional for a preference and must be absent when priority is "hard" —
+  // core.Requirement's own validate tag, followed in the form too (see WorkloadForm)
+  // rather than only being caught server-side.
   rank?: number;
 }
+
+// Mirrors core.NumericRequirementIDs (core/workload.go); WorkloadForm.test.ts compares the two.
+export const NUMERIC_REQUIREMENT_IDS: readonly string[] = [
+  "availability.target",
+  "monthly_cost_budget_usd",
+  "rpo_seconds",
+  "rto_seconds",
+];
 
 // DeclaredJourney mirrors core.DeclaredJourney (PC-124) — path is a list of IR Node
 // IDs (or "internet" as the first hop, core.JourneyInternetSentinel). peak_rps/
@@ -35,6 +43,11 @@ export interface DeclaredJourney {
   // PC-152: optional per-hop port overrides keyed by the hop's destination (the exact path
   // element); a hop with no entry uses `port`. Preserved and editable in the form.
   hop_ports?: Record<string, number>;
+  // Not shown in the form, but kept when a workload that declares them is loaded and sent back.
+  avg_request_bytes?: number;
+  avg_response_bytes?: number;
+  iam_check?: { principal_id: string; action: string; resource_arn?: string };
+  fallback?: { description: string; path: string[] };
 }
 
 export interface Workload {
@@ -42,17 +55,21 @@ export interface Workload {
   // PC-128: optional squared coefficient of variation of each component type's service time,
   // keyed like capacity (1 = exponential, 0 = regular). Not yet authorable in the form.
   service_time_scv?: Record<string, number>;
+  service_time_ms?: Record<string, number>;
   name: string;
-  criticality: string;
-  data_classification: string;
+  // Left out when not stated: impact is then not assessable, never guessed.
+  criticality?: string;
+  data_classification?: string;
   regions: string[];
-  compliance_profiles: string[];
-  requirements: Requirement[];
+  compliance_profiles?: string[];
+  requirements?: Requirement[];
   // capacity is deliberately OPTIONAL and sparse: a node-type-scoped key absent from
   // this map means capacity_unknown for that key (core/workload.go's own doc
   // comment) — never a zero, never inferred. WorkloadForm must preserve this: a
   // blank capacity field in the form omits the key entirely, it never becomes 0.
   capacity?: Record<string, number>;
+  // One component's own capacity, keyed by its ID; takes precedence over capacity. Not yet authorable in the form.
+  node_capacity_rps?: Record<string, number>;
   // journeys (PC-127's own addition to the form; the field itself is PC-124's) —
   // omitted entirely when none are declared, never an empty array standing in for
   // "the architect considered this and declared nothing."

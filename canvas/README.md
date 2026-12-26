@@ -149,7 +149,10 @@ replay, or use **Next hop** and the numbered steps. The viewport focuses on the 
 path; **Focus path** restores it after panning or zooming. Internet entry points are visible;
 packets follow arrows from source to destination and the current services carry hop
 badges. Parallel branches play together. A rejected hop has a stationary stop marker
-and the backend's reason; an unmodelled hop never receives a successful packet.
+and the backend's reason. A hop the backend could not decide has a grey question mark
+and reads "Could not check", never "stopped" or "does not flow"; it never receives a packet.
+When the replay ends, the server's answer for the whole journey is shown next to it, because a journey can
+stay undecided even when every hop it lists is allowed.
 
 Traffic checks project `/simulate`'s returned `Hops`/`GroupIndex`/`Allowed` fields.
 It computes no reachability, capacity, security decision or latency. Display-only
@@ -191,12 +194,30 @@ panel says traffic flow was not checked. In the Failure Lab and the report, a sc
 separately from the ones the fault broke. "Could not be checked" (an unreadable or unmodelled input) is
 different from "blocked" (a real deny); the canvas shows what the server says and decides neither.
 
-Simulation status uses plain-language labels for the engine's structural verdict,
-disconnected destinations and failure cascade. An unaffected structural result does
-not mean every traffic or capacity check passed. Missing capacity is shown as unset,
-with **Set capacity** opening Workload; instance counts never substitute for tested
-throughput. **Technical details** retains the original server values and reasons.
-Editing the design or workload hides the previous inputs' status until reassessment.
+After a fault, the headline is the server's `traffic` answer: what the fault did to the declared journeys.
+The structural `verdict` follows under the words "Connections only", because it says which services are
+still joined up and nothing about ports, security groups, network ACLs or routes. Data stores are listed by
+the server's `status`: still connected, disconnected, never connected in this design, or could not be
+checked. A field an older server does not send reads as "not reported", never as a success, and an empty
+list reads "None" only when the server could work the structure out ("Not known" otherwise). A journey the
+fault does break is still named when the answer for the design as a whole cannot be given.
+
+The Failure Lab can lose one availability zone (`zone_loss`). It offers the zones the design's subnets state;
+a design whose subnets state none has nothing to pick, and the form says so. How much capacity the other
+zones have left is never claimed.
+
+A run with no fault has nothing to survive, so it only answers "Does traffic flow?": no survival verdict,
+cascade or "before the fault" text.
+
+Missing capacity is shown as unset, with **Set capacity** opening Workload; instance counts never substitute
+for tested throughput. The Journey panel also lists components whose capacity is unknown, with the traffic
+arriving at them and the server's reason. When none of the arriving traffic is certain it shows no rate.
+**Technical details** retains the original server values and reasons.
+
+A result belongs to the design it was run on. Editing the design or workload replaces it with "Design changed.
+Test again." (simulation, traced flow, scenario results) and removes the fault marks from the canvas; undoing
+the edit brings it back. Loading a template or clearing the design drops every earlier result, and any answer
+still on its way for the design it replaced.
 
 ## Failure/cascade animation (PC-89)
 

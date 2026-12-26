@@ -15,7 +15,7 @@ func buildGoldenReportForHTML(t *testing.T, sessionID string) core.Report {
 	t.Helper()
 	ir := realGoldenIR(t)
 	workload := loadGoldenWorkload(t)
-	findings := core.BuildFindings(ir, workload)
+	findings := append(core.BuildFindings(ir, workload), core.LoadFindingsFor(ir, workload)...)
 	scorecard := core.BuildScorecard(findings, 1)
 
 	// The same fixed placeholder diagram the generator embeds (see goldenReportGraphPlaceholder).

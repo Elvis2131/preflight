@@ -1,6 +1,8 @@
 // PC-137: a security group authored on the canvas is evaluated by the server. With the
 // allowing rule the first hop passes the SG step; removing it fails AT that step; with no SG
 // attached the answer is not_assessable. (Replaces the one-off pc137_playwright.mjs.)
+// The request comes from the internet, so the load balancer first needs a public subnet: until it has
+// one, the server says it cannot tell whether the internet reaches it.
 import { open, check, done, flowOf } from "./lib.mjs";
 
 const { page, close } = await open();
@@ -76,7 +78,32 @@ await page.click("[data-mode=simulate]");
 await page.waitForTimeout(500);
 await page.click("text=Run baseline (no fault)");
 await page.waitForTimeout(2200);
-check("with the allowing rule, the journey passes the SG step", (await flowOf(page, "checkout")).startsWith("Flows end-to-end"));
+const unplaced = await flowOf(page, "checkout");
+check("a load balancer in no subnet is not said to be reachable from the internet", /route_selection/.test(unplaced) && /not placed in a subnet/.test(unplaced), unplaced);
+
+await page.click("[data-mode=design]");
+await page.waitForTimeout(500);
+await node("Elastic Load Balancing").click({ force: true, position: { x: 10, y: 10 } });
+const create = async (setting, name) => {
+  const section = inspector.getByTestId(`configuration-${setting}`);
+  await section.getByRole("button", { name: /^Create / }).last().click();
+  await section.getByLabel("Name", { exact: true }).last().fill(name);
+  await section.getByRole("button", { name: "Create & assign", exact: true }).click();
+};
+await create("subnets", "Public subnet"); // each new resource opens its own settings, where the next one is made
+await create("vpc", "Main VPC");
+await create("internet_gateway", "Internet gateway");
+await create("route_table", "Public routes");
+const routes = inspector.getByTestId("routes-editor");
+await routes.getByRole("button", { name: "+ route" }).click();
+await routes.getByPlaceholder("destination CIDR").fill("0.0.0.0/0");
+
+await page.click("[data-mode=simulate]");
+await page.waitForTimeout(500);
+await page.click("text=Run baseline (no fault)");
+await page.waitForTimeout(2200);
+const allowed = await flowOf(page, "checkout");
+check("with the allowing rule, the journey passes the SG step", allowed.startsWith("Flows end-to-end"), allowed);
 
 await page.click("[data-mode=design]");
 await page.waitForTimeout(500);

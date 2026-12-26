@@ -15,6 +15,7 @@ package ingest
 import (
 	"fmt"
 	"sort"
+	"strings"
 
 	"preflight/core"
 	"preflight/providers"
@@ -74,9 +75,18 @@ type UnsupportedRoute struct {
 // walker in buildEdges can skip them — without this, a route table's own
 // gateway_id/nat_gateway_id reference would ALSO produce a second, plain depends_on
 // edge with none of the real route data, double-modeling the same relationship.
-func buildRouteEdges(parsed []ParsedResource, byKey map[string]ParsedResource, registry providers.Registry) (edges []core.Edge, unsupported []UnsupportedRoute, ownedRefs map[string]bool, producedFor map[string]bool) {
+//
+// unmodelled holds, per route table, every readable IPv4 route that produced no usable edge, so core can
+// tell "this table has no such route" from "it has one this project cannot follow".
+func buildRouteEdges(parsed []ParsedResource, byKey map[string]ParsedResource, registry providers.Registry) (edges []core.Edge, unsupported []UnsupportedRoute, ownedRefs map[string]bool, producedFor map[string]bool, unmodelled map[string][]map[string]any) {
 	ownedRefs = map[string]bool{}
 	producedFor = map[string]bool{}
+	unmodelled = map[string][]map[string]any{}
+	note := func(tableKey string, attrs map[string]any, info map[string]AttrInfo, cidrAttr string, hasEdge bool) {
+		if u, ok := unmodelledRoute(attrs, info, cidrAttr, hasEdge); ok {
+			unmodelled[tableKey] = append(unmodelled[tableKey], u)
+		}
+	}
 
 	for _, r := range parsed {
 		switch r.Type {
@@ -86,6 +96,7 @@ func buildRouteEdges(parsed []ParsedResource, byKey map[string]ParsedResource, r
 				if unsup != nil {
 					unsupported = append(unsupported, *unsup)
 				}
+				note(r.Key(), nb.Attributes, nb.Info, inlineRouteCIDRAttr, ok)
 				if ok {
 					edges = append(edges, e)
 					ownedRefs[r.Key()+"\x00"+e.To] = true
@@ -112,6 +123,7 @@ func buildRouteEdges(parsed []ParsedResource, byKey map[string]ParsedResource, r
 			if unsup != nil {
 				unsupported = append(unsupported, *unsup)
 			}
+			note(routeTableKey, attrs, r.AttrInfo, standaloneRouteCIDRAttr, ok)
 			if ok {
 				edges = append(edges, e)
 				ownedRefs[routeTableKey+"\x00"+e.To] = true
@@ -121,7 +133,52 @@ func buildRouteEdges(parsed []ParsedResource, byKey map[string]ParsedResource, r
 	}
 
 	sort.Slice(edges, func(i, j int) bool { return edges[i].ID < edges[j].ID })
-	return edges, unsupported, ownedRefs, producedFor
+	return edges, unsupported, ownedRefs, producedFor, unmodelled
+}
+
+// unmodelledRoute describes a route the edges do not carry: its target is not modelled or lies outside
+// the bundle, or its destination is a prefix list. ok is false for a route the edge already covers, an
+// IPv6-only route, the VPC's own local route, and a destination that could not be read (PC-158 records
+// that on the table itself).
+func unmodelledRoute(attrs map[string]any, info map[string]AttrInfo, cidrAttr string, hasEdge bool) (map[string]any, bool) {
+	cidr, _ := attrs[cidrAttr].(string)
+	if cidr == "" {
+		if _, declared := info[cidrAttr]; declared {
+			return nil, false
+		}
+		if _, prefixList := info["destination_prefix_list_id"]; !prefixList {
+			return nil, false
+		}
+	} else if hasEdge || attrs["gateway_id"] == "local" {
+		return nil, false
+	}
+	return map[string]any{"destination_cidr": cidr, "target_kind": routeKind(info)}, true
+}
+
+// routeKind names what a route points at, from the attribute that says it, or "" when only the target's
+// own identifier could tell (gateway_id serves more than one kind of gateway).
+func routeKind(info map[string]AttrInfo) string {
+	for _, attr := range routeTargetAttrs {
+		if _, ok := info[attr]; !ok {
+			continue
+		}
+		if kind, ok := unsupportedRouteTargetAttribute[attr]; ok {
+			return kind
+		}
+		if attr == "nat_gateway_id" || attr == "network_interface_id" {
+			return strings.TrimSuffix(attr, "_id")
+		}
+	}
+	return ""
+}
+
+// stampUnmodelledRoutes records them on their route tables.
+func stampUnmodelledRoutes(nodes []core.Node, unmodelled map[string][]map[string]any) {
+	for i := range nodes {
+		if routes := unmodelled[nodes[i].ID]; len(routes) > 0 && nodes[i].RawAttributes["network_role"] == "route_table" {
+			nodes[i].RawAttributes[core.UnmodelledRoutesAttr] = routes
+		}
+	}
 }
 
 // buildOneRouteEdge turns one route's attributes (from either shape) into a real

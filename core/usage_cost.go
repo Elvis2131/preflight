@@ -125,7 +125,7 @@ func usageCostForJourney(ir *IR, j DeclaredJourney, table PriceTable, killed map
 	var out []UsageBasedCostEntry
 	for _, hop := range flow.Hops {
 		if !hop.Allowed {
-			break // traffic does not actually reach beyond a blocked hop
+			continue // no traffic here; later hops exist only when another parallel member got through
 		}
 		out = append(out, classifyHopUsageCost(ir, j.ID, hop, monthlyGB, egress, table, assumedProv)...)
 	}
@@ -206,15 +206,23 @@ func classifyHopUsageCost(ir *IR, journeyID string, hop JourneyHopFlow, monthlyG
 		}
 	}
 
-	// Cross-AZ transfer: both sides resolve to a real, different availability_zone.
+	// Cross-AZ transfer: both sides are in one zone each, and the zones differ. A component placed in several
+	// zones has no single one, so how much of its traffic crosses is unknown, never "none".
 	if hop.From != JourneyInternetSentinel && hop.To != JourneyInternetSentinel {
-		fromAZ, fromOK := resolveAvailabilityZone(ir, hop.From)
-		toAZ, toOK := resolveAvailabilityZone(ir, hop.To)
+		place := placementOf(ir)
+		fromAZ, fromWhy := place.onlyZone(hop.From)
+		toAZ, toWhy := place.onlyZone(hop.To)
 		switch {
-		case !fromOK || !toOK:
+		case fromWhy != "" || toWhy != "":
+			why := fromWhy
+			if fromWhy == "" {
+				why = toWhy
+			} else if toWhy != "" && toWhy != fromWhy {
+				why += "; " + toWhy
+			}
 			out = append(out, UsageBasedCostEntry{
 				JourneyID: journeyID, HopFrom: hop.From, HopTo: hop.To, Kind: UsageCostCrossAZTransfer,
-				Decision: CostUnknown, Reason: "one or both endpoints have no resolvable availability_zone",
+				Decision: CostUnknown, Reason: "how much of this traffic crosses between availability zones is not known: " + why,
 				SnapshotID: table.SnapshotID, Provenance: NewProvenance(KindDerived, "core/usage_cost:cross-az:"+journeyID),
 			})
 		case fromAZ != toAZ:
@@ -239,22 +247,6 @@ func classifyHopUsageCost(ir *IR, journeyID string, hop JourneyHopFlow, monthlyG
 	}
 
 	return out
-}
-
-func resolveAvailabilityZone(ir *IR, nodeID string) (string, bool) {
-	subnetID, ok := resolveSubnetID(ir, nodeID)
-	if !ok {
-		return "", false
-	}
-	n, ok := findNode(ir, subnetID)
-	if !ok {
-		return "", false
-	}
-	az, ok := n.RawAttributes["availability_zone"].(string)
-	if !ok || az == "" {
-		return "", false
-	}
-	return az, true
 }
 
 func priceUsageEntry(journeyID string, hop JourneyHopFlow, kind UsageCostKind, monthlyGB float64, table PriceTable, assumedProv Provenance, match func(PriceRow) bool) UsageBasedCostEntry {

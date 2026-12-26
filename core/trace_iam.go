@@ -21,7 +21,12 @@ import "fmt"
 // as an unreached TraceStep so callers see structurally why it was skipped, the same
 // "Reached" convention BuildTrace's own steps already use.
 func BuildTraceWithIAM(ir *IR, sourceID, destID, principalID, action, resourceARN, sourceCIDR, protocol string, port int) Trace {
-	trace := BuildTrace(ir, sourceID, destID, sourceCIDR, protocol, port)
+	return withIAMStep(ir, BuildTrace(ir, sourceID, destID, sourceCIDR, protocol, port), destID, principalID, action, resourceARN)
+}
+
+// withIAMStep appends the IAM step to a network trace that already ran, whatever its source or
+// destination was (a component or the internet).
+func withIAMStep(ir *IR, trace Trace, destID, principalID, action, resourceARN string) Trace {
 	prov := NewProvenance(KindDerived, fmt.Sprintf("core/trace_iam:%s->%s:%s", principalID, destID, action))
 
 	if !trace.Allowed {
@@ -32,7 +37,12 @@ func BuildTraceWithIAM(ir *IR, sourceID, destID, principalID, action, resourceAR
 		return trace
 	}
 
-	result := EvaluateIAMRequest(ir, IAMRequest{PrincipalID: principalID, Action: action, ResourceARN: resourceARN, ResourceID: destID}, prov)
+	var result IAMEvaluationResult
+	if destID == JourneyInternetSentinel {
+		result = notAssessableResult("the service called is outside the design, so its own access policy cannot be read", prov)
+	} else {
+		result = EvaluateIAMRequest(ir, IAMRequest{PrincipalID: principalID, Action: action, ResourceARN: resourceARN, ResourceID: destID}, prov)
+	}
 
 	decision := TraceDeny
 	reason := fmt.Sprintf("%s may not %s on %s: %s", principalID, action, destID, joinReasoning(result.Reasoning))

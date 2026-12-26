@@ -16,7 +16,8 @@ const UnresolvedInputsAttr = "unresolved_inputs"
 
 // What an unreadable input affects.
 const (
-	AffectsPlacement      = "placement"       // which subnet / VPC / zone the node lives in
+	AffectsPlacement      = "placement"       // which subnet / VPC the node lives in
+	AffectsZone           = "zone"            // which availability zone a subnet is in
 	AffectsSecurityGroups = "security_groups" // which security groups are attached
 	AffectsSGRules        = "sg_rules"        // the rules inside a security group
 	AffectsRouting        = "routing"         // which route table a subnet uses

@@ -202,7 +202,7 @@ func checkPublicFacingBehindWAF(ir *IR, c ctl, prov Provenance) []ComplianceCont
 			out = append(out, c.result(n.ID, ComplianceNotAssessable, "whether this load balancer is internet-facing could not be read: "+strings.Join(unread, "; "), prov))
 			continue
 		}
-		if internal, _ := n.RawAttributes["internal"].(bool); internal {
+		if internal, _, _ := declaredBool(n, "internal"); internal {
 			continue // not internet-facing: not a public-facing application
 		}
 		attached := ""

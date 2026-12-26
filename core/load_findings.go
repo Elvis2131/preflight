@@ -6,11 +6,26 @@
 // improvement/regression for free, no second delta mechanism needed.
 package core
 
-import "fmt"
+import (
+	"fmt"
+	"sort"
+	"strings"
+)
+
+// LoadFindingsFor checks every component declared traffic reaches, with no fault applied, against its
+// declared capacity. One it may reach but could not be followed to is not assessable. No journey with a
+// declared peak rate means no load to compare, so no findings.
+func LoadFindingsFor(ir *IR, workload Workload) []Finding {
+	confirmed, unconfirmed := componentLoads(ir, workload, nil)
+	loads := append(confirmed, unconfirmed...)
+	sort.Slice(loads, func(a, b int) bool { return loads[a].NodeID < loads[b].NodeID })
+	return BuildLoadFindings(loads, NewProvenance(KindDerived, "core/load:capacity-check"))
+}
 
 // BuildLoadFindings produces one finding per component ComputeComponentLoad reported
 // — satisfied (within declared capacity), unsatisfied (over capacity — a real,
-// evidenced bottleneck), or not_assessable (no declared capacity for that node type).
+// evidenced bottleneck), or not_assessable (no declared capacity, or more traffic may
+// arrive than could be counted).
 func BuildLoadFindings(loads []ComponentLoad, prov Provenance) []Finding {
 	findings := make([]Finding, 0, len(loads))
 	for _, l := range loads {
@@ -26,12 +41,22 @@ func buildOneLoadFinding(l ComponentLoad, prov Provenance) Finding {
 	case l.Utilization == nil:
 		status = ComplianceNotAssessable
 		rationale = l.NotAssessableReason
+		if l.Capacity == nil && !l.unconfirmed {
+			rationale = fmt.Sprintf("offered load %.1f rps cannot be compared with anything: %s", l.OfferedRPS, l.NotAssessableReason)
+		}
 	case *l.Utilization > 1.0:
 		status = ComplianceUnsatisfied
 		rationale = fmt.Sprintf("offered load %.1f rps exceeds declared capacity %.1f rps (%.0f%% utilisation)", l.OfferedRPS, *l.Capacity, *l.Utilization*100)
 	default:
 		status = ComplianceSatisfied
 		rationale = fmt.Sprintf("offered load %.1f rps is within declared capacity %.1f rps (%.0f%% utilisation)", l.OfferedRPS, *l.Capacity, *l.Utilization*100)
+	}
+
+	if l.LoadDivisionNote != "" {
+		rationale += ". Assumes an " + l.LoadDivisionNote
+	}
+	if len(l.uncounted) > 0 && (l.Capacity == nil || l.Utilization != nil) { // otherwise the reason already says so
+		rationale += ". Not counted, because no peak rate is declared: " + strings.Join(l.uncounted, ", ")
 	}
 
 	outcome := AssessmentEnvelope{State: AssessmentStateAssessed, Value: string(status), Provenance: prov}

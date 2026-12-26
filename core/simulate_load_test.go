@@ -6,6 +6,7 @@ package core_test
 // round-trip or reimplementing the load engine client-side.
 
 import (
+	"strings"
 	"testing"
 
 	"preflight/core"
@@ -71,4 +72,64 @@ func loadFor(loads []core.ComponentLoad, nodeID string) *core.ComponentLoad {
 		}
 	}
 	return nil
+}
+
+// The load that certainly arrives is certain whatever another journey does: golden/aws sends 800 requests per
+// second to a cluster declared to carry 500, and a journey nobody could check must not hide that.
+func TestSimulate_Load_CertainOverloadIsNotHiddenByAnUndecidedJourney(t *testing.T) {
+	ir, w := realGoldenIR(t), loadGoldenWorkload(t)
+	const cluster = "aws_eks_cluster.payments"
+	for name, faults := range map[string][]core.Fault{
+		"no fault": nil,
+		// One way out to the internet is lost, which the checkout traffic does not use.
+		"one NAT gateway lost": {{Type: "nat_gateway_loss", Target: "aws_nat_gateway.nat_a"}},
+	} {
+		l := loadFor(core.Simulate(ir, w, faults, simProv).Load, cluster)
+		if l == nil || l.Utilization == nil || *l.Utilization != 1.6 || l.OfferedRPS != 800 {
+			t.Errorf("%s: load on the cluster = %+v, want 160%% of its capacity", name, l)
+		}
+	}
+	for _, f := range core.LoadFindingsFor(ir, w) { // the assessment says the same
+		if f.ID == "finding.load.bottleneck."+cluster && f.Outcome.Value != string(core.ComplianceUnsatisfied) {
+			t.Errorf("finding = %+v, want unsatisfied", f.Outcome)
+		}
+	}
+}
+
+// Two applications send to one database, and the fault leaves only the first one's traffic in doubt.
+func TestSimulate_Load_CountsOnlyWhatIsCertainUnderAFault(t *testing.T) {
+	ir := buildFlowTestIR(true, true)
+	open := rt("sgApp2", core.NodeTypeNetworkBoundary)
+	open.RawAttributes = map[string]any{"security_group_rules": []map[string]any{{"direction": "egress", "protocol": "-1", "cidr_blocks": []any{"0.0.0.0/0"}}}}
+	ir.Nodes = append(ir.Nodes, open, rtCapable("app2", core.NodeTypeCompute, core.CapabilityRequestSimulation))
+	ir.Edges = append(ir.Edges, syntheticEdge("app2", "subnetA", core.EdgeTypeContainedIn), syntheticEdge("app2", "sgApp2", core.EdgeTypeDependsOn))
+	journey := func(app string, rps float64) core.DeclaredJourney {
+		return core.DeclaredJourney{ID: "from-" + app, Path: []string{app, "db"}, Protocol: "tcp", Port: 5432, PeakRPS: floatPtr(rps), SteadyRPS: floatPtr(1)}
+	}
+	run := func(dbCapacity float64) (core.ComponentLoad, core.AssessmentEnvelope) {
+		w := core.Workload{Journeys: []core.DeclaredJourney{journey("app", 100), journey("app2", 500)}, Capacity: map[string]float64{"managed_database_rps": dbCapacity, "compute_rps": 5000}}
+		r := core.Simulate(ir, w, []core.Fault{{Type: "node_loss", Target: "sgApp"}}, simProv)
+		if a, b := baselineOf(t, r, "from-app").Status, baselineOf(t, r, "from-app2").Status; a != core.BaselineNotAssessable || b != core.BaselineFlowsBeforeAndAfter {
+			t.Fatalf("precondition: from-app is %s and from-app2 is %s, want one undecided and one flowing", a, b)
+		}
+		l := loadFor(r.Load, "db")
+		if l == nil {
+			t.Fatal("no load entry for db")
+		}
+		return *l, r.Latency[1].Result
+	}
+
+	l, latency := run(300) // 500 certainly arrive
+	if l.OfferedRPS != 500 || l.Utilization == nil || *l.Utilization != 500.0/300 {
+		t.Errorf("over capacity by the certain part alone: %+v, want 500 of 300", l)
+	}
+	if latency.State != core.AssessmentStateAssessed {
+		t.Errorf("latency = %+v, want assessed as saturated", latency)
+	}
+
+	l, latency = run(1000) // 500 or 600 of 1000
+	if l.OfferedRPS != 500 || l.Utilization != nil || !strings.Contains(l.NotAssessableReason, "from-app") {
+		t.Errorf("within capacity: %+v, want 500 certain and no utilisation, naming the undecided journey", l)
+	}
+	wantNA(t, "latency of the journey that flows", latency, `"db"`, "from-app")
 }

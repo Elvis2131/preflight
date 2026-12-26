@@ -49,3 +49,13 @@ unresolved_matters:
   - attribute: security_group_ids
     affects: security_groups
 
+# Losing one availability zone. Automatic failover alone does not settle it: "While it is possible to have
+# automatic failover enabled without Multi-AZ, replicas are not guaranteed to be in different Availability
+# Zones in this configuration." (same page)
+zone_spread:
+  when_attribute: multi_az_enabled
+  citation: >-
+    Amazon ElastiCache User Guide, "Minimizing downtime in ElastiCache by using Multi-AZ with Valkey and Redis
+    OSS": "When you enable Multi-AZ, ElastiCache distributes your replicas across different Availability Zones
+    and enables automatic failover."
+    docs.aws.amazon.com/AmazonElastiCache/latest/dg/AutoFailover.html (fetched 2026-12-25).

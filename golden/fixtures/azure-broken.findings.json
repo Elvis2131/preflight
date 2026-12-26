@@ -1,11 +1,17 @@
 [
   {
-    "id": "finding.zone-kill.public-a",
-    "title": "AZ loss: eu-west-1a public subnet",
+    "id": "finding.zone-kill.unknown-zone",
+    "title": "Loss of an availability zone that is not known",
     "dimensions": {
       "trigger": "availability zone loss",
       "affected_components": [
-        "aws_subnet.public_a"
+        "azurerm_application_gateway.payments",
+        "azurerm_dns_a_record.api",
+        "azurerm_kubernetes_cluster.payments",
+        "azurerm_mssql_database.payments",
+        "azurerm_redis_cache.payments",
+        "azurerm_role_assignment.aks_to_rg",
+        "azurerm_servicebus_queue.settlement"
       ],
       "detection": "modeled",
       "existing_mitigation": "none stated",
@@ -14,7 +20,7 @@
         "reason": "blast radius is empty — either the failure is fully contained/redundant, or blast radius could not be computed",
         "provenance": {
           "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.public_a"
+          "source": "core/zone_loss:unknown"
         }
       },
       "likelihood": {
@@ -22,7 +28,7 @@
         "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
         "provenance": {
           "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.public_a"
+          "source": "core/zone_loss:unknown"
         }
       },
       "detectability": {
@@ -30,7 +36,7 @@
         "value": "high — this simulator models the failure directly",
         "provenance": {
           "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.public_a"
+          "source": "core/zone_loss:unknown"
         }
       },
       "recoverability": {
@@ -39,7 +45,7 @@
           "reason": "recoverability is evaluated per affected resource, not at the zone-kill level — see per-resource RTO/RPO findings",
           "provenance": {
             "kind": "derived",
-            "source": "core/analyse:zone-kill:aws_subnet.public_a"
+            "source": "core/zone_loss:unknown"
           }
         },
         "rpo_feasible": {
@@ -47,91 +53,22 @@
           "reason": "recoverability is evaluated per affected resource, not at the zone-kill level",
           "provenance": {
             "kind": "derived",
-            "source": "core/analyse:zone-kill:aws_subnet.public_a"
+            "source": "core/zone_loss:unknown"
           }
         }
       }
     },
     "evidence": [
       {
-        "node_id": "aws_subnet.public_a",
-        "description": "core.ContainmentBlastRadius over this bundle's real contained_in edges"
+        "description": "no availability zone is known for any subnet in this design"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "zone-kill impact could not be determined — either the failure is fully contained/redundant, or the affected substrate is not yet mapped (see golden/fixtures/README.md)",
+      "reason": "this design does not say which zone anything runs in (no subnet has an availability zone), so the loss of one zone cannot be worked out. Place the components in subnets and give each subnet its zone",
       "provenance": {
         "kind": "derived",
-        "source": "core/analyse:zone-kill:aws_subnet.public_a"
-      }
-    }
-  },
-  {
-    "id": "finding.zone-kill.data-a",
-    "title": "AZ loss: eu-west-1a data subnet",
-    "dimensions": {
-      "trigger": "availability zone loss",
-      "affected_components": [
-        "aws_subnet.data_a"
-      ],
-      "detection": "modeled",
-      "existing_mitigation": "none stated",
-      "impact": {
-        "state": "not_assessable",
-        "reason": "blast radius is empty — either the failure is fully contained/redundant, or blast radius could not be computed",
-        "provenance": {
-          "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.data_a"
-        }
-      },
-      "likelihood": {
-        "state": "not_assessable",
-        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
-        "provenance": {
-          "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.data_a"
-        }
-      },
-      "detectability": {
-        "state": "assessed",
-        "value": "high — this simulator models the failure directly",
-        "provenance": {
-          "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.data_a"
-        }
-      },
-      "recoverability": {
-        "failover_path_exists": {
-          "state": "not_assessable",
-          "reason": "recoverability is evaluated per affected resource, not at the zone-kill level — see per-resource RTO/RPO findings",
-          "provenance": {
-            "kind": "derived",
-            "source": "core/analyse:zone-kill:aws_subnet.data_a"
-          }
-        },
-        "rpo_feasible": {
-          "state": "not_assessable",
-          "reason": "recoverability is evaluated per affected resource, not at the zone-kill level",
-          "provenance": {
-            "kind": "derived",
-            "source": "core/analyse:zone-kill:aws_subnet.data_a"
-          }
-        }
-      }
-    },
-    "evidence": [
-      {
-        "node_id": "aws_subnet.data_a",
-        "description": "core.ContainmentBlastRadius over this bundle's real contained_in edges"
-      }
-    ],
-    "outcome": {
-      "state": "not_assessable",
-      "reason": "zone-kill impact could not be determined — either the failure is fully contained/redundant, or the affected substrate is not yet mapped (see golden/fixtures/README.md)",
-      "provenance": {
-        "kind": "derived",
-        "source": "core/analyse:zone-kill:aws_subnet.data_a"
+        "source": "core/zone_loss:unknown"
       }
     }
   },
@@ -141,9 +78,13 @@
     "dimensions": {
       "trigger": "a single NAT gateway's AZ is lost, or the gateway itself fails",
       "affected_components": [
-        "aws_subnet.public_a",
-        "aws_subnet.public_b",
-        "aws_subnet.public_c"
+        "azurerm_application_gateway.payments",
+        "azurerm_dns_a_record.api",
+        "azurerm_kubernetes_cluster.payments",
+        "azurerm_mssql_database.payments",
+        "azurerm_redis_cache.payments",
+        "azurerm_role_assignment.aks_to_rg",
+        "azurerm_servicebus_queue.settlement"
       ],
       "detection": "modeled",
       "impact": {

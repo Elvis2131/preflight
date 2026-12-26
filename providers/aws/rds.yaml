@@ -47,14 +47,44 @@ capability_level: FAILURE_SIMULATION
 # Probe: Floci stores the resource but carries no real traffic through it in the lab configuration (validate/locallab/probe).
 local_coverage: api_only
 
+# Whether the database has a public address. Amazon RDS User Guide, "Working with a DB instance in a VPC"
+# (checked 2026-12-25): "You can use the Public access option to designate whether the DB instance also
+# has a public IP address". Amazon RDS API Reference, CreateDBInstance (checked 2026-12-25): "When the DB
+# instance isn't publicly accessible, it is an internal DB instance with a DNS name that resolves to a
+# private IP address." "The default behavior when PubliclyAccessible is not specified depends on whether a
+# DBSubnetGroup is specified." So there is no single default, and an undeclared value stays unknown.
+# docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_CreateDBInstance.html
+public_address_model: declared_flag
+public_address_flag:
+  attribute: publicly_accessible
+  public_when: true
+  when_undeclared: >-
+    AWS's own default depends on how the database is created ("The default behavior when
+    PubliclyAccessible is not specified depends on whether a DBSubnetGroup is specified")
+  rule: >-
+    Amazon RDS API Reference, CreateDBInstance: a DB instance that isn't publicly accessible has a DNS name
+    that resolves to a private IP address
+
 # PC-158: attributes the engine reads. Declared but unreadable (a variable, a function, or something
 # outside this bundle) is recorded on the node, and the result that depends on it is not_assessable.
 unresolved_matters:
   - attribute: multi_az
     affects: cost
     value: true
+  - attribute: publicly_accessible
+    affects: exposure
+    value: true
   - attribute: db_subnet_group_name
     affects: placement
   - attribute: vpc_security_group_ids
     affects: security_groups
 
+# Losing one availability zone. Without Multi-AZ the instance runs in one of its subnet group's zones: "When
+# you create a DB instance, you can choose an Availability Zone or have Amazon RDS choose one for you
+# randomly" (Concepts.RegionsAndAvailabilityZones.html, fetched 2026-12-25).
+zone_spread:
+  when_attribute: multi_az
+  citation: >-
+    Amazon RDS User Guide, "Multi-AZ DB instance deployments for Amazon RDS": "Amazon RDS automatically provisions and
+    maintains a synchronous standby replica in a different Availability Zone."
+    docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.MultiAZSingleStandby.html (fetched 2026-12-25).

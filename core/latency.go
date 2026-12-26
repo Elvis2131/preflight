@@ -93,23 +93,31 @@ type JourneyLatency struct {
 // under the fault has no latency to estimate: not_assessable, saying where it is
 // blocked (the flow result, not this function, owns that verdict).
 func ComputeDegradedLatency(ir *IR, workload Workload, killed map[string]bool, prov Provenance) []JourneyLatency {
+	return latencyUnderLoad(ir, workload, ComputeComponentLoad(ir, workload, killed), ComputeAllJourneyFlows(ir, workload, killed), prov)
+}
+
+// latencyUnderLoad is ComputeDegradedLatency with the load on each component and each journey's flow already
+// worked out. Simulate withdraws parts of both that the fault leaves in doubt.
+func latencyUnderLoad(ir *IR, workload Workload, load []ComponentLoad, flows []JourneyFlowResult, prov Provenance) []JourneyLatency {
 	loads := map[string]ComponentLoad{}
-	for _, l := range ComputeComponentLoad(ir, workload, killed) {
+	for _, l := range load {
 		loads[l.NodeID] = l
 	}
 
 	out := make([]JourneyLatency, 0, len(workload.Journeys))
-	for _, j := range workload.Journeys {
-		out = append(out, JourneyLatency{JourneyID: j.ID, Result: journeyLatency(ir, workload, j, killed, loads, prov)})
+	for i, j := range workload.Journeys {
+		out = append(out, JourneyLatency{JourneyID: j.ID, Result: journeyLatency(ir, workload, j, flows[i], loads, prov)})
 	}
 	return out
 }
 
-func journeyLatency(ir *IR, workload Workload, j DeclaredJourney, killed map[string]bool, loads map[string]ComponentLoad, prov Provenance) AssessmentEnvelope {
+func journeyLatency(ir *IR, workload Workload, j DeclaredJourney, flow JourneyFlowResult, loads map[string]ComponentLoad, prov Provenance) AssessmentEnvelope {
 	if ready := EvaluateJourneyLoadReadiness(ir, workload, j, prov); ready.State != AssessmentStateAssessed {
 		return ready
 	}
-	flow := ComputeJourneyFlow(ir, j, killed)
+	if flow.NotAssessable {
+		return NotAssessable[any](fmt.Sprintf("whether journey %q flows could not be decided (%s), so there is no latency to estimate", j.ID, flow.BlockedReason), prov).ToEnvelope()
+	}
 	if !flow.Flows {
 		return NotAssessable[any](fmt.Sprintf("journey %q does not flow under this fault (blocked at %s: %s) — there is no request path to estimate latency for", j.ID, flow.BlockedAt, flow.BlockedReason), prov).ToEnvelope()
 	}
@@ -128,20 +136,28 @@ func journeyLatency(ir *IR, workload Workload, j DeclaredJourney, killed map[str
 			if id == JourneyInternetSentinel {
 				continue
 			}
+			if n, ok := findNode(ir, id); ok && isNameResolution(n) {
+				continue
+			}
 			l, ok := loads[id]
-			if !ok || l.Capacity == nil {
+			if !ok || (l.Capacity == nil && l.NotAssessableReason == "") {
 				// Cannot happen after the readiness gate, but a defaulted capacity would
 				// be the one unforgivable failure here, so it is checked, not trusted.
 				return NotAssessable[any](fmt.Sprintf("component %q has no declared capacity — latency is never estimated from a guessed service rate", id), prov).ToEnvelope()
 			}
-			if !seenInput[l.CapacityKey] {
-				seenInput[l.CapacityKey] = true
-				est.Inputs = append(est.Inputs, LatencyInput{Name: "Workload.Capacity[" + l.CapacityKey + "]", Value: *l.Capacity, Source: "stated"})
+			if l.Utilization == nil {
+				// The arrival rate is only a lower bound, or the capacity is not what it was before the
+				// fault, so any latency from them would be too low.
+				return NotAssessable[any](fmt.Sprintf("the load on component %q is not fully known: %s", id, l.NotAssessableReason), prov).ToEnvelope()
 			}
-			scv, scvDeclared := workload.ServiceTimeSCV[l.CapacityKey]
-			if scvDeclared && !seenInput["scv:"+l.CapacityKey] {
-				seenInput["scv:"+l.CapacityKey] = true
-				est.Inputs = append(est.Inputs, LatencyInput{Name: "Workload.ServiceTimeSCV[" + l.CapacityKey + "]", Value: scv, Source: "stated"})
+			if !seenInput[l.capacityInput] {
+				seenInput[l.capacityInput] = true
+				est.Inputs = append(est.Inputs, LatencyInput{Name: l.capacityInput, Value: *l.Capacity, Source: "stated"})
+			}
+			scv, scvKey, scvDeclared := serviceTimeSCV(workload, l.NodeType)
+			if scvDeclared && !seenInput["scv:"+scvKey] {
+				seenInput["scv:"+scvKey] = true
+				est.Inputs = append(est.Inputs, LatencyInput{Name: "Workload.ServiceTimeSCV[" + scvKey + "]", Value: scv, Source: "stated"})
 			}
 			c := componentLatency(l, scv, scvDeclared)
 			if worst == nil || moreLatent(c, *worst) {
@@ -171,6 +187,17 @@ func journeyLatency(ir *IR, workload Workload, j DeclaredJourney, killed map[str
 		est.Statement = fmt.Sprintf("Under the declared inputs and the stated modelling assumptions, journey %q has a mean end-to-end latency of ~%.1f ms (queueing delay plus service time at each component).", j.ID, sum)
 	}
 	return Assessed[any](est, prov).ToEnvelope()
+}
+
+// serviceTimeSCV looks up the declared variation of a component type's service time, by the same keys as
+// its capacity: the type's own, then app_node_rps for the app tier.
+func serviceTimeSCV(w Workload, t NodeType) (scv float64, key string, declared bool) {
+	key = JourneyCapacityKey(t)
+	if scv, declared = w.ServiceTimeSCV[key]; !declared && isAppTier(t) {
+		key = appNodeCapacityKey
+		scv, declared = w.ServiceTimeSCV[key]
+	}
+	return scv, key, declared
 }
 
 // moreLatent orders two path-position members: a saturated one beats any finite one,

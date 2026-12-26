@@ -63,8 +63,8 @@ func ExportLitmus(finding core.Finding, ir *core.IR, prov core.Provenance) (Expo
 }
 
 // sanitizeK8sName produces a Kubernetes-object-name-safe suffix from a finding ID
-// (Kubernetes names must be lowercase RFC 1123 labels — no dots). finding.zone-kill.
-// public-a already uses hyphens, but the dots need converting; this is intentionally
+// (Kubernetes names must be lowercase RFC 1123 labels — no dots). A zone-kill ID ends in
+// a zone name, which already uses hyphens, but the dots need converting; this is intentionally
 // minimal (this codebase's own finding IDs are already a small, known, controlled
 // vocabulary — see core/findings_builder.go — not arbitrary user input needing full
 // RFC 1123 sanitization).

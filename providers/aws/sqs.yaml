@@ -33,3 +33,10 @@ capability_level: REQUEST_SIMULATION
 # PC-178. Observed by a probe against the pinned Floci; see validate/locallab/probe/coverage.json.
 # Probe: real traffic flows through Floci (validate/locallab/probe).
 local_coverage: real_backend
+
+zone_spread:
+  always: true
+  citation: >-
+    Amazon SQS FAQs: "Amazon SQS stores all message queues and messages within a single, highly-available AWS
+    region with multiple redundant Availability Zones (AZs), so that no single computer, network, or AZ
+    failure can make messages inaccessible." aws.amazon.com/sqs/faqs/ (fetched 2026-12-25).

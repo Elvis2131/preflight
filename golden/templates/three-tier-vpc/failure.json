@@ -1,24 +1,16 @@
 {
   "journeys": [
     {
-      "entry_point": "aws_lb.web",
-      "target": "aws_db_instance.db",
-      "survives": false
-    },
-    {
       "entry_point": "aws_route53_record.app",
       "target": "aws_db_instance.db",
-      "survives": false
-    },
-    {
-      "entry_point": "aws_lb.web",
-      "target": "aws_elasticache_replication_group.cache",
-      "survives": true
+      "survives": false,
+      "status": "lost"
     },
     {
       "entry_point": "aws_route53_record.app",
       "target": "aws_elasticache_replication_group.cache",
-      "survives": true
+      "survives": true,
+      "status": "survives"
     }
   ],
   "capacity": {
@@ -33,13 +25,19 @@
     "aws_db_instance.db"
   ],
   "cascade": [
-    "aws_db_instance.db",
-    "aws_db_subnet_group.db",
-    "aws_security_group.db"
+    "aws_db_instance.db"
   ],
   "verdict": {
     "state": "assessed",
     "value": "degraded",
+    "provenance": {
+      "kind": "derived",
+      "source": "template-fixture"
+    }
+  },
+  "traffic": {
+    "state": "assessed",
+    "value": "some_journeys_broken",
     "provenance": {
       "kind": "derived",
       "source": "template-fixture"
@@ -114,7 +112,7 @@
       "BlockedReason": "component aws_db_instance.db is unreachable under the declared fault"
     }
   ],
-  "load": null,
+  "load": [],
   "latency": [
     {
       "journey_id": "web",

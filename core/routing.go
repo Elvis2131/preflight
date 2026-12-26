@@ -182,17 +182,21 @@ func IsPublicSubnet(edges []Edge, subnetID string) (isPublic bool, hasRouteTable
 const ImplicitMainRouteTableReason = "AWS associates a subnet that has no explicit route table with the VPC's main route table, and every route table has a local route covering the VPC (VPC User Guide, \"Subnet route tables\"); ASSUMED unmodified — the local route's target can be replaced outside the design, and only the intra-VPC path is decided from it"
 
 // containingVPC returns the node a subnet is contained_in and that carries the "vpc"
-// network role, if exactly such a containment is known.
+// network role, if exactly one such containment is known.
 func containingVPC(ir *IR, subnetID string) (string, bool) {
+	vpc := ""
 	for _, e := range ir.Edges {
-		if e.Type != EdgeTypeContainedIn || e.From != subnetID || e.Resolution != ResolutionKnown {
+		if e.Type != EdgeTypeContainedIn || e.From != subnetID || e.Resolution != ResolutionKnown || e.To == vpc {
 			continue
 		}
 		if n, ok := findNode(ir, e.To); ok && n.RawAttributes["network_role"] == "vpc" {
-			return e.To, true
+			if vpc != "" {
+				return "", false // a subnet is in one VPC only, so the design contradicts itself
+			}
+			vpc = e.To
 		}
 	}
-	return "", false
+	return vpc, vpc != ""
 }
 
 // hasExplicitRouteTableAssociation reports whether the subnet has ANY association that

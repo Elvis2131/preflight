@@ -119,6 +119,45 @@ type FailoverMapping struct {
 	WhenEnabled     FailoverOutcome `yaml:"when_enabled"`
 }
 
+// ZoneSpreadMapping says whether a service runs in one availability zone or across several, where the
+// provider's documentation settles it: always several, always one, or several when a boolean attribute turns
+// it on. It matters for the loss of one zone. Unset means the documentation was not checked, and a component
+// with no subnet placement then has an unknown zone.
+type ZoneSpreadMapping struct {
+	// Always: the service runs across several zones by itself, whatever the design says.
+	Always bool `yaml:"always,omitempty"`
+	// UnlessInSubnets qualifies Always: placed in subnets, it runs in the zones of those subnets instead.
+	UnlessInSubnets bool `yaml:"unless_in_subnets,omitempty"`
+	// Single: each one runs in a single zone, that of the subnet it is placed in.
+	Single bool `yaml:"single,omitempty"`
+	// WhenAttribute names the boolean attribute that puts it in more than one zone. False means one zone;
+	// absent or unreadable means unknown.
+	WhenAttribute string `yaml:"when_attribute,omitempty"`
+	// Citation is required: the documentation page and its words.
+	Citation string `yaml:"citation"`
+}
+
+// WorkersMapping says which other resources a component's work runs on, for a component that Terraform places
+// apart from that work: an EKS cluster's own subnets are not where its nodes run.
+type WorkersMapping struct {
+	From []WorkerSource `yaml:"from"`
+	// Elsewhere names boolean attributes of the component itself. One that is on, or cannot be read, means the
+	// work may also run in subnets none of the sources lists.
+	Elsewhere []string `yaml:"elsewhere,omitempty"`
+	// Citation is required: the documentation page and its words.
+	Citation string `yaml:"citation"`
+}
+
+// WorkerSource is one resource type that runs a component's work. Without the two attributes the type cannot be
+// tied to a component, and its presence alone means some of the work may run elsewhere.
+type WorkerSource struct {
+	ResourceType string `yaml:"resource_type"`
+	// OwnerAttribute references the component, or gives its name.
+	OwnerAttribute string `yaml:"owner_attribute,omitempty"`
+	// SubnetsAttribute lists the subnets the work runs in.
+	SubnetsAttribute string `yaml:"subnets_attribute,omitempty"`
+}
+
 // EdgeMapping declares that a Terraform resource type produces no IR node of its own
 // — it exists only to connect two OTHER resources (an "association" resource, e.g.
 // aws_wafv2_web_acl_association). from_attribute/to_attribute name the two attributes
@@ -157,6 +196,62 @@ type UnresolvedMatter struct {
 	Value bool `yaml:"value,omitempty"`
 }
 
+// The ways a service comes to hold a public IPv4 address (ResourceMapping.PublicAddressModel).
+const (
+	PublicAddressLaunchAttribute = "launch_attribute"
+	PublicAddressDeclaredFlag    = "declared_flag"
+)
+
+// PublicAddressFlag names the attribute that says whether a service has a public address. Its texts are
+// shown to the user, so they are plain English with the provider's own words quoted.
+type PublicAddressFlag struct {
+	Attribute string `yaml:"attribute"`
+	// PublicWhen is the attribute value that means "public".
+	PublicWhen *bool `yaml:"public_when"`
+	// DefaultPublic is the provider's documented answer when the attribute is not declared. Unset means
+	// there is no single documented answer, so an undeclared attribute is not_assessable.
+	DefaultPublic *bool `yaml:"default_public,omitempty"`
+	// NoDefaultWhen names a kind of the resource the default does not cover.
+	NoDefaultWhen *DefaultException `yaml:"no_default_when,omitempty"`
+	// WhenUndeclared explains the default, or why there is none.
+	WhenUndeclared string `yaml:"when_undeclared"`
+	// Rule is the documentation the attribute's meaning comes from.
+	Rule string `yaml:"rule"`
+}
+
+// DefaultException is a setting whose value takes a resource out of a documented default, and why.
+type DefaultException struct {
+	Attribute string `yaml:"attribute"`
+	Value     string `yaml:"value"`
+	Reason    string `yaml:"reason"`
+}
+
+func (m ResourceMapping) validatePublicAddress() error {
+	switch m.PublicAddressModel {
+	case "", PublicAddressLaunchAttribute:
+		if m.PublicAddressFlag != nil {
+			return fmt.Errorf("mapping %s: public_address_flag needs public_address_model %q", m.ResourceType, PublicAddressDeclaredFlag)
+		}
+		return nil
+	case PublicAddressDeclaredFlag:
+	default:
+		return fmt.Errorf("mapping %s: public_address_model %q must be %q or %q", m.ResourceType, m.PublicAddressModel, PublicAddressLaunchAttribute, PublicAddressDeclaredFlag)
+	}
+	f := m.PublicAddressFlag
+	if f == nil || f.Attribute == "" || f.PublicWhen == nil || f.WhenUndeclared == "" || f.Rule == "" {
+		return fmt.Errorf("mapping %s: public_address_flag requires attribute, public_when, when_undeclared and rule", m.ResourceType)
+	}
+	if x := f.NoDefaultWhen; x != nil && (f.DefaultPublic == nil || x.Attribute == "" || x.Value == "" || x.Reason == "") {
+		return fmt.Errorf("mapping %s: public_address_flag no_default_when needs a default_public to except, and an attribute, value and reason", m.ResourceType)
+	}
+	for _, um := range m.UnresolvedMatters {
+		if um.Attribute == f.Attribute && um.Affects == core.AffectsExposure && um.Value {
+			return nil
+		}
+	}
+	return fmt.Errorf("mapping %s: public_address_flag attribute %q must be listed in unresolved_matters as an exposure value, or an unreadable value would look undeclared", m.ResourceType, f.Attribute)
+}
+
 // ResourceMapping is one YAML file's full content: either a node mapping (NodeType +
 // Capabilities set, Edge unset) or an edge-only mapping (Edge set, NodeType/
 // Capabilities unset) — never both, never neither.
@@ -165,6 +260,8 @@ type ResourceMapping struct {
 	NodeType     core.NodeType       `yaml:"node_type,omitempty"`
 	Capabilities []CapabilityMapping `yaml:"capabilities,omitempty"`
 	Failover     *FailoverMapping    `yaml:"failover,omitempty"`
+	ZoneSpread   *ZoneSpreadMapping  `yaml:"zone_spread,omitempty"`
+	Workers      *WorkersMapping     `yaml:"workers,omitempty"`
 	Edge         *EdgeMapping        `yaml:"edge,omitempty"`
 
 	// ReferenceEdgeType, when set, is the edge type ingest must use for any OTHER
@@ -202,9 +299,13 @@ type ResourceMapping struct {
 	// so core can answer "can it use an internet gateway" without naming a provider (PC-156).
 	// "launch_attribute" means the address is assigned at launch: a launch-time setting on the
 	// resource overrides the subnet's own auto-assign attribute, and an Elastic IP association
-	// gives it one regardless. Unset means the service's public-address behaviour is not
-	// modelled, and a journey from it through an internet gateway is not_assessable.
+	// gives it one regardless. "declared_flag" means one attribute of the resource says it
+	// (PublicAddressFlag). Unset means the service's public-address behaviour is not
+	// modelled, and a journey through an internet gateway is not_assessable for it.
 	PublicAddressModel string `yaml:"public_address_model,omitempty"`
+
+	// PublicAddressFlag is required by, and only allowed with, the "declared_flag" model.
+	PublicAddressFlag *PublicAddressFlag `yaml:"public_address_flag,omitempty"`
 
 	// TrackUnresolved lists attribute names whose presence-but-not-literal state must be
 	// recorded on the node (RawAttributes["unresolved_attributes"]). A non-literal attribute is
@@ -259,6 +360,12 @@ func (m ResourceMapping) validate() error {
 		if m.LocalCoverage != "" {
 			return fmt.Errorf("mapping %s: local_coverage is not permitted on an edge mapping — an edge produces no node to cover", m.ResourceType)
 		}
+		if m.ZoneSpread != nil {
+			return fmt.Errorf("mapping %s: zone_spread is not permitted on an edge mapping — an edge runs nowhere", m.ResourceType)
+		}
+		if m.Workers != nil {
+			return fmt.Errorf("mapping %s: workers is not permitted on an edge mapping — an edge runs nowhere", m.ResourceType)
+		}
 		return nil
 	}
 
@@ -291,8 +398,8 @@ func (m ResourceMapping) validate() error {
 	if m.DefaultNACL && m.NodeType != core.NodeTypeNetworkBoundary {
 		return fmt.Errorf("mapping %s: default_nacl is only meaningful on a network_boundary node", m.ResourceType)
 	}
-	if m.PublicAddressModel != "" && m.PublicAddressModel != "launch_attribute" {
-		return fmt.Errorf("mapping %s: public_address_model %q must be \"launch_attribute\"", m.ResourceType, m.PublicAddressModel)
+	if err := m.validatePublicAddress(); err != nil {
+		return err
 	}
 	if m.ReferenceEdgeType != "" {
 		switch m.ReferenceEdgeType {
@@ -329,6 +436,33 @@ func (m ResourceMapping) validate() error {
 		default:
 			return fmt.Errorf("mapping %s field %s: on_absent must be %q or %q, got %q",
 				m.ResourceType, c.Field, OnAbsentNotAssessable, OnAbsentAssumed, c.OnAbsent)
+		}
+	}
+	if z := m.ZoneSpread; z != nil {
+		set := 0
+		for _, stated := range []bool{z.Always, z.Single, z.WhenAttribute != ""} {
+			if stated {
+				set++
+			}
+		}
+		if set != 1 {
+			return fmt.Errorf("mapping %s: zone_spread needs exactly one of always, single and when_attribute", m.ResourceType)
+		}
+		if z.UnlessInSubnets && !z.Always {
+			return fmt.Errorf("mapping %s: zone_spread.unless_in_subnets only qualifies always", m.ResourceType)
+		}
+		if z.Citation == "" {
+			return fmt.Errorf("mapping %s: zone_spread requires a citation", m.ResourceType)
+		}
+	}
+	if w := m.Workers; w != nil {
+		if len(w.From) == 0 || w.Citation == "" {
+			return fmt.Errorf("mapping %s: workers requires at least one source and a citation", m.ResourceType)
+		}
+		for _, src := range w.From {
+			if src.ResourceType == "" || (src.OwnerAttribute == "") != (src.SubnetsAttribute == "") {
+				return fmt.Errorf("mapping %s: a workers source needs a resource_type, and owner_attribute and subnets_attribute together or not at all", m.ResourceType)
+			}
 		}
 	}
 	if m.Failover != nil {
@@ -421,7 +555,7 @@ func (r Registry) Lookup(resourceType string) (ResourceMapping, bool) {
 
 func validAffects(a string) bool {
 	switch a {
-	case core.AffectsPlacement, core.AffectsSecurityGroups, core.AffectsSGRules, core.AffectsRouting,
+	case core.AffectsPlacement, core.AffectsZone, core.AffectsSecurityGroups, core.AffectsSGRules, core.AffectsRouting,
 		core.AffectsRoutes, core.AffectsNACL, core.AffectsTierLabel, core.AffectsExposure, core.AffectsCost, core.AffectsResourcePolicy:
 		return true
 	}

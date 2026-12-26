@@ -31,11 +31,13 @@ type observation map[string]string
 
 const notAssessable = "not_assessable"
 
-func verdictOf(f core.Finding) string {
-	if f.Outcome.State == core.AssessmentStateNotAssessable {
+func verdictOf(f core.Finding) string { return envelopeVerdict(f.Outcome) }
+
+func envelopeVerdict(e core.AssessmentEnvelope) string {
+	if e.State == core.AssessmentStateNotAssessable {
 		return notAssessable
 	}
-	return fmt.Sprintf("%s:%v", f.Outcome.State, f.Outcome.Value)
+	return fmt.Sprintf("%s:%v", e.State, e.Value)
 }
 
 func traceVerdict(tr core.Trace) string {
@@ -120,6 +122,26 @@ func observe(t *testing.T, dir string, workload core.Workload, blind bool) (obs 
 			obs["trace|"+j.ID+"|"+from+">"+to] = traceVerdict(tr)
 		}
 	}
+	// The loss of a zone, by fixed name: a value that cannot be read must not make anything look placed in,
+	// or clear of, the zone that is lost.
+	for _, zone := range []string{"eu-west-1a", "eu-west-1b"} {
+		fault, prov := []core.Fault{{Type: "zone_loss", Target: zone}}, core.NewProvenance(core.KindDerived, "sweep")
+		sim := core.Simulate(ir, workload, fault, prov)
+		// The structural verdict is withheld on purpose while a declared journey is already blocked, so it is
+		// observed without journeys: otherwise a journey that becomes undecidable would look like a new verdict.
+		structural := workload
+		structural.Journeys = nil
+		for what, res := range map[string]core.AssessmentEnvelope{
+			"verdict": core.Simulate(ir, structural, fault, prov).Verdict, "traffic": sim.Traffic, "capacity": sim.Capacity} {
+			obs["zone_loss|"+zone+"|"+what] = envelopeVerdict(res)
+		}
+		for _, j := range workload.Journeys {
+			obs["zone_loss|"+zone+"|journey|"+j.ID] = notAssessable
+		}
+		for _, b := range sim.Baseline.Journeys {
+			obs["zone_loss|"+zone+"|journey|"+b.JourneyID] = string(b.Status)
+		}
+	}
 	return obs, false
 }
 
@@ -133,6 +155,9 @@ func blindToUnresolved(ir *core.IR) {
 	}
 }
 
+// zoneFinding starts the key of a finding named after a zone (finding.zone-kill.<zone>).
+const zoneFinding = "finding|finding.zone-kill."
+
 // violations lists every way mutated breaks the rule against base.
 func violations(base, mutated observation) []string {
 	var out []string
@@ -145,6 +170,8 @@ func violations(base, mutated observation) []string {
 		b := base[k]
 		m, ok := mutated[k]
 		switch {
+		case !ok && strings.HasPrefix(k, zoneFinding) && mutated[zoneFinding+"unknown-zone"] == notAssessable:
+			// Named after the zone that can no longer be read, and reported as such under this other name.
 		case !ok:
 			out = append(out, fmt.Sprintf("VANISHED  %s (was %s)", k, b))
 		case m == b || m == notAssessable:
@@ -401,7 +428,12 @@ var declaredDependencies = []dependency{
 		"finding|finding.compliance.rds-storage-encryption.aws_db_instance.payments",
 		"compliance|pci_dss_4:3.5.1.2|aws_db_instance.payments", "compliance|cis_aws.storage_encryption|aws_db_instance.payments"}},
 	{"aws", "aws_db_instance.payments.multi_az", []string{
-		"finding|finding.compliance.rds-rpo-feasibility.aws_db_instance.payments", "compliance|soc2:A1.2|aws_db_instance.payments"}},
+		"finding|finding.compliance.rds-rpo-feasibility.aws_db_instance.payments", "compliance|soc2:A1.2|aws_db_instance.payments",
+		"zone_loss|eu-west-1a|journey|checkout"}},
+	{"aws", "aws_subnet.private_a.availability_zone", []string{"finding|finding.zone-kill.eu-west-1a", "finding|finding.zone-kill.eu-west-1b",
+		"zone_loss|eu-west-1a|journey|payment-rail"}},
+	{"aws", "aws_eks_node_group.payments.subnet_ids", []string{"zone_loss|eu-west-1a|journey|checkout"}},
+	{"aws", "aws_eks_node_group.payments.cluster_name", []string{"zone_loss|eu-west-1a|journey|checkout"}},
 	{"aws", "aws_security_group.database/ingress.to_port", []string{"trace|checkout|aws_eks_cluster.payments>aws_db_instance.payments"}},
 	{"aws", "aws_security_group.workload/egress.cidr_blocks", []string{"trace|payment-rail|aws_eks_cluster.payments>internet"}},
 	{"aws", "aws_route_table.private_a/route.nat_gateway_id", []string{"trace|payment-rail|aws_eks_cluster.payments>internet"}},
@@ -409,7 +441,7 @@ var declaredDependencies = []dependency{
 	{"aws", "aws_subnet.public_a.tags", []string{"finding|finding.routing.public-subnet-label.aws_subnet.public_a"}},
 	{"aws", "aws_lb.payments.internal", []string{"compliance|pci_dss_4:6.4.2|aws_lb.payments"}},
 	{"aws", "aws_db_instance.payments.vpc_security_group_ids", []string{"compliance|pci_dss_4:1.3.1|aws_db_instance.payments", "compliance|pci_dss_4:1.3.2|aws_db_instance.payments"}},
-	{"aws", "aws_db_instance.payments.db_subnet_group_name", []string{"finding|finding.zone-kill.data-a"}},
+	{"aws", "aws_db_instance.payments.db_subnet_group_name", []string{"finding|finding.zone-kill.eu-west-1a"}},
 }
 
 func TestSweep_DeclaredDependenciesBecomeNotAssessable(t *testing.T) {
@@ -492,6 +524,21 @@ func TestComparator(t *testing.T) {
 	}
 	for name, c := range cases {
 		if got := len(violations(base, c.mutated)); got != c.want {
+			t.Errorf("%s: %d violations, want %d", name, got, c.want)
+		}
+	}
+
+	// A zone's finding may go only when the unknown-zone finding says, as not_assessable, that a zone is unreadable.
+	zone := observation{zoneFinding + "eu-west-1b": "assessed:1 component(s) affected"}
+	for name, c := range map[string]struct {
+		mutated observation
+		want    int
+	}{
+		"the zone cannot be read, and that is said": {observation{zoneFinding + "unknown-zone": notAssessable}, 0},
+		"the zone's finding is just gone":           {observation{}, 1},
+		"the unknown zone reads as a verdict":       {observation{zoneFinding + "unknown-zone": "assessed:0 component(s) affected"}, 1},
+	} {
+		if got := len(violations(zone, c.mutated)); got != c.want {
 			t.Errorf("%s: %d violations, want %d", name, got, c.want)
 		}
 	}

@@ -56,6 +56,8 @@ type ParsedResource struct {
 	HasCount        bool
 	HasForEach      bool
 	HasDynamicBlock bool
+	// DynamicBlocks names the nested block types a dynamic block generates.
+	DynamicBlocks map[string]bool
 
 	// Attributes holds only the attributes whose expression evaluated to a literal
 	// value with no external variables and no functions requiring a runtime context —
@@ -195,24 +197,36 @@ func (r ParsedResource) Key() string { return r.Type + "." + r.Name }
 // for_each/dynamic/complex-interpolation, the v1 subset's own named exclusions, not
 // about tolerating invalid HCL.
 func ParseDir(dir string) ([]ParsedResource, error) {
+	files, err := parseFiles(dir)
+	if err != nil {
+		return nil, err
+	}
+	return resourcesIn(files), nil
+}
+
+type parsedFile struct {
+	path string
+	body *hclsyntax.Body
+}
+
+func parseFiles(dir string) ([]parsedFile, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("ingest: read dir %s: %w", dir, err)
 	}
 
-	var files []string
+	var paths []string
 	for _, e := range entries {
 		if e.IsDir() || filepath.Ext(e.Name()) != ".tf" {
 			continue
 		}
-		files = append(files, filepath.Join(dir, e.Name()))
+		paths = append(paths, filepath.Join(dir, e.Name()))
 	}
-	sort.Strings(files) // deterministic order — CLAUDE.md §23: determinism, always.
+	sort.Strings(paths) // deterministic order — CLAUDE.md §23: determinism, always.
 
 	parser := hclparse.NewParser()
-	var resources []ParsedResource
-
-	for _, path := range files {
+	var files []parsedFile
+	for _, path := range paths {
 		f, diags := parser.ParseHCLFile(path)
 		if diags.HasErrors() {
 			return nil, fmt.Errorf("ingest: parse %s: %s", path, diags.Error())
@@ -221,16 +235,22 @@ func ParseDir(dir string) ([]ParsedResource, error) {
 		if !ok {
 			return nil, fmt.Errorf("ingest: %s: expected hclsyntax.Body, got %T", path, f.Body)
 		}
+		files = append(files, parsedFile{path: path, body: body})
+	}
+	return files, nil
+}
 
-		for _, block := range body.Blocks {
+func resourcesIn(files []parsedFile) []ParsedResource {
+	var resources []ParsedResource
+	for _, f := range files {
+		for _, block := range f.body.Blocks {
 			if block.Type != "resource" || len(block.Labels) != 2 {
 				continue
 			}
-			resources = append(resources, parseResourceBlock(block, path))
+			resources = append(resources, parseResourceBlock(block, f.path))
 		}
 	}
-
-	return resources, nil
+	return resources
 }
 
 func parseResourceBlock(block *hclsyntax.Block, sourceFile string) ParsedResource {
@@ -242,6 +262,7 @@ func parseResourceBlock(block *hclsyntax.Block, sourceFile string) ParsedResourc
 		AttrInfo:             map[string]AttrInfo{},
 		Exprs:                map[string]hcl.Expression{},
 		AttributeReferences:  map[string][]ResourceRef{},
+		DynamicBlocks:        map[string]bool{},
 		SourceFile:           sourceFile,
 		SourceLine:           block.TypeRange.Start.Line,
 	}
@@ -270,6 +291,9 @@ func parseResourceBlock(block *hclsyntax.Block, sourceFile string) ParsedResourc
 	for _, nested := range block.Body.Blocks {
 		if nested.Type == "dynamic" {
 			r.HasDynamicBlock = true
+			if len(nested.Labels) == 1 {
+				r.DynamicBlocks[nested.Labels[0]] = true
+			}
 			continue
 		}
 		nb := NestedBlock{Attributes: map[string]any{}, References: map[string]ResourceRef{}, Info: map[string]AttrInfo{}}

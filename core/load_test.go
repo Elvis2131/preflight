@@ -5,6 +5,7 @@ package core_test
 // (real per-property behavior needs a scenario built to exercise it).
 
 import (
+	"strings"
 	"testing"
 
 	"preflight/core"
@@ -156,19 +157,22 @@ func TestComputeComponentLoad_FaultRecompute_HandVerified(t *testing.T) {
 	}
 }
 
-func TestRankBottlenecks_SortedDescendingAndOnlyAssessed(t *testing.T) {
+func TestRankBottlenecks_AssessedDescendingThenUnassessed(t *testing.T) {
 	loads := []core.ComponentLoad{
 		{NodeID: "low", Utilization: floatPtr(0.2)},
 		{NodeID: "high", Utilization: floatPtr(1.5)},
 		{NodeID: "unassessed"}, // nil Utilization
 		{NodeID: "mid", Utilization: floatPtr(0.8)},
+		{NodeID: "unassessed-too"},
 	}
 	ranked := core.RankBottlenecks(loads)
-	if len(ranked) != 3 {
-		t.Fatalf("got %d ranked components, want 3 (unassessed excluded)", len(ranked))
+	var got []string
+	for _, l := range ranked {
+		got = append(got, l.NodeID)
 	}
-	if ranked[0].NodeID != "high" || ranked[1].NodeID != "mid" || ranked[2].NodeID != "low" {
-		t.Fatalf("got order %v, want [high, mid, low] (descending utilisation)", []string{ranked[0].NodeID, ranked[1].NodeID, ranked[2].NodeID})
+	want := "high,mid,low,unassessed,unassessed-too"
+	if strings.Join(got, ",") != want {
+		t.Fatalf("got order %v, want %s (descending utilisation, then the ones that could not be assessed)", got, want)
 	}
 }
 

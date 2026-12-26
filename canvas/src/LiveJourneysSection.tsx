@@ -2,15 +2,18 @@ import { useState } from "react";
 import type { LiveJourney } from "./api";
 import { HOP_STATUS_LABEL, METHODS, requestHint, staticLabel, timing, toRequest, VERDICT_LABEL } from "./journeyLive";
 import type { LiveRequest } from "./api";
+import { DESIGN_CHANGED } from "./simulationLabels";
 
 // LiveJourneysSection (PC-172): pick declared journeys, send a real request through each on the
 // running local environment, and read the result next to what the design says. A hop the local
 // environment cannot exercise is shown as such, never as passed or failed. Nothing here decides.
-export function LiveJourneysSection({ journeys, ready, busy, report, error, onRun, onJumpToNode }: {
+export function LiveJourneysSection({ journeys, ready, busy, report, stale, error, onRun, onJumpToNode }: {
   journeys: { id: string; name: string }[];
   ready: boolean;
   busy: boolean;
   report: LiveJourney[] | null;
+  // The report was made for an earlier version of the design.
+  stale?: boolean;
   error: string | null;
   onRun: (ids: string[], request: LiveRequest) => void;
   onJumpToNode: (id: string) => void;
@@ -53,6 +56,7 @@ export function LiveJourneysSection({ journeys, ready, busy, report, error, onRu
         </>
       )}
       {error && <p role="alert" data-testid="live-journeys-error" className="toolbar-error">{error}</p>}
+      {report && stale && <p role="status" data-testid="live-journeys-stale" style={{ fontSize: 12 }}>{DESIGN_CHANGED} The result below is for the design before the change.</p>}
       {report?.map((j) => (
         <div key={j.journeyId} data-testid="live-journey-result" data-journey={j.journeyId} data-mismatches={j.mismatches} style={{ marginTop: 8, fontSize: 12 }}>
           <strong>{j.name || j.journeyId}</strong>

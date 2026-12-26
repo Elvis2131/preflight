@@ -53,3 +53,14 @@ export function capabilities(mode: Mode): ModeCapabilities {
       return NONE;
   }
 }
+
+// The line under the canvas in the two test modes: what the architect can do next, in this mode.
+export function canvasHint(mode: Mode, hasJourneys: boolean): string {
+  if (capabilities(mode).canInjectFaults) {
+    const next = "Select a service on the canvas and kill it, or build a scenario in the Failure Lab panel.";
+    return hasJourneys ? next : `${next} With no journey declared, only connections are checked, not traffic.`;
+  }
+  return hasJourneys
+    ? "Run a baseline to check every journey, or trace one flow. To see what a failure does, open Failure Lab."
+    : "No journey is declared, so a baseline has nothing to check. Add one in Design → Workload, or use Trace a flow.";
+}

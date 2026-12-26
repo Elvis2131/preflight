@@ -25,10 +25,16 @@ export interface AssessResponse {
   degraded: boolean;
 }
 
+export type DestinationStatus = "survives" | "lost" | "never_connected" | "not_assessable";
+
+// Journey is one (entry point, data store) pair of the structural answer: is the store still joined to the
+// entry point after the fault. survives is true only for status "survives". status is optional so an older
+// server's response still parses; without it, survives alone does not show that the store was ever connected.
 export interface Journey {
   entry_point: string;
   target: string;
   survives: boolean;
+  status?: DestinationStatus;
 }
 
 // JourneyHopFlow/JourneyFlowResult mirror core.JourneyHopFlow/core.JourneyFlowResult
@@ -43,12 +49,15 @@ export interface JourneyHopFlow {
   Allowed: boolean;
   Reason: string;
   GroupIndex: number;
+  // Set when the server could not decide this hop. Allowed is false then too, but it is not a deny.
+  NotAssessable?: boolean;
 }
 
 export interface JourneyFlowResult {
   JourneyID: string;
   Flows: boolean;
-  Hops: JourneyHopFlow[];
+  // null when the journey stopped before its first hop: its starting component is gone.
+  Hops: JourneyHopFlow[] | null;
   ReachedByGroup: string[][];
   BlockedAt: string;
   BlockedReason: string;
@@ -56,6 +65,8 @@ export interface JourneyFlowResult {
   // declared fallback does (omitted from the wire otherwise). Never computed here.
   Degraded?: boolean;
   DegradedVia?: string;
+  // Set when the hop this journey stopped at could not be decided: "could not check", never "blocked".
+  NotAssessable?: boolean;
 }
 
 // ComponentLoad mirrors core.ComponentLoad (core/load.go, PC-126) — again no json
@@ -85,12 +96,21 @@ export interface SimulateResponse {
   // guard against a bug this codebase still has).
   severed_paths: string[] | null;
   cascade: string[] | null;
+  // verdict is the STRUCTURAL answer only: which services are still joined up after the fault. It says
+  // nothing about whether traffic flows; that is traffic, below.
   verdict: AssessmentEnvelope;
+  // traffic: what the fault did to the declared journeys that flowed before it (all_journeys_flow,
+  // some_journeys_broken, all_journeys_broken), or not_assessable with a reason. Optional so an older
+  // server's response still parses; absent means "not reported", never "flows".
+  traffic?: AssessmentEnvelope;
   // flow_detail/load (PC-127): PC-125/126's own real per-journey flow and
   // per-component utilization, exposed so this UI never recomputes either
   // client-side — see core/simulate.go's own SimulateResponse doc comment.
+  // load lists components with a known utilisation first, then those without one and why
+  // (NotAssessableReason): the capacity is unknown, or OfferedRPS is only the part of the traffic that
+  // could be counted. An older server drops the second kind and can send null.
   flow_detail: JourneyFlowResult[];
-  load: ComponentLoad[];
+  load: ComponentLoad[] | null;
   // latency (PC-128): Layer 3 per-journey latency/saturation, assessed (a conditional
   // statement + the declared inputs it was computed from) or not_assessable naming
   // what is missing. Shown verbatim — never recomputed here.
@@ -110,6 +130,8 @@ export type JourneyBaselineStatus =
 export interface JourneyBaseline {
   journey_id: string;
   status: JourneyBaselineStatus;
+  // For not_assessable: baseline_reason says the design as drawn could not be decided; after_fault_reason
+  // alone says it flowed before and only the result under the fault could not be.
   baseline_blocked_at?: string;
   baseline_reason?: string;
   after_fault_blocked_at?: string;
@@ -321,7 +343,7 @@ export interface ReportFailureModesSection {
 export interface ReportTrafficSection {
   available: boolean;
   unavailable_reason?: string;
-  flows?: Array<{ JourneyID: string; Flows: boolean; BlockedAt?: string; BlockedReason?: string }>;
+  flows?: Array<{ JourneyID: string; Flows: boolean; BlockedAt?: string; BlockedReason?: string; NotAssessable?: boolean }>;
   load?: unknown[];
 }
 export interface UsageBasedCostEntry {
@@ -539,7 +561,9 @@ export interface SavedScenario {
 }
 
 export interface ScenarioResult extends SavedScenario {
+  // Structural answer only, as in SimulateResponse. traffic is optional: absent means "not reported".
   verdict: AssessmentEnvelope;
+  traffic?: AssessmentEnvelope;
   severed_paths: string[];
   cascade: string[];
   failed_journeys: string[];

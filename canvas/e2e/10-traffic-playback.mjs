@@ -90,7 +90,7 @@ check("baseline status explains missing capacity without exposing internal instr
 await page.getByRole("button", { name: "Show hop 2", exact: true }).click();
 check("after DNS, HTTPS goes directly from client to ALB", (await page.getByTestId("traffic-progress").innerText()).includes("Internet clients → HTTPS entry point") && await page.locator('[data-testid="traffic-packet"][data-traffic-kind="assessed"]').count() === 1 && await page.locator('[data-testid="traffic-packet"][data-traffic-kind="dns"]').count() === 0);
 await page.getByLabel("Traffic journey", { exact: true }).selectOption("simple_app");
-check("changing journeys discards the previous frame and preserves unknown results", (await page.getByTestId("traffic-progress").innerText()).includes("Stopped at hop 1 of 1") && (await page.getByTestId("traffic-player").innerText()).includes("capability_check") && await page.getByTestId("traffic-stop-marker").count() === 1 && await page.getByTestId("traffic-packet").count() === 0);
+check("changing journeys discards the previous frame and preserves unknown results", (await page.getByTestId("traffic-progress").innerText()).includes("Could not check hop 1 of 1") && (await page.getByTestId("traffic-player").innerText()).includes("capability_check") && await page.getByTestId("traffic-unchecked-marker").count() === 1 && await page.getByTestId("traffic-stop-marker").count() === 0 && await page.getByTestId("traffic-packet").count() === 0);
 await page.setViewportSize({ width: 1024, height: 800 });
 await page.waitForTimeout(500);
 check("playback controls fit the supported desktop width", await page.getByTestId("traffic-player").evaluate((el) => el.scrollWidth <= el.clientWidth));
@@ -100,6 +100,7 @@ await page.getByTestId("simulation-status").getByRole("button", { name: "Set cap
 check("the capacity action opens the editable workload", (await page.locator('[data-mode="design"]').getAttribute("class")).includes("active") && await page.getByPlaceholder("e.g. 800").isVisible());
 await page.getByPlaceholder("e.g. 800").fill("100");
 check("editing the workload hides results for the previous inputs", await page.getByTestId("simulation-status").count() === 0);
+check("and says they are out of date", (await page.getByTestId("results-stale").innerText()).trim() === "Design changed. Test again.");
 
 await mode(page, "design");
 await loadTemplate(page, "enterprise-aws-network");

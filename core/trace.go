@@ -196,10 +196,21 @@ func BuildTrace(ir *IR, sourceID, destID, sourceCIDR, protocol string, port int)
 		sourceSubnetID, sourceHasSubnet = resolveSubnetID(ir, sourceID)
 	}
 
-	// 4. route selection (only meaningful resource-to-resource, and only when we know
-	// both subnets — an internet-originated request has no source subnet to route
-	// from, so this step is skipped for it, not guessed).
-	if sourceID != "" {
+	// 4. route selection. An internet-originated request has no source subnet, so what is
+	// checked for it is the way in: an internet gateway route and a public address.
+	if sourceID == "" {
+		if src, problem := internetSource(sourceCIDR); problem == "" {
+			sourceCIDR = src.String() // a bare address becomes a one-address range
+		}
+		for _, s := range internetEntrySteps(ir, destID, sourceCIDR, prov) {
+			stepProv = s.Provenance
+			step(s.Step, s.Component, s.Operation, s.Decision, s.Reason, s.RuleCited)
+			stepProv = prov
+			if !reached {
+				return finalize(trace)
+			}
+		}
+	} else {
 		if !destHasSubnet {
 			step("route_selection", destID, "resolve the destination's effective route table", TraceNotAssessable, "destination has no resolvable effective route table", "")
 			return finalize(trace)
@@ -211,9 +222,27 @@ func BuildTrace(ir *IR, sourceID, destID, sourceCIDR, protocol string, port int)
 		if sourceSubnetID != destSubnetID {
 			_, srcExplicit := EffectiveRouteTableID(ir.Edges, sourceSubnetID)
 			_, dstExplicit := EffectiveRouteTableID(ir.Edges, destSubnetID)
-			if srcExplicit && dstExplicit {
+			srcVPC, srcOK := containingVPC(ir, sourceSubnetID)
+			dstVPC, dstOK := containingVPC(ir, destSubnetID)
+			switch {
+			case !srcOK || !dstOK:
+				unplaced := sourceSubnetID
+				if srcOK {
+					unplaced = destSubnetID
+				}
+				step("route_selection", unplaced, "select a route from source to destination subnet", TraceNotAssessable,
+					"which VPC "+unplaced+" is in is not known, so the two subnets cannot be shown to be in the same VPC, or connected", "")
+				return finalize(trace)
+			case srcVPC != dstVPC:
+				decision, reason, rule := routeBetweenVPCs(ir, sourceSubnetID, destSubnetID, srcVPC, dstVPC, destID)
+				step("route_selection", sourceSubnetID, "select a route from source to destination subnet", decision, reason, rule)
+				return finalize(trace)
+			case declaredInCopies(ir, srcVPC):
+				step("route_selection", srcVPC, "select a route from source to destination subnet", TraceNotAssessable, copiedVPCReason(srcVPC), "")
+				return finalize(trace)
+			case srcExplicit && dstExplicit:
 				step("route_selection", sourceSubnetID, "select a route from source to destination subnet", TraceAllow, "source and destination are in different subnets; routing applies (NACLs evaluated next)", "")
-			} else {
+			default:
 				// PC-151: a subnet with no explicit association is implicitly associated
 				// with the VPC's main route table (VPC User Guide, "Subnet route tables"),
 				// and every route table has a local route for the whole VPC. That is the
@@ -221,13 +250,6 @@ func BuildTrace(ir *IR, sourceID, destID, sourceCIDR, protocol string, port int)
 				// decided; anything needing another route stays out of this step.
 				// The same holds for a subnet explicitly associated with a table that declares
 				// no route of its own (a local-only table, e.g. an isolated database subnet).
-				srcVPC, srcOK := containingVPC(ir, sourceSubnetID)
-				dstVPC, dstOK := containingVPC(ir, destSubnetID)
-				if !srcOK || !dstOK || srcVPC != dstVPC {
-					step("route_selection", sourceSubnetID, "select a route from source to destination subnet", TraceNotAssessable,
-						"at least one subnet relies on its VPC's implicit main route table or on a route table with only the local route, and the two subnets cannot be shown to be in the same VPC, so the local route does not establish a path", "")
-					return finalize(trace)
-				}
 				// A side counts as local-only when it is explicitly associated with a table but not one that
 				// declares a route (the srcExplicit/dstExplicit check above is the routes-bearing kind).
 				localOnly := func(subnetID string, routed bool) bool {
@@ -257,6 +279,9 @@ func BuildTrace(ir *IR, sourceID, destID, sourceCIDR, protocol string, port int)
 					"both subnets are in "+srcVPC+" and "+why+reason, "")
 				stepProv = prov
 			}
+		} else if vpc, ok := containingVPC(ir, sourceSubnetID); ok && declaredInCopies(ir, sourceSubnetID) && declaredInCopies(ir, vpc) {
+			step("route_selection", vpc, "select a route from source to destination subnet", TraceNotAssessable, copiedVPCReason(vpc), "")
+			return finalize(trace)
 		} else {
 			step("route_selection", sourceSubnetID, "select a route from source to destination subnet", TraceAllow, "source and destination are in the same subnet — traffic does not cross a route table or NACL", "")
 		}

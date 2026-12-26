@@ -122,7 +122,7 @@ export interface CanvasDocument {
 // (severed_paths) is never diluted by a broader "affected" set.
 export type SimState = "normal" | "killed" | "severed" | "cascaded";
 
-// journeyOnPath/utilization/notAssessableLoad (PC-127) are, like simState above,
+// journeyOnPath/utilization/loadNote (PC-127) are, like simState above,
 // UI-only presentation state derived at render time from /simulate's own
 // flow_detail/load — never written into CanvasDocument, never computed by this app
 // (utilization is the exact number core.ComponentLoad already returned; this file
@@ -159,7 +159,8 @@ export interface CanvasNodeData extends Record<string, unknown> {
   trafficDimmed?: boolean;
   trafficExternal?: boolean;
   utilization?: number | null;
-  notAssessableLoad?: boolean;
+  // Why there is no utilisation for a component that receives traffic.
+  loadNote?: string;
 }
 
 export interface CanvasEdgeData extends Record<string, unknown> {
@@ -169,6 +170,8 @@ export interface CanvasEdgeData extends Record<string, unknown> {
   traffic?: {
     active: boolean;
     allowed?: boolean;
+    // The server could not decide this hop: neither passed nor denied.
+    unchecked?: boolean;
     kind?: "dns";
     playing: boolean;
     reducedMotion: boolean;

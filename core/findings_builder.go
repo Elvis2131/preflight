@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -11,13 +12,10 @@ import (
 // not two copies that could quietly drift — exactly the duplication risk PC-21's own
 // Conversation names for the MCP/HTTP split, generalized here to the generator too.
 //
-// Scope is deliberately narrow, not exhaustive: two zone-kill FailureModes (PC-14/78's
-// containment engine, AWS-specific — see their own hardcoded golden subnet IDs) and
-// one topology-redundancy check (PC-28, also AWS-specific: golden/azure has no NAT
-// gateway concept in this bundle). These stay hardcoded to AWS's own golden node IDs
-// deliberately — a resource-level zone-kill engine that would generalize them is real,
-// separate, explicitly-scoped future work (see golden/azure/README.md), not silently
-// attempted here.
+// Scope is deliberately narrow, not exhaustive: one zone-loss FailureMode for each zone
+// the design's own subnets use (zoneLossFindings), and one topology-redundancy check
+// (PC-28), which stays hardcoded to the golden AWS public subnets: golden/azure has no NAT
+// gateway concept in this bundle.
 //
 // The compliance checks below (storage encryption, RPO feasibility) are NOT
 // hardcoded, as of PC-29: they now run against every managed_database node the IR
@@ -36,14 +34,8 @@ func BuildFindings(ir *IR, workload Workload) []Finding {
 		}
 	}
 
-	findings := []Finding{
-		zoneKillFinding(containmentEdges, workload, "aws_subnet.public_a", "finding.zone-kill.public-a",
-			"AZ loss: eu-west-1a public subnet"),
-		zoneKillFinding(containmentEdges, workload, "aws_subnet.data_a", "finding.zone-kill.data-a",
-			"AZ loss: eu-west-1a data subnet"),
-		natGatewayRedundancyFinding(ir, containmentEdges),
-	}
-	// PC-158: these three read where things live (containment). A node whose placement attribute ingest
+	findings := append(zoneLossFindings(ir, containmentEdges, workload), natGatewayRedundancyFinding(ir, containmentEdges))
+	// PC-158: these read where things live (containment). A node whose placement attribute ingest
 	// could not read may sit inside the zone being killed, so the blast radius, and whether anything
 	// survives, is unknown: not_assessable, never the radius computed without it.
 	if unread := anyUnresolved(ir, AffectsPlacement); len(unread) > 0 {
@@ -175,16 +167,81 @@ func managedDatabaseLabel(nodeID string) (idPrefix, titleNoun, encryptionAttr st
 	}
 }
 
-func zoneKillFinding(containmentEdges []DirectedEdge, workload Workload, killedSubnet, id, title string) Finding {
-	blastRadius := ContainmentBlastRadius(containmentEdges, killedSubnet)
-	prov := NewProvenance(KindDerived, "core/analyse:zone-kill:"+killedSubnet)
+// zoneLossFindings is one finding for each zone the design's subnets use: what runs in it, and what losing it
+// does. Subnets whose zone is not known get a not_assessable finding of their own, and so does a design that
+// puts no subnet in a zone, so the question is never silently skipped.
+func zoneLossFindings(ir *IR, containmentEdges []DirectedEdge, workload Workload) []Finding {
+	place := placementOf(ir)
+	if len(place.byZone) == 0 {
+		return []Finding{unknownZoneFinding(placedComponents(ir), place.noZones(), "no availability zone is known for any subnet in this design", workload)}
+	}
 
+	var unsettled []string
+	for _, s := range place.unzoned {
+		n, _ := findNode(ir, s)
+		if unread := UnresolvedInputs(n, AffectsZone); len(unread) > 0 {
+			unsettled = append(unsettled, s+": "+strings.Join(unread, "; "))
+		} else {
+			unsettled = append(unsettled, place.noZone(s))
+		}
+	}
+	unknownZone := "the zone of a subnet is not known, so which components live in which zone is not known either: " + strings.Join(unsettled, "; ")
+
+	var findings []Finding
+	for _, zone := range place.zones() {
+		prov := NewProvenance(KindDerived, "core/zone_loss:"+zone)
+		subnets := place.byZone[zone]
+		inside := map[string]bool{}
+		for _, s := range subnets {
+			for _, id := range ContainmentBlastRadius(containmentEdges, s) {
+				if n, ok := findNode(ir, id); ok && !isSetting(n) && n.RawAttributes[ZoneSpreadAttr] != ZoneSpreadRegional {
+					inside[id] = true
+				}
+			}
+		}
+		for _, n := range ir.Nodes {
+			workers, _, _ := workerSubnets(n)
+			for _, s := range workers {
+				if place.zoneOf[s] == zone {
+					inside[n.ID] = true
+				}
+			}
+		}
+		f := zoneLossFinding("finding.zone-kill."+zone, "AZ loss: "+zone, subnets, sortedKeys(inside), workload, prov)
+		for _, s := range subnets {
+			f.Evidence = append(f.Evidence, EvidenceRef{NodeID: &s, Description: "this subnet is in " + zone})
+		}
+		if impact, ok, _ := place.lose([]string{zone}); ok {
+			f.Evidence = append(f.Evidence, EvidenceRef{Description: place.summary(impact)})
+		}
+		if len(unsettled) > 0 {
+			f = degradeToNotAssessable(f, unknownZone)
+		}
+		findings = append(findings, f)
+	}
+	if len(unsettled) > 0 {
+		// The zone of those subnets may be one that no finding above names.
+		findings = append(findings, unknownZoneFinding(place.unzoned, unknownZone, "no zone is known for "+strings.Join(place.unzoned, ", "), workload))
+	}
+	return findings
+}
+
+// unknownZoneFinding says that the loss of a zone could not be judged, and why.
+func unknownZoneFinding(affected []string, reason, evidence string, workload Workload) Finding {
+	prov := NewProvenance(KindDerived, "core/zone_loss:unknown")
+	f := zoneLossFinding("finding.zone-kill.unknown-zone", "Loss of an availability zone that is not known", affected, nil, workload, prov)
+	f.Outcome = NotAssessable[any](reason, prov).ToEnvelope()
+	f.Evidence = []EvidenceRef{{Description: evidence}}
+	return f
+}
+
+func zoneLossFinding(id, title string, affected, blastRadius []string, workload Workload, prov Provenance) Finding {
 	return Finding{
 		ID:    id,
 		Title: title,
 		Dimensions: FailureMode{
 			Trigger:            "availability zone loss",
-			AffectedComponents: []string{killedSubnet},
+			AffectedComponents: affected,
 			BlastRadius:        blastRadius,
 			Detection:          DetectionModeled,
 			ExistingMitigation: "none stated",
@@ -196,16 +253,30 @@ func zoneKillFinding(containmentEdges []DirectedEdge, workload Workload, killedS
 				RPOFeasible:        NotAssessable[any]("recoverability is evaluated per affected resource, not at the zone-kill level", prov).ToEnvelope(),
 			},
 		},
-		Evidence: []EvidenceRef{
-			{NodeID: &killedSubnet, Description: "core.ContainmentBlastRadius over this bundle's real contained_in edges"},
-		},
 		Outcome: outcomeFromImpact(len(blastRadius), prov),
 	}
 }
 
+// placedComponents lists what a zone could take down: the design's services, or everything in it when it has
+// none. Never empty for a non-empty design (affected_components may not be).
+func placedComponents(ir *IR) []string {
+	var services, all []string
+	for _, n := range ir.Nodes {
+		all = append(all, n.ID)
+		if n.Type != NodeTypeNetworkBoundary {
+			services = append(services, n.ID)
+		}
+	}
+	if len(services) == 0 {
+		services = all
+	}
+	sort.Strings(services)
+	return services
+}
+
 func outcomeFromImpact(blastRadiusSize int, prov Provenance) AssessmentEnvelope {
 	if blastRadiusSize == 0 {
-		return NotAssessable[any]("zone-kill impact could not be determined — either the failure is fully contained/redundant, or the affected substrate is not yet mapped (see golden/fixtures/README.md)", prov).ToEnvelope()
+		return NotAssessable[any]("no component of this design is placed in this zone's subnets, so what its loss does could not be worked out", prov).ToEnvelope()
 	}
 	return Assessed[any](fmt.Sprintf("%d component(s) affected", blastRadiusSize), prov).ToEnvelope()
 }
@@ -271,10 +342,12 @@ func natGatewayRedundancyFinding(ir *IR, containmentEdges []DirectedEdge) Findin
 	}
 
 	counts := map[string]int{}
+	var evaluated []string
 	for _, subnet := range goldenPublicSubnets {
 		if _, present := nodeTypeByID[subnet]; !present {
 			continue // this subnet isn't in the IR at all (out of scope for this bundle)
 		}
+		evaluated = append(evaluated, subnet)
 		count := 0
 		for _, id := range ContainmentBlastRadius(containmentEdges, subnet) {
 			if nodeTypeByID[id] == NodeTypeNetworkBoundary && isNATGatewayID(id) {
@@ -282,6 +355,10 @@ func natGatewayRedundancyFinding(ir *IR, containmentEdges []DirectedEdge) Findin
 			}
 		}
 		counts[subnet] = count
+	}
+
+	if len(evaluated) == 0 {
+		evaluated = placedComponents(ir) // a design without those subnets never has them named in its findings
 	}
 
 	prov := NewProvenance(KindDerived, "core/analyse:nat-gateway-redundancy")
@@ -297,21 +374,9 @@ func natGatewayRedundancyFinding(ir *IR, containmentEdges []DirectedEdge) Findin
 		Title: "NAT gateway redundancy across public subnets",
 		Dimensions: FailureMode{
 			Trigger: "a single NAT gateway's AZ is lost, or the gateway itself fails",
-			// AffectedComponents names what this check is ABOUT (the golden public
-			// subnets it evaluates NAT gateway coverage against) — the same "identify
-			// what's being evaluated, not what happened to be present" semantic
-			// zoneKillFinding's own AffectedComponents already uses, never the subset
-			// that happened to exist in a given bundle. A real bug this replaces: when
-			// NONE of goldenPublicSubnets existed in the IR (a canvas-authored or
-			// Azure architecture, which never has these AWS-specific subnet IDs at
-			// all), the previous "only subnets actually found" logic left this field
-			// nil — violating its own required,minItems=1 schema contract in real,
-			// live output. Found by a real MCP client call validating a real tool
-			// response against its own schema (PC-93), not a hand-written test with a
-			// matched fixture — the same class of gap this project has caught
-			// everywhere else two independent code paths (a schema's own contract,
-			// and the code that must satisfy it) could silently disagree.
-			AffectedComponents: goldenPublicSubnets,
+			// What this check is about, never empty: the schema requires at least one, and a
+			// canvas or Azure design has none of the golden subnets (PC-93).
+			AffectedComponents: evaluated,
 			Detection:          DetectionModeled,
 			Impact:             NotAssessable[any]("impact dimension not evaluated by this compliance check", prov).ToEnvelope(),
 			Likelihood:         DeriveLikelihood(prov).ToEnvelope(),
@@ -352,31 +417,37 @@ func rpoFeasibilityFinding(node Node, workload Workload) Finding {
 
 	prov := NewProvenance(KindDerived, "core/analyse:rpo-feasibility:"+node.ID)
 
-	rpoTarget, hasTarget := RequirementValue(workload, "rpo_seconds")
-	var rpoTargetPtr *float64
-	if hasTarget {
-		rpoTargetPtr = &rpoTarget
+	var result Assessment[bool]
+	req, declared := declaredRequirement(workload.Requirements, "rpo_seconds")
+	target, isNumber := req.numericValue()
+	switch {
+	case !declared:
+		result = RPOFeasibility(nil, replicationMode, prov)
+	case !isNumber:
+		result = NotAssessable[bool](req.notANumberReason(), prov)
+	default:
+		result = RPOFeasibility(&target, replicationMode, prov)
 	}
 
-	result := RPOFeasibility(rpoTargetPtr, replicationMode, prov)
-	status := ComplianceApplicable
+	var outcome AssessmentEnvelope
 	var rationale string
-	if !result.IsAssessed() {
-		status = ComplianceNotAssessable
+	met, assessed := result.Value()
+	switch {
+	case !assessed:
 		rationale, _ = result.Reason()
-	} else if v, _ := result.Value(); v {
-		status = ComplianceSatisfied
+		outcome = NotAssessable[any](rationale, prov).ToEnvelope()
+	case met:
 		rationale = "declared rpo_seconds requirement is feasible given this resource's replication mode"
-	} else {
-		status = ComplianceUnsatisfied
+		outcome = Assessed[any](string(ComplianceSatisfied), prov).ToEnvelope()
+	case req.Priority == PriorityPreference:
+		rationale = "declared rpo_seconds target is NOT feasible given this resource's replication mode; it is declared as a preference, so this is a trade-off to accept or change, not a failure"
+		outcome = Assessed[any](OutcomeTradeOff, prov).ToEnvelope()
+	default:
 		rationale = "declared rpo_seconds requirement is NOT feasible given this resource's replication mode"
+		outcome = Assessed[any](string(ComplianceUnsatisfied), prov).ToEnvelope()
 	}
 
 	nodeID := node.ID
-	outcome := AssessmentEnvelope{State: AssessmentStateAssessed, Value: string(status), Provenance: prov}
-	if status == ComplianceNotAssessable {
-		outcome = NotAssessable[any](rationale, prov).ToEnvelope()
-	}
 
 	return Finding{
 		ID:    "finding.compliance." + idPrefix + "-rpo-feasibility." + node.ID,

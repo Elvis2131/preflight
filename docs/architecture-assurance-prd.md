@@ -201,10 +201,11 @@ workload:
 `internet` as a sentinel first hop) a real request takes, plus its own `peak_rps`/
 `steady_rps` — the input PC-125 (structural flow) and PC-126 (load/utilisation) both
 consume. Every value is stated; a journey missing `peak_rps` still gets structural
-flow but load results are `not_assessable`, naming the missing field. Per-component
-service capacity is **not** a second field — it reuses `capacity` above, keyed by
-`core.JourneyCapacityKey(NodeType)` (e.g. `managed_database_rps`), the same
-declared-only discipline the Capacity semantics paragraph below already establishes.
+flow but load results are `not_assessable`, naming the missing field. A component's
+service capacity comes from its own `node_capacity_rps` entry, then `capacity` keyed by
+`core.JourneyCapacityKey(NodeType)` (e.g. `managed_database_rps`), then `app_node_rps`
+for the app tier, and is otherwise unknown — the same declared-only discipline the
+Capacity semantics paragraph below already establishes.
 Authored either in `workload.yaml` directly or via the canvas NFR form's own Journeys
 editor, including picking a path by clicking components on the canvas in order.
 

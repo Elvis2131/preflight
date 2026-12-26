@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { hypothesisStatusText, locations, untestedCount } from "./reportLocalRun";
+import { connectionLabel, trafficLabel } from "./simulationLabels";
 import { LLM_NOTICE, type WithNarratives } from "./analyze/narratives";
 import {
   listVersions,
@@ -96,14 +97,14 @@ function ReportSummary({ report, onRepriced }: { report: Report; onRepriced?: ()
               <tr>
                 <th style={thtdStyle}>Journey</th>
                 <th style={thtdStyle}>Flows</th>
-                <th style={thtdStyle}>Blocked at</th>
+                <th style={thtdStyle}>Stopped at</th>
               </tr>
             </thead>
             <tbody>
               {(report.traffic.flows ?? []).map((f) => (
                 <tr key={f.JourneyID}>
                   <td style={thtdStyle}>{f.JourneyID}</td>
-                  <td style={thtdStyle}>{String(f.Flows)}</td>
+                  <td style={thtdStyle}>{f.Flows ? "yes" : f.NotAssessable ? "could not check" : "no"}</td>
                   <td style={{ ...thtdStyle, ...(f.Flows ? {} : notAssessableStyle) }}>{f.BlockedAt ?? ""}</td>
                 </tr>
               ))}
@@ -195,7 +196,8 @@ function ReportSummary({ report, onRepriced }: { report: Report; onRepriced?: ()
             <thead>
               <tr>
                 <th style={thtdStyle}>Scenario</th>
-                <th style={thtdStyle}>Verdict</th>
+                <th style={thtdStyle}>Traffic</th>
+                <th style={thtdStyle}>Connections only</th>
                 <th style={thtdStyle}>Broken by the fault</th>
                 <th style={thtdStyle}>Degraded journeys</th>
                 <th style={thtdStyle}>Already blocked before the fault</th>
@@ -206,8 +208,11 @@ function ReportSummary({ report, onRepriced }: { report: Report; onRepriced?: ()
               {(report.scenarios ?? []).map((sc) => (
                 <tr key={sc.name}>
                   <td style={thtdStyle}>{sc.name}</td>
+                  <td style={{ ...thtdStyle, ...(sc.traffic?.state === "assessed" ? {} : notAssessableStyle) }}>
+                    {!sc.traffic ? "not reported" : sc.traffic.state === "assessed" ? trafficLabel(sc.traffic).text : `not assessable: ${trafficLabel(sc.traffic).reason ?? "no reason given"}`}
+                  </td>
                   <td style={{ ...thtdStyle, ...(sc.verdict.state === "assessed" ? {} : notAssessableStyle) }}>
-                    {sc.verdict.state === "assessed" ? String(sc.verdict.value) : `not assessable: ${sc.verdict.reason}`}
+                    {sc.verdict.state === "assessed" ? connectionLabel(sc.verdict).text : `not assessable: ${sc.verdict.reason}`}
                   </td>
                   <td style={thtdStyle}>{sc.failed_journeys.join(", ")}</td>
                   <td style={thtdStyle}>{sc.degraded_journeys.join(", ")}</td>

@@ -40,18 +40,22 @@ check("the scenario is saved", (await lab.locator('[data-testid="saved-scenarios
 await lab.locator('[data-testid="rerun-all"]').click();
 await page.waitForTimeout(2200);
 const first = await lab.locator('[data-testid="scenario-results"]').innerText();
-check("re-run against the unchanged design is assessed", /verdict:/.test(first) && !/not assessable/.test(first), first.slice(0, 160));
+check("re-run against the unchanged design is assessed", /Connections only: (No data store|Some data stores|No entry point)/.test(first) && !/Connections only: Could not be checked/.test(first), first.slice(0, 160));
 
+const killed = page.locator(".react-flow__node", { hasText: "KILLED" });
+const killedBefore = await killed.count();
 await mode(page, "design");
 await select(page, "aws_lambda_function.consumer");
 await page.keyboard.press("Backspace"); // remove the consumer from the design
 await page.waitForTimeout(400);
 await mode(page, "failure_lab");
+check("the marks the fault left on the canvas go when the design changes", killedBefore === 2 && (await killed.count()) === 0, `${killedBefore} -> ${await killed.count()}`);
+check("the earlier results are marked out of date, not shown for the changed design", (await page.getByTestId("scenario-results-stale").innerText()).includes("Design changed. Test again.") && (await page.getByTestId("scenario-results").count()) === 0);
 await lab.locator('[data-testid="rerun-all"]').click();
 await page.waitForTimeout(2200);
 const second = await lab.locator('[data-testid="scenario-results"]').innerText();
-check("after the design changed, the SAME saved scenario is re-evaluated: not assessable, naming the missing node",
-  /not assessable/.test(second) && /aws_lambda_function\.consumer/.test(second), second.slice(0, 200));
+check("after the design changed, the SAME saved scenario is re-evaluated: could not be checked, naming the missing node",
+  /Connections only: Could not be checked/.test(second) && /aws_lambda_function\.consumer/.test(second), second.slice(0, 200));
 
 await mode(page, "report");
 await page.click("text=Generate / view report");

@@ -41,9 +41,10 @@ golden/azure/
 all. AWS ties AZ placement to the subnet (`availability_zone`); Azure's VNets/subnets
 are regional constructs spanning every zone, and zone-redundancy is expressed
 per-*resource* instead (`azurerm_mssql_database.zone_redundant`, an Application
-Gateway's own zone spanning, an AKS node pool's `zones`, a Public IP's `zones`). PC-14's
-zone-kill engine (`core.ContainmentBlastRadius` over `contained_in` edges, killing a
-subnet node) has nothing to operate on here — there is no per-AZ subnet to kill. Faking
+Gateway's own zone spanning, an AKS node pool's `zones`, a Public IP's `zones`). The
+zone-loss engine (`core/zone_loss.go`) reads a component's zone from its subnet, so it has
+nothing to operate on here: the design gets one `not_assessable` finding,
+`finding.zone-kill.unknown-zone`, that names no zone, and a `zone_loss` fault gives the same answer. Faking
 one would misrepresent real Azure architecture; building a resource-level zone-kill
 engine instead is real `core/internal/analyse` work, explicitly out of PC-22's own
 scope ("mapped (YAML data + loader)"), confirmed with the user before proceeding rather

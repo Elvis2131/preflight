@@ -36,6 +36,10 @@ Found by the sweep (S) or by reading the code (R). Each has a regression test.
 | 13 | S3 bucket policy unreadable (K) | dropped; an explicit **Deny** vanished and a denied request became **allowed** | not_assessable |
 | 14 | RDS `multi_az` unreadable (R) | priced at the Single-AZ rate (about 2x low) | cost_unknown |
 | 15 | Ambiguous CIDR in a SG/NACL rule (K) | evaluator said "not_assessable" only in a reason string; the trace turned `Allowed=false` into a **deny** | `NotAssessable` is a real field; trace maps it |
+| 16 | Routes to a target that is not modelled (transit gateway, peering, network interface, a gateway outside the bundle), to a prefix list, written as a list value, with `count`/`for_each`, or on a VPC's `main_route_table_id` (R) | the table read as having no such route | recorded on the table (`unmodelled_routes`) or the table marked unreadable; not_assessable |
+| 17 | What may join two VPCs: peering, transit gateway and Cloud WAN attachments, VPN gateways, private endpoints, VPC Lattice (R) | dropped; joined VPCs looked unconnected | recorded on each VPC (`unmodelled_links`); a hop between them is not_assessable |
+| 18 | `module` calls (R) | dropped; a module given two VPCs may join them, and one given a route table may add routes to it, but both read as "isolated" or "no such route" | recorded on the VPCs (`unmodelled_links`) and tables (`unmodelled_routes`) the call is given, local values followed; not_assessable |
+| 19 | A load balancer's `subnet_mapping` blocks when one of several cannot be read, or a dynamic block adds them (R) | only the readable subnets were seen, so the rest looked absent | placement unknown; not_assessable |
 
 S = value-level sweep, K = kitchen-sink sweep, R = code review.
 

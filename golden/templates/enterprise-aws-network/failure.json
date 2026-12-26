@@ -1,54 +1,40 @@
 {
   "journeys": [
     {
-      "entry_point": "aws_lb.production",
-      "target": "aws_db_instance.production",
-      "survives": false
-    },
-    {
       "entry_point": "aws_route53_record.production",
       "target": "aws_db_instance.production",
-      "survives": false
+      "survives": false,
+      "status": "lost"
     },
     {
       "entry_point": "aws_route53_resolver_endpoint.inbound",
       "target": "aws_db_instance.production",
-      "survives": false
+      "survives": false,
+      "status": "never_connected"
     },
     {
       "entry_point": "aws_route53_resolver_endpoint.outbound",
       "target": "aws_db_instance.production",
-      "survives": false
-    },
-    {
-      "entry_point": "aws_route53_zone.private",
-      "target": "aws_db_instance.production",
-      "survives": false
-    },
-    {
-      "entry_point": "aws_lb.production",
-      "target": "aws_s3_bucket.network_logs",
-      "survives": true
+      "survives": false,
+      "status": "never_connected"
     },
     {
       "entry_point": "aws_route53_record.production",
       "target": "aws_s3_bucket.network_logs",
-      "survives": true
+      "survives": false,
+      "status": "never_connected"
     },
     {
       "entry_point": "aws_route53_resolver_endpoint.inbound",
       "target": "aws_s3_bucket.network_logs",
-      "survives": true
+      "survives": false,
+      "status": "never_connected"
     },
     {
       "entry_point": "aws_route53_resolver_endpoint.outbound",
       "target": "aws_s3_bucket.network_logs",
-      "survives": true
-    },
-    {
-      "entry_point": "aws_route53_zone.private",
-      "target": "aws_s3_bucket.network_logs",
-      "survives": true
+      "survives": false,
+      "status": "never_connected"
     }
   ],
   "capacity": {
@@ -64,26 +50,19 @@
   ],
   "cascade": [
     "aws_eks_cluster.production",
-    "aws_db_instance.production",
-    "aws_iam_role.production_cluster",
-    "aws_security_group.prod_app",
-    "aws_subnet.prod_app_a",
-    "aws_subnet.prod_app_b",
-    "aws_db_subnet_group.production",
-    "aws_network_acl.prod_app",
-    "aws_route_table.prod_app_a",
-    "aws_route_table.prod_app_b",
-    "aws_security_group.prod_data",
-    "aws_nat_gateway.prod_a",
-    "aws_nat_gateway.prod_b",
-    "aws_subnet.prod_data_a",
-    "aws_subnet.prod_data_b",
-    "aws_network_acl.prod_data",
-    "aws_route_table.prod_data"
+    "aws_db_instance.production"
   ],
   "verdict": {
     "state": "assessed",
-    "value": "degraded",
+    "value": "total_outage",
+    "provenance": {
+      "kind": "derived",
+      "source": "template-fixture"
+    }
+  },
+  "traffic": {
+    "state": "not_assessable",
+    "reason": "the declared journeys cannot be judged as a whole: whether hybrid_dns flowed before the fault could not be decided (Blocked at aws_vpn_connection.hybrid_a (capability_check): service aws_vpn_connection.hybrid_a (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION); whether nonproduction_shared flowed before the fault could not be decided (Blocked at aws_ec2_transit_gateway.hub (capability_check): service aws_ec2_transit_gateway.hub (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION). The fault does stop production_request, production_api, production_data",
     "provenance": {
       "kind": "derived",
       "source": "template-fixture"
@@ -230,7 +209,7 @@
       "NotAssessable": true
     }
   ],
-  "load": null,
+  "load": [],
   "latency": [
     {
       "journey_id": "production_request",

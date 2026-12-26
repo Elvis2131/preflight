@@ -15,7 +15,7 @@ import (
 )
 
 // localOnlyIR is buildFlowTestIR with subnetB's route table reduced to the local route only (no
-// routes_to edge, route_table role) and both subnets placed in vpcB's VPC (vpcA for subnetA).
+// routes_to edge, route_table role) and each subnet moved to the named VPC ("" for none).
 func localOnlyIR(vpcOfA, vpcOfB string) *core.IR {
 	ir := buildFlowTestIR(true, true)
 	prov := syntheticProv()
@@ -32,9 +32,12 @@ func localOnlyIR(vpcOfA, vpcOfB string) *core.IR {
 		if e.ID == "e6" { // rtB -> target: the local-only table has no declared route
 			continue
 		}
+		if e.To == "vpc" { // the fixture's own shared VPC
+			continue
+		}
 		edges = append(edges, e)
 	}
-	seen := map[string]bool{}
+	seen := map[string]bool{"vpc": true} // already in the fixture
 	for _, v := range []string{vpcOfA, vpcOfB} {
 		if v != "" && !seen[v] {
 			seen[v] = true
@@ -78,10 +81,10 @@ func TestTrace_LocalOnlyRouteTable_SameVPCIsAllowedAsAnAssumption(t *testing.T) 
 	}
 }
 
-func TestTrace_LocalOnlyRouteTable_DifferentVPCsAreNotAssessable(t *testing.T) {
+func TestTrace_LocalOnlyRouteTable_DifferentVPCsAreDenied(t *testing.T) {
 	tr := core.BuildTrace(localOnlyIR("vpcA", "vpcB"), "app", "db", "", "tcp", 5432)
 	rs := routeSelectionStep(t, tr)
-	if rs.Decision != core.TraceNotAssessable || tr.Allowed {
+	if rs.Decision != core.TraceDeny || tr.Allowed {
 		t.Fatalf("a local route never leaves its VPC, and no other route is declared: got %v allowed=%v", rs.Decision, tr.Allowed)
 	}
 }

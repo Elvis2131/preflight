@@ -165,8 +165,7 @@ func (s *Store) checkFloci(ctx context.Context, endpoint string) (FlociCheck, er
 
 func writeFlociSettings(w http.ResponseWriter, st FlociSettings) {
 	st.Warnings = flociWarnings(st)
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(st)
+	writeJSON(w, st)
 }
 
 // GetFlociSettingsHandler serves GET /settings/floci.
@@ -225,21 +224,19 @@ func CheckFlociHandler(store *Store) http.HandlerFunc {
 				return
 			}
 			if st.Mode != FlociExternal {
-				w.Header().Set("Content-Type", "application/json")
-				json.NewEncoder(w).Encode(FlociCheck{OK: true, Managed: true, Message: "Preflight starts Floci on this machine itself, so there is no server to test."})
+				writeJSON(w, FlociCheck{OK: true, Managed: true, Message: "Preflight starts Floci on this machine itself, so there is no server to test."})
 				return
 			}
 			endpoint = st.Endpoint
 		}
 		norm, err := awsprovider.NormalizeFlociEndpoint(endpoint)
 		if err != nil {
-			w.Header().Set("Content-Type", "application/json")
 			var fe *awsprovider.FlociEndpointError
 			msg := "That address cannot be used."
 			if errors.As(err, &fe) {
 				msg = fe.Reason
 			}
-			json.NewEncoder(w).Encode(FlociCheck{Layer: "endpoint", Message: msg})
+			writeJSON(w, FlociCheck{Layer: "endpoint", Message: msg})
 			return
 		}
 		res, err := store.checkFloci(r.Context(), norm)
@@ -247,7 +244,6 @@ func CheckFlociHandler(store *Store) http.HandlerFunc {
 			writeError(w, err)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(res)
+		writeJSON(w, res)
 	}
 }

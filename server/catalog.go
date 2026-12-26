@@ -5,7 +5,6 @@
 package server
 
 import (
-	"encoding/json"
 	"net/http"
 	"sort"
 
@@ -55,8 +54,7 @@ func ListServiceCatalogHandler() http.HandlerFunc {
 			writeError(w, err)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(ListServiceCatalog(registry))
+		writeJSON(w, ListServiceCatalog(registry))
 	}
 }
 
@@ -90,7 +88,6 @@ func ListLocalCoverageHandler() http.HandlerFunc {
 			writeError(w, err)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(ListLocalCoverage(registry))
+		writeJSON(w, ListLocalCoverage(registry))
 	}
 }

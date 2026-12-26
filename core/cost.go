@@ -301,38 +301,19 @@ func matchALBRow(n Node, table PriceTable) (PriceRow, bool, string) {
 // PRD §4's own hard/preference vocabulary unchanged.
 const CostBudgetRequirementID = "monthly_cost_budget_usd"
 
-func findCostBudgetRequirement(requirements []Requirement) (amount float64, priority RequirementPriority, ok bool) {
-	for _, r := range requirements {
-		if r.ID != CostBudgetRequirementID {
-			continue
-		}
-		// A YAML-decoded requirements value carries whichever concrete numeric Go
-		// type its literal in the source file happened to be (a bare integer like
-		// "500" decodes to int, "500.0" to float64) — both are real, honest ways for
-		// an architect to have declared the same budget, so both are accepted here
-		// rather than silently treating an integer-literal budget as undeclared.
-		switch v := r.Value.(type) {
-		case float64:
-			return v, r.Priority, true
-		case int:
-			return float64(v), r.Priority, true
-		}
-	}
-	return 0, "", false
-}
-
 // ApplyCostBudget evaluates a declared cost budget requirement (if any) against an
 // already-computed CostReport, returning an augmented copy — a pure function, called
 // after ComputeCost, never inside it (ComputeCost's own inputs stay IR+PriceTable
 // only, per its own doc comment). A report with no declared budget requirement is
 // returned completely unchanged (BudgetUSD stays nil).
 func ApplyCostBudget(report CostReport, requirements []Requirement) CostReport {
-	amount, priority, ok := findCostBudgetRequirement(requirements)
+	req, _ := declaredRequirement(requirements, CostBudgetRequirementID)
+	amount, ok := req.numericValue()
 	if !ok {
-		return report
+		return report // undeclared, or not a number: BuildCostBudgetFindings says so
 	}
 	report.BudgetUSD = &amount
-	report.BudgetPriority = priority
+	report.BudgetPriority = req.Priority
 	report.BudgetExceeded = report.PricedTotal > amount
 	return report
 }

@@ -16,12 +16,11 @@ import (
 
 // buildCanvasSGDoc is one minimal, real canvas document: a load_balancer entry point
 // (satisfies CheckMVG) and a managed_database with a security group attached via the
-// SAME depends_on edge convention the Terraform path already uses. No subnets at
-// all — deliberately, so BuildTrace's own route_selection/nacl_check steps (both
-// skipped for a subnet-less, internet-originated request) never enter into this
-// test, keeping it focused on the one thing PC-137 actually changed: the SG step.
+// SAME depends_on edge convention the Terraform path already uses. The database is
+// open to the internet (see openDatabase), so every step before the security group
+// passes and the one thing PC-137 actually changed, the SG step, decides.
 func buildCanvasSGDoc(dbRules []core.CanvasSecurityGroupRule) core.CanvasDocument {
-	return core.CanvasDocument{
+	return openDatabase(core.CanvasDocument{
 		Nodes: []core.CanvasNode{
 			{ID: "lb", Type: "load_balancer", Label: "LB", Capability: map[string]string{}, ServiceID: "aws_lb"},
 			{ID: "db", Type: "managed_database", Label: "DB", Capability: map[string]string{}, ServiceID: "aws_db_instance"},
@@ -31,7 +30,30 @@ func buildCanvasSGDoc(dbRules []core.CanvasSecurityGroupRule) core.CanvasDocumen
 			{ID: "e1", Type: "depends_on", From: "lb", To: "db"},
 			{ID: "e2", Type: "depends_on", From: "db", To: "sg-db"},
 		},
+	})
+}
+
+// openDatabase puts "db" in a public subnet with a public address. Without those a request from the
+// internet stops before any security group is looked at.
+func openDatabase(doc core.CanvasDocument) core.CanvasDocument {
+	for i := range doc.Nodes {
+		if doc.Nodes[i].ID == "db" {
+			doc.Nodes[i].Capability = map[string]string{"publicly_accessible": "true"}
+		}
 	}
+	network := func(id, service string) core.CanvasNode {
+		return core.CanvasNode{ID: id, Type: "network_boundary", Label: id, ServiceID: service}
+	}
+	table := network("rt", "aws_route_table")
+	table.Routes = []core.CanvasRoute{{DestinationCIDR: "0.0.0.0/0", Target: "igw"}}
+	doc.Nodes = append(doc.Nodes, network("vpc", "aws_vpc"), network("subnet", "aws_subnet"), network("igw", "aws_internet_gateway"), table)
+	doc.Edges = append(doc.Edges,
+		core.CanvasEdge{ID: "n1", Type: "contained_in", From: "subnet", To: "vpc"},
+		core.CanvasEdge{ID: "n2", Type: "contained_in", From: "db", To: "subnet"},
+		core.CanvasEdge{ID: "n3", Type: "depends_on", From: "subnet", To: "rt"},
+		core.CanvasEdge{ID: "n4", Type: "contained_in", From: "igw", To: "vpc"},
+	)
+	return doc
 }
 
 func TestIngestCanvas_SecurityGroupRules_RoundTripIntoRealIRShape(t *testing.T) {
@@ -208,7 +230,7 @@ func TestParity_CanvasVsTerraform_SecurityGroupReferenceRule(t *testing.T) {
 // acceptance criterion: "canvas node with no SG attached still yields
 // not_assessable at the SG step, not deny or allow."
 func TestBuildTrace_CanvasNode_NoSGAttached_NotAssessable(t *testing.T) {
-	doc := core.CanvasDocument{
+	doc := openDatabase(core.CanvasDocument{
 		Nodes: []core.CanvasNode{
 			{ID: "lb", Type: "load_balancer", Label: "LB", Capability: map[string]string{}, ServiceID: "aws_lb"},
 			{ID: "db", Type: "managed_database", Label: "DB", Capability: map[string]string{}, ServiceID: "aws_db_instance"},
@@ -216,7 +238,7 @@ func TestBuildTrace_CanvasNode_NoSGAttached_NotAssessable(t *testing.T) {
 		Edges: []core.CanvasEdge{
 			{ID: "e1", Type: "depends_on", From: "lb", To: "db"},
 		},
-	}
+	})
 	result, err := ingest.IngestCanvas(doc, providers.Registry(loadRegistry(t)), 1)
 	if err != nil {
 		t.Fatalf("IngestCanvas: %v", err)

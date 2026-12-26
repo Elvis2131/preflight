@@ -360,8 +360,7 @@ func GetAnnotationsHandler(store *Store) http.HandlerFunc {
 				writeError(w, newAPIError(http.StatusNotFound, "annotations_not_stored", "server: no annotations are stored for version %d of session %s", versionNumber, sessionID))
 				return
 			}
-			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(set)
+			writeJSON(w, set)
 			return
 		}
 

@@ -44,7 +44,7 @@ await rerun();
 check("api never carried traffic: already blocked, not a result of the fault", (await status("api")) === "already_blocked");
 check("the summary says some journeys never carried traffic", (await summary.getAttribute("data-tone")) === "warn" && (await summary.innerText()).includes("never carried traffic"));
 const text = await page.getByTestId("simulation-status").innerText();
-check("the survival verdict is withheld, not 'no impact'", text.includes("No survival verdict") && !text.includes("No structural impact detected"));
+check("the survival verdict is withheld, not 'no impact'", text.includes("No survival verdict") && !/still flows on every journey|no data store loses/i.test(text), text.slice(0, 400));
 
 await lab.locator('[data-testid="scenario-name"]').fill("lose the database");
 await lab.locator('[data-testid="save-scenario"]').click();
@@ -66,6 +66,14 @@ await mode(page, "failure_lab");
 await rerun();
 check("an undecidable hop is 'could not be checked', not 'already blocked'", (await status("api")) === "not_assessable");
 check("and the summary says the baseline was not fully checked", (await summary.getAttribute("data-state")) === "not_assessable" && (await summary.innerText()).includes("not fully checked"));
+
+
+// With no fault there is nothing to survive: the result only says whether traffic flows.
+await page.getByTestId("run-baseline").click();
+await page.waitForTimeout(2500);
+const noFault = await page.getByTestId("simulation-status").innerText();
+check("a run with no fault asks only whether traffic flows", noFault.startsWith("Does traffic flow?") && noFault.includes("Baseline · no fault injected"));
+check("and shows no survival verdict, cascade or 'before the fault' text", !/before the fault|survival|still flows|cascade|disconnected|connections only/i.test(noFault), noFault);
 
 await close();
 done("17-baseline-validity");

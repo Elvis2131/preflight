@@ -1,4 +1,4 @@
-import { open, check, done, loadTemplate, mode } from "./lib.mjs";
+import { open, check, done, loadTemplate, mode, select } from "./lib.mjs";
 
 // "Trace a flow": pick a start and an end with NO declared journey, against the real server.
 // The server finds the connections the design draws and gives the verdict; the browser only names the ends.
@@ -22,12 +22,16 @@ for (const port of await page.locator('[data-testid^="flow-port-"]').all()) awai
 await page.getByTestId("flow-check").click();
 await page.getByTestId("flow-verdict").waitFor();
 const verdict = await text("flow-verdict");
-check("the verdict is the server's, with its reason (a Lambda has no network model, so it is not guessed)", verdict.startsWith("Does not flow:") && /not (reach|assess)|REQUEST_SIMULATION|capability/i.test(verdict), verdict);
+check("a Lambda has no network model, so the answer is 'could not check' with the reason, never 'does not flow'", verdict.startsWith("Could not check:") && /capability/i.test(verdict) && !/does not flow|blocked/i.test(verdict), verdict);
+check("and it is shown as unknown, not as a failure", (await page.getByTestId("flow-verdict").getAttribute("data-tone")) === "unknown");
+const replay = await text("traffic-player");
+check("the replay says the hop could not be checked, not that traffic stopped there", replay.includes("Could not check hop 1") && !/Stopped at hop|Blocked at/.test(replay) && (await page.getByTestId("traffic-stop-marker").count()) === 0, replay);
 check("the replay opens on the checked flow", (await page.getByTestId("traffic-player").count()) === 1);
 
 // ---- a design where the whole chain is decided -------------------------------------------------
 await mode(page, "design");
 await loadTemplate(page, "three-tier-vpc");
+check("loading a template removes the previous design's path and verdict", (await page.getByTestId("flow-verdict").count()) === 0 && (await page.getByTestId("flow-route").count()) === 0 && (await page.getByTestId("flow-stale").count()) === 0);
 if ((await page.getByTestId("flow-trace-panel").count()) === 0) await page.getByTestId("open-flow-trace").click();
 await page.getByTestId("flow-start").selectOption("internet");
 await page.getByTestId("flow-end").selectOption("aws_db_instance.db");
@@ -49,6 +53,23 @@ await page.getByTestId("flow-check").click();
 await page.getByTestId("flow-verdict").waitFor();
 const blocked = await text("flow-verdict");
 check("a port the database does not allow stops the flow, with the reason", blocked.startsWith("Does not flow:"), blocked);
+check("a real deny is shown as a failure", (await page.getByTestId("flow-verdict").getAttribute("data-tone")) === "bad");
+
+// ---- editing the design after a check -----------------------------------------------------------
+await mode(page, "design");
+await select(page, "aws_db_instance.db");
+await page.keyboard.press("Backspace");
+await page.waitForTimeout(400);
+check("editing the design marks the check as out of date", (await text("flow-stale")) === "Design changed. Test again.");
+check("and the old verdict is no longer shown", (await page.getByTestId("flow-verdict").count()) === 0);
+await mode(page, "simulate");
+check("the replay of the old check says so too", (await text("traffic-progress")).includes("Design changed. Test again."));
+await mode(page, "design");
+await loadTemplate(page, "three-tier-vpc");
+await page.getByTestId("flow-start").selectOption("internet");
+await page.getByTestId("flow-end").selectOption("aws_db_instance.db");
+await page.getByTestId("flow-find").click();
+await page.getByTestId("flow-route").waitFor();
 await page.getByTestId("flow-port-aws_db_instance.db").fill("");
 check("a blank port disables the check again", await page.getByTestId("flow-check").isDisabled());
 

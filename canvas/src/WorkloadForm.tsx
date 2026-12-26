@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Requirement, RequirementPriority, Workload, DeclaredJourney } from "./workloadTypes";
-import { WORKLOAD_SCHEMA_VERSION } from "./workloadTypes";
+import { NUMERIC_REQUIREMENT_IDS, WORKLOAD_SCHEMA_VERSION } from "./workloadTypes";
 
 // WorkloadForm is PC-87's own scope: "a UI over the existing workload.yaml schema —
 // not a new or looser schema." Every field below maps 1:1 onto core.Workload; there is
@@ -22,7 +22,8 @@ interface RequirementRow {
   id: string;
   value: string;
   priority: RequirementPriority;
-  rankText: string; // only meaningful/required when priority === "preference"
+  rankText: string; // only meaningful when priority === "preference"
+  loaded?: Requirement; // as it was loaded, so a value that was not edited is sent back exactly
 }
 
 function emptyRequirementRow(): RequirementRow {
@@ -63,6 +64,7 @@ interface JourneyRow {
   peakRPSText: string;
   steadyRPSText: string;
   hopPorts?: Record<string, number>;
+  loaded?: DeclaredJourney; // as it was loaded; carries the fields this row does not show
 }
 
 function emptyJourneyRow(): JourneyRow {
@@ -78,6 +80,7 @@ export interface WorkloadFormValue {
   capacityRows: CapacityRow[];
   requirementRows: RequirementRow[];
   journeyRows: JourneyRow[];
+  loaded?: Workload; // as it was loaded; carries the fields this form does not show
 }
 
 export function emptyWorkloadFormValue(): WorkloadFormValue {
@@ -93,25 +96,46 @@ export function emptyWorkloadFormValue(): WorkloadFormValue {
   };
 }
 
+// valueText shows a declared value in a text field; requirementValue reads the field back. A target the
+// server compares as a number is sent as one. Anything else, including text typed for such a target, is
+// sent as typed, so the server can say what is wrong with it.
+function valueText(value: unknown): string {
+  return typeof value === "string" ? value : JSON.stringify(value) ?? "";
+}
+
+function requirementValue(row: RequirementRow): unknown {
+  const id = row.id.trim();
+  if (row.loaded && row.loaded.id === id && valueText(row.loaded.value) === row.value) return row.loaded.value;
+  const num = Number(row.value);
+  return NUMERIC_REQUIREMENT_IDS.includes(id) && row.value.trim() !== "" && Number.isFinite(num) ? num : row.value;
+}
+
+// capacityProblem says why a typed capacity cannot be used, or null. Blank is fine: it means unknown.
+export function capacityProblem(text: string): string | null {
+  if (text.trim() === "" || (Number.isFinite(Number(text)) && Number(text) > 0)) return null;
+  return "Enter a number greater than 0, or leave it blank if you do not know it.";
+}
+
 // workloadToFormValue is buildWorkload's inverse for loading a template's workload into
-// the form (PC-108). It only copies what the form can represent. Journeys a template
-// declares are carried over verbatim (a template that declares none leaves journeyRows
-// empty, never guessed); a rate or capacity the template does not declare stays blank —
-// never a defaulted number.
+// the form (PC-108). Journeys a template declares are carried over verbatim (a template
+// that declares none leaves journeyRows empty, never guessed); a rate or capacity the
+// template does not declare stays blank — never a defaulted number. What the form cannot
+// show travels in `loaded`, so nothing declared is lost.
 export function workloadToFormValue(w: Workload): WorkloadFormValue {
   const capacityRows = Object.entries(w.capacity ?? {}).map(([key, v]) => ({ key, valueText: String(v) }));
   return {
     name: w.name,
-    criticality: w.criticality,
-    dataClassification: w.data_classification,
+    criticality: w.criticality ?? "",
+    dataClassification: w.data_classification ?? "",
     regionsText: (w.regions ?? []).join(", "),
     complianceProfiles: w.compliance_profiles ?? [],
     capacityRows: capacityRows.length > 0 ? capacityRows : [{ key: "app_node_rps", valueText: "" }],
     requirementRows: (w.requirements ?? []).map((r) => ({
       id: r.id,
-      value: String(r.value),
+      value: valueText(r.value),
       priority: r.priority,
       rankText: r.rank === undefined ? "" : String(r.rank),
+      loaded: r,
     })),
     journeyRows: (w.journeys ?? []).map((j) => ({
       id: j.id,
@@ -123,7 +147,9 @@ export function workloadToFormValue(w: Workload): WorkloadFormValue {
       peakRPSText: j.peak_rps === undefined ? "" : String(j.peak_rps),
       steadyRPSText: j.steady_rps === undefined ? "" : String(j.steady_rps),
       ...(j.hop_ports ? { hopPorts: { ...j.hop_ports } } : {}),
+      loaded: j,
     })),
+    loaded: w,
   };
 }
 
@@ -153,8 +179,8 @@ export function buildWorkload(v: WorkloadFormValue): Workload {
   const requirements: Requirement[] = v.requirementRows
     .filter((r) => r.id.trim() !== "")
     .map((r) => {
-      const req: Requirement = { id: r.id.trim(), value: r.value, priority: r.priority };
-      if (r.priority === "preference") {
+      const req: Requirement = { id: r.id.trim(), value: requirementValue(r), priority: r.priority };
+      if (r.priority === "preference" && r.rankText.trim() !== "") {
         const rank = Number(r.rankText);
         if (Number.isFinite(rank)) req.rank = rank;
       }
@@ -169,10 +195,12 @@ export function buildWorkload(v: WorkloadFormValue): Workload {
     .map((r) => {
       const path = splitCommaList(r.pathText);
       const port = Number(r.port);
-      if (!r.id.trim() || !r.name.trim() || path.length < 2 || !r.protocol.trim() || !Number.isFinite(port) || !r.criticality.trim()) {
+      if (!r.id.trim() || !r.name.trim() || path.length < 2 || !r.protocol.trim() || r.port.trim() === "" || !Number.isFinite(port) || !r.criticality.trim()) {
         return null;
       }
+      const { hop_ports: _hopPorts, peak_rps: _peak, steady_rps: _steady, ...unshown } = r.loaded ?? {};
       const j: DeclaredJourney = {
+        ...unshown,
         id: r.id.trim(), name: r.name.trim(), path, protocol: r.protocol.trim(), port, criticality: r.criticality.trim(),
       };
       const hopPorts = Object.fromEntries(Object.entries(r.hopPorts ?? {}).filter(([destination]) => path.slice(1).includes(destination)));
@@ -185,14 +213,19 @@ export function buildWorkload(v: WorkloadFormValue): Workload {
     })
     .filter((j): j is DeclaredJourney => j !== null);
 
+  const criticality = v.criticality.trim();
+  const dataClassification = v.dataClassification.trim();
+  // An empty list the loaded workload did not declare stays undeclared.
+  const declares = (list: unknown[], key: "compliance_profiles" | "requirements") => list.length > 0 || !v.loaded || v.loaded[key] != null;
   return {
     schema_version: WORKLOAD_SCHEMA_VERSION,
+    ...v.loaded,
     name: v.name.trim(),
-    criticality: v.criticality.trim(),
-    data_classification: v.dataClassification.trim(),
+    criticality: criticality || undefined,
+    data_classification: dataClassification || undefined,
     regions: splitCommaList(v.regionsText),
-    compliance_profiles: v.complianceProfiles,
-    requirements,
+    compliance_profiles: declares(v.complianceProfiles, "compliance_profiles") ? v.complianceProfiles : undefined,
+    requirements: declares(requirements, "requirements") ? requirements : undefined,
     capacity: Object.keys(capacity).length > 0 ? capacity : undefined,
     journeys: journeys.length > 0 ? journeys : undefined,
   };
@@ -346,6 +379,7 @@ export function WorkloadForm({
           >
             ×
           </button>
+          {capacityProblem(row.valueText) && <span role="alert" style={{ color: "var(--danger-ink)", fontSize: 11 }}>{capacityProblem(row.valueText)}</span>}
         </div>
       ))}
       <button onClick={() => update({ capacityRows: [...value.capacityRows, { key: "", valueText: "" }] })}>

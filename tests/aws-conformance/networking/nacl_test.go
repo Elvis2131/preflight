@@ -157,7 +157,7 @@ func flowIRWithoutNACLs() *core.IR {
 		return core.Node{ID: id, Type: t, Resolution: core.ResolutionKnown, Provenance: prov, RawAttributes: raw}
 	}
 	nodes := []core.Node{
-		mk("vpc", core.NodeTypeNetworkBoundary, nil),
+		mk("vpc", core.NodeTypeNetworkBoundary, map[string]any{"network_role": "vpc"}),
 		mk("subnetA", core.NodeTypeNetworkBoundary, map[string]any{"cidr_block": "10.0.1.0/24"}),
 		mk("subnetB", core.NodeTypeNetworkBoundary, map[string]any{"cidr_block": "10.0.2.0/24"}),
 		mk("rtA", core.NodeTypeNetworkBoundary, nil),

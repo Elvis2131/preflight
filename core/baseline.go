@@ -22,8 +22,9 @@ const (
 	BaselineBrokenByFault JourneyBaselineStatus = "broken_by_fault"
 	// BaselineDegradedByFault: it flowed before; now only its declared fallback path flows.
 	BaselineDegradedByFault JourneyBaselineStatus = "degraded_by_fault"
-	// BaselineNotAssessable: the engine could not decide whether it flowed before the fault (an
-	// unreadable or unmodelled input). Never reported as blocked and never as flowing (I4).
+	// BaselineNotAssessable: the engine could not decide whether the journey flowed before the fault
+	// (BaselineReason says why), or it flowed before and whether it still does could not be decided
+	// (AfterFaultReason says why, BaselineReason is empty). Never reported as blocked, broken or flowing (I4).
 	BaselineNotAssessable JourneyBaselineStatus = "not_assessable"
 )
 
@@ -39,12 +40,13 @@ type JourneyBaseline struct {
 	Status    JourneyBaselineStatus `json:"status"`
 
 	// BaselineBlockedAt/BaselineReason: where and why the journey stopped in the design as drawn.
-	// Set for already_blocked and for not_assessable.
+	// Set for already_blocked, and for not_assessable when the design as drawn could not be decided.
 	BaselineBlockedAt string `json:"baseline_blocked_at,omitempty"`
 	BaselineReason    string `json:"baseline_reason,omitempty"`
 
 	// AfterFaultBlockedAt/AfterFaultReason: where and why it stopped under the fault. Set for
-	// broken_by_fault and degraded_by_fault.
+	// broken_by_fault and degraded_by_fault, and for not_assessable when only the result under the fault
+	// could not be decided.
 	AfterFaultBlockedAt string `json:"after_fault_blocked_at,omitempty"`
 	AfterFaultReason    string `json:"after_fault_reason,omitempty"`
 
@@ -90,6 +92,9 @@ func ComputeBaselineValidity(workload Workload, before, after []JourneyFlowResul
 		case a.Degraded:
 			jb.Status = BaselineDegradedByFault
 			jb.AfterFaultBlockedAt, jb.AfterFaultReason, jb.DegradedVia = a.BlockedAt, a.BlockedReason, a.DegradedVia
+		case a.NotAssessable:
+			jb.Status = BaselineNotAssessable
+			jb.AfterFaultBlockedAt, jb.AfterFaultReason = a.BlockedAt, a.BlockedReason
 		default:
 			jb.Status = BaselineBrokenByFault
 			jb.AfterFaultBlockedAt, jb.AfterFaultReason = a.BlockedAt, a.BlockedReason

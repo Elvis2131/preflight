@@ -9,6 +9,7 @@ import {
   type SavedScenario,
   type ScenarioResult,
 } from "./api";
+import { connectionLabel, DESIGN_CHANGED, trafficLabel } from "./simulationLabels";
 import { FAULT_KINDS, targetsFor, registeredTargets, buildFault, describeFault, ruleLabel, type FaultKind } from "./faultBuilder";
 
 // FailureLab (PC-131) is the Failure Lab mode's scenario panel: pick faults from the
@@ -31,6 +32,7 @@ export function FailureLab({
   onRerunAll,
   results,
   resultsVersion,
+  resultsStale = false,
 }: {
   sessionID: string;
   nodes: Node<CanvasNodeData>[];
@@ -41,6 +43,8 @@ export function FailureLab({
   onRerunAll: () => void;
   results: ScenarioResult[] | null;
   resultsVersion: number | null;
+  // The design has changed since the results were computed, so they are not shown.
+  resultsStale?: boolean;
 }) {
   const [kind, setKind] = useState<FaultKind>("node_loss");
   const [target, setTarget] = useState("");
@@ -67,7 +71,7 @@ export function FailureLab({
   useEffect(() => {
     if (!targets.some((t) => t.value === target)) setTarget(targets[0]?.value ?? "");
     setRuleIndex(0);
-  }, [kind, nodes.length, edges.length, regions.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [kind, targets.map((t) => t.value).join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keep the picked registered target valid for the chosen load balancer.
   useEffect(() => {
@@ -109,7 +113,7 @@ export function FailureLab({
           ))}
         </select>
         {targets.length === 0 ? (
-          <div style={{ ...small, color: "var(--warning-ink)" }}>Nothing in this design a "{kind}" fault could apply to.</div>
+          <div style={{ ...small, color: "var(--warning-ink)" }}>{kind === "zone_loss" ? "No subnet in this design has an availability zone. Give each subnet its zone to lose one." : `Nothing in this design a "${FAULT_KINDS.find((k) => k.id === kind)?.label}" fault could apply to.`}</div>
         ) : (
           <select value={target} onChange={(e) => setTarget(e.target.value)} data-testid="fault-target" style={{ width: "100%", marginBottom: 6 }}>
             {targets.map((t) => (
@@ -198,7 +202,13 @@ export function FailureLab({
         </button>
       </div>
 
-      {results && (
+      {results && resultsStale && (
+        <div className="lab-card result-card" style={box} data-testid="scenario-results-stale" role="status">
+          <strong>Results for v{resultsVersion}</strong>
+          <div>{DESIGN_CHANGED}</div>
+        </div>
+      )}
+      {results && !resultsStale && (
         <div className="lab-card result-card" style={box} data-testid="scenario-results">
           <strong>Results — current design (v{resultsVersion})</strong>
           <div style={small}>Computed by the server just now, from the saved definitions.</div>
@@ -206,13 +216,11 @@ export function FailureLab({
             {results.map((r) => (
               <li key={r.name} style={{ borderTop: "1px solid var(--line)", padding: "6px 0", overflowWrap: "anywhere" }}>
                 <div style={{ fontWeight: 600 }}>{r.name}</div>
-                <div style={{ color: r.verdict.state === "assessed" ? "var(--ink)" : "var(--subtle)" }}>
-                  {r.verdict.state === "assessed" ? `verdict: ${String(r.verdict.value)}` : `not assessable: ${r.verdict.reason}`}
-                </div>
+                <ScenarioOutcome result={r} />
                 {r.failed_journeys.length > 0 && <div style={{ color: "var(--danger-ink)" }}>broken by the fault: {r.failed_journeys.join(", ")}</div>}
                 {r.degraded_journeys.length > 0 && <div style={{ color: "var(--warning-ink)" }}>degraded journeys: {r.degraded_journeys.join(", ")}</div>}
                 {(r.already_blocked_journeys?.length ?? 0) > 0 && <div style={{ color: "var(--warning-ink)" }} data-testid="scenario-already-blocked">already blocked before the fault (not a result of it): {r.already_blocked_journeys!.join(", ")}</div>}
-                {(r.unchecked_journeys?.length ?? 0) > 0 && <div style={{ color: "var(--subtle)" }}>could not be checked before the fault: {r.unchecked_journeys!.join(", ")}</div>}
+                {(r.unchecked_journeys?.length ?? 0) > 0 && <div style={{ color: "var(--subtle)" }}>could not be checked: {r.unchecked_journeys!.join(", ")}</div>}
               </li>
             ))}
           </ul>
@@ -220,4 +228,20 @@ export function FailureLab({
       )}
     </div>
   );
+}
+
+const TONE_COLOR = { ok: "var(--success-ink)", warn: "var(--warning-ink)", bad: "var(--danger-ink)", unknown: "var(--muted)" };
+
+// Traffic first, then the structural answer under its own name. Both are the server's words for this scenario.
+export function ScenarioOutcome({ result: r }: { result: ScenarioResult }) {
+  const connections = connectionLabel(r.verdict);
+  const traffic = trafficLabel(r.traffic);
+  // An older server sends no traffic answer but still lists what happened to each journey below.
+  const journeysListed = [r.failed_journeys, r.degraded_journeys, r.already_blocked_journeys, r.unchecked_journeys].some((l) => l?.length);
+  return <>
+    {(r.traffic || !journeysListed) && <div style={{ color: TONE_COLOR[traffic.tone] }} data-testid="scenario-traffic" data-tone={traffic.tone}>
+      {traffic.text}{traffic.reason && traffic.reason !== connections.reason ? ` ${traffic.reason}` : ""}
+    </div>}
+    <div style={{ color: "var(--muted)" }} data-testid="scenario-connections">Connections only: {connections.text}{connections.reason ? ` ${connections.reason}` : ""}</div>
+  </>;
 }

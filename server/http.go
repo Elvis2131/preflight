@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -23,12 +24,29 @@ type errorBody struct {
 func writeError(w http.ResponseWriter, err error) {
 	var apiErr *APIError
 	if errors.As(err, &apiErr) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(apiErr.Status)
-		json.NewEncoder(w).Encode(errorBody{Code: apiErr.Code, Message: apiErr.Message})
+		writeJSONStatus(w, apiErr.Status, errorBody{Code: apiErr.Code, Message: apiErr.Message})
 		return
 	}
 	http.Error(w, err.Error(), http.StatusBadRequest)
+}
+
+func writeJSON(w http.ResponseWriter, v any) { writeJSONStatus(w, http.StatusOK, v) }
+
+// writeJSONStatus encodes v before anything is sent, so a value that cannot be encoded reaches the caller
+// as a 500 with a reason, never as a success with an empty body.
+func writeJSONStatus(w http.ResponseWriter, code int, v any) {
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(v); err != nil {
+		writeError(w, errEncoding(err))
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_, _ = w.Write(buf.Bytes())
+}
+
+func errEncoding(err error) *APIError {
+	return newAPIError(http.StatusInternalServerError, "encoding_failed", "server: the result could not be sent: %s", err)
 }
 
 // AssessHandler returns an http.HandlerFunc for POST /assess. It is a thin wrapper —
@@ -55,13 +73,7 @@ func AssessHandler(store *Store) http.HandlerFunc {
 			return
 		}
 
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(resp); err != nil {
-			// Headers are already sent at this point; nothing more to do but log.
-			// A real logging setup is out of this ticket's scope (no logging story
-			// exists yet) — stated as a real, current limitation, not silently absent.
-			return
-		}
+		writeJSON(w, resp)
 	}
 }
 
@@ -87,10 +99,7 @@ func SimulateHandler(store *Store) http.HandlerFunc {
 			return
 		}
 
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(resp); err != nil {
-			return
-		}
+		writeJSON(w, resp)
 	}
 }
 
@@ -113,10 +122,7 @@ func AssessCanvasHandler(store *Store) http.HandlerFunc {
 			return
 		}
 
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(resp); err != nil {
-			return
-		}
+		writeJSON(w, resp)
 	}
 }
 

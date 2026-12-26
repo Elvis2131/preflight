@@ -145,18 +145,19 @@ func traceUndecidable(t Trace) bool {
 // the previous position against every declared member of the current one — and Flows
 // as a whole only stops once an ENTIRE position's group has zero reached members.
 func ComputeJourneyFlow(ir *IR, j DeclaredJourney, killed map[string]bool) JourneyFlowResult {
-	result := computeJourneyPathFlow(ir, j, killed)
+	result := computeJourneyPathFlow(ir, j, killed, true)
 	if result.Flows || j.Fallback == nil {
 		return result
 	}
 	// The primary path does not flow. A declared fallback is evaluated by this very
 	// same engine under this very same fault; the journey's own IAMCheck is kept on
 	// it, which can only make "degraded" harder to claim, never easier (I4: when in
-	// doubt, fail rather than overclaim).
+	// doubt, fail rather than overclaim). Its hops need no drawn connection: a fallback is often a
+	// manual or standby route the diagram leaves out.
 	fb := j
 	fb.Path = j.Fallback.Path
 	fb.Fallback = nil
-	if computeJourneyPathFlow(ir, fb, killed).Flows {
+	if computeJourneyPathFlow(ir, fb, killed, false).Flows {
 		result.Degraded = true
 		result.DegradedVia = j.Fallback.Description
 	}
@@ -182,9 +183,21 @@ func allNameResolution(ir *IR, members []string, killed map[string]bool) bool {
 	return true
 }
 
+// traceJourneyHop runs the network trace for one (source, destination) pair of a journey. The internet
+// is not a component: as a destination the request leaves the design, as a source it is any address.
+func traceJourneyHop(ir *IR, source, dest, protocol string, port int) Trace {
+	switch JourneyInternetSentinel {
+	case dest:
+		return BuildOutboundTrace(ir, source, protocol, port)
+	case source:
+		return BuildTrace(ir, "", dest, "0.0.0.0/0", protocol, port)
+	}
+	return BuildTrace(ir, source, dest, "", protocol, port)
+}
+
 // computeJourneyPathFlow is ComputeJourneyFlow's own original body: one declared Path,
-// no fallback logic.
-func computeJourneyPathFlow(ir *IR, j DeclaredJourney, killed map[string]bool) JourneyFlowResult {
+// no fallback logic. followArrows holds each hop to the connections a drawn design shows.
+func computeJourneyPathFlow(ir *IR, j DeclaredJourney, killed map[string]bool, followArrows bool) JourneyFlowResult {
 	result := JourneyFlowResult{JourneyID: j.ID, Flows: true}
 
 	groups := make([][]string, len(j.Path))
@@ -210,6 +223,7 @@ func computeJourneyPathFlow(ir *IR, j DeclaredJourney, killed map[string]bool) J
 		return result
 	}
 
+	var lookups []string // DNS records resolved since the last network hop
 	for i := 0; i+1 < len(groups); i++ {
 		sources := sortedStrings(reached)
 		isFinalTransition := i+2 == len(groups)
@@ -224,6 +238,7 @@ func computeJourneyPathFlow(ir *IR, j DeclaredJourney, killed map[string]bool) J
 		// stops the journey (the name cannot be resolved), through the normal path below.
 		if allNameResolution(ir, groups[i+1], killed) {
 			result.ReachedByGroup = append(result.ReachedByGroup, sortedStrings(groups[i+1]))
+			lookups = append(lookups, sortedStrings(groups[i+1])...)
 			continue
 		}
 
@@ -246,29 +261,44 @@ func computeJourneyPathFlow(ir *IR, j DeclaredJourney, killed map[string]bool) J
 				continue
 			}
 
-			networkAllowed := false
-			var lastSource, lastReason string
-			var lastNA bool
+			// Only the pairs the design draws are traced. A pair of parallel members nobody drew is not a
+			// failure while another drawn pair leads to the same member.
+			var pairs []string
+			var undrawn []JourneyHopFlow
 			for _, s := range sources {
-				var trace Trace
-				if d == JourneyInternetSentinel {
-					// PC-155: an outbound hop leaves the design; there is no destination node.
-					trace = BuildOutboundTrace(ir, s, j.Protocol, hopPort)
-				} else if s == JourneyInternetSentinel {
-					trace = BuildTrace(ir, "", d, "0.0.0.0/0", j.Protocol, hopPort)
-				} else {
-					trace = BuildTrace(ir, s, d, "", j.Protocol, hopPort)
+				decision, reason := TraceAllow, ""
+				if followArrows {
+					decision, reason = drawnConnection(ir, append([]string{s}, lookups...), d)
 				}
-				na := !trace.Allowed && traceUndecidable(trace)
-				result.Hops = append(result.Hops, JourneyHopFlow{From: s, To: d, Allowed: trace.Allowed, Reason: trace.Concise, GroupIndex: i + 1, NotAssessable: na})
-				lastSource, lastReason, lastNA = s, trace.Concise, na
+				if decision == TraceAllow {
+					pairs = append(pairs, s)
+					continue
+				}
+				undrawn = append(undrawn, JourneyHopFlow{From: s, To: d, Reason: "Blocked at " + d + " (connection_check): " + reason,
+					GroupIndex: i + 1, NotAssessable: decision == TraceNotAssessable})
+			}
+			if len(pairs) == 0 {
+				result.Hops = append(result.Hops, undrawn...)
+				reasonFor[d], naFor[d] = blockedBy(undrawn)
+				continue
+			}
+
+			var allowedSource string
+			var allowedTrace Trace
+			var blocked []JourneyHopFlow
+			for _, s := range pairs {
+				trace := traceJourneyHop(ir, s, d, j.Protocol, hopPort)
+				hop := JourneyHopFlow{From: s, To: d, Allowed: trace.Allowed, Reason: trace.Concise, GroupIndex: i + 1, NotAssessable: !trace.Allowed && traceUndecidable(trace)}
+				result.Hops = append(result.Hops, hop)
 				if trace.Allowed {
-					networkAllowed = true
+					allowedSource, allowedTrace = s, trace
+				} else {
+					blocked = append(blocked, hop)
 				}
 			}
-			if !networkAllowed {
-				reasonFor[d] = lastReason
-				naFor[d] = lastNA
+			if allowedSource == "" {
+				result.Hops = append(result.Hops, undrawn...)
+				reasonFor[d], naFor[d] = blockedBy(append(undrawn, blocked...))
 				continue
 			}
 
@@ -278,12 +308,13 @@ func computeJourneyPathFlow(ir *IR, j DeclaredJourney, killed map[string]bool) J
 			// does not depend on which specific source reached d (EvaluateIAMRequest
 			// takes no source parameter), so evaluating it once per destination —
 			// rather than once per (source, destination) pair — is not a shortcut,
-			// it is the actual real answer.
+			// it is the actual real answer. It extends the trace of a source that got
+			// through, so the network part is never run again with a different answer.
 			if isFinalTransition && j.IAMCheck != nil {
-				iamTrace := BuildTraceWithIAM(ir, lastSource, d, j.IAMCheck.PrincipalID, j.IAMCheck.Action, j.IAMCheck.ResourceARN, "", j.Protocol, hopPort)
+				iamTrace := withIAMStep(ir, allowedTrace, d, j.IAMCheck.PrincipalID, j.IAMCheck.Action, j.IAMCheck.ResourceARN)
 				if !iamTrace.Allowed {
 					iamNA := traceUndecidable(iamTrace)
-					result.Hops = append(result.Hops, JourneyHopFlow{From: lastSource, To: d, Allowed: false, Reason: iamTrace.Concise, GroupIndex: i + 1, NotAssessable: iamNA})
+					result.Hops = append(result.Hops, JourneyHopFlow{From: allowedSource, To: d, Allowed: false, Reason: iamTrace.Concise, GroupIndex: i + 1, NotAssessable: iamNA})
 					reasonFor[d] = iamTrace.Concise
 					naFor[d] = iamNA
 					continue
@@ -295,14 +326,33 @@ func computeJourneyPathFlow(ir *IR, j DeclaredJourney, killed map[string]bool) J
 
 		result.ReachedByGroup = append(result.ReachedByGroup, sortedStrings(nextReached))
 		if len(nextReached) == 0 {
-			rep := sortedStrings(groups[i+1])[0]
+			// One undecidable member is enough for the journey to possibly run, so it speaks for the group.
+			members := sortedStrings(groups[i+1])
+			rep := members[0]
+			for _, m := range members {
+				if naFor[m] {
+					rep = m
+					break
+				}
+			}
 			result.Flows, result.BlockedAt, result.BlockedReason = false, rep, reasonFor[rep]
 			result.NotAssessable = naFor[rep]
 			return result
 		}
-		reached = nextReached
+		reached, lookups = nextReached, nil
 	}
 	return result
+}
+
+// blockedBy gives the reason a member was not reached: the first source that could not be decided, since
+// it might have got through, otherwise the last one tried.
+func blockedBy(hops []JourneyHopFlow) (reason string, notAssessable bool) {
+	for _, h := range hops {
+		if h.NotAssessable {
+			return h.Reason, true
+		}
+	}
+	return hops[len(hops)-1].Reason, false
 }
 
 // ComputeAllJourneyFlows evaluates every declared journey, in the workload's own

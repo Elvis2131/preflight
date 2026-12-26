@@ -26,6 +26,18 @@ describe("faultBuilder (PC-131): names faults, never decides what they break", (
     expect(targetsFor("node_loss", nodes, []).map((t) => t.value)).toEqual(["rail", "nat1", "sg", "db"]);
   });
 
+  it("offers each availability zone the subnets are in, once", () => {
+    const sub = (id: string, availabilityZone?: string) => n(id, "network_boundary", { serviceID: "aws_subnet", availabilityZone });
+    const zoned = [...nodes, sub("s2", "eu-west-1b"), sub("s1", "eu-west-1a"), sub("s3", "eu-west-1b"), n("db2", "managed_database", { availabilityZone: "eu-west-1c" })];
+    expect(targetsFor("zone_loss", zoned, [])).toEqual([{ value: "eu-west-1a", label: "eu-west-1a" }, { value: "eu-west-1b", label: "eu-west-1b" }]);
+    // No subnet states a zone: the server could not work one out either, so there is nothing to pick.
+    expect(targetsFor("zone_loss", nodes, [])).toEqual([]);
+    const fault = buildFault("zone_loss", "eu-west-1a");
+    expect(fault).toEqual({ type: "zone_loss", target: "eu-west-1a" });
+    expect(describeFault(fault)).toBe("lose availability zone eu-west-1a");
+    expect(killedTargets([fault])).toEqual([]); // which components go with the zone is the server's answer
+  });
+
   it("an empty design offers nothing, so nothing can be added", () => {
     for (const k of FAULT_KINDS) expect(targetsFor(k.id, [], [])).toEqual([]);
   });

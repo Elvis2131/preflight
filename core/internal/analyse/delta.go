@@ -61,6 +61,10 @@ func statusRank(status string) (rank int, ok bool) {
 	}
 }
 
+// StatusTradeOff is a missed preference (see core.OutcomeTradeOff). It has no rank: moving to or from it
+// is a different kind of answer, not a better or worse one.
+const StatusTradeOff = "trade_off"
+
 // DeltaEntry is one finding's change between two versions.
 type DeltaEntry struct {
 	FindingID string
@@ -175,9 +179,13 @@ func comparedEntry(id, oldStatus, newStatus string) DeltaEntry {
 			Reason: "this finding was assessable in the older version but is not_assessable in the newer one — information was lost, not necessarily the underlying state; claiming a direction would be guessing"}
 	}
 
+	if oldStatus == StatusTradeOff && newStatus == StatusTradeOff {
+		return DeltaEntry{FindingID: id, Kind: DeltaUnchanged, OldStatus: oldStatus, NewStatus: newStatus}
+	}
+
 	if !oldOK || !newOK {
 		return DeltaEntry{FindingID: id, Kind: DeltaNotAssessable, OldStatus: oldStatus, NewStatus: newStatus,
-			Reason: "at least one side's status is not directly rankable (applicable/not_assessable)"}
+			Reason: "at least one side's status is not directly rankable (applicable/trade_off/not_assessable)"}
 	}
 	switch {
 	case newRank > oldRank:

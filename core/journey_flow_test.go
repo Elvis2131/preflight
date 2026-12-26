@@ -81,7 +81,7 @@ func buildFlowTestIR(allowSG, allowNACL bool) *core.IR {
 		{ID: "e9", Type: core.EdgeTypeDependsOn, From: "subnetA", To: "naclA", Resolution: core.ResolutionKnown, Provenance: prov},
 		{ID: "e10", Type: core.EdgeTypeDependsOn, From: "subnetB", To: "naclB", Resolution: core.ResolutionKnown, Provenance: prov},
 	}
-	return &core.IR{SchemaVersion: "1.2.0", VersionNumber: 1, VersionHash: "h", Nodes: nodes, Edges: edges}
+	return inOneVPC(&core.IR{SchemaVersion: "1.2.0", VersionNumber: 1, VersionHash: "h", Nodes: nodes, Edges: edges}, "subnetA", "subnetB")
 }
 
 func TestComputeJourneyFlow_FullyFlows(t *testing.T) {
@@ -142,7 +142,7 @@ func TestComputeJourneyFlow_StopsUnderFault(t *testing.T) {
 }
 
 func TestComputeJourneyFlow_InternetSentinel(t *testing.T) {
-	ir := buildFlowTestIR(true, true)
+	ir := openToInternet(buildFlowTestIR(true, true), "db", "rtB") // so the security group is what decides
 	j := core.DeclaredJourney{ID: "j1", Path: []string{core.JourneyInternetSentinel, "db"}, Protocol: "tcp", Port: 5432}
 	flow := core.ComputeJourneyFlow(ir, j, nil)
 	// db's SG only allows 10.0.1.0/24 (subnetA's own range) — an internet source
@@ -150,6 +150,9 @@ func TestComputeJourneyFlow_InternetSentinel(t *testing.T) {
 	// flow; the real, honest result here is a deny/not_assessable, never a guess.
 	if flow.Flows {
 		t.Fatalf("got Flows=true — an internet source should not match a rule restricted to 10.0.1.0/24, got %+v", flow)
+	}
+	if !strings.Contains(flow.BlockedReason, "sg_dest_ingress") {
+		t.Errorf("BlockedReason = %q, want the security group to be what stops it", flow.BlockedReason)
 	}
 }
 

@@ -1,13 +1,18 @@
 [
   {
-    "id": "finding.zone-kill.public-a",
-    "title": "AZ loss: eu-west-1a public subnet",
+    "id": "finding.zone-kill.eu-west-1a",
+    "title": "AZ loss: eu-west-1a",
     "dimensions": {
       "trigger": "availability zone loss",
       "affected_components": [
+        "aws_subnet.data_a",
+        "aws_subnet.private_a",
         "aws_subnet.public_a"
       ],
       "blast_radius": [
+        "aws_db_instance.db",
+        "aws_eks_cluster.app",
+        "aws_elasticache_replication_group.cache",
         "aws_lb.web",
         "aws_nat_gateway.nat_a"
       ],
@@ -15,10 +20,10 @@
       "existing_mitigation": "none stated",
       "impact": {
         "state": "assessed",
-        "value": "2 component(s) in blast radius; workload criticality \"tier1\"",
+        "value": "5 component(s) in blast radius; workload criticality \"tier1\"",
         "provenance": {
           "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.public_a"
+          "source": "core/zone_loss:eu-west-1a"
         }
       },
       "likelihood": {
@@ -26,7 +31,7 @@
         "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
         "provenance": {
           "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.public_a"
+          "source": "core/zone_loss:eu-west-1a"
         }
       },
       "detectability": {
@@ -34,7 +39,7 @@
         "value": "high — this simulator models the failure directly",
         "provenance": {
           "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.public_a"
+          "source": "core/zone_loss:eu-west-1a"
         }
       },
       "recoverability": {
@@ -43,7 +48,7 @@
           "reason": "recoverability is evaluated per affected resource, not at the zone-kill level — see per-resource RTO/RPO findings",
           "provenance": {
             "kind": "derived",
-            "source": "core/analyse:zone-kill:aws_subnet.public_a"
+            "source": "core/zone_loss:eu-west-1a"
           }
         },
         "rpo_feasible": {
@@ -51,81 +56,7 @@
           "reason": "recoverability is evaluated per affected resource, not at the zone-kill level",
           "provenance": {
             "kind": "derived",
-            "source": "core/analyse:zone-kill:aws_subnet.public_a"
-          }
-        }
-      }
-    },
-    "evidence": [
-      {
-        "node_id": "aws_subnet.public_a",
-        "description": "core.ContainmentBlastRadius over this bundle's real contained_in edges"
-      }
-    ],
-    "outcome": {
-      "state": "assessed",
-      "value": "2 component(s) affected",
-      "provenance": {
-        "kind": "derived",
-        "source": "core/analyse:zone-kill:aws_subnet.public_a"
-      }
-    }
-  },
-  {
-    "id": "finding.zone-kill.data-a",
-    "title": "AZ loss: eu-west-1a data subnet",
-    "dimensions": {
-      "trigger": "availability zone loss",
-      "affected_components": [
-        "aws_subnet.data_a"
-      ],
-      "blast_radius": [
-        "aws_db_instance.db",
-        "aws_db_subnet_group.db",
-        "aws_elasticache_replication_group.cache",
-        "aws_elasticache_subnet_group.cache"
-      ],
-      "detection": "modeled",
-      "existing_mitigation": "none stated",
-      "impact": {
-        "state": "assessed",
-        "value": "4 component(s) in blast radius; workload criticality \"tier1\"",
-        "provenance": {
-          "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.data_a"
-        }
-      },
-      "likelihood": {
-        "state": "not_assessable",
-        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
-        "provenance": {
-          "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.data_a"
-        }
-      },
-      "detectability": {
-        "state": "assessed",
-        "value": "high — this simulator models the failure directly",
-        "provenance": {
-          "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.data_a"
-        }
-      },
-      "recoverability": {
-        "failover_path_exists": {
-          "state": "not_assessable",
-          "reason": "recoverability is evaluated per affected resource, not at the zone-kill level — see per-resource RTO/RPO findings",
-          "provenance": {
-            "kind": "derived",
-            "source": "core/analyse:zone-kill:aws_subnet.data_a"
-          }
-        },
-        "rpo_feasible": {
-          "state": "not_assessable",
-          "reason": "recoverability is evaluated per affected resource, not at the zone-kill level",
-          "provenance": {
-            "kind": "derived",
-            "source": "core/analyse:zone-kill:aws_subnet.data_a"
+            "source": "core/zone_loss:eu-west-1a"
           }
         }
       }
@@ -133,15 +64,114 @@
     "evidence": [
       {
         "node_id": "aws_subnet.data_a",
-        "description": "core.ContainmentBlastRadius over this bundle's real contained_in edges"
+        "description": "this subnet is in eu-west-1a"
+      },
+      {
+        "node_id": "aws_subnet.private_a",
+        "description": "this subnet is in eu-west-1a"
+      },
+      {
+        "node_id": "aws_subnet.public_a",
+        "description": "this subnet is in eu-west-1a"
+      },
+      {
+        "description": "Stops: aws_nat_gateway.nat_a. Keeps running in another zone, though how much capacity is left is not known: aws_db_instance.db, aws_eks_cluster.app, aws_lb.web, aws_route53_record.app. Could not be decided: aws_elasticache_replication_group.cache (the design does not say whether it keeps a copy in another zone)."
       }
     ],
     "outcome": {
       "state": "assessed",
-      "value": "4 component(s) affected",
+      "value": "5 component(s) affected",
       "provenance": {
         "kind": "derived",
-        "source": "core/analyse:zone-kill:aws_subnet.data_a"
+        "source": "core/zone_loss:eu-west-1a"
+      }
+    }
+  },
+  {
+    "id": "finding.zone-kill.eu-west-1b",
+    "title": "AZ loss: eu-west-1b",
+    "dimensions": {
+      "trigger": "availability zone loss",
+      "affected_components": [
+        "aws_subnet.data_b",
+        "aws_subnet.private_b",
+        "aws_subnet.public_b"
+      ],
+      "blast_radius": [
+        "aws_db_instance.db",
+        "aws_eks_cluster.app",
+        "aws_elasticache_replication_group.cache",
+        "aws_lb.web",
+        "aws_nat_gateway.nat_b"
+      ],
+      "detection": "modeled",
+      "existing_mitigation": "none stated",
+      "impact": {
+        "state": "assessed",
+        "value": "5 component(s) in blast radius; workload criticality \"tier1\"",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/zone_loss:eu-west-1b"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/zone_loss:eu-west-1b"
+        }
+      },
+      "detectability": {
+        "state": "assessed",
+        "value": "high — this simulator models the failure directly",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/zone_loss:eu-west-1b"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "recoverability is evaluated per affected resource, not at the zone-kill level — see per-resource RTO/RPO findings",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/zone_loss:eu-west-1b"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "recoverability is evaluated per affected resource, not at the zone-kill level",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/zone_loss:eu-west-1b"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "node_id": "aws_subnet.data_b",
+        "description": "this subnet is in eu-west-1b"
+      },
+      {
+        "node_id": "aws_subnet.private_b",
+        "description": "this subnet is in eu-west-1b"
+      },
+      {
+        "node_id": "aws_subnet.public_b",
+        "description": "this subnet is in eu-west-1b"
+      },
+      {
+        "description": "Stops: aws_nat_gateway.nat_b. Keeps running in another zone, though how much capacity is left is not known: aws_db_instance.db, aws_eks_cluster.app, aws_lb.web, aws_route53_record.app. Could not be decided: aws_elasticache_replication_group.cache (the design does not say whether it keeps a copy in another zone)."
+      }
+    ],
+    "outcome": {
+      "state": "assessed",
+      "value": "5 component(s) affected",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/zone_loss:eu-west-1b"
       }
     }
   },
@@ -152,8 +182,7 @@
       "trigger": "a single NAT gateway's AZ is lost, or the gateway itself fails",
       "affected_components": [
         "aws_subnet.public_a",
-        "aws_subnet.public_b",
-        "aws_subnet.public_c"
+        "aws_subnet.public_b"
       ],
       "detection": "modeled",
       "impact": {

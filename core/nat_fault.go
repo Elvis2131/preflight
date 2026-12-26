@@ -51,7 +51,7 @@ func EvaluateEgressRoute(ir *IR, subnetID string) (allowed bool, targetKind stri
 	}
 
 	if !nodeExists(ir, match.TargetNodeID) {
-		return false, "", "the default route's target (" + match.TargetNodeID + ") no longer exists — egress is broken"
+		return false, "", "the default route's target (" + strings.TrimPrefix(match.TargetNodeID, removedRouteTargetPrefix) + ") no longer exists — egress is broken"
 	}
 
 	kind := ""

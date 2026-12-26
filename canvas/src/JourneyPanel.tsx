@@ -1,5 +1,6 @@
 import type { DeclaredJourney } from "./workloadTypes";
 import type { JourneyFlowResult, ComponentLoad, JourneyLatency, JourneyLatencyEstimate } from "./api";
+import { DESIGN_CHANGED, loadNote, namesIn, uncheckedReason } from "./simulationLabels";
 
 // JourneyPanel (PC-127) is a thin, read-only view over /simulate's own
 // flow_detail/load — same discipline as ReportView.tsx (PC-123): every number and
@@ -10,14 +11,23 @@ import type { JourneyFlowResult, ComponentLoad, JourneyLatency, JourneyLatencyEs
 // applied to the table below).
 export interface JourneyPanelProps {
   journeys: DeclaredJourney[];
-  flowDetail: JourneyFlowResult[];
-  load: ComponentLoad[];
+  // null: no simulation has been run for the design on screen.
+  flowDetail: JourneyFlowResult[] | null;
+  load: ComponentLoad[] | null;
+  // A simulation was run, but for an earlier version of the design.
+  stale?: boolean;
   latency?: JourneyLatency[];
   selectedJourneyID: string | null;
   onSelectJourney: (id: string) => void;
+  labelForNode: (id: string) => string;
 }
 
-export function JourneyPanel({ journeys, flowDetail, load, latency, selectedJourneyID, onSelectJourney }: JourneyPanelProps) {
+// At most two decimals: a rate split across parallel components can be a long fraction. A figure that would
+// round to 0 says so instead.
+const figure = (n: number) => n > 0 && n < 0.01 ? "less than 0.01" : `${Number(n.toFixed(2))}`;
+const requestRate = (rps: number) => `${figure(rps)} req/s`;
+
+export function JourneyPanel({ journeys, flowDetail, load, stale, latency, selectedJourneyID, onSelectJourney, labelForNode }: JourneyPanelProps) {
   if (journeys.length === 0) {
     return (
       <div className="result-panel" style={{ padding: 16, fontSize: 12, color: "var(--muted)" }}>
@@ -27,7 +37,7 @@ export function JourneyPanel({ journeys, flowDetail, load, latency, selectedJour
     );
   }
 
-  const flow = flowDetail.find((f) => f.JourneyID === selectedJourneyID) ?? null;
+  const flow = flowDetail?.find((f) => f.JourneyID === selectedJourneyID) ?? null;
   const lat = latency?.find((l) => l.journey_id === selectedJourneyID)?.result ?? null;
   const latEstimate = lat?.state === "assessed" ? (lat.value as JourneyLatencyEstimate) : null;
 
@@ -49,19 +59,23 @@ export function JourneyPanel({ journeys, flowDetail, load, latency, selectedJour
       </label>
 
       {!flow && (
-        <p style={{ color: "var(--subtle)" }}>
-          Run a simulation (baseline or a fault) to see this journey's flow.
+        <p style={{ color: "var(--muted)" }} role="status">
+          {stale ? DESIGN_CHANGED
+            : flowDetail === null ? "Run a simulation (baseline or a fault) to see this journey's flow and the load on each component."
+              : "The server returned no flow result for this journey."}
         </p>
       )}
 
       {flow && (
         <div style={{ marginBottom: 12 }}>
-          <div style={{ fontWeight: 600, color: flow.Flows ? "var(--success-ink)" : flow.Degraded ? "var(--warning-ink)" : "var(--danger-ink)" }}>
-            {flow.Flows ? "Flows end-to-end" : `Blocked at ${flow.BlockedAt}: ${flow.BlockedReason}`}
+          <div style={{ fontWeight: 600, overflowWrap: "anywhere", color: flow.Flows ? "var(--success-ink)" : flow.NotAssessable ? "var(--muted)" : flow.Degraded ? "var(--warning-ink)" : "var(--danger-ink)" }}>
+            {flow.Flows ? "Flows end-to-end"
+              : flow.NotAssessable ? `Could not check: ${uncheckedReason(flow.BlockedReason) || `stopped at ${labelForNode(flow.BlockedAt)}`}`
+                : `Blocked at ${labelForNode(flow.BlockedAt)}: ${flow.BlockedReason}`}
           </div>
           {flow.Degraded && (
             <div style={{ color: "var(--warning-ink)", fontSize: 12 }}>
-              Degraded, not failed — the declared fallback flows: {flow.DegradedVia}
+              {flow.NotAssessable ? "The declared fallback flows" : "Degraded, not failed — the declared fallback flows"}: {flow.DegradedVia}
             </div>
           )}
           <table style={{ width: "100%", marginTop: 6, borderCollapse: "collapse" }}>
@@ -73,13 +87,13 @@ export function JourneyPanel({ journeys, flowDetail, load, latency, selectedJour
               </tr>
             </thead>
             <tbody>
-              {flow.Hops.map((hop, i) => (
+              {(flow.Hops ?? []).map((hop, i) => (
                 <tr key={i} style={{ borderTop: "1px solid var(--line)" }}>
                   <td>
-                    {hop.From} &rarr; {hop.To}
+                    {labelForNode(hop.From)} &rarr; {labelForNode(hop.To)}
                   </td>
-                  <td style={{ color: hop.Allowed ? "var(--success-ink)" : "var(--danger-ink)" }}>{hop.Allowed ? "yes" : "no"}</td>
-                  <td style={{ color: "var(--muted)" }}>{hop.Reason}</td>
+                  <td style={{ color: hop.Allowed ? "var(--success-ink)" : hop.NotAssessable ? "var(--muted)" : "var(--danger-ink)" }}>{hop.Allowed ? "yes" : hop.NotAssessable ? "could not check" : "no"}</td>
+                  <td style={{ color: "var(--muted)", overflowWrap: "anywhere" }}>{hop.NotAssessable ? uncheckedReason(hop.Reason) : hop.Reason}</td>
                 </tr>
               ))}
             </tbody>
@@ -104,35 +118,40 @@ export function JourneyPanel({ journeys, flowDetail, load, latency, selectedJour
       )}
 
 
-      <h4 style={{ fontSize: 12, margin: "8px 0 4px" }}>Component load</h4>
-      {load.length === 0 ? (
-        <p style={{ color: "var(--subtle)" }}>No component currently carries any declared journey's load.</p>
+      {flowDetail && <h4 style={{ fontSize: 12, margin: "8px 0 4px" }}>Component load</h4>}
+      {flowDetail && (!load?.length ? (
+        <p style={{ color: "var(--muted)" }}>
+          The server returned no load figures. A journey needs a peak rate (requests per second) and must carry traffic before load can be worked out.
+        </p>
       ) : (
-        <table style={{ width: "100%", borderCollapse: "collapse" }}>
+        <table style={{ width: "100%", borderCollapse: "collapse" }} data-testid="component-load">
           <thead>
             <tr style={{ textAlign: "left", color: "var(--muted)" }}>
-              <th>node</th>
-              <th>offered rps</th>
+              <th>component</th>
+              <th>arriving</th>
               <th>utilization</th>
             </tr>
           </thead>
           <tbody>
             {load.map((l) => (
-              <tr key={l.NodeID} style={{ borderTop: "1px solid var(--line)" }}>
-                <td>{l.NodeID}</td>
-                <td>{l.OfferedRPS}</td>
-                <td>
-                  {l.Utilization === null ? (
-                    <span style={{ color: "var(--subtle)" }}>not_assessable{l.NotAssessableReason ? ` (${l.NotAssessableReason})` : ""}</span>
-                  ) : (
-                    `${Math.round(l.Utilization * 100)}%`
-                  )}
-                </td>
+              <tr key={l.NodeID} data-testid={`load-${l.NodeID}`} style={{ borderTop: "1px solid var(--line)", overflowWrap: "anywhere" }}>
+                {l.Utilization === null ? (
+                  <td colSpan={3}>
+                    {labelForNode(l.NodeID)}: {l.OfferedRPS > 0 && `${l.Capacity === null ? "" : "at least "}${requestRate(l.OfferedRPS)} arriving, `}{loadNote(l)?.toLowerCase()}.{" "}
+                    {l.NotAssessableReason && <div style={{ color: "var(--muted)" }} title={l.NotAssessableReason}>Reason: {namesIn(l.NotAssessableReason, labelForNode)}</div>}
+                  </td>
+                ) : (
+                  <>
+                    <td>{labelForNode(l.NodeID)}</td>
+                    <td>{requestRate(l.OfferedRPS)}</td>
+                    <td>{figure(l.Utilization * 100)}%</td>
+                  </>
+                )}
               </tr>
             ))}
           </tbody>
         </table>
-      )}
+      ))}
     </div>
   );
 }

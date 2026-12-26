@@ -9,6 +9,13 @@ package core
 
 import "fmt"
 
+func priorityLabel(p RequirementPriority) string {
+	if p == PriorityPreference {
+		return "preference"
+	}
+	return "hard requirement"
+}
+
 // BuildCostBudgetFindings returns zero or one Finding, using the real, existing
 // ComplianceStatus vocabulary (satisfied/unsatisfied/not_assessable) so ComputeDelta's
 // own compliance-shaped classification applies to it for free, no separate cost-delta
@@ -18,10 +25,12 @@ import "fmt"
 // budget being exceeded is never a Finding — it is a trade-off, not a regression (the
 // Card's own instruction) — reported instead via CostReport.BudgetExceeded, which the
 // caller surfaces in the cost dimension directly. No declared budget requirement at
-// all -> no finding (nothing to check).
+// all -> no finding (nothing to check). A budget that is not a number cannot be compared
+// at all, so either priority gets a not_assessable finding saying that.
 func BuildCostBudgetFindings(cost *CostReport, requirements []Requirement) []Finding {
-	amount, priority, ok := findCostBudgetRequirement(requirements)
-	if !ok || priority != PriorityHard {
+	req, declared := declaredRequirement(requirements, CostBudgetRequirementID)
+	amount, isNumber := req.numericValue()
+	if !declared || (isNumber && req.Priority != PriorityHard) {
 		return nil
 	}
 
@@ -30,6 +39,9 @@ func BuildCostBudgetFindings(cost *CostReport, requirements []Requirement) []Fin
 	var status ComplianceStatus
 	var rationale string
 	switch {
+	case !isNumber:
+		status = ComplianceNotAssessable
+		rationale = req.notANumberReason()
 	case cost == nil:
 		status = ComplianceNotAssessable
 		rationale = "no pricing snapshot was available to check the declared hard cost budget against"
@@ -48,7 +60,7 @@ func BuildCostBudgetFindings(cost *CostReport, requirements []Requirement) []Fin
 
 	return []Finding{{
 		ID:    "finding.cost.budget-compliance",
-		Title: "Declared monthly cost budget (hard requirement)",
+		Title: "Declared monthly cost budget (" + priorityLabel(req.Priority) + ")",
 		Dimensions: FailureMode{
 			Trigger:            "the assessed architecture's priced monthly cost exceeds a declared hard budget",
 			AffectedComponents: nil,

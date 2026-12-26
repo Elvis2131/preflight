@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"reflect"
+	"strings"
 
 	"preflight/core"
 
@@ -104,8 +105,8 @@ func buildOpenAPISpec() map[string]any {
 			},
 			"/simulate": map[string]any{
 				"post": map[string]any{
-					"summary":     "Declare a single fault against an already-assessed version",
-					"description": "Reuses PC-14's existing fault-injection engines (SimulateLoss, SurvivingCapacity) against a version /assess already produced — no fresh ingest. Two fault types are hand-verified: region_loss (PC-82) and node_loss (PC-88); see core.Simulate's own doc comment.",
+					"summary":     "Apply faults to an already-assessed version",
+					"description": "Runs against a version /assess already produced, with no fresh ingest. Several faults are applied together. Fault types: " + strings.Join(core.FaultTypes, ", ") + ". zone_loss takes the name of an availability zone the design's subnets use: everything placed only in that zone is lost, and surviving capacity is not_assessable because the design does not say how much of it was there.",
 					"requestBody": map[string]any{
 						"required": true,
 						"content": map[string]any{

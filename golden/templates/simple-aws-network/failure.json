@@ -1,14 +1,10 @@
 {
   "journeys": [
     {
-      "entry_point": "aws_lb.simple",
-      "target": "aws_db_instance.simple",
-      "survives": false
-    },
-    {
       "entry_point": "aws_route53_record.simple",
       "target": "aws_db_instance.simple",
-      "survives": false
+      "survives": false,
+      "status": "lost"
     }
   ],
   "capacity": {
@@ -24,21 +20,19 @@
   ],
   "cascade": [
     "aws_instance.simple",
-    "aws_db_instance.simple",
-    "aws_iam_role.simple_app",
-    "aws_security_group.simple_app",
-    "aws_subnet.simple_app_a",
-    "aws_db_subnet_group.simple",
-    "aws_route_table.simple_app",
-    "aws_security_group.simple_data",
-    "aws_nat_gateway.simple_a",
-    "aws_subnet.simple_data_a",
-    "aws_subnet.simple_data_b",
-    "aws_route_table.simple_data"
+    "aws_db_instance.simple"
   ],
   "verdict": {
     "state": "assessed",
     "value": "total_outage",
+    "provenance": {
+      "kind": "derived",
+      "source": "template-fixture"
+    }
+  },
+  "traffic": {
+    "state": "not_assessable",
+    "reason": "the declared journeys cannot be judged as a whole: whether simple_request flowed before the fault could not be decided (Blocked at aws_instance.simple (capability_check): service aws_instance.simple (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION); whether simple_app flowed before the fault could not be decided (Blocked at aws_instance.simple (capability_check): service aws_instance.simple (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION); whether simple_data flowed before the fault could not be decided (Blocked at aws_instance.simple (capability_check): service aws_instance.simple (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION)",
     "provenance": {
       "kind": "derived",
       "source": "template-fixture"
@@ -131,7 +125,7 @@
       "BlockedReason": "component aws_instance.simple is unreachable under the declared fault"
     }
   ],
-  "load": null,
+  "load": [],
   "latency": [
     {
       "journey_id": "simple_request",
