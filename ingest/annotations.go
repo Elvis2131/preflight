@@ -27,6 +27,8 @@ type AnnotationNode struct {
 	Design map[string]string `json:"design"`
 	// Settings are the service settings the design states and no resource argument can (core.CanvasNode.ServiceSettings).
 	Settings []AnnotationSetting `json:"settings"`
+	// Sizing are the sizes the design states and no resource argument can (core.CanvasNode.Sizing).
+	Sizing []AnnotationSetting `json:"sizing"`
 }
 
 // AnnotationSetting is one stated setting. They are a list, not a map, because a design may name a setting with a
@@ -156,6 +158,7 @@ func applyAnnotations(nodes []core.Node, edges []core.Edge, a *Annotations) ([]c
 			nodes[i].ID = ann.ID
 		}
 		exists[nodes[i].ID] = true
+		nodes[i].Sizing = annotateSizing(nodes[i].Sizing, ann.Sizing)
 		if !ok || len(ann.Design) == 0 {
 			continue
 		}
@@ -209,8 +212,12 @@ func applyAnnotations(nodes []core.Node, edges []core.Edge, a *Annotations) ([]c
 		prov := core.NewProvenance(core.KindStated, fmt.Sprintf("%s:%d:%s", a.sourceFile, a.sourceLine, ae.From))
 		retyped := false
 		for i := range edges {
-			if !claimed[i] && edges[i].From == from && edges[i].To == to && len(edges[i].RawAttributes) == 0 {
+			// An attachment written for an arrow is that arrow. The drawing lists every target, so the connection no longer
+			// says that others may be registered some other way.
+			registered := core.EdgeType(ae.Type) == core.EdgeTypeRoutesTo && edges[i].RawAttributes["registration_scope"] == RegistrationScopeAttachments
+			if !claimed[i] && edges[i].From == from && edges[i].To == to && (len(edges[i].RawAttributes) == 0 || registered) {
 				edges[i].ID, edges[i].Type, edges[i].Purpose, edges[i].Provenance = ae.ID, core.EdgeType(ae.Type), ae.Purpose, prov
+				edges[i].RawAttributes = nil
 				claimed[i], retyped = true, true
 				break
 			}

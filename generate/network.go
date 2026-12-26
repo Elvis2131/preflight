@@ -26,6 +26,10 @@ type structCtx struct {
 
 	declared map[string]string // variable name -> what it was declared for
 	err      error             // first variable declared twice
+
+	// companions are the addresses of the resources written beside the nodes (companionFor), and taken every address in use.
+	companions map[string]string
+	taken      map[string]bool
 }
 
 // structure writes a node's relationships and structured fields (cidr, routes, rules)

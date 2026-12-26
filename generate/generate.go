@@ -86,7 +86,8 @@ type emitter struct {
 	// lacks says what the written resource needs before it works and the bundle does not have, or "".
 	lacks func(c *structCtx, n core.CanvasNode) string
 	// sizing maps canvas sizing keys to the argument ingest's buildSizing reads them
-	// from. Any other sizing key except region makes the node unsupported.
+	// from, or to "" when structure writes it. Any other sizing key except region, and one
+	// the provider data has a limit for, makes the node unsupported.
 	sizing map[string]string
 }
 
@@ -110,7 +111,13 @@ var emitters = map[string]emitter{
 	"aws_vpc_endpoint":     {structure: vpcEndpoint, lacks: wayThroughEndpoint},
 
 	// Tiers on the network (services.go).
-	"aws_lb": {structure: serviceStructure["aws_lb"], lacks: listenerAndTargets, sizing: map[string]string{"load_balancer_type": "load_balancer_type"}},
+	"aws_lb":       {structure: serviceStructure["aws_lb"], lacks: loadBalancerNeeds, sizing: map[string]string{"load_balancer_type": "load_balancer_type"}},
+	"aws_instance": {inputs: []requiredInput{{Arg: "ami", Type: "string"}}, rawArgs: []string{"ami"}, structure: instance, lacks: instanceNeeds, sizing: map[string]string{"instance_type": "instance_type"}},
+	"aws_rds_cluster": {
+		inputs:    []requiredInput{{Arg: "engine", Type: "string"}, {Arg: "master_username", Type: "string"}, {Arg: "master_password", Type: "string", Sensitive: true}},
+		structure: databaseCluster,
+		sizing:    map[string]string{"instance_class": "", "storage_type": "storage_type"},
+	},
 	"aws_db_instance": {
 		inputs:    []requiredInput{{Arg: "engine", Type: "string"}, {Arg: "username", Type: "string"}, {Arg: "password", Type: "string", Sensitive: true}},
 		rawArgs:   []string{"publicly_accessible"},
@@ -143,6 +150,7 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 		design map[string]string
 		// settings states the service settings: as the argument that says so, or as an annotation when none does.
 		settings, annotatedSettings map[string]string
+		sizing, annotatedSizing     map[string]string
 		contradicts                 []string
 		emitter                     emitter
 	}
@@ -178,7 +186,7 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 		addr := n.ServiceID + "." + name
 		b.Addresses[n.ID] = addr
 		plan = append(plan, planned{node: n, addr: addr, name: name, args: p.args, design: p.design,
-			settings: p.settings, annotatedSettings: p.annotatedSettings, contradicts: p.contradicts, emitter: emitters[n.ServiceID]})
+			settings: p.settings, annotatedSettings: p.annotatedSettings, sizing: p.sizing, annotatedSizing: p.annotatedSizing, contradicts: p.contradicts, emitter: emitters[n.ServiceID]})
 	}
 
 	edges := append([]core.CanvasEdge(nil), doc.Edges...)
@@ -246,10 +254,8 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 			}
 		}
 		emitArguments(res, p.args)
-		for _, k := range sortedKeys(p.node.Sizing) {
-			if arg, ok := p.emitter.sizing[k]; ok && !blank(p.node.Sizing[k]) {
-				res.SetAttributeValue(arg, literal(p.node.Sizing[k]))
-			}
+		for _, arg := range sortedKeys(p.sizing) {
+			res.SetAttributeValue(arg, literal(p.sizing[arg]))
 		}
 		for _, arg := range sortedKeys(p.settings) {
 			res.SetAttributeValue(arg, literal(p.settings[arg]))
@@ -274,12 +280,15 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 			"id": cty.StringVal(p.node.ID), "type": cty.StringVal(string(p.node.Type)),
 			"label": cty.StringVal(p.node.Label), "design": stringMap(p.design),
 		}
-		if len(p.annotatedSettings) > 0 {
-			list := make([]cty.Value, 0, len(p.annotatedSettings))
-			for _, k := range sortedKeys(p.annotatedSettings) {
-				list = append(list, cty.ObjectVal(map[string]cty.Value{"key": cty.StringVal(k), "value": cty.StringVal(p.annotatedSettings[k])}))
+		for key, stated := range map[string]map[string]string{"settings": p.annotatedSettings, "sizing": p.annotatedSizing} {
+			if len(stated) == 0 {
+				continue
 			}
-			val["settings"] = cty.TupleVal(list)
+			list := make([]cty.Value, 0, len(stated))
+			for _, k := range sortedKeys(stated) {
+				list = append(list, cty.ObjectVal(map[string]cty.Value{"key": cty.StringVal(k), "value": cty.StringVal(stated[k])}))
+			}
+			val[key] = cty.TupleVal(list)
 		}
 		nodeVals[p.addr] = cty.ObjectVal(val)
 	}
@@ -338,6 +347,7 @@ var outputAttrs = map[string][]string{
 	"aws_db_instance":     {"address", "port"},
 	"aws_lambda_function": {"function_name"},
 	"aws_lb":              {"dns_name"},
+	"aws_rds_cluster":     {"endpoint", "port"},
 }
 
 // outputRef is one resource that gets outputs: its type and its resource name.
@@ -386,7 +396,10 @@ type nodePlan struct {
 	// settings are the stated service settings a plain argument carries, by argument name; annotatedSettings are
 	// the rest, by setting key.
 	settings, annotatedSettings map[string]string
-	// contradicts says which settings the design states twice, differently. They are not written.
+	// sizing and annotatedSizing are the same for what the canvas asks as a size.
+	sizing, annotatedSizing map[string]string
+	// contradicts says which settings the design states twice, differently, and which sizes the service does not take.
+	// They are not written.
 	contradicts []string
 }
 
@@ -412,7 +425,7 @@ func planNode(n core.CanvasNode, registry providers.Registry, byID map[string]co
 	if !ok {
 		return nodePlan{}, notWritten
 	}
-	if f := unemittedFeatures(n, em); len(f) > 0 {
+	if f := unemittedFeatures(n, em, mapping); len(f) > 0 {
 		return nodePlan{}, "generator cannot yet emit this node's " + strings.Join(f, ", ")
 	}
 	for _, r := range n.Routes {
@@ -421,7 +434,23 @@ func planNode(n core.CanvasNode, registry providers.Registry, byID map[string]co
 		}
 	}
 
-	p := nodePlan{design: map[string]string{}, settings: map[string]string{}, annotatedSettings: map[string]string{}}
+	p := nodePlan{design: map[string]string{}, settings: map[string]string{}, annotatedSettings: map[string]string{}, sizing: map[string]string{}, annotatedSizing: map[string]string{}}
+	for _, k := range sortedKeys(n.Sizing) {
+		v, arg := n.Sizing[k], em.sizing[k]
+		limit, limited := mapping.SizingLimit(k)
+		switch {
+		case blank(v):
+		case k == "region":
+			p.annotatedSizing[k] = v
+		case limited && !limit.Accepts(v):
+			p.annotatedSizing[k] = v
+			p.contradicts = append(p.contradicts, fmt.Sprintf("the %s, %s. %s", limit.Label, v, limit.Why))
+		case arg != "":
+			p.sizing[arg] = v
+		case limited:
+			p.annotatedSizing[k] = v
+		}
+	}
 	argOf := map[string]string{}
 	for _, s := range mapping.ServiceSettings {
 		argOf[s.Key] = s.Argument()
@@ -481,7 +510,7 @@ func planNode(n core.CanvasNode, registry providers.Registry, byID map[string]co
 
 // unemittedFeatures lists structured canvas fields set on n that e does not write. Such
 // a node is reported, not generated with the field quietly missing.
-func unemittedFeatures(n core.CanvasNode, e emitter) []string {
+func unemittedFeatures(n core.CanvasNode, e emitter, m providers.ResourceMapping) []string {
 	set := []struct {
 		name string
 		on   bool
@@ -499,7 +528,9 @@ func unemittedFeatures(n core.CanvasNode, e emitter) []string {
 		}
 	}
 	for _, k := range sortedKeys(n.Sizing) {
-		if _, ok := e.sizing[k]; !ok && k != "region" && n.Sizing[k] != "" {
+		_, written := e.sizing[k]
+		_, limited := m.SizingLimit(k)
+		if !written && !limited && k != "region" && n.Sizing[k] != "" {
 			f = append(f, "sizing."+k)
 		}
 	}
@@ -661,6 +692,8 @@ var endpointKey = map[string]string{
 	"aws_db_subnet_group":          "rds",
 	"aws_elasticache_subnet_group": "elasticache",
 	"aws_iam_role":                 "iam",
+	"aws_instance":                 "ec2",
+	"aws_rds_cluster":              "rds",
 }
 
 // providersTF is ADR-008 §6: one provider block, switched by var.preflight_target.

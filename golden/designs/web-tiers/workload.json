@@ -1,0 +1,38 @@
+{
+  "schema_version": "1.0.0",
+  "name": "web-tiers",
+  "criticality": "tier1",
+  "regions": [
+    "us-east-1"
+  ],
+  "network_ranges": [
+    {
+      "region": "us-east-1",
+      "cidr": "10.20.0.0/24"
+    }
+  ],
+  "compliance_profiles": [],
+  "requirements": [],
+  "journeys": [
+    {
+      "id": "path-1",
+      "name": "Front to Server A",
+      "path": [
+        "load_balancer-13",
+        "compute-15"
+      ],
+      "protocol": "tcp",
+      "port": 80
+    },
+    {
+      "id": "path-2",
+      "name": "Front to Server B",
+      "path": [
+        "load_balancer-13",
+        "compute-18"
+      ],
+      "protocol": "tcp",
+      "port": 80
+    }
+  ]
+}

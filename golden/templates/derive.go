@@ -67,8 +67,13 @@ func DeriveFromIR(id string, ir *core.IR, cat core.ServiceCatalogue, workload co
 	if !ok {
 		return Derived{}, fmt.Errorf("template %q has no failure-mode target registered", id)
 	}
+	return DeriveFault(ir, cat, workload, core.Fault{Type: "node_loss", Target: target})
+}
+
+// DeriveFault is the same for any design and any fault, so a design that is no template can be compared too.
+func DeriveFault(ir *core.IR, cat core.ServiceCatalogue, workload core.Workload, fault core.Fault) (Derived, error) {
 	prov := core.NewProvenance(core.KindDerived, "template-fixture")
-	failure := core.Simulate(ir, cat, workload, []core.Fault{{Type: "node_loss", Target: target}}, prov)
+	failure := core.Simulate(ir, cat, workload, []core.Fault{fault}, prov)
 
 	var err error
 	d := Derived{}

@@ -85,3 +85,41 @@ service_settings:
       Possible values are application, gateway, or network. The default value is application."
       raw.githubusercontent.com/hashicorp/terraform-provider-aws/main/website/docs/r/lb.html.markdown
       (fetched 2026-12-25).
+
+# What the generator needs to write a listener, a target group and the attachments (generate/load_balancer.go). A Gateway
+# Load Balancer is not in the list: Preflight writes no listener for one, and says so.
+load_balancing:
+  type_setting: load_balancer_type
+  need_certificate: [HTTPS, TLS]
+  types:
+    application:
+      protocol_of_port: {80: HTTP, 443: HTTPS}
+      target_types: {aws_instance: instance, aws_lambda_function: lambda}
+    # No protocol_of_port: TCP and TLS can both be on any port, 443 too.
+    network:
+      target_types: {aws_instance: instance}
+  sources:
+    - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-listeners.html
+      quote: >-
+        Protocols: HTTP, HTTPS [...] If the listener protocol is HTTPS, you must deploy at least one SSL server
+        certificate on the listener.
+      checked: "2026-12-26"
+    - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/create-application-load-balancer.html
+      quote: The default is a listener that accepts HTTP traffic on port 80.
+      checked: "2026-12-26"
+    - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/create-https-listener.html
+      quote: "--protocol HTTPS --port 443"
+      checked: "2026-12-26"
+    - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-listeners.html
+      quote: >-
+        If you must ensure that the targets decrypt TLS traffic instead of the load balancer, you can create a TCP
+        listener on port 443 instead of creating a TLS listener.
+      checked: "2026-12-26"
+    - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/APIReference/API_CreateTargetGroup.html
+      quote: >-
+        instance - Register targets by instance ID. This is the default value. [...] lambda - Register a single Lambda
+        function as a target. [...] You can't specify targets for a target group using more than one target type.
+      checked: "2026-12-26"
+    - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-target-groups.html
+      quote: Network Load Balancers do not support the lambda target type.
+      checked: "2026-12-26"

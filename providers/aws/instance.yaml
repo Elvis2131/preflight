@@ -44,3 +44,12 @@ zone_spread:
     docs.aws.amazon.com/AWSEC2/latest/UserGuide/using-regions-availability-zones.html. Amazon VPC User Guide,
     "Subnet basics": "Each subnet must reside entirely within one Availability Zone and cannot span zones."
     docs.aws.amazon.com/vpc/latest/userguide/configure-subnets.html (both fetched 2026-12-25).
+
+sizing_limits:
+  - key: count
+    label: number of instances
+    takes: ["1"]
+    why: The code has one instance for each one that is drawn, so draw the others too, or add them to the code
+    url: https://registry.terraform.io/providers/hashicorp/aws/5.100.0/docs/resources/instance
+    quote: Provides an EC2 instance resource. This allows instances to be created, updated, and deleted.
+    checked: "2026-12-26"

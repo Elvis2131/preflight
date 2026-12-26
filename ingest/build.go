@@ -223,11 +223,13 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 	edges = append(edges, routeEdges...)
 	targetEdges, unplacedTargets := buildLBTargetEdges(parsed, byKey, registry)
 	edges = append(edges, targetEdges...)
+	edges = append(edges, buildInstanceProfileEdges(parsed, byKey, registry)...)
 	mergeSecurityGroupRules(nodes, parsed)
 	edges = append(edges, stampUnresolvedInputs(nodes, parsed, byKey, registry, edgeOnly)...)
 	mergeNetworkACLRules(nodes, parsed)
 	markMainRouteTables(nodes, parsed)
 	mergeEKSNodeGroupSizing(nodes, parsed)
+	mergeClusterInstanceSizing(nodes, parsed)
 	mergeIAMPolicies(nodes, parsed)
 
 	annotations, err := parseAnnotations(dir)

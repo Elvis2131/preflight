@@ -554,6 +554,10 @@ type ResourceMapping struct {
 	// NameLookup is set for a network whose settings decide where names in it lead (network_role vpc).
 	NameLookup *NameLookupMapping `yaml:"name_lookup,omitempty"`
 
+	// LoadBalancing and SizingLimits are for the generator (load_balancing.go, sizing_limits.go).
+	LoadBalancing *LoadBalancingMapping `yaml:"load_balancing,omitempty"`
+	SizingLimits  []SizingLimit         `yaml:"sizing_limits,omitempty"`
+
 	// TrackUnresolved lists attribute names whose presence-but-not-literal state must be
 	// recorded on the node (RawAttributes["unresolved_attributes"]). A non-literal attribute is
 	// otherwise indistinguishable from an absent one, and absence means a documented default
@@ -744,6 +748,12 @@ func (m ResourceMapping) validate() error {
 	}
 	if r := m.MoreRanges; r != nil && (r.ResourceType == "" || r.OwnerAttribute == "" || r.Citation == "" || m.NetworkRole != "vpc") {
 		return fmt.Errorf("mapping %s: more_ranges requires resource_type, owner_attribute, a citation and network_role vpc", m.ResourceType)
+	}
+	if err := m.validateLoadBalancing(); err != nil {
+		return err
+	}
+	if err := m.validateSizingLimits(); err != nil {
+		return err
 	}
 	if w := m.Workers; w != nil {
 		if len(w.From) == 0 || w.Citation == "" {
