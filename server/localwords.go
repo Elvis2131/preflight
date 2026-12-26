@@ -39,6 +39,10 @@ var (
 
 const tryAgain = "press Build locally"
 
+// runnerNotSet is a Preflight that was given no address of a runner. Starting a runner does not help it. To callers it is the
+// same runner_unavailable; only the words differ.
+const runnerNotSet = "runner_not_set"
+
 // needWords are the words for something a build needs and this computer does not have. system is the
 // runner's (Go's names); "" when it is not known.
 func needWords(code, system string) (failureWords, *HelpLink) {
@@ -73,6 +77,8 @@ func needWords(code, system string) (failureWords, *HelpLink) {
 		return failureWords{"OpenTofu is on this computer, but it does not start.", "Install OpenTofu again, then " + tryAgain + ".", NextRetry}, getOpenTofu
 	case "server_silent":
 		return failureWords{"Nothing answers at the address of your Floci server.", "Start that server, or correct the address in Settings. Then " + tryAgain + ".", NextSettings}, nil
+	case runnerNotSet:
+		return failureWords{"This Preflight was started without the part that builds the local environment.", "Start the runner (go run ./cmd/runnerd in the Preflight folder). Then start Preflight again with the runner's address in PREFLIGHT_RUNNERD_URL. In Docker that address is http://host.docker.internal:8097; docs/DOCKER.md has the whole command.", NextRetry}, nil
 	case "runner_unavailable":
 		return failureWords{"The part of Preflight that builds the local environment is not running.", "Start the runner (go run ./cmd/runnerd in the Preflight folder), then " + tryAgain + ".", NextRetry}, nil
 	}

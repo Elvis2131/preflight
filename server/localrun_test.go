@@ -754,8 +754,13 @@ func TestLocal_TheCheckAsksForWhatThisDesignAndThisSettingNeed(t *testing.T) {
 
 func TestLocal_WithoutARunnerThatIsWhatIsMissing(t *testing.T) {
 	store := localStore(t, nil)
-	if got := store.LocalNeeds(context.Background(), goodDesign()); len(got) != 1 || got[0].Code != "runner_unavailable" {
+	// Started without the address of a runner, as the containers are: starting one is only half of what to do.
+	got := store.LocalNeeds(context.Background(), goodDesign())
+	if len(got) != 1 || got[0].Code != "runner_unavailable" || !strings.Contains(got[0].Todo, "PREFLIGHT_RUNNERD_URL") || !strings.Contains(got[0].Todo, "docs/DOCKER.md") {
 		t.Errorf("no runner: %+v", got)
+	}
+	if err := store.SubmitLocal(context.Background(), "s", server.LocalSubmit{Canvas: goodDesign()}); err == nil || err.Error() != got[0].What+" "+got[0].Todo {
+		t.Errorf("a build says %v, and the check %+v", err, got)
 	}
 	gone := httptest.NewServer(http.NotFoundHandler())
 	store.AttachRunner(gone.URL)
@@ -763,7 +768,7 @@ func TestLocal_WithoutARunnerThatIsWhatIsMissing(t *testing.T) {
 		t.Errorf("a runner that does not know the question: %+v; want the build to go on", got)
 	}
 	gone.Close()
-	if got := store.LocalNeeds(context.Background(), goodDesign()); len(got) != 1 || got[0].Code != "runner_unavailable" {
+	if got := store.LocalNeeds(context.Background(), goodDesign()); len(got) != 1 || got[0].Code != "runner_unavailable" || strings.Contains(got[0].Todo, "PREFLIGHT_RUNNERD_URL") {
 		t.Errorf("a runner that is gone: %+v", got)
 	}
 }

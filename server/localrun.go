@@ -238,9 +238,16 @@ type LocalSubmit struct {
 }
 
 // noRunner is what every request gets when P1 has no runner, or none that answers. P1 starts nothing itself.
-func noRunner() *APIError {
-	w, _ := needWords("runner_unavailable", "")
+func (s *Store) noRunner() *APIError {
+	w, _ := needWords(s.runnerMissing(), "")
 	return newAPIError(http.StatusServiceUnavailable, "runner_unavailable", "%s %s", w.Explanation, w.Fix)
+}
+
+func (s *Store) runnerMissing() string {
+	if s.runner == nil {
+		return runnerNotSet
+	}
+	return "runner_unavailable"
 }
 
 // How long P1 waits for an answer of the runner. The long one is for what the runner itself gives minutes (a removal, a
@@ -261,7 +268,7 @@ func (s *Store) runnerReq(ctx context.Context, method, path string, body any) (*
 
 func (s *Store) runnerReqFor(ctx context.Context, wait time.Duration, method, path string, body any) (*http.Response, error) {
 	if s.runner == nil {
-		return nil, noRunner()
+		return nil, s.noRunner()
 	}
 	var rd io.Reader
 	if body != nil {
@@ -270,7 +277,7 @@ func (s *Store) runnerReqFor(ctx context.Context, wait time.Duration, method, pa
 	}
 	req, err := http.NewRequestWithContext(ctx, method, s.runner.url+path, rd)
 	if err != nil {
-		return nil, noRunner()
+		return nil, s.noRunner()
 	}
 	req.Header.Set("X-Preflight-Runner", "1")
 	if body != nil || method != http.MethodGet {
@@ -282,7 +289,7 @@ func (s *Store) runnerReqFor(ctx context.Context, wait time.Duration, method, pa
 		return nil, tooSlow()
 	}
 	if err != nil {
-		return nil, noRunner()
+		return nil, s.noRunner()
 	}
 	return resp, nil
 }
@@ -318,7 +325,8 @@ func (s *Store) LocalNeeds(ctx context.Context, doc core.CanvasDocument) []Local
 		if s.runner != nil && ctx.Err() != nil {
 			return out // it is there, and slow
 		}
-		need, _ := localNeed(runnerNeed{Code: "runner_unavailable"}, "")
+		need, _ := localNeed(runnerNeed{Code: s.runnerMissing()}, "")
+		need.Code = "runner_unavailable"
 		return append(out, need)
 	}
 	defer resp.Body.Close()
@@ -353,7 +361,7 @@ func (s *Store) ownFloci() string {
 // makes sure its events are being stored.
 func (s *Store) SubmitLocal(ctx context.Context, sessionID string, in LocalSubmit) error {
 	if s.runner == nil {
-		return noRunner()
+		return s.noRunner()
 	}
 	if needs := s.LocalNeeds(ctx, in.Canvas); len(needs) > 0 {
 		return &NotReadyError{Needs: needs}
