@@ -2,6 +2,7 @@ package repo_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -217,13 +218,60 @@ func TestREADME_SaysWhatItIs_WhereItCameFrom_AndWhatIsMissing(t *testing.T) {
 				t.Errorf("%s: README lacks %q", b.id, want)
 			}
 		}
-		if len(b.repo.Omitted) > 0 && !strings.Contains(r, "## Not included") {
-			t.Errorf("%s: %d nodes were left out but the README does not say so", b.id, len(b.repo.Omitted))
-		}
 		for _, o := range b.repo.Omitted {
-			if !strings.Contains(r, o.NodeID) {
-				t.Errorf("%s: omitted node %s is not named in the README", b.id, o.NodeID)
+			heading := "## Not included"
+			if o.Incomplete {
+				heading = "## Still to add"
 			}
+			if _, below, found := strings.Cut(r, heading); !found || !strings.Contains(below, o.Reason) {
+				t.Errorf("%s: the README does not say under %q that %s: %s", b.id, heading, o.NodeID, o.Reason)
+			}
+		}
+	}
+}
+
+// The README of the owner's design, made anonymous: every part by its name and where its code is, nothing said to be missing
+// from a repository that has everything, and the one size AWS does not take under a heading that says so.
+func TestREADME_OfACompleteDesign(t *testing.T) {
+	var doc core.CanvasDocument
+	data, err := os.ReadFile(filepath.Join("..", "..", "golden", "designs", "web-tiers", "canvas.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc.Nodes[1].Label = "Public   A" // as someone types it
+	reg, err := awsprovider.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := generate.Generate(doc, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := repo.Build(doc, b, repo.Meta{Name: "Web"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	readme := string(r.Files["README.md"])
+	for _, want := range []string{
+		"| Component | In the code | File |\n|---|---|---|\n| Front | `aws_lb.load_balancer_13` | `compute.tf` |\n| Server A | `aws_instance.compute_15` | `compute.tf` |\n",
+		"| Public A | `aws_subnet.network_boundary_2` | `network.tf` |",
+		"## In the drawing, and not in the code\n\n- Orders (`aws_rds_cluster.managed_database_19`): Its allocated storage (GB), 100, is not in the code. The storage of Aurora grows with the data in it, and AWS takes no size for it.\n",
+		"The state is a file on your computer until you configure a backend",
+		".terraform.lock.hcl",
+	} {
+		if !strings.Contains(readme, want) {
+			t.Errorf("the README has no\n%s\n%s", want, readme)
+		}
+	}
+	if rows := strings.Count(readme, "| `aws_"); rows != len(doc.Nodes) {
+		t.Errorf("%d parts in the table, want the %d that are drawn", rows, len(doc.Nodes))
+	}
+	for _, not := range []string{"## Not included", "## Still to add", "still needs"} {
+		if strings.Contains(readme, not) {
+			t.Errorf("everything is in the code, and the README has %q:\n%s", not, readme)
 		}
 	}
 }
@@ -240,7 +288,7 @@ func TestExport_ALoadBalancerIsComplete_OrTheREADMESaysWhatItNeeds(t *testing.T)
 				continue
 			}
 			compute, r := string(b.repo.Files["compute.tf"]), string(b.repo.Files["README.md"])
-			if !strings.Contains(r, "| `aws_lb` |") {
+			if !strings.Contains(r, "| `"+addr+"` |") {
 				t.Errorf("%s: the load balancer itself is exported, and the README's list of the architecture leaves it out", b.id)
 			}
 			i := slices.IndexFunc(b.repo.Omitted, func(o generate.Unsupported) bool { return o.NodeID == node })
@@ -261,7 +309,7 @@ func TestExport_ALoadBalancerIsComplete_OrTheREADMESaysWhatItNeeds(t *testing.T)
 			if strings.Contains(compute, `"aws_lb_listener" "`+name) {
 				t.Errorf("%s: %s has a listener, and is listed without one", b.id, node)
 			}
-			if !strings.Contains(r, o.Reason) || !strings.Contains(r, "## Not included") {
+			if !strings.Contains(r, o.Reason) || !strings.Contains(r, "## Still to add") {
 				t.Errorf("%s: the README does not say what %s still needs", b.id, node)
 			}
 		}

@@ -15,8 +15,8 @@
 //     the properties the design states: encryption, Multi-AZ, public access. They do not prove the
 //     deployment works on AWS; applying the same code to the local AWS does that, as far as the
 //     local AWS goes (the export gate).
-//   - Services the generator cannot yet emit, and what a written one still needs (a load balancer without a target), are
-//     listed under "Not included".
+//   - Services the generator cannot yet emit are listed under "Not included", what a written one still needs (a load balancer
+//     without a target) under "Still to add", and a value of the drawing that no argument takes under a heading of its own.
 package repo
 
 import (
@@ -49,15 +49,13 @@ type Meta struct {
 type Repo struct {
 	// Files maps a repo-relative path (forward slashes) to its contents.
 	Files map[string][]byte
-	// Omitted is everything the repo lacks, by node ID: the nodes the generator could not emit, and what the ones it
-	// did emit still need (Incomplete).
+	// Omitted is everything the repo lacks, by node ID: the nodes the generator could not emit, what the ones it did emit
+	// still need (Incomplete), and the values of the drawing their code does not have (NotInCode).
 	Omitted []generate.Unsupported
 	// Open lists the values the design does not state, which a person has to supply.
 	Open []OpenValue
 	// Checks lists, in words, what the generated tests assert.
 	Checks []string
-	// Concerns maps each file to the resource addresses it holds.
-	Concerns map[string][]string
 }
 
 // OpenValue is an input variable without a default, and the sentence that says which part it is for and what to put there.
@@ -161,7 +159,7 @@ func Build(doc core.CanvasDocument, b generate.Bundle, m Meta) (Repo, error) {
 		return Repo{}, ErrNothingToExport
 	}
 	files := map[string][]byte{}
-	concerns := map[string][]string{}
+	fileOf := map[string]string{} // by the address of a part
 	byFile := map[string][]string{}
 	if preamble != "" {
 		byFile["main.tf"] = append(byFile["main.tf"], preamble)
@@ -169,11 +167,10 @@ func Build(doc core.CanvasDocument, b generate.Bundle, m Meta) (Repo, error) {
 	for _, bl := range blocks {
 		f := concernOf(bl.typ)
 		byFile[f] = append(byFile[f], bl.text)
-		concerns[f] = append(concerns[f], bl.addr)
+		fileOf[bl.addr] = f
 	}
 	for f, texts := range byFile {
 		files[f] = []byte(strings.Join(texts, "\n\n") + "\n")
-		sort.Strings(concerns[f])
 	}
 
 	// Carried over unchanged: the variables, the outputs and Preflight's design annotations.
@@ -197,14 +194,14 @@ func Build(doc core.CanvasDocument, b generate.Bundle, m Meta) (Repo, error) {
 
 	omitted := append(append([]generate.Unsupported(nil), b.Unsupported...), b.Incomplete...)
 	sort.SliceStable(omitted, func(i, j int) bool { return omitted[i].NodeID < omitted[j].NodeID })
-	r := Repo{Files: files, Omitted: omitted, Concerns: concerns}
+	r := Repo{Files: files, Omitted: omitted}
 	for _, v := range vars {
 		r.Open = append(r.Open, OpenValue{Name: v.name, What: v.sentence()})
 	}
 	for _, a := range asserts {
 		r.Checks = append(r.Checks, a.message)
 	}
-	files["README.md"] = readme(doc, m, r, vars)
+	files["README.md"] = readme(doc, m, r, vars, b.Addresses, fileOf)
 	return r, nil
 }
 
@@ -431,7 +428,7 @@ jobs:
 
 // ---- README ------------------------------------------------------------------------------------
 
-func readme(doc core.CanvasDocument, m Meta, r Repo, vars []variable) []byte {
+func readme(doc core.CanvasDocument, m Meta, r Repo, vars []variable, addresses, fileOf map[string]string) []byte {
 	var b bytes.Buffer
 	name := m.Name
 	if name == "" {
@@ -447,52 +444,60 @@ func readme(doc core.CanvasDocument, m Meta, r Repo, vars []variable) []byte {
 		b.WriteString(". Open that version in Preflight's Report mode to see the findings this design was assessed against.\n\n")
 	}
 
-	b.WriteString("## The architecture\n\n")
-	b.WriteString("| Component | Service |\n|---|---|\n")
-	nodes := append([]core.CanvasNode(nil), doc.Nodes...)
-	sort.Slice(nodes, func(i, j int) bool { return nodes[i].ID < nodes[j].ID })
-	omitted, names := map[string]bool{}, map[string]string{}
-	for _, o := range r.Omitted {
-		omitted[o.NodeID] = omitted[o.NodeID] || !o.Incomplete
+	type part struct{ file, name, addr string }
+	parts, code := []part{}, map[string]string{} // code is what a part is called beside its name
+	names := map[string]string{}
+	for _, n := range doc.Nodes {
+		names[n.ID] = strings.Join(strings.Fields(firstNonEmpty(n.Label, n.ID)), " ")
+		code[n.ID] = firstNonEmpty(addresses[n.ID], n.ServiceID)
+		if addr := addresses[n.ID]; addr != "" {
+			parts = append(parts, part{fileOf[addr], names[n.ID], addr})
+		}
 	}
-	for _, n := range nodes {
-		names[n.ID] = firstNonEmpty(n.Label, n.ID)
-		if omitted[n.ID] {
+	sort.Slice(parts, func(i, j int) bool {
+		if parts[i].file != parts[j].file {
+			return parts[i].file < parts[j].file
+		}
+		if parts[i].name != parts[j].name {
+			return parts[i].name < parts[j].name
+		}
+		return parts[i].addr < parts[j].addr
+	})
+	b.WriteString("## The architecture\n\n")
+	b.WriteString("| Component | In the code | File |\n|---|---|---|\n")
+	for _, p := range parts {
+		fmt.Fprintf(&b, "| %s | `%s` | `%s` |\n", mdEscape(p.name), p.addr, p.file)
+	}
+	b.WriteString("\nA component can take more than one resource. The others stand right under it in the same file.\n\n")
+	b.WriteString("`variables.tf` lists what the design does not state and you must supply; `outputs.tf` the values it exposes; `preflight.tf` holds Preflight's design annotations, which Terraform ignores.\n\n")
+
+	for _, section := range []struct {
+		heading, intro string
+		has            func(generate.Unsupported) bool
+	}{
+		{"Not included", "These parts of the design are not in this repository:", func(o generate.Unsupported) bool { return !o.Incomplete }},
+		{"Still to add", "These parts are in the code, and each still needs what is said here:", func(o generate.Unsupported) bool { return o.Incomplete && !o.NotInCode }},
+		{"In the drawing, and not in the code", "", func(o generate.Unsupported) bool { return o.NotInCode }},
+	} {
+		var lines []string
+		for _, o := range r.Omitted {
+			if !section.has(o) {
+				continue
+			}
+			line := "- " + mdEscape(names[o.NodeID])
+			if c := code[o.NodeID]; c != "" {
+				line += " (`" + c + "`)"
+			}
+			lines = append(lines, line+": "+strings.TrimSuffix(mdEscape(o.Reason), ".")+".\n")
+		}
+		if len(lines) == 0 {
 			continue
 		}
-		fmt.Fprintf(&b, "| %s | `%s` |\n", mdEscape(firstNonEmpty(n.Label, n.ID)), n.ServiceID)
-	}
-	b.WriteString("\nThe resources are organised by concern:\n\n")
-	files := make([]string, 0, len(r.Concerns))
-	for f := range r.Concerns {
-		files = append(files, f)
-	}
-	sort.Strings(files)
-	for _, f := range files {
-		fmt.Fprintf(&b, "- `%s`: %s\n", f, strings.Join(wrapCode(r.Concerns[f]), ", "))
-	}
-	b.WriteString("\n`variables.tf` lists what the design does not state and you must supply; `outputs.tf` the values it exposes; `preflight.tf` holds Preflight's design annotations, which Terraform ignores.\n\n")
-
-	if len(r.Omitted) > 0 {
-		b.WriteString("## Not included\n\n")
-		for _, part := range []struct {
-			intro      string
-			incomplete bool
-		}{
-			{"These parts of the design are not in this repository:", false},
-			{"These parts are in the code, and each still needs what is said here:", true},
-		} {
-			intro := part.intro + "\n\n"
-			for _, o := range r.Omitted {
-				if o.Incomplete == part.incomplete {
-					fmt.Fprintf(&b, "%s- %s (`%s`): %s\n", intro, mdEscape(names[o.NodeID]), o.NodeID, mdEscape(o.Reason))
-					intro = ""
-				}
-			}
-			if intro == "" {
-				b.WriteString("\n")
-			}
+		b.WriteString("## " + section.heading + "\n\n")
+		if section.intro != "" {
+			b.WriteString(section.intro + "\n\n")
 		}
+		b.WriteString(strings.Join(lines, "") + "\n")
 	}
 
 	b.WriteString("## Deploying\n\n")
@@ -505,7 +510,9 @@ func readme(doc core.CanvasDocument, m Meta, r Repo, vars []variable) []byte {
 	default:
 		fmt.Fprintf(&b, "2. Copy `terraform.tfvars.example` to `terraform.tfvars` and fill in the %d values it asks for. Supply passwords as `TF_VAR_<name>` environment variables instead of writing them down.\n", len(vars))
 	}
-	b.WriteString("3. Run `tofu init && tofu plan` (or `terraform init && terraform plan`), read the plan, then `apply`.\n\n")
+	b.WriteString("3. Run `tofu init && tofu plan` (or `terraform init && terraform plan`), read the plan, then `apply`.\n")
+	b.WriteString("4. Commit `.terraform.lock.hcl`, which `init` writes, so that everyone works with the same provider.\n\n")
+	b.WriteString("The state is a file on your computer until you configure a backend. Do that before a second person or a pipeline applies this code.\n\n")
 
 	b.WriteString("## What the tests check\n\n")
 	b.WriteString("`tofu test` / `terraform test` plans the configuration against a mocked AWS provider and asserts what the design stated:\n\n")
@@ -529,11 +536,3 @@ func firstNonEmpty(a, b string) string {
 }
 
 func mdEscape(s string) string { return strings.NewReplacer("|", "\\|", "\n", " ").Replace(s) }
-
-func wrapCode(in []string) []string {
-	out := make([]string, len(in))
-	for i, s := range in {
-		out[i] = "`" + s + "`"
-	}
-	return out
-}
