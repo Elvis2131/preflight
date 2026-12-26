@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, existsSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { open, check, done, loadTemplate, tool } from "./lib.mjs";
@@ -16,11 +16,14 @@ await tool(page, "open-export");
 const dialog = page.getByTestId("export-dialog");
 check("Export as code opens the dialog", await dialog.isVisible());
 check("it says the code is what the local environment applies, with no credentials", /builds it in a local AWS on\s+your machine\. It holds no credentials/.test(await dialog.innerText()));
+const planned = dialog.locator('[data-testid="export-state"][data-status="planned"]');
+await planned.waitFor();
+const held = await dialog.getByTestId("export-included").innerText();
+check("before anything runs it says what will be in the repository, by the names on the drawing", /Orders queue/.test(held) && /Orders API/.test(held) && !/aws_/.test(held), held);
+check("it says which values are left to fill in", /terraform\.tfvars\.example/.test(await dialog.getByTestId("export-values").innerText()));
+check("nothing is checked before the person says so", (await dialog.getByTestId("export-steps").count()) === 0);
 await dialog.getByTestId("export-start").click();
-await dialog.getByTestId("export-state").waitFor();
-check("it lists what the load balancer still needs", /listener.*target group/.test(await dialog.getByTestId("export-omitted").innerText()), await dialog.innerText());
-await dialog.getByTestId("export-ack-omitted").check();
-await dialog.getByTestId("export-continue").click();
+await planned.waitFor({ state: "detached" });
 await page.waitForFunction(() => /^(ready|failed|needs_unverified)/.test(document.querySelector('[data-testid="export-state"]')?.getAttribute("data-status") ?? ""), null, { timeout: 900000 });
 const status = await dialog.getByTestId("export-state").getAttribute("data-status");
 if (status === "failed") console.log("EXPORT CHECK FAILED:\n" + (await dialog.innerText()));
@@ -33,8 +36,7 @@ check("tflint passed", (await stepStatus("tflint")) === "passed", await stepStat
 check("applied to a fresh local AWS", (await stepStatus("floci-apply")) === "passed", await stepStatus("floci-apply"));
 
 if (status === "needs_unverified_acknowledgement") {
-  check("checks that could not run are named, and the zip is withheld until acknowledged", (await dialog.getByTestId("export-unverified").innerText()).length > 0 && (await dialog.getByTestId("export-download").count()) === 0);
-  await dialog.getByTestId("export-ack-unverified").check();
+  check("checks that could not run are named with the reason, and the zip is withheld until the person exports without them", (await dialog.getByTestId("export-unverified").innerText()).length > 0 && (await dialog.getByTestId("export-download").count()) === 0);
   await dialog.getByTestId("export-unlock").click();
 }
 await dialog.getByTestId("export-ready").waitFor();
@@ -69,13 +71,13 @@ check("pushing to an existing branch is refused", !again.ok && (await again.text
 const withCreds = await push("another", "https://user:ghp_secrettoken123456@github.com/o/r.git");
 check("an address carrying credentials is refused before git runs", !withCreds.ok && /remove the username and password/i.test(await withCreds.text()));
 
-// A design with parts the generator cannot emit: they are named, and need acknowledging first.
+// A design with parts the generator cannot emit: they are named once, before anything is checked, and the rest can be exported.
 await dialog.getByTestId("export-close").click();
 await loadTemplate(page, "three-tier-vpc");
 await tool(page, "open-export");
-await page.getByTestId("export-start").click();
 await page.getByTestId("export-omitted").waitFor();
-check("parts that cannot be generated are listed", (await page.getByTestId("export-omitted").innerText()).includes("Not in the repository"));
-check("nothing is checked until the person acknowledges them", (await page.getByTestId("export-continue").isDisabled()) && (await page.getByTestId("export-steps").count()) === 0);
+const missing = await page.getByTestId("export-omitted").innerText();
+check("parts that cannot be written are listed, and are not listed as held", missing.includes("Not in the repository") && missing.includes("You can export the rest without"), missing);
+check("the rest can be exported", await page.getByTestId("export-start").isEnabled() && (await page.getByTestId("export-steps").count()) === 0);
 await close();
 done("27-export-repo");

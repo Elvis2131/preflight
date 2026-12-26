@@ -85,9 +85,40 @@ func TestGenerate_WhatTheDrawingSaysIsWritten(t *testing.T) {
 			t.Errorf("variables.tf asks for a %s that the drawing answers:\n%s", answered, vars)
 		}
 	}
+	if !strings.Contains(squeeze([]byte(vars)), `variable "region" { type = string description = "The AWS region to deploy to. The design is drawn in this one." default = "us-east-1" }`) {
+		t.Errorf("the zones of the drawing are all in us-east-1, and the code asks for the region:\n%s", vars)
+	}
 	for _, u := range b.Incomplete {
 		if strings.Contains(u.Reason, "VPC") || strings.Contains(u.Reason, "subnet") {
 			t.Errorf("said to be missing although the drawing says it: %+v", u)
+		}
+	}
+}
+
+// The region is written when the drawing names one. Two of them, or the name of a zone that says none, leave it open.
+func TestGenerate_WhichRegion(t *testing.T) {
+	subnet := func(id, zone string) core.CanvasNode {
+		n := part(id, "aws_subnet", id)
+		n.AvailabilityZone = zone
+		return n
+	}
+	inRegion := part("lb", "aws_lb", "Front")
+	inRegion.Sizing = map[string]string{"region": "eu-west-1"}
+	for _, c := range []struct {
+		name  string
+		nodes []core.CanvasNode
+		want  string
+	}{
+		{"zones of one region", []core.CanvasNode{subnet("a", "eu-west-1a"), subnet("b", "eu-west-1b"), inRegion}, "eu-west-1"},
+		{"a service that states it", []core.CanvasNode{inRegion}, "eu-west-1"},
+		{"a region with a long name", []core.CanvasNode{subnet("a", "us-gov-west-1a")}, "us-gov-west-1"},
+		{"two regions", []core.CanvasNode{subnet("a", "eu-west-1a"), subnet("b", "us-east-1a")}, ""},
+		{"nothing says it", []core.CanvasNode{subnet("a", ""), subnet("b", "somewhere")}, ""},
+	} {
+		_, region, _ := strings.Cut(squeeze(bundleOf(t, core.CanvasDocument{Nodes: c.nodes}).Files["variables.tf"]), `variable "region" {`)
+		region, _, _ = strings.Cut(region, "}")
+		if got := strings.Contains(region, "default ="); got != (c.want != "") || !strings.Contains(region, c.want) {
+			t.Errorf("%s: %s, want %q", c.name, region, c.want)
 		}
 	}
 }

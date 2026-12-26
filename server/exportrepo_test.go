@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -234,8 +235,12 @@ func TestExport_SaysWhatWillBeInTheRepositoryBeforeAnythingIsChecked(t *testing.
 		if len(seen) != len(req.Canvas.Nodes) || len(v.Included) == 0 || len(v.Files) == 0 {
 			t.Errorf("%s: %d parts named of %d, %d in the repository, %d files", id, len(seen), len(req.Canvas.Nodes), len(v.Included), len(v.Files))
 		}
-		if len(v.OpenValues) == 0 || v.OpenValues[len(v.OpenValues)-1] != (repo.OpenValue{Name: "region", What: "The AWS region to deploy to, such as us-east-1."}) {
-			t.Errorf("%s: the values that are still open are not listed: %+v", id, v.OpenValues)
+		want := map[string]repo.OpenValue{
+			"three-tier-vpc":   {Name: "aws_db_instance_db_allocated_storage", What: "Database (Multi-AZ): how much storage it gets, in GB, such as 20."},
+			"local-orders-api": {Name: "aws_sqs_queue_orders_name", What: "Orders queue: the name it gets in AWS, such as orders."},
+		}[id]
+		if !slices.Contains(v.OpenValues, want) {
+			t.Errorf("%s: the values that are still open are %+v, without %+v", id, v.OpenValues, want)
 		}
 	}
 }

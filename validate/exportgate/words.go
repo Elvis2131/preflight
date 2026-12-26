@@ -18,7 +18,7 @@ const (
 	lintLabel  = "Common mistakes (tflint)"
 	applyLabel = "A build in a local AWS (Floci)"
 
-	tryAgain = "Make sure that this computer is online, then export again."
+	tryAgain = "Make sure that this computer is online, then check again."
 )
 
 func notInstalled(tool string) string {
@@ -85,7 +85,7 @@ func notBuilt(code, raw string) string {
 	case code == locallab.CodeGuardRefused:
 		return "The local AWS named in the settings is not one that Preflight can safely build in."
 	case strings.Contains(strings.ToLower(raw), "docker"):
-		return "Docker is not running on this computer, and the local AWS runs in it. Start Docker and export again to have this checked."
+		return "Docker is not running on this computer, and the local AWS runs in it. Start Docker and check again."
 	case code == locallab.CodeFlociUnavailable:
 		return "The local AWS did not start or did not answer."
 	}
