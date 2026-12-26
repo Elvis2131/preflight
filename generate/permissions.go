@@ -14,6 +14,8 @@ import (
 type work struct {
 	calls    []string    // the parts it calls that let it in by the permissions of its role
 	policies [][2]string // what it does besides, and the policy AWS keeps for that
+	// waits are the resources of this code that AWS makes only for a role that has its policy already.
+	waits []string
 }
 
 func (c *structCtx) workOf(user core.CanvasNode) work {
@@ -42,7 +44,10 @@ func (c *structCtx) workOf(user core.CanvasNode) work {
 	}
 	for _, p := range needs.Policies {
 		if p.Service == user.ServiceID && p.InNetwork && c.inNetwork(user) {
+			// "To attach a Lambda function to an Amazon VPC in your AWS account, Lambda needs permissions to create and manage the
+			// network interfaces it uses" (AWS Lambda Developer Guide, configuration-vpc.html, fetched 2026-12-26)
 			policy("stands in a network", p.Policy)
+			w.waits = append(w.waits, "function")
 		}
 	}
 	for _, e := range c.edges {
@@ -56,6 +61,9 @@ func (c *structCtx) workOf(user core.CanvasNode) work {
 				if p.Service == user.ServiceID && p.Reads == from.ServiceID && p.Reads != "" && c.startsFunction(from, e) {
 					policy("reads "+c.name(from.ID), p.Policy)
 					started = true
+					if from.ServiceID == queueService && !contains(w.waits, "trigger") { // the trigger of a table is not in the code
+						w.waits = append(w.waits, "trigger")
+					}
 				}
 			}
 			// An arrow shows where data goes. What stands in a queue, a table or a bucket goes to who asks for it. A function
@@ -71,7 +79,7 @@ func (c *structCtx) workOf(user core.CanvasNode) work {
 // roleNeeds is what the role in the code still lacks. "By default, users and roles have no permissions." (Amazon S3 User Guide,
 // security-iam.html, fetched 2026-12-26)
 func roleNeeds(c *structCtx, n core.CanvasNode) string {
-	var says []string
+	var says, waits []string
 	for _, e := range c.edges {
 		if e.To != n.ID || e.Type != core.EdgeTypeAuthenticatesVia {
 			continue
@@ -83,9 +91,15 @@ func roleNeeds(c *structCtx, n core.CanvasNode) string {
 		for _, p := range w.policies {
 			says = append(says, name+" "+p[0]+", which the AWS policy "+p[1]+" allows")
 		}
+		waits = append(waits, w.waits...)
 	}
 	if len(says) == 0 {
 		return ""
+	}
+	if slices.Sort(waits); len(waits) > 0 {
+		// "attach the AWSLambdaSQSQueueExecutionRole AWS managed policy to your execution role. Then, create an SQS event source
+		// mapping" (AWS Lambda Developer Guide, services-sqs-configure.html, fetched 2026-12-26)
+		says = append(says, "Do this before you apply, and make the "+listOf(slices.Compact(waits), "and the")+" wait for it with depends_on, because AWS asks for these permissions first")
 	}
 	return "permissions. The code says who may use this role, and not yet what they may do. " + strings.Join(slices.Compact(says), ". ")
 }

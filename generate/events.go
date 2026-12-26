@@ -51,3 +51,21 @@ func tableEvents(c *structCtx, n core.CanvasNode) string {
 	}
 	return "a stream, and a trigger that hands its changes to " + listOf(told, "and") + ". The drawing does not say what the stream holds: the changed item, the item as it was, or both"
 }
+
+// failedMessages says which queues a queue is drawn to pass its failing messages to. "Use a redrive policy to specify the
+// maxReceiveCount. The maxReceiveCount is the number of times a consumer can receive a message from a source queue before it is
+// moved to a dead-letter queue." (Amazon SQS Developer Guide, sqs-dead-letter-queues.html, fetched 2026-12-26) That number is a
+// choice that is not in a drawing, so the policy is not written. A queue passes messages to another one in no other way of its
+// own (providers/aws/services/sqs.yaml).
+func failedMessages(c *structCtx, n core.CanvasNode) string {
+	var to []string
+	for _, e := range c.edges {
+		if e.From == n.ID && carriesData(e.Type) && c.nodes[e.To].ServiceID == queueService && !contains(to, c.name(e.To)) {
+			to = append(to, c.name(e.To))
+		}
+	}
+	if len(to) == 0 {
+		return ""
+	}
+	return "a redrive policy that moves the messages that keep failing to " + listOf(to, "and") + ". The drawing does not say after how many tries"
+}

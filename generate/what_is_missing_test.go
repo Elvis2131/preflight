@@ -167,7 +167,8 @@ func TestGenerate_ARoleSaysWhatItStillHasToAllow(t *testing.T) {
 		},
 	}
 	got := reasons(bundleFor(t, doc).Incomplete)
-	for _, want := range []string{"permissions", "Orders uses Order table", "Server uses Order table and Invoices", "Orders stands in a network", "AWSLambdaVPCAccessExecutionRole", "Orders reads Jobs", "AWSLambdaSQSQueueExecutionRole"} {
+	for _, want := range []string{"permissions", "Orders uses Order table", "Server uses Order table and Invoices", "Orders stands in a network", "AWSLambdaVPCAccessExecutionRole", "Orders reads Jobs", "AWSLambdaSQSQueueExecutionRole",
+		"Do this before you apply, and make the function and the trigger wait for it"} {
 		if !strings.Contains(got["role"], want) {
 			t.Errorf("the role still needs %q; no %q in it", got["role"], want)
 		}
@@ -407,5 +408,48 @@ func TestGenerate_AFunctionDrawnInSubnetsStandsInThem(t *testing.T) {
 			t.Errorf("%s: the role still needs %q", c.name, needs["role"])
 		}
 		sameAnswers(t, doc, awsRegistry(t))
+	}
+}
+
+// "Use a redrive policy to specify the maxReceiveCount." (Amazon SQS Developer Guide, sqs-dead-letter-queues.html) A drawing says
+// where the failing messages go, and not after how many tries.
+func TestGenerate_AQueueForFailedMessages(t *testing.T) {
+	b := bundleFor(t, core.CanvasDocument{
+		Nodes: []core.CanvasNode{queuePart("jobs", "Jobs"), queuePart("failed", "Failed jobs"), part("worker", "aws_lambda_function", "Worker")},
+		Edges: []core.CanvasEdge{arrow("a", core.EdgeTypeReadsWrites, "jobs", "failed", core.PurposeEvent), arrow("b", core.EdgeTypeRoutesTo, "jobs", "worker", "")},
+	})
+	got := reasons(b.Incomplete)
+	if !strings.Contains(got["jobs"], "a redrive policy that moves the messages that keep failing to Failed jobs") || got["failed"] != "" {
+		t.Errorf("still need %+v", got)
+	}
+}
+
+// A role whose services only call others can get its permissions at any time. A trigger is not made before the role has them.
+func TestGenerate_PermissionsThatComeFirst(t *testing.T) {
+	got := reasons(bundleFor(t, core.CanvasDocument{
+		Nodes: []core.CanvasNode{queuePart("jobs", "Jobs"), tablePart("orders", "Orders"), part("worker", "aws_lambda_function", "Worker"), part("api", "aws_lambda_function", "Api"),
+			part("r1", "aws_iam_role", "Worker role"), part("r2", "aws_iam_role", "Api role")},
+		Edges: []core.CanvasEdge{arrow("a", core.EdgeTypeRoutesTo, "jobs", "worker", ""), line("b", core.EdgeTypeReadsWrites, "api", "orders"),
+			line("c", core.EdgeTypeAuthenticatesVia, "worker", "r1"), line("d", core.EdgeTypeAuthenticatesVia, "api", "r2")},
+	}).Incomplete)
+	if !strings.Contains(got["r1"], "Do this before you apply, and make the trigger wait for it with depends_on") {
+		t.Errorf("the role of the trigger still needs %q", got["r1"])
+	}
+	if !strings.Contains(got["r2"], "Api uses Orders") || strings.Contains(got["r2"], "before you apply") {
+		t.Errorf("the other role still needs %q", got["r2"])
+	}
+}
+
+// A server that calls what AWS guards with a role, and is drawn without one, is refused by each of them.
+func TestGenerate_AServerWithoutARole(t *testing.T) {
+	doc := newWebDoc(server("vm", nil), server("idle", nil), server("two", nil), queuePart("jobs", "Jobs"), tablePart("orders", "Orders"), part("r1", "aws_iam_role", "One"), part("r2", "aws_iam_role", "Two")).
+		join(core.EdgeTypeContainedIn, "vm", "priv-a").join(core.EdgeTypeContainedIn, "idle", "priv-a").join(core.EdgeTypeContainedIn, "two", "priv-a").
+		join(core.EdgeTypeReadsWrites, "vm", "jobs", "orders").join(core.EdgeTypeReadsWrites, "two", "jobs").join(core.EdgeTypeAuthenticatesVia, "two", "r1", "r2")
+	got := reasons(bundleFor(t, doc.CanvasDocument).Incomplete)
+	if !strings.Contains(got["vm"], "a role that lets it use Jobs and Orders") {
+		t.Errorf("a server with no role still needs %q", got["vm"])
+	}
+	if got["idle"] != "" || strings.Contains(got["two"], "a role that lets it use") {
+		t.Errorf("the others still need %q and %q", got["idle"], got["two"])
 	}
 }
