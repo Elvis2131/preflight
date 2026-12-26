@@ -22,6 +22,11 @@ func (c *structCtx) startsFunction(n core.CanvasNode, e core.CanvasEdge) bool {
 // configure your queue with the appropriate settings, then create a Lambda event source mapping." (AWS Lambda Developer Guide,
 // services-sqs-configure.html, fetched 2026-12-26) A server or a container asks for its messages itself.
 func queueTriggers(c *structCtx, n core.CanvasNode, _ string, _ *hclwrite.Body) {
+	c.triggers(n, func(*hclwrite.Body) {})
+}
+
+// triggers writes an event source mapping for each function that n starts, with what more adds to it. It reports whether it wrote one.
+func (c *structCtx) triggers(n core.CanvasNode, more func(*hclwrite.Body)) (written bool) {
 	for _, e := range c.edges {
 		if !c.startsFunction(n, e) || c.addrs[e.To] == "" {
 			continue
@@ -30,10 +35,13 @@ func queueTriggers(c *structCtx, n core.CanvasNode, _ string, _ *hclwrite.Body) 
 		if !isNew {
 			continue
 		}
+		written = true
 		m := c.companionAt(addr)
 		m.SetAttributeTraversal("event_source_arn", attrRef(c.addrs[n.ID], "arn"))
 		m.SetAttributeTraversal("function_name", attrRef(c.addrs[e.To], "arn"))
+		more(m)
 	}
+	return written
 }
 
 // tableEvents says which functions a table is drawn to start. "If you enable DynamoDB Streams on a table, you can associate the

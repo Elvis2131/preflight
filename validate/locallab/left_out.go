@@ -327,16 +327,20 @@ var untriedTypes = sync.OnceValue(func() map[string]providers.UntriedLocally {
 const patienceOverrideFileName = "zz_preflight_locallab_patience_override.tf"
 
 // patient are the resource types for which OpenTofu waits until AWS says they are ready, for up to two hours. A local AWS
-// that never says so would keep the person waiting that long, so the local copy waits a few minutes.
-var patient = []string{"aws_instance", "aws_rds_cluster", "aws_rds_cluster_instance"}
+// that never says so would keep the person waiting that long, so the local copy waits a few minutes. A cache takes Floci 2.2.0
+// almost two minutes, and a cluster a minute and a half where it looks for Docker (measured on 2026-12-26).
+var patient = map[string]string{
+	"aws_instance": "3m", "aws_rds_cluster": "3m", "aws_rds_cluster_instance": "3m",
+	"aws_elasticache_replication_group": "6m", "aws_eks_cluster": "6m", "aws_eks_node_group": "6m",
+}
 
 // patienceOverrides is the override file for that, or nil when the bundle has none of them.
 func patienceOverrides(files map[string][]byte) []byte {
 	parts, _ := partsOf(files)
 	var b bytes.Buffer
 	for _, addr := range slices.Sorted(maps.Keys(parts)) {
-		if typ, name, _ := strings.Cut(addr, "."); slices.Contains(patient, typ) {
-			fmt.Fprintf(&b, "resource %q %q {\n  timeouts {\n    create = \"3m\"\n    delete = \"3m\"\n  }\n}\n\n", typ, name)
+		if typ, name, _ := strings.Cut(addr, "."); patient[typ] != "" {
+			fmt.Fprintf(&b, "resource %q %q {\n  timeouts {\n    create = %q\n    delete = %q\n  }\n}\n\n", typ, name, patient[typ], patient[typ])
 		}
 	}
 	if b.Len() == 0 {
@@ -348,7 +352,8 @@ func patienceOverrides(files map[string][]byte) []byte {
 const triggerOverrideFileName = "zz_preflight_locallab_trigger_override.tf"
 
 // triggerOverrides switches off what starts a function in the local copy. The function there is a stand-in that answers and does
-// nothing (stubZip), so it would take each message off the queue before the person's own app could read it.
+// nothing (stubZip), so it would take each message off the queue before the person's own app could read it. One that reads a stream
+// takes nothing away, and is off too, so that all of them are the same.
 func triggerOverrides(files map[string][]byte) []byte {
 	parts, _ := partsOf(files)
 	var b bytes.Buffer
@@ -366,8 +371,8 @@ func triggerOverrides(files map[string][]byte) []byte {
 // PhaseNotice is a sentence about the environment that a person has to know, and that is no fault of the design.
 const PhaseNotice Phase = "notice"
 
-// triggersOff says that queues start nothing in the local copy, or "" when the bundle has no trigger. A person who puts a
-// message in a queue there would otherwise wait for a function that never runs.
+// triggersOff says that queues and streams start nothing in the local copy, or "" when the bundle has no trigger. A person who
+// puts a message in one there would otherwise wait for a function that never runs.
 func triggersOff(files map[string][]byte) string {
 	parts, labels := partsOf(files)
 	var functions []string
@@ -385,5 +390,5 @@ func triggersOff(files map[string][]byte) string {
 	if len(functions) == 0 {
 		return ""
 	}
-	return "No queue starts " + listOf(functions) + " in the local environment. A function there is a stand-in that does nothing, so Preflight switches its trigger off, and the messages stay in the queue. In the export as code the trigger is on."
+	return "Nothing starts " + listOf(functions) + " in the local environment. A function there is a stand-in that does nothing, so Preflight switches its trigger off, and the messages stay where they are. In the export as code the trigger is on."
 }

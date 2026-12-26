@@ -325,7 +325,7 @@ cost a person the whole local environment, for a reason that is not in their des
    one of its parts, is named with the label the person gave it. It never shows as running.
 3. A refusal of any other type, or an error in the code itself, ends the build as before. This is not a way to hide a defect.
 4. The export check counts such a build as not verified, never as passed.
-5. CI asks the pinned Floci for every type with a recorded answer, builds two designs in it, and puts what was created on the page
+5. CI asks the pinned Floci for every type with a recorded answer, builds three designs in it, and puts what was created on the page
    of the run. That job does not block. When a build has created a type, its answer is recorded in `coverage.json` and its entry
    goes away.
 
@@ -358,8 +358,9 @@ needs stand-ins. That was 10 to 35 s of each build on a laptop, and none of it w
    shown in its place in the steps, after the resources.
 5. A rebuild is ready when the new environment has taken over. The old one is removed after that, not before.
 6. The first build starts at once. Only a change to a running environment waits until the person pauses.
-7. Floci is told that it has no Docker for ECS, EC2 and RDS (`FLOCI_SERVICES_ECS_MOCK`, `FLOCI_SERVICES_EC2_MOCK`,
-   `FLOCI_SERVICES_RDS_MOCK`). It never had one here (§1), but it asked while it started and for every VPC, instance and database.
+7. Floci is told that it has no Docker for ECS, EC2, RDS and EKS (`FLOCI_SERVICES_ECS_MOCK`, `FLOCI_SERVICES_EC2_MOCK`,
+   `FLOCI_SERVICES_RDS_MOCK`, `FLOCI_SERVICES_EKS_MOCK`). It never had one here (§1), but it asked while it started and for every
+   VPC, instance, database and Kubernetes cluster.
    A question that fails is asked six times with growing pauses, 15.5 s in all. A VPC asked five times: in the GitHub run
    51996359343 it took 88 s, 10 of them the provider's own, and in 52001306463, with EC2 and RDS told, 10 s. A server of the
    person's own is not ours to configure.
@@ -370,3 +371,18 @@ needs stand-ins. That was 10 to 35 s of each build on a laptop, and none of it w
 folder is deleted.
 
 **Revisit trigger:** a local result that differs from the export's because of the version of the provider.
+
+## Amendment 2026-12-26: a service without a local address ends the build before it starts
+
+**Status:** Accepted. Extends §6.
+
+**Why:** the lab writes the provider's `endpoints` block itself, from a list of its own. IoT Core and Managed Service for Apache
+Flink were not on that list when the generator learned to write them. The provider then called these two at their real addresses,
+with the dummy keys of the lab. AWS refused the keys, so nothing was read or made. But the promise is that a local build cannot
+reach AWS, and here it did.
+
+**Decision:**
+
+1. The generated `providers.tf` names every service that its resources call, also those of the resources written beside a service.
+   A test holds the list against every resource type in the generator.
+2. The guard compares that block with its own list before anything runs. A service without a local address is a refusal.

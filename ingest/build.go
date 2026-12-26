@@ -95,6 +95,11 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 		}
 	}
 
+	annotations, err := parseAnnotations(dir)
+	if err != nil {
+		return Result{}, err
+	}
+
 	modules := moduleCallsIn(files)
 	var moduleNames []string
 	for _, m := range modules {
@@ -175,6 +180,15 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 		}
 		mapping, ok := registry.Lookup(r.Type)
 		if !ok {
+			if n, drawn := annotations.drawnNode(r, registry); drawn {
+				nodes = append(nodes, n)
+				nodeMappings = append(nodeMappings, providers.ResourceMapping{})
+				continue
+			}
+			if annotations.writtenBeside(r.Key()) {
+				edgeOnly = append(edgeOnly, EdgeOnlyResource{ResourceType: r.Type, ResourceName: r.Name, Produced: true})
+				continue
+			}
 			oov = append(oov, OutOfVocabularyResource{
 				ResourceType: r.Type, ResourceName: r.Name,
 				SourceFile: r.SourceFile, SourceLine: r.SourceLine, OnlyForATarget: onlyForATarget(r, byKey),
@@ -235,10 +249,6 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 	mergeBucketEncryption(nodes, parsed)
 	mergeIAMPolicies(nodes, parsed)
 
-	annotations, err := parseAnnotations(dir)
-	if err != nil {
-		return Result{}, err
-	}
 	addresses := make([]string, len(nodes)) // before the annotations rename them; same order as nodes
 	for i, n := range nodes {
 		addresses[i] = n.ID
@@ -273,7 +283,7 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 	if err := stampMoreRanges(dir, nodes, addresses, nodeMappings, parsed, byKey); err != nil {
 		return Result{}, err
 	}
-	if err := stampWorkerSubnets(dir, nodes, addresses, nodeMappings, parsed, byKey, registry); err != nil {
+	if err := stampWorkerSubnets(dir, nodes, addresses, nodeMappings, parsed, byKey, registry, annotations); err != nil {
 		return Result{}, err
 	}
 

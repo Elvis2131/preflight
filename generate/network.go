@@ -26,6 +26,9 @@ type structCtx struct {
 	main  *hclwrite.Body
 	vars  *hclwrite.Body
 
+	// canWrite reports whether the code has a node, also before every node has its address.
+	canWrite func(id string) bool
+
 	declared map[string]string // variable name -> what it was declared for
 	err      error             // first variable declared twice
 	// writing is the part whose resource is being written.
@@ -36,6 +39,11 @@ type structCtx struct {
 	severalVPCs map[string]string
 	// derived holds, by node ID, the arguments whose value was worked out from the drawing and reads like a statement.
 	derived map[string]map[string]string
+	// wrote holds, by node ID and then by capability key, the arguments a stated value was written as. It is for a service that the
+	// provider data does not map: when the code says something else later, the statement no longer counts.
+	wrote map[string]map[string]map[string]string
+	// beside holds, by node ID, the resources written beside a part that say what an arrow of the drawing says, and that nothing reads.
+	beside map[string][]string
 	// companions are the addresses of the resources written beside the nodes (companionFor), and taken every address in use.
 	companions map[string]string
 	taken      map[string]bool

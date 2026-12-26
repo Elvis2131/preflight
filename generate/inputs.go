@@ -69,6 +69,30 @@ var whatToPut = map[string]string{
 	"aws_sqs_queue.name":                "the name it gets in AWS, such as orders.",
 	"aws_dynamodb_table.name":           "the name it gets in AWS, such as orders.",
 	"aws_elasticache_subnet_group.name": "the name it gets in AWS, such as cache-subnets.",
+
+	"aws_elasticache_replication_group.replication_group_id": "the name it gets in AWS, such as live-map, with at most 40 letters, digits and hyphens.",        // API_CreateReplicationGroup.html
+	"aws_elasticache_replication_group.node_type":            "the size of the machines it runs on, such as cache.t4g.small.",                                  // CacheNodes.SupportedTypes.html
+	"aws_elasticache_replication_group.num_cache_clusters":   "how many nodes it has, from 1 to 6. Automatic failover needs at least 2. Each one is paid for.", // API_CreateReplicationGroup.html
+	"aws_eks_cluster.name":                                   "the name it gets in AWS, such as apps.",
+	"aws_eks_cluster.role_arn":                               "the ARN of the IAM role its control plane works with, such as arn:aws:iam::123456789012:role/eks-cluster. The AWS policy AmazonEKSClusterPolicy has the permissions it needs.", // cluster-iam-role.html
+	"aws_eks_cluster.node_role_arn":                          "the ARN of the IAM role its machines work with, such as arn:aws:iam::123456789012:role/eks-node.",                                                                              // create-node-role.html
+	"aws_eks_cluster.ami_type":                               "the image its machines start from: AL2023_x86_64_STANDARD, or AL2023_ARM_64_STANDARD for machines with an Arm processor, such as m7g.",                                         // API_CreateNodegroup.html, amiType
+	"aws_eks_cluster.secrets_key_arn":                        "the ARN of the KMS key that encrypts its secrets, such as arn:aws:kms:us-east-1:123456789012:key/01234567-89ab-cdef-0123-456789abcdef.",                                        // API_Provider.html
+	"aws_wafv2_web_acl.scope":                                "REGIONAL for a load balancer or an API, or CLOUDFRONT for a CloudFront distribution. For the second one the region has to be us-east-1.",                                       // API_CreateWebACL.html
+
+	"aws_cognito_user_pool.name":                                "the name it gets in AWS, such as staff.",
+	"aws_athena_workgroup.name":                                 "the name it gets in AWS, such as reports.",
+	"aws_cloudwatch_event_bus.name":                             "the name it gets in AWS, such as orders.",
+	"aws_kinesis_stream.name":                                   "the name it gets in AWS, such as orders.",
+	"aws_kinesis_stream.stream_mode_details_stream_mode":        "ON_DEMAND to let AWS follow the traffic. PROVISIONED also needs shard_count, which you then add to the code.",                                     // API_StreamModeDetails.html
+	"aws_kinesis_stream.starting_position":                      "where a function starts to read: TRIM_HORIZON for the oldest record that the stream still has, or LATEST for the ones that come in from then on.", // API_CreateEventSourceMapping.html
+	"aws_kinesis_firehose_delivery_stream.name":                 "the name it gets in AWS, such as orders-to-lake.",
+	"aws_kinesis_firehose_delivery_stream.role_arn":             "the ARN of the IAM role it works with, such as arn:aws:iam::123456789012:role/delivery. It has to let it write to its bucket, and read its stream when it has one.", // controlling-access.html
+	"aws_kinesisanalyticsv2_application.name":                   "the name it gets in AWS, such as trips.",
+	"aws_kinesisanalyticsv2_application.runtime_environment":    "the version of Apache Flink it runs on, such as FLINK-1_20.", // API_CreateApplication.html
+	"aws_kinesisanalyticsv2_application.service_execution_role": "the ARN of the IAM role it works with, such as arn:aws:iam::123456789012:role/trips. It has to let it use what the drawing has it read and write.",
+	"aws_iot_topic_rule.name":                                   "the name its rules get in AWS, such as sensors, with letters, digits and underscores only.",                                                                // API_CreateTopicRule.html
+	"aws_iot_topic_rule.role_arn":                               "the ARN of the IAM role its rules work with, such as arn:aws:iam::123456789012:role/iot-rules. It has to let them write to what they pass messages on to.", // iot-create-role.html
 }
 
 // notStated is how the generator marks a description that it wrote for a value nobody stated.
@@ -83,7 +107,7 @@ func (c *structCtx) describe(variable, description string) string {
 		return description
 	}
 	arg := strings.TrimPrefix(variable, varName(addr, ""))
-	words, ok := whatToPut[n.ServiceID+"."+arg]
+	words, ok := whatToPut[typeOf(addr)+"."+arg]
 	for rest := arg; !ok && rest != ""; _, rest, _ = strings.Cut(rest, "_") {
 		words, ok = whatToPut[rest]
 	}

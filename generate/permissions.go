@@ -61,7 +61,7 @@ func (c *structCtx) workOf(user core.CanvasNode) work {
 				if p.Service == user.ServiceID && p.Reads == from.ServiceID && p.Reads != "" && c.startsFunction(from, e) {
 					policy("reads "+c.name(from.ID), p.Policy)
 					started = true
-					if from.ServiceID == queueService && !contains(w.waits, "trigger") { // the trigger of a table is not in the code
+					if (from.ServiceID == queueService || from.ServiceID == streamService) && !contains(w.waits, "trigger") { // the trigger of a table is not in the code
 						w.waits = append(w.waits, "trigger")
 					}
 				}
@@ -98,7 +98,9 @@ func roleNeeds(c *structCtx, n core.CanvasNode) string {
 	}
 	if slices.Sort(waits); len(waits) > 0 {
 		// "attach the AWSLambdaSQSQueueExecutionRole AWS managed policy to your execution role. Then, create an SQS event source
-		// mapping" (AWS Lambda Developer Guide, services-sqs-configure.html, fetched 2026-12-26)
+		// mapping" (AWS Lambda Developer Guide, services-sqs-configure.html, fetched 2026-12-26) "Before you create an event
+		// source mapping, you need to give your Lambda function permission to read from a Kinesis data stream."
+		// (services-kinesis-create.html, fetched 2026-12-26)
 		says = append(says, "Do this before you apply, and make the "+listOf(slices.Compact(waits), "and the")+" wait for it with depends_on, because AWS asks for these permissions first")
 	}
 	return "permissions. The code says who may use this role, and not yet what they may do. " + strings.Join(slices.Compact(says), ". ")

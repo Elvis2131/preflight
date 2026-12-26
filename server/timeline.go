@@ -96,8 +96,10 @@ type CheckEvent struct {
 	// Problems are the violations with the service each belongs to. Checks stored before it existed only
 	// have the violations.
 	Problems []CheckProblem `json:"problems,omitempty"`
-	// NotBuilt are the services of the design that the build leaves out.
-	NotBuilt []string `json:"notBuilt,omitempty"`
+	// NotBuilt are the services of the design that the build leaves out, and NotBuiltWhy the reason for each. Checks stored
+	// before it existed have none.
+	NotBuilt    []string          `json:"notBuilt,omitempty"`
+	NotBuiltWhy map[string]string `json:"notBuiltWhy,omitempty"`
 }
 
 // CheckProblem is one reason why a design cannot be built: Text is a sentence that may name other
@@ -249,8 +251,9 @@ type Timeline struct {
 	Notices []string `json:"notices"`
 	// HasEnvironment: a finished environment exists (this run's, or the kept previous one).
 	HasEnvironment bool `json:"hasEnvironment"`
-	// NotBuilt are the services of the design that are not part of the local environment.
-	NotBuilt []string `json:"notBuilt,omitempty"`
+	// NotBuilt are the services of the design that are not part of the local environment, and NotBuiltWhy the reason for each.
+	NotBuilt    []string          `json:"notBuilt,omitempty"`
+	NotBuiltWhy map[string]string `json:"notBuiltWhy,omitempty"`
 
 	// envNodes are the boxes of the environment that exists, for when a later build ends without one.
 	envNodes map[string]NodeState
@@ -283,12 +286,13 @@ func ProjectTimeline(events []RunEvent, history StepHistory) Timeline {
 		checkStarted time.Time
 		checkPassed  time.Time
 		notBuilt     []string
+		notBuiltWhy  map[string]string
 		failuresByID = map[string]failRef{} // node|address -> where that failure lives, so AI text can attach
 	)
 	reset := func(g int) {
 		keepEnv, keepNodes := t.HasEnvironment, t.envNodes
 		*t = *newTimeline()
-		t.HasEnvironment, t.envNodes, t.NotBuilt = keepEnv, keepNodes, notBuilt
+		t.HasEnvironment, t.envNodes, t.NotBuilt, t.NotBuiltWhy = keepEnv, keepNodes, notBuilt, notBuiltWhy
 		t.Generation, gen = g, g
 		failuresByID = map[string]failRef{}
 	}
@@ -364,7 +368,7 @@ func ProjectTimeline(events []RunEvent, history StepHistory) Timeline {
 			case "running":
 				checkStarted = ev.At
 			case "passed":
-				checkPassed, notBuilt = ev.At, ev.Check.NotBuilt
+				checkPassed, notBuilt, notBuiltWhy = ev.At, ev.Check.NotBuilt, ev.Check.NotBuiltWhy
 			case "failed":
 				// A design the static gate refused: its own attempt, ended at once.
 				reset(gen)
@@ -388,7 +392,7 @@ func ProjectTimeline(events []RunEvent, history StepHistory) Timeline {
 				if t.HasEnvironment {
 					t.Notices = append(t.Notices, stillRunning)
 				}
-				t.NotBuilt, notBuilt = nil, nil
+				t.NotBuilt, notBuilt, t.NotBuiltWhy, notBuiltWhy = nil, nil, nil, nil
 				pendingGen = -1
 				t.PendingChanges = false
 			}
@@ -426,7 +430,7 @@ func ProjectTimeline(events []RunEvent, history StepHistory) Timeline {
 		case ev.Stop != nil:
 			lost := ev.Stop.Lost && (t.HasEnvironment || t.Status == RunRunning || t.Status == RunCancelling)
 			*t = *newTimeline()
-			gen, pendingGen, checkStarted, checkPassed, notBuilt = -1, -1, time.Time{}, time.Time{}, nil
+			gen, pendingGen, checkStarted, checkPassed, notBuilt, notBuiltWhy = -1, -1, time.Time{}, time.Time{}, nil, nil
 			failuresByID = map[string]failRef{}
 			t.Status, t.FinishedAt = RunStopped, ptr(ev.At)
 			if lost {

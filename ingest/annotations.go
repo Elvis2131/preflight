@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 
 	"github.com/hashicorp/hcl/v2/hclparse"
@@ -13,6 +14,7 @@ import (
 	ctyjson "github.com/zclconf/go-cty/cty/json"
 
 	"preflight/core"
+	"preflight/providers"
 )
 
 // BundleSchema is the value a generated bundle's local.preflight.schema carries
@@ -33,6 +35,13 @@ type AnnotationNode struct {
 	// Derived are the arguments and settings Preflight worked out from the drawing, with the value it wrote. The design does not
 	// state them.
 	Derived map[string]string `json:"derived"`
+	// Service is the service of a part that the provider data does not map, as the canvas names it. It is what makes such a
+	// resource a part of the design when the code is read again (drawnNode).
+	Service string `json:"service"`
+	// Wrote are the arguments that a value of Design was written as, for such a part: capability key -> argument -> value.
+	Wrote map[string]map[string]string `json:"wrote"`
+	// Beside are the addresses of resources written beside such a part that say what an arrow of Edges says.
+	Beside []string `json:"beside"`
 }
 
 // AnnotationSetting is one stated setting. They are a list, not a map, because a design may name a setting with a
@@ -96,6 +105,9 @@ func parseAnnotations(dir string) (*Annotations, error) {
 			}
 		}
 		for addr, n := range a.Nodes {
+			if n.Service != "" && !core.NodeType(n.Type).Known() {
+				return nil, fmt.Errorf("ingest: %s: %s is a %q, which is not a kind of part a design has", path, addr, n.Type)
+			}
 			for _, s := range n.Settings {
 				if blank(s.Key) {
 					return nil, fmt.Errorf("ingest: %s: %s has a setting (%q) with no name", path, addr, s.Value)
@@ -106,6 +118,61 @@ func parseAnnotations(dir string) (*Annotations, error) {
 		return &a, nil
 	}
 	return nil, nil
+}
+
+// drawnNode is the part of the design that r was written for, when the provider data maps no resource of its type. Only a
+// generated bundle has those. The part is the same as on the canvas: its service and what the design states. The arguments of
+// the resource are not read, so a statement counts only as long as the arguments it was written as still say it.
+func (a *Annotations) drawnNode(r ParsedResource, registry providers.Registry) (core.Node, bool) {
+	if a == nil {
+		return core.Node{}, false
+	}
+	ann, ok := a.Nodes[r.Key()]
+	if !ok || ann.Service == "" {
+		return core.Node{}, false
+	}
+	stated := maps.Clone(ann.Design)
+	for key, arguments := range ann.Wrote {
+		for argument, wrote := range arguments {
+			if fmt.Sprint(r.Attributes[argument]) != wrote {
+				delete(stated, key)
+			}
+		}
+	}
+	a.Nodes[r.Key()] = ann.withDesign(stated)
+	prov := core.NewProvenance(core.KindStated, sourceRef(r))
+	n := fromCanvas(core.CanvasNode{ID: r.Key(), Type: core.NodeType(ann.Type), ServiceID: ann.Service, Capability: stated}, registry, prov)
+	if r.HasCount || r.HasForEach || r.HasDynamicBlock {
+		n.Resolution, n.Provenance = core.ResolutionUnresolved, prov.WithReason(unresolvedConstructReason(r))
+	}
+	return n, true
+}
+
+func (n AnnotationNode) withDesign(design map[string]string) AnnotationNode {
+	n.Design = design
+	return n
+}
+
+// has reports whether the resource with this address is a part of a drawing.
+func (a *Annotations) has(address string) bool {
+	if a == nil {
+		return false
+	}
+	_, ok := a.Nodes[address]
+	return ok
+}
+
+// writtenBeside reports whether Preflight wrote the resource with this address beside a part, for an arrow that is in Edges.
+func (a *Annotations) writtenBeside(address string) bool {
+	if a == nil {
+		return false
+	}
+	for _, n := range a.Nodes {
+		if slices.Contains(n.Beside, address) {
+			return true
+		}
+	}
+	return false
 }
 
 // topLevelBlocks returns every top-level block of the bundle of one kind ("locals", "module"), in file name

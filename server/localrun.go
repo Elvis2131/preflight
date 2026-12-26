@@ -38,6 +38,7 @@ import (
 	"preflight/applyerr"
 	"preflight/core"
 	"preflight/generate"
+	awsprovider "preflight/providers/aws"
 )
 
 func (s *Store) migrateLocalRuns() error {
@@ -391,11 +392,14 @@ func (s *Store) SubmitLocal(ctx context.Context, sessionID string, in LocalSubmi
 		return newAPIError(http.StatusUnprocessableEntity, "invalid_local_design",
 			"the design cannot be built locally (%d problem(s)): %s", len(problems), strings.Join(texts, "; "))
 	}
-	notBuilt := make([]string, len(bundle.Unsupported))
+	notBuilt, why := make([]string, len(bundle.Unsupported)), make(map[string]string, len(bundle.Unsupported))
 	for i, u := range bundle.Unsupported {
-		notBuilt[i] = u.NodeID
+		notBuilt[i], why[u.NodeID] = u.NodeID, u.Reason
+		if awsprovider.NotInLocalAWS(u.ServiceID) {
+			why[u.NodeID] = "the local AWS (Floci) does not have this service"
+		}
 	}
-	_, _ = s.AppendRunEvent(sessionID, RunEvent{Source: "p1", Check: &CheckEvent{Status: "passed", NotBuilt: notBuilt}})
+	_, _ = s.AppendRunEvent(sessionID, RunEvent{Source: "p1", Check: &CheckEvent{Status: "passed", NotBuilt: notBuilt, NotBuiltWhy: why}})
 
 	resp, err := s.runnerReq(ctx, http.MethodPut, "/v1/local/sessions/"+sessionID+"/design",
 		map[string]any{"canvas": in.Canvas, "region": in.Region, "externalEndpoint": s.ownFloci()})

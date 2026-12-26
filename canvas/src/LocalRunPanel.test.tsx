@@ -57,8 +57,12 @@ describe("LocalRunPanel", () => {
     expect(html).not.toContain("local-failure-jump");
     expect(html).not.toContain("aws_vpc.gone");
   });
-  it("says which services are not part of it", () => {
-    expect(panel(timeline({ status: "ready", hasEnvironment: true, notBuilt: ["aws_s3_bucket.a", "aws_s3_bucket.b"] }))).toContain("Preflight cannot build Files and Photos locally yet. The rest is built without them.");
+  it("says which services are not part of it, and why", () => {
+    const both = ["aws_s3_bucket.a", "aws_s3_bucket.b"];
+    const said = (why?: Record<string, string>) => panel(timeline({ status: "ready", hasEnvironment: true, notBuilt: both, notBuiltWhy: why })).replace(/<[^>]*>/g, "");
+    expect(said({ [both[0]]: "it stands in no subnet", [both[1]]: "it stands in no subnet" })).toContain("2 services are not built locally. The rest is built without them.Files and Photos: it stands in no subnet.");
+    expect(said({ [both[0]]: "it stands in no subnet", [both[1]]: "the local AWS (Floci) does not have this service" })).toContain("Files: it stands in no subnet.Photos: the local AWS (Floci) does not have this service.");
+    expect(said()).toContain("Files and Photos: Preflight cannot build this locally yet."); // a build from before the reasons were kept
   });
   it("says of what the local AWS did not create what is missing, once, with Show", () => {
     const parts = { "aws_s3_bucket.a": { state: "left_out" as const, message: "Files is not in the local environment. The local AWS did not create it." }, "aws_s3_bucket.b": { state: "ready" as const, message: "Created" } };

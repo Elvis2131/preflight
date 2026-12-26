@@ -13,6 +13,7 @@ import (
 
 	"github.com/hashicorp/hcl/v2/hclparse"
 
+	"preflight/golden/templates"
 	"preflight/validate"
 )
 
@@ -176,14 +177,32 @@ func TestCheckBundle_GeneratedProviderShape(t *testing.T) {
 		t.Fatalf("generator's provider block refused: %v", err)
 	}
 	for name, src := range map[string]string{
-		"key always on":    strings.Replace(gen, `var.preflight_target == "floci" ? var.floci_access_key : null`, `var.floci_access_key`, 1),
-		"literal key":      strings.Replace(gen, `var.preflight_target == "floci" ? var.floci_secret_key : null`, `"AKIAREAL"`, 1),
-		"ungated for_each": strings.Replace(gen, `var.preflight_target == "floci" ? [var.floci_endpoint] : []`, `["x"]`, 1),
-		"literal url":      strings.Replace(gen, `sqs = endpoints.value`, `sqs = "https://sqs.us-east-1.amazonaws.com"`, 1),
-		"other dynamic":    strings.Replace(gen, `dynamic "endpoints"`, `dynamic "assume_role"`, 1),
+		"key always on":     strings.Replace(gen, `var.preflight_target == "floci" ? var.floci_access_key : null`, `var.floci_access_key`, 1),
+		"literal key":       strings.Replace(gen, `var.preflight_target == "floci" ? var.floci_secret_key : null`, `"AKIAREAL"`, 1),
+		"ungated for_each":  strings.Replace(gen, `var.preflight_target == "floci" ? [var.floci_endpoint] : []`, `["x"]`, 1),
+		"literal url":       strings.Replace(gen, `sqs = endpoints.value`, `sqs = "https://sqs.us-east-1.amazonaws.com"`, 1),
+		"service not local": strings.Replace(gen, `sqs = endpoints.value`, `ses2 = endpoints.value`, 1),
+		"other dynamic":     strings.Replace(gen, `dynamic "endpoints"`, `dynamic "assume_role"`, 1),
 	} {
 		if err := CheckBundle(bundle(t, src)); !IsGuardRefusal(err) {
 			t.Errorf("%s: CheckBundle = %v; want a guard refusal", name, err)
+		}
+	}
+}
+
+// Every service of every sample has a local address. Without one its calls would go to the real AWS.
+func TestCheckBundle_TakesEverySample(t *testing.T) {
+	ids, err := templates.IDs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range ids {
+		dir := t.TempDir()
+		if err := bundleOf(t, "../../golden/templates/"+id+"/canvas.json", nil).WriteDir(dir); err != nil {
+			t.Fatal(err)
+		}
+		if err := CheckBundle(dir); err != nil {
+			t.Errorf("%s: %v", id, err)
 		}
 	}
 }

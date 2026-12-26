@@ -243,7 +243,7 @@ func TestExport_ChecksThatCouldNotRunNeedAnExplicitAcknowledgement(t *testing.T)
 
 func TestExport_PartsTheGeneratorCouldNotEmitMustBeAcknowledgedBeforeAnythingIsChecked(t *testing.T) {
 	store, g := exportStore(t)
-	req := template(t, "three-tier-vpc")
+	req := template(t, "fleet-tracking")
 	v, err := store.StartExport(context.Background(), "s", req)
 	if err != nil || v.Status != server.ExportNeedsOmittedAck || len(v.Omitted) == 0 || v.ID != "" || len(g.posted) != 0 {
 		t.Fatalf("start: %+v %v posted=%d", v, err, len(g.posted))

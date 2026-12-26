@@ -27,7 +27,7 @@ const FAILED_RUN = localRun("failed", [step("plan", "Plan the design", "done", {
   failures: [{ nodeId: "aws_eks_cluster.app", code: "x", explanation: "The version does not exist.", fix: "Choose another version.", next: "design", raw: "InvalidParameterException", logTail: ["exit 1"] },
     { code: "disk_full", explanation: "This computer has no disk space left.", fix: "Free some space, then press Build locally.", next: "retry", raw: "no space left on device" }],
 })], { nodes: { "aws_eks_cluster.app": { state: "failed", failure: { nodeId: "aws_eks_cluster.app", code: "x", explanation: "The version does not exist.", fix: "Choose another version.", next: "design", raw: "InvalidParameterException" } } } });
-const READY_RUN = localRun("ready", [step("plan", "Plan the design", "done", { durationMs: 2100 })], { notBuilt: ["aws_lb.web"] });
+const READY_RUN = localRun("ready", [step("plan", "Plan the design", "done", { durationMs: 2100 })], { notBuilt: ["aws_lb.web"], notBuiltWhy: { "aws_lb.web": "the local AWS (Floci) does not have this service" } });
 const NEEDS = { needs: [
   { code: "docker_missing", what: "Docker is not installed on this computer.", todo: "Install Docker and start it, then press Build locally.", next: "retry", link: { label: "Get Docker", url: "https://docs.docker.com/get-docker/" } },
   { code: "server_silent", what: "Nothing answers at the address of your Floci server.", todo: "Start that server, or correct the address in Settings. Then press Build locally.", next: "settings", details: "10.0.0.5:4566: connection refused" }] };

@@ -300,3 +300,30 @@ provider puts after it stays, so a second copy of the design in one account stil
 
 **Consequence:** code that was exported before this and applied has other names. Applying the new code there **replaces** those
 resources, databases and buckets with it. Someone who has applied such code keeps the old names by leaving these arguments out.
+
+## Amendment 2026-12-26: services the provider data does not map
+
+**Status:** Accepted. Extends §1, §2 and §4. `schema` stays `"preflight-bundle/1"`. The new keys are optional.
+
+**Why:** the generator could write only services that have a mapping in `providers/aws`, and a mapping is what Preflight needs to
+predict how a service fails (ADR-010). A design with Kinesis, Cognito or IoT Core lost those parts in a local build and in the export.
+Writing a resource asks for less: its arguments, and what it needs from the parts beside it.
+
+**Decision:**
+
+- **A service can be written without a mapping.** The generator states its kind of part and its resource type. It is still listed and
+  reviewed as before, and not simulated.
+- **Its annotation says which part it is.** Ingest cannot know that from the resource type. So a node may have three more keys:
+  - `service`: the service, as the canvas names it.
+  - `wrote`: for each stated value, the arguments it was written as. Someone may change such an argument later. Then the statement of
+    the design no longer holds, and it is dropped. Nothing is read out of the new value.
+  - `beside`: the addresses of resources that say in Terraform what an arrow in `edges` says, such as a rule of IoT Core.
+- **Without the annotation nothing changes.** In Terraform that Preflight did not write, these types stay outside the vocabulary.
+- **A choice the drawing does not have is an input or is said.** The query of an IoT rule, the version of Flink, the capacity of a
+  stream and the image of a cluster's machines are inputs. The rules of a firewall, the subscribers of a topic, the value of a
+  secret and what an event bus passes on are listed as still needed.
+- **What has more than one form is left out, with the reason.** A serverless cache, a delivery to anything but a bucket, and a cluster
+  outside every subnet are not written as something else.
+
+**Consequence:** for such a part, a change in the code to an argument that the design did not state is not seen when the code is read
+again. That is the price of having no mapping. It goes away for each service that gets one.
