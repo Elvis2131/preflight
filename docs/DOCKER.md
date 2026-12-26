@@ -25,6 +25,14 @@ Set these in your shell or in a file called `.env` beside `compose.yaml`. The fi
 | `PREFLIGHT_PRICE_REGION` | The AWS region to load prices for; `us-east-1` without it |
 | `PREFLIGHT_RUNNERD_URL` | The local environment, see below |
 
+If you chose another language model in Settings, with a key of its own, name that key in `compose.override.yaml`:
+
+```yaml
+services:
+  reasond:
+    environment: [PREFLIGHT_LLM_KEY_EXAMPLE]
+```
+
 ## Your data
 
 Projects and prices are in the volume `preflight_data`. They stay when you stop, update or remove the containers. `docker compose down --volumes` deletes them.
