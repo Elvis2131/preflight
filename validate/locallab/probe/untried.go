@@ -15,11 +15,11 @@ import (
 //
 // The calls and their parameters are those of the API references (checked 2026-12-26): Elastic Load Balancing 2015-12-01
 // (CreateTargetGroup, CreateListener, RegisterTargets), Amazon RDS 2014-10-31 (CreateDBCluster, CreateDBInstance), IAM
-// 2010-05-08 (CreateInstanceProfile, AddRoleToInstanceProfile), Lambda 2015-03-31 (AddPermission).
+// 2010-05-08 (CreateInstanceProfile, AddRoleToInstanceProfile), Lambda 2015-03-31 (AddPermission, CreateEventSourceMapping).
 func Untried() []Probe {
 	return []Probe{
 		auroraClusterProbe, auroraInstanceProbe, instanceProfileProbe,
-		targetGroupProbe, listenerProbe, attachmentProbe, lambdaPermissionProbe,
+		targetGroupProbe, listenerProbe, attachmentProbe, lambdaPermissionProbe, eventSourceProbe,
 	}
 }
 
@@ -124,24 +124,43 @@ var attachmentProbe = Probe{Name: "target-attachment", ResourceTypes: []string{"
 	})
 }}
 
+// lambdaPost calls the Lambda API.
+func (c *Client) lambdaPost(ctx context.Context, path string, v any) (resp, error) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return resp{}, err
+	}
+	return c.do(ctx, http.MethodPost, path, "lambda", b, map[string]string{"Content-Type": "application/json"})
+}
+
+// function creates a Lambda function that does nothing, and waits until it can be used.
+func (c *Client) function(ctx context.Context, name, what string) {
+	r, err := c.lambdaPost(ctx, "/2015-03-31/functions", map[string]any{
+		"FunctionName": name, "Runtime": "python3.12", "Role": "arn:aws:iam::000000000000:role/probe", "Handler": "index.handler", "Code": map[string]any{"ZipFile": stubZip()},
+	})
+	call(r, err, "Lambda CreateFunction ("+what+")")
+	time.Sleep(2 * time.Second)
+}
+
 var lambdaPermissionProbe = Probe{Name: "lambda-permission", ResourceTypes: []string{"aws_lambda_permission"}, Run: func(ctx context.Context, c *Client) Observation {
 	fn := c.name("fnp")
-	post := func(path string, v any) (resp, error) {
-		b, err := json.Marshal(v)
-		if err != nil {
-			return resp{}, err
-		}
-		return c.do(ctx, http.MethodPost, path, "lambda", b, map[string]string{"Content-Type": "application/json"})
-	}
-	r, err := post("/2015-03-31/functions", map[string]any{
-		"FunctionName": fn, "Runtime": "python3.12", "Role": "arn:aws:iam::000000000000:role/probe", "Handler": "index.handler", "Code": map[string]any{"ZipFile": stubZip()},
-	})
-	call(r, err, "Lambda CreateFunction (for a permission)")
-	time.Sleep(2 * time.Second)
+	c.function(ctx, fn, "for a permission")
 	return controlPlane("Lambda AddPermission", func() (resp, error) {
-		return post("/2015-03-31/functions/"+fn+"/policy", map[string]any{
+		return c.lambdaPost(ctx, "/2015-03-31/functions/"+fn+"/policy", map[string]any{
 			"StatementId": "probe", "Action": "lambda:InvokeFunction", "Principal": "elasticloadbalancing.amazonaws.com",
 			"SourceArn": fmt.Sprintf("arn:aws:elasticloadbalancing:us-east-1:000000000000:targetgroup/%s/0123456789abcdef", c.name("tgp")),
+		})
+	})
+}}
+
+var eventSourceProbe = Probe{Name: "event-source-mapping", ResourceTypes: []string{"aws_lambda_event_source_mapping"}, Run: func(ctx context.Context, c *Client) Observation {
+	fn, queue := c.name("fne"), c.name("qe")
+	r, err := c.query(ctx, "sqs", "2012-11-05", "CreateQueue", map[string]string{"QueueName": queue})
+	call(r, err, "SQS CreateQueue (for a trigger)")
+	c.function(ctx, fn, "for a trigger")
+	return controlPlane("Lambda CreateEventSourceMapping", func() (resp, error) {
+		return c.lambdaPost(ctx, "/2015-03-31/event-source-mappings", map[string]any{
+			"EventSourceArn": "arn:aws:sqs:us-east-1:000000000000:" + queue, "FunctionName": fn, "Enabled": false,
 		})
 	})
 }}

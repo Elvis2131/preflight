@@ -508,6 +508,11 @@ func (l *Lab) Up(ctx context.Context, b generate.Bundle) (*Result, error) {
 		}
 		filled = append(filled, entries...)
 	}
+	if ov := triggerOverrides(b.Files); ov != nil {
+		if err := os.WriteFile(filepath.Join(dir, triggerOverrideFileName), ov, 0o600); err != nil {
+			return nil, l.fail(CodeInternal, "", "could not write the local settings of the triggers", err)
+		}
+	}
 	if ov := patienceOverrides(b.Files); ov != nil {
 		if err := os.WriteFile(filepath.Join(dir, patienceOverrideFileName), ov, 0o600); err != nil {
 			return nil, l.fail(CodeInternal, "", "could not write how long to wait for the local AWS", err)

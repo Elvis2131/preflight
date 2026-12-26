@@ -70,11 +70,13 @@ var localInputs = []localInput{
 	{"aws_db_instance", "password", str("preflight-local-only"), true},
 	{"aws_db_instance", "instance_class", str("db.t3.micro"), false},
 	{"aws_db_instance", "allocated_storage", num(20), false},
+	{"aws_db_instance", "final_snapshot_identifier", str(""), false}, // the local copy is thrown away
 	{"aws_rds_cluster", "engine", str("aurora-postgresql"), false},
 	{"aws_rds_cluster", "master_username", str("preflight"), false},
 	{"aws_rds_cluster", "master_password", str("preflight-local-only"), true},
 	{"aws_rds_cluster", "instance_class", str("db.t3.medium"), false},
 	{"aws_rds_cluster", "instance_count", num(1), false},
+	{"aws_rds_cluster", "final_snapshot_identifier", str(""), false},
 	{"aws_instance", "ami", str("ami-12345678"), false}, // the image the probe starts (validate/locallab/probe)
 	{"aws_instance", "instance_type", str("t3.micro"), false},
 	{"aws_lb", "certificate_arn", str(localCertificateARN), false},
@@ -89,6 +91,7 @@ var localInputs = []localInput{
 	{"aws_route53_record", "type", str("A"), false},
 	{"aws_route53_record", "ttl", num(60), false},
 	{"aws_route53_record", "records", func(string) string { return `["192.0.2.1"]` }, false},
+	{"aws_route53_record", "evaluate_target_health", func(string) string { return "false" }, false},
 	{"aws_dynamodb_table", "name", named("preflight-"), false},
 	{"aws_dynamodb_table", "hash_key", str("id"), false},
 	{"aws_dynamodb_table", "billing_mode", str("PAY_PER_REQUEST"), false},

@@ -357,7 +357,7 @@ func TestBuildInputs_TheWebTiersNeedNothingFromThePerson(t *testing.T) {
 	if err := asDrawn.WriteDir(dir); err != nil {
 		t.Fatal(err)
 	}
-	if _, filled, missing, _, err := BuildInputs(dir, "us-east-1", asDrawn.Addresses); err != nil || len(missing) != 0 || len(filled) != 10 {
+	if _, filled, missing, _, err := BuildInputs(dir, "us-east-1", asDrawn.Addresses); err != nil || len(missing) != 0 || len(filled) != 12 {
 		t.Errorf("as drawn: missing %+v, %d values tried out, %v", missing, len(filled), err)
 	}
 	for kind, protocol := range map[string]string{"application": `"HTTP"`, "network": `"TCP"`} {
@@ -388,6 +388,18 @@ func TestBuildInputs_TheWebTiersNeedNothingFromThePerson(t *testing.T) {
 	}
 }
 
+// The function in the local copy is a stand-in that answers and does nothing. It must not take a message off the queue that the
+// person's own app is to read.
+func TestTriggerOverrides_TheStandInTakesNoMessages(t *testing.T) {
+	got := string(triggerOverrides(map[string][]byte{"main.tf": []byte("resource \"aws_sqs_queue\" \"q\" {}\nresource \"aws_lambda_event_source_mapping\" \"q_fn\" {}\n")}))
+	if want := "resource \"aws_lambda_event_source_mapping\" \"q_fn\" {\n  enabled = false\n}"; !strings.Contains(got, want) || strings.Contains(got, "aws_sqs_queue") {
+		t.Errorf("got\n%s\nwant %s", got, want)
+	}
+	if got := triggerOverrides(map[string][]byte{"main.tf": []byte("resource \"aws_sqs_queue\" \"q\" {}\n")}); got != nil {
+		t.Errorf("a design without a trigger gets %s", got)
+	}
+}
+
 // What the lab writes next to the code is something OpenTofu accepts, and the local copy can be taken down again.
 func TestTheLocalCopyOfTheWebTiersIsValid(t *testing.T) {
 	plugins, err := filepath.Abs("../../golden/aws/.terraform/providers")
@@ -406,7 +418,7 @@ func TestTheLocalCopyOfTheWebTiersIsValid(t *testing.T) {
 	}
 	teardown, _ := teardownOverrides(b.Addresses)
 	patience := patienceOverrides(b.Files)
-	for _, want := range []string{`resource "aws_instance" "compute_15"`, `resource "aws_rds_cluster" "managed_database_19"`, `resource "aws_rds_cluster_instance" "managed_database_19_2"`} {
+	for _, want := range []string{`resource "aws_instance" "compute_15"`, `resource "aws_rds_cluster" "managed_database_19"`, `resource "aws_rds_cluster_instance" "managed_database_19"`} {
 		if !strings.Contains(string(patience), want) {
 			t.Errorf("nothing limits how long the build waits for %s:\n%s", want, patience)
 		}

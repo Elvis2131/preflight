@@ -77,7 +77,7 @@ func TestUntriedProbes_NeverClaimMoreThanAnAcceptedCall(t *testing.T) {
 			t.Errorf("%s = %+v; an accepted call is api_only, and never more", rt, o)
 		}
 	}
-	s, _ = answers(t, "CreateDBCluster", "CreateTargetGroup", "CreateInstanceProfile", "policy")
+	s, _ = answers(t, "CreateDBCluster", "CreateTargetGroup", "CreateInstanceProfile", "policy", "event-source-mappings")
 	for rt, o := range probe.RunAll(context.Background(), probe.NewClient(s.URL, nil), probe.Untried()) {
 		if o.Level != providers.LocalNotEmulated || !strings.Contains(o.Evidence, "Floci refuses") {
 			t.Errorf("%s = %+v; a refused call is not_emulated", rt, o)

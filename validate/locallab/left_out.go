@@ -344,3 +344,21 @@ func patienceOverrides(files map[string][]byte) []byte {
 	}
 	return append([]byte("# Written by Preflight's local lab. Local-only: how long to wait for the local AWS.\n"), b.Bytes()...)
 }
+
+const triggerOverrideFileName = "zz_preflight_locallab_trigger_override.tf"
+
+// triggerOverrides switches off what starts a function in the local copy. The function there is a stand-in that answers and does
+// nothing (stubZip), so it would take each message off the queue before the person's own app could read it.
+func triggerOverrides(files map[string][]byte) []byte {
+	parts, _ := partsOf(files)
+	var b bytes.Buffer
+	for _, addr := range slices.Sorted(maps.Keys(parts)) {
+		if typ, name, _ := strings.Cut(addr, "."); typ == "aws_lambda_event_source_mapping" {
+			fmt.Fprintf(&b, "resource %q %q {\n  enabled = false\n}\n\n", typ, name)
+		}
+	}
+	if b.Len() == 0 {
+		return nil
+	}
+	return append([]byte("# Written by Preflight's local lab. Local-only: the stand-in function must not take messages from your app.\n"), b.Bytes()...)
+}
