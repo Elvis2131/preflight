@@ -101,6 +101,7 @@ var emitters = map[string]emitter{
 	"aws_route53_record":  {inputs: []requiredInput{{Arg: "zone_id", Type: "string"}, {Arg: "name", Type: "string"}, {Arg: "type", Type: "string"}, {Arg: "ttl", Type: "number"}, {Arg: "records", Type: "list(string)"}}, rawArgs: []string{"name", "type"}},
 	"aws_lambda_function": {inputs: []requiredInput{{Arg: "function_name", Type: "string"}, {Arg: "filename", Type: "string"}, {Arg: "handler", Type: "string"}, {Arg: "runtime", Type: "string"}}, structure: serviceStructure["aws_lambda_function"]},
 	"aws_sqs_queue":       {inputs: []requiredInput{{Arg: "name", Type: "string"}}},
+	"aws_s3_bucket":       {lacks: bucketEvents},
 	"aws_dynamodb_table": {
 		inputs:      []requiredInput{{Arg: "name", Type: "string"}, {Arg: "hash_key", Type: "string"}, {Arg: "billing_mode", Type: "string"}},
 		blockInputs: map[string][]requiredInput{"attribute": {{Arg: "name", Shares: "hash_key"}, {Arg: "type", Type: "string"}}},
@@ -357,6 +358,7 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 // output works on Floci, in an export and in a sandbox.
 var outputAttrs = map[string][]string{
 	"aws_sqs_queue":       {"url"},
+	"aws_s3_bucket":       {"bucket"},
 	"aws_dynamodb_table":  {"name"},
 	"aws_db_instance":     {"address", "port"},
 	"aws_lambda_function": {"function_name"},
@@ -699,6 +701,7 @@ var endpointKey = map[string]string{
 	"aws_lambda_function": "lambda",
 	"aws_dynamodb_table":  "dynamodb",
 	"aws_sqs_queue":       "sqs",
+	"aws_s3_bucket":       "s3",
 	// Network primitives are all EC2 API.
 	"aws_vpc":              "ec2",
 	"aws_subnet":           "ec2",
