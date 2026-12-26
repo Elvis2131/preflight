@@ -19,14 +19,18 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"preflight/core"
 	"preflight/exporters/repo"
 	"preflight/generate"
+	"preflight/ingest"
+	"preflight/providers"
 	awsprovider "preflight/providers/aws"
 )
 
@@ -127,31 +131,49 @@ func fileNames(files map[string][]byte) []string {
 
 // zonesShort lists the parts whose subnets are in too few zones, or not one in each. Their code is valid and a local AWS builds
 // it, so nothing but this says before the deployment that the provider refuses it.
-func zonesShort(doc core.CanvasDocument, b generate.Bundle) ([]generate.Unsupported, error) {
+func zonesShort(doc core.CanvasDocument, b generate.Bundle, reg providers.Registry) ([]generate.Unsupported, error) {
+	doc, assumed := asDeployed(doc, reg)
 	problems, _, err := designProblems(doc, nil)
 	if err != nil {
 		return nil, err
 	}
-	nodes := map[string]core.CanvasNode{}
+	services := map[string]string{}
 	for _, n := range doc.Nodes {
-		nodes[n.ID] = n
+		services[n.ID] = n.ServiceID
 	}
 	var out []generate.Unsupported
 	for _, p := range problems {
 		if p.Code != core.ProblemTooFewZones || len(p.About) == 0 || b.Addresses[p.About[0]] == "" {
 			continue
 		}
-		zones := map[string]bool{}
-		for _, subnet := range p.About[1:] {
-			zones[nodes[subnet].AvailabilityZone] = true
-		}
-		what := "subnets in more zones. "
-		if len(zones) > 1 {
-			what = "only one subnet in each zone. "
-		}
-		out = append(out, generate.Unsupported{NodeID: p.About[0], ServiceID: nodes[p.About[0]].ServiceID, Reason: what + p.Why, Incomplete: true})
+		id := p.About[0]
+		out = append(out, generate.Unsupported{NodeID: id, ServiceID: services[id], Reason: "other subnets. " + p.Title + ". " + p.Why + assumed[id], Incomplete: true})
 	}
 	return out, nil
+}
+
+// asDeployed is the design with what the provider takes for a setting that the code does not state, and a sentence about each,
+// by the ID of its part. The design leaves the setting open. A deployment of its code does not.
+func asDeployed(doc core.CanvasDocument, reg providers.Registry) (core.CanvasDocument, map[string]string) {
+	says := map[string]string{}
+	doc.Nodes = slices.Clone(doc.Nodes)
+	for i := range doc.Nodes {
+		n := &doc.Nodes[i]
+		mapping, _ := reg.Lookup(n.ServiceID)
+		stated := ingest.CanvasServiceSettings(*n, mapping)
+		for _, s := range mapping.ServiceSettings {
+			if s.Default == "" || s.TrueWhenListed || stated[s.Key] != "" {
+				continue
+			}
+			settings := map[string]string{s.Key: s.Default}
+			for k, v := range stated {
+				settings[k] = v
+			}
+			n.ServiceSettings, stated = settings, settings
+			says[n.ID] += " The drawing does not state its " + strings.ReplaceAll(s.Key, "_", " ") + ", and AWS then takes " + s.Default + "."
+		}
+	}
+	return doc, says
 }
 
 // StartExport builds the repository and starts checking it.
@@ -164,7 +186,7 @@ func (s *Store) StartExport(ctx context.Context, sessionID string, in ExportRequ
 	if err != nil {
 		return ExportView{}, newAPIError(http.StatusUnprocessableEntity, "cannot_generate", "Preflight could not turn this design into code: %s", err.Error())
 	}
-	short, err := zonesShort(in.Canvas, bundle)
+	short, err := zonesShort(in.Canvas, bundle, reg)
 	if err != nil {
 		return ExportView{}, newAPIError(http.StatusInternalServerError, "provider_load_failed", "server: %s", err.Error())
 	}

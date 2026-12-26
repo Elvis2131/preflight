@@ -99,7 +99,7 @@ func withoutTargets(req server.ExportRequest) server.ExportRequest {
 // AWS refuses a load balancer or a database with subnets in one zone. The checks of the code cannot see that, so the export says it.
 func TestExport_SaysThatAPartStandsInTooFewZones(t *testing.T) {
 	store, _ := exportStore(t)
-	about := func(zoneOfTheSecond string) (needs []string) {
+	about := func(zoneOfTheSecond, kind string) (needs []string) {
 		req := template(t, "simple-aws-network")
 		req.PlanOnly = true
 		balancer, seen := "", map[string]bool{}
@@ -110,6 +110,9 @@ func TestExport_SaysThatAPartStandsInTooFewZones(t *testing.T) {
 		}
 		for i := range req.Canvas.Nodes {
 			n := &req.Canvas.Nodes[i]
+			if n.ID == balancer {
+				n.Sizing, n.ServiceSettings = map[string]string{"load_balancer_type": kind}, nil
+			}
 			for _, e := range req.Canvas.Edges {
 				if e.From == balancer && e.Type == core.EdgeTypeContainedIn && e.To == n.ID && n.ServiceID == "aws_subnet" {
 					if seen["one"] && zoneOfTheSecond != "" {
@@ -133,11 +136,18 @@ func TestExport_SaysThatAPartStandsInTooFewZones(t *testing.T) {
 		}
 		return needs
 	}
-	if got := about(""); len(got) != 0 {
-		t.Errorf("in two zones: %q", got)
-	}
-	if got := about("eu-west-1a"); len(got) != 1 || got[0] != "subnets in more zones. With one zone, everything is lost with it. AWS asks for more than one." {
-		t.Errorf("in one zone: %q", got)
+	const oneZone, twice = "other subnets. HTTPS entry point needs subnets in 2 zones, and it has one. With one zone, everything is lost with it. AWS asks for more than one.", "other subnets. HTTPS entry point has more than one subnet in the same zone. AWS takes one subnet in each zone."
+	for _, c := range []struct{ zone, kind, want string }{
+		{"", "application", ""},
+		{"", "", ""},
+		{"", "network", ""},
+		{"eu-west-1a", "application", oneZone},
+		{"eu-west-1a", "", oneZone + " The drawing does not state its load balancer type, and AWS then takes application."},
+		{"eu-west-1a", "network", twice}, // one zone is enough for it, and two subnets there are not
+	} {
+		if got := strings.Join(about(c.zone, c.kind), "|"); got != c.want {
+			t.Errorf("type %q, second subnet in %q:\n%q, want\n%q", c.kind, c.zone, got, c.want)
+		}
 	}
 }
 
