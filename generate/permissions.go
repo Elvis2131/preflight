@@ -58,8 +58,9 @@ func (c *structCtx) workOf(user core.CanvasNode) work {
 					started = true
 				}
 			}
-			// An arrow shows where data goes. What stands in a queue, a table or a bucket goes to who asks for it.
-			if !started && (e.Purpose != core.PurposeEvent || from.Type == core.NodeTypeQueueStream) {
+			// An arrow shows where data goes. What stands in a queue, a table or a bucket goes to who asks for it. A function
+			// is not asked for anything: it is the one that calls.
+			if !started && askedFor[wireKind[from.ServiceID]] && (e.Purpose != core.PurposeEvent || from.Type == core.NodeTypeQueueStream) {
 				call(from.ID)
 			}
 		}

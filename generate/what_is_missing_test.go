@@ -280,3 +280,23 @@ func TestGenerate_AnUnusedPartChangesNoAnswerAboutZones(t *testing.T) {
 		sameAnswers(t, doc, awsRegistry(t))
 	}
 }
+
+// An arrow into a function or a server from a function is a call to it. The one that is called needs no right to call back.
+func TestGenerate_ACalledPartDoesNotUseItsCaller(t *testing.T) {
+	doc := core.CanvasDocument{
+		Nodes: []core.CanvasNode{part("checkout", "aws_lambda_function", "Checkout"), part("receipts", "aws_lambda_function", "Receipts"), part("report", "aws_lambda_function", "Report"),
+			part("vm", "aws_instance", "Server"), part("r1", "aws_iam_role", "Receipts role"), part("r2", "aws_iam_role", "Server role"), tablePart("orders", "Orders")},
+		Edges: []core.CanvasEdge{
+			arrow("a", core.EdgeTypeRoutesTo, "checkout", "receipts", core.PurposeRequest), arrow("b", core.EdgeTypeRoutesTo, "checkout", "report", ""), arrow("c", core.EdgeTypeRoutesTo, "checkout", "vm", core.PurposeRequest),
+			line("d", core.EdgeTypeAuthenticatesVia, "receipts", "r1"), line("e", core.EdgeTypeAuthenticatesVia, "vm", "r2"), line("f", core.EdgeTypeReadsWrites, "orders", "receipts"),
+		},
+	}
+	b := bundleFor(t, doc)
+	got := reasons(b.Incomplete)
+	if !strings.Contains(got["r1"], "Receipts uses Orders") || strings.Contains(got["r1"], "Checkout") || got["r2"] != "" {
+		t.Errorf("the roles still need %q and %q, want only the table for Receipts", got["r1"], got["r2"])
+	}
+	if vars := variables(b); strings.Contains(vars, "use Checkout") || !strings.Contains(vars, "It has to let the function use Receipts and Report.") {
+		t.Errorf("the questions for the roles: %s", vars)
+	}
+}
