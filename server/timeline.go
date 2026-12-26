@@ -79,11 +79,13 @@ type RunEvent struct {
 	Stop   *StopEvent  `json:"stop,omitempty"`
 }
 
-// StopEvent marks the end of a local environment at the user's request. Everything before it
-// belongs to an environment that no longer exists; the runner's own sequence numbers start again
-// after it. Error is set when the runner could not confirm a clean removal.
+// StopEvent marks the end of a local environment, at the user's request or because the runner was
+// restarted and does not know it any more (Lost). Everything before it belongs to an environment that
+// no longer exists; the runner's own sequence numbers start again after it. Error is set when the
+// runner could not confirm a clean removal.
 type StopEvent struct {
 	Error string `json:"error,omitempty"`
+	Lost  bool   `json:"lost,omitempty"`
 }
 
 // CheckEvent is P1's static gate result for one submitted design.
@@ -415,10 +417,14 @@ func ProjectTimeline(events []RunEvent, history StepHistory) Timeline {
 		case ev.AI != nil:
 			attachAI(t, ev.AI, failuresByID)
 		case ev.Stop != nil:
+			lost := ev.Stop.Lost && (t.HasEnvironment || t.Status == RunRunning || t.Status == RunCancelling)
 			*t = *newTimeline()
 			gen, pendingGen, checkStarted, checkPassed, notBuilt = -1, -1, time.Time{}, time.Time{}, nil
 			failuresByID = map[string]failRef{}
 			t.Status, t.FinishedAt = RunStopped, ptr(ev.At)
+			if lost {
+				t.Notices = append(t.Notices, "Preflight was restarted, so the local environment is gone. Press Build locally to build it again.")
+			}
 			if ev.Stop.Error != "" {
 				t.Notices = append(t.Notices, "Preflight could not confirm that everything was removed. "+sentence(strings.TrimPrefix(ev.Stop.Error, "server: ")))
 			}

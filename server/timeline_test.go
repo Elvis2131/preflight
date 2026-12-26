@@ -408,6 +408,13 @@ func TestTimeline_AStopMarkerEndsTheEnvironment_AndLaterEventsStartFresh(t *test
 	if tl.Status != server.RunRunning || tl.Nodes["a"].State != "" {
 		t.Errorf("a new environment after a stop must not inherit the old one: %+v", tl)
 	}
+	events[2].Stop = &server.StopEvent{Lost: true}
+	if tl = server.ProjectTimeline(events[1:3], nil); len(tl.Notices) != 1 || !strings.Contains(tl.Notices[0], "is gone") {
+		t.Errorf("an environment that was lost: %v", tl.Notices)
+	}
+	if tl = server.ProjectTimeline(events[2:3], nil); len(tl.Notices) != 0 {
+		t.Errorf("there was no environment to lose: %v", tl.Notices)
+	}
 	events[2].Stop = &server.StopEvent{Error: "docker said no"}
 	if tl = server.ProjectTimeline(events[:3], nil); len(tl.Notices) != 1 || !strings.Contains(tl.Notices[0], "Docker said no") {
 		t.Errorf("a failed cleanup must be said, not hidden: %v", tl.Notices)

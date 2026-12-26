@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -610,6 +611,58 @@ func TestLocal_AfterStopTheTimelineSaysStopped_AndANewBuildIsFollowedFromTheStar
 	fr.push(server.LabEvent{Generation: 1, Phase: "preflight", Step: "prepare_infra", StepStatus: "running", Message: "x"},
 		server.LabEvent{Generation: 1, Phase: "ready", Message: "ready"})
 	waitFor(t, "the second environment to be seen", func() bool { return view(t, store, "s").Timeline.Status == server.RunReady })
+}
+
+// The runner was restarted. It knows nothing of the environment it had, and numbers its events from 1 again. The next build is
+// followed from its first event, and the end of the earlier one is not taken for its end.
+func TestLocal_AfterTheRunnerWasRestarted_ANewBuildIsFollowedFromTheStart(t *testing.T) {
+	fr := &fakeLocalRunner{}
+	store := localStore(t, fr)
+	submit := func() {
+		t.Helper()
+		if err := store.SubmitLocal(context.Background(), "s", server.LocalSubmit{Canvas: goodDesign()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	submit()
+	fr.push(server.LabEvent{Generation: 1, Phase: "preflight", Step: "prepare_infra", StepStatus: "running", Message: "x"},
+		server.LabEvent{Generation: 1, Phase: "planned", NodeID: "jobs", Total: 1, Message: "x"},
+		server.LabEvent{Generation: 1, Phase: "failed", Message: "x", Error: &server.LabEventError{Code: "docker_stopped", Detail: "x"}})
+	waitFor(t, "the first build to fail", func() bool { return view(t, store, "s").Timeline.Status == server.RunFailed })
+
+	fr.mu.Lock()
+	fr.events, fr.gone = nil, true
+	fr.mu.Unlock()
+	submit()
+	fr.mu.Lock()
+	fr.gone = false
+	fr.mu.Unlock()
+	fr.push(server.LabEvent{Generation: 1, Phase: "preflight", Step: "prepare_infra", StepStatus: "running", Message: "x"},
+		server.LabEvent{Generation: 1, Phase: "ready", Message: "ready"})
+	waitFor(t, "the second build to be seen", func() bool { return view(t, store, "s").Timeline.Status == server.RunReady })
+	if v := view(t, store, "s"); !v.Active || len(v.Timeline.Notices) != 0 {
+		t.Errorf("the second build: active %v, notices %v", v.Active, v.Timeline.Notices)
+	}
+}
+
+// The runner was restarted while its environment was shown. It is gone, so the timeline does not go on to say it is there, and
+// edits do not build it again by themselves.
+func TestLocal_AnEnvironmentTheRunnerLostIsNotShownAsThere(t *testing.T) {
+	fr := &fakeLocalRunner{}
+	store := localStore(t, fr)
+	if err := store.SubmitLocal(context.Background(), "s", server.LocalSubmit{Canvas: goodDesign()}); err != nil {
+		t.Fatal(err)
+	}
+	fr.push(server.LabEvent{Generation: 1, Phase: "ready", Message: "ready"})
+	waitFor(t, "ready", func() bool { return view(t, store, "s").Timeline.Status == server.RunReady })
+	fr.mu.Lock()
+	fr.events, fr.gone = nil, true
+	fr.mu.Unlock()
+	waitFor(t, "the environment to be gone", func() bool { return !view(t, store, "s").Timeline.HasEnvironment })
+	v := view(t, store, "s")
+	if want := "Preflight was restarted, so the local environment is gone. Press Build locally to build it again."; v.Active || v.Timeline.Status != server.RunStopped || !slices.Equal(v.Timeline.Notices, []string{want}) {
+		t.Errorf("active %v, status %q, notices %q", v.Active, v.Timeline.Status, v.Timeline.Notices)
+	}
 }
 
 // Docker is not running: the person hears it before anything else, and nothing is stored that looks like a failed design.

@@ -324,6 +324,9 @@ func (s *Store) SubmitLocal(ctx context.Context, sessionID string, in LocalSubmi
 	if err := s.EnsureSession(sessionID); err != nil {
 		return err
 	}
+	if s.runnerForgot(ctx, sessionID) {
+		s.endLost(ctx, sessionID, func() bool { return s.lastRunnerSeq(sessionID) > 0 })
+	}
 	_, _ = s.AppendRunEvent(sessionID, RunEvent{Source: "p1", Check: &CheckEvent{Status: "running"}})
 	problems, bundle, err := GateLocalDesign(in.Canvas)
 	if err != nil {
@@ -414,6 +417,41 @@ func (s *Store) StopLocal(ctx context.Context, sessionID string) error {
 	return err
 }
 
+// runnerForgot reports whether the runner does not know the session whose events are stored: it was
+// restarted, and will number the next ones from 1 again.
+func (s *Store) runnerForgot(ctx context.Context, sessionID string) bool {
+	after := s.lastRunnerSeq(sessionID)
+	if after == 0 {
+		return false
+	}
+	resp, err := s.runnerReq(ctx, http.MethodGet, fmt.Sprintf("/v1/local/sessions/%s/events?after=%d&waitMs=0", sessionID, after), nil)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	var got runnerEvents
+	return resp.StatusCode == http.StatusOK && json.NewDecoder(resp.Body).Decode(&got) == nil && got.Gone
+}
+
+// endLost ends the stored stream of a session the runner has forgotten, and the pump that follows it.
+// still is asked under the lock, so that a build and the pump of the one before it do not both do this.
+func (s *Store) endLost(ctx context.Context, sessionID string, still func() bool) {
+	ls := s.local().session(sessionID)
+	ls.mu.Lock()
+	if ctx.Err() != nil || !still() {
+		ls.mu.Unlock()
+		return
+	}
+	s.setLocalActive(sessionID, false)
+	_, _ = s.AppendRunEvent(sessionID, RunEvent{Source: "p1", Stop: &StopEvent{Lost: true}})
+	if ls.cancel != nil {
+		ls.cancel()
+		ls.cancel = nil
+	}
+	ls.mu.Unlock()
+	ls.notify()
+}
+
 // ---- the pump ------------------------------------------------------------------------
 
 func (s *Store) startPump(sessionID string) {
@@ -489,6 +527,8 @@ func (s *Store) pump(ctx context.Context, sessionID string, ls *localSession) {
 			ls.notify()
 		}
 		if batch.Gone {
+			// Not because the person stopped it: then it would not be active.
+			s.endLost(ctx, sessionID, func() bool { v, err := s.LocalViewFor(sessionID); return err == nil && v.Active })
 			return
 		}
 	}

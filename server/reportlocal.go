@@ -55,7 +55,11 @@ func (s *Store) BuildLocalRunSection(sessionID string) (core.ReportLocalRun, boo
 	any := false
 
 	// Build.
-	if events, err := s.ListRunEvents(sessionID); err == nil && len(events) > 0 {
+	events, err := s.ListRunEvents(sessionID)
+	for len(events) > 0 && events[len(events)-1].Stop != nil && events[len(events)-1].Stop.Lost {
+		events = events[:len(events)-1] // that the runner was restarted later takes nothing away from what was built
+	}
+	if err == nil && len(events) > 0 {
 		tl := ProjectTimeline(events, nil)
 		if tl.Status != RunIdle {
 			any = true
