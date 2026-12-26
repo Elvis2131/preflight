@@ -40,6 +40,7 @@ import (
 	"preflight/generate"
 	"preflight/providers"
 	"preflight/validate"
+	"preflight/validate/plugincache"
 )
 
 // Phase is one step of the lifecycle, as the canvas shows it.
@@ -229,6 +230,7 @@ type Lab struct {
 	FlociImage   string        // default validate.FlociImage()
 	FlociVersion string        // default validate.FlociVersion()
 	Runner       Runner        // default ExecRunner{}
+	PluginCache  string        // shared plugin folder for tofu init; default the user's, with the real Runner only
 	HTTP         *http.Client  // default a client with a 5s timeout
 	Emit         func(Event)   // receives every event, in Seq order; may be nil
 	// ExternalEndpoint, when set, is a Floci server the user named (PC-181): the lab applies to it
@@ -239,7 +241,9 @@ type Lab struct {
 	// the design. A non-nil error blocks the whole run before a bundle is written, a
 	// container started or a tofu command run. Floci and apply errors are the second gate.
 	StaticCheck func(ctx context.Context) error
-	Now         func() time.Time
+	// AfterGuard, when set, is called once the guard has passed, before anything is created. It must not block.
+	AfterGuard func()
+	Now        func() time.Time
 	// Untried are the resource types whose refusal does not end the run (left_out.go); nil means the provider's list.
 	Untried map[string]providers.UntriedLocally
 
@@ -253,6 +257,7 @@ type Lab struct {
 	fixDir    string          // working directory of the stand-ins stage; "" when none ran
 	fixDone   bool            // the stand-ins apply ran, so there may be something to destroy
 	declared  map[string]bool // variables the bundle declares; decides which -var flags are passed
+	tofu      string          // the version that OpenTofu reported; "" when it did not
 }
 
 // NewLab returns a Lab with production defaults.
@@ -278,6 +283,10 @@ func (l *Lab) defaults() {
 	}
 	if l.Runner == nil {
 		l.Runner = ExecRunner{}
+	}
+	// A test's runner never touches the user's own cache.
+	if _, real := l.Runner.(ExecRunner); real && l.PluginCache == "" {
+		l.PluginCache = plugincache.DefaultDir()
 	}
 	if l.HTTP == nil {
 		l.HTTP = &http.Client{Timeout: 5 * time.Second}
@@ -477,6 +486,11 @@ func (l *Lab) Up(ctx context.Context, b generate.Bundle) (*Result, error) {
 		return nil, l.fail(CodeInternal, "", "could not write the provider override", err)
 	}
 
+	if l.AfterGuard != nil {
+		l.AfterGuard()
+	}
+	l.tofu = plugincache.Version(ctx, l.Runner, dir, env, l.TofuBin)
+
 	// 3b. Stand-ins, then the inputs file (which needs their IDs).
 	if fx.Any() {
 		ids, err := l.applyFixtures(ctx, fx, override, env, scrub)
@@ -500,18 +514,10 @@ func (l *Lab) Up(ctx context.Context, b generate.Bundle) (*Result, error) {
 		}
 	}
 
-	// 4. OpenTofu: record the version, init, apply.
-	res := &Result{Endpoint: endpoint, FlociVersion: l.FlociVersion, Inputs: filled}
-	var ver bytes.Buffer
-	if err := l.Runner.Run(ctx, dir, env, &ver, l.TofuBin, "version", "-json"); err == nil {
-		var v struct {
-			Version string `json:"terraform_version"`
-		}
-		_ = json.Unmarshal(ver.Bytes(), &v)
-		res.TofuVersion = v.Version
-	}
+	// 4. OpenTofu: init, apply.
+	res := &Result{Endpoint: endpoint, FlociVersion: l.FlociVersion, TofuVersion: l.tofu, Inputs: filled}
 	l.emit(Event{Phase: PhasePreflight, Message: "Preparing OpenTofu " + res.TofuVersion})
-	if err := l.Runner.Run(ctx, dir, env, io.Discard, l.TofuBin, "init", "-input=false", "-no-color"); err != nil {
+	if err := l.init(ctx, dir, env); err != nil {
 		return nil, l.initFailed("OpenTofu init failed: ", err, scrub)
 	}
 
@@ -623,6 +629,23 @@ func (l *Lab) streamApply(r io.Reader, nodeByAddr map[string]string, done int) {
 	_, _ = io.Copy(io.Discard, r) // never block the writer
 }
 
+// init runs tofu init in dir, with the shared plugin folder when that works. It may reach the registry,
+// so it only ever runs after the guard.
+func (l *Lab) init(ctx context.Context, dir string, env []string) error {
+	return plugincache.Init(ctx, l.Runner, l.PluginCache, dir, env, io.Discard, l.TofuBin, l.tofu, "-input=false", "-no-color")
+}
+
+// destroy runs tofu destroy in dir. The provider may be a link into the shared plugin folder, which can
+// have been emptied since Up; then it is fetched again first.
+func (l *Lab) destroy(ctx context.Context, dir string, env []string, vars ...string) error {
+	if plugincache.Missing(dir) {
+		if err := plugincache.Reinit(ctx, l.Runner, dir, env, l.TofuBin, "-input=false", "-no-color"); err != nil {
+			return err
+		}
+	}
+	return l.Runner.Run(ctx, dir, env, io.Discard, l.TofuBin, append([]string{"destroy", "-auto-approve", "-input=false", "-no-color"}, vars...)...)
+}
+
 // Down destroys what Up applied and removes the Floci container and working
 // directory. It is safe after a failed Up and safe to call more than once.
 func (l *Lab) Down(ctx context.Context) error {
@@ -650,7 +673,7 @@ func (l *Lab) Down(ctx context.Context) error {
 		env := Env(l.Region)
 		if err := Check(ctx, l.HTTP, GuardInput{Endpoint: endpoint, Env: env, BundleDir: dir, FlociVersion: l.FlociVersion, External: external}); err != nil {
 			destroyErr = l.fail(CodeGuardRefused, "", err.Error(), err)
-		} else if err := l.Runner.Run(ctx, dir, env, io.Discard, l.TofuBin, append([]string{"destroy", "-auto-approve", "-input=false", "-no-color"}, targetVars(endpoint, declared)...)...); err != nil {
+		} else if err := l.destroy(ctx, dir, env, targetVars(endpoint, declared)...); err != nil {
 			destroyErr = l.fail(CodeDestroyFailed, "", "OpenTofu destroy failed: "+applyerr.NewScrubber(nil).Scrub(lastLines(stderrOf(err), 5))+remain, err)
 		}
 	}
@@ -658,7 +681,7 @@ func (l *Lab) Down(ctx context.Context) error {
 		// The stand-ins go after the bundle, which may still refer to them.
 		env := Env(l.Region)
 		if err := Check(ctx, l.HTTP, GuardInput{Endpoint: endpoint, Env: env, BundleDir: dir, FlociVersion: l.FlociVersion, External: external}); err == nil {
-			if err := l.Runner.Run(ctx, fixDir, env, io.Discard, l.TofuBin, "destroy", "-auto-approve", "-input=false", "-no-color"); err != nil {
+			if err := l.destroy(ctx, fixDir, env); err != nil {
 				destroyErr = l.fail(CodeDestroyFailed, "", "OpenTofu destroy failed for the local stand-ins: "+applyerr.NewScrubber(nil).Scrub(lastLines(stderrOf(err), 5))+remain, err)
 			}
 		}
@@ -720,7 +743,7 @@ func (l *Lab) applyFixtures(ctx context.Context, fx Fixtures, override []byte, e
 	if err := os.WriteFile(filepath.Join(fixDir, "fixtures.tf"), fx.HCL(), 0o600); err != nil {
 		return nil, l.fail(CodeInternal, "", "could not write the stand-ins", err)
 	}
-	if err := l.Runner.Run(ctx, fixDir, env, io.Discard, l.TofuBin, "init", "-input=false", "-no-color"); err != nil {
+	if err := l.init(ctx, fixDir, env); err != nil {
 		return nil, l.initFailed("OpenTofu init failed for the local stand-ins: ", err, scrub)
 	}
 	l.mu.Lock()
@@ -798,7 +821,7 @@ func waitHealthy(ctx context.Context, c *http.Client, endpoint string, timeout t
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(500 * time.Millisecond):
+		case <-time.After(100 * time.Millisecond):
 		}
 	}
 }

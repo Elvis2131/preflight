@@ -125,6 +125,8 @@ func (f Fixtures) Any() bool { return f.Zone || f.EIPs > 0 }
 func (f Fixtures) HCL() []byte {
 	var b bytes.Buffer
 	b.WriteString("# Written by Preflight's local lab (PC-179). Local stand-ins the design does not state.\n")
+	// The same provider as the design's own bundle; without this, OpenTofu fetches the newest one as well.
+	b.WriteString("terraform {\n  required_providers {\n    aws = {\n      source  = \"hashicorp/aws\"\n      version = \"~> 5.0\"\n    }\n  }\n}\n\n")
 	if f.Zone {
 		fmt.Fprintf(&b, "resource \"aws_route53_zone\" \"zone\" {\n  name = %q\n}\n\noutput \"zone\" {\n  value = aws_route53_zone.zone.zone_id\n}\n\n", fixtureZoneName)
 	}

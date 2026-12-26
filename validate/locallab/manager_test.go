@@ -725,3 +725,70 @@ func TestManager_Stage_CancelWhileTheStageRunsStopsItAndCleansUp(t *testing.T) {
 		t.Error("the cancelled build's Floci was not removed")
 	}
 }
+
+// earlyStage is a Stage that has something to do while the infrastructure is being created.
+type earlyStage struct {
+	fakeStage
+	began, ended chan struct{}
+}
+
+func (e *earlyStage) Prepare(ctx context.Context) func() {
+	close(e.began)
+	go func() { <-ctx.Done(); close(e.ended) }()
+	return func() { <-e.ended }
+}
+
+// The early work starts once the guard has passed, while the apply runs, and ends with a build that fails.
+func TestManager_Stage_PreparesDuringTheApply_AndStopsWithAFailedBuild(t *testing.T) {
+	h := newMgr(t)
+	st := &earlyStage{began: make(chan struct{}), ended: make(chan struct{})}
+	h.r.apply = func(context.Context, int, io.Writer) error {
+		select {
+		case <-st.began:
+		case <-time.After(5 * time.Second):
+			t.Error("nothing was prepared while the apply ran")
+		}
+		return errors.New("exit status 1")
+	}
+	h.m.Submit(h.stagedDesign(st))
+	h.waitFor(PhaseTornDown, 1)
+	select {
+	case <-st.ended:
+	default:
+		t.Error("the early work outlived the build that failed")
+	}
+	if st.runs != 0 {
+		t.Error("the stage ran although the apply failed")
+	}
+}
+
+// The early work can reach the network, so a build that the guard refuses never starts it.
+func TestManager_Stage_PreparesNothingWhenTheGuardRefuses(t *testing.T) {
+	h := newMgr(t)
+	h.m.NewLab = func(runID string, emit func(Event)) *Lab {
+		l := NewLab(runID, emit)
+		l.Runner, l.Port, l.StartTimeout = h.r, fakeFloci(t, "9.9.9", FlociAccount), 5*time.Second
+		return l
+	}
+	st := &earlyStage{began: make(chan struct{}), ended: make(chan struct{})}
+	h.m.Submit(h.stagedDesign(st))
+	h.waitFor(PhaseTornDown, 1)
+	select {
+	case <-st.began:
+		t.Error("the early work began although the guard refused")
+	default:
+	}
+}
+
+// The first build was asked for with a press of a button: it does not wait for more edits.
+func TestManager_TheFirstBuildDoesNotWaitForAPause(t *testing.T) {
+	h := newMgr(t)
+	h.m.Debounce = time.Hour
+	h.m.Submit(h.design())
+	h.waitFor(PhaseReady, 1)
+	h.m.Submit(h.design())
+	time.Sleep(3 * firstDelay)
+	if n := h.r.count("docker", "run"); n != 1 {
+		t.Errorf("%d builds; an edit of a running environment waits for the pause", n)
+	}
+}
