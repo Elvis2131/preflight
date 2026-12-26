@@ -32,6 +32,7 @@ import (
 	"preflight/applyerr"
 	"preflight/generate"
 	"preflight/validate/locallab"
+	"preflight/validate/plugincache"
 )
 
 // Status of one step.
@@ -88,7 +89,8 @@ type Options struct {
 	Labels map[string]string
 	// ExternalEndpoint, if set, is the Floci server to apply to instead of a container.
 	ExternalEndpoint string
-	// PluginCache is shared by the tools so the AWS provider is downloaded once.
+	// PluginCache is the shared plugin folder (validate/plugincache), so that the AWS provider is not
+	// fetched again for every check; "" means none.
 	PluginCache string
 	// RunID names the lab's container.
 	RunID string
@@ -200,12 +202,8 @@ func Start(parent context.Context, files map[string][]byte, o Options) (*Gate, e
 	return g, nil
 }
 
-func (o Options) env(dir string) []string {
-	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "TF_IN_AUTOMATION=1", "TF_INPUT=0", "CHECKPOINT_DISABLE=1", "AWS_EC2_METADATA_DISABLED=true"}
-	if o.PluginCache != "" {
-		env = append(env, "TF_PLUGIN_CACHE_DIR="+o.PluginCache)
-	}
-	return env
+func toolEnv(dir string) []string {
+	return []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "TF_IN_AUTOMATION=1", "TF_INPUT=0", "CHECKPOINT_DISABLE=1", "AWS_EC2_METADATA_DISABLED=true"}
 }
 
 func trimmed(s string) string {
@@ -239,7 +237,7 @@ func (g *Gate) run(ctx context.Context, files map[string][]byte, o Options) {
 			return
 		}
 	}
-	env := o.env(dir)
+	env := toolEnv(dir)
 
 	// 1. Each tool through the same four steps.
 	for _, tool := range []string{"tofu", "terraform"} {
@@ -269,7 +267,14 @@ func (g *Gate) run(ctx context.Context, files map[string][]byte, o Options) {
 			}
 			var out bytes.Buffer
 			began := time.Now()
-			if err := o.Runner.Run(ctx, dir, env, &out, tool, st.args...); err != nil {
+			run := func() error { return o.Runner.Run(ctx, dir, env, &out, tool, st.args...) }
+			if st.id == "init" {
+				run = func() error {
+					freshFolder(dir, files)
+					return plugincache.Init(ctx, o.Runner, o.PluginCache, dir, env, &out, tool, plugincache.Version(ctx, o.Runner, dir, env, tool), st.args[1:]...)
+				}
+			}
+			if err := run(); err != nil {
 				g.failed(i, o, display, st.id, out.String(), time.Since(began))
 				if st.id == "init" {
 					failed = true // validate and test need an initialised directory
@@ -296,6 +301,15 @@ func (g *Gate) run(ctx context.Context, files map[string][]byte, o Options) {
 
 	// 3. A fresh Floci.
 	g.applyToFloci(ctx, files, o)
+}
+
+// freshFolder removes what the tool before this one left in the working copy. The two tools fetch from
+// different registries, so nothing of it is of use, and a lock file of the export itself stays.
+func freshFolder(dir string, files map[string][]byte) {
+	_ = os.RemoveAll(filepath.Join(dir, ".terraform"))
+	if _, own := files[".terraform.lock.hcl"]; !own {
+		_ = os.Remove(filepath.Join(dir, ".terraform.lock.hcl"))
+	}
 }
 
 // labApply applies the export's resource code to a fresh local AWS through the lab.

@@ -37,6 +37,9 @@ func (f *fakeRunner) Run(_ context.Context, dir string, env []string, out io.Wri
 		})
 	}
 	f.mu.Unlock()
+	if strings.HasSuffix(key, " version -json") {
+		io.WriteString(out, `{"terraform_version":"1.13.1"}`)
+	}
 	for sub, text := range f.fail {
 		if strings.Contains(key, sub) {
 			io.WriteString(out, text)
@@ -117,8 +120,14 @@ func TestGate_NoCloudCredentialsReachAnyTool(t *testing.T) {
 	t.Setenv("AWS_ACCESS_KEY_ID", "AKIAREALLOOKINGKEY123")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "supersecret")
 	t.Setenv("AWS_PROFILE", "prod")
+	t.Setenv("TF_PLUGIN_CACHE_DIR", "/somebody/elses")
+	cache := filepath.Join(t.TempDir(), "cache")
+	files := export()
+	for name := range files {
+		files[name] = nil // readable as HCL, so that the check knows which provider is asked for
+	}
 	fr := &fakeRunner{}
-	g, _ := Start(context.Background(), export(), Options{Runner: fr, LookPath: found, Apply: okApply, PluginCache: "/cache"})
+	g, _ := Start(context.Background(), files, Options{Runner: fr, LookPath: found, Apply: okApply, PluginCache: cache})
 	wait(t, g)
 	for _, c := range fr.calls {
 		for _, bad := range []string{"AKIAREAL", "supersecret", "AWS_PROFILE", "AWS_ACCESS_KEY_ID"} {
@@ -126,8 +135,9 @@ func TestGate_NoCloudCredentialsReachAnyTool(t *testing.T) {
 				t.Errorf("a credential variable reached a tool: %q in %s", bad, c)
 			}
 		}
-		if !strings.Contains(c, "TF_PLUGIN_CACHE_DIR=/cache") {
-			t.Errorf("the shared plugin cache was not used: %s", c)
+		// The shared plugin folder is Preflight's own, and only an init gets it.
+		if init := strings.Contains(c, " init "); init != strings.Contains(c, "TF_PLUGIN_CACHE_DIR="+cache) || strings.Contains(c, "/somebody/elses") {
+			t.Errorf("the shared plugin folder is not as it should be: %s", c)
 		}
 	}
 }

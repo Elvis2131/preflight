@@ -85,7 +85,8 @@ var passthrough = []string{"PATH", "HOME", "TMPDIR"}
 
 // Env returns the complete environment for every child process on the local path
 // (tofu, and anything it spawns). It is built from scratch: the parent's AWS_*
-// variables, profiles and session tokens are never copied, whatever is set.
+// variables, profiles and session tokens are never copied, whatever is set. Preflight adds
+// one variable itself, to `tofu init` only: the shared plugin folder (validate/plugincache).
 func Env(region string) []string {
 	env := make([]string, 0, len(passthrough)+8)
 	for _, k := range passthrough {

@@ -11,6 +11,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,6 +23,7 @@ import (
 	"preflight/golden/templates"
 	awsprovider "preflight/providers/aws"
 	"preflight/validate"
+	"preflight/validate/plugincache"
 )
 
 // fakeRunner records every command and answers tofu with canned output.
@@ -228,6 +231,42 @@ func TestLab_TofuNeverSeesParentCredentials(t *testing.T) {
 		if strings.Contains(strings.Join(env, "\n"), "AKIAPLANTED") {
 			t.Errorf("tofu %s inherited the parent's access key", sub)
 		}
+	}
+}
+
+// The shared plugin folder is the one variable that Preflight adds, to init only: for the design and for
+// the stand-ins. The parent's own setting never gets through.
+func TestLab_OnlyInitGetsThePluginFolder_AndItIsPreflightsOwn(t *testing.T) {
+	t.Setenv(plugincache.EnvVar, "/planted/plugins")
+	r := &fakeRunner{applyOut: applyOK}
+	l, _ := newTestLab(t, r, fakeFloci(t, validate.FlociVersion(), FlociAccount))
+	l.PluginCache = filepath.Join(t.TempDir(), "plugins")
+	if _, err := l.Up(context.Background(), testBundle(s3Bundle)); err != nil {
+		t.Fatal(err)
+	}
+	l.Down(context.Background())
+	for _, sub := range []string{"version", "init", "apply", "output", "destroy"} {
+		env, ok := r.envs[sub]
+		if !ok {
+			t.Fatalf("tofu %s did not run", sub)
+		}
+		want := Env("us-east-1")
+		if sub == "init" {
+			want = append(want, plugincache.EnvVar+"="+l.PluginCache)
+		}
+		if !slices.Equal(env, want) {
+			t.Errorf("tofu %s ran with %v; want %v", sub, env, want)
+		}
+	}
+}
+
+// Tests that replace the runner must never reach the cache of the person who runs them.
+func TestLab_TheUsersOwnPluginFolderIsForTheRealRunnerOnly(t *testing.T) {
+	fake, real := &Lab{Runner: &fakeRunner{}}, &Lab{}
+	fake.defaults()
+	real.defaults()
+	if fake.PluginCache != "" || real.PluginCache != plugincache.DefaultDir() {
+		t.Errorf("fake %q, real %q", fake.PluginCache, real.PluginCache)
 	}
 }
 
