@@ -59,18 +59,33 @@ export function shareOn(part: Rect, box: Rect): number {
 // THE rule. A part is in every subnet that a third of it or more lies on, and in the one VPC that most of it lies on,
 // from a third as well. A load balancer laid across two subnets is so in both, and a corner that sticks out changes nothing.
 const ENOUGH = 1 / 3 - 1e-9;
+// Two subnets drawn by hand often stand further apart than Arrange puts them, and then a third of a card cannot lie on
+// each. A part that bridges the space between them is in both when each has at least three eighths of what can lie on
+// them, and enough to be seen.
+const OF_THE_REST = 3 / 8;
+export const SEEN = 12; // px of a card on a box
+
+const bridges = (part: Rect, a: Rect, b: Rect): boolean => (["x", "y"] as const).some((from) => {
+  const size = from === "x" ? "w" : "h", [p, q] = a[from] <= b[from] ? [a, b] : [b, a];
+  const end = part[from] + part[size], gap = q[from] - p[from] - p[size];
+  if (gap < 0 || p[from] + p[size] - part[from] < SEEN || end - q[from] < SEEN) return false;
+  const enough = Math.min(ENOUGH, OF_THE_REST * (1 - gap / part[size]) - 1e-9);
+  return shareOn(part, a) >= enough && shareOn(part, b) >= enough;
+});
 
 export interface Under { subnets: string[]; vpc: string | null }
 export const NOWHERE: Under = { subnets: [], vpc: null };
 
-function under(share: (box: Part) => number, drawn: Part[], self?: string): Under {
-  const on = (rank: number) => drawn.filter((b) => b.id !== self && containerRank(b.data.serviceID) === rank)
-    .map((b) => ({ id: b.id, share: share(b) })).filter((b) => b.share >= ENOUGH).sort((a, b) => b.share - a.share);
-  return { subnets: on(2).map((b) => b.id), vpc: on(1)[0]?.id ?? null };
+const byShare = (drawn: Part[], share: (box: Part) => number) => drawn.map((b) => ({ id: b.id, at: rectOf(b), share: share(b) })).filter((b) => b.share > 0).sort((a, b) => b.share - a.share);
+const boxesOf = (drawn: Part[], rank: number, self?: string) => drawn.filter((b) => b.id !== self && containerRank(b.data.serviceID) === rank);
+
+export function boxesUnder(part: Part, drawn: Part[], at: Rect = rectOf(part)): Under {
+  const on = (rank: number) => byShare(boxesOf(drawn, rank, part.id), (b) => shareOn(at, rectOf(b))), subnets = on(2), [vpc] = on(1);
+  return { subnets: subnets.filter((b) => b.share >= ENOUGH || subnets.some((other) => other !== b && bridges(at, b.at, other.at))).map((b) => b.id), vpc: vpc?.share >= ENOUGH ? vpc.id : null };
 }
 
-export const boxesUnder = (part: Part, drawn: Part[], at: Rect = rectOf(part)): Under => under((b) => shareOn(at, rectOf(b)), drawn, part.id);
-
 // Something new is dropped where the mouse points, and the box under the mouse is the one that is meant.
-export const boxesAt = (p: { x: number; y: number }, drawn: Part[]): Under =>
-  under((b) => holds(rectOf(b), { ...p, w: 0, h: 0 }) ? 1 : 0, drawn);
+export function boxesAt(p: { x: number; y: number }, drawn: Part[]): Under {
+  const on = (rank: number) => boxesOf(drawn, rank).filter((b) => holds(rectOf(b), { ...p, w: 0, h: 0 })).map((b) => b.id);
+  return { subnets: on(2), vpc: on(1)[0] ?? null };
+}

@@ -1,7 +1,7 @@
 import { CARD_WIDTH, containerRank, rectOf } from "./containment";
-import { roomFor, withLaid, type Laid } from "./boxRoom";
+import { putRight, roomFor, withLaid, type Laid } from "./boxRoom";
 import { arrangeNetwork, readable, stepsOf } from "./networkLayout";
-import { placeOf } from "./placement";
+import { heightsOf, placeOf } from "./placement";
 import { isLinkable } from "./appLink";
 import { attachedResources, isConfigurationNode, SPECS, visibleServiceNodes, type Outside, type ServiceEdge, type ServiceNode } from "./serviceConfiguration";
 
@@ -54,6 +54,16 @@ export function openView(nodes: ServiceNode[], edges: ServiceEdge[], choice: boo
   return { network, nodes: network ? withNetwork.map((n, i) => ({ ...n, data: { ...n.data, servicePosition: plain[i] } })) : nodes.map((n, i) => ({ ...n, position: plain[i] })) };
 }
 
+// straightened puts right the cards that stand outside the subnets they are in, on a drawing with its network that comes
+// back as it was stored. A version from before could not lay a card across subnets that stand a little apart. Everything
+// else stays where it is, and when there is nothing to put right these are the same nodes.
+export function straightened(nodes: ServiceNode[], edges: ServiceEdge[], outside: Outside): ServiceNode[] {
+  // Nothing was measured in this view yet.
+  const seen = nodes.map((n) => containerRank(n.data.serviceID) > 0 || isConfigurationNode(n) ? n : { ...n, measured: { width: CARD_WIDTH, height: heightsOf({ ...n, measured: undefined }, { nodes, edges })[0] } });
+  const laid = putRight({ nodes: seen, edges }, visibleServiceNodes(seen, true, edges), outside);
+  return laid.size > 0 ? withLaid(nodes, laid) : nodes;
+}
+
 // switchView goes from one view to the other. A view that was seen before comes back as it was. What is new in the design
 // since then, or has another place in it, is put where it belongs. Without the network for the first time, the services
 // stay where they are.
@@ -67,7 +77,7 @@ export function switchView(nodes: ServiceNode[], edges: ServiceEdge[], network: 
   const back = kept.map((n) => { const at = seen(n) ?? (drawn.includes(n) ? { x: rightmost + 84, y: fresh++ * ROW } : n.position); return { ...n, position: { x: at.x, y: at.y } }; });
   if (!network) return back;
   const shown = visibleServiceNodes(back, true), elsewhere = shown.filter((n) => n.data.networkPosition?.place !== placeNow(n));
-  return withLaid(back, roomFor(elsewhere.map((n) => n.id), { nodes: back, edges }, shown, { drop: false, outside }));
+  return straightened(withLaid(back, roomFor(elsewhere.map((n) => n.id), { nodes: back, edges }, shown, { drop: false, outside })), edges, outside);
 }
 
 const KEY = "preflight-network";

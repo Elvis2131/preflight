@@ -1,3 +1,4 @@
+import { labelForService } from "./awsIcons";
 import { boxesUnder, containerRank, NOWHERE, rectOf, right, type Under } from "./containment";
 import { attachedResources, configurationSpecs, isConfigurationNode, isVPCEndpoint, replaceAttachment, SPECS, type Outside, type ServiceEdge, type ServiceNode } from "./serviceConfiguration";
 
@@ -195,6 +196,15 @@ export function droppedWords(node: ServiceNode, dropped: Dropped, nameOf: NameOf
   return null;
 }
 
+// The one line after another place was chosen in the settings, or null when the place is the same.
+export function chosenWords(node: ServiceNode, was: Design, now: Design, nameOf: NameOf): string | null {
+  const old = placeOf(node.id, was), next = placeOf(node.id, now), into = asRead(next.subnets, now.nodes);
+  if (same(old.subnets, next.subnets) && (into.length > 0 || old.vpc === next.vpc)) return null;
+  if (takes(node) === "nothing") return `The subnets of ${nameOf(node.id)} are ${into.length ? listed(into.map(nameOf)) : "not chosen"} now.`;
+  const all = (p: Place) => p.subnets.length ? p.subnets : p.vpc ? [p.vpc] : [];
+  return droppedWords(node, { edges: now.edges, into: into.length ? into : all(next), outOf: asRead(all(old), now.nodes), released: [], staysOutside: null }, nameOf);
+}
+
 // The one line after a drop of several parts.
 export function dropsInWords(drops: Drop[], nameOf: NameOf): string | null {
   const lines = drops.flatMap(({ node, dropped }) => droppedWords(node, dropped, nameOf) ?? []);
@@ -216,6 +226,16 @@ const LINE = 34;
 const COUNTS = 38; // the same when it says only how many there are, in narrower letters
 const NAME = 60; // the part of a card with its name
 
+// How tall a card is without the words about its place: at least, by what else it says, and as it was measured, less the
+// most those words can take. Whether they are needed is decided by both and never by the height as it is now: a card that
+// is taller for its words could need them for being taller, and one without them for being shorter.
+export function heightsOf(node: ServiceNode, { nodes, edges }: Design): [number, number] {
+  const { id, data } = node, uses = [SPECS.security_groups, SPECS.iam_role].some((spec) => attachedResources(id, spec, nodes, edges).length > 0);
+  const ownName = data.serviceID && data.label === labelForService(data.serviceID);
+  const least = (ownName ? 52 : 63) + (data.label.length > 24 ? 18 : 0) + (uses ? 36 : 0) + (data.appLink ? 23 : 0);
+  return [least, Math.max(least, rectOf(node).h - 36)];
+}
+
 export interface Summary {
   place?: string; // the place, when it cannot be read from where the card lies
   parts?: string; // the security groups and the role
@@ -233,7 +253,10 @@ export function summaryOf(node: ServiceNode, design: Design, drawn: ServiceNode[
   const other = edges.filter((e) => e.source === node.id && e.data?.edgeType === "contained_in").flatMap((e) => nodes.filter((n) => n.id === e.target && !isConfigurationNode(n))).map((n) => n.id);
   const where = [...(subnets.length ? subnets : vpc ? [vpc] : []), ...other];
   // Only the part with the name counts: a line more or less, or a card that is not measured yet, changes nothing.
-  const at = rectOf(node), under = boxesUnder(node, drawn, { ...at, h: Math.min(at.h, NAME) }), shown = other.length === 0 && (where.length === 0 || placeIsShown(node, design, drawn, under));
+  const at = rectOf(node), under = boxesUnder(node, drawn, { ...at, h: Math.min(at.h, NAME) });
+  // Over the border between a subnet and the one below it lies the whole card.
+  const lies = () => placeIsShown(node, design, drawn, under) || subnets.length === 2 && heightsOf(node, design).every((h) => placeIsShown(node, design, drawn, boxesUnder(node, drawn, { ...at, h })));
+  const shown = other.length === 0 && (where.length === 0 || lies());
   const loose = network && where.length === 0 && under.vpc !== null && ["subnets", "subnet", "either"].includes(takes(node)) && !outside(node);
   const place = loose ? "Not in a subnet yet" : shown ? "" : `In ${named(where)}`;
   const short = place.length > LINE ? `In ${count(where.length, "subnet")}` : place;

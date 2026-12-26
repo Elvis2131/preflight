@@ -2,7 +2,7 @@ import type { Edge, Node } from "@xyflow/react";
 import type { CanvasEdgeData, CanvasNodeData, CanvasNode } from "./types";
 import type { PartPlace, ProjectContent } from "./projects";
 import type { Workload } from "./workloadTypes";
-import { openView, savedNetworkChoice } from "./arrange";
+import { openView, savedNetworkChoice, straightened } from "./arrange";
 import { containerRank, rectOf } from "./containment";
 import type { Outside } from "./serviceConfiguration";
 import { serialize } from "./serialize";
@@ -17,6 +17,7 @@ export interface OpenDesign {
   edges: Edge<CanvasEdgeData>[];
   form: WorkloadFormValue; // as typed
   network: boolean;
+  stored?: Node<CanvasNodeData>[]; // the parts as they are stored, when a card was put right on opening
   kept?: { content: Record<string, unknown>; canvas: Record<string, unknown> }; // fields of a newer version
 }
 
@@ -59,6 +60,9 @@ export function contentOf({ nodes, edges, form, network, kept }: OpenDesign): Pr
   };
 }
 
+// storedOf is what the server has of a design that was just opened.
+export const storedOf = (design: OpenDesign): ProjectContent => contentOf({ ...design, nodes: design.stored ?? design.nodes });
+
 // formOf is what was typed, if it says what the workload says. Otherwise somebody changed the workload since.
 function formOf(content: ProjectContent, nodes: Node<CanvasNodeData>[]): WorkloadFormValue {
   const { workload } = content, stated = workloadToFormValue(workload);
@@ -74,8 +78,8 @@ function formOf(content: ProjectContent, nodes: Node<CanvasNodeData>[]): Workloa
 
 const CONTENT_FIELDS = new Set(["workload", "canvas", "layout", "view", "draft"]);
 
-// openContent puts a stored design on the screen: every part where it stood, in the view it was left in. One that never
-// had places is laid out, and so is a template, whose layout only says where its services stand without the network.
+// openContent puts a stored design on the screen: every part where it stood, in the view it was left in, but for a card
+// that stands outside the subnets it is in, which is put right. One that never had places is laid out, and so is a template, whose layout only says where its services stand without the network.
 export function openContent(content: ProjectContent, outside: Outside, template = false): OpenDesign {
   const layout = content.layout ?? {}, { nodes: drawn, edges } = templateToCanvasState({ canvas: content.canvas, layout });
   const kept = {
@@ -87,7 +91,9 @@ export function openContent(content: ProjectContent, outside: Outside, template 
   const right = Math.max(0, ...stood.map((n) => n.position.x + rectOf(n).w)) + 84, top = Math.min(0, ...stood.map((n) => n.position.y));
   let fresh = 0;
   const nodes = drawn.map((n) => layout[n.id] ? n : { ...n, position: { x: right, y: top + 190 * fresh++ } });
-  return { nodes, edges, form, kept, network: content.view?.network ?? savedNetworkChoice() ?? true };
+  // Without the network on the drawing, its places wait until it is shown (switchView).
+  const network = content.view?.network ?? savedNetworkChoice() ?? true, neat = network ? straightened(nodes, edges, outside) : nodes;
+  return { nodes: neat, ...(neat === nodes ? {} : { stored: nodes }), edges, form, kept, network };
 }
 
 // withParts gives parts of a drawing what a changed document says about them. They stay where they are.

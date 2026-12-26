@@ -11,6 +11,9 @@ const SIDE = 10, ICON = 24, GAP = 8;
 // The width of words, a little generous, because it is not measured.
 const wide = { name: (text: string) => text.length * 6.6, line: (text: string) => text.length * 5.8, mark: (text: string) => text.length * 5.8 + 14 };
 
+// How far the name of a box reaches from its left border, with the icon in front of it.
+export const nameReaches = (name: string) => SIDE + ICON + wide.name(name) + GAP;
+
 export interface BoxTitle {
   name: string;
   line: string;

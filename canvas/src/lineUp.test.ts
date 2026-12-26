@@ -132,13 +132,14 @@ it.each(Object.entries(files))("%s: lining up any parts changes nothing in the d
   const { nodes: loaded, edges } = templateToCanvasState({ canvas, layout: {} });
   const nodes = openView(loaded, edges, true, never).nodes, drawn = visibleServiceNodes(nodes, true), design = { nodes, edges };
   const pairs = (list: ServiceNode[]) => { const cards = list.filter((n) => !containerRank(n.data.serviceID)).map((n) => [n.id, rectOf(n)] as const); return new Set(cards.flatMap(([a, r]) => cards.flatMap(([b, s]) => a < b && overlaps(r, s) ? [`${a} ${b}`] : []))); };
-  const before = pairs(drawn), under = new Map(drawn.map((n) => [n.id, boxesUnder(n, drawn)]));
+  const lies = (n: ServiceNode, all: ServiceNode[]) => { const { subnets, vpc } = boxesUnder(n, all); return { subnets: subnets.sort(), vpc }; };
+  const before = pairs(drawn), under = new Map(drawn.map((n) => [n.id, lies(n, drawn)]));
   drawn.forEach((_n, i) => {
     const ids = [0, 3, 5].map((k) => drawn[(i + k) % drawn.length].id);
     for (const how of ["left", "middle", "right", "top", "centre", "bottom", "across", "down"] as const) {
       const { laid } = lineUp(how, ids, design, drawn, never), now = withLaid(drawn, laid);
       expect(dropAll(ids, drawn, now, design, never).edges).toBe(edges);
-      for (const n of now) expect(boxesUnder(n, now), `${how} ${n.id}`).toEqual(under.get(n.id));
+      for (const n of now) expect(lies(n, now), `${how} ${n.id}`).toEqual(under.get(n.id));
       expect([...pairs(now)].filter((p) => !before.has(p))).toEqual([]);
     }
   });
