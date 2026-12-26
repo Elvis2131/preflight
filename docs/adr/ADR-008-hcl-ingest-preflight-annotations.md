@@ -223,9 +223,9 @@ drawing.
   security groups when those give exactly one, and are inputs when they do not. A load balancer and its targets in security
   groups that open two ports have two answers, so neither is written.
 - **What it does not say is an input, or is not written at all.** The image of an instance and the engine of a database are
-  inputs. The certificate of a listener that speaks HTTPS is an input that may stay empty until there is one: the code is
-  then valid, and AWS refuses the listener, which is the truth. A health check is never written, because AWS has a default for
-  each part of it.
+  inputs. The certificate of a listener that speaks HTTPS is an input too. When the protocol itself is an input, the
+  certificate may stay empty, because only some protocols need one. A health check is never written, because AWS has a default
+  for each part of it.
 - **What one target group cannot hold is said, by name.** Targets of two kinds, or in another VPC, are not split over groups
   the drawing does not have.
 
