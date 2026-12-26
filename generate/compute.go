@@ -63,7 +63,7 @@ func instanceNeeds(c *structCtx, n core.CanvasNode) string {
 	roles := c.outgoing(n, core.EdgeTypeAuthenticatesVia, roleService)
 	if uses := c.workOf(n).calls; len(roles) == 0 && len(uses) > 0 {
 		// "Applications must sign their API requests with AWS credentials." (Amazon EC2 User Guide, same page)
-		parts = append(parts, "a role that lets it use "+listOf(uses, "and")+". The drawing gives it none, and AWS lets nobody use these without permission")
+		parts = append(parts, "a role that lets it use "+listOf(uses, "and")+". The drawing gives it none, and AWS refuses what no permission allows")
 	}
 	if len(roles) > 1 {
 		// "An instance profile can contain only one IAM role." (Amazon EC2 User Guide, same page)
