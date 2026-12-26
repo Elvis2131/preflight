@@ -354,7 +354,7 @@ func (r hopRun) callerPlace(opener ConnectionOpener, caller, callee Node) (found
 		service, custom = service || w.Sender == SenderService, custom || w.Sender == SenderCustomerCode
 	}
 	if service && !custom {
-		return foundPlace{notFollowed: true}, "the provider makes this call for " + caller.ID + ", and Preflight has no record of where it makes it from, so whether it reaches " + callee.ID + " is not known"
+		return foundPlace{notFollowed: true}, callFromNowhereKnown(caller.ID) + ", so whether it reaches " + callee.ID + " is not known"
 	}
 	placed, unknown := placedSubnets(r.ir, caller.ID)
 	if caller.Service != nil {
@@ -366,6 +366,10 @@ func (r hopRun) callerPlace(opener ConnectionOpener, caller, callee Node) (found
 		return foundPlace{notFollowed: true}, trafficNotModelled(caller.ID)
 	}
 	return foundPlace{CallerPlace: CallerPlace{OwnSubnets: true}}, ""
+}
+
+func callFromNowhereKnown(id string) string {
+	return "the provider makes this call for " + id + ", and Preflight has no record of where it makes it from"
 }
 
 // madeByService reports whether the provider makes one of the documented calls by itself, from a place nobody recorded.

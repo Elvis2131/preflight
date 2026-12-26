@@ -50,6 +50,23 @@ describe("a VPC endpoint on the drawing", () => {
     expect(takenAlong(["Main"], next, next.nodes, never)).toContain("door");
   });
 
+  it("stays there with a name of three lines, close above the subnets, and goes inside only when others fill the edge", () => {
+    const d = network(), start: Design = { nodes: d.nodes.map((n) => n.id === "A" || n.id === "B" ? { ...n, position: { ...n.position, y: 46 } } : n), edges: d.edges };
+    const doors = ["one", "two", "three"], high = (id: string) => ({ ...endpoint(id, "Gateway"), measured: { width: 220, height: 79 } });
+    let next = start;
+    for (const id of doors) next = placed({ nodes: [...next.nodes, high(id)], edges: [...next.edges, line(id, "Main")] }, [id]);
+    onTheEdge(next, "one", "Main");
+    onTheEdge(next, "two", "Main");
+    expect(holds(at(next, "Main"), at(next, "three")), "640 wide has room for two").toBe(true);
+    for (const a of doors) for (const b of doors) if (a < b) expect(overlaps(at(next, a), at(next, b)), `${a} and ${b}`).toBe(false);
+
+    const one = placed({ nodes: [...start.nodes, endpoint("door", "Gateway")], edges: [...start.edges, line("door", "Main")] }, ["door"]), was = rectOf(one.nodes.find((n) => n.id === "door")!).h;
+    const taller: Design = { ...one, nodes: one.nodes.map((n) => n.id === "door" ? { ...n, measured: { width: 220, height: 79 } } : n) };
+    const after: Design = { ...taller, nodes: withLaid(taller.nodes, roomForTaller(new Map([["door", was]]), taller, visibleServiceNodes(taller.nodes, true), never)) };
+    onTheEdge(after, "door", "Main");
+    expect(at(after, "Main")).toEqual(at(start, "Main"));
+  });
+
   it("goes there from far away too, and stays there with a VPC of the same size when it is measured", () => {
     const d = network(), before = at(d, "Main");
     const next = placed({ nodes: [...d.nodes, endpoint("door", "Gateway", 1400, 60)], edges: [...d.edges, line("door", "Main")] }, ["door"]);

@@ -117,7 +117,7 @@ connections:
     purpose: [request, event]
     when: any
     opened_by: target
-    sent_by: service
+    sent_by: customer_code
     conditions:
       - The program must be able to reach the cluster and be allowed to read the topic.
     sources:

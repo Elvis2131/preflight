@@ -765,79 +765,80 @@
           "From": "aws_kinesis_stream.telemetry",
           "To": "aws_eks_cluster.services",
           "Allowed": true,
-          "Reason": "Allowed: aws_kinesis_stream.telemetry -\u003e aws_eks_cluster.services reaches its destination, delivered by the provider.",
+          "Reason": "Allowed: aws_kinesis_stream.telemetry -\u003e aws_eks_cluster.services reaches its destination. aws_eks_cluster.services opens the connection, to the address of aws_kinesis_stream.telemetry.",
           "GroupIndex": 1,
           "Connection": {
             "verdict": "possible",
-            "reason": "An EventBridge pipe reads the stream and sends each record to a web address you choose.",
+            "reason": "A program you run reads the stream, directly or through a queue on the stream.",
             "conditions": [
-              "Create an EventBridge pipe with the stream as its source and an API destination as its target.",
-              "The address must use HTTPS, with a certificate that is publicly trusted, and answer within 5 seconds.",
-              "A private address needs a VPC Lattice resource configuration."
+              "The program needs permission to read the stream.",
+              "A queue needs a stream in on-demand mode."
             ],
             "evidence": [
               {
-                "url": "https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html",
-                "quote": "you can create a connection to access an HTTPS-based application behind an Amazon Elastic Load Balancer",
+                "url": "https://docs.aws.amazon.com/streams/latest/dev/building-consumers.html",
+                "quote": "A stream consumer is an application that reads a Kinesis data stream directly and processes all the data in it.",
                 "checked": "2026-12-25"
               },
               {
-                "url": "https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-api-destinations.html",
-                "quote": "EventBridge API destinations are HTTPS endpoints. You can invoke one as the target of an event bus rule or pipe",
+                "url": "https://docs.aws.amazon.com/streams/latest/dev/introduction.html",
+                "quote": "push system and application logs and they are available for processing in seconds.",
                 "checked": "2026-12-25"
               },
               {
-                "url": "https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-kinesis.html",
-                "quote": "You can use EventBridge Pipes to receive records in a Kinesis data stream.",
+                "url": "https://docs.aws.amazon.com/streams/latest/dev/queues-overview.html",
+                "quote": "A queue delivers records from an On-demand stream to a queue consumer, the application that consumes the stream through the queue.",
                 "checked": "2026-12-25"
               }
             ],
             "purposes": [
               "event",
+              "log_or_export",
               "request"
             ],
-            "opener": "service_side",
+            "opener": "target",
             "ways": [
               {
-                "mechanism": "pipe_to_web_address",
-                "summary": "An EventBridge pipe reads the stream and sends each record to a web address you choose.",
+                "mechanism": "stream_consumer",
+                "summary": "A program you run reads the stream, directly or through a queue on the stream.",
                 "purposes": [
                   "event",
+                  "log_or_export",
                   "request"
                 ],
-                "opener": "service_side",
-                "sender": "service",
+                "opener": "target",
+                "sender": "customer_code",
                 "conditions": [
-                  "Create an EventBridge pipe with the stream as its source and an API destination as its target.",
-                  "The address must use HTTPS, with a certificate that is publicly trusted, and answer within 5 seconds.",
-                  "A private address needs a VPC Lattice resource configuration."
+                  "The program needs permission to read the stream.",
+                  "A queue needs a stream in on-demand mode."
                 ],
                 "evidence": [
                   {
-                    "url": "https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html",
-                    "quote": "you can create a connection to access an HTTPS-based application behind an Amazon Elastic Load Balancer",
+                    "url": "https://docs.aws.amazon.com/streams/latest/dev/building-consumers.html",
+                    "quote": "A stream consumer is an application that reads a Kinesis data stream directly and processes all the data in it.",
                     "checked": "2026-12-25"
                   },
                   {
-                    "url": "https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-api-destinations.html",
-                    "quote": "EventBridge API destinations are HTTPS endpoints. You can invoke one as the target of an event bus rule or pipe",
+                    "url": "https://docs.aws.amazon.com/streams/latest/dev/introduction.html",
+                    "quote": "push system and application logs and they are available for processing in seconds.",
                     "checked": "2026-12-25"
                   },
                   {
-                    "url": "https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-kinesis.html",
-                    "quote": "You can use EventBridge Pipes to receive records in a Kinesis data stream.",
+                    "url": "https://docs.aws.amazon.com/streams/latest/dev/queues-overview.html",
+                    "quote": "A queue delivers records from an On-demand stream to a queue consumer, the application that consumes the stream through the queue.",
                     "checked": "2026-12-25"
                   }
                 ]
               }
             ],
+            "hint": "This arrow can also stand for events: An EventBridge pipe reads the stream and sends each record to a web address you choose. Set the purpose of the connection to events if you mean that. This arrow can also stand for requests: An EventBridge pipe reads the stream and sends each record to a web address you choose. Set the purpose of the connection to requests if you mean that.",
             "provenance": {
               "kind": "derived",
               "source": "connection_check:aws_kinesis_stream-\u003eaws_eks_cluster"
             }
           },
           "Network": "open",
-          "NetworkReason": "the provider delivers this on its own network, so the routes, network ACLs and security groups in the design play no part"
+          "NetworkReason": "aws_eks_cluster.services reaches the address of Amazon Kinesis Data Streams through the VPC endpoint (aws_vpc_endpoint.kinesis), on port 443. Whether aws_eks_cluster.services may use it is not checked, because no permission is given for this call"
         },
         {
           "From": "aws_eks_cluster.services",

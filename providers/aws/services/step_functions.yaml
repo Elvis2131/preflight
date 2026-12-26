@@ -127,7 +127,7 @@ connections:
     covers_ends_because: The quote says any application that can make an HTTP connection, wherever it runs.
     purpose: [request, event]
     opened_by: target
-    sent_by: service
+    sent_by: customer_code
     conditions:
       - Add an activity step to a Standard workflow, and run a worker that polls for its tasks.
     sources:

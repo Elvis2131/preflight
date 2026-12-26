@@ -4,6 +4,9 @@ A sample of a larger distributed system: vehicles send their positions all day, 
 plan jobs and send commands back, and people are warned when something happens. It has 28 services and 36 connections, two
 zones and one Region. Open it from the list of samples as **Fleet tracking platform**.
 
+The main flows. The drawing also has the two queues for alerts and commands that failed, the database password, and the
+connections from the position writer to the telemetry that failed and from the fleet services to Location and the alert history.
+
 ```mermaid
 flowchart LR
   car[Vehicles] <--> iot[IoT Core]
@@ -52,11 +55,11 @@ This is what **See what breaks** answers, and `fleet_tracking_test.go` holds it 
 
 | Lost | Stops | Keeps running |
 |---|---|---|
-| Fleet database | Planning | Positions, live map, commands |
+| Fleet database | Planning | Positions, live map, opening the map, commands |
 | Live map cache | The live map moving | Positions, opening the map, planning, commands |
 | Position writer | Storing positions | Live map, opening the map (with the last stored positions), planning, commands |
 | Alert handler | Nothing of the five paths Preflight can follow. Alerts wait in their queue | All five |
-| Commands queue | Commands | Everything else |
+| Commands queue | Commands | Positions, live map, opening the map, planning |
 | Telemetry stream | Positions and the live map | Opening the map, planning, commands |
 | Fleet services | Live map, opening the map, planning, commands | Storing positions |
 | One zone | Nothing, as far as Preflight can tell | Opening the map, planning, commands |
@@ -68,7 +71,7 @@ IoT Core and the stream spread over zones, and says so.
 
 11 of the 34 checked connections make sense, and their network could not be checked. No change to the design would alter that,
 so the test shows them as **Not checked** and not as something to fix. They are the connections of the vehicles, Flink,
-Firehose, Athena and Location, and of the load balancer to the sign-in. So three of the eight traffic paths have no answer
+Firehose and Athena, those to Location, and the one from the load balancer to the sign-in. So three of the eight traffic paths have no answer
 either: the area alert, the driving alert and the history.
 
 The targets are 99.95 % available, back within 300 seconds, and at most 60 seconds of data lost. They are meant for losing an

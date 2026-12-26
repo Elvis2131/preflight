@@ -1010,7 +1010,12 @@
     },
     "evidence": [
       {
-        "description": "2 of 9 security group and network ACL rules on this journey's path (every rule on those groups, not only the ones it uses) would break it if removed alone"
+        "description": "3 of 9 security group and network ACL rules on this journey's path (every rule on those groups, not only the ones it uses) would break it if removed alone"
+      },
+      {
+        "node_id": "aws_security_group.services",
+        "description": "removing this rule (egress tcp) alone breaks the journey",
+        "attribute": "security_group_rules"
       },
       {
         "node_id": "aws_security_group.services",
@@ -1025,7 +1030,7 @@
     ],
     "outcome": {
       "state": "assessed",
-      "value": "2 of the 9 security group and network ACL rules on this journey's path would break it if changed alone",
+      "value": "3 of the 9 security group and network ACL rules on this journey's path would break it if changed alone",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:live_map"

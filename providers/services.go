@@ -533,6 +533,9 @@ func (b *serviceBuilder) connection(f *serviceFile, c connectionFact) core.Docum
 	default:
 		b.problem("sent_by must be customer_code or service, not %q", c.SentBy)
 	}
+	if c.OpenedBy == string(core.OpenerTarget) && c.SentBy == string(core.SenderService) && len(c.To) > 0 && !slices.ContainsFunc(c.To, func(e otherEnd) bool { kind, _ := e.selector(); return kind != "runs" }) {
+		b.problem("only code you run opens this connection, so sent_by is customer_code")
+	}
 	if len(c.Purpose) > 0 && len(c.OnlyStated) > 0 {
 		b.problem("has both purpose and only_when_stated. Write two entries")
 	}

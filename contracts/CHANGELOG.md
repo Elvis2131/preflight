@@ -14,17 +14,24 @@ around, since a schema file is regenerated output, not hand-edited.
 
 **The test of a design** gives three answers the `gap` kind `preflight` that had `design`: a service whose traffic Preflight does
 not follow, a call to a service whose address nobody has reviewed, and a call the provider makes from a place nobody recorded.
-Nothing in the design would change them, so a caller that lists what to fix no longer lists them. `about` names the service that
+Nothing in the design would change them, so a caller that lists what to fix no longer lists them. Where saying what the arrow is
+for would settle one of them, the gap is `purpose`. `about` names the service that
 cannot be followed, which for the first and the last is the one that makes the call.
 
-**`report.schema.json` stays 1.14.0**: the `Step` of such a hop is `capability_check`, which was `provider_api`, and `Component` is
-that service. **No verdict changes** there: it was, and is, `could_not_check`.
+**`report.schema.json` stays 1.14.0**: the `Step` of such a hop is `capability_check`, which was `provider_api`. In the answer of
+`POST /sessions/{id}/trace`, `component` of that step names the same service. **No verdict changes** there: it was, and is,
+`could_not_check`.
+
+**Results change for programs that read.** For a program of yours that reads a Kinesis stream, an Amazon MQ broker, an MSK topic or
+a Step Functions activity, the catalogue said that the provider makes the call. It says now that the program does, so its own way
+out decides: `works` or `blocked`, where a program that reads a stream was `could_not_check`.
 
 **Results change for roles.** The least-privilege check of an identity whose permissions Preflight cannot read, such as an Azure
 role assignment, was `satisfied` without anything having been read. It is `not_assessable`. An identity that is no role at all, such
 as a secret, no longer has such a finding.
 
-**Migration**: none for a document. A caller that looks for `provider_api` to find what could not be checked reads `gap.kind`.
+**Migration**: none for a document. A caller that looked for the step `provider_api` to find what could not be checked reads
+`gap.kind` in the test of a design, and `Network` = `could_not_check` in a report.
 
 ## No schema change — 2026-12-26 (the export says what it holds; a local build says what this computer lacks)
 

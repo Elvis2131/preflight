@@ -57,9 +57,26 @@ func TestFleetTracking_OneFailureStopsOnlyWhatNeedsIt(t *testing.T) {
 }
 
 // The private ways in the design carry something: without a way to the internet the fleet services still read the stream
-// and the positions. What has no private way stops.
+// and the positions. What has no private way stops, and so do those two without theirs.
 func TestFleetTracking_ThePrivateWaysAreUsed(t *testing.T) {
+	const services, table, stream, queue = "aws_eks_cluster.services", "aws_dynamodb_table.positions", "aws_kinesis_stream.telemetry", "aws_sqs_queue.commands"
+	for name, c := range map[string]struct {
+		without []string
+		works   map[string]bool
+	}{
+		"with both":    {nil, map[string]bool{table: true, stream: true, queue: false}},
+		"without them": {[]string{"aws_vpc_endpoint.kinesis", "aws_vpc_endpoint.dynamodb"}, map[string]bool{table: false, stream: false, queue: false}},
+	} {
+		t.Run(name, func(t *testing.T) { fleetServicesReach(t, services, c.without, c.works) })
+	}
+}
+
+func fleetServicesReach(t *testing.T, services string, without []string, want map[string]bool) {
+	t.Helper()
 	tpl := networkTemplate(t, "fleet-tracking")
+	gone := func(id string) bool { return slices.Contains(without, id) }
+	tpl.Canvas.Nodes = slices.DeleteFunc(tpl.Canvas.Nodes, func(n core.CanvasNode) bool { return gone(n.ID) })
+	tpl.Canvas.Edges = slices.DeleteFunc(tpl.Canvas.Edges, func(e core.CanvasEdge) bool { return gone(e.From) || gone(e.To) })
 	for i := range tpl.Canvas.Nodes {
 		if n := &tpl.Canvas.Nodes[i]; n.ID == "aws_route_table.app_a" || n.ID == "aws_route_table.app_b" {
 			n.Routes = nil
@@ -69,8 +86,6 @@ func TestFleetTracking_ThePrivateWaysAreUsed(t *testing.T) {
 	if err != nil || res.IR == nil {
 		t.Fatalf("ingest: %v %+v", err, res.Insufficient)
 	}
-	const services = "aws_eks_cluster.services"
-	want := map[string]bool{"aws_dynamodb_table.positions": true, "aws_kinesis_stream.telemetry": true, "aws_sqs_queue.commands": false}
 	for _, c := range core.CheckDesign(res.IR, catalogueOf(t), tpl.Workload).Connections {
 		other := c.To
 		if c.To == services {
