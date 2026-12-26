@@ -95,13 +95,14 @@ await page.getByTestId("report-local-run").waitFor({ timeout: 30000 });
 const section = page.getByTestId("report-local-run");
 check("the report has a Local run section headed by the measured-on-your-machine disclaimer", (await section.getByTestId("report-local-run-disclaimer").innerText()).includes("not an AWS performance figure"));
 const hypInReport = section.getByTestId("report-local-hypothesis").first();
-check("the confirmed hypothesis is in the report with its evidence record", (await hypInReport.getAttribute("data-status")) === "confirmed" && /record\s+ft\d+/.test(await hypInReport.innerText()));
-check("the fault test is listed by its record", (await section.getByTestId("report-local-fault").first().innerText()).includes("delayed by 8000 ms"));
+check("the confirmed hypothesis is in the report with its evidence", (await hypInReport.getAttribute("data-status")) === "confirmed" && (await hypInReport.innerText()).includes("delayed by 8000 ms"));
+check("the fault test is listed with what was seen", (await section.getByTestId("report-local-fault").first().innerText()).includes("delayed by 8000 ms"));
 check("what could not be tested locally is listed, with the sandbox pointer", (await section.getByTestId("report-local-not-tested").innerText()).includes("Use the sandbox"));
-const href = await page.locator('a:has(button:has-text("Export PDF"))').getAttribute("href");
+const href = await page.locator('a:has-text("Export PDF")').getAttribute("href");
 const reportURL = href.replace(/\?format=pdf$/, "");
 const json = await (await fetch(reportURL)).json();
 check("the JSON report carries the disclaimer and the functional tier", json.local_run?.disclaimer.includes("not an AWS performance figure") && json.local_run.tier === "functional");
+check("the confirmed hypothesis names its evidence record in the JSON", json.local_run.hypotheses.some((h) => h.status === "confirmed" && /^ft\d+$/.test(h.evidence_record_id)));
 check("every item in the JSON traces to a stored record", (() => {
   const ids = new Set(json.local_run.records.map((r) => r.id));
   const cited = [...json.local_run.faults.map((f) => f.record_id), ...json.local_run.hypotheses.map((h) => h.evidence_record_id).filter(Boolean), ...json.local_run.hypotheses.map((h) => h.sent_run_id)];
