@@ -300,3 +300,25 @@ func TestGenerate_ACalledPartDoesNotUseItsCaller(t *testing.T) {
 		t.Errorf("the questions for the roles: %s", vars)
 	}
 }
+
+// "a subnet can be associated with only one network ACL at a time. When you associate a network ACL with a subnet, the previous
+// association is removed." (Amazon VPC User Guide, vpc-network-acls.html)
+func TestGenerate_ASubnetWithTwoNetworkACLs(t *testing.T) {
+	acl := func(id string) core.CanvasNode {
+		n := webPart(id, "aws_network_acl", core.NodeTypeNetworkBoundary, nil)
+		n.NACLRules = []core.CanvasNACLRule{{Direction: "ingress", Number: 100, Protocol: "tcp", Action: "allow", CIDRBlock: "0.0.0.0/0", FromPort: 443, ToPort: 443}}
+		return n
+	}
+	doc := newWebDoc(acl("one"), acl("two"), tablePart("orders", "Orders"), webPart("lb", "aws_lb", core.NodeTypeLoadBalancer, nil), server("vm", nil)).
+		join(core.EdgeTypeContainedIn, "vm", "priv-a").join(core.EdgeTypeRoutesTo, "lb", "vm").
+		join(core.EdgeTypeDependsOn, "pub-a", "one", "two").join(core.EdgeTypeDependsOn, "pub-b", "one").join(core.EdgeTypeContainedIn, "lb", "pub-a", "pub-b")
+	b := bundleFor(t, doc.CanvasDocument)
+	if got := reasons(b.Incomplete)["pub-a"]; !strings.Contains(got, "one network ACL. The drawing gives it One and Two") {
+		t.Errorf("still needs %q", got)
+	}
+	one, two := resource(b, "aws_network_acl.one"), resource(b, "aws_network_acl.two")
+	if !strings.Contains(one, "subnet_ids = [aws_subnet.pub_b.id]") || strings.Contains(two, "subnet_ids") {
+		t.Errorf("one of two network ACLs was picked for the subnet:\n%s\n%s", one, two)
+	}
+	sameAnswers(t, doc.CanvasDocument, awsRegistry(t))
+}
