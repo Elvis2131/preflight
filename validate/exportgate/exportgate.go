@@ -220,7 +220,7 @@ func trimmed(s string) string {
 	return s
 }
 
-var noWorkingCopy = Step{Status: Failed, Detail: "Preflight could not write the files it wants to check.", Todo: "Make sure that this computer has free disk space, then export again."}
+var noWorkingCopy = Step{Status: Failed, Detail: "Preflight could not write the files it wants to check.", Todo: "Make sure that this computer has free disk space, then check again."}
 
 func (g *Gate) run(ctx context.Context, files map[string][]byte, o Options) {
 	dir, err := os.MkdirTemp("", "preflight-exportgate-*")

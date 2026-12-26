@@ -332,8 +332,7 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 		"schema": cty.StringVal(ingest.BundleSchema), "nodes": nodesVal, "edges": edgesVal,
 	}))
 
-	sc.writing = core.CanvasNode{}
-	sc.declare("region", "string", "The AWS region to deploy to, such as us-east-1.")
+	sc.region()
 	if sc.err != nil {
 		return Bundle{}, sc.err
 	}

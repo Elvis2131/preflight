@@ -342,6 +342,9 @@ func planTest(blocks []block, vars []variable, asserts []assertion) []byte {
 // tfvarsExample lists every value a person has to supply, each with the sentence of its variable. It assigns nothing.
 func tfvarsExample(vars []variable) []byte {
 	var b bytes.Buffer
+	if len(vars) == 0 {
+		return []byte("# The design states every value that is needed. variables.tf has what you can still change, such as the region.\n")
+	}
 	b.WriteString("# The values the design does not state. Copy this file to terraform.tfvars, take away the # and fill them in.\n")
 	b.WriteString("# Text stands in quotes, a number stands alone, and a list stands in brackets: [\"one\", \"two\"].\n")
 	b.WriteString("# Git ignores terraform.tfvars. A password is better set in your shell than written in a file.\n\n")
@@ -494,15 +497,14 @@ func readme(doc core.CanvasDocument, m Meta, r Repo, vars []variable) []byte {
 
 	b.WriteString("## Deploying\n\n")
 	b.WriteString("1. Give your shell AWS credentials the way you normally do (`AWS_PROFILE`, an SSO session, or access key variables). They are never stored in this repository.\n")
-	b.WriteString("2. Copy `terraform.tfvars.example` to `terraform.tfvars` and fill in the values")
 	switch len(vars) {
 	case 0:
+		b.WriteString("2. The design states every value that is needed. `variables.tf` has what you can still change, such as the region.\n")
 	case 1:
-		b.WriteString(" (there is one)")
+		b.WriteString("2. Copy `terraform.tfvars.example` to `terraform.tfvars` and fill in the one value it asks for.\n")
 	default:
-		fmt.Fprintf(&b, " (there are %d)", len(vars))
+		fmt.Fprintf(&b, "2. Copy `terraform.tfvars.example` to `terraform.tfvars` and fill in the %d values it asks for. Supply passwords as `TF_VAR_<name>` environment variables instead of writing them down.\n", len(vars))
 	}
-	b.WriteString(". Supply passwords as `TF_VAR_<name>` environment variables instead of writing them down.\n")
 	b.WriteString("3. Run `tofu init && tofu plan` (or `terraform init && terraform plan`), read the plan, then `apply`.\n\n")
 
 	b.WriteString("## What the tests check\n\n")

@@ -194,6 +194,9 @@ follows from the drawing is `derived`, not guessed, so leaving it out was the le
   cited data (`trusted_by` in `providers/aws/iam.yaml`). They stand in the role's own file, not in each service's, because
   several services that use roles have no mapping file.
 - **A function's role** is the one role it is drawn with.
+- **The region** is the default of its variable when every zone and region in the drawing names the same one: "The code for an
+  Availability Zone is its Region code followed by a letter identifier" (docs.aws.amazon.com/AWSEC2/latest/UserGuide/
+  using-regions-availability-zones.html, 2026-12-26). It stays a variable, because a build may still set another.
 
 **Two answers are no answer.** A group used in two VPCs is written with an input variable, and the export names both. It never
 picks one. With no answer at all the export says so. A role that nothing uses, with no policy stated, is left out with a

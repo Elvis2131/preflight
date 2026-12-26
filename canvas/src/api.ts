@@ -1429,22 +1429,26 @@ export async function acceptLocalCosts(sessionID: string, runID: string, baseURL
 // Mirrors server/exportrepo.go. The server builds the repository, has the runner check it, and
 // withholds it when a check fails; the canvas only shows the steps and offers what is allowed.
 
-export type ExportStatus = "needs_acknowledgement" | "checking" | "failed" | "needs_unverified_acknowledgement" | "ready";
+export type ExportStatus = "planned" | "needs_acknowledgement" | "checking" | "failed" | "needs_unverified_acknowledgement" | "ready";
 
-export interface ExportStep { id: string; label: string; tool?: string; status: "running" | "passed" | "failed" | "not_verified"; detail?: string; durationMs?: number }
+// detail and todo are sentences for a person: why a step failed or could not run, and what to do. output is the tool's own text.
+export interface ExportStep { id: string; label: string; tool?: string; status: "running" | "passed" | "failed" | "not_verified"; detail?: string; todo?: string; output?: string; durationMs?: number }
 
 export interface ExportView {
   id?: string;
   status: ExportStatus;
+  included: { node_id: string; service_id: string }[];
   // incomplete: the component is in the repository, and reason lists what it still needs.
   omitted: { node_id: string; service_id?: string; reason: string; dropped_edges?: string[]; incomplete?: boolean }[];
+  // The values the person fills in before the code can be used, each with the sentence that says what to put there.
+  openValues: { name: string; what: string }[];
   steps: ExportStep[];
   unverified: string[];
   checks: string[];
   files: string[];
 }
 
-export async function startExport(sessionID: string, body: { canvas: CanvasDocument; name?: string; version_number?: number; acknowledgeOmitted?: boolean }, baseURL: string = ASSESSD_BASE_URL): Promise<ExportView> {
+export async function startExport(sessionID: string, body: { canvas: CanvasDocument; name?: string; version_number?: number; acknowledgeOmitted?: boolean; planOnly?: boolean }, baseURL: string = ASSESSD_BASE_URL): Promise<ExportView> {
   const res = await request(`${baseURL}/sessions/${sessionID}/export/repo`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   if (!res.ok) throw await localError(res);
   return res.json();

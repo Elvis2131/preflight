@@ -7,6 +7,7 @@ package generate
 import (
 	"cmp"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -100,6 +101,32 @@ func (c *structCtx) vpcsAround(id string, found, seen map[string]bool) {
 			c.vpcsAround(e.To, found, seen)
 		}
 	}
+}
+
+// zoneRegion takes the region out of the name of an availability zone: "The code for an Availability Zone is its Region code
+// followed by a letter identifier. For example, us-east-1a." (docs.aws.amazon.com/AWSEC2/latest/UserGuide/
+// using-regions-availability-zones.html, fetched 2026-12-26)
+var zoneRegion = regexp.MustCompile(`^([a-z]+(?:-[a-z]+)+-[0-9]+)[a-z]$`)
+
+// region declares the region to deploy to. A drawing that names one region, by itself or by its availability zones, gives the
+// value. It stays a variable, so that the same code can go somewhere else.
+func (c *structCtx) region() {
+	c.writing = core.CanvasNode{}
+	named := map[string]bool{}
+	for id := range c.addrs {
+		n := c.nodes[id]
+		if r := n.Sizing["region"]; !blank(r) {
+			named[r] = true
+		}
+		if m := zoneRegion.FindStringSubmatch(n.AvailabilityZone); m != nil {
+			named[m[1]] = true
+		}
+	}
+	if len(named) != 1 {
+		c.declare("region", "string", "The AWS region to deploy to, such as us-east-1.")
+		return
+	}
+	c.declare("region", "string", "The AWS region to deploy to. The design is drawn in this one.").SetAttributeValue("default", cty.StringVal(sortedKeys(named)[0]))
 }
 
 // tiedTo lists what a rule or a route joins id to, in either direction, and what an endpoint uses.

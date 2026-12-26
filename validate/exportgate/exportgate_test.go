@@ -283,7 +283,7 @@ func TestGate_AFailureIsSaidInWords_ForThePartOfTheDesign(t *testing.T) {
 		{"terraform validate", "Error in aws_eip.config_2", "terraform-validate", "Terraform does not accept the code for NAT.", "Open the settings of NAT" + itsSettings},
 		{"tflint", "main.tf:3 aws_security_group_rule.web_ingress_0", "tflint", "tflint found a mistake in the code for Web.", "Open the settings of Web" + itsSettings},
 		{"terraform fmt", "main.tf", "terraform-fmt", "The files are not laid out the way Terraform writes them.", "The fault is in the code that Preflight writes, not in your design. The details say what has to be repaired."},
-		{"tofu init", "Error: Failed to query available provider packages", "tofu-init", "OpenTofu could not download the AWS provider, which the other checks need.", "Make sure that this computer is online, then export again."},
+		{"tofu init", "Error: Failed to query available provider packages", "tofu-init", "OpenTofu could not download the AWS provider, which the other checks need.", "Make sure that this computer is online, then check again."},
 	} {
 		run := o
 		run.Runner, run.LookPath, run.Apply = &fakeRunner{fail: map[string]string{tc.fails: tc.output}}, found, okApply
@@ -301,7 +301,7 @@ func TestGate_AFailureIsSaidInWords_ForThePartOfTheDesign(t *testing.T) {
 // What was not checked says why, in words, and never shows a tool's text as the reason.
 func TestGate_WhatWasNotCheckedSaysWhy(t *testing.T) {
 	for _, tc := range []struct{ code, raw, why string }{
-		{locallab.CodeFlociUnavailable, "Floci did not start: Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?", "Docker is not running on this computer, and the local AWS runs in it. Start Docker and export again to have this checked."},
+		{locallab.CodeFlociUnavailable, "Floci did not start: Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?", "Docker is not running on this computer, and the local AWS runs in it. Start Docker and check again."},
 		{locallab.CodeFlociUnavailable, "Floci did not become healthy within 1m0s", "The local AWS did not start or did not answer."},
 		{locallab.CodeInputsMissing, "No local value for required input(s): aws_lb_x_subnets", "Preflight has no value to try out for something the design leaves open."},
 		{locallab.CodeTofuMissing, "", "OpenTofu is not installed on this computer, and Preflight builds with it."},
