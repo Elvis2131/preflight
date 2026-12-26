@@ -1,0 +1,326 @@
+# AWS CloudTrail. It records calls to nearly every AWS service. There are no surveys. Inbound: AWS says a service without
+# public APIs is not recorded, and publishes no list of those. Outbound: AWS says that AWS services can receive its events
+# through a channel of their own and does not say which, and an arrow from CloudTrail to a service often means "CloudTrail
+# watches this". Services with a file of their own say there what CloudTrail records of them (api_call_audit); recorded_activity
+# is for the services that have no file yet, and a service leaves it when it gets one.
+id: aws_service:cloudtrail
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/how-cloudtrail-works.html
+      quote: A trail is a configuration that enables delivery of events to an Amazon S3 bucket that you specify.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - Only CloudTrail Lake takes events from your own programs, through a channel. It is closed to new customers.
+    sources:
+      - url: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/query-event-data-store-integration.html
+        quote: Activity events from non-AWS sources work by using channels to bring events into CloudTrail Lake from external partners that work with CloudTrail, or from your own sources.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-lake-service-availability-change.html
+        quote: AWS CloudTrail Lake will no longer be open to new customers starting on May 31, 2026.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/how-cloudtrail-works.html
+        quote: A trail is a configuration that enables delivery of events to an Amazon S3 bucket that you specify.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: log_file_delivery
+    summary: A trail writes its log files to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a trail. The bucket policy must let CloudTrail write.
+    sources:
+      - url: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/how-cloudtrail-works.html
+        quote: A trail is a configuration that enables delivery of events to an Amazon S3 bucket that you specify.
+        checked: 2026-12-25
+
+  - mechanism: events_to_log_group
+    summary: A trail sends events to a CloudWatch Logs log group.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on CloudWatch Logs for the trail.
+    sources:
+      - url: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/how-cloudtrail-works.html
+        quote: You can configure your trail to send events to CloudWatch Logs.
+        checked: 2026-12-25
+
+  - mechanism: delivery_notification
+    summary: A trail tells a topic when a log file has been delivered.
+    to: [aws_sns_topic]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on notifications for the trail, and let CloudTrail publish to the topic.
+    sources:
+      - url: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/how-cloudtrail-works.html
+        quote: If you want notifications about log file delivery and validation, you can set up Amazon SNS notifications.
+        checked: 2026-12-25
+
+  - mechanism: recorded_calls_as_events
+    summary: Calls that CloudTrail records reach EventBridge as events.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - A trail must be logging that kind of event.
+    sources:
+      - url: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-aws-service-specific-topics.html
+        quote: In EventBridge, you can create rules that responds to events recorded by CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-aws-service-specific-topics.html
+        quote: you must have a trail that is currently logging management or data events
+        checked: 2026-12-25
+
+  - mechanism: log_analysis
+    summary: Athena runs SQL on what CloudTrail recorded.
+    to:
+      - aws_glue_job
+      - aws_service:athena
+      - aws_service:lake-formation
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Create the table from the CloudTrail console. Athena then reads the log files in the bucket, or an event data store of CloudTrail Lake.
+    sources:
+      - url: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-aws-service-specific-topics.html
+        quote: You can automatically create tables for querying logs directly from the CloudTrail console, and use those tables to run queries in Athena.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/query-federation.html
+        quote: Federating an event data store lets you view the metadata associated with the event data store in the AWS Glue Data Catalog, registers the Data Catalog with AWS Lake Formation, and lets you run SQL queries against your event data using Amazon Athena.
+        checked: 2026-12-25
+
+  - mechanism: query_results
+    summary: CloudTrail Lake saves the result of a query in a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for customers who already used CloudTrail Lake. It is closed to new ones.
+    sources:
+      - url: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/how-cloudtrail-works.html
+        quote: When you run a query, you can save the query results to an S3 bucket.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-lake-service-availability-change.html
+        quote: AWS CloudTrail Lake will no longer be open to new customers starting on May 31, 2026.
+        checked: 2026-12-25
+
+  - mechanism: read_by_security_services
+    summary: Security and audit services read what CloudTrail records.
+    to:
+      - aws_service:audit-manager
+      - aws_service:detective
+      - aws_service:guardduty
+      - aws_service:macie
+      - aws_service:security-lake
+    maybe_also:
+      - aws_iam_role
+      - aws_service:config
+      - aws_service:control-tower
+      - aws_service:devops-guru
+      - aws_service:resilience-hub
+      - aws_service:security-agent
+      - aws_service:security-hub
+      - aws_service:security-incident-response
+      - aws_service:trusted-advisor
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn the other service on. Most of them do not need a trail.
+    sources:
+      - url: https://docs.aws.amazon.com/guardduty/latest/ug/guardduty_data-sources.html
+        quote: When you enable GuardDuty, it starts consuming CloudTrail management events directly from CloudTrail through an independent and duplicated stream of events and analyzes your CloudTrail event logs.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/detective/latest/userguide/detective-source-data-about.html
+        quote: Detective consumes CloudTrail and VPC flow log events using independent and duplicative streams of CloudTrail and VPC flow logs.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/audit-manager/latest/userguide/how-evidence-is-collected.html
+        quote: Audit Manager collects this evidence type from AWS CloudTrail in a continual manner.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/macie/latest/user/monitoring-s3-how-it-works.html
+        quote: Macie monitors and analyzes certain AWS CloudTrail events that can occur for Amazon S3 data
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-aws-service-specific-topics.html
+        quote: Security Lake can collect logs associated with CloudTrail management events and CloudTrail data events for S3 and Lambda.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-service-linked-channels.html
+        quote: AWS services can create a service-linked channel to receive CloudTrail events on your behalf.
+        checked: 2026-12-25
+
+  - mechanism: configuration_items
+    summary: CloudTrail Lake keeps configuration items from AWS Config and evidence from Audit Manager.
+    from: [aws_service:audit-manager, aws_service:config]
+    maybe_also: []
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for customers who already used CloudTrail Lake. It is closed to new ones.
+    sources:
+      - url: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-aws-service-specific-topics.html
+        quote: You can create an event data store to include AWS Config configuration items
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-aws-service-specific-topics.html
+        quote: You can create an event data store for AWS Audit Manager evidence by using the Audit Manager console.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-lake-service-availability-change.html
+        quote: AWS CloudTrail Lake will no longer be open to new customers starting on May 31, 2026.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: A KMS key encrypts the log files and event data stores.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the key for the trail or event data store. The key policy must let CloudTrail use it.
+    sources:
+      - url: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/encrypting-cloudtrail-log-files-with-aws-kms.html
+        quote: Encrypting CloudTrail log files, digest files, and event data stores with AWS KMS keys (SSE-KMS)
+        checked: 2026-12-25
+
+  - mechanism: recorded_activity
+    summary: CloudTrail records the calls made to the service.
+    from:
+      - aws_acmpca_certificate_authority
+      - aws_amplify_app
+      - aws_appstream_fleet
+      - aws_cloud_directory_directory
+      - aws_cloudhsm_v2_cluster
+      - aws_cloudsearch_domain
+      - aws_deadline_farm
+      - aws_dx_connection
+      - aws_ec2_transit_gateway
+      - aws_fms_policy
+      - aws_gamelift_fleet
+      - aws_glacier_vault
+      - {service: aws_lb, when: any}
+      - aws_lightsail_instance
+      - aws_networkfirewall_firewall
+      - aws_ram_resource_share
+      - aws_service:account-management
+      - aws_service:appfabric
+      - aws_service:application-discovery-service
+      - aws_service:application-recovery-controller-arc
+      - aws_service:artifact
+      - aws_service:audit-manager
+      - aws_service:b2b-data-interchange
+      - aws_service:billing-and-cost-management
+      - aws_service:braket
+      - aws_service:chime
+      - aws_service:clean-rooms
+      - aws_service:cloud9
+      - aws_service:cloudformation
+      - aws_service:cloudshell
+      - aws_service:cloudwatch
+      - aws_service:codeartifact
+      - aws_service:codebuild
+      - aws_service:codecatalyst
+      - aws_service:codedeploy
+      - aws_service:codepipeline
+      - aws_service:comprehend
+      - aws_service:comprehend-medical
+      - aws_service:connect-customer
+      - aws_service:control-tower
+      - aws_service:data-lifecycle-manager
+      - aws_service:data-pipeline
+      - aws_service:detective
+      - aws_service:device-farm
+      - aws_service:devops-guru
+      - aws_service:ec2-image-builder
+      - aws_service:elastic-disaster-recovery
+      - aws_service:elemental-mediaconnect
+      - aws_service:elemental-mediaconvert
+      - aws_service:elemental-medialive
+      - aws_service:elemental-mediapackage
+      - aws_service:elemental-mediatailor
+      - aws_service:end-user-messaging-sms
+      - aws_service:end-user-messaging-social
+      - aws_service:entity-resolution
+      - aws_service:fault-injection-service
+      - aws_service:finspace
+      - aws_service:forecast
+      - aws_service:fraud-detector
+      - aws_service:gamelift-streams
+      - aws_service:ground-station
+      - aws_service:health
+      - aws_service:healthimaging
+      - aws_service:healthlake
+      - aws_service:healthomics
+      - aws_service:inspector
+      - aws_service:interactive-video-service
+      - aws_service:iot-greengrass
+      - aws_service:iot-sitewise
+      - aws_service:kendra
+      - aws_service:lake-formation
+      - aws_service:launch-wizard
+      - aws_service:lex
+      - aws_service:license-manager
+      - aws_service:location-service
+      - aws_service:macie
+      - aws_service:mainframe-modernization
+      - aws_service:managed-grafana
+      - aws_service:managed-service-for-prometheus
+      - aws_service:migration-hub
+      - aws_service:oracle-database
+      - aws_service:organizations
+      - aws_service:outposts
+      - aws_service:payment-cryptography
+      - aws_service:personalize
+      - aws_service:pinpoint
+      - aws_service:polly
+      - aws_service:proton
+      - aws_service:quick
+      - aws_service:resilience-hub
+      - aws_service:resource-explorer
+      - aws_service:resource-groups
+      - aws_service:security-agent
+      - aws_service:security-incident-response
+      - aws_service:security-lake
+      - aws_service:serverless-application-repository
+      - aws_service:service-catalog
+      - aws_service:service-quotas
+      - aws_service:systems-manager-incident-manager
+      - aws_service:telco-network-builder
+      - aws_service:textract
+      - aws_service:transcribe
+      - aws_service:translate
+      - aws_service:trusted-advisor
+      - aws_service:well-architected-tool
+      - aws_service:workmail
+      - aws_service:workspaces-thin-client
+      - aws_service_discovery_service
+      - aws_shield_protection
+      - aws_verifiedaccess_instance
+      - aws_verifiedpermissions_policy_store
+      - aws_wafv2_web_acl
+      - aws_workspaces_workspace
+    maybe_also: []
+    covers_ends_because: Each of these services has a row in the table of supported services on this page.
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-aws-service-specific-topics.html
+        quote: CloudTrail supports logging events for many AWS services.
+        checked: 2026-12-25

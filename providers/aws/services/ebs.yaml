@@ -1,0 +1,414 @@
+# Amazon EBS. A volume is a disk attached to one server or container host. The program on that host reads and writes it;
+# the volume never calls anybody. Several AWS services keep their own data on EBS volumes that they manage.
+id: aws_service:elastic-block-store
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/ebs/latest/userguide/ebs-volumes.html
+      quote: An Amazon EBS volume is a durable, block-level storage device that you can attach to your instances.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to use the EBS direct APIs. They work on snapshots, not on a volume in use.
+    sources:
+      - url: https://docs.aws.amazon.com/ebs/latest/userguide/ebs-accessing-snapshot.html
+        quote: You can use the Amazon Elastic Block Store (Amazon EBS) direct APIs to create EBS snapshots, write data directly to your snapshots, read data on your snapshots, and identify the differences or changes between two snapshots.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/ebs/latest/userguide/ebs-volumes.html
+        quote: you can dynamically increase size, modify the provisioned IOPS capacity, and change volume type on live production volumes
+        checked: 2026-12-25
+
+connections:
+  - mechanism: volume_read
+    summary: Programs on the server or in the container read the volume.
+    to:
+      - aws_ecs_service
+      - aws_ecs_task_definition
+      - aws_eks_cluster
+      - aws_eks_node_group
+      - aws_instance
+      - aws_service:fargate
+    maybe_also: [runs:customer_code]
+    covers_ends_because: An ECS task runs from a service or a task definition, on servers or on Fargate, and Kubernetes volumes belong to an EKS cluster and its nodes.
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: customer_code
+    conditions:
+      - The volume is attached to the server or task. Both are in the same Availability Zone, unless the volume is a Multi-AZ volume.
+      - ECS tasks on Fargate can use a volume. EKS pods on Fargate cannot.
+    sources:
+      - url: https://docs.aws.amazon.com/ebs/latest/userguide/EBSFeatures.html
+        quote: You can attach an EBS volume to any EC2 instance in the same Availability Zone.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/ebs-volumes.html
+        quote: Amazon EBS volumes can be used with Amazon ECS tasks for high throughput and transaction-intensive applications.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/ebs-csi.html
+        quote: manages the lifecycle of Amazon EBS volumes as storage for the Kubernetes Volumes that you create.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/ebs-csi.html
+        quote: You can’t mount Amazon EBS volumes to Fargate Pods.
+        checked: 2026-12-25
+
+  - mechanism: volume_written
+    summary: Programs on the server or in the container write to the volume.
+    from:
+      - aws_ecs_service
+      - aws_ecs_task_definition
+      - aws_eks_cluster
+      - aws_eks_node_group
+      - aws_instance
+      - aws_service:fargate
+    maybe_also: [runs:customer_code]
+    covers_ends_because: An ECS task runs from a service or a task definition, on servers or on Fargate, and Kubernetes volumes belong to an EKS cluster and its nodes.
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: customer_code
+    conditions:
+      - The volume is attached to the server or task. Both are in the same Availability Zone, unless the volume is a Multi-AZ volume.
+      - ECS tasks on Fargate can use a volume. EKS pods on Fargate cannot.
+    sources:
+      - url: https://docs.aws.amazon.com/ebs/latest/userguide/EBSFeatures.html
+        quote: You can attach an EBS volume to any EC2 instance in the same Availability Zone.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/ebs-volumes.html
+        quote: Amazon EBS volumes can be used with Amazon ECS tasks for high throughput and transaction-intensive applications.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/ebs-csi.html
+        quote: manages the lifecycle of Amazon EBS volumes as storage for the Kubernetes Volumes that you create.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/ebs-csi.html
+        quote: You can’t mount Amazon EBS volumes to Fargate Pods.
+        checked: 2026-12-25
+
+  # Other services run on EC2 servers that have volumes too. Those not read about here are left open in maybe_also.
+  - mechanism: service_storage
+    summary: The service keeps its own data on EBS volumes that it manages.
+    from:
+      - {service: aws_db_instance, when: any}
+      - aws_emr_cluster
+      - {service: aws_mq_broker, when: any}
+      - aws_opensearch_domain
+    maybe_also:
+      - aws_batch_job_definition
+      - aws_elastic_beanstalk_environment
+      - {service: aws_elasticache_replication_group, when: any}
+      - aws_memorydb_cluster
+      - aws_msk_cluster
+      - aws_redshift_cluster
+      - aws_service:ec2-image-builder
+      - aws_service:elastic-disaster-recovery
+      - aws_service:sagemaker-ai
+      - aws_service:storage-gateway
+      - aws_service:transform-mgn
+      - aws_workspaces_workspace
+    covers_ends_because: The sentence from the EMR guide is about the volumes of an EMR cluster.
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - An ActiveMQ broker is on EBS only when EBS is its storage type. The usual choice is EFS.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_Storage.html
+        quote: DB instances for Amazon RDS for Db2, MariaDB, MySQL, PostgreSQL, Oracle, and Microsoft SQL Server use Amazon Elastic Block Store (Amazon EBS) volumes for database and log storage.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/emr/latest/ManagementGuide/emr-plan-storage.html
+        quote: When you add Amazon EBS storage volumes, these are mounted as additional volumes.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/what-is.html
+        quote: For OpenSearch Service, you pay for each hour of use of an EC2 instance and for the cumulative size of any EBS storage volumes attached to your instances.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/broker-storage.html
+        quote: Amazon MQ for ActiveMQ supports Amazon Elastic File System (EFS) and Amazon Elastic Block Store (EBS).
+        checked: 2026-12-25
+
+  # Other services run on EC2 servers that have volumes too. Those not read about here are left open in maybe_also.
+  - mechanism: service_storage_read
+    summary: The service reads its own data back from the EBS volumes it manages.
+    to:
+      - {service: aws_db_instance, when: any}
+      - aws_emr_cluster
+      - {service: aws_mq_broker, when: any}
+      - aws_opensearch_domain
+    maybe_also:
+      - aws_batch_job_definition
+      - aws_elastic_beanstalk_environment
+      - {service: aws_elasticache_replication_group, when: any}
+      - aws_memorydb_cluster
+      - aws_msk_cluster
+      - aws_redshift_cluster
+      - aws_service:ec2-image-builder
+      - aws_service:elastic-disaster-recovery
+      - aws_service:sagemaker-ai
+      - aws_service:storage-gateway
+      - aws_service:transform-mgn
+      - aws_workspaces_workspace
+    covers_ends_because: The sentence from the EMR guide is about the volumes of an EMR cluster.
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - An ActiveMQ broker is on EBS only when EBS is its storage type. The usual choice is EFS.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_Storage.html
+        quote: DB instances for Amazon RDS for Db2, MariaDB, MySQL, PostgreSQL, Oracle, and Microsoft SQL Server use Amazon Elastic Block Store (Amazon EBS) volumes for database and log storage.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/emr/latest/ManagementGuide/emr-plan-storage.html
+        quote: When you add Amazon EBS storage volumes, these are mounted as additional volumes.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/what-is.html
+        quote: For OpenSearch Service, you pay for each hour of use of an EC2 instance and for the cumulative size of any EBS storage volumes attached to your instances.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/broker-storage.html
+        quote: Amazon MQ for ActiveMQ supports Amazon Elastic File System (EFS) and Amazon Elastic Block Store (EBS).
+        checked: 2026-12-25
+
+  - mechanism: temporary_storage
+    summary: The servers of the database keep temporary files or a cache on EBS volumes.
+    to: [aws_docdb_cluster, aws_neptune_cluster, {service: aws_rds_cluster, when: any}]
+    from: [aws_docdb_cluster, aws_neptune_cluster, {service: aws_rds_cluster, when: any}]
+    covers_ends_because: The pages are the Aurora, DocumentDB and Neptune guides, about the servers of their own clusters.
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only temporary files, sorts or a cache. The data of the cluster is not on EBS.
+      - AWS manages these volumes. You do not see them among your own.
+      - Some server types use a local disk instead.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraMySQL.Managing.Performance.html
+        quote: These local storage volumes are backed by Amazon Elastic Block Store (EBS) and can be extended by using a larger DB instance class.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraPostgreSQL.Managing.html
+        quote: These local storage volumes are backed by Amazon Elastic Block Store and can be extended by using a larger DB instance class.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/documentdb/latest/devguide/db-instance-nvme.html
+        quote: On regular instances, the temporary space resides on an Amazon Elastic Block Store (EBS) volume.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/neptune/latest/userguide/instance-types.html
+        quote: The lookup cache is implemented using a NVMe-attached EBS volume on an r5d instance type.
+        checked: 2026-12-25
+
+  - mechanism: snapshot_stored
+    summary: EBS writes snapshots of the volume to S3.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The bucket belongs to AWS. You see the snapshot in EBS, not in S3.
+    sources:
+      - url: https://docs.aws.amazon.com/ebs/latest/userguide/EBSFeatures.html
+        quote: Amazon EBS provides the ability to create snapshots (backups) of any EBS volume and write a copy of the data in the volume to Amazon S3, where it is stored redundantly in multiple Availability Zones.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/ebs/latest/userguide/ebs-snapshots.html
+        quote: Snapshots are stored in Amazon S3, in S3 buckets that you can't access directly.
+        checked: 2026-12-25
+
+  - mechanism: snapshot_restored
+    summary: A volume made from a snapshot is filled from S3.
+    from: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create the volume from a snapshot. Files in a bucket of your own do not get onto a volume this way.
+    sources:
+      - url: https://docs.aws.amazon.com/ebs/latest/userguide/ebs-creating-volume.html
+        quote: When you create a volume from a snapshot, the storage blocks from the snapshot must be downloaded from Amazon S3 and written to the volume before you can access them.
+        checked: 2026-12-25
+
+  - mechanism: snapshot_copy
+    summary: EBS copies a snapshot, to another Region or account if you want.
+    to: [aws_service:elastic-block-store]
+    covers_ends_because: The page is about EBS snapshots, and the copy is an EBS snapshot too.
+    purpose: [replication]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/ebs/latest/userguide/ebs-copy-snapshot.html
+        quote: After you create a snapshot, and it has reached the completed state, you can create a copy of it.
+        checked: 2026-12-25
+
+  - mechanism: snapshot_policy
+    summary: Data Lifecycle Manager makes, keeps and deletes snapshots of the volume.
+    to: [aws_service:data-lifecycle-manager]
+    from: [aws_service:data-lifecycle-manager]
+    purpose: [log_or_export, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a lifecycle policy that covers the volume.
+    sources:
+      - url: https://docs.aws.amazon.com/ebs/latest/userguide/EBSFeatures.html
+        quote: To back up your volumes automatically, you can use Amazon Data Lifecycle Manager or AWS Backup.
+        checked: 2026-12-25
+
+  - mechanism: aws_backup
+    summary: AWS Backup takes and keeps backups of the volume.
+    to: [aws_service:backup]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add the volume to a backup plan.
+    sources:
+      - url: https://docs.aws.amazon.com/ebs/latest/userguide/EBSFeatures.html
+        quote: To back up your volumes automatically, you can use Amazon Data Lifecycle Manager or AWS Backup.
+        checked: 2026-12-25
+
+  - mechanism: security_scan
+    summary: Security services scan the volumes of your servers for malware and vulnerable software.
+    to: [aws_service:guardduty, aws_service:inspector]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/ebs/latest/userguide/monitoring-overview.html
+        quote: GuardDuty Malware Protection for EC2 scans the EBS volumes attached to your EC2 instances.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/inspector/latest/user/scanning-ec2.html
+        quote: For agentless scans, Amazon Inspector uses EBS snapshots to collect a software inventory from your instances.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: EBS encrypts the volume with a KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the key when you create the volume.
+    sources:
+      - url: https://docs.aws.amazon.com/ebs/latest/userguide/ebs-encryption.html
+        quote: When you encrypt a volume, you can specify the symmetric encryption KMS key to use to encrypt the volume.
+        checked: 2026-12-25
+
+  - mechanism: volume_events
+    summary: EBS sends events about volumes and snapshots.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/ebs/latest/userguide/ebs-cloud-watch-events.html
+        quote: Amazon EBS sends events to Amazon EventBridge for actions performed on volumes and snapshots.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about volumes and snapshots to the target.
+    to:
+      - aws_kinesis_firehose_delivery_stream
+      - aws_kinesis_stream
+      - {service: aws_lambda_function, when: any}
+      - aws_sfn_state_machine
+      - aws_sns_topic
+      - aws_sqs_queue
+    covers_ends_because: The first page shows a function. The second lists the other targets directly under the quoted sentence.
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an EventBridge rule for EBS events with the other service as its target.
+    sources:
+      - url: https://docs.aws.amazon.com/ebs/latest/userguide/using_lambda.html
+        quote: an EventBridge rule that matches incoming events and routes them to the Lambda function
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/ebs/latest/userguide/ebs-cloud-watch-events.html
+        quote: With EventBridge, you can establish rules that trigger programmatic actions in response to these events.
+        checked: 2026-12-25
+
+  - mechanism: volume_metrics
+    summary: EBS sends metrics to CloudWatch while the volume is attached.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/ebs/latest/userguide/using_cloudwatch_ebs.html
+        quote: Amazon EBS automatically sends metrics for all volume types to Amazon CloudWatch at 1-minute intervals while the volume is attached to an instance.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls that administer volumes and snapshots.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/ebs/latest/userguide/monitoring-overview.html
+        quote: AWS CloudTrail captures API calls and related events made by or on behalf of your AWS account
+        checked: 2026-12-25
+
+outbound_survey:
+  checked: 2026-12-25
+  fix: Put a program on the server that reads the volume and sends the data on.
+  covers:
+    requests:
+      found: [volume_read, service_storage_read, encryption_key, temporary_storage]
+      sources:
+        - url: https://docs.aws.amazon.com/ebs/latest/userguide/what-is-ebs.html
+          quote: Amazon EBS volumes — These are storage volumes that you attach to Amazon EC2 instances.
+          checked: 2026-12-25
+    events:
+      found: [volume_events, event_rule]
+      sources:
+        - url: https://docs.aws.amazon.com/ebs/latest/userguide/ebs-cloud-watch-events.html
+          quote: Amazon EBS sends events to Amazon EventBridge for actions performed on volumes and snapshots.
+          checked: 2026-12-25
+    logs:
+      found: [volume_metrics, api_call_audit, security_scan]
+      sources:
+        - url: https://docs.aws.amazon.com/ebs/latest/userguide/monitoring-overview.html
+          quote: Amazon GuardDuty helps detect potentially malicious activity in your EC2 instances.
+          checked: 2026-12-25
+    notifications:
+      found: []
+      sources:
+        - url: https://docs.aws.amazon.com/ebs/latest/userguide/ebs-cloud-watch-events.html
+          quote: With EventBridge, you can establish rules that trigger programmatic actions in response to these events.
+          checked: 2026-12-25
+    backup_export:
+      found: [snapshot_stored, snapshot_policy, aws_backup]
+      sources:
+        - url: https://docs.aws.amazon.com/ebs/latest/userguide/EBSFeatures.html
+          quote: To back up your volumes automatically, you can use Amazon Data Lifecycle Manager or AWS Backup.
+          checked: 2026-12-25
+    ml:
+      found: []
+      sources:
+        - url: https://docs.aws.amazon.com/ebs/latest/userguide/what-is-ebs.html
+          quote: After you attach a volume to an instance, you can use it in the same way you would use a local hard drive attached to a computer
+          checked: 2026-12-25
+    replication:
+      found: [snapshot_copy]
+      sources:
+        - url: https://docs.aws.amazon.com/ebs/latest/userguide/ebs-copy-snapshot.html
+          quote: After you create a snapshot, and it has reached the completed state, you can create a copy of it.
+          checked: 2026-12-25
+
+inbound_survey:
+  checked: 2026-12-25
+  found: [volume_written, service_storage, snapshot_restored, snapshot_policy, encryption_key, temporary_storage]
+  sources:
+    - url: https://docs.aws.amazon.com/ebs/latest/userguide/ebs-volumes.html
+      quote: An Amazon EBS volume is a durable, block-level storage device that you can attach to your instances.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/ebs/latest/userguide/ebs-accessing-snapshot.html
+      quote: You can use the Amazon Elastic Block Store (Amazon EBS) direct APIs to create EBS snapshots, write data directly to your snapshots, read data on your snapshots, and identify the differences or changes between two snapshots.
+      checked: 2026-12-25

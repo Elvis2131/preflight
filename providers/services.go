@@ -340,8 +340,11 @@ func (b *serviceBuilder) settings(f *serviceFile) []core.ServiceSetting {
 			b.problem("listed twice")
 		}
 		seen[s.Key] = true
-		if s.Label == "" || s.TerraformAttribute == "" || len(s.Values) < 2 {
-			b.problem("needs a label, a terraform_attribute and at least two values")
+		if s.Label == "" || len(s.Values) < 2 {
+			b.problem("needs a label and at least two values")
+		}
+		if s.TerraformAttribute == "" && !slices.ContainsFunc(f.Also, func(a alsoIdentity) bool { return a.States[s.Key] != "" }) {
+			b.problem("needs a terraform_attribute, unless an identity in also states it")
 		}
 		b.sources(s.Sources)
 		setting := core.ServiceSetting{Key: s.Key, Label: s.Label}

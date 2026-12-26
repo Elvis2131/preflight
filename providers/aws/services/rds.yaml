@@ -179,8 +179,17 @@ connections:
     summary: SQL in the PostgreSQL database reads and writes tables in the other database.
     to:
       - {service: aws_db_instance, when: {engine: [postgres, mysql, mariadb, oracle, sqlserver]}, same: none}
-      - aws_rds_cluster
-    maybe_also: [aws_instance]
+      - {service: aws_rds_cluster, when: any, same: none}
+    maybe_also:
+      - aws_dsql_cluster
+      - aws_ecs_service
+      - aws_ecs_task_definition
+      - aws_eks_cluster
+      - aws_eks_fargate_profile
+      - aws_eks_node_group
+      - aws_instance
+      - {service: aws_lb, when: {load_balancer_type: [network]}}
+      - aws_redshift_cluster
     purpose: [request]
     when: {engine: [postgres]}
     opened_by: source
@@ -202,8 +211,17 @@ connections:
     summary: SQL in the PostgreSQL database reads tables in the other database, so the data flows into it.
     from:
       - {service: aws_db_instance, when: {engine: [postgres, mysql, mariadb, oracle, sqlserver]}, same: none}
-      - aws_rds_cluster
-    maybe_also: [aws_instance]
+      - {service: aws_rds_cluster, when: any, same: none}
+    maybe_also:
+      - aws_dsql_cluster
+      - aws_ecs_service
+      - aws_ecs_task_definition
+      - aws_eks_cluster
+      - aws_eks_fargate_profile
+      - aws_eks_node_group
+      - aws_instance
+      - {service: aws_lb, when: {load_balancer_type: [network]}}
+      - aws_redshift_cluster
     purpose: [request]
     when: {engine: [postgres]}
     opened_by: target
@@ -352,6 +370,22 @@ connections:
         checked: 2026-12-25
       - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.RDS_Fea_Regions_DB-eng.Feature.ExportSnapshotToS3.html
         quote: Exporting snapshots to S3 is not available for the following engines
+        checked: 2026-12-25
+
+  - mechanism: snapshot_copy
+    summary: You make a new database from a snapshot of this one.
+    to:
+      - {service: aws_db_instance, when: any, same: engine}
+    covers_ends_because: The new DB instance is an RDS database too, with the engine of the snapshot.
+    purpose: [log_or_export]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The new database is a copy from one moment. It is not kept up to date.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_RestoreFromSnapshot.html
+        quote: You can create a new DB instance by restoring from a DB snapshot.
         checked: 2026-12-25
 
   - mechanism: postgres_query_export
@@ -570,7 +604,7 @@ connections:
 outbound_survey:
   checked: 2026-12-25
   when: {engine: [postgres, mysql, mariadb]}
-  fix: Put a function or application between them that reads the database and calls the other service.
+  fix: Put a function or application between them that reads the database and calls the other service. For events about the database itself, use its SNS notifications or an EventBridge rule.
   covers:
     requests:
       found: [postgres_calls_lambda, sql_server_calls_aws, oracle_calls_web, oracle_file_system, queries_other_database, db2_federation, password_in_secrets_manager, directory_sign_in, encryption_key]
@@ -603,7 +637,7 @@ outbound_survey:
           quote: Amazon RDS uses the ARN of an Amazon SNS topic to identify each subscription.
           checked: 2026-12-25
     backup_export:
-      found: [snapshot_export, postgres_query_export, s3_files_out, zero_etl, aws_backup]
+      found: [snapshot_export, snapshot_copy, postgres_query_export, s3_files_out, zero_etl, aws_backup]
       sources:
         - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_ExportSnapshot.html
           quote: You can export DB snapshot data to an Amazon S3 bucket.

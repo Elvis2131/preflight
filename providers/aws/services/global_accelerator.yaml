@@ -1,0 +1,300 @@
+# AWS Global Accelerator. It passes connections on without looking inside them, so it takes TCP and UDP. There is no
+# inbound survey: it brings in no data for itself, but we found no page that says so.
+id: aws_globalaccelerator_accelerator
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/global-accelerator/latest/dg/what-is-global-accelerator.html
+      quote: AWS Global Accelerator is a service in which you create accelerators to improve the performance of your applications for local and global users.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: tcp
+    conditions:
+      - Add a listener for the protocol and port.
+    sources:
+      - url: https://docs.aws.amazon.com/global-accelerator/latest/dg/about-listeners.html
+        quote: you add listeners that process inbound connections from clients based on the ports and protocols that you specify. Listeners support TCP and UDP protocols.
+        checked: 2026-12-25
+  - traffic: udp
+    conditions:
+      - Add a listener for the protocol and port.
+    sources:
+      - url: https://docs.aws.amazon.com/global-accelerator/latest/dg/about-listeners.html
+        quote: you add listeners that process inbound connections from clients based on the ports and protocols that you specify. Listeners support TCP and UDP protocols.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/global-accelerator/latest/dg/infrastructure-security.html
+        quote: You use AWS published API calls to access Global Accelerator through the network.
+        checked: 2026-12-25
+
+connections:
+  # Containers and Auto Scaling groups can run on EC2 instances, and AWS points to an article that puts an accelerator
+  # in front of an API. Transfer Family servers and Redshift clusters can have an Elastic IP address of your own, and an
+  # Elastic IP address can be an endpoint. Hence maybe_also.
+  - mechanism: endpoint_traffic
+    summary: The accelerator passes each connection to a healthy endpoint near the visitor.
+    to:
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - aws_instance
+      - aws_eip
+    maybe_also:
+      - aws_api_gateway_rest_api
+      - aws_autoscaling_group
+      - aws_ecs_service
+      - aws_eks_cluster
+      - aws_eks_node_group
+      - aws_elastic_beanstalk_environment
+      - aws_redshift_cluster
+      - "aws_service:transfer-family"
+    covers_ends_because: The list names Elastic IP addresses.
+    purpose: [request, event, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Add the endpoint to an endpoint group of a standard accelerator.
+      - The endpoint's security groups must let the traffic in.
+      - For containers or an API, use a load balancer as the endpoint.
+      - It passes on whatever TCP or UDP traffic the callers send, events and logs too.
+    sources:
+      - url: https://docs.aws.amazon.com/global-accelerator/latest/dg/about-endpoints.html
+        quote: Endpoints for standard accelerators in AWS Global Accelerator can be Network Load Balancers, Application Load Balancers, Amazon EC2 instances, or Elastic IP addresses.
+        checked: 2026-12-25
+
+  - mechanism: custom_routing
+    summary: A custom routing accelerator sends each visitor to one chosen EC2 instance and port in a subnet.
+    to: [aws_instance, aws_subnet]
+    maybe_also: [aws_eks_cluster, aws_eks_node_group, aws_ecs_service, aws_autoscaling_group]
+    covers_ends_because: The endpoint is an Amazon VPC subnet.
+    purpose: [request, event, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Only for custom routing accelerators. The subnet must be set to allow the traffic.
+    sources:
+      - url: https://docs.aws.amazon.com/global-accelerator/latest/dg/about-custom-routing-endpoints.html
+        quote: Endpoints for custom routing accelerators are Amazon Virtual Private Cloud (VPC) subnets that can receive traffic through an accelerator.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/global-accelerator/latest/dg/about-custom-routing-endpoints.html
+        quote: You can only direct traffic to EC2 instances in the subnets, not other resources, like load balancers (in contrast to standard accelerators).
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/global-accelerator/latest/dg/about-custom-routing-endpoints.html
+        quote: Each subnet can contain one or many Amazon EC2 instance destinations.
+        checked: 2026-12-25
+
+  - mechanism: custom_routing_to_containers
+    summary: A custom routing accelerator sends each visitor to one chosen container.
+    to: [aws_eks_cluster, aws_eks_node_group, aws_ecs_service]
+    covers_ends_because: The page names Amazon Elastic Kubernetes Service (EKS) and Amazon Elastic Container Service (ECS), whose containers run on the cluster's nodes.
+    purpose: [request, event, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Only for custom routing accelerators.
+      - The containers run on EC2 instances in the subnet, and the cluster's network plugin must be set up for it.
+    sources:
+      - url: https://docs.aws.amazon.com/global-accelerator/latest/dg/about-custom-routing-guidelines.html
+        quote: you can configure a VPC-CNI plugin to send traffic to Kubernetes Pods through an elastic network interface (ENI) that Global Accelerator creates for each subnet where an endpoint is present.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/global-accelerator/latest/dg/about-custom-routing-guidelines.html
+        quote: This is a way to use a custom routing accelerator with EKS.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/global-accelerator/latest/dg/about-custom-routing-guidelines.html
+        quote: The same configuration works to use a custom routing accelerator with Amazon Elastic Container Service (ECS).
+        checked: 2026-12-25
+
+  - mechanism: endpoint_health_check
+    summary: Global Accelerator checks often whether the endpoint answers.
+    to:
+      - aws_instance
+      - aws_eip
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+    maybe_also:
+      - aws_api_gateway_rest_api
+      - aws_autoscaling_group
+      - aws_ecs_service
+      - aws_eks_cluster
+      - aws_eks_node_group
+      - aws_elastic_beanstalk_environment
+      - aws_redshift_cluster
+      - "aws_service:transfer-family"
+    covers_ends_because: The second quote lists the endpoints, Elastic IP addresses among them.
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The endpoint's firewall must let the health checkers in.
+      - For a load balancer, the health check settings of the load balancer decide.
+    sources:
+      - url: https://docs.aws.amazon.com/global-accelerator/latest/dg/about-endpoint-groups-health-check-options.html
+        quote: AWS Global Accelerator also regularly sends health check requests to all endpoints on standard accelerators, to test their status.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/global-accelerator/latest/dg/about-endpoints.html
+        quote: Endpoints for standard accelerators in AWS Global Accelerator can be Network Load Balancers, Application Load Balancers, Amazon EC2 instances, or Elastic IP addresses.
+        checked: 2026-12-25
+
+  # The next three run on accelerators that the other service creates for itself. You cannot add a bucket, a WorkSpace or
+  # a VPN to an accelerator of your own.
+  - mechanism: multi_region_access_point
+    summary: Requests to an S3 Multi-Region Access Point travel through Global Accelerator to the nearest bucket.
+    to: [aws_s3_bucket]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only through an S3 Multi-Region Access Point. S3 runs the accelerator itself.
+      - A bucket cannot be an endpoint of an accelerator you create.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/MultiRegionAccessPoints.html
+        quote: Application requests made to a Multi-Region Access Point global endpoint uses AWS Global Accelerator to automatically route over the AWS global network to the closest proximity S3 bucket with an active routing status.
+        checked: 2026-12-25
+
+  - mechanism: workspaces_streaming
+    summary: The screen of a WorkSpace is streamed through Global Accelerator.
+    to: [aws_workspaces_workspace]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on Global Accelerator for the WorkSpace or its directory. WorkSpaces runs the accelerator itself.
+      - Only for WorkSpaces that use the DCV protocol.
+    sources:
+      - url: https://docs.aws.amazon.com/workspaces/latest/adminguide/amazon-workspaces-aga.html
+        quote: You can enable AWS Global Accelerator (AGA) either at the WorkSpaces directory level or for individual WorkSpaces running DCV protocol.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/workspaces/latest/adminguide/amazon-workspaces-aga.html
+        quote: When enabled, the service automatically routes the streaming traffic through the nearest AWS edge location and across the AWS global network
+        checked: 2026-12-25
+
+  - mechanism: accelerated_vpn
+    summary: An accelerated Site-to-Site VPN connection carries its tunnels through Global Accelerator.
+    to: [aws_vpn_connection]
+    covers_ends_because: The page is about Site-to-Site VPN connections, which is what the resource creates.
+    purpose: [request, event, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on acceleration for the VPN connection. AWS creates and manages the accelerators, one for each tunnel.
+    sources:
+      - url: https://docs.aws.amazon.com/vpn/latest/s2svpn/accelerated-vpn.html
+        quote: An accelerated Site-to-Site VPN connection (accelerated VPN connection) uses AWS Global Accelerator to route traffic from your on-premises network to an AWS edge location that is closest to your customer gateway device.
+        checked: 2026-12-25
+
+  - mechanism: flow_logs
+    summary: Global Accelerator writes a record of the traffic to the bucket.
+    to: [aws_s3_bucket]
+    maybe_also: ["aws_service:athena", "aws_service:quick"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on flow logs for the accelerator.
+    sources:
+      - url: https://docs.aws.amazon.com/global-accelerator/latest/dg/monitoring-global-accelerator.flow-logs.html
+        quote: Flow log data is published to Amazon S3, where you can retrieve and view your data after you've created a flow log.
+        checked: 2026-12-25
+
+  - mechanism: flow_log_encryption_key
+    summary: The log files are encrypted with your KMS key on their way into the bucket.
+    to: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only when the bucket encrypts with your own KMS key. The key's policy must allow the log delivery service.
+    sources:
+      - url: https://docs.aws.amazon.com/global-accelerator/latest/dg/monitoring-global-accelerator.flow-logs.html
+        quote: If you enabled server-side encryption for your Amazon S3 bucket using AWS KMS-managed keys (SSE-KMS) with a customer-managed CMK, you must add the following to the key policy for your CMK so that flow logs can write log files to the bucket
+        checked: 2026-12-25
+
+  - mechanism: accelerator_metrics
+    summary: Global Accelerator sends its metrics to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Look for them in the US West (Oregon) Region.
+    sources:
+      - url: https://docs.aws.amazon.com/global-accelerator/latest/dg/cloudwatch-monitoring.html
+        quote: AWS Global Accelerator publishes data points to Amazon CloudWatch for your accelerators.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls that administer the accelerator.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/global-accelerator/latest/dg/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for Global Accelerator as events
+        checked: 2026-12-25
+
+  - mechanism: api_call_events
+    summary: EventBridge receives the calls that administer the accelerator, by way of CloudTrail.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are calls that change an accelerator, not visitors' traffic.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-globalaccelerator.html
+        quote: Global Accelerator sends service events to EventBridge via AWS CloudTrail.
+        checked: 2026-12-25
+
+outbound_survey:
+  checked: 2026-12-25
+  fix: Use an Application or Network Load Balancer as the endpoint, and put this service behind it.
+  covers:
+    requests:
+      found:
+        - endpoint_traffic
+        - custom_routing
+        - custom_routing_to_containers
+        - endpoint_health_check
+        - multi_region_access_point
+        - workspaces_streaming
+        - accelerated_vpn
+      sources:
+        - url: https://docs.aws.amazon.com/global-accelerator/latest/dg/about-endpoints.html
+          quote: Endpoints for standard accelerators in AWS Global Accelerator can be Network Load Balancers, Application Load Balancers, Amazon EC2 instances, or Elastic IP addresses.
+          checked: 2026-12-25
+        - url: https://docs.aws.amazon.com/global-accelerator/latest/dg/about-custom-routing-endpoints.html
+          quote: You can only direct traffic to EC2 instances in the subnets, not other resources, like load balancers (in contrast to standard accelerators).
+          checked: 2026-12-25
+    logs:
+      found: [flow_logs, flow_log_encryption_key, accelerator_metrics, api_call_audit]
+      sources:
+        - url: https://docs.aws.amazon.com/global-accelerator/latest/dg/monitoring-global-accelerator.html
+          quote: You can use Amazon CloudWatch, flow logs, and AWS CloudTrail to monitor your accelerator in AWS Global Accelerator.
+          checked: 2026-12-25
+    events:
+      found: [api_call_events]
+      sources:
+        - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-globalaccelerator.html
+          quote: Global Accelerator sends service events to EventBridge via AWS CloudTrail.
+          checked: 2026-12-25
+    notifications:
+      found: []
+      sources:
+        - url: https://docs.aws.amazon.com/global-accelerator/latest/dg/logging-and-monitoring.html
+          quote: Global Accelerator provides the following three main avenues for logging and tracking
+          checked: 2026-12-25
+    backup_export:
+      found: []
+      sources:
+        - url: https://docs.aws.amazon.com/global-accelerator/latest/dg/introduction-components.html
+          quote: "AWS Global Accelerator includes the following components:"
+          checked: 2026-12-25
+    ml:
+      found: []
+      sources:
+        - url: https://docs.aws.amazon.com/global-accelerator/latest/dg/introduction-components.html
+          quote: "AWS Global Accelerator includes the following components:"
+          checked: 2026-12-25

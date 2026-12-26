@@ -1,0 +1,128 @@
+# Amazon Managed Workflows for Apache Airflow (MWAA). The workflows, called DAGs, are Python code the customer writes, so
+# an environment can call anything that accepts calls. It has no outbound survey for that reason, and no inbound survey
+# because the same code decides what it reads.
+id: aws_mwaa_environment
+
+runs_customer_code:
+  answer: true
+  conditions:
+    - The environment's execution role must allow the call.
+    - The environment runs in private subnets of your VPC. It needs a NAT gateway or VPC endpoints to reach other services.
+  sources:
+    - url: https://docs.aws.amazon.com/mwaa/latest/userguide/what-is-mwaa.html
+      quote: With Amazon MWAA, you can use Apache Airflow and Python to create workflows without managing infrastructure for scalability, availability, and security.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to call the Airflow API. The call does not work when sign-in through IAM Identity Center is on.
+    sources:
+      - url: https://docs.aws.amazon.com/mwaa/latest/API/API_InvokeRestApi.html
+        quote: Invokes the Apache Airflow REST API on the webserver with the specified inputs.
+        checked: 2026-12-25
+  - traffic: https
+    conditions:
+      - The caller must sign in to Airflow or send a token.
+      - With private access, the caller must be able to reach the endpoint in the VPC.
+    sources:
+      - url: https://docs.aws.amazon.com/mwaa/latest/userguide/configuring-networking.html
+        quote: The public network access mode allows the Apache Airflow UI to be accessed over the internet by users granted access to the IAM policy for your environment.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/mwaa/latest/API/API_CreateEnvironment.html
+        quote: Creates an Amazon Managed Workflows for Apache Airflow (Amazon MWAA) environment.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: workflow_files
+    summary: The environment copies its workflows, plugins and requirements from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - The bucket must be in the same Region, block public access and have versioning on.
+    sources:
+      - url: https://docs.aws.amazon.com/mwaa/latest/userguide/configuring-dag-folder.html
+        quote: Amazon MWAA automatically syncs new and changed objects from your Amazon S3 bucket to Amazon MWAA scheduler and worker containers’ /usr/local/airflow/dags folder every 30 seconds
+        checked: 2026-12-25
+
+  - mechanism: airflow_logs
+    summary: The environment writes Airflow logs to CloudWatch Logs.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Turn on each kind of log you want.
+    sources:
+      - url: https://docs.aws.amazon.com/mwaa/latest/userguide/monitoring-airflow.html
+        quote: Amazon MWAA can send Apache Airflow logs to Amazon CloudWatch.
+        checked: 2026-12-25
+
+  - mechanism: environment_metrics
+    summary: The environment sends metrics to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/mwaa/latest/userguide/access-metrics-cw.html
+        quote: Apache Airflow v2 and v3 are already set-up to collect and send StatsD metrics for an Amazon Managed Workflows for Apache Airflow environment to Amazon CloudWatch.
+        checked: 2026-12-25
+
+  - mechanism: connection_secrets
+    summary: Airflow reads its connections and variables from Secrets Manager.
+    to: [aws_secretsmanager_secret]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Set Secrets Manager as the backend in the Airflow options, and let the execution role read the secrets.
+    sources:
+      - url: https://docs.aws.amazon.com/mwaa/latest/userguide/connections-secrets-manager.html
+        quote: AWS Secrets Manager is a supported alternative Apache Airflow backend on an Amazon Managed Workflows for Apache Airflow environment.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: The environment uses your key to encrypt its data.
+    to: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the key when you create the environment. It must be in the same Region.
+    sources:
+      - url: https://docs.aws.amazon.com/mwaa/latest/userguide/custom-keys-certs.html
+        quote: You must create the customer-managed KMS key in the same Region as your Amazon MWAA environment instance and your Amazon S3 bucket where you store resources for your workflows.
+        checked: 2026-12-25
+
+  - mechanism: identity_center_sign_in
+    summary: People sign in to Airflow through IAM Identity Center.
+    to: [aws_ssoadmin_permission_set]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The environment needs Airflow 3.3.1 or later, and an IAM Identity Center instance for the whole organization in the same Region.
+    sources:
+      - url: https://docs.aws.amazon.com/mwaa/latest/userguide/identity-center-integration.html
+        quote: When you enable IAM Identity Center integration, Amazon Managed Workflows for Apache Airflow uses IAM Identity Center to authenticate and authorize you.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to MWAA.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Calls to the Airflow API are data events, which you must turn on in a trail.
+    sources:
+      - url: https://docs.aws.amazon.com/mwaa/latest/userguide/monitoring-overview.html
+        quote: CloudTrail is an auditing service that provides a record of actions taken by a user, role, or an AWS service in Amazon MWAA.
+        checked: 2026-12-25

@@ -1,0 +1,231 @@
+# Amazon VPC Lattice. There is no outbound survey: a target or a shared resource can be nearly any private address, so
+# nothing can be ruled out. There is no inbound survey either: we found no page that lists what may call a service.
+id: aws_vpclattice_service
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/what-is-vpc-lattice.html
+      quote: Amazon VPC Lattice is a fully managed application networking service that you use to connect, secure, and monitor the services and resources for your application.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: http
+    conditions:
+      - The caller's VPC must be connected to a service network that holds the service.
+      - The service's access policy must allow the caller.
+    sources:
+      - url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/listeners.html
+        quote: VPC Lattice can listen on HTTP, HTTPS, HTTP/1.1, and HTTP/2 and communicate to targets in any of these protocols and versions.
+        checked: 2026-12-25
+  - traffic: https
+    conditions:
+      - The caller's VPC must be connected to a service network that holds the service.
+      - The service's access policy must allow the caller.
+    sources:
+      - url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/listeners.html
+        quote: VPC Lattice can listen on HTTP, HTTPS, HTTP/1.1, and HTTP/2 and communicate to targets in any of these protocols and versions.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/service-byoc.html
+        quote: VPC Lattice serves HTTPS requests using Server Name Indication (SNI).
+        checked: 2026-12-25
+  - traffic: tcp
+    conditions:
+      - The caller's VPC must be connected to a service network that holds the service.
+      - The service's access policy must allow the caller.
+      - Plain TCP works only for shared resources. A service passes encrypted traffic through with a TLS listener.
+    sources:
+      - url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/tls-listeners.html
+        quote: You can create a TLS listener so that VPC Lattice passes encrypted traffic through to your applications without decrypting it.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/resource-configuration.html
+        quote: When you create a resource configuration you can define the protocol that the resource will support. The default protocol is TCP.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/monitoring-cloudtrail.html
+        quote: The calls captured include calls from the VPC Lattice console and code calls to the VPC Lattice API operations.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: target_traffic
+    summary: The service passes each request to a healthy target.
+    to:
+      - aws_instance
+      - aws_autoscaling_group
+      - aws_ecs_service
+      - aws_ecs_task_definition
+      - "aws_service:fargate"
+      - aws_eks_cluster
+      - aws_eks_node_group
+      - aws_eks_fargate_profile
+      - {service: aws_lb, when: {load_balancer_type: [application]}}
+    maybe_also: ["accepts:http", "accepts:https"]
+    covers_ends_because: A Fargate task is an ECS task or a Kubernetes pod. Tasks and pods are registered by IP address.
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Register the target in a target group and add a listener that sends requests to it.
+      - The target's security groups must let VPC Lattice in.
+      - A load balancer must be internal.
+    sources:
+      - url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/target-groups.html
+        quote: The supported target types include EC2 instances, IP addresses, Lambda functions, Application Load Balancers, Amazon ECS tasks, and Kubernetes Pods.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/target-groups.html
+        quote: You can automatically register your ECS tasks with a VPC Lattice target group at launch.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/target-groups.html
+        quote: To register an EKS pod as a target, use the AWS Gateway API Controller, which gets the IP addresses from the Kubernetes service.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/register-targets.html
+        quote: When you register targets by instance ID, you can use your service with an Auto Scaling group.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/alb-target.html
+        quote: You can create a VPC Lattice target group, register a single internal Application Load Balancer as the target, and configure your VPC Lattice service to forward traffic to this target group.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/security-groups.html
+        quote: Security group rules for targets control inbound traffic from VPC Lattice to the targets, including health check traffic.
+        checked: 2026-12-25
+
+  - mechanism: function_target
+    summary: The service invokes your Lambda function for a request.
+    to:
+      - {service: aws_lambda_function, when: any}
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Register the function in a target group and add a listener that sends requests to it.
+      - The function must allow VPC Lattice to invoke it.
+    sources:
+      - url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/lambda-functions.html
+        quote: You can register your Lambda functions as targets with a VPC Lattice target group, and configure a listener rule to forward requests to the target group for your Lambda function.
+        checked: 2026-12-25
+
+  - mechanism: target_health_check
+    summary: The service checks often whether each target answers.
+    to:
+      - aws_instance
+      - aws_autoscaling_group
+      - aws_ecs_service
+      - aws_ecs_task_definition
+      - "aws_service:fargate"
+      - aws_eks_cluster
+      - aws_eks_node_group
+      - aws_eks_fargate_profile
+      - {service: aws_lb, when: {load_balancer_type: [application]}}
+    maybe_also: ["accepts:http", "accepts:https"]
+    covers_ends_because: A Fargate task is an ECS task or a Kubernetes pod. Tasks and pods are registered by IP address. The second page says each target group has these checks.
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The target's security groups must let VPC Lattice in.
+    sources:
+      - url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/target-group-health-checks.html
+        quote: Your service periodically sends requests to its registered targets to test their status.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/target-groups.html
+        quote: The supported target types include EC2 instances, IP addresses, Lambda functions, Application Load Balancers, Amazon ECS tasks, and Kubernetes Pods.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/target-groups.html
+        quote: You can automatically register your ECS tasks with a VPC Lattice target group at launch.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/target-groups.html
+        quote: To register an EKS pod as a target, use the AWS Gateway API Controller, which gets the IP addresses from the Kubernetes service.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/register-targets.html
+        quote: When you register targets by instance ID, you can use your service with an Auto Scaling group.
+        checked: 2026-12-25
+
+  - mechanism: resource_access
+    summary: Callers in other VPCs or accounts reach a database or another private address through a resource gateway.
+    to:
+      - {service: aws_db_instance, when: any}
+      - {service: aws_rds_cluster, when: any}
+    maybe_also: ["accepts:tcp", "accepts:http", "accepts:https"]
+    covers_ends_because: The databases of Amazon RDS are RDS instances and Aurora clusters. The same page speaks of clusters.
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Create a resource configuration and a resource gateway in the VPC that holds it.
+      - The database must not be publicly accessible.
+      - The gateway's security groups must let the traffic out to the database.
+    sources:
+      - url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/vpc-resources.html
+        quote: A resource can be an AWS-native resource such as an Amazon RDS database, a domain name, or an IP address.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/resource-configuration.html
+        quote: Only Amazon RDS databases are supported. You can't create a resource configuration for a publicly accessible cluster.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/security-groups.html
+        quote: Security group rules for resource gateway control outbound traffic from the resource gateway to resources.
+        checked: 2026-12-25
+
+  - mechanism: certificate
+    summary: The service uses a certificate from Certificate Manager for your own domain name.
+    to: [aws_acm_certificate]
+    from: [aws_acm_certificate]
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only when the service has its own domain name.
+    sources:
+      - url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/service-byoc.html
+        quote: To serve HTTPS requests, you must have your own SSL/TLS certificate ready in AWS Certificate Manager (ACM) before you set up a custom domain name.
+        checked: 2026-12-25
+
+  - mechanism: access_logs
+    summary: VPC Lattice sends a log of the requests to the place you choose.
+    to: ["aws_service:cloudwatch", aws_s3_bucket, aws_kinesis_firehose_delivery_stream]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on access logs. They are off at first.
+    sources:
+      - url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/service-monitoring.html
+        quote: "VPC Lattice can send logs to the following resources: CloudWatch Log groups, Firehose delivery streams, and S3 buckets."
+        checked: 2026-12-25
+
+  - mechanism: service_metrics
+    summary: VPC Lattice sends request, error and target health metrics to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/monitoring-cloudwatch.html
+        quote: Amazon VPC Lattice sends data related to your target groups, services, and VPC resources to Amazon CloudWatch
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls that administer VPC Lattice.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/monitoring-cloudtrail.html
+        quote: CloudTrail captures all API calls for VPC Lattice as events.
+        checked: 2026-12-25
+
+  - mechanism: api_call_events
+    summary: EventBridge receives the calls that administer VPC Lattice, by way of CloudTrail.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are calls that change a service, not the requests it handles.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-vpc-lattice.html
+        quote: VPC Lattice sends service events to EventBridge via AWS CloudTrail.
+        checked: 2026-12-25

@@ -1,0 +1,293 @@
+# Amazon MSK: Kafka clusters, with MSK Connect, MSK Replicator and delivery to S3. There are no surveys on purpose: MSK
+# Connect runs any connector you upload, so a topic can be copied to or from nearly any system. Lambda, Firehose and
+# EventBridge pipes reading a topic are in lambda.yaml, firehose.yaml and eventbridge.yaml. The connector is written
+# as connections, not as runs_customer_code: it copies data to and from Kafka, and does not make a cluster answer web
+# calls the way a program of yours can.
+id: aws_msk_cluster
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/msk/latest/developerguide/what-is-msk.html
+      quote: Amazon Managed Streaming for Apache Kafka (Amazon MSK) is a fully managed service that enables you to build and run applications that use Apache Kafka to process streaming data.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: tcp
+    conditions:
+      - "The cluster's security group must let the caller in on the Kafka port, which depends on how the caller signs in: 9092, 9094, 9096 or 9098 inside AWS."
+      - A caller outside the VPC of the cluster needs peering, private connectivity or public access.
+    sources:
+      - url: https://docs.aws.amazon.com/msk/latest/developerguide/client-access.html
+        quote: By default, clients can access an MSK Provisioned cluster only if they're in the same VPC as the cluster.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/msk/latest/developerguide/port-info.html
+        quote: To communicate with brokers in a cluster that is set up to use IAM access control, use port 9098 for access from within AWS and port 9198 for public access.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/msk/1.0/apireference/clusters.html
+        quote: Use this resource to create an Amazon MSK cluster and to get a list of existing clusters.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: kafka_consumer
+    summary: A program you run reads messages from a topic.
+    to: ["runs:customer_code"]
+    covers_ends_because: The quote is about the client machines that run your producers and consumers.
+    purpose: [request, event]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - The program must be able to reach the cluster and be allowed to read the topic.
+    sources:
+      - url: https://docs.aws.amazon.com/msk/latest/developerguide/port-info.html
+        quote: Use the following port numbers so that Amazon MSK can communicate with client machines
+        checked: 2026-12-25
+
+  - mechanism: s3_delivery
+    summary: The cluster delivers a topic to a bucket every few minutes, as objects or as an Iceberg table.
+    to: [aws_s3_bucket]
+    purpose: [event, log_or_export, replication]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The cluster must be MSK Provisioned with Express brokers. Standard brokers and MSK Serverless cannot do this.
+      - The bucket must be in the same Region, and a second bucket is needed for records that fail.
+    sources:
+      - url: https://docs.aws.amazon.com/msk/latest/developerguide/msk-data-delivery-s3.html
+        quote: You choose a Kafka topic and a destination bucket, and Amazon MSK Express brokers deliver your records to Amazon S3 as a fully managed capability.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/msk/latest/developerguide/msk-data-delivery-s3.html
+        quote: An Amazon MSK Provisioned cluster with Express brokers. Standard brokers and Amazon MSK Serverless are not supported.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/msk/latest/developerguide/msk-data-delivery-iceberg.html
+        quote: Amazon MSK streaming tables continuously materialize your Apache Kafka topics as Apache Iceberg tables on Amazon S3 Tables.
+        checked: 2026-12-25
+
+  - mechanism: table_schema
+    summary: Delivery to an Iceberg table reads the record schema from Glue.
+    to: [aws_glue_job]
+    covers_ends_because: The schema registry is part of AWS Glue.
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Only delivery to an Iceberg table does this.
+    sources:
+      - url: https://docs.aws.amazon.com/msk/latest/developerguide/msk-data-delivery-iceberg.html
+        quote: the Channel converts JSON records using a schema in the AWS Glue Schema Registry
+        checked: 2026-12-25
+
+  - mechanism: sink_connector
+    summary: MSK Connect runs a connector that copies messages from a topic to another system.
+    to: [aws_cloudwatch_event_bus, aws_s3_bucket]
+    maybe_also: ["accepts:data_api", "accepts:https", "accepts:tcp"]
+    purpose: [event, log_or_export, replication]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Create a connector in MSK Connect, from a plugin that you upload.
+      - The connector needs a network path to the other system and permission to write to it.
+    sources:
+      - url: https://docs.aws.amazon.com/msk/latest/developerguide/msk-connect.html
+        quote: With sink connectors, you can export data from your topics to external systems.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/msk/latest/developerguide/mkc-S3sink-connector-example.html
+        quote: This example shows how to use the Confluent Amazon S3 sink connector and the AWS CLI to create an Amazon S3 sink connector in MSK Connect.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/msk/latest/developerguide/mkc-eventbridge-kafka-connector.html
+        quote: This connector lets you send events from your MSK cluster to EventBridge event buses.
+        checked: 2026-12-25
+
+  - mechanism: source_connector
+    summary: MSK Connect runs a connector that copies data from another system to a topic.
+    from: [{service: aws_rds_cluster, when: {engine: [aurora-mysql]}}]
+    maybe_also: ["accepts:data_api", "accepts:tcp", aws_s3_bucket]
+    covers_ends_because: The second quote is about an Aurora MySQL cluster.
+    purpose: [event, log_or_export, replication]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Create a connector in MSK Connect, from a plugin that you upload.
+      - For the change log of a database, the engine must be one that the connector can read, such as MySQL.
+    sources:
+      - url: https://docs.aws.amazon.com/msk/latest/developerguide/msk-connect.html
+        quote: Use source connectors to import data from external systems into your topics.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/msk/latest/developerguide/mkc-debeziumsource-connector-example.html
+        quote: This example shows how to use the Debezium MySQL connector plugin with a MySQL-compatible Amazon Aurora database as the source.
+        checked: 2026-12-25
+
+  - mechanism: cluster_replication
+    summary: MSK Replicator copies topics from one cluster to another.
+    to: [aws_msk_cluster]
+    covers_ends_because: Both ends are MSK clusters.
+    purpose: [replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a replicator. Both clusters must use IAM access control.
+    sources:
+      - url: https://docs.aws.amazon.com/msk/latest/developerguide/msk-replicator.html
+        quote: Amazon MSK Replicator is a fully managed feature of Amazon MSK that enables you to reliably replicate data across Amazon MSK clusters in different or the same AWS Region.
+        checked: 2026-12-25
+
+  - mechanism: redshift_ingestion
+    summary: Redshift loads messages from a topic as they arrive.
+    to: [aws_redshift_cluster]
+    purpose: [event, log_or_export, replication]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Create a materialized view in Redshift that reads the topic.
+    sources:
+      - url: https://docs.aws.amazon.com/msk/latest/developerguide/integrations-redshift.html
+        quote: Amazon Redshift supports streaming ingestion from Amazon MSK.
+        checked: 2026-12-25
+
+  - mechanism: athena_query
+    summary: Athena runs SQL queries on a topic.
+    to: ["aws_service:athena"]
+    purpose: [request]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Set up the Athena connector for MSK, which runs as a Lambda function in your account.
+    sources:
+      - url: https://docs.aws.amazon.com/msk/latest/developerguide/integrations-athena.html
+        quote: The Amazon Athena connector for Amazon MSK enables Amazon Athena to run SQL queries on Apache Kafka topics.
+        checked: 2026-12-25
+
+  - mechanism: flink_reader
+    summary: A Flink application reads a topic.
+    to: [aws_kinesisanalyticsv2_application]
+    covers_ends_because: The page is the Managed Service for Apache Flink guide, so the application is one of its own.
+    purpose: [event, request]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Connect the application to the VPC of the cluster and give it permission to read the topic.
+    sources:
+      - url: https://docs.aws.amazon.com/managed-flink/latest/java/how-sources.html
+        quote: The KafkaSource source provides streaming data to your application from an Amazon MSK topic.
+        checked: 2026-12-25
+
+  - mechanism: glue_reader
+    summary: A Glue streaming job reads a topic.
+    to: [aws_glue_job]
+    maybe_also: []
+    covers_ends_because: The page is the Glue guide, so the jobs are Glue jobs.
+    purpose: [event]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Create a streaming job and a Glue connection to the cluster.
+    sources:
+      - url: https://docs.aws.amazon.com/glue/latest/dg/add-job-streaming.html
+        quote: You can create streaming extract, transform, and load (ETL) jobs that run continuously, consume data from streaming sources like Amazon Kinesis Data Streams, Apache Kafka, and Amazon Managed Streaming for Apache Kafka (Amazon MSK).
+        checked: 2026-12-25
+
+  - mechanism: broker_logs
+    summary: The cluster writes its broker logs to the places you choose.
+    to: [aws_kinesis_firehose_delivery_stream, aws_s3_bucket, "aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on log delivery for the cluster and create the destination first.
+    sources:
+      - url: https://docs.aws.amazon.com/msk/latest/developerguide/msk-logging.html
+        quote: "You can deliver these logs to one or more of the following destination types: Amazon CloudWatch Logs, Amazon S3, Amazon Data Firehose."
+        checked: 2026-12-25
+
+  - mechanism: cluster_metrics
+    summary: MSK sends metrics about the brokers to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/msk/latest/developerguide/cloudwatch-metrics.html
+        quote: You can monitor metrics for Amazon MSK using the CloudWatch console, the command line, or the CloudWatch API.
+        checked: 2026-12-25
+
+  - mechanism: prometheus_metrics
+    summary: Prometheus reads metrics from the brokers.
+    to: ["aws_service:managed-service-for-prometheus"]
+    purpose: [log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Turn on open monitoring for the cluster, and set up a collector that can reach the brokers.
+    sources:
+      - url: https://docs.aws.amazon.com/msk/latest/developerguide/open-monitoring.html
+        quote: You can publish this data to Amazon Managed Service for Prometheus using Prometheus's remote write feature.
+        checked: 2026-12-25
+
+  - mechanism: storage_alerts
+    summary: MSK warns you on the default event bus when a broker is running out of storage.
+    to: [aws_cloudwatch_event_bus, "aws_service:health"]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - MSK Provisioned only.
+    sources:
+      - url: https://docs.aws.amazon.com/msk/latest/developerguide/cluster-alerts.html
+        quote: Amazon MSK automatically sends these alerts to the Amazon MSK console, AWS Health Dashboard, Amazon EventBridge, and email contacts for your AWS account.
+        checked: 2026-12-25
+
+  - mechanism: sign_in_secret
+    summary: Usernames and passwords for the cluster are kept in secrets.
+    to: [aws_secretsmanager_secret]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for sign-in with a username and password.
+    sources:
+      - url: https://docs.aws.amazon.com/msk/latest/developerguide/msk-password-howitworks.html
+        quote: you create a Secret resource in AWS Secrets Manager, and associate sign-in credentials with that secret.
+        checked: 2026-12-25
+
+  - mechanism: client_certificates
+    summary: The cluster checks client certificates against your private certificate authority.
+    to: [aws_acmpca_certificate_authority]
+    covers_ends_because: AWS Private CA is the short name of AWS Private Certificate Authority.
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for sign-in with a client certificate.
+    sources:
+      - url: https://docs.aws.amazon.com/msk/latest/developerguide/msk-authentication.html
+        quote: To use client authentication, you need an AWS Private CA.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: MSK uses a KMS key to encrypt the data on its brokers.
+    to: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose your own key when you create the cluster. Otherwise MSK uses one that AWS manages.
+    sources:
+      - url: https://docs.aws.amazon.com/msk/latest/developerguide/msk-encryption.html
+        quote: you can specify the AWS KMS key that you want Amazon MSK to use to encrypt your data at rest.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to MSK.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/msk/latest/developerguide/logging-API-using-cloudtrail.html
+        quote: Amazon MSK is integrated with AWS CloudTrail, a service that provides a record of actions taken by a user, role, or an AWS service in Amazon MSK.
+        checked: 2026-12-25

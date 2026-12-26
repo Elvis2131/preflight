@@ -1,0 +1,758 @@
+# Amazon Aurora. Both engines can call Lambda and the machine learning services from SQL, which RDS for MySQL cannot.
+# Only Aurora PostgreSQL can query other databases, and only databases: nothing in either engine calls a web address.
+# aws_rds_cluster with engine mysql or postgres is an RDS Multi-AZ DB cluster, which this record is not about.
+id: aws_rds_cluster
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/CHAP_AuroraOverview.html
+      quote: Amazon Aurora (Aurora) is a fully managed relational database engine that's compatible with MySQL and PostgreSQL.
+      checked: 2026-12-25
+
+settings:
+  - key: engine
+    label: database engine
+    terraform_attribute: engine
+    values:
+      - {value: aurora-mysql, label: Aurora MySQL}
+      - {value: aurora-postgresql, label: Aurora PostgreSQL}
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/CHAP_AuroraOverview.html
+        quote: Its MySQL- and PostgreSQL-compatible database engines are customized to take advantage of that fast distributed storage.
+        checked: 2026-12-25
+
+accepts:
+  - traffic: tcp
+    when: {engine: [aurora-mysql]}
+    conditions: &open_to_caller
+      - The cluster's security group must let the caller in, and the caller needs a database user.
+    default_port:
+      number: 3306
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_CreateDBCluster.html
+          quote: RDS for MySQL and Aurora MySQL - 3306
+          checked: 2026-12-25
+    sources: &client
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.Connecting.html
+        quote: You can connect to an Aurora DB cluster using the same tools that you use to connect to a MySQL or PostgreSQL database.
+        checked: 2026-12-25
+  - traffic: tcp
+    when: {engine: [aurora-postgresql]}
+    conditions: *open_to_caller
+    default_port:
+      number: 5432
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_CreateDBCluster.html
+          quote: RDS for PostgreSQL and Aurora PostgreSQL - 5432
+          checked: 2026-12-25
+    sources: *client
+  - traffic: data_api
+    when: any
+    conditions:
+      - Turn on the RDS Data API for the cluster and keep the database password in Secrets Manager.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/data-api.html
+        quote: it provides a secure HTTP endpoint and integration with AWS SDKs. You can use the endpoint to run SQL statements without managing connections.
+        checked: 2026-12-25
+  - traffic: management_api
+    when: any
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_CreateDBCluster.html
+        quote: Creates a new Amazon Aurora DB cluster or Multi-AZ DB cluster.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: mysql_calls_lambda
+    summary: SQL in the database calls your function with lambda_sync or lambda_async.
+    to:
+      - {service: aws_lambda_function, when: any}
+    purpose: [request, event]
+    when: {engine: [aurora-mysql]}
+    opened_by: source
+    sent_by: customer_code
+    conditions: &reach_lambda
+      - Give the cluster an IAM role that may invoke the function.
+      - The cluster must reach Lambda over HTTPS, through a NAT gateway or a VPC endpoint if it is private.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraMySQL.Integrating.Lambda.html
+        quote: You can invoke an AWS Lambda function from an Amazon Aurora MySQL-Compatible Edition DB cluster with the native function lambda_sync or lambda_async.
+        checked: 2026-12-25
+
+  - mechanism: aurora_postgres_calls_lambda
+    summary: SQL in the database calls your function through the aws_lambda extension.
+    to:
+      - {service: aws_lambda_function, when: any}
+    purpose: [request, event]
+    when: {engine: [aurora-postgresql]}
+    opened_by: source
+    sent_by: customer_code
+    conditions: *reach_lambda
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/PostgreSQL-Lambda.html
+        quote: Your Aurora PostgreSQL DB cluster sends network traffic to the Lambda service's VPC.
+        checked: 2026-12-25
+
+  - mechanism: machine_learning
+    summary: SQL in the database asks a machine learning service for predictions or text.
+    to: ["aws_service:bedrock", "aws_service:comprehend", "aws_service:sagemaker-ai"]
+    purpose: [request]
+    when: any
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - The machine learning service must be in the same Region, and the cluster needs an IAM role for it.
+      - The cluster must be able to reach the service over the network.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/mysql-ml.html
+        quote: By using Amazon Aurora machine learning with your Aurora MySQL DB cluster, you can use Amazon Bedrock, Amazon Comprehend, or Amazon SageMaker AI, depending on your needs.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/postgresql-ml.html
+        quote: By using Amazon Aurora machine learning with your Aurora PostgreSQL DB cluster, you can use Amazon Comprehend or Amazon SageMaker AI or Amazon Bedrock, depending on your needs.
+        checked: 2026-12-25
+
+  - mechanism: queries_other_database
+    summary: SQL in the Aurora PostgreSQL database reads and writes tables in the other database.
+    to: &other_databases
+      - {service: aws_db_instance, when: {engine: [postgres, mysql, mariadb, oracle, sqlserver]}, same: none}
+      - {service: aws_rds_cluster, when: any, same: none}
+    maybe_also: &other_hosts
+      - aws_dsql_cluster
+      - aws_ecs_service
+      - aws_ecs_task_definition
+      - aws_eks_cluster
+      - aws_eks_fargate_profile
+      - aws_eks_node_group
+      - aws_instance
+      - {service: aws_lb, when: {load_balancer_type: [network]}}
+      - aws_redshift_cluster
+    purpose: [request]
+    when: {engine: [aurora-postgresql]}
+    opened_by: source
+    sent_by: customer_code
+    conditions: &wrapper_conditions
+      - Install the extension for the other engine and allow the connection in both security groups.
+    sources: &wrappers
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/postgresql-commondbatasks-fdw.html
+        quote: You can access data in a table on a remote database server with the postgres_fdw extension.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/postgresql-mysql-fdw.html
+        quote: This foreign data wrapper lets you work with RDS for MySQL, Aurora MySQL, MariaDB, and other MySQL-compatible databases.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/postgresql-oracle-fdw.html
+        quote: To access an Oracle database from your Aurora PostgreSQL DB cluster you can install and use the oracle_fdw extension.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/postgresql-tds-fdw.html
+        quote: This foreign data wrapper lets you connect from your Aurora PostgreSQL DB cluster to databases that use the TDS protocol, including Amazon RDS for Microsoft SQL Server.
+        checked: 2026-12-25
+    covers_ends_because: The pages name Aurora MySQL and four RDS engines, and postgres_fdw works with any PostgreSQL server, which Aurora PostgreSQL and RDS for PostgreSQL are.
+
+  - mechanism: queried_by_aurora
+    summary: SQL in the Aurora PostgreSQL database reads tables in the other database, so the data flows into it.
+    from: *other_databases
+    maybe_also: *other_hosts
+    purpose: [request]
+    when: {engine: [aurora-postgresql]}
+    opened_by: target
+    sent_by: customer_code
+    conditions: *wrapper_conditions
+    sources: *wrappers
+    covers_ends_because: The pages name Aurora MySQL and four RDS engines, and postgres_fdw works with any PostgreSQL server, which Aurora PostgreSQL and RDS for PostgreSQL are.
+
+  - mechanism: reads_data_lake
+    summary: SQL in the Aurora PostgreSQL database reads Iceberg and Parquet tables in the data lake.
+    from: [aws_glue_job, aws_s3_bucket]
+    purpose: [request, log_or_export]
+    when: {engine: [aurora-postgresql]}
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - The cluster must run Aurora PostgreSQL 17.11, 18.6 or later, and needs an IAM role for the data.
+      - A cluster in a private subnet needs VPC endpoints or a NAT gateway to reach S3 and Glue.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/query-iceberg-and-parquet-data.html
+        quote: Query Iceberg and Parquet data in Amazon S3, Amazon S3 Tables, and AWS Glue Data Catalog.
+        checked: 2026-12-25
+
+  - mechanism: mysql_load_from_s3
+    summary: SQL in the database loads text or XML files from an S3 bucket.
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    when: {engine: [aurora-mysql]}
+    opened_by: target
+    sent_by: customer_code
+    conditions: &role_for_bucket
+      - Give the cluster an IAM role for the bucket and a network path to S3.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraMySQL.Integrating.LoadFromS3.html
+        quote: You can use the LOAD DATA FROM S3 or LOAD XML FROM S3 statement to load data from files stored in an Amazon S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: aurora_postgres_import
+    summary: SQL in the database loads a file from an S3 bucket into a table.
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    when: {engine: [aurora-postgresql]}
+    opened_by: target
+    sent_by: customer_code
+    conditions: &extension_for_bucket
+      - Install the aws_s3 extension and give the cluster an IAM role for the bucket and a network path to S3.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/USER_PostgreSQL.S3Import.html
+        quote: This extension provides the functions that you use to import data from an Amazon S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: mysql_restore_from_s3
+    summary: Aurora creates a new cluster from a MySQL backup in an S3 bucket.
+    from: [aws_s3_bucket]
+    purpose: [log_or_export]
+    when: {engine: [aurora-mysql]}
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - This creates a new cluster in the bucket's Region. It cannot restore into an existing one.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraMySQL.Migrating.ExtMySQL.S3.html
+        quote: Back up the source with Percona XtraBackup, upload the backup to an Amazon S3 bucket, and restore a new DB cluster from it.
+        checked: 2026-12-25
+
+  - mechanism: mysql_query_export
+    summary: SQL in the database writes query results to files in an S3 bucket.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    when: {engine: [aurora-mysql]}
+    opened_by: source
+    sent_by: customer_code
+    conditions: *role_for_bucket
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraMySQL.Integrating.SaveIntoS3.html
+        quote: You can use the SELECT INTO OUTFILE S3 statement to query data from an Amazon Aurora MySQL DB cluster and save it into text files stored in an Amazon S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: aurora_postgres_query_export
+    summary: SQL in the database writes query results to files in an S3 bucket.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    when: {engine: [aurora-postgresql]}
+    opened_by: source
+    sent_by: customer_code
+    conditions: *extension_for_bucket
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/postgresql-s3-export.html
+        quote: You can query data from an Aurora PostgreSQL DB cluster and export it directly into files stored in an Amazon S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: cluster_export
+    summary: Aurora exports the cluster or one of its snapshots to an S3 bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export, replication]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The files are a copy of the data at one moment. They are not kept up to date.
+      - The bucket must be in the cluster's Region. Aurora needs an IAM role for it and a KMS key.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/export-cluster-data.html
+        quote: You can export data from a live Amazon Aurora DB cluster to an Amazon S3 bucket.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-export-snapshot.html
+        quote: You can export DB cluster snapshot data to an Amazon S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: s3_tables_integration
+    summary: An integration keeps a copy of the data in S3 Tables.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export, replication]
+    when: {engine: [aurora-postgresql]}
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - This is a preview feature, and the bucket must be a table bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/s3tables-integration.html
+        quote: The Amazon Aurora PostgreSQL integration with Amazon S3 Tables replicates operational data from your Aurora PostgreSQL DB cluster to Amazon S3 Tables
+        checked: 2026-12-25
+
+  - mechanism: zero_etl
+    summary: A zero-ETL integration keeps a copy of the data in the analytics service.
+    to: [aws_redshift_cluster, "aws_service:sagemaker"]
+    purpose: [log_or_export, replication]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only some engine versions and Regions have this. Check the page.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/zero-etl.html
+        quote: A zero-ETL integration makes the data in your Aurora DB cluster available in Amazon Redshift or an Amazon SageMaker AI lakehouse in near real-time.
+        checked: 2026-12-25
+
+  - mechanism: catalog_metadata
+    summary: Aurora makes a description of the cluster available in the Glue Data Catalog.
+    to: [aws_glue_job]
+    purpose: [log_or_export]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on data discovery and cataloging in the account. This describes the data; it does not copy it.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.GlueDataCatalog.html
+        quote: AWS Glue Data Catalog brings your Aurora databases into a single, governed catalog alongside your other AWS data
+        checked: 2026-12-25
+
+  - mechanism: global_database
+    summary: An Aurora global database keeps a copy of the cluster in another Region.
+    to: &same_engine
+      - {service: aws_rds_cluster, when: any, same: engine}
+    covers_ends_because: Every member of a global database is an Aurora cluster with the same engine.
+    purpose: [replication]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Both ends must run the same engine and belong to the same global database.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.Replication.html
+        quote: When you replicate data into or out of an Aurora cluster, you can choose between built-in features such as Aurora global databases or the traditional replication mechanisms for the MySQL or PostgreSQL DB engines.
+        checked: 2026-12-25
+    maybe_also: []
+
+  - mechanism: write_forwarding
+    summary: A secondary cluster of an Aurora global database passes write statements to the primary cluster.
+    to: *same_engine
+    covers_ends_because: The page about each engine says which of its versions can do this, and both ends are in one global database.
+    purpose: [request]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Both ends must run the same engine and belong to the same global database.
+      - Turn on write forwarding for the secondary cluster. It is off at first.
+      - It needs Aurora MySQL 2.08.1 or later, or Aurora PostgreSQL 14.9, 15.4, 16 or later.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-global-database-write-forwarding.html
+        quote: The secondary cluster forwards these statements to the primary cluster, which runs them and updates its data.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-global-database-write-forwarding-ams.html
+        quote: Write forwarding is supported with Aurora MySQL 2.08.1 and higher versions, in every Region where Aurora MySQL-based global databases are available.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-global-database-write-forwarding-apg.html
+        quote: In Aurora PostgreSQL version 16 and higher major versions, global write forwarding is supported in all minor versions.
+        checked: 2026-12-25
+
+  - mechanism: cluster_copy
+    summary: You make a new cluster from a snapshot of this one, or clone it.
+    to: *same_engine
+    covers_ends_because: Both features start from an Aurora cluster and make another one with the same data and engine.
+    purpose: [log_or_export]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Both ends must run the same engine.
+      - The new cluster is a copy from one moment. It is not kept up to date.
+      - A clone must be in the same Region as the cluster it came from.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-restore-snapshot.html
+        quote: You can create a new DB cluster by restoring from a DB snapshot.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.Managing.Clone.html
+        quote: By using Aurora cloning, you can create a new cluster that initially shares the same data pages as the original, but is a separate and independent volume.
+        checked: 2026-12-25
+
+  - mechanism: aurora_binlog_out
+    summary: Another MySQL database copies the cluster's binary log.
+    to:
+      - {service: aws_db_instance, when: {engine: [mysql]}, same: none}
+      - aws_instance
+      - {service: aws_rds_cluster, when: {engine: [aurora-mysql]}, same: engine}
+    maybe_also:
+      - {service: aws_db_instance, when: {engine: [mariadb]}, same: none}
+    covers_ends_because: A MySQL database you run on a server is external to Amazon RDS.
+    purpose: [replication]
+    when: {engine: [aurora-mysql]}
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Turn on binary logging, and let the copy connect to this cluster. An Aurora copy must also run Aurora MySQL.
+    sources: &binlog
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraMySQL.Replication.MySQL.html
+        quote: You can replicate with an Amazon RDS MySQL DB instance, a MySQL database external to Amazon RDS, or another Aurora MySQL DB cluster.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraMySQL.Replication.MySQL.html
+        quote: You can set up replication where your Aurora MySQL DB cluster is the replication source or the replica.
+        checked: 2026-12-25
+
+  - mechanism: aurora_binlog_in
+    summary: The cluster copies the binary log of another MySQL database.
+    from:
+      - {service: aws_db_instance, when: {engine: [mysql]}, same: none}
+      - aws_instance
+    maybe_also:
+      - {service: aws_db_instance, when: {engine: [mariadb]}, same: none}
+    covers_ends_because: A MySQL database you run on a server is external to Amazon RDS.
+    purpose: [replication]
+    when: {engine: [aurora-mysql]}
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Turn on binary logging at the source, and let this cluster connect to it.
+    sources: *binlog
+
+  - mechanism: aurora_mysql_read_replica
+    summary: An Aurora read replica follows an RDS for MySQL database until you promote it.
+    from:
+      - {service: aws_db_instance, when: {engine: [mysql]}, same: none}
+    purpose: [replication]
+    when: {engine: [aurora-mysql]}
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - An RDS database can have one Aurora read replica.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraMySQL.Migrating.RDSMySQL.Replica.html
+        quote: Aurora asynchronously replicates updates made to the source RDS for MySQL DB instance to the Aurora read replica.
+        checked: 2026-12-25
+
+  - mechanism: aurora_postgres_read_replica
+    summary: An Aurora read replica follows an RDS for PostgreSQL database until you promote it.
+    from:
+      - {service: aws_db_instance, when: {engine: [postgres]}, same: none}
+    purpose: [replication]
+    when: {engine: [aurora-postgresql]}
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Both must be in the same Region and account, with the same major version.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraPostgreSQL.Migrating.RDSPostgreSQL.Replica.html
+        quote: You can use an RDS for PostgreSQL DB instance as the basis for a new Aurora PostgreSQL DB cluster by using an Aurora read replica for the migration process.
+        checked: 2026-12-25
+
+  - mechanism: aurora_logical_replication
+    summary: One PostgreSQL database sends selected tables' changes to another.
+    to:
+      - {service: aws_db_instance, when: {engine: [postgres]}, same: none}
+      - {service: aws_rds_cluster, when: {engine: [aurora-postgresql]}, same: engine}
+    maybe_also: [aws_instance]
+    purpose: [replication]
+    when: {engine: [aurora-postgresql]}
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Turn on logical replication, and let the subscriber connect to this cluster. Both ends must run PostgreSQL.
+    sources: &logical
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraPostgreSQL.Replication.Logical.PostgreSQL-Example.html
+        quote: The following procedure shows you how to start logical replication between two Aurora PostgreSQL DB clusters.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Appendix.PostgreSQL.CommonDBATasks.pglogical.html
+        quote: It also supports replication between different PostgreSQL versions, and between databases running on RDS for PostgreSQL DB instances and Aurora PostgreSQL DB clusters.
+        checked: 2026-12-25
+    covers_ends_because: The first page is about two Aurora PostgreSQL clusters, and the second names RDS for PostgreSQL.
+
+  - mechanism: aurora_logical_subscription
+    summary: The cluster subscribes to table changes in another PostgreSQL database.
+    from:
+      - {service: aws_db_instance, when: {engine: [postgres]}, same: none}
+    maybe_also: [aws_instance]
+    purpose: [replication]
+    when: {engine: [aurora-postgresql]}
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Turn on logical replication at both ends, and let this cluster connect to the source.
+    sources: *logical
+
+  - mechanism: mysql_snapshot_migration
+    summary: Aurora creates a new cluster from a snapshot of an RDS for MySQL database.
+    from:
+      - {service: aws_db_instance, when: {engine: [mysql]}, same: none}
+    purpose: [log_or_export]
+    when: {engine: [aurora-mysql]}
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - This creates a new cluster. It cannot add to an existing one.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraMySQL.Migrating.RDSMySQL.Snapshot.html
+        quote: You can migrate a manual or automated DB snapshot of an RDS for MySQL DB instance to create an Aurora MySQL DB cluster with the same data.
+        checked: 2026-12-25
+
+  - mechanism: postgres_snapshot_migration
+    summary: Aurora creates a new cluster from a snapshot of an RDS for PostgreSQL database.
+    from:
+      - {service: aws_db_instance, when: {engine: [postgres]}, same: none}
+    purpose: [log_or_export]
+    when: {engine: [aurora-postgresql]}
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - This creates a new cluster. It cannot add to an existing one.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraPostgreSQL.Migrating.html
+        quote: You can migrate data directly from an RDS for PostgreSQL DB snapshot to an Aurora PostgreSQL DB cluster.
+        checked: 2026-12-25
+
+  - mechanism: change_log_reader
+    summary: A program you run reads the cluster's log of changes.
+    to: [runs:customer_code]
+    covers_ends_because: The client connects to the cluster, so it runs wherever your code runs.
+    purpose: [event, log_or_export, replication]
+    when: any
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Turn on binary logging (Aurora MySQL) or logical replication (Aurora PostgreSQL), and let the program connect.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraMySQL.Enhanced.binlog.html
+        quote: The existing binlog consumers can continue to read and consume the binlog files without any gaps in the binlog file sequence.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraPostgreSQL.Replication.Logical.html
+        quote: Logical replication uses a publish and subscribe model to replicate changes from a source to one or more recipients.
+        checked: 2026-12-25
+
+  - mechanism: database_logs
+    summary: Aurora sends the cluster's log files to CloudWatch Logs.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose which logs to publish.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraMySQL.Integrating.CloudWatch.html
+        quote: You can configure your Aurora MySQL DB cluster to publish general, slow, audit, and error log data to a log group in Amazon CloudWatch Logs.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraPostgreSQL.CloudWatch.html
+        quote: You can configure your Aurora PostgreSQL DB cluster to export log data to Amazon CloudWatch Logs on a regular basis.
+        checked: 2026-12-25
+
+  - mechanism: database_metrics
+    summary: Aurora sends database metrics to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/monitoring-cloudwatch.html
+        quote: By default, Amazon Aurora automatically sends metric data to CloudWatch in 1-minute periods.
+        checked: 2026-12-25
+
+  - mechanism: activity_stream
+    summary: Aurora sends an audit stream of database activity to a Kinesis data stream.
+    to: [aws_kinesis_stream]
+    purpose: [log_or_export, event]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Start a database activity stream. Aurora creates the Kinesis stream itself.
+      - Only some provisioned instance classes have this. Check the page.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/DBActivityStreams.html
+        quote: Your Aurora DB cluster pushes activities to an Amazon Kinesis data stream in near real time.
+        checked: 2026-12-25
+
+  - mechanism: login_monitoring
+    summary: GuardDuty watches who signs in to the cluster.
+    to: ["aws_service:guardduty"]
+    purpose: [log_or_export, event]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on RDS Protection in GuardDuty.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/guard-duty-rds-protection.html
+        quote: When you turn on RDS Protection, GuardDuty consumes RDS login events from your Aurora databases.
+        checked: 2026-12-25
+
+  - mechanism: performance_analysis
+    summary: DevOps Guru looks for performance problems in the cluster's metrics.
+    to: ["aws_service:devops-guru"]
+    purpose: [log_or_export]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - This covers provisioned instances only.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/devops-guru-for-rds.html
+        quote: DevOps Guru for RDS continuously monitors and analyzes database telemetry.
+        checked: 2026-12-25
+
+  - mechanism: rds_event_topic
+    summary: RDS publishes events about the cluster to an SNS topic.
+    to: [aws_sns_topic]
+    purpose: [event]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an event subscription. These are events about the cluster, not changes to its data.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/USER_Events.overview.html
+        quote: Amazon RDS uses the ARN of an Amazon SNS topic to identify each subscription.
+        checked: 2026-12-25
+
+  - mechanism: rds_event_bus
+    summary: Aurora sends events about the cluster to EventBridge.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the cluster, not changes to its data.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/working-with-events.html
+        quote: Amazon Aurora delivers events to EventBridge in near-real time.
+        checked: 2026-12-25
+
+  - mechanism: aws_backup
+    summary: AWS Backup takes and keeps backups of the cluster.
+    to: ["aws_service:backup"]
+    purpose: [log_or_export]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add the cluster to a backup plan.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-pitr-bkp.html
+        quote: You can use AWS Backup to manage your automated backups, and then to restore them to a specified time.
+        checked: 2026-12-25
+
+  - mechanism: password_in_secrets_manager
+    summary: Aurora keeps the master password in Secrets Manager.
+    to: [aws_secretsmanager_secret]
+    purpose: [administration, request]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Let Aurora manage the master password. A cluster in a global database cannot.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/rds-secrets-manager.html
+        quote: Amazon Aurora integrates with Secrets Manager to manage master user passwords for your DB clusters.
+        checked: 2026-12-25
+
+  - mechanism: directory_sign_in
+    summary: The database checks who is signing in with a Microsoft Active Directory in Directory Service.
+    to: [aws_directory_service_directory]
+    signs_in: true
+    purpose: [request]
+    when: any
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Join the cluster to an AWS Managed Microsoft AD directory it can reach over the network.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-mysql-kerberos.html
+        quote: configure your DB cluster to use AWS Directory Service for Microsoft Active Directory for Kerberos authentication.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/postgresql-kerberos.html
+        quote: When users authenticate with the PostgreSQL DB cluster, authentication requests are forwarded to the AWS Managed Microsoft AD directory.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: Aurora uses a KMS key to encrypt the cluster.
+    to: [aws_kms_key]
+    purpose: [request]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose a KMS key when you create the cluster, or use the one AWS manages.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Overview.Encryption.Keys.html
+        quote: Amazon Aurora automatically integrates with AWS Key Management Service (AWS KMS) for key management.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls that administer the cluster.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/logging-using-cloudtrail.html
+        quote: CloudTrail captures API calls for Amazon Aurora as events.
+        checked: 2026-12-25
+
+outbound_survey:
+  checked: 2026-12-25
+  when: any
+  fix: Call a Lambda function from the database, and let the function call the other service. For events about the cluster itself, use its SNS notifications or an EventBridge rule.
+  covers:
+    requests:
+      found: [mysql_calls_lambda, aurora_postgres_calls_lambda, queries_other_database, write_forwarding, password_in_secrets_manager, directory_sign_in, encryption_key]
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraMySQL.Integrating.html
+          quote: Your Aurora MySQL DB cluster can use AWS services to do the following
+          checked: 2026-12-25
+        - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraPostgreSQL.Integrating.html
+          quote: Your Aurora PostgreSQL DB cluster can use AWS services to do the following
+          checked: 2026-12-25
+        - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraPostgreSQLReleaseNotes/AuroraPostgreSQL.Extensions.html
+          quote: Following, you can find version information for each extension supported by currently available Amazon Aurora PostgreSQL releases.
+          checked: 2026-12-25
+    logs:
+      found: [database_logs, database_metrics, activity_stream, login_monitoring, api_call_audit]
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/MonitoringOverview.html
+          quote: The following AWS services are integrated with Amazon Aurora
+          checked: 2026-12-25
+    events:
+      found: [rds_event_bus, change_log_reader]
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/working-with-events.html
+          quote: An RDS event indicates a change in the Aurora environment.
+          checked: 2026-12-25
+    notifications:
+      found: [rds_event_topic]
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/USER_Events.overview.html
+          quote: Amazon RDS groups events into categories that you can subscribe to so that you can be notified when an event in that category occurs.
+          checked: 2026-12-25
+    backup_export:
+      found: [mysql_query_export, aurora_postgres_query_export, cluster_export, cluster_copy, s3_tables_integration, zero_etl, catalog_metadata, aws_backup]
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/export-cluster-data.html
+          quote: Amazon Aurora clones the DB cluster, extracts data from the clone, and stores the data in an Amazon S3 bucket.
+          checked: 2026-12-25
+        - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/zero-etl.html
+          quote: To create a zero-ETL integration, you specify an Aurora DB cluster as the source, and a supported data warehouse or lakehouse as the target.
+          checked: 2026-12-25
+    ml:
+      found: [machine_learning, performance_analysis]
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-ml.html
+          quote: By using Amazon Aurora machine learning, you can integrate your Aurora DB cluster with one of the following AWS machine learning services
+          checked: 2026-12-25
+    replication:
+      found: [global_database, cluster_export, aurora_binlog_out, aurora_logical_replication, change_log_reader]
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.Replication.html
+          quote: You can also set up replication with your Aurora cluster as the source or the target.
+          checked: 2026-12-25
+
+inbound_survey:
+  checked: 2026-12-25
+  when: any
+  found: [mysql_load_from_s3, aurora_postgres_import, mysql_restore_from_s3, reads_data_lake, queried_by_aurora, aurora_binlog_in, aurora_mysql_read_replica, aurora_postgres_read_replica, aurora_logical_subscription, mysql_snapshot_migration, postgres_snapshot_migration]
+  sources:
+    - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraMySQL.Migrating.html
+      quote: You can migrate to Aurora MySQL with any of the following methods
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.Migrate.html
+      quote: You can migrate data from one of the following sources to an Amazon Aurora PostgreSQL DB cluster.
+      checked: 2026-12-25

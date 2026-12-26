@@ -1,0 +1,302 @@
+# Amazon Route 53: records and the hosted zone that holds them. A record is an answer, not a sender: the caller gets an
+# address and connects to the resource itself. There is no outbound survey on purpose. A record can hold any name or
+# address, and a health check can call any of them, so nobody can say what Route 53 cannot point at.
+id: aws_route53_record
+
+also:
+  - id: aws_route53_zone
+    sources:
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/hosted-zones-working-with.html
+        quote: A hosted zone is a container for records.
+        checked: 2026-12-25
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/Welcome.html
+      quote: Amazon Route 53 is a highly available and scalable Domain Name System (DNS) web service.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: udp
+    conditions:
+      - Only DNS lookups. The answer is an address, and the caller then connects to that address itself.
+      - A private hosted zone answers only callers in the VPCs it is associated with.
+    sources:
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/welcome-dns-service.html
+        quote: The Route 53 name server looks in the example.com hosted zone for the www.example.com record, gets the associated value, such as the IP address for a web server, 192.0.2.44, and returns the IP address to the DNS resolver.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/dns-test.html
+        quote: The protocol that Amazon Route 53 used to respond to the query, either UDP or TCP.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/hosted-zones-private.html
+        quote: To get an answer from a private hosted zone, you must be running an EC2 instance in one of the associated VPCs or have an inbound endpoint from a hybrid setup.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/Route53/latest/APIReference/API_ChangeResourceRecordSets.html
+        quote: Creates, changes, or deletes a resource record set, which contains authoritative DNS information for a specified domain name or subdomain name.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: dns_answer
+    summary: Route 53 answers lookups of your name with the address of the resource. The caller then connects there itself.
+    to:
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - aws_globalaccelerator_accelerator
+      - aws_elastic_beanstalk_environment
+      - aws_instance
+      - aws_lightsail_instance
+      - aws_route53_record
+      - aws_vpc_endpoint
+      - aws_ecs_service
+      - "aws_service:transfer-family"
+    maybe_also: ["accepts:http", "accepts:https", "accepts:tcp", "accepts:udp", aws_route53_zone]
+    covers_ends_because: The first page lists what an alias record can point to, and calls a VPC endpoint an interface endpoint. The other quotes are from the pages about the services it leaves out.
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a record that points to the resource. An alias record works for the ones AWS lists; others need the address or a CNAME record.
+      - The caller connects to the resource directly, so the resource must let the caller in.
+    sources:
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resource-record-sets-choosing-alias-non-alias.html
+        quote: An Elastic Load Balancing load balancer – Route 53 responds with one or more IP addresses for the load balancer. This includes Application Load Balancer, Classic Load Balancer and, Network Load Balancer.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resource-record-sets-choosing-alias-non-alias.html
+        quote: An AWS Global Accelerator accelerator – Route 53 responds with the IP addresses for the accelerator.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resource-record-sets-choosing-alias-non-alias.html
+        quote: An Elastic Beanstalk environment – Route 53 responds with one or more IP addresses for the environment.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resource-record-sets-choosing-alias-non-alias.html
+        quote: An Amazon VPC interface endpoint – Route 53 responds with one or more IP addresses for your interface endpoint.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resource-record-sets-choosing-alias-non-alias.html
+        quote: Another Route 53 record of the same type in the same hosted zone
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/routing-to-ec2-instance.html
+        quote: You can route traffic for your domain, such as example.com, to your server by using Amazon Route 53, if you're hosting a website or running a web application on an EC2 instance.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-using-route-53-to-point-a-domain-to-an-instance.html
+        quote: Point a domain to your Lightsail instance using Amazon Route 53
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/service-discovery.html
+        quote: For an A record, the IPv4 address that Route 53 returns in response to DNS queries
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/transfer/latest/userguide/requirements-dns.html
+        quote: To redirect traffic from your registered custom domain to your server endpoint, you can use Amazon Route 53 or any Domain Name System (DNS) provider.
+        checked: 2026-12-25
+
+  - mechanism: dns_answer_custom_domain
+    summary: Route 53 answers lookups of your name with the address of the service, which must know the name too.
+    to:
+      - aws_api_gateway_rest_api
+      - aws_cloudfront_distribution
+      - aws_apprunner_service
+      - aws_opensearch_domain
+      - "aws_service:appsync"
+      - aws_vpclattice_service
+      - aws_cognito_user_pool
+      - aws_amplify_app
+      - "aws_service:workmail"
+    covers_ends_because: Each service is named by its own quote; AWS Amplify and Cognito are in the quotes from their own guides.
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add the name to the service as a custom or alternate domain name, then create a record that points to it.
+    sources:
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resource-record-sets-choosing-alias-non-alias.html
+        quote: An Amazon API Gateway custom regional API or edge-optimized API – Route 53 responds with one or more IP addresses for your API.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resource-record-sets-choosing-alias-non-alias.html
+        quote: A CloudFront distribution – Route 53 responds with one or more IP addresses for CloudFront edge servers that can serve your content.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resource-record-sets-choosing-alias-non-alias.html
+        quote: App Runner service – Route 53 responds with one or more IP addresses.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resource-record-sets-choosing-alias-non-alias.html
+        quote: An OpenSearch Service – Route 53 responds with one or more IP addresses for the OpenSearch Service custom domain.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resource-record-sets-choosing-alias-non-alias.html
+        quote: AWS AppSync domain name – Route 53 responds with one or more IP addresses for your interface endpoint.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/routing-to-vpc-lattice-service.html
+        quote: To use Route 53 to route traffic to Amazon VPC Lattice service domain, you first get the domain service endpoint provided by VPC Lattice.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/routing-to-workmail.html
+        quote: You can use Route 53 to route traffic to your Amazon WorkMail email domain.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-add-custom-domain.html
+        quote: The lowest-effort way to create a custom domain is with a public hosted zone in Amazon Route 53.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/amplify/latest/userguide/to-add-a-custom-domain-managed-by-amazon-route-53.html
+        quote: AWS Amplify manages the domain’s DNS records for you.
+        checked: 2026-12-25
+
+  - mechanism: dns_answer_website
+    summary: Route 53 answers lookups of your name with the address of the bucket's website.
+    to: [aws_s3_bucket]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on static website hosting for the bucket.
+      - The bucket must have the same name as the record.
+    sources:
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resource-record-sets-choosing-alias-non-alias.html
+        quote: An Amazon S3 bucket that is configured as a static website – Route 53 responds with one IP address for the Amazon S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: dns_answer_database
+    summary: Route 53 answers lookups of your name with the name of the database. The caller then connects there itself.
+    to:
+      - {service: aws_db_instance, when: {engine: [db2]}}
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a CNAME record that holds the database's own name.
+      - The caller connects to the database directly, so its security group must let the caller in.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/db2-performing-common-system-tasks-db-instances.html
+        quote: To add a custom A or CNAME record for an Amazon RDS database endpoint, see Registering and managing domains using Amazon Route 53 in the Amazon Route 53 Developer Guide.
+        checked: 2026-12-25
+
+  - mechanism: private_zone
+    summary: A private hosted zone answers lookups from the VPCs it is associated with.
+    to: [aws_vpc]
+    from: [aws_vpc]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Associate the VPC with the private hosted zone.
+    sources:
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/hosted-zones-private.html
+        quote: how you want Amazon Route 53 to respond to DNS queries for a domain and its subdomains within one or more VPCs that you create with the Amazon VPC service
+        checked: 2026-12-25
+
+  - mechanism: endpoint_health_check
+    summary: Route 53 sends regular requests to the resource to see whether it answers.
+    to: [aws_instance]
+    maybe_also: ["accepts:http", "accepts:https", "accepts:tcp", aws_eip]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Create a health check for the address.
+      - The checkers are on the internet, so the resource needs a public address and a security group that lets them in.
+      - To check a private address, create a health check source in the VPC and let that in.
+    sources:
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/dns-failover-router-firewall-rules.html
+        quote: When Route 53 checks the health of an endpoint, it sends an HTTP, HTTPS, or TCP request to the IP address and port that you specified when you created the health check.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/dns-failover-router-firewall-rules.html
+        quote: To configure your security groups to allow Route 53 health checks, you can either allow inbound traffic from each IP address range, or you can use an AWS-managed prefix list.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/dns-failover-router-firewall-rules.html
+        quote: where the <region> is the AWS Region of your Amazon EC2 instance or resource
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/dns-failover-private-hosted-zones.html
+        quote: To check the health of an endpoint within a VPC by IP address, you must assign a public IP address to the instance in the VPC.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/health-checks-private-endpoints.html
+        quote: Security groups and network ACLs must allow traffic from the health check source to your target endpoints.
+        checked: 2026-12-25
+
+  - mechanism: alarm_health_check
+    summary: A health check follows the data behind a CloudWatch alarm.
+    from: ["aws_service:cloudwatch"]
+    maybe_also: []
+    purpose: [request, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a health check that monitors the alarm. The alarm must be in the same account.
+    sources:
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/health-checks-types.html
+        quote: After you create an alarm, you can create a health check that monitors the same data stream that CloudWatch monitors for the alarm.
+        checked: 2026-12-25
+
+  - mechanism: routing_control
+    summary: A routing control in Application Recovery Controller switches a health check on or off to move traffic.
+    from: ["aws_service:application-recovery-controller-arc"]
+    covers_ends_because: The page is about ARC, which is Amazon Application Recovery Controller.
+    purpose: [administration, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a routing control and a health check for it, and use the health check in failover records.
+    sources:
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/health-checks-types.html
+        quote: Health checks in ARC are associated with routing controls, which are simple on/off switches.
+        checked: 2026-12-25
+
+  - mechanism: query_logs
+    summary: Route 53 sends a log of the public DNS queries it answers to CloudWatch Logs.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on query logging for a public hosted zone. The log group must be in US East (N. Virginia).
+    sources:
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/query-logs.html
+        quote: After you configure query logging, Route 53 will send logs to CloudWatch Logs.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/query-logs.html
+        quote: The log group must be in the US East (N. Virginia) Region.
+        checked: 2026-12-25
+
+  - mechanism: dns_metrics
+    summary: Route 53 reports the number of queries and the state of health checks to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/monitoring-hosted-zones-with-cloudwatch.html
+        quote: You can monitor your public hosted zones by using Amazon CloudWatch to collect and process raw data into readable, near real-time metrics.
+        checked: 2026-12-25
+
+  - mechanism: signing_key
+    summary: Route 53 signs the zone's answers with a key made from your KMS key.
+    to: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on DNSSEC signing. The KMS key must be in US East (N. Virginia) and allow Route 53 to use it.
+    sources:
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/dns-configuring-dnssec-cmk-requirements.html
+        quote: To create a KSK, Route 53 must use a customer managed key in AWS Key Management Service that supports DNSSEC.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls that change zones, records and health checks.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for Route 53 as events
+        checked: 2026-12-25
+
+  - mechanism: api_call_events
+    summary: EventBridge receives an event for each recorded call that changes Route 53.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about changes to zones and records, not about DNS lookups.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-route53.html
+        quote: Route 53 Public Data Plane sends service events to EventBridge via AWS CloudTrail.
+        checked: 2026-12-25

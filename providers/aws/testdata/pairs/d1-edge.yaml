@@ -1,0 +1,880 @@
+# Compute, entry points and DNS: what the AWS pages say, written down before the records. See TestCheckConnection_PairFiles.
+
+# Route 53
+- from: aws_route53_record
+  to: aws_lb
+  to_with: {load_balancer_type: application}
+  want: possible
+  url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/routing-to-elb-load-balancer.html
+  why: An alias record can point to an Application or Network Load Balancer.
+- from: aws_route53_record
+  to: aws_cloudfront_distribution
+  want: possible
+  url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/routing-to-cloudfront-distribution.html
+  why: An alias record can point to a distribution.
+- from: aws_route53_zone
+  to: aws_api_gateway_rest_api
+  want: possible
+  url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/routing-to-api-gateway.html
+  why: An alias record can point to an API with a custom domain name.
+- from: aws_route53_record
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/RoutingToS3Bucket.html
+  why: A bucket set up as a website can be an alias target.
+- from: aws_route53_record
+  to: aws_instance
+  want: possible
+  url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/routing-to-ec2-instance.html
+  why: An A record can hold the address of an instance.
+- from: aws_route53_record
+  to: aws_vpc_endpoint
+  want: possible
+  url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/routing-to-vpc-interface-endpoint.html
+  why: An alias record can point to an interface endpoint.
+- from: aws_route53_record
+  to: aws_route53_record
+  want: possible
+  url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resource-record-sets-choosing-alias-non-alias.html
+  why: An alias record can point to another record in the same zone.
+- from: aws_route53_zone
+  to: "aws_service:cloudwatch"
+  want: possible
+  url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/query-logs.html
+  why: Query logs go to CloudWatch Logs. An earlier draft warned about this one.
+- from: aws_route53_zone
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/dns-configuring-dnssec-cmk-requirements.html
+  why: DNSSEC signing uses a KMS key.
+- from: aws_route53_record
+  to: aws_db_instance
+  to_with: {engine: db2}
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/db2-performing-common-system-tasks-db-instances.html
+  why: The guide for Db2 says how to give a database a name of your own in Route 53.
+- from: aws_route53_record
+  to: aws_db_instance
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/hosted-zones-private.html
+  why: A record can hold the name or address of a database.
+# Three templates draw this one. A function has no address of its own, and no page names it as something a record can
+# point to. But a function URL is a web address, and no page refuses it, so there is nothing to cite for a warning.
+- from: aws_route53_record
+  to: aws_lambda_function
+  want: not_assessable
+  why: A record or a health check can hold any web address and a function URL is one, but AWS documents no way to give it a name of your own in Route 53.
+
+# EC2 instances
+- from: aws_instance
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/AmazonS3.html
+  why: Programs on the instance copy files to a bucket.
+- from: aws_s3_bucket
+  to: aws_instance
+  want: possible
+  url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/AmazonS3.html
+  why: Programs on the instance copy files from a bucket, so the data flows that way.
+- from: aws_instance
+  to: "aws_service:elastic-file-system"
+  want: possible
+  url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/AmazonEFS.html
+  why: An instance mounts an EFS file system.
+- from: "aws_service:elastic-file-system"
+  to: aws_instance
+  want: possible
+  url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/AmazonEFS.html
+  why: An instance reads files from an EFS file system.
+- from: aws_instance
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-ec2.html
+  why: EC2 sends state changes to EventBridge by itself.
+- from: aws_instance
+  to: "aws_service:cloudwatch"
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/using-cloudwatch.html
+  why: EC2 sends metrics to CloudWatch by default.
+- from: aws_instance
+  to: aws_sqs_queue
+  want: possible
+  url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/welcome.html
+  why: Any program can send messages with the SDK.
+- from: aws_sqs_queue
+  to: aws_instance
+  want: possible
+  url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/welcome.html
+  why: A consumer on an instance receives the messages.
+- from: aws_instance
+  to: aws_db_instance
+  to_with: {engine: postgres}
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_CommonTasks.Connect.html
+  why: A database client on an instance connects to RDS.
+- from: aws_instance
+  to: "aws_service:backup"
+  want: possible
+  url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/concepts.html
+  why: AWS Backup takes backups of instances.
+- from: aws_instance
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/ebs/latest/userguide/ebs-encryption.html
+  why: The volumes are encrypted with a KMS key.
+- from: aws_instance
+  to: aws_directory_service_directory
+  want: possible
+  url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/ms_ad_join_instance.html
+  why: An instance can join a managed directory's domain.
+- from: aws_db_instance
+  to: aws_instance
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/MySQL.Procedural.Exporting.NonRDSRepl.html
+  why: A program on the instance reads the rows, and MySQL can replicate to a server you run.
+- from: aws_lb
+  with: {load_balancer_type: application}
+  to: aws_instance
+  want: possible
+  url: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html
+  why: Instances are registered as targets.
+
+# ECS and Fargate
+- from: aws_ecr_repository
+  to: aws_ecs_service
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/ECR_on_ECS.html
+  why: Tasks pull their images from ECR.
+- from: aws_ecr_repository
+  to: "aws_service:fargate"
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/fargate-pull-behavior.html
+  why: Every Fargate task pulls its images.
+- from: aws_ecs_service
+  to: aws_ecr_repository
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/ECR_on_ECS.html
+  why: The same image pull, drawn from the task.
+- from: aws_ecs_service
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-ecs.html
+  why: ECS sends task and service events by itself.
+- from: aws_ecs_task_definition
+  to: "aws_service:cloudwatch"
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/using_awslogs.html
+  why: Container logs go to CloudWatch Logs.
+- from: "aws_service:fargate"
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/using_firelens.html
+  why: FireLens can route logs to Firehose.
+- from: aws_secretsmanager_secret
+  to: aws_ecs_task_definition
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/secrets-envvar-secrets-manager.html
+  why: ECS puts the secret into the container when it starts.
+- from: aws_ecs_service
+  to: "aws_service:elastic-file-system"
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/efs-volumes.html
+  why: Tasks mount EFS file systems.
+- from: aws_ecs_service
+  to: aws_dynamodb_table
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-iam-roles.html
+  why: The application in the task calls it with the task role.
+- from: aws_ecs_service
+  to: aws_lambda_function
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/lambda-lifecycle-hooks.html
+  why: ECS calls a function during a deployment.
+- from: aws_sqs_queue
+  to: aws_ecs_service
+  want: possible
+  url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/welcome.html
+  why: A consumer in a task receives the messages.
+- from: aws_ecs_service
+  to: "aws_service:x-ray"
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/trace-data.html
+  why: A sidecar container sends traces to X-Ray.
+
+# EKS
+- from: aws_eks_cluster
+  to: "aws_service:cloudwatch"
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/eks/latest/userguide/control-plane-logs.html
+  why: Control plane logs go to CloudWatch Logs.
+- from: aws_ecr_repository
+  to: aws_eks_node_group
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/ECR_on_EKS.html
+  why: Nodes pull container images from ECR.
+- from: aws_eks_fargate_profile
+  to: aws_opensearch_domain
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/eks/latest/userguide/fargate-logging.html
+  why: The built-in log router can stream to OpenSearch Service.
+- from: aws_eks_cluster
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-eks.html
+  why: EKS sends service events to EventBridge.
+- from: aws_eks_cluster
+  to: "aws_service:elastic-file-system"
+  want: possible
+  url: https://docs.aws.amazon.com/eks/latest/userguide/efs-csi.html
+  why: Pods mount EFS file systems.
+- from: aws_eks_cluster
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/eks/latest/userguide/envelope-encryption.html
+  why: Kubernetes data is encrypted with a KMS key.
+- from: aws_eks_cluster
+  to: "aws_service:backup"
+  want: possible
+  url: https://docs.aws.amazon.com/eks/latest/userguide/integration-backup.html
+  why: AWS Backup takes backups of clusters.
+- from: aws_eks_cluster
+  to: aws_db_instance
+  to_with: {engine: postgres}
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_CommonTasks.Connect.html
+  why: An application in a pod connects to the database.
+- from: aws_lb
+  with: {load_balancer_type: network}
+  to: aws_eks_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/eks/latest/userguide/network-load-balancing.html
+  why: A Network Load Balancer passes connections to pods.
+- from: aws_secretsmanager_secret
+  to: aws_eks_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/eks/latest/userguide/manage-secrets.html
+  why: Secrets are shown to pods as files.
+
+# API Gateway
+- from: aws_api_gateway_rest_api
+  to: aws_dynamodb_table
+  want: possible
+  url: https://docs.aws.amazon.com/apigateway/latest/developerguide/set-up-data-transformations-in-api-gateway.html
+  why: A method can put items straight into a DynamoDB table.
+- from: aws_api_gateway_rest_api
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/apigateway/latest/developerguide/set-up-lambda-integrations.html
+  why: A method can call a Lambda function.
+- from: aws_api_gateway_rest_api
+  to: aws_sqs_queue
+  want: possible
+  url: https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-integrations-aws-services-reference.html
+  why: A route can put a message in a queue.
+- from: aws_api_gateway_rest_api
+  to: aws_sfn_state_machine
+  want: possible
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/tutorial-api-gateway.html
+  why: A method can start a state machine.
+- from: aws_api_gateway_rest_api
+  to: aws_instance
+  want: possible
+  url: https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-integrations-http.html
+  why: A route can call any public HTTP address.
+- from: aws_api_gateway_rest_api
+  to: aws_lb
+  to_with: {load_balancer_type: network}
+  want: possible
+  url: https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-integrations-private.html
+  why: A private integration connects to a load balancer.
+- from: aws_api_gateway_rest_api
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-logging-to-kinesis.html
+  why: Access logs can go to Firehose.
+- from: aws_api_gateway_rest_api
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/apigateway/latest/developerguide/rest-api-create-log-delivery.html
+  why: Execution logs can be delivered to a bucket.
+- from: aws_cognito_user_pool
+  to: aws_api_gateway_rest_api
+  want: possible
+  url: https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-integrate-with-cognito.html
+  why: A user pool controls who may call the API.
+- from: aws_api_gateway_rest_api
+  to: aws_db_instance
+  to_with: {engine: postgres}
+  want: not_assessable
+  why: No AWS page says an API can or cannot run SQL on a database by itself. An API can call so much that no list is complete.
+
+# CloudFront
+- from: aws_cloudfront_distribution
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistS3AndCustomOrigins.html
+  why: A bucket is the origin.
+- from: aws_s3_bucket
+  to: aws_cloudfront_distribution
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistS3AndCustomOrigins.html
+  why: The content flows from the bucket to CloudFront.
+- from: aws_cloudfront_distribution
+  to: aws_lb
+  to_with: {load_balancer_type: network}
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistS3AndCustomOrigins.html
+  why: A Network Load Balancer can be the origin.
+- from: aws_cloudfront_distribution
+  to: aws_api_gateway_rest_api
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistS3AndCustomOrigins.html
+  why: An API can be the origin.
+- from: aws_cloudfront_distribution
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/lambda-at-the-edge.html
+  why: A function runs at the edge, or answers through its own web address.
+- from: aws_cloudfront_distribution
+  to: aws_kinesis_stream
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/real-time-logs.html
+  why: Real-time logs go to a data stream.
+- from: aws_cloudfront_distribution
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/standard-logging.html
+  why: Standard logs can go to Firehose.
+- from: aws_cloudfront_distribution
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-cloudfront.html
+  why: Its events reach EventBridge through CloudTrail.
+- from: aws_acm_certificate
+  to: aws_cloudfront_distribution
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cnames-and-https-requirements.html
+  why: The distribution shows a certificate from Certificate Manager.
+- from: aws_dynamodb_table
+  to: aws_cloudfront_distribution
+  want: not_assessable
+  why: Not every page of the CloudFront guide has been read, so nothing may be ruled out yet.
+- from: aws_cloudfront_distribution
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-s3.html
+  why: CloudFront needs the key when the bucket's objects are encrypted with it.
+
+# Auto Scaling
+- from: aws_autoscaling_group
+  to: aws_sns_topic
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/autoscaling/ec2/userguide/ec2-auto-scaling-sns-notifications.html
+  why: The group tells a topic when it starts or stops an instance.
+- from: aws_autoscaling_group
+  to: aws_sqs_queue
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/autoscaling/ec2/userguide/prepare-for-lifecycle-notifications.html
+  why: A lifecycle hook can send its message to a queue.
+- from: aws_autoscaling_group
+  to: aws_lambda_function
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/autoscaling/ec2/userguide/adding-lifecycle-hooks.html
+  why: A lifecycle hook can call a function.
+- from: aws_autoscaling_group
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-autoscaling.html
+  why: Auto Scaling sends service events to EventBridge.
+- from: aws_autoscaling_group
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/autoscaling/ec2/userguide/key-policy-requirements-EBS-encryption.html
+  why: New instances get volumes encrypted with your key.
+- from: aws_autoscaling_group
+  to: "aws_service:elastic-file-system"
+  want: possible
+  url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/AmazonEFS.html
+  why: Instances mount a shared file system.
+- from: aws_s3_bucket
+  to: aws_autoscaling_group
+  want: possible
+  url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/AmazonS3.html
+  why: The instances copy files from the bucket.
+- from: aws_sqs_queue
+  to: aws_autoscaling_group
+  want: possible
+  url: https://docs.aws.amazon.com/autoscaling/ec2/userguide/as-using-sqs-queue.html
+  why: The instances work through the messages in a queue.
+- from: "aws_service:cloudwatch"
+  to: aws_autoscaling_group
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/autoscaling/ec2/userguide/as-scaling-target-tracking.html
+  why: An alarm makes the group larger or smaller.
+
+# Global Accelerator
+- from: aws_globalaccelerator_accelerator
+  to: aws_lb
+  to_with: {load_balancer_type: application}
+  want: possible
+  url: https://docs.aws.amazon.com/global-accelerator/latest/dg/about-endpoints.html
+  why: A load balancer can be an endpoint.
+- from: aws_globalaccelerator_accelerator
+  to: aws_instance
+  want: possible
+  url: https://docs.aws.amazon.com/global-accelerator/latest/dg/about-endpoints.html
+  why: An EC2 instance can be an endpoint.
+- from: aws_globalaccelerator_accelerator
+  to: aws_lb
+  to_with: {load_balancer_type: gateway}
+  never: [possible]
+  url: https://docs.aws.amazon.com/global-accelerator/latest/dg/about-endpoints.html
+  why: Only Application and Network Load Balancers are on the list of endpoints.
+- from: aws_globalaccelerator_accelerator
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/global-accelerator/latest/dg/monitoring-global-accelerator.flow-logs.html
+  why: Flow logs go to a bucket.
+- from: aws_globalaccelerator_accelerator
+  to: aws_eks_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/global-accelerator/latest/dg/about-custom-routing-guidelines.html
+  why: A custom routing accelerator can reach a chosen container.
+- from: aws_globalaccelerator_accelerator
+  to: aws_ecs_service
+  want: possible
+  url: https://docs.aws.amazon.com/global-accelerator/latest/dg/about-custom-routing-guidelines.html
+  why: The same set-up works for ECS.
+- from: aws_globalaccelerator_accelerator
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/global-accelerator/latest/dg/monitoring-global-accelerator.flow-logs.html
+  why: Flow logs need the key when the bucket is encrypted with it.
+- from: aws_globalaccelerator_accelerator
+  to: aws_lambda_function
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/global-accelerator/latest/dg/about-endpoints.html
+  why: A function is not on the list of endpoints. Put an Application Load Balancer in between.
+- from: aws_globalaccelerator_accelerator
+  to: aws_api_gateway_rest_api
+  want: not_assessable
+  url: https://docs.aws.amazon.com/global-accelerator/latest/dg/Resources.html
+  why: AWS points to an article that does this with parts in between, so nobody should be warned.
+- from: aws_instance
+  to: aws_globalaccelerator_accelerator
+  want: possible
+  url: https://docs.aws.amazon.com/global-accelerator/latest/dg/about-listeners.html
+  why: A program can call the accelerator like any other client.
+- from: aws_globalaccelerator_accelerator
+  to: aws_s3_bucket
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/MultiRegionAccessPoints.html
+  why: An S3 Multi-Region Access Point sends requests through Global Accelerator to the nearest bucket. An earlier version warned about this one.
+- from: aws_globalaccelerator_accelerator
+  to: aws_workspaces_workspace
+  want: possible
+  url: https://docs.aws.amazon.com/workspaces/latest/adminguide/amazon-workspaces-aga.html
+  why: WorkSpaces can stream through Global Accelerator.
+- from: aws_globalaccelerator_accelerator
+  to: aws_vpn_connection
+  want: possible
+  url: https://docs.aws.amazon.com/vpn/latest/s2svpn/accelerated-vpn.html
+  why: An accelerated VPN connection uses Global Accelerator.
+- from: aws_globalaccelerator_accelerator
+  to: aws_lb
+  to_with: {load_balancer_type: application}
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/global-accelerator/latest/dg/about-listeners.html
+  why: The accelerator passes on TCP and UDP, whatever it carries. An earlier version warned about events.
+- from: aws_globalaccelerator_accelerator
+  to: aws_lb
+  to_with: {load_balancer_type: network}
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/global-accelerator/latest/dg/about-listeners.html
+  why: The accelerator passes on TCP and UDP, whatever it carries. An earlier version warned about logs.
+- from: aws_globalaccelerator_accelerator
+  to: "aws_service:transfer-family"
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/transfer/latest/userguide/create-server-in-vpc.html
+  why: A server can have an Elastic IP address of yours, and an Elastic IP address can be an endpoint.
+- from: aws_globalaccelerator_accelerator
+  to: aws_redshift_cluster
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/redshift/latest/mgmt/managing-clusters-vpc.html
+  why: A cluster can have an Elastic IP address of yours, and an Elastic IP address can be an endpoint.
+- from: aws_globalaccelerator_accelerator
+  to: aws_wafv2_web_acl
+  purpose: request
+  want: not_supported
+  url: https://docs.aws.amazon.com/waf/latest/developerguide/what-is-aws-waf.html
+  why: AWS lists every kind of resource a web ACL can protect, and an accelerator is not one. Protect the load balancer behind it.
+- from: aws_globalaccelerator_accelerator
+  to: aws_wafv2_web_acl
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/global-accelerator/latest/dg/about-endpoints.html
+  why: WAF rules apply at the load balancer behind the accelerator.
+- from: aws_globalaccelerator_accelerator
+  to: aws_db_instance
+  to_with: {engine: postgres}
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/global-accelerator/latest/dg/about-endpoints.html
+  why: A database is not on the list of endpoints. Put a Network Load Balancer in between.
+- from: aws_globalaccelerator_accelerator
+  to: aws_dynamodb_table
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/global-accelerator/latest/dg/about-endpoints.html
+  why: A table is not on the list of endpoints.
+- from: aws_globalaccelerator_accelerator
+  to: aws_sqs_queue
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/global-accelerator/latest/dg/about-endpoints.html
+  why: A queue is not on the list of endpoints.
+
+# AppSync
+- from: "aws_service:appsync"
+  to: aws_dynamodb_table
+  want: possible
+  url: https://docs.aws.amazon.com/appsync/latest/devguide/attaching-a-data-source.html
+  why: A table can be a data source.
+- from: "aws_service:appsync"
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/appsync/latest/devguide/attaching-a-data-source.html
+  why: A function can be a data source.
+- from: "aws_service:appsync"
+  to: aws_rds_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/appsync/latest/devguide/rds-introspection.html
+  why: Aurora works through the Data API.
+- from: "aws_service:appsync"
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/appsync/latest/devguide/resolver-reference-eventbridge-js.html
+  why: A resolver can send events to a bus.
+- from: "aws_service:appsync"
+  to: aws_api_gateway_rest_api
+  want: possible
+  url: https://docs.aws.amazon.com/appsync/latest/devguide/tutorial-http-resolvers-js.html
+  why: Any public web address can be a data source.
+- from: "aws_service:appsync"
+  to: aws_sqs_queue
+  want: not_assessable
+  url: https://docs.aws.amazon.com/appsync/latest/devguide/tutorial-http-resolvers-js.html
+  why: The page says a resolver can call AWS services in general, but does not name SQS.
+- from: aws_cognito_user_pool
+  to: "aws_service:appsync"
+  want: possible
+  url: https://docs.aws.amazon.com/appsync/latest/devguide/security-authz.html
+  why: A user pool controls who may use the API.
+- from: "aws_service:appsync"
+  to: "aws_service:cloudwatch"
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/appsync/latest/devguide/monitoring.html
+  why: Logs and metrics go to CloudWatch.
+
+# App Runner
+- from: aws_ecr_repository
+  to: aws_apprunner_service
+  want: possible
+  url: https://docs.aws.amazon.com/apprunner/latest/dg/service-source-image.html
+  why: App Runner starts the service from an image in ECR.
+- from: aws_apprunner_service
+  to: aws_secretsmanager_secret
+  want: possible
+  url: https://docs.aws.amazon.com/apprunner/latest/dg/env-variable.html
+  why: App Runner reads secrets for the program.
+- from: aws_apprunner_service
+  to: aws_dynamodb_table
+  want: possible
+  url: https://docs.aws.amazon.com/apprunner/latest/dg/develop.html
+  why: The program can call any AWS service.
+- from: aws_apprunner_service
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-apprunner.html
+  why: App Runner sends service events to EventBridge.
+- from: aws_apprunner_service
+  to: "aws_service:cloudwatch"
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/apprunner/latest/dg/monitor-cwl.html
+  why: Logs go to CloudWatch Logs.
+
+# VPC Lattice
+- from: aws_vpclattice_service
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/lambda-functions.html
+  why: A function can be a target.
+- from: aws_vpclattice_service
+  to: aws_autoscaling_group
+  want: possible
+  url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/register-targets.html
+  why: New instances of a group are registered as targets.
+- from: aws_vpclattice_service
+  to: aws_ecs_service
+  want: possible
+  url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/target-groups.html
+  why: ECS tasks can be targets.
+- from: aws_vpclattice_service
+  to: aws_lb
+  to_with: {load_balancer_type: application}
+  want: possible
+  url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/alb-target.html
+  why: An internal Application Load Balancer can be a target.
+- from: aws_vpclattice_service
+  to: aws_db_instance
+  to_with: {engine: postgres}
+  want: possible
+  url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/resource-configuration.html
+  why: A resource configuration can share an RDS database.
+- from: aws_vpclattice_service
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/monitoring-access-logs.html
+  why: Access logs can go to Firehose.
+- from: aws_lambda_function
+  with: {vpc_attached: "true"}
+  to: aws_vpclattice_service
+  want: possible
+  url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/service-network-associations.html
+  why: A client in a connected VPC calls the service.
+
+# Elastic Beanstalk
+- from: aws_sqs_queue
+  to: aws_elastic_beanstalk_environment
+  want: possible
+  url: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/using-features-managing-env-tiers.html
+  why: A worker environment reads a queue for the program.
+- from: aws_elastic_beanstalk_environment
+  to: aws_dynamodb_table
+  want: possible
+  url: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/AWSHowTo.dynamoDB.html
+  why: Periodic tasks use a table, and the program can call one.
+- from: aws_elastic_beanstalk_environment
+  to: aws_sns_topic
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/using-features.managing.sns.html
+  why: Beanstalk sends notifications about the environment.
+- from: aws_elastic_beanstalk_environment
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/using-features.logging.html
+  why: Logs are uploaded to a bucket.
+- from: aws_elastic_beanstalk_environment
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-elasticbeanstalk.html
+  why: Beanstalk sends service events to EventBridge.
+- from: aws_elastic_beanstalk_environment
+  to: "aws_service:elastic-file-system"
+  want: possible
+  url: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/services-efs.html
+  why: The instances mount a shared file system.
+
+# Batch
+- from: aws_ecr_repository
+  to: aws_batch_job_definition
+  want: possible
+  url: https://docs.aws.amazon.com/batch/latest/userguide/job_definition_parameters.html
+  why: A job runs an image from ECR.
+- from: aws_batch_job_definition
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/batch/latest/userguide/s3files-volumes.html
+  why: A job reads and writes a bucket.
+- from: aws_batch_job_definition
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-batch.html
+  why: Batch sends job state events to EventBridge.
+- from: aws_batch_job_definition
+  to: "aws_service:cloudwatch"
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/batch/latest/userguide/using_awslogs.html
+  why: Job output goes to CloudWatch Logs.
+- from: aws_batch_job_definition
+  to: "aws_service:sagemaker-ai"
+  want: possible
+  url: https://docs.aws.amazon.com/batch/latest/userguide/service-jobs.html
+  why: A service job starts a SageMaker training job.
+- from: aws_lambda_function
+  with: {vpc_attached: "false"}
+  to: aws_batch_job_definition
+  want: possible
+  url: https://docs.aws.amazon.com/batch/latest/APIReference/API_SubmitJob.html
+  why: A function submits a job.
+- from: aws_s3_bucket
+  to: aws_batch_job_definition
+  want: possible
+  url: https://docs.aws.amazon.com/batch/latest/userguide/s3files-volumes.html
+  why: A job reads its input from a bucket.
+
+# Resolver endpoints
+- from: aws_route53_resolver_endpoint
+  to: aws_route53_zone
+  want: possible
+  url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-overview-forward-network-to-vpc.html
+  why: An inbound endpoint gets its answers from private hosted zones.
+- from: aws_route53_resolver_endpoint
+  to: aws_dx_connection
+  want: possible
+  url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-forwarding-outbound-queries.html
+  why: Forwarded queries reach your own network over Direct Connect.
+- from: aws_vpn_connection
+  to: aws_route53_resolver_endpoint
+  want: possible
+  url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-forwarding-inbound-queries.html
+  why: Queries from your own network arrive over a VPN.
+- from: aws_instance
+  to: aws_route53_resolver_endpoint
+  want: possible
+  url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-choose-vpc.html
+  why: A DNS server on an instance can send queries to the endpoint.
+- from: aws_route53_resolver_endpoint
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-query-logs-choosing-target-resource.html
+  why: Query logs can go to Firehose.
+- from: aws_route53_resolver_endpoint
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/dns-firewall-eventbridge-integration.html
+  why: DNS Firewall sends events when a rule matches.
+
+# Web addresses: named web servers can answer, private and DNS endpoints cannot.
+- from: aws_api_gateway_rest_api
+  to: aws_vpclattice_service
+  never: [possible]
+  url: https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-integrations-http.html
+  why: The page asks for a public address, and a Lattice service is reached only from connected VPCs.
+- from: aws_api_gateway_rest_api
+  to: aws_route53_resolver_endpoint
+  never: [possible]
+  url: https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-integrations-http.html
+  why: A Resolver endpoint answers DNS questions, not web requests.
+- from: aws_api_gateway_rest_api
+  to: aws_ecs_service
+  want: possible
+  url: https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-integrations-http.html
+  why: A web server in a container can be the public address.
+- from: aws_api_gateway_rest_api
+  to: aws_apprunner_service
+  want: possible
+  url: https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-integrations-http.html
+  why: An App Runner service is a public web server.
+- from: aws_cloudfront_distribution
+  to: aws_vpclattice_service
+  never: [possible]
+  url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistS3AndCustomOrigins.html
+  why: The page asks for a public address, and a Lattice service is reached only from connected VPCs.
+- from: aws_cloudfront_distribution
+  to: aws_route53_resolver_endpoint
+  never: [possible]
+  url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistS3AndCustomOrigins.html
+  why: A Resolver endpoint answers DNS questions, not web requests.
+- from: aws_cloudfront_distribution
+  to: aws_ecs_service
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistS3AndCustomOrigins.html
+  why: A web server in a container can be the public address.
+- from: aws_cloudfront_distribution
+  to: aws_apprunner_service
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistS3AndCustomOrigins.html
+  why: An App Runner service is a public web server.
+- from: "aws_service:appsync"
+  to: aws_vpclattice_service
+  never: [possible]
+  url: https://docs.aws.amazon.com/appsync/latest/devguide/tutorial-http-resolvers-js.html
+  why: The page asks for a public address, and a Lattice service is reached only from connected VPCs.
+- from: "aws_service:appsync"
+  to: aws_route53_resolver_endpoint
+  never: [possible]
+  url: https://docs.aws.amazon.com/appsync/latest/devguide/tutorial-http-resolvers-js.html
+  why: A Resolver endpoint answers DNS questions, not web requests.
+- from: "aws_service:appsync"
+  to: aws_ecs_service
+  want: possible
+  url: https://docs.aws.amazon.com/appsync/latest/devguide/tutorial-http-resolvers-js.html
+  why: A web server in a container can be the public address.
+- from: "aws_service:appsync"
+  to: aws_apprunner_service
+  want: possible
+  url: https://docs.aws.amazon.com/appsync/latest/devguide/tutorial-http-resolvers-js.html
+  why: An App Runner service is a public web server.
+- from: aws_api_gateway_rest_api
+  to: aws_dynamodb_global_table
+  want: possible
+  url: https://docs.aws.amazon.com/apigateway/latest/developerguide/set-up-data-transformations-in-api-gateway.html
+  why: A global table is a DynamoDB table.
+- from: "aws_service:appsync"
+  to: aws_dynamodb_global_table
+  want: possible
+  url: https://docs.aws.amazon.com/appsync/latest/devguide/attaching-a-data-source.html
+  why: A global table is a DynamoDB table.
+- from: aws_vpclattice_service
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/lambda-functions.html
+  why: A function can be a target.
+- from: aws_s3_bucket
+  to: aws_ecs_task_definition
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/s3files-volumes.html
+  why: A task can read a bucket as files through S3 Files.
+- from: aws_s3_bucket
+  to: aws_batch_job_definition
+  want: possible
+  url: https://docs.aws.amazon.com/batch/latest/userguide/s3files-volumes.html
+  why: A job can read a bucket as files through S3 Files.
+- from: aws_cloudfront_distribution
+  to: "aws_service:appsync"
+  want: possible
+  url: https://docs.aws.amazon.com/reference-architecture-diagrams/latest/multi-region-graphql-cloudfront/multi-region-graphql-cloudfront.html
+  why: AWS draws a distribution in front of AppSync APIs in several Regions.
+- from: aws_db_instance
+  with: {engine: oracle}
+  to: aws_route53_resolver_endpoint
+  never: [possible]
+  url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-choose-vpc.html
+  why: A database that calls web addresses does not get an answer from a DNS endpoint.
+- from: aws_instance
+  to: aws_route53_resolver_endpoint
+  want: possible
+  url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-choose-vpc.html
+  why: A program can send DNS queries to an inbound endpoint.

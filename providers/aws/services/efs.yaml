@@ -1,0 +1,296 @@
+# Amazon EFS. A file system never calls anybody: servers, containers and functions mount it and read and write files. What
+# DataSync, Transfer Family and AWS Backup do with it is in their files.
+id: aws_service:elastic-file-system
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/efs/latest/ug/whatisefs.html
+      quote: Amazon Elastic File System (Amazon EFS) provides serverless, fully elastic file storage so that you can share file data without provisioning or managing storage capacity and performance.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: tcp
+    conditions:
+      - The security group of the mount target must let the caller in on the NFS port.
+    default_port:
+      number: 2049
+      sources:
+        - url: https://docs.aws.amazon.com/efs/latest/ug/network-access.html
+          quote: The EFS mount target needs to have a security group with a rule that allows inbound access on NFS port 2049 from each EC2 instance on which you want to mount the file system.
+          checked: 2026-12-25
+    sources:
+      - url: https://docs.aws.amazon.com/efs/latest/ug/whatisefs.html
+        quote: Amazon EFS supports the Network File System version 4 (NFSv4.1 and NFSv4.0) protocol, so the applications and tools that you use today work seamlessly with Amazon EFS.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/efs/latest/ug/API_CreateFileSystem.html
+        quote: Creates a new, empty file system.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: files_read
+    summary: Programs mount the file system and read files from it.
+    to:
+      - aws_ecs_service
+      - aws_ecs_task_definition
+      - aws_eks_cluster
+      - aws_eks_fargate_profile
+      - aws_eks_node_group
+      - aws_instance
+      - {service: aws_lambda_function, when: any}
+      - aws_service:fargate
+    maybe_also: [runs:customer_code]
+    covers_ends_because: An ECS task, an EKS node group and a Fargate profile are how ECS and EKS run the containers that the sentence is about.
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Mount the file system. The security group of the mount target must allow NFS from the caller.
+      - A Lambda function must be attached to the VPC of the file system.
+      - Windows servers cannot mount EFS.
+    sources:
+      - url: https://docs.aws.amazon.com/efs/latest/ug/whatisefs.html
+        quote: Amazon EFS is accessible across most types of Amazon Web Services compute instances, including Amazon EC2, Amazon ECS, Amazon EKS, AWS Lambda, and AWS Fargate.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/lambda/latest/dg/configuration-filesystem-efs.html
+        quote: your execution role must have the permissions required to connect to the file system's VPC
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/efs/latest/ug/whatisefs.html
+        quote: Using Amazon EFS with Microsoft Windows–based Amazon EC2 instances is not supported.
+        checked: 2026-12-25
+
+  - mechanism: files_written
+    summary: Programs mount the file system and write files to it.
+    from:
+      - aws_ecs_service
+      - aws_ecs_task_definition
+      - aws_eks_cluster
+      - aws_eks_fargate_profile
+      - aws_eks_node_group
+      - aws_instance
+      - {service: aws_lambda_function, when: any}
+      - aws_service:fargate
+    maybe_also: []
+    covers_ends_because: An ECS task, an EKS node group and a Fargate profile are how ECS and EKS run the containers that the sentence is about.
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - Mount the file system. The security group of the mount target must allow NFS from the caller.
+      - A Lambda function must be attached to the VPC of the file system.
+      - Windows servers cannot mount EFS.
+    sources:
+      - url: https://docs.aws.amazon.com/efs/latest/ug/whatisefs.html
+        quote: Amazon EFS is accessible across most types of Amazon Web Services compute instances, including Amazon EC2, Amazon ECS, Amazon EKS, AWS Lambda, and AWS Fargate.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/lambda/latest/dg/configuration-filesystem-efs.html
+        quote: your execution role must have the permissions required to connect to the file system's VPC
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/efs/latest/ug/whatisefs.html
+        quote: Using Amazon EFS with Microsoft Windows–based Amazon EC2 instances is not supported.
+        checked: 2026-12-25
+
+  - mechanism: oracle_reads_files
+    summary: An Oracle database on RDS reads files from the file system.
+    to:
+      - {service: aws_db_instance, when: {engine: [oracle]}}
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Add the EFS option to the database.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/oracle-efs-integration.html
+        quote: With Amazon EFS, you can transfer files between your RDS for Oracle DB instance and an EFS file system.
+        checked: 2026-12-25
+
+  - mechanism: broker_storage
+    summary: An ActiveMQ broker keeps its messages on EFS.
+    to: [{service: aws_mq_broker, when: {engine: [activemq]}}]
+    from: [{service: aws_mq_broker, when: {engine: [activemq]}}]
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only brokers for ActiveMQ, and only when EFS is the storage type of the broker.
+      - The file system belongs to Amazon MQ. You do not see it among your own.
+    sources:
+      - url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/broker-storage.html
+        quote: Amazon MQ for ActiveMQ supports Amazon Elastic File System (EFS) and Amazon Elastic Block Store (EBS).
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/broker-storage.html
+        quote: By default, ActiveMQ brokers use Amazon EFS for broker storage.
+        checked: 2026-12-25
+
+  - mechanism: s3_files
+    summary: S3 Files shows a bucket as a file system built on EFS, and keeps the two in step.
+    to: [aws_s3_bucket]
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export, replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - This is a file system you create from the bucket. To copy between a bucket and an EFS file system you already have, use AWS DataSync.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-files.html
+        quote: Built using Amazon EFS, S3 Files gives you the performance and simplicity of a file system with the scalability, durability, and cost-effectiveness of S3. You can read, write, and organize data using file and directory operations, while S3 Files manages the synchronization of changes between your bucket and file system.
+        checked: 2026-12-25
+
+  - mechanism: s3_files_change_events
+    summary: S3 tells S3 Files that an object changed, and the file system is brought up to date.
+    from: [aws_s3_bucket]
+    maybe_also: []
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - This is a file system you create from the bucket. S3 cannot send its event notifications to an EFS file system of your own.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-files-prereq-policies.html
+        quote: This role grants S3 Files permission to synchronize changes between your file system and your bucket, including Amazon EventBridge rules that trigger synchronization.
+        checked: 2026-12-25
+
+  - mechanism: file_system_replication
+    summary: EFS keeps a second file system in step with this one.
+    to: [aws_service:elastic-file-system]
+    purpose: [replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on replication for the file system. The second one is read-only while it is a copy.
+    sources:
+      - url: https://docs.aws.amazon.com/efs/latest/ug/efs-replication.html
+        quote: Amazon EFS automatically and transparently replicates the data and metadata on the source file system to a destination file system.
+        checked: 2026-12-25
+
+  - mechanism: aws_backup
+    summary: AWS Backup takes and keeps backups of the file system.
+    to: [aws_service:backup]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on automatic backups, or add the file system to a backup plan.
+    sources:
+      - url: https://docs.aws.amazon.com/efs/latest/ug/awsbackup.html
+        quote: Amazon EFS is natively integrated with AWS Backup, a fully managed, policy-based service that you can use to create and manage backup policies to protect your data in Amazon EFS.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: EFS encrypts the files with a KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the key when you create the file system. The setting cannot be changed later.
+    sources:
+      - url: https://docs.aws.amazon.com/efs/latest/ug/encryption-at-rest.html
+        quote: The contents of your files are encrypted using the KMS key that you specify.
+        checked: 2026-12-25
+
+  - mechanism: file_system_metrics
+    summary: EFS sends metrics to CloudWatch every minute.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/efs/latest/ug/monitoring-cloudwatch.html
+        quote: By default, Amazon EFS metric data is automatically sent to CloudWatch at 1-minute periods, unless noted for some individual metrics.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls that administer the file system.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/efs/latest/ug/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for Amazon EFS as events
+        checked: 2026-12-25
+
+  - mechanism: api_call_events
+    summary: EventBridge gets an event when somebody calls the service's API.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on a CloudTrail trail.
+      - These are events about calls that administer the service, not about your data.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-elasticfilesystem.html
+        quote: AWS CloudTrail sends events originating from Amazon EFS to EventBridge.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-service-event-cloudtrail.html
+        quote: To record events with one of the CloudTrail detail-type values, you must enable a CloudTrail trail with logging.
+        checked: 2026-12-25
+
+outbound_survey:
+  checked: 2026-12-25
+  fix: Copy the files with AWS DataSync, or put a function or application between them that mounts the file system.
+  covers:
+    requests:
+      found: [files_read, oracle_reads_files, s3_files, encryption_key, broker_storage]
+      sources:
+        - url: https://docs.aws.amazon.com/efs/latest/ug/whatisefs.html
+          quote: Amazon EFS is accessible across most types of Amazon Web Services compute instances, including Amazon EC2, Amazon ECS, Amazon EKS, AWS Lambda, and AWS Fargate.
+          checked: 2026-12-25
+        - url: https://docs.aws.amazon.com/efs/latest/ug/transfer-data-to-efs.html
+          quote: You can use AWS DataSync and AWS Transfer Family to transfer data in and out of your Amazon EFS file systems.
+          checked: 2026-12-25
+    events:
+      found: [api_call_events]
+      sources:
+        - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-elasticfilesystem.html
+          quote: Amazon EFS sends service events to EventBridge via AWS CloudTrail.
+          checked: 2026-12-25
+    logs:
+      found: [file_system_metrics, api_call_audit]
+      sources:
+        - url: https://docs.aws.amazon.com/efs/latest/ug/monitoring_automated_manual.html
+          quote: AWS provides various tools that you can use to monitor Amazon EFS.
+          checked: 2026-12-25
+    notifications:
+      found: []
+      sources:
+        - url: https://docs.aws.amazon.com/efs/latest/ug/monitoring_automated_manual.html
+          quote: The action is a notification sent to an Amazon Simple Notification Service (Amazon SNS) topic or Amazon EC2 Auto Scaling policy.
+          checked: 2026-12-25
+    backup_export:
+      found: [aws_backup]
+      sources:
+        - url: https://docs.aws.amazon.com/efs/latest/ug/backup-replication.html
+          quote: To protect your data, Amazon EFS automatically backs up your EFS file systems.
+          checked: 2026-12-25
+    ml:
+      found: []
+      sources:
+        - url: https://docs.aws.amazon.com/efs/latest/ug/features.html
+          quote: Following are features of Amazon EFS.
+          checked: 2026-12-25
+    replication:
+      found: [file_system_replication, s3_files]
+      sources:
+        - url: https://docs.aws.amazon.com/efs/latest/ug/efs-replication.html
+          quote: you can replicate your EFS file system in an AWS Region
+          checked: 2026-12-25
+
+inbound_survey:
+  checked: 2026-12-25
+  found: [files_written, s3_files, encryption_key, broker_storage, s3_files_change_events]
+  sources:
+    - url: https://docs.aws.amazon.com/efs/latest/ug/transfer-data-to-efs.html
+      quote: You can use AWS DataSync and AWS Transfer Family to transfer data in and out of your Amazon EFS file systems.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/efs/latest/ug/mounting-fs.html
+      quote: you can manually mount EFS file systems using the standard Linux NFS client
+      checked: 2026-12-25

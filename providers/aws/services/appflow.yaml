@@ -1,0 +1,221 @@
+# Amazon AppFlow: moves data between web applications such as Salesforce and AWS services. There are no surveys on
+# purpose: you can write a connector of your own, which can read from or write to anything. For the same reason, the
+# pages that say AppFlow cannot read from Redshift or Amazon Connect are not recorded as refusals. They are about one
+# connector. The page for RDS for PostgreSQL says the same, and the JDBC connector reads that database. Amazon Lookout
+# for Metrics is a destination too, but it has no entry in the directory.
+id: aws_service:appflow
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/appflow/latest/userguide/what-is-appflow.html
+      quote: Amazon AppFlow is a fully-managed integration service that enables you to securely exchange data between software as a service (SaaS) applications
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions:
+      - The caller needs permission to start the flow.
+    sources:
+      - url: https://docs.aws.amazon.com/appflow/1.0/APIReference/API_StartFlow.html
+        quote: Activates an existing flow. For on-demand flows, this operation runs the flow immediately.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: bucket_source
+    summary: AppFlow reads files from a bucket and sends them to an application or a service.
+    from: [aws_s3_bucket]
+    purpose: [log_or_export, request, replication]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - The bucket must be in the same Region and account as the flow, with the files inside a folder.
+    sources:
+      - url: https://docs.aws.amazon.com/appflow/latest/userguide/s3.html
+        quote: You can use Amazon S3 as a source or a destination.
+        checked: 2026-12-25
+
+  - mechanism: bucket_destination
+    summary: AppFlow writes the data of a flow to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export, event, replication]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The bucket must be in the same Region and account as the flow, and must allow AppFlow to write to it.
+    sources:
+      - url: https://docs.aws.amazon.com/appflow/latest/userguide/s3.html
+        quote: You can use Amazon S3 as a source or a destination.
+        checked: 2026-12-25
+
+  - mechanism: redshift_destination
+    summary: AppFlow loads the data of a flow into Redshift.
+    to: [aws_redshift_cluster]
+    purpose: [log_or_export, event, replication]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - A bucket is needed as the place in between, and roles that let AppFlow and Redshift use it.
+    sources:
+      - url: https://docs.aws.amazon.com/appflow/latest/userguide/redshift.html
+        quote: You can use Amazon AppFlow to transfer data to Amazon Redshift.
+        checked: 2026-12-25
+
+  - mechanism: database_destination
+    summary: AppFlow writes the data of a flow to a database.
+    to:
+      - {service: aws_db_instance, when: {engine: [postgres, mysql]}}
+    maybe_also: [{service: aws_rds_cluster, when: any}]
+    covers_ends_because: The quotes name RDS for PostgreSQL, and the drivers for MySQL and PostgreSQL.
+    purpose: [log_or_export, event, request, replication]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - AppFlow needs the address of the database and a user name and password. The engine must be MySQL or PostgreSQL.
+    sources:
+      - url: https://docs.aws.amazon.com/appflow/latest/userguide/connectors-amazon-rds-postgres-sql.html
+        quote: You can use Amazon AppFlow to transfer data to Amazon RDS for PostgreSQL.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/appflow/latest/userguide/connectors-jdbc.html
+        quote: Choose mysql or postgresql depending on the type of database where you want to connect.
+        checked: 2026-12-25
+
+  - mechanism: database_source
+    summary: AppFlow reads rows from a database.
+    from:
+      - {service: aws_db_instance, when: {engine: [postgres, mysql]}}
+    maybe_also: [{service: aws_rds_cluster, when: any}]
+    covers_ends_because: The page is about any database with a JDBC driver, and names the drivers for MySQL and PostgreSQL.
+    purpose: [log_or_export, request, replication]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Use the JDBC connector. The RDS for PostgreSQL connector can only write.
+      - AppFlow needs the address of the database and a user name and password. The engine must be MySQL or PostgreSQL.
+    sources:
+      - url: https://docs.aws.amazon.com/appflow/latest/userguide/connectors-jdbc.html
+        quote: You can use Amazon AppFlow to transfer data from databases through the JDBC API.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/appflow/latest/userguide/connectors-jdbc.html
+        quote: Choose mysql or postgresql depending on the type of database where you want to connect.
+        checked: 2026-12-25
+
+  - mechanism: customer_profiles
+    summary: AppFlow sends customer data to the customer profiles of Amazon Connect.
+    to: ["aws_service:connect-customer"]
+    purpose: [log_or_export, event, replication]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Turn on customer profiles in Amazon Connect. AppFlow works with no other part of it.
+    sources:
+      - url: https://docs.aws.amazon.com/appflow/latest/userguide/connectors-amazon-connect.html
+        quote: You can use Amazon AppFlow to transfer data to Connect Customer.
+        checked: 2026-12-25
+
+  - mechanism: partner_events
+    summary: AppFlow passes Salesforce events on to an event bus.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The source must be Salesforce events. Connect the partner event source to a bus before you turn the flow on.
+    sources:
+      - url: https://docs.aws.amazon.com/appflow/latest/userguide/EventBridge.html
+        quote: When you configure a flow that responds to Salesforce events, you can choose Amazon EventBridge as a destination.
+        checked: 2026-12-25
+
+  - mechanism: flow_status_events
+    summary: AppFlow puts an event on the default bus when a flow starts or ends.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add a rule on the default bus to pass them on.
+    sources:
+      - url: https://docs.aws.amazon.com/appflow/latest/userguide/flow-notifications.html
+        quote: Amazon AppFlow is integrated with Amazon EventBridge to publish events related to the status of a flow.
+        checked: 2026-12-25
+
+  - mechanism: data_catalogue
+    summary: AppFlow describes the files it wrote in the Glue Data Catalog.
+    to: [aws_glue_job]
+    covers_ends_because: The Data Catalog is part of AWS Glue.
+    purpose: [log_or_export, request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The flow must write to a bucket, with the Data Catalog setting turned on.
+    sources:
+      - url: https://docs.aws.amazon.com/appflow/latest/userguide/flows-catalog.html
+        quote: When the flows run, Amazon AppFlow creates metadata tables in the AWS Glue Data Catalog.
+        checked: 2026-12-25
+
+  - mechanism: custom_connector
+    summary: AppFlow calls a function that holds your own connector.
+    to:
+      - {service: aws_lambda_function, when: any}
+    covers_ends_because: The page writes the name Lambda in lower case.
+    purpose: [request, event]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Write the connector with the AppFlow SDK, deploy it as a function and register it.
+    sources:
+      - url: https://docs.aws.amazon.com/appflow/1.0/APIReference/API_RegisterConnector.html
+        quote: Before you can register the connector, you must deploy the associated AWS lambda function in your account.
+        checked: 2026-12-25
+
+  - mechanism: connection_secret
+    summary: AppFlow keeps the credentials for each application in a secret.
+    to: [aws_secretsmanager_secret]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - AppFlow creates the secret when you create a connection.
+    sources:
+      - url: https://docs.aws.amazon.com/appflow/latest/userguide/data-protection.html
+        quote: Amazon AppFlow stores the encrypted credentials that are used to connect to flow source and destination applications in your AWS Secrets Manager account.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: AppFlow uses a KMS key to encrypt credentials and the data it moves.
+    to: [aws_kms_key]
+    covers_ends_because: A CMK is a KMS key.
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose your own key for the connection or the flow. Otherwise AWS uses one that it manages.
+    sources:
+      - url: https://docs.aws.amazon.com/appflow/latest/userguide/data-protection.html
+        quote: When you configure a flow, you can choose either an AWS managed CMK or a customer managed CMK.
+        checked: 2026-12-25
+
+  - mechanism: flow_metrics
+    summary: AppFlow sends metrics about each flow to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/appflow/latest/userguide/monitoring-cloudwatch.html
+        quote: You can monitor your Amazon AppFlow flows by using CloudWatch, which collects raw data and processes it into readable, near real-time metrics.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to AppFlow.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/appflow/latest/userguide/appflow-cloudtrail-logs.html
+        quote: CloudTrail captures all API calls for Amazon AppFlow as events.
+        checked: 2026-12-25

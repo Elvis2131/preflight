@@ -103,6 +103,10 @@ connections:
     to:
       - "group:load_balancer_targets"
       - {service: aws_db_instance, when: any}
+      - aws_docdb_cluster
+      - aws_neptune_cluster
+      - {service: aws_rds_cluster, when: any}
+      - aws_redshift_cluster
     maybe_also: ["accepts:tcp", "accepts:udp", "accepts:http", "accepts:https"]
     covers_ends_because: Every member runs on instances or has private IP addresses, and the page gives databases as an example of the second.
     purpose: [request]
@@ -183,6 +187,20 @@ connections:
         quote: We recommend that you create certificates for your load balancers using AWS Certificate Manager (ACM).
         checked: 2026-12-25
 
+  - mechanism: trust_store
+    summary: The load balancer reads the certificate authorities it trusts from a file in an S3 bucket.
+    from: [aws_s3_bucket]
+    purpose: [request, administration]
+    when: {load_balancer_type: [application]}
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for a listener that checks the certificates of its callers. Create a trust store from the file.
+    sources:
+      - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/configuring-mtls-with-elb.html
+        quote: Elastic Load Balancing reads the CA certificate bundle and revocation file from Amazon S3 using your credentials (forward access sessions).
+        checked: 2026-12-25
+
   - mechanism: application_logs
     summary: The load balancer sends its access logs to the place you choose.
     to: &log_destinations
@@ -227,6 +245,20 @@ connections:
         quote: Elastic Load Balancing publishes data points to Amazon CloudWatch for your load balancers and your targets.
         checked: 2026-12-25
 
+  - mechanism: api_call_events
+    summary: EventBridge receives an event when somebody changes the load balancer.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These events are records of API calls, which CloudTrail passes on. They are not the web requests.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-elasticloadbalancing.html
+        quote: Elastic Load Balancing sends service events to EventBridge via AWS CloudTrail.
+        checked: 2026-12-25
+
 not_supported:
   - mechanism: lambda_needs_application_type
     statement: Only an Application Load Balancer can call a Lambda function.
@@ -266,7 +298,7 @@ outbound_survey:
           quote: You can use the following features to monitor your load balancers, analyze traffic patterns, and troubleshoot issues with your load balancers and targets.
           checked: 2026-12-25
     events:
-      found: []
+      found: [api_call_events]
       sources: &integrations
         - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-integrations.html
           quote: You can optimize your Application Load Balancer architecture by integrating with several other AWS services
@@ -295,7 +327,7 @@ outbound_survey:
 inbound_survey:
   checked: 2026-12-25
   when: any
-  found: [server_certificate]
+  found: [server_certificate, trust_store]
   sources:
     - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-listeners.html
       quote: A listener is a process that checks for connection requests, using the protocol and port that you configure.

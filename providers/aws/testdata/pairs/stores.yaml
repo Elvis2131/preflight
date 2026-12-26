@@ -1,0 +1,1326 @@
+# Databases, caches and search. Each row was written from the AWS page at url, before the record it tests.
+
+# Amazon Aurora
+- from: aws_rds_cluster
+  with: {engine: aurora-mysql}
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraMySQL.Integrating.Lambda.html
+  why: Aurora MySQL has native functions that invoke Lambda. RDS for MySQL does not.
+- from: aws_rds_cluster
+  with: {engine: aurora-postgresql}
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/PostgreSQL-Lambda.html
+  why: The aws_lambda extension calls functions from SQL.
+- from: aws_rds_cluster
+  to: aws_lambda_function
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraMySQL.Integrating.NativeLambda.html
+  why: Both engines can call a function when something changes, for example from a trigger.
+- from: aws_rds_cluster
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/export-cluster-data.html
+  why: A live cluster can be exported to a bucket, whatever its engine.
+- from: aws_s3_bucket
+  to: aws_rds_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraMySQL.Integrating.LoadFromS3.html
+  why: Both engines load files from S3 with SQL.
+- from: aws_rds_cluster
+  to: aws_redshift_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/zero-etl.html
+  why: A zero-ETL integration copies the data to Redshift.
+- from: aws_rds_cluster
+  to: aws_service:sagemaker
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/zero-etl.smlh.html
+  why: A zero-ETL integration can also target a SageMaker lakehouse.
+- from: aws_rds_cluster
+  to: aws_service:sagemaker-ai
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-ml.html
+  why: Aurora machine learning calls SageMaker AI endpoints from SQL.
+- from: aws_rds_cluster
+  to: aws_service:bedrock
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-ml.html
+  why: Aurora machine learning calls Bedrock models from SQL.
+- from: aws_rds_cluster
+  to: aws_service:comprehend
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-ml.html
+  why: Aurora machine learning calls Comprehend from SQL.
+- from: aws_rds_cluster
+  to: aws_kinesis_stream
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/DBActivityStreams.html
+  why: Database activity streams go to Kinesis from both engines.
+- from: aws_rds_cluster
+  to: aws_service:cloudwatch
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/monitoring-cloudwatch.html
+  why: Metrics go to CloudWatch by default, and logs can be published there.
+- from: aws_rds_cluster
+  to: aws_sns_topic
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/USER_Events.overview.html
+  why: RDS event notifications go to a topic.
+- from: aws_rds_cluster
+  to: aws_cloudwatch_event_bus
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/working-with-events.html
+  why: Aurora delivers its events to EventBridge.
+- from: aws_rds_cluster
+  to: aws_directory_service_directory
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/postgresql-kerberos.html
+  why: Both engines forward Kerberos sign-in to AWS Managed Microsoft AD.
+- from: aws_rds_cluster
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Overview.Encryption.Keys.html
+  why: Aurora encrypts with a KMS key.
+- from: aws_rds_cluster
+  to: aws_secretsmanager_secret
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/rds-secrets-manager.html
+  why: Aurora can keep the master password in Secrets Manager.
+- from: aws_rds_cluster
+  to: aws_service:guardduty
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/guard-duty-rds-protection.html
+  why: GuardDuty RDS Protection reads Aurora login events.
+- from: aws_rds_cluster
+  to: aws_service:backup
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-pitr-bkp.html
+  why: AWS Backup manages Aurora backups.
+- from: aws_glue_job
+  to: aws_rds_cluster
+  to_with: {engine: aurora-postgresql}
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/query-iceberg-and-parquet-data.html
+  why: Aurora PostgreSQL reads tables that the Glue Data Catalog describes.
+- from: aws_db_instance
+  with: {engine: mysql}
+  to: aws_rds_cluster
+  to_with: {engine: aurora-mysql}
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraMySQL.Migrating.RDSMySQL.Replica.html
+  why: An Aurora read replica follows an RDS for MySQL database.
+- from: aws_db_instance
+  with: {engine: postgres}
+  to: aws_rds_cluster
+  to_with: {engine: aurora-postgresql}
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraPostgreSQL.Migrating.RDSPostgreSQL.Replica.html
+  why: An Aurora read replica follows an RDS for PostgreSQL database.
+- from: aws_rds_cluster
+  with: {engine: aurora-mysql}
+  to: aws_db_instance
+  to_with: {engine: mysql}
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraMySQL.Replication.MySQL.html
+  why: Binary log replication works from Aurora MySQL to RDS for MySQL.
+- from: aws_rds_cluster
+  with: {engine: aurora-postgresql}
+  to: aws_db_instance
+  to_with: {engine: oracle}
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/postgresql-oracle-fdw.html
+  why: SQL in Aurora PostgreSQL can query an Oracle database.
+- from: aws_rds_cluster
+  with: {engine: aurora-mysql}
+  to: aws_db_instance
+  to_with: {engine: mysql}
+  purpose: request
+  want: no_documented_path
+  why: The data wrappers belong to the PostgreSQL engines. Neither MySQL engine has anything like them.
+- from: aws_rds_cluster
+  with: {engine: aurora-mysql}
+  to: aws_rds_cluster
+  to_with: {engine: aurora-mysql}
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-global-database.html
+  why: A global database, a cross-Region replica or binary logs copy one cluster to another.
+- from: aws_rds_cluster
+  with: {engine: aurora-mysql}
+  to: aws_rds_cluster
+  to_with: {engine: aurora-postgresql}
+  purpose: replication
+  want: no_documented_path
+  why: Every Aurora replication feature needs the same engine at both ends.
+- from: aws_rds_cluster
+  with: {engine: aurora-mysql}
+  to: aws_rds_cluster
+  to_with: {engine: aurora-mysql}
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-global-database-write-forwarding-ams.html
+  why: The secondary cluster of a global database can pass writes to the primary.
+- from: aws_rds_cluster
+  with: {engine: aurora-mysql}
+  to: aws_rds_cluster
+  to_with: {engine: aurora-postgresql}
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/postgresql-mysql-fdw.html
+  why: Not write forwarding, which needs one engine. The PostgreSQL side can query the MySQL side.
+- from: aws_rds_cluster
+  with: {engine: aurora-postgresql}
+  to: aws_rds_cluster
+  to_with: {engine: aurora-postgresql}
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.Managing.Clone.html
+  why: A production cluster is often cloned or restored into a test cluster.
+- from: aws_rds_cluster
+  to: aws_instance
+  purpose: event
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraPostgreSQL.Replication.Logical.html
+  why: A program on a server can subscribe to the changes in either engine.
+- from: aws_rds_cluster
+  to: aws_dynamodb_table
+  want: no_documented_path
+  why: Neither engine has a way to write to DynamoDB. The usual answer is a function between them.
+- from: aws_rds_cluster
+  to: aws_sqs_queue
+  want: no_documented_path
+  why: AWS shows Aurora calling Lambda for this. Nothing in SQL sends to a queue.
+- from: aws_rds_cluster
+  with: {engine: mysql}
+  to: aws_lambda_function
+  want: not_assessable
+  why: aws_rds_cluster with engine mysql is an RDS Multi-AZ DB cluster, not Aurora, and nobody reviewed that.
+- from: aws_lb
+  with: {load_balancer_type: network}
+  to: aws_rds_cluster
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-target-groups.html
+  why: A Network Load Balancer forwards TCP to IP addresses, and Aurora takes TCP connections.
+- from: aws_lambda_function
+  to: aws_rds_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/lambda-rds-connect.html
+  why: Code can connect to the cluster, or use the Data API without any network path to it.
+# Other services read these databases. The record for that belongs in the reader's file; whoever writes it must not lose them.
+- from: aws_rds_cluster
+  to: aws_service:athena
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/athena/latest/ug/connectors-available.html
+  why: Athena has connectors for MySQL and PostgreSQL databases.
+- from: aws_rds_cluster
+  to: aws_service:database-migration-service
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Introduction.Sources.html
+  why: DMS lists both Aurora engines as sources.
+- from: aws_service:database-migration-service
+  to: aws_rds_cluster
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Introduction.Targets.html
+  why: DMS lists both Aurora engines as targets.
+- from: aws_rds_cluster
+  with: {engine: aurora-mysql}
+  to: aws_msk_cluster
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/msk/latest/developerguide/mkc-debeziumsource-connector-example.html
+  why: AWS's own example copies Aurora MySQL changes into MSK with a Debezium connector.
+- from: aws_rds_cluster
+  to: aws_service:quick
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/quick/latest/userguide/supported-data-sources.html
+  why: Quick lists Aurora as a data source.
+
+# Amazon ElastiCache
+- from: aws_elasticache_serverless_cache
+  to: aws_dynamodb_table
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/ddb-caching-how-it-works.html
+  why: DynamoDB caching passes writes and cache misses on to the table.
+- from: aws_elasticache_serverless_cache
+  to: aws_dynamodb_global_table
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/ddb-caching-how-it-works.html
+  why: The page speaks of DynamoDB tables and does not rule out one that is a replica of a global table.
+- from: aws_dynamodb_table
+  to: aws_elasticache_serverless_cache
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/ddb-caching-how-it-works.html
+  why: On a cache miss the item comes from the table into the cache.
+- from: aws_elasticache_replication_group
+  with: {deployment: node_based}
+  to: aws_dynamodb_table
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/ddb-caching.html
+  why: DynamoDB caching is a feature of serverless Valkey caches only.
+- from: aws_elasticache_replication_group
+  with: {deployment: node_based}
+  to: aws_sns_topic
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/ECEvents.html
+  why: Cluster events go to an SNS topic.
+- from: aws_elasticache_replication_group
+  with: {deployment: node_based}
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-elasticache.html
+  why: Calls that administer the cluster arrive through CloudTrail. The cluster's own events do not, and the answer says so.
+- from: aws_elasticache_serverless_cache
+  to: aws_cloudwatch_event_bus
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/serverless-metrics-events-redis.html
+  why: Serverless caches do send events to EventBridge.
+- from: aws_elasticache_replication_group
+  with: {deployment: node_based}
+  to: aws_kinesis_firehose_delivery_stream
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Log_Delivery.html
+  why: The slow log and the engine log can go to Firehose.
+- from: aws_elasticache_serverless_cache
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: log_or_export
+  want: not_supported
+  url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Log_Delivery.html
+  why: Log delivery is not supported for serverless caches.
+- from: aws_elasticache_serverless_cache
+  to: aws_service:cloudwatch
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/serverless-metrics-events-redis.html
+  why: A serverless cache sends metrics, though not logs.
+- from: aws_elasticache_replication_group
+  with: {deployment: node_based}
+  to: aws_service:cloudwatch
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Log_Delivery.html
+  why: Logs and metrics both go to CloudWatch.
+- from: aws_elasticache_replication_group
+  with: {deployment: node_based}
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/backups-exporting.html
+  why: A backup can be exported to a bucket.
+- from: aws_elasticache_serverless_cache
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/backups-exporting.html
+  why: Exporting works for serverless caches too.
+- from: aws_s3_bucket
+  to: aws_elasticache_replication_group
+  to_with: {deployment: node_based}
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/backups-seeding-redis.html
+  why: A new cluster can be filled from a backup file in a bucket.
+- from: aws_s3_bucket
+  to: aws_elasticache_serverless_cache
+  want: not_assessable
+  url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/backups-restoring.html
+  why: The page says serverless caches take backup files, but not that a bucket can hold them.
+- from: aws_instance
+  to: aws_elasticache_serverless_cache
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/migration-to-serverless.html
+  why: Online migration copies from Valkey or Redis on EC2.
+- from: aws_elasticache_replication_group
+  with: {deployment: node_based}
+  to: aws_elasticache_replication_group
+  to_with: {deployment: node_based}
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Redis-Global-Datastore.html
+  why: A global datastore copies one cluster to another Region.
+- from: aws_elasticache_serverless_cache
+  to: aws_elasticache_serverless_cache
+  purpose: replication
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Redis-Global-Datastore.html
+  why: Global datastore is for node-based clusters, and online migration does not copy between two caches.
+- from: aws_lambda_function
+  to: aws_elasticache_replication_group
+  to_with: {deployment: node_based}
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/LambdaRedis.html
+  why: The page is a tutorial on exactly this.
+- from: aws_db_instance
+  with: {engine: postgres}
+  to: aws_elasticache_replication_group
+  to_with: {deployment: node_based}
+  want: no_documented_path
+  why: Nothing in a database fills a cache by itself. Your code does it.
+- from: aws_service:database-migration-service
+  to: aws_elasticache_replication_group
+  to_with: {deployment: node_based}
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Introduction.Targets.html
+  why: Database Migration Service lists it as a target.
+- from: aws_elasticache_replication_group
+  with: {deployment: node_based}
+  to: aws_service:athena
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/athena/latest/ug/connectors-available.html
+  why: Athena has a connector for Redis.
+
+# Amazon DocumentDB
+- from: aws_docdb_cluster
+  to: aws_lambda_function
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/documentdb/latest/devguide/using-lambda.html
+  why: Lambda reads the change stream.
+- from: aws_docdb_cluster
+  to: aws_opensearch_domain
+  want: possible
+  url: https://docs.aws.amazon.com/documentdb/latest/devguide/openSearch-zero-etl.html
+  why: An ingestion pipeline copies collections and follows their changes.
+- from: aws_docdb_cluster
+  to: aws_service:cloudwatch
+  want: possible
+  url: https://docs.aws.amazon.com/documentdb/latest/devguide/event-auditing.html
+  why: The audit log, the profiler and metrics all go to CloudWatch.
+- from: aws_docdb_cluster
+  to: aws_sns_topic
+  want: possible
+  url: https://docs.aws.amazon.com/documentdb/latest/devguide/event-subscriptions.html
+  why: Event subscriptions publish to a topic.
+- from: aws_docdb_cluster
+  to: aws_cloudwatch_event_bus
+  want: possible
+  url: https://docs.aws.amazon.com/documentdb/latest/devguide/docdb-migration-runbook.html
+  why: The guide tells you to set up monitoring for cluster events, under the earlier name of EventBridge.
+- from: aws_docdb_cluster
+  to: aws_service:sagemaker-ai
+  want: possible
+  url: https://docs.aws.amazon.com/documentdb/latest/devguide/no-code-machine-learning.html
+  why: SageMaker Canvas imports collections.
+- from: aws_docdb_cluster
+  to: aws_docdb_cluster
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/documentdb/latest/devguide/global-clusters.html
+  why: A global cluster copies to other Regions.
+- from: aws_docdb_cluster
+  to: aws_docdb_cluster
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/documentdb/latest/devguide/db-cluster-cloning.html
+  why: A cluster can be cloned, or restored from a snapshot, into another one.
+- from: aws_docdb_cluster
+  to: aws_service:backup
+  want: possible
+  url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+  why: AWS Backup lists it.
+- from: aws_docdb_cluster
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/documentdb/latest/devguide/backup_restore.html
+  why: DocumentDB backs up to S3 all the time, in buckets that belong to AWS. Files of your own are made with tools you run.
+- from: aws_instance
+  to: aws_docdb_cluster
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/documentdb/latest/devguide/connect-from-outside-a-vpc.html
+  why: An application on EC2 connects to it.
+- from: aws_docdb_cluster
+  to: aws_service:athena
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/athena/latest/ug/connectors-available.html
+  why: Athena has a connector for DocumentDB.
+- from: aws_service:database-migration-service
+  to: aws_docdb_cluster
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Introduction.Targets.html
+  why: Database Migration Service lists it as a target.
+- from: aws_glue_job
+  to: aws_docdb_cluster
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming-etl-connect-documentdb-home.html
+  why: Glue jobs read and write DocumentDB.
+
+# Amazon Neptune
+- from: aws_neptune_cluster
+  to: aws_service:sagemaker-ai
+  want: possible
+  url: https://docs.aws.amazon.com/neptune/latest/userguide/machine-learning-on-graphs-inference-endpoint.html
+  why: Neptune ML sends queries to a SageMaker endpoint. The arrow is not the wrong way round.
+- from: aws_neptune_cluster
+  to: aws_sns_topic
+  want: possible
+  url: https://docs.aws.amazon.com/neptune/latest/userguide/events.html
+  why: Neptune publishes events about the cluster.
+- from: aws_neptune_cluster
+  to: aws_opensearch_domain
+  want: possible
+  url: https://docs.aws.amazon.com/neptune/latest/userguide/full-text-search.html
+  why: Graph queries search an OpenSearch domain.
+- from: aws_s3_bucket
+  to: aws_neptune_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/neptune/latest/userguide/bulk-load.html
+  why: The bulk loader reads files from a bucket.
+- from: aws_neptune_cluster
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/neptune/latest/userguide/neptune-native-export.html
+  why: The cluster writes exports to a bucket.
+- from: aws_neptune_cluster
+  to: aws_neptune_cluster
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/neptune/latest/userguide/neptune-global-database.html
+  why: A global database copies to other Regions.
+- from: aws_neptune_cluster
+  to: aws_neptune_cluster
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/neptune/latest/userguide/sparql-service.html
+  why: A federated query asks another cluster in the same VPC.
+- from: aws_neptune_cluster
+  to: aws_neptune_cluster
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/neptune/latest/userguide/manage-console-cloning.html
+  why: A cluster can be cloned, or restored from a snapshot, into another one.
+- from: aws_neptune_cluster
+  to: aws_service:cloudwatch
+  want: possible
+  url: https://docs.aws.amazon.com/neptune/latest/userguide/cloudwatch-logs.html
+  why: Audit logs, slow-query logs and metrics go to CloudWatch.
+- from: aws_neptune_cluster
+  to: aws_lambda_function
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/neptune/latest/userguide/streams.html
+  why: A function can read the change stream. The full-text search setup does it that way.
+- from: aws_lambda_function
+  to: aws_neptune_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/neptune/latest/userguide/integrations.html
+  why: Functions query the graph with ordinary drivers.
+- from: aws_neptune_cluster
+  to: aws_ecs_service
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/neptune/latest/userguide/sparql-service.html
+  why: A container in the VPC can answer SPARQL queries, so nothing here can be ruled out.
+- from: aws_service:database-migration-service
+  to: aws_neptune_cluster
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/neptune/latest/userguide/dms-neptune.html
+  why: Database Migration Service loads data into Neptune.
+- from: aws_neptune_cluster
+  to: aws_service:athena
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/neptune/latest/userguide/integrations.html
+  why: Neptune has a connector to Athena.
+- from: aws_db_instance
+  with: {engine: postgres}
+  to: aws_neptune_cluster
+  want: no_documented_path
+  why: Migration Service or code has to stand between them.
+
+# Amazon MemoryDB
+- from: aws_memorydb_cluster
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/memorydb/latest/devguide/snapshots-exporting.html
+  why: A snapshot can be exported to a bucket.
+- from: aws_s3_bucket
+  to: aws_memorydb_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/memorydb/latest/devguide/snapshots-seeding-redis.html
+  why: A new cluster can be filled from a snapshot file.
+- from: aws_memorydb_cluster
+  to: aws_sns_topic
+  want: possible
+  url: https://docs.aws.amazon.com/memorydb/latest/devguide/monitoring-events.html
+  why: Events about the cluster go to a topic.
+- from: aws_memorydb_cluster
+  to: aws_memorydb_cluster
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/memorydb/latest/devguide/multi-region.html
+  why: Multi-Region clusters copy to each other.
+- from: aws_elasticache_replication_group
+  with: {deployment: node_based}
+  to: aws_memorydb_cluster
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/memorydb/latest/devguide/snapshots-restoring.html
+  why: MemoryDB restores snapshot files made by ElastiCache.
+- from: aws_memorydb_cluster
+  to: aws_elasticache_serverless_cache
+  purpose: replication
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/migration-to-serverless-prerequisites.html
+  why: The migration page says MemoryDB is not supported as a source.
+- from: aws_memorydb_cluster
+  to: aws_elasticache_replication_group
+  purpose: log_or_export
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/memorydb/latest/devguide/snapshots-exporting.html
+  why: The page says an exported snapshot can be loaded by anything that reads Valkey or Redis files. ElastiCache does.
+- from: aws_memorydb_cluster
+  to: aws_cloudwatch_event_bus
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-memorydb.html
+  why: Calls that administer the cluster arrive through CloudTrail.
+- from: aws_memorydb_cluster
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: log_or_export
+  never: [possible, not_supported]
+  url: https://docs.aws.amazon.com/memorydb/latest/devguide/monitoring-overview.html
+  why: ElastiCache can deliver its logs to Firehose. No MemoryDB page has that.
+- from: aws_lambda_function
+  to: aws_memorydb_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/memorydb/latest/devguide/LambdaMemoryDB.html
+  why: The page is a tutorial on exactly this.
+- from: aws_dynamodb_table
+  to: aws_memorydb_cluster
+  want: no_documented_path
+  why: Only serverless ElastiCache for Valkey caches DynamoDB tables by itself.
+
+# Amazon Redshift
+- from: aws_s3_bucket
+  to: aws_redshift_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/redshift/latest/dg/t_Loading_tables_with_the_COPY_command.html
+  why: COPY loads files, and Spectrum queries them where they are.
+- from: aws_s3_bucket
+  to: aws_redshift_cluster
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/redshift/latest/dg/loading-data-copy-job.html
+  why: An S3 event integration loads each new file. It is not one of the bucket's ordinary notification destinations.
+- from: aws_redshift_cluster
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/redshift/latest/dg/t_Unloading_tables.html
+  why: UNLOAD writes query results to files.
+- from: aws_redshift_cluster
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/redshift/latest/mgmt/db-auditing.html
+  why: Audit logs can go to a bucket too.
+- from: aws_redshift_cluster
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/redshift/latest/dg/udf-creating-a-lambda-sql-udf.html
+  why: SQL can call a Lambda function.
+- from: aws_redshift_cluster
+  to: aws_service:sagemaker-ai
+  want: possible
+  url: https://docs.aws.amazon.com/redshift/latest/dg/machine_learning.html
+  why: Redshift ML trains and calls models there.
+- from: aws_redshift_cluster
+  to: aws_service:bedrock
+  want: possible
+  url: https://docs.aws.amazon.com/redshift/latest/dg/machine-learning-br.html
+  why: SQL can call a Bedrock model.
+- from: aws_redshift_cluster
+  to: aws_db_instance
+  to_with: {engine: postgres}
+  want: possible
+  url: https://docs.aws.amazon.com/redshift/latest/dg/federated-overview.html
+  why: A federated query opens a client connection to the database.
+- from: aws_db_instance
+  with: {engine: mysql}
+  to: aws_redshift_cluster
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/redshift/latest/dg/federated-overview.html
+  why: The same query, drawn the way the rows travel.
+- from: aws_rds_cluster
+  to: aws_redshift_cluster
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/redshift/latest/dg/federated-overview.html
+  why: Both Aurora engines can be queried.
+- from: aws_db_instance
+  with: {engine: mariadb}
+  to: aws_redshift_cluster
+  purpose: request
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/redshift/latest/dg/federated-overview.html
+  why: Federated queries name PostgreSQL and MySQL only.
+- from: aws_dynamodb_table
+  to: aws_redshift_cluster
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/redshift/latest/dg/t_Loading-data-from-dynamodb.html
+  why: COPY reads a table directly.
+- from: aws_kinesis_stream
+  to: aws_redshift_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/redshift/latest/dg/materialized-view-streaming-ingestion.html
+  why: Streaming ingestion reads the stream without a bucket in between.
+- from: aws_msk_cluster
+  to: aws_redshift_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/redshift/latest/dg/materialized-view-streaming-ingestion-getting-started-MSK.html
+  why: The same feature reads Kafka topics.
+- from: aws_emr_cluster
+  to: aws_redshift_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/redshift/latest/dg/loading-data-from-emr.html
+  why: COPY reads files from the cluster's file system.
+- from: aws_instance
+  to: aws_redshift_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/redshift/latest/dg/loading-data-from-remote-hosts.html
+  why: COPY can run a command on a server, and any program can connect as a client.
+- from: aws_redshift_cluster
+  to: aws_instance
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/redshift/latest/dg/loading-data-from-remote-hosts.html
+  why: It is the cluster that opens the SSH connection.
+- from: aws_redshift_cluster
+  to: aws_redshift_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/redshift/latest/dg/datashare-overview.html
+  why: One cluster can share live data with another.
+- from: aws_redshift_cluster
+  to: aws_glue_job
+  want: possible
+  url: https://docs.aws.amazon.com/redshift/latest/mgmt/metadata-discovery.html
+  why: Redshift publishes what tables it has to the Glue Data Catalog.
+- from: aws_redshift_cluster
+  to: aws_service:cloudwatch
+  want: possible
+  url: https://docs.aws.amazon.com/redshift/latest/mgmt/db-auditing.html
+  why: Metrics always, audit logs if chosen.
+- from: aws_redshift_cluster
+  to: aws_sns_topic
+  want: possible
+  url: https://docs.aws.amazon.com/redshift/latest/mgmt/working-with-event-notifications-subscribe.html
+  why: Event subscriptions publish to a topic.
+- from: aws_redshift_cluster
+  to: aws_cloudwatch_event_bus
+  want: possible
+  url: https://docs.aws.amazon.com/redshift/latest/mgmt/data-api-monitoring-events.html
+  why: A finished Data API statement is an event.
+- from: aws_redshift_cluster
+  to: aws_service:backup
+  want: possible
+  url: https://docs.aws.amazon.com/redshift/latest/mgmt/managing-aws-backup.html
+  why: AWS Backup takes the cluster's snapshots.
+- from: aws_redshift_cluster
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/redshift/latest/mgmt/working-with-db-encryption.html
+  why: KMS holds the top key.
+- from: aws_redshift_cluster
+  to: aws_secretsmanager_secret
+  want: possible
+  url: https://docs.aws.amazon.com/redshift/latest/mgmt/redshift-secrets-manager-integration.html
+  why: The admin password can live there.
+- from: aws_redshift_cluster
+  to: aws_acm_certificate
+  want: possible
+  url: https://docs.aws.amazon.com/redshift/latest/mgmt/connecting-connection-CNAME-security.html
+  why: A custom domain name needs a certificate.
+- from: aws_redshift_cluster
+  to: aws_ssoadmin_permission_set
+  want: possible
+  url: https://docs.aws.amazon.com/redshift/latest/mgmt/redshift-iam-access-control-idp-connect.html
+  why: People can sign in through IAM Identity Center.
+- from: aws_lambda_function
+  to: aws_redshift_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/redshift/latest/mgmt/data-api.html
+  why: The page names Lambda as a caller of the Data API.
+- from: aws_redshift_cluster
+  to: aws_sqs_queue
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/redshift/latest/dg/using-redshift-with-other-services.html
+  why: No page has Redshift sending messages to a queue. A Lambda function called from SQL would have to do it.
+- from: aws_redshift_cluster
+  to: aws_dynamodb_table
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/redshift/latest/dg/using-redshift-with-other-services.html
+  why: The load goes the other way only.
+- from: aws_sqs_queue
+  to: aws_redshift_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-target.html
+  why: A queue is not a source for COPY or for streaming ingestion, but an EventBridge pipe can read it and run a statement on the cluster.
+- from: aws_docdb_cluster
+  to: aws_redshift_cluster
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/documentdb/latest/devguide/change_streams.html
+  why: The page on change streams gives analytics with Redshift as a use, without saying how the data gets there.
+- from: aws_kinesis_firehose_delivery_stream
+  to: aws_redshift_cluster
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/firehose/latest/dev/create-destination.html
+  why: Redshift is a Firehose destination.
+- from: aws_cloudwatch_event_bus
+  to: aws_redshift_cluster
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/redshift/latest/mgmt/data-api-calling-event-bridge.html
+  why: A rule or a schedule can run a statement.
+- from: aws_service:database-migration-service
+  to: aws_redshift_cluster
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Target.Redshift.html
+  why: Database Migration Service has Redshift as a target.
+- from: aws_service:appflow
+  to: aws_redshift_cluster
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/appflow/latest/userguide/redshift.html
+  why: AppFlow has it as a destination.
+- from: aws_glue_job
+  to: aws_redshift_cluster
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming-etl-connect-redshift-home.html
+  why: Glue jobs read and write Redshift.
+- from: aws_redshift_cluster
+  to: aws_service:athena
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/athena/latest/ug/connectors-redshift.html
+  why: Athena has a connector for Redshift.
+- from: aws_redshift_cluster
+  to: aws_service:quick
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/quick/latest/userguide/supported-data-sources.html
+  why: Quick lists Redshift as a data source.
+- from: aws_redshift_cluster
+  to: aws_emr_cluster
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-spark-redshift.html
+  why: Spark on EMR reads Redshift, and Redshift reads the tables a Hive metastore on EMR describes.
+
+# Amazon OpenSearch Service
+- from: aws_s3_bucket
+  to: aws_opensearch_domain
+  want: possible
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/intelligent-ingestion-s3.html
+  why: The domain can load files itself, query them in place, or get them through a pipeline.
+- from: aws_s3_bucket
+  to: aws_opensearch_domain
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/direct-query.html
+  why: A direct query reads the files where they are.
+- from: aws_s3_bucket
+  to: aws_opensearch_domain
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/configure-client-s3.html
+  why: The page tells you to use event notifications when a pipeline must index each file as it arrives.
+- from: aws_opensearch_domain
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/managedomains-snapshots.html
+  why: Manual snapshots are kept in your own bucket.
+- from: aws_opensearch_domain
+  to: aws_sns_topic
+  want: possible
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/alerting.html
+  why: An alert can go to a topic.
+- from: aws_opensearch_domain
+  to: aws_lb
+  to_with: {load_balancer_type: application}
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/alerting.html
+  why: An alert can also go to a custom webhook, which is any public web address.
+- from: aws_opensearch_domain
+  to: aws_instance
+  want: possible
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/alerting.html
+  why: Your own server can answer a webhook.
+- from: aws_opensearch_domain
+  to: aws_ecr_repository
+  never: [possible, not_supported]
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/alerting.html
+  why: A webhook has to be answered by something you built. An image registry has a web address and cannot do that.
+- from: aws_opensearch_domain
+  to: aws_neptune_cluster
+  never: [possible, not_supported]
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/alerting.html
+  why: A graph database has a web address too, and no page has OpenSearch calling it.
+- from: aws_opensearch_domain
+  to: aws_sqs_queue
+  never: [possible, no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/ml-external-connector.html
+  why: Webhooks and connectors can reach any web address, so nobody can say for sure that there is no way.
+- from: aws_opensearch_domain
+  to: aws_service:bedrock
+  want: possible
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/ml-amazon-connector.html
+  why: A machine learning connector calls the model.
+- from: aws_opensearch_domain
+  to: aws_service:sagemaker-ai
+  want: possible
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/ml-amazon-connector.html
+  why: The page's own example calls a SageMaker AI endpoint.
+- from: aws_opensearch_domain
+  to: aws_service:cloudwatch
+  want: possible
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/createdomain-configure-slow-logs.html
+  why: Logs and metrics both go there.
+- from: aws_service:cloudwatch
+  to: aws_opensearch_domain
+  want: possible
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/direct-query.html
+  why: Logs can be sent on to the domain, or queried in place.
+- from: aws_opensearch_domain
+  to: aws_cloudwatch_event_bus
+  want: possible
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/monitoring-events.html
+  why: Software updates and domain errors are events.
+- from: aws_opensearch_domain
+  to: aws_opensearch_domain
+  want: possible
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/replication.html
+  why: One domain can follow, search or copy another.
+- from: aws_opensearch_domain
+  to: aws_cognito_user_pool
+  want: possible
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/cognito-auth.html
+  why: Dashboards can use Cognito for sign-in.
+- from: aws_opensearch_domain
+  to: aws_acm_certificate
+  want: possible
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/customendpoint.html
+  why: A custom endpoint needs a certificate.
+- from: aws_opensearch_domain
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/encryption-at-rest.html
+  why: KMS keeps the key.
+- from: aws_sqs_queue
+  to: aws_opensearch_domain
+  want: possible
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/configure-client-sqs.html
+  why: An ingestion pipeline polls the queue.
+- from: aws_kinesis_stream
+  to: aws_opensearch_domain
+  want: possible
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/configure-client-kinesis.html
+  why: So does one that reads a stream.
+- from: aws_msk_cluster
+  to: aws_opensearch_domain
+  want: possible
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/configure-client-msk.html
+  why: And one that reads Kafka topics.
+- from: aws_db_instance
+  with: {engine: postgres}
+  to: aws_opensearch_domain
+  want: possible
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/configure-client-rds.html
+  why: Two RDS engines can be copied and followed.
+- from: aws_db_instance
+  with: {engine: mariadb}
+  to: aws_opensearch_domain
+  purpose: replication
+  never: [possible, not_supported]
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/configure-client-rds.html
+  why: The page says MySQL and PostgreSQL are supported and names no other engine.
+- from: aws_rds_cluster
+  to: aws_opensearch_domain
+  want: possible
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/configure-client-aurora.html
+  why: Both Aurora engines are supported.
+- from: aws_dynamodb_table
+  to: aws_opensearch_domain
+  want: possible
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/configure-client-ddb.html
+  why: DynamoDB tables are a source for a pipeline.
+- from: aws_dynamodb_table
+  to: aws_opensearch_domain
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/configure-client-ddb.html
+  why: The page says the pipeline streams table events, such as creates, updates and deletes.
+- from: aws_docdb_cluster
+  to: aws_opensearch_domain
+  want: possible
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/configure-client-docdb.html
+  why: So are DocumentDB collections.
+- from: aws_service:security-lake
+  to: aws_opensearch_domain
+  want: possible
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/configure-client-security-lake.html
+  why: And data from Security Lake.
+- from: aws_service:managed-service-for-prometheus
+  to: aws_opensearch_domain
+  want: possible
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/direct-query-prometheus-overview.html
+  why: Metrics can be queried in place.
+- from: aws_lambda_function
+  to: aws_opensearch_domain
+  want: possible
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/integrations-s3-lambda.html
+  why: Function code writes to the domain.
+- from: aws_elasticache_replication_group
+  with: {deployment: node_based}
+  to: aws_opensearch_domain
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/configure-client.html
+  why: No page has a cache feeding a search domain. An application would have to copy the data.
+- from: aws_redshift_cluster
+  to: aws_opensearch_domain
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/configure-client.html
+  why: Nor a data warehouse. Files in a bucket can carry it.
+- from: aws_kinesis_firehose_delivery_stream
+  to: aws_opensearch_domain
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/integrations-fh.html
+  why: OpenSearch Service is a Firehose destination.
+- from: aws_service:iot-core
+  to: aws_opensearch_domain
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/iot/latest/developerguide/opensearch-rule-action.html
+  why: An IoT rule can write to a domain.
+- from: aws_lb
+  with: {load_balancer_type: application}
+  to: aws_opensearch_domain
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/vpc.html
+  why: A domain in a VPC has private addresses a load balancer can be pointed at.
+
+# Amazon Aurora DSQL
+- from: aws_dsql_cluster
+  to: aws_kinesis_stream
+  want: possible
+  url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/cdc-streams.html
+  why: Change data capture writes each change to a data stream.
+- from: aws_dsql_cluster
+  to: aws_kinesis_stream
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/cdc-streams.html
+  why: The page names event-driven design as a use.
+- from: aws_dsql_cluster
+  to: aws_lambda_function
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/aurora-dsql/latest/APIReference/API_CreateStream.html
+  why: Aurora PostgreSQL can call a function from SQL. No DSQL page has that, and its change stream goes to Kinesis only.
+- from: aws_dsql_cluster
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/audit-logging.html
+  why: Audit records are delivered to a bucket.
+- from: aws_dsql_cluster
+  to: aws_s3_bucket
+  purpose: request
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/audit-logging.html
+  why: SQL cannot write files to a bucket here, as it can in Aurora PostgreSQL.
+- from: aws_s3_bucket
+  to: aws_dsql_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/loading-data.html
+  why: AWS's own loader reads files straight from a bucket.
+- from: aws_dsql_cluster
+  to: aws_dsql_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/multi-region-topologies.html
+  why: The clusters of a multi-Region cluster each hold all of the data.
+- from: aws_dsql_cluster
+  to: aws_service:cloudwatch
+  want: possible
+  url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/cloudwatch-monitoring.html
+  why: Metrics go there.
+- from: aws_dsql_cluster
+  to: aws_service:cloudtrail
+  want: possible
+  url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/logging-using-cloudtrail.html
+  why: Calls and sign-ins are recorded.
+- from: aws_dsql_cluster
+  to: aws_service:backup
+  want: possible
+  url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/aws-backup.html
+  why: AWS Backup makes full backups.
+- from: aws_dsql_cluster
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/data-encryption.html
+  why: KMS holds the key.
+- from: aws_dsql_cluster
+  to: aws_cloudwatch_event_bus
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-dsql.html
+  why: Calls that administer the cluster arrive through CloudTrail.
+- from: aws_dsql_cluster
+  to: aws_sns_topic
+  never: [possible, not_supported]
+  url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/monitoring-overview.html
+  why: Other databases publish events to a topic. The DSQL guide has no such feature.
+- from: aws_dsql_cluster
+  to: aws_redshift_cluster
+  purpose: replication
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/redshift/latest/mgmt/zero-etl-using.html
+  why: The list of zero-ETL sources has Aurora MySQL and Aurora PostgreSQL, but not DSQL.
+- from: aws_lambda_function
+  to: aws_dsql_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/accessing.html
+  why: Any PostgreSQL client can connect.
+- from: aws_dynamodb_table
+  to: aws_dsql_cluster
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/loading-data.html
+  why: The ways to load data are a loader, \copy and INSERT.
+- from: aws_sqs_queue
+  to: aws_dsql_cluster
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/loading-data.html
+  why: Nothing reads a queue into the database by itself.
+- from: aws_rds_cluster
+  with: {engine: aurora-postgresql}
+  to: aws_dsql_cluster
+  purpose: request
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/postgresql-commondbatasks-fdw.html
+  why: postgres_fdw talks to any PostgreSQL server, and DSQL speaks that protocol.
+
+# Amazon Keyspaces
+- from: aws_keyspaces_table
+  to: aws_glue_job
+  want: possible
+  url: https://docs.aws.amazon.com/keyspaces/latest/devguide/S3-tutorial.html
+  why: AWS exports a table with a Glue job.
+- from: aws_glue_job
+  to: aws_keyspaces_table
+  want: possible
+  url: https://docs.aws.amazon.com/keyspaces/latest/devguide/S3-tutorial-step1.html
+  why: AWS's import job writes files from a bucket into a table.
+- from: aws_keyspaces_table
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/keyspaces/latest/devguide/S3-tutorial.html
+  why: The tutorial is called "Export an Amazon Keyspaces table to Amazon S3". The answer says that a Glue job does it.
+- from: aws_s3_bucket
+  to: aws_keyspaces_table
+  want: possible
+  url: https://docs.aws.amazon.com/keyspaces/latest/devguide/S3-tutorial-step1.html
+  why: The same tool sets up an import job for the other direction.
+- from: aws_keyspaces_table
+  to: aws_lambda_function
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/keyspaces/latest/devguide/cdc.html
+  why: Code you write can read the change stream. Lambda has no trigger for it, which the condition says.
+- from: aws_keyspaces_table
+  to: aws_opensearch_domain
+  want: not_assessable
+  url: https://docs.aws.amazon.com/keyspaces/latest/devguide/cdc.html
+  why: The page says you can transfer stream data to OpenSearch. It does not say how, so this must not be a warning.
+- from: aws_keyspaces_table
+  to: aws_redshift_cluster
+  want: not_assessable
+  url: https://docs.aws.amazon.com/keyspaces/latest/devguide/cdc.html
+  why: The page says you can transfer stream data to Redshift. It does not say how, so this must not be a warning.
+- from: aws_keyspaces_table
+  to: aws_keyspaces_table
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/keyspaces/latest/devguide/multiRegion-replication.html
+  why: Tables in a multi-Region keyspace are kept the same.
+- from: aws_keyspaces_table
+  to: aws_service:cloudwatch
+  want: possible
+  url: https://docs.aws.amazon.com/keyspaces/latest/devguide/monitoring-cloudwatch.html
+  why: Metrics go there.
+- from: aws_keyspaces_table
+  to: aws_service:cloudtrail
+  want: possible
+  url: https://docs.aws.amazon.com/keyspaces/latest/devguide/logging-using-cloudtrail.html
+  why: Calls that change tables or data are recorded.
+- from: aws_keyspaces_table
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/keyspaces/latest/devguide/EncryptionAtRest.html
+  why: KMS holds the key.
+- from: aws_keyspaces_table
+  to: aws_cloudwatch_event_bus
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-cassandra.html
+  why: Calls arrive through CloudTrail.
+- from: aws_keyspaces_table
+  to: aws_service:backup
+  never: [possible, not_supported]
+  url: https://docs.aws.amazon.com/aws-backup/latest/devguide/backup-feature-availability.html
+  why: Keyspaces has its own point-in-time recovery and is not on the AWS Backup list.
+- from: aws_lambda_function
+  to: aws_keyspaces_table
+  want: possible
+  url: https://docs.aws.amazon.com/keyspaces/latest/devguide/programmatic.endpoints.html
+  why: Any Cassandra client can connect.
+- from: aws_ecs_service
+  to: aws_keyspaces_table
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/keyspaces/latest/devguide/programmatic.endpoints.html
+  why: An application with a Cassandra client can connect.
+- from: aws_dynamodb_table
+  to: aws_keyspaces_table
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/keyspaces/latest/devguide/migrating-tools.html
+  why: Tools that you run load the data. Nothing copies from another database by itself.
+- from: aws_sqs_queue
+  to: aws_keyspaces_table
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/keyspaces/latest/devguide/migrating-tools.html
+  why: A queue is read by your code, which can then write to the table.
+
+# Amazon Timestream (tables of Timestream for LiveAnalytics)
+- from: aws_timestreamwrite_table
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/timestream/latest/developerguide/export-unload.html
+  why: UNLOAD writes query results to a bucket.
+- from: aws_s3_bucket
+  to: aws_timestreamwrite_table
+  want: possible
+  url: https://docs.aws.amazon.com/timestream/latest/developerguide/batch-load.html
+  why: Batch load reads CSV files from a bucket.
+- from: aws_timestreamwrite_table
+  to: aws_sns_topic
+  want: possible
+  url: https://docs.aws.amazon.com/timestream/latest/developerguide/scheduledqueries-concepts.html
+  why: Every run of a scheduled query is reported to a topic.
+- from: aws_timestreamwrite_table
+  to: aws_timestreamwrite_table
+  want: possible
+  url: https://docs.aws.amazon.com/timestream/latest/developerguide/scheduledqueries.html
+  why: A scheduled query writes its result into another table.
+- from: aws_timestreamwrite_table
+  to: aws_lambda_function
+  purpose: event
+  want: not_assessable
+  url: https://docs.aws.amazon.com/timestream/latest/developerguide/influxdb-eventbridge-events.html
+  why: A LiveAnalytics table announces nothing, but the same name covers InfluxDB, which nobody has listed. No warning.
+- from: aws_timestreamwrite_table
+  to: aws_lambda_function
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/timestream/latest/developerguide/Lambda.html
+  why: The function asks and the rows come back.
+- from: aws_lambda_function
+  to: aws_timestreamwrite_table
+  want: possible
+  url: https://docs.aws.amazon.com/timestream/latest/developerguide/Lambda.html
+  why: A function can write to and query a table.
+- from: aws_sqs_queue
+  to: aws_timestreamwrite_table
+  want: possible
+  url: https://docs.aws.amazon.com/timestream/latest/developerguide/SQS.html
+  why: An EventBridge pipe carries the messages into the table.
+- from: aws_kinesis_stream
+  to: aws_timestreamwrite_table
+  want: possible
+  url: https://docs.aws.amazon.com/timestream/latest/developerguide/Kinesis.html
+  why: An EventBridge pipe carries the records into the table.
+- from: aws_dynamodb_table
+  to: aws_timestreamwrite_table
+  want: possible
+  url: https://docs.aws.amazon.com/timestream/latest/developerguide/dynamodb.html
+  why: An EventBridge pipe carries the table's changes over.
+- from: aws_mq_broker
+  to: aws_timestreamwrite_table
+  want: possible
+  url: https://docs.aws.amazon.com/timestream/latest/developerguide/MQ.html
+  why: An EventBridge pipe carries the messages into the table.
+- from: aws_msk_cluster
+  to: aws_timestreamwrite_table
+  want: possible
+  url: https://docs.aws.amazon.com/timestream/latest/developerguide/MSK.html
+  why: A Kafka Connect connector writes topics into the table.
+- from: aws_kinesisanalyticsv2_application
+  to: aws_timestreamwrite_table
+  want: possible
+  url: https://docs.aws.amazon.com/timestream/latest/developerguide/ApacheFlink.html
+  why: AWS has a sample connector for Flink.
+- from: aws_service:iot-core
+  to: aws_timestreamwrite_table
+  want: possible
+  url: https://docs.aws.amazon.com/timestream/latest/developerguide/IOT-Core.html
+  why: An IoT rule writes messages into the table.
+- from: aws_service:database-migration-service
+  to: aws_timestreamwrite_table
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Target.Timestream.html
+  why: Timestream is one of the targets.
+- from: aws_service:iot-fleetwise
+  to: aws_timestreamwrite_table
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/iot-fleetwise/latest/developerguide/process-visualize-data.html
+  why: Vehicle data can go straight to a Timestream table.
+- from: aws_cloudwatch_event_bus
+  to: aws_timestreamwrite_table
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-target.html
+  why: A table can be the target of a pipe.
+- from: aws_timestreamwrite_table
+  to: aws_service:athena
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/athena/latest/ug/connectors-timestream.html
+  why: Athena has a connector for it.
+- from: aws_timestreamwrite_table
+  to: aws_service:managed-grafana
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/grafana/latest/userguide/AMG-data-sources-builtin.html
+  why: Timestream is a built-in data source.
+- from: aws_timestreamwrite_table
+  to: aws_service:quick
+  want: possible
+  url: https://docs.aws.amazon.com/timestream/latest/developerguide/Quicksight.html
+  why: Dashboards read the table.
+- from: aws_timestreamwrite_table
+  to: aws_service:sagemaker-ai
+  want: possible
+  url: https://docs.aws.amazon.com/timestream/latest/developerguide/Sagemaker.html
+  why: A notebook reads the table.
+- from: aws_timestreamwrite_table
+  to: aws_service:backup
+  want: possible
+  url: https://docs.aws.amazon.com/timestream/latest/developerguide/backups.html
+  why: AWS Backup is the only backup it has.
+- from: aws_timestreamwrite_table
+  to: aws_service:cloudwatch
+  want: possible
+  url: https://docs.aws.amazon.com/timestream/latest/developerguide/monitoring-cloudwatch.html
+  why: Metrics go there.
+- from: aws_timestreamwrite_table
+  to: aws_service:cloudtrail
+  want: possible
+  url: https://docs.aws.amazon.com/timestream/latest/developerguide/logging-using-cloudtrail.html
+  why: Administration calls and queries are recorded.
+- from: aws_timestreamwrite_table
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/timestream/latest/developerguide/EncryptionAtRest.html
+  why: KMS holds the key.
+- from: aws_timestreamwrite_table
+  to: aws_cloudwatch_event_bus
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-timestream.html
+  why: Calls arrive through CloudTrail.
+- from: aws_timestreamwrite_table
+  to: aws_sqs_queue
+  want: not_assessable
+  url: https://docs.aws.amazon.com/timestream/latest/developerguide/OtherServices.html
+  why: Nothing goes from a LiveAnalytics table to a queue. That is not known for InfluxDB, so there is no warning.
+- from: aws_db_instance
+  to: aws_timestreamwrite_table
+  want: not_assessable
+  url: https://docs.aws.amazon.com/timestream/latest/developerguide/other-services-influxdb.html
+  why: Every tool that works with InfluxDB should work with Timestream for InfluxDB, and some of those read databases.

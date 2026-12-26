@@ -1,0 +1,282 @@
+# AWS Glue: jobs that run your Python, Scala or Spark code, crawlers, and the Data Catalog. A job can call anything, so there
+# is no outbound survey. The catalog is read by many services and AWS names them on many pages, so there is no inbound one.
+id: aws_glue_job
+
+runs_customer_code:
+  answer: true
+  conditions:
+    - The role of the job needs permission. A job that calls something in a VPC needs a connection to that VPC.
+  sources:
+    - url: https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming.html
+      quote: This section describes the extensions to Apache Spark that AWS Glue has introduced, and provides examples of how to code and run ETL scripts in Python and Scala.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to read the Data Catalog or to start jobs.
+    sources:
+      - url: https://docs.aws.amazon.com/glue/latest/dg/secure-catalog.html
+        quote: Lake Formation uses the Data Catalog to store and retrieve metadata about your data lake
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/glue/latest/dg/monitor-glue.html
+        quote: AWS CloudTrail captures API calls and related events made by or on behalf of your AWS account
+        checked: 2026-12-25
+
+connections:
+  - mechanism: rows_read
+    summary: A job or crawler reads data from the store.
+    from:
+      - {service: aws_db_instance, when: any}
+      - aws_docdb_cluster
+      - aws_dynamodb_table
+      - aws_kinesis_stream
+      - aws_msk_cluster
+      - aws_opensearch_domain
+      - {service: aws_rds_cluster, when: any}
+      - aws_redshift_cluster
+      - aws_s3_bucket
+    maybe_also: []
+    covers_ends_because: The Kafka page of the guide is also the one for Amazon Managed Streaming for Apache Kafka, which the list of connection types names.
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - The role of the job needs permission to use the store.
+      - A store in a VPC needs a Glue connection to that VPC.
+    sources:
+      - url: https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming-etl-connect-s3-home.html
+        quote: You can use AWS Glue for Spark to read and write files in Amazon S3.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming-etl-connect-dynamodb-home.html
+        quote: You can use AWS Glue for Spark to read from and write to tables in DynamoDB in AWS Glue.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming-etl-connect-documentdb-home.html
+        quote: You can use AWS Glue for Spark to read from and write to tables in Amazon DocumentDB.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming-etl-connect-opensearch-home.html
+        quote: You can use AWS Glue for Spark to read from and write to tables in OpenSearch Service in AWS Glue 4.0 and later versions.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming-etl-connect-redshift-home.html
+        quote: You can use AWS Glue for Spark to read from and write to tables in Amazon Redshift databases.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming-etl-connect-kinesis-home.html
+        quote: You can use a Kinesis connection to read and write to Amazon Kinesis data streams using information stored in a Data Catalog table, or by providing information to directly access the data stream.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming-etl-connect-kafka-home.html
+        quote: You can use a Kafka connection to read and write to Kafka data streams using information stored in a Data Catalog table, or by providing information to directly access the data stream.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/glue/latest/dg/available-connections.html
+        quote: Amazon Aurora (supported if the native JDBC driver is being used.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/glue/latest/dg/crawler-data-stores.html
+        quote: Within Amazon Relational Database Service (Amazon RDS) or external to Amazon RDS
+        checked: 2026-12-25
+
+  - mechanism: rows_written
+    summary: A job writes data to the store.
+    to:
+      - {service: aws_db_instance, when: any}
+      - aws_docdb_cluster
+      - aws_dynamodb_table
+      - aws_kinesis_stream
+      - aws_msk_cluster
+      - aws_opensearch_domain
+      - {service: aws_rds_cluster, when: any}
+      - aws_redshift_cluster
+      - aws_s3_bucket
+    maybe_also: []
+    covers_ends_because: The Kafka page of the guide is also the one for Amazon Managed Streaming for Apache Kafka, which the list of connection types names.
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - The role of the job needs permission to use the store.
+      - A store in a VPC needs a Glue connection to that VPC.
+    sources:
+      - url: https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming-etl-connect-s3-home.html
+        quote: You can use AWS Glue for Spark to read and write files in Amazon S3.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming-etl-connect-dynamodb-home.html
+        quote: You can use AWS Glue for Spark to read from and write to tables in DynamoDB in AWS Glue.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming-etl-connect-documentdb-home.html
+        quote: You can use AWS Glue for Spark to read from and write to tables in Amazon DocumentDB.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming-etl-connect-opensearch-home.html
+        quote: You can use AWS Glue for Spark to read from and write to tables in OpenSearch Service in AWS Glue 4.0 and later versions.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming-etl-connect-redshift-home.html
+        quote: You can use AWS Glue for Spark to read from and write to tables in Amazon Redshift databases.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming-etl-connect-kinesis-home.html
+        quote: You can use a Kinesis connection to read and write to Amazon Kinesis data streams using information stored in a Data Catalog table, or by providing information to directly access the data stream.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming-etl-connect-kafka-home.html
+        quote: You can use a Kafka connection to read and write to Kafka data streams using information stored in a Data Catalog table, or by providing information to directly access the data stream.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/glue/latest/dg/available-connections.html
+        quote: Amazon Aurora (supported if the native JDBC driver is being used.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/glue/latest/dg/crawler-data-stores.html
+        quote: Within Amazon Relational Database Service (Amazon RDS) or external to Amazon RDS
+        checked: 2026-12-25
+
+  - mechanism: crawl_events
+    summary: A crawler reads S3 events from a queue, so that it only visits files that changed.
+    from: [aws_sqs_queue]
+    purpose: [request, event]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Send the events of the bucket to the queue, and give the queue to the crawler.
+    sources:
+      - url: https://docs.aws.amazon.com/glue/latest/dg/crawler-s3-event-notifications.html
+        quote: The Amazon S3 event crawl runs by consuming Amazon S3 events from the SQS queue based on the crawler schedule.
+        checked: 2026-12-25
+
+  - mechanism: workflow_started_by_event
+    summary: An event starts a Glue workflow.
+    from: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Make the workflow the target of a rule.
+    sources:
+      - url: https://docs.aws.amazon.com/glue/latest/dg/starting-workflow-eventbridge.html
+        quote: Starting an AWS Glue workflow with an Amazon EventBridge event
+        checked: 2026-12-25
+
+  # Athena says the same in its own file.
+  - mechanism: catalog_used_by_queries
+    summary: Query services look up tables in the Data Catalog.
+    to: [aws_emr_cluster, aws_redshift_cluster]
+    maybe_also:
+      - aws_kinesisanalyticsv2_application
+      - {service: aws_lambda_function, when: any}
+      - aws_service:datazone
+      - aws_service:quick
+      - aws_service:sagemaker
+    purpose: [request]
+    opened_by: target
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/glue/latest/dg/what-is-glue.html
+        quote: Also, you can immediately search and query cataloged data using Amazon Athena, Amazon EMR, and Amazon Redshift Spectrum.
+        checked: 2026-12-25
+
+  - mechanism: catalog_permissions
+    summary: Lake Formation keeps its table definitions in the Data Catalog and decides who may read them.
+    to: [aws_service:lake-formation]
+    from: [aws_service:lake-formation]
+    maybe_also: []
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only if you manage the catalog with Lake Formation.
+    sources:
+      - url: https://docs.aws.amazon.com/glue/latest/dg/secure-catalog.html
+        quote: Lake Formation uses the Data Catalog to store and retrieve metadata about your data lake, such as table definitions, schema information, and data access control settings.
+        checked: 2026-12-25
+
+  - mechanism: schema_check
+    summary: Producers and consumers look up message schemas in the Glue Schema Registry.
+    to: [aws_kinesis_stream, aws_msk_cluster]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: customer_code
+    conditions:
+      - Use the Schema Registry library in the producer and the consumer.
+    sources:
+      - url: https://docs.aws.amazon.com/glue/latest/dg/schema-registry-integrations.html
+        quote: The consumer reading from the Amazon MSK or Apache Kafka topic, using the AWS Glue Schema Registry library, will automatically lookup the schema from the Schema Registry.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/glue/latest/dg/schema-registry-integrations.html
+        quote: Integrating Amazon Kinesis Data Streams with the AWS Glue Schema Registry
+        checked: 2026-12-25
+
+  - mechanism: rule_suggestions
+    summary: Glue Data Quality asks a Bedrock model to suggest rules.
+    to: [aws_service:bedrock]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Choose advanced recommendations.
+    sources:
+      - url: https://docs.aws.amazon.com/glue/latest/dg/glue-data-quality.html
+        quote: AWS Glue Data Quality now supports ADVANCED rule recommendations through Amazon Bedrock.
+        checked: 2026-12-25
+
+  - mechanism: store_password
+    summary: Glue reads the password of a data store from Secrets Manager.
+    to: [aws_secretsmanager_secret]
+    from: [aws_secretsmanager_secret]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Name the secret in the Glue connection.
+    sources:
+      - url: https://docs.aws.amazon.com/glue/latest/dg/connection-properties-secrets-manager.html
+        quote: Using Secrets Manager this way lets AWS Glue access your secret at runtime for ETL jobs and crawler runs, and helps keep your credentials secure.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: Glue encrypts what it writes with a KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the key in a security configuration, or in the settings of the catalog.
+    sources:
+      - url: https://docs.aws.amazon.com/glue/latest/dg/encrypt-glue-data-catalog.html
+        quote: AWS Glue integrates with AWS Key Management Service (AWS KMS) to encrypt metadata that's stored in the Data Catalog
+        checked: 2026-12-25
+
+  - mechanism: job_events
+    summary: Glue sends an event when a job or crawler changes state, or the catalog changes.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-glue.html
+        quote: AWS Glue sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/glue/latest/dg/automating-awsglue-with-cloudwatch-events.html
+        quote: The following EventBridge are generated by AWS Glue.
+        checked: 2026-12-25
+
+  - mechanism: job_metrics
+    summary: Glue sends metrics and logs to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/glue/latest/dg/monitoring-awsglue-with-cloudwatch-metrics.html
+        quote: When you interact with AWS Glue, it sends metrics to CloudWatch.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to Glue.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/glue/latest/dg/monitor-cloudtrail.html
+        quote: CloudTrail captures all API calls for AWS Glue as events
+        checked: 2026-12-25

@@ -1,0 +1,159 @@
+# AWS KMS. Nearly every service can encrypt with a key, and AWS keeps the full list outside its documentation, so
+# there are no surveys here on purpose: an arrow to or from a key is either cited or "could not check", never a warning.
+# Each service's own file says how it uses a key. This file holds the way back (the key coming out of KMS, which is how
+# many people draw it) and what KMS itself sends.
+id: aws_kms_key
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/kms/latest/developerguide/overview.html
+      quote: makes it easy for you to create and control the keys used to encrypt and sign your data
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to use the key, in the key policy or an IAM policy.
+    sources:
+      - url: https://docs.aws.amazon.com/kms/latest/APIReference/API_Decrypt.html
+        quote: Decrypts ciphertext that was encrypted by a KMS key
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/kms/latest/APIReference/API_GenerateDataKey.html
+        quote: Returns a unique symmetric data key for use outside of AWS KMS.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/kms/latest/APIReference/API_CreateKey.html
+        quote: Creates a unique customer managed KMS key in your AWS account and Region.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: key_used_by_code
+    summary: KMS returns the data key or the decrypted text to the code that asked for it.
+    to: [runs:customer_code]
+    covers_ends_because: The page is about any caller with permission, wherever its code runs.
+    purpose: [request]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - The code needs permission to use the key.
+    sources:
+      - url: https://docs.aws.amazon.com/kms/latest/developerguide/data-keys.html
+        quote: data keys are returned to you for use outside of AWS KMS
+        checked: 2026-12-25
+
+  # The same use of a key as encryption_key in the files of these services, drawn from the key to the service.
+  - mechanism: data_key_for_service
+    summary: KMS returns the data key that the service encrypts its data with.
+    to:
+      - {service: aws_db_instance, when: any}
+      - aws_dynamodb_table
+      - aws_redshift_cluster
+      - aws_s3_bucket
+      - aws_sqs_queue
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose a KMS key for the resource, and allow the service to use the key.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingKMSEncryption.html
+        quote: AWS KMS generates a data key, encrypts it under the KMS key, and sends both the plaintext data key and the encrypted data key to Amazon S3.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-key-management.html
+        quote: Amazon SQS uses KMS keys to validate and secure the data keys that encrypt and decrypt the messages.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/encryption.usagenotes.html
+        quote: DynamoDB sends a request to AWS KMS to use the KMS key to decrypt the table key.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Overview.Encryption.Keys.html
+        quote: When RDS uses a customer managed key in cryptographic operations, it acts on behalf of the user who is creating or changing the RDS resource.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/kms/latest/developerguide/services-redshift.html
+        quote: The cluster key encrypts the database key for the Amazon Redshift cluster.
+        checked: 2026-12-25
+
+  - mechanism: cloudhsm_key_store
+    summary: KMS keeps the key material in your own CloudHSM cluster.
+    to: [aws_cloudhsm_v2_cluster]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Create a CloudHSM key store and connect it to the cluster.
+    sources:
+      - url: https://docs.aws.amazon.com/kms/latest/developerguide/keystore-cloudhsm.html
+        quote: AWS KMS generates and stores non-extractable key material for the KMS key in an AWS CloudHSM cluster that you own and manage.
+        checked: 2026-12-25
+
+  - mechanism: external_key_store
+    summary: KMS calls the proxy you run in front of a key manager outside AWS.
+    to:
+      - aws_instance
+      - {service: aws_lb, when: {load_balancer_type: [network]}}
+    maybe_also: [accepts:https, runs:customer_code]
+    covers_ends_because: The page asks for a Network Load Balancer in front of the proxy, or an EC2 instance that passes requests on to it. A proxy with a public address can be anywhere, so the rest is left open.
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Create an external key store and connect it to your proxy. The proxy must answer HTTPS on port 443.
+    sources:
+      - url: https://docs.aws.amazon.com/kms/latest/developerguide/vpc-connectivity.html
+        quote: An Amazon VPC endpoint service powered by AWS PrivateLink with a network load balancer and target group.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/kms/latest/developerguide/choose-xks-connectivity.html
+        quote: Ensure that any firewalls between AWS KMS and the external key store proxy allow traffic to and from port 443 on the proxy.
+        checked: 2026-12-25
+
+  - mechanism: multi_region_replica
+    summary: A replica key in another Region has the same key material.
+    to: [aws_kms_key]
+    covers_ends_because: Both keys of the pair are KMS keys.
+    purpose: [replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create the first key as a multi-Region key.
+    sources:
+      - url: https://docs.aws.amazon.com/kms/latest/developerguide/multi-region-keys-overview.html
+        quote: A multi-Region replica key is a KMS key that has the same key ID and key material as its primary key and related replica keys, but exists in a different AWS Region.
+        checked: 2026-12-25
+
+  - mechanism: key_events
+    summary: KMS sends an event when a key is rotated, expires or is deleted.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/kms/latest/developerguide/kms-events.html
+        quote: AWS KMS integrates with Amazon EventBridge to notify you of important events that affect your KMS keys.
+        checked: 2026-12-25
+
+  - mechanism: key_metrics
+    summary: KMS reports key metrics to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/kms/latest/developerguide/monitoring-cloudwatch.html
+        quote: You can monitor your AWS KMS keys using Amazon CloudWatch, an AWS service that collects and processes raw data from AWS KMS into readable, near real-time metrics.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records every use of the key.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/kms/latest/developerguide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls to AWS KMS as events
+        checked: 2026-12-25

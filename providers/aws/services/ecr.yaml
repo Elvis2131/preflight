@@ -1,0 +1,384 @@
+# Amazon ECR. A registry never sends an image to anybody: whatever runs the container pulls it. People draw that arrow
+# from the registry to the compute, which is the way the image travels.
+id: aws_ecr_repository
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/what-is-ecr.html
+      quote: AWS managed container image registry service that is secure, scalable, and reliable
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to push or pull, and signs in to the registry first.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/image-push.html
+        quote: You can push your Docker images, manifest lists, and Open Container Initiative (OCI) images and compatible artifacts to your private repositories.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/logging-using-cloudtrail.html
+        quote: CloudTrail captures the following Amazon ECR actions as events
+        checked: 2026-12-25
+
+connections:
+  - mechanism: image_pulled
+    summary: Whatever runs the container pulls its image from the repository.
+    to:
+      - aws_batch_job_definition
+      - aws_ecs_service
+      - aws_ecs_task_definition
+      - aws_eks_cluster
+      - aws_eks_fargate_profile
+      - aws_eks_node_group
+      - aws_emr_cluster
+      - aws_instance
+      - aws_service:codebuild
+      - aws_service:ec2-image-builder
+      - aws_service:fargate
+      - aws_service:healthomics
+      - aws_service:iot-greengrass
+      - aws_service:sagemaker-ai
+    maybe_also:
+      - aws_deadline_farm
+      - aws_elastic_beanstalk_environment
+      - aws_gamelift_fleet
+      - aws_glue_job
+      - aws_service:bedrock-agentcore
+      - aws_service:braket
+      - aws_service:codecatalyst
+      - aws_service:proton
+      - aws_service:rosa
+      - runs:customer_code
+    covers_ends_because: An ECS task definition, an EKS node group and a Fargate profile are how ECS and EKS run containers. The EMR quote is about EMR Serverless.
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Whatever runs the container needs permission to pull from the repository.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/ecr-use-cases.html
+        quote: Developers can push their container images to Amazon ECR and then pull them from any compute environment within AWS, such as Amazon EC2, AWS Fargate, or Amazon EKS.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/ECR_on_ECS.html
+        quote: You can use your Amazon ECR private repositories to host container images and artifacts that your Amazon ECS tasks may pull from.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/batch/latest/userguide/job_definition_parameters.html
+        quote: Images in Amazon ECR repositories use the full registry/repository:[tag] naming convention.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/sagemaker/latest/dg/your-algorithms-containers-inference-private.html
+        quote: Amazon SageMaker AI hosting enables you to use images stored in Amazon ECR to build your containers for real-time inference by default.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/codebuild/latest/userguide/sample-ecr.html
+        quote: This sample uses a Docker image in an Amazon Elastic Container Registry (Amazon ECR) image repository to build a sample Go project.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/imagebuilder/latest/userguide/create-container-recipes.html
+        quote: For Docker container images, you can choose from public images hosted on DockerHub, existing container images in Amazon ECR, or Amazon-managed container images.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/emr/latest/EMR-Serverless-UserGuide/application-custom-image.html
+        quote: Create an Amazon ECR repository in the same AWS Region that you use to launch EMR Serverless applications.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/greengrass/v2/developerguide/run-docker-container.html
+        quote: Run a Docker container from a private image in Amazon ECR
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/omics/latest/dev/workflows-ecr.html
+        quote: You can use images from your own Amazon ECR private repositories and from third-party container registries.
+        checked: 2026-12-25
+
+  - mechanism: image_fetched_by_service
+    summary: Lambda, App Runner or Lightsail fetches the image when you deploy it.
+    to: [aws_apprunner_service, {service: aws_lambda_function, when: any}, aws_lightsail_instance]
+    maybe_also: []
+    covers_ends_because: The App Runner sentence is from its own guide, and the Lightsail one is about its container service.
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The service needs permission to pull from the repository.
+      - A Lambda function must be in the same Region as the repository.
+      - On Lightsail only container services, not its servers.
+    sources:
+      - url: https://docs.aws.amazon.com/lambda/latest/dg/images-create.html
+        quote: To create a Lambda function from a container image, build your image locally and upload it to an Amazon Elastic Container Registry (Amazon ECR) repository.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/lambda/latest/dg/images-create.html
+        quote: The Amazon ECR repository must be in the same AWS Region as the Lambda function.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/apprunner/latest/dg/service-source-image.html
+        quote: Using an image stored in Amazon ECR in your AWS account
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/apprunner/latest/dg/network-vpc.html
+        quote: App Runner manages several actions on your behalf, such as pulling source code and images, pushing logs, and retrieving secrets. The traffic that these actions generate isn't routed through your VPC.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-container-service-ecr-private-repo-access.html
+        quote: You can give your Amazon Lightsail container services access to your Amazon ECR private repositories
+        checked: 2026-12-25
+
+  - mechanism: image_pushed
+    summary: A build pushes the image it made to the repository.
+    from:
+      - aws_service:codebuild
+      - aws_service:codepipeline
+      - aws_service:ec2-image-builder
+    # A load balancer can pass requests on to the private addresses of a service's VPC endpoint. AWS shows this for other
+    # services and says nothing about ECR.
+    maybe_also:
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - aws_service:codecatalyst
+      - aws_service:codedeploy
+      - aws_service:proton
+      - aws_service:sagemaker-ai
+      - runs:customer_code
+    covers_ends_because: The pages are the CodeBuild, CodePipeline and EC2 Image Builder guides, about their own actions.
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The build needs permission to push to the repository.
+    sources:
+      - url: https://docs.aws.amazon.com/codebuild/latest/userguide/sample-docker.html
+        quote: This sample produces as build output a Docker image and then pushes the Docker image to an Amazon Elastic Container Registry (Amazon ECR) image repository.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/codepipeline/latest/userguide/action-reference-ECRBuildAndPublish.html
+        quote: This action builds an image and pushes it to your Amazon ECR image repository.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/imagebuilder/latest/userguide/create-container-recipes.html
+        quote: Use this recipe to produce Docker container images that Image Builder stores in Amazon ECR.
+        checked: 2026-12-25
+
+  - mechanism: pipeline_source
+    summary: A pushed image starts a pipeline.
+    to: [aws_service:codepipeline]
+    covers_ends_because: The page is the CodePipeline guide, about its own source action.
+    purpose: [request, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add ECR as a source action of the pipeline.
+    sources:
+      - url: https://docs.aws.amazon.com/codepipeline/latest/userguide/action-reference-ECR.html
+        quote: Triggers the pipeline when a new image is pushed to the Amazon ECR repository.
+        checked: 2026-12-25
+
+  - mechanism: image_storage
+    summary: ECR keeps the images in S3, and they are downloaded from there.
+    to: [aws_s3_bucket]
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The buckets belong to ECR. You do not see them. ECR does not take images from a bucket of your own.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/encryption-at-rest.html
+        quote: Amazon ECR stores images in Amazon S3 buckets that Amazon ECR manages.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/vpc-endpoints.html
+        quote: When your containers download images from Amazon ECR, they must access Amazon ECR to get the image manifest and then Amazon S3 to download the actual image layers.
+        checked: 2026-12-25
+
+  - mechanism: image_scan
+    summary: Inspector scans the images for vulnerable software.
+    to: [aws_service:inspector]
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on enhanced scanning for the registry.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/image-scanning-enhanced.html
+        quote: Amazon ECR enhanced scanning is an integration with Amazon Inspector which provides vulnerability scanning for your container images.
+        checked: 2026-12-25
+
+  - mechanism: image_signing
+    summary: ECR signs new images with a Signer profile.
+    to: [aws_service:signer]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Set up managed signing for the registry.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/managed-signing.html
+        quote: Amazon ECR managed signing automatically signs your container images by generating cryptographic signatures using AWS Signer when images are pushed to Amazon ECR.
+        checked: 2026-12-25
+
+  - mechanism: image_replication
+    summary: ECR copies images to a registry in another Region or account.
+    to: [aws_ecr_repository]
+    covers_ends_because: The page is about ECR registries, and the copy is in an ECR registry too.
+    purpose: [replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Set up replication for the registry.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/replication.html
+        quote: Amazon ECR supports both cross-Region and cross-account replication.
+        checked: 2026-12-25
+
+  - mechanism: upstream_registry
+    summary: ECR fetches an image it does not have yet from another registry.
+    to: [aws_ecr_repository]
+    covers_ends_because: The page names ECR private registries among the upstream registries.
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a pull through cache rule. The other registry can also be one of the public registries on the page.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/pull-through-cache.html
+        quote: Using pull through cache rules, you can sync the contents of an upstream registry with your Amazon ECR private registry.
+        checked: 2026-12-25
+
+  - mechanism: upstream_password
+    summary: ECR reads the password for the other registry from Secrets Manager.
+    to: [aws_secretsmanager_secret]
+    from: [aws_secretsmanager_secret]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for a pull through cache rule whose registry asks for a password.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/pull-through-cache-creating-rule.html
+        quote: For upstream registries that require authentication with secrets, you must store the credentials in a Secrets Manager secret.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: ECR encrypts the images with a KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose KMS encryption when you create the repository.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/encryption-at-rest.html
+        quote: When a repository is created with AWS KMS encryption enabled, a KMS key is used to encrypt the contents of the repository.
+        checked: 2026-12-25
+
+  - mechanism: image_events
+    summary: ECR sends an event when an image is pushed, scanned or deleted.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-ecr.html
+        quote: Amazon ECR sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes ECR events to the target.
+    to:
+      - aws_kinesis_firehose_delivery_stream
+      - aws_kinesis_stream
+      - {service: aws_lambda_function, when: any}
+      - aws_sfn_state_machine
+      - aws_sns_topic
+      - aws_sqs_queue
+    maybe_also: []
+    covers_ends_because: The ECR page lists these actions directly under the quoted words, except Firehose, which is on the EventBridge list of targets.
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an EventBridge rule for ECR events with the other service as its target.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/ecr-eventbridge.html
+        quote: The actions that can be automatically triggered include the following
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/ecr-eventbridge.html
+        quote: Notifying an Amazon SNS topic or an Amazon SQS queue
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: pull_metrics
+    summary: ECR sends pull counts to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/ecr-repository-metrics.html
+        quote: Amazon ECR sends repository pull count metrics to Amazon CloudWatch.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to ECR.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/logging-using-cloudtrail.html
+        quote: CloudTrail captures the following Amazon ECR actions as events
+        checked: 2026-12-25
+
+outbound_survey:
+  checked: 2026-12-25
+  fix: Let the program that needs the image pull it, or act on ECR events with an EventBridge rule.
+  covers:
+    requests:
+      found: [image_pulled, image_signing, upstream_registry, upstream_password, encryption_key, image_fetched_by_service]
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/ecr-use-cases.html
+          quote: Developers can push their container images to Amazon ECR and then pull them from any compute environment within AWS, such as Amazon EC2, AWS Fargate, or Amazon EKS.
+          checked: 2026-12-25
+    events:
+      found: [image_events, event_rule, pipeline_source]
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/ecr-eventbridge.html
+          quote: Amazon EventBridge enables you to automate your AWS services and to respond automatically to system events such as application availability issues or resource changes.
+          checked: 2026-12-25
+    logs:
+      found: [pull_metrics, api_call_audit, image_scan]
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/ecr-repository-metrics.html
+          quote: Amazon ECR sends repository pull count metrics to Amazon CloudWatch.
+          checked: 2026-12-25
+    notifications:
+      found: []
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/ecr-eventbridge.html
+          quote: Notifying an Amazon SNS topic or an Amazon SQS queue
+          checked: 2026-12-25
+    backup_export:
+      found: [image_storage]
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/encryption-at-rest.html
+          quote: Amazon ECR stores images in Amazon S3 buckets that Amazon ECR manages.
+          checked: 2026-12-25
+    ml:
+      found: []
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/what-is-ecr.html
+          quote: AWS managed container image registry service that is secure, scalable, and reliable
+          checked: 2026-12-25
+    replication:
+      found: [image_replication]
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/replication.html
+          quote: Amazon ECR supports both cross-Region and cross-account replication.
+          checked: 2026-12-25
+
+inbound_survey:
+  checked: 2026-12-25
+  found: [image_pushed, upstream_password, encryption_key, image_storage]
+  sources:
+    - url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/image-push.html
+      quote: You can push your Docker images, manifest lists, and Open Container Initiative (OCI) images and compatible artifacts to your private repositories.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/ecr-use-cases.html
+      quote: Amazon ECR integrates seamlessly with AWS CodeBuild, AWS CodePipeline, and other CI/CD tools, enabling automated building, testing, and deployment of containerized applications.
+      checked: 2026-12-25

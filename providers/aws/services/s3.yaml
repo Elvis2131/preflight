@@ -46,12 +46,13 @@ connections:
       - aws_sns_topic
       - aws_sqs_queue
     covers_ends_because: The page lists these four destinations directly under the quoted sentence; the closed list below holds them word for word.
-    purpose: [event]
+    purpose: [event, log_or_export]
     opened_by: service_side
     sent_by: service
     conditions:
       - Add a notification to the bucket, and allow S3 to use the destination.
       - Queues and topics must be the standard kind, not FIFO.
+      - The event says which object changed. The receiver has to fetch the object itself.
     sources:
       - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/notification-how-to-event-types-and-destinations.html
         quote: Amazon S3 can send event notification messages to the following destinations.
@@ -117,15 +118,19 @@ connections:
 
   - mechanism: server_access_logs
     summary: S3 sends a log of the requests made to the bucket.
-    to: [aws_s3_bucket, "aws_service:cloudwatch"]
+    to: [aws_kinesis_firehose_delivery_stream, aws_s3_bucket, "aws_service:cloudwatch"]
     purpose: [log_or_export]
     opened_by: service_side
     sent_by: service
     conditions:
-      - Turn on server access logging. A destination bucket must be in the same Region and account.
+      - Turn on server access logging. A bucket that S3 writes the text logs to must be in the same Region and account.
+      - Firehose is reached only through the CloudWatch Logs way of delivering these logs.
     sources:
       - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/ServerLogs.html
         quote: You can deliver logs to Amazon CloudWatch Logs or to an Amazon S3 general purpose bucket.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/ServerLogs.html
+        quote: CloudWatch Logs log group, Amazon S3 (JSON or Parquet), or Amazon Data Firehose.
         checked: 2026-12-25
 
   - mechanism: inventory_reports
@@ -221,7 +226,7 @@ closed_lists:
       - {text: Amazon EventBridge, services: [aws_cloudwatch_event_bus]}
     stated_by:
       purpose: [event]
-      because: Bucket events leave S3 only as event notifications; every other feature here is a job, a log or a copy.
+      because: Every event about a bucket leaves S3 for one of these four. What a rule or a function then passes on is recorded on its own.
     fix: Send the event to EventBridge, SNS, SQS or a Lambda function, and pass it on from there.
     sources:
       - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/notification-how-to-event-types-and-destinations.html

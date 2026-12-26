@@ -1,0 +1,261 @@
+# AWS AppSync. Its resolvers are short scripts that only talk to the data sources of the API, so this does not count as
+# running the customer's code. There is no outbound survey: an HTTP data source can be any public web address. There is
+# no inbound survey either: every data source sends its answer back through the API. The firewall in front of an API is
+# in waf.yaml.
+id: aws_service:appsync
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/appsync/latest/devguide/what-is-appsync.html
+      quote: AWS AppSync enables developers to connect their applications and services to data and events with secure, serverless and high-performing GraphQL and Pub/Sub APIs.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: https
+    conditions:
+      - A private API can only be called through a VPC endpoint.
+      - The caller needs an API key, a role or a sign-in, as the API is set up.
+    sources:
+      - url: https://docs.aws.amazon.com/appsync/latest/devguide/real-time-websocket-client.html
+        quote: Applications can connect to the AWS AppSync GraphQL endpoint (https://) using any HTTP client for queries and mutations.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/appsync/latest/devguide/cloudtrail-logging.html
+        quote: The calls captured include calls from the AWS AppSync console and from code calls to the AWS AppSync APIs.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: data_source
+    summary: The API reads or writes data in the service when a request comes in.
+    to:
+      - {service: aws_lambda_function, when: any}
+      - aws_dynamodb_table
+      - aws_dynamodb_global_table
+      - {service: aws_rds_cluster, when: any}
+      - aws_opensearch_domain
+      - "aws_service:bedrock"
+    covers_ends_because: A global table is a DynamoDB table with copies in other Regions.
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Add it to the API as a data source.
+      - The data source needs a role that allows the call.
+      - A database must be an Aurora cluster with the Data API turned on.
+      - An OpenSearch domain must not be inside a VPC.
+    sources:
+      - url: https://docs.aws.amazon.com/appsync/latest/devguide/attaching-a-data-source.html
+        quote: AWS AppSync supports a multitude of data sources like AWS Lambda, Amazon DynamoDB, relational databases (Amazon Aurora Serverless), Amazon OpenSearch Service, and HTTP endpoints.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/appsync/latest/devguide/rds-introspection.html
+        quote: AWS AppSync provides direct integration with Amazon Aurora databases through the Amazon RDS Data API.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/appsync/latest/devguide/resolver-reference-bedrock-js.html
+        quote: You can use AWS AppSync functions and resolvers to invoke models on Amazon Bedrock in your AWS account.
+        checked: 2026-12-25
+
+  - mechanism: data_source_answer
+    summary: The service's answer goes back through the API to the caller.
+    from:
+      - {service: aws_lambda_function, when: any}
+      - aws_dynamodb_table
+      - aws_dynamodb_global_table
+      - {service: aws_rds_cluster, when: any}
+      - aws_opensearch_domain
+      - "aws_service:bedrock"
+    covers_ends_because: A global table is a DynamoDB table with copies in other Regions.
+    purpose: [request]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Add it to the API as a data source.
+      - The data source needs a role that allows the call.
+      - A database must be an Aurora cluster with the Data API turned on.
+      - An OpenSearch domain must not be inside a VPC.
+    sources:
+      - url: https://docs.aws.amazon.com/appsync/latest/devguide/attaching-a-data-source.html
+        quote: AWS AppSync supports a multitude of data sources like AWS Lambda, Amazon DynamoDB, relational databases (Amazon Aurora Serverless), Amazon OpenSearch Service, and HTTP endpoints.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/appsync/latest/devguide/rds-introspection.html
+        quote: AWS AppSync provides direct integration with Amazon Aurora databases through the Amazon RDS Data API.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/appsync/latest/devguide/resolver-reference-bedrock-js.html
+        quote: You can use AWS AppSync functions and resolvers to invoke models on Amazon Bedrock in your AWS account.
+        checked: 2026-12-25
+
+  - mechanism: event_data_source
+    summary: The API sends events to the event bus.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event, request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add the event bus to the API as a data source.
+      - The data source needs a role that allows the call.
+    sources:
+      - url: https://docs.aws.amazon.com/appsync/latest/devguide/resolver-reference-eventbridge-js.html
+        quote: allows you to send custom events to the Amazon EventBridge bus
+        checked: 2026-12-25
+
+  # Only services that run or front your own web server are in "to". Anything else that takes HTTP is in maybe_also: a
+  # private service or a DNS endpoint also takes HTTPS, but cannot answer this call.
+  - mechanism: http_data_source
+    summary: The API calls a web address and returns the answer.
+    to:
+      - aws_instance
+      - aws_autoscaling_group
+      - aws_lightsail_instance
+      - aws_ecs_service
+      - aws_ecs_task_definition
+      - "aws_service:fargate"
+      - aws_eks_cluster
+      - aws_eks_node_group
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - aws_cloudfront_distribution
+      - aws_api_gateway_rest_api
+    maybe_also: ["accepts:http", "accepts:https", "accepts:data_api"]
+    covers_ends_because: The page allows any HTTP endpoint that is public. These services run or front your own web server.
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The address must be reachable from the internet.
+      - To call another AWS service this way, give the data source a role that signs the request.
+    sources:
+      - url: https://docs.aws.amazon.com/appsync/latest/devguide/tutorial-http-resolvers-js.html
+        quote: to perform various operations, in addition to any arbitrary HTTP endpoints to resolve GraphQL fields
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/appsync/latest/devguide/tutorial-http-resolvers-js.html
+        quote: At this time, only public endpoints are supported by AWS AppSync.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/appsync/latest/devguide/tutorial-http-resolvers-js.html
+        quote: You can use HTTP resolvers to set up a GraphQL API interface for AWS services.
+        checked: 2026-12-25
+
+  - mechanism: function_authorizer
+    summary: The API asks a Lambda function whether the caller may use it.
+    to:
+      - {service: aws_lambda_function, when: any}
+    signs_in: true
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The function must allow AppSync to invoke it.
+    sources:
+      - url: https://docs.aws.amazon.com/appsync/latest/devguide/security-authz.html
+        quote: You can implement your own API authorization logic using an AWS Lambda function.
+        checked: 2026-12-25
+
+  - mechanism: user_pool_authorizer
+    summary: The API checks that the caller signed in to the Cognito user pool.
+    to: [aws_cognito_user_pool]
+    from: [aws_cognito_user_pool]
+    signs_in: true
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The caller signs in to the user pool first and sends the token with each request.
+    sources:
+      - url: https://docs.aws.amazon.com/appsync/latest/devguide/security-authz.html
+        quote: This authorization type enforces OIDC tokens provided by Amazon Cognito User Pools.
+        checked: 2026-12-25
+
+  - mechanism: private_api_access
+    summary: Callers inside a VPC reach a private API through the VPC endpoint.
+    from: [aws_vpc_endpoint]
+    covers_ends_because: The page names an interface VPC endpoint.
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Only for private APIs.
+    sources:
+      - url: https://docs.aws.amazon.com/appsync/latest/devguide/using-private-apis.html
+        quote: To establish a private connection between your VPC and the AWS AppSync service, you must create interface VPC endpoints.
+        checked: 2026-12-25
+
+  - mechanism: certificate
+    summary: The API uses a certificate from Certificate Manager for its own domain name.
+    to: [aws_acm_certificate]
+    from: [aws_acm_certificate]
+    covers_ends_because: The page explains ACM as AWS Certificate Manager.
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only when the API has its own domain name. The certificate must be in US East (N. Virginia).
+    sources:
+      - url: https://docs.aws.amazon.com/appsync/latest/devguide/custom-domain-name.html
+        quote: the API owner must provide a public or imported ACM certificate in the us-east-1 AWS Region (US East (N. Virginia)) that covers the custom domain name
+        checked: 2026-12-25
+
+  - mechanism: request_logs
+    summary: AppSync writes a log of the requests to CloudWatch Logs.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on logging for the API.
+    sources:
+      - url: https://docs.aws.amazon.com/appsync/latest/devguide/monitoring.html
+        quote: If you turn on logging, AWS AppSync manages the CloudWatch Logs.
+        checked: 2026-12-25
+
+  - mechanism: api_metrics
+    summary: AppSync sends request counts, errors and delays to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/appsync/latest/devguide/monitoring.html
+        quote: You can use CloudWatch metrics to monitor and provide alerts about specific events that can result in HTTP status codes or from latency.
+        checked: 2026-12-25
+
+  - mechanism: traces
+    summary: AppSync sends a trace of each request to X-Ray.
+    to: ["aws_service:x-ray"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on tracing for the API.
+    sources:
+      - url: https://docs.aws.amazon.com/appsync/latest/devguide/x-ray-tracing.html
+        quote: You can use AWS X-Ray to trace requests as they are executed in AWS AppSync.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls that administer AppSync, and the requests too if you ask for them.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Requests to the API are recorded only if you turn on data events.
+    sources:
+      - url: https://docs.aws.amazon.com/appsync/latest/devguide/cloudtrail-logging.html
+        quote: CloudTrail captures all API calls for AWS AppSync as events.
+        checked: 2026-12-25
+
+  - mechanism: api_call_events
+    summary: EventBridge receives the calls that administer AppSync, by way of CloudTrail.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - For your own events, add the event bus as a data source instead.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-appsync.html
+        quote: AWS AppSync sends service events to EventBridge via AWS CloudTrail.
+        checked: 2026-12-25

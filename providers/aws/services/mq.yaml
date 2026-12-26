@@ -1,0 +1,264 @@
+# Amazon MQ: ActiveMQ and RabbitMQ brokers. Lambda and EventBridge pipes reading a broker are in lambda.yaml and
+# eventbridge.yaml. There is no outbound survey on purpose: RabbitMQ can check users at any web address, and most
+# designs do not say which engine they use.
+# Preflight has no resource mapping for aws_mq_broker, so a Terraform file cannot state the engine yet. A canvas can.
+id: aws_mq_broker
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/welcome.html
+      quote: Amazon MQ is a managed message broker service for Apache ActiveMQ Classic and RabbitMQ that manages the setup, operation, and maintenance of message brokers.
+      checked: 2026-12-25
+
+settings:
+  - key: engine
+    label: broker engine
+    terraform_attribute: engine_type
+    values:
+      - {value: activemq, label: ActiveMQ}
+      - {value: rabbitmq, label: RabbitMQ}
+    sources:
+      - url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/welcome.html
+        quote: Amazon MQ is a managed message broker service for Apache ActiveMQ Classic and RabbitMQ that manages the setup, operation, and maintenance of message brokers.
+        checked: 2026-12-25
+
+accepts:
+  - traffic: tcp
+    when: {engine: [activemq]}
+    conditions:
+      - The broker's security group must let the caller in, and the caller needs a broker user.
+    default_port:
+      number: 61617
+      sources:
+        - url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/using-amazon-mq-securely.html
+          quote: "AMQP: 5671 MQTT: 8883 OpenWire: 61617"
+          checked: 2026-12-25
+    sources:
+      - url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-basic-elements.html
+        quote: You can access your brokers by using any programming language that ActiveMQ supports and by enabling TLS explicitly for the following protocols
+        checked: 2026-12-25
+  - traffic: tcp
+    when: {engine: [rabbitmq]}
+    conditions:
+      - A private broker's security group must let the caller in, and the caller must be able to sign in to the broker.
+    default_port:
+      number: 5671
+      sources:
+        - url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/getting-started-rabbitmq.html
+          quote: The following is an example of an amqps endpoint exposing listener port 5671.
+          checked: 2026-12-25
+    sources:
+      - url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/rabbitmq-supported-protocols.html
+        quote: You can access your RabbitMQ brokers by using any programming language that RabbitMQ supports and by enabling TLS for any of the following protocol specifications
+        checked: 2026-12-25
+  - traffic: management_api
+    when: any
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/amazon-mq/latest/api-reference/brokers.html
+        quote: "Creates a broker. Note: This API is asynchronous."
+        checked: 2026-12-25
+
+connections:
+  - mechanism: message_consumer
+    summary: A program you run receives messages from the broker.
+    to: ["runs:customer_code"]
+    covers_ends_because: The quote is about programs that use the broker to talk to each other.
+    purpose: [request, event]
+    when: any
+    opened_by: target
+    sent_by: service
+    conditions:
+      - The program needs a broker user and a network path to the broker.
+    sources:
+      - url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/welcome.html
+        quote: A message broker allows software applications and components to communicate using various programming languages, operating systems, and formal messaging protocols.
+        checked: 2026-12-25
+
+  - mechanism: network_of_brokers
+    summary: One ActiveMQ broker passes messages on to another.
+    to: [{service: aws_mq_broker, when: {engine: [activemq]}, same: engine}]
+    covers_ends_because: Both ends are Amazon MQ brokers.
+    purpose: [event, request]
+    when: {engine: [activemq]}
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Both brokers must run ActiveMQ.
+      - Add a network connector to the configuration, with a user that exists on both brokers.
+    sources:
+      - url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/network-of-brokers.html
+        quote: A network of brokers is established by connecting one broker to another using network connectors.
+        checked: 2026-12-25
+
+  - mechanism: region_replication
+    summary: ActiveMQ keeps a copy of the broker in another Region.
+    to: [{service: aws_mq_broker, when: {engine: [activemq]}, same: engine}]
+    covers_ends_because: Both ends are Amazon MQ brokers.
+    purpose: [replication]
+    when: {engine: [activemq]}
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Both brokers must run ActiveMQ, each as an active/standby pair, in different Regions.
+    sources:
+      - url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/crdr-for-active-mq.html
+        quote: Amazon MQ for ActiveMQ offers a Cross-Region data replication (CRDR) feature that allows for asynchronous message replication from the primary broker in a primary AWS Region to the replica broker in a replica Region.
+        checked: 2026-12-25
+
+  - mechanism: shovel
+    summary: A RabbitMQ broker moves messages to another broker.
+    to: [{service: aws_mq_broker, when: {engine: [rabbitmq]}, same: engine}]
+    covers_ends_because: Both ends are Amazon MQ brokers.
+    purpose: [event, request]
+    when: {engine: [rabbitmq]}
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Both brokers must run RabbitMQ. Set up a shovel or federation on the broker.
+      - A private broker can be reached this way only through private networking.
+    sources:
+      - url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/rabbitmq-basic-elements-plugins.html
+        quote: Amazon MQ for RabbitMQ supports the RabbitMQ shovel plugin, which allows you to move messages from queues and exchanges on one broker to another.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/private-networking.html
+        quote: Private networking enables Amazon MQ for RabbitMQ brokers to connect to private resources in your VPC.
+        checked: 2026-12-25
+
+  - mechanism: directory_sign_in
+    summary: ActiveMQ checks each user with your LDAP server.
+    to: [aws_directory_service_directory, aws_instance]
+    maybe_also: ["runs:customer_code"]
+    covers_ends_because: The first quote names Active Directory and OpenLDAP, which can run on a server of yours, and the second says AWS Managed Microsoft AD answers LDAP calls.
+    purpose: [request]
+    when: {engine: [activemq]}
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Choose LDAP sign-in for the broker. The server must answer over TLS on port 636, at a name that is publicly resolvable.
+    sources:
+      - url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/security-authentication-authorization.html
+        quote: Any LDAP server, such as Microsoft Active Directory or OpenLDAP that is supported by the plugin is also supported by Amazon MQ.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/ms_ad_ldap_server_side.html
+        quote: support encrypts LDAP communications between your commercial or homegrown LDAP-aware applications and your AWS Managed Microsoft AD directory.
+        checked: 2026-12-25
+
+  - mechanism: external_sign_in
+    summary: "RabbitMQ checks each user with a server you name: OAuth 2.0, LDAP or HTTP."
+    to:
+      - aws_apprunner_service
+      - aws_cognito_user_pool
+      - aws_directory_service_directory
+      - aws_elastic_beanstalk_environment
+      - "group:load_balancer_targets"
+    maybe_also: ["accepts:https", "runs:customer_code"]
+    covers_ends_because: The first quote names Cognito and the third Active Directory. The second is about an HTTP server, which can be a program of yours.
+    purpose: [request]
+    when: {engine: [rabbitmq]}
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Choose this kind of sign-in in the broker configuration.
+      - An LDAP or HTTP server must be reachable over the public internet, or through private networking.
+    sources:
+      - url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/oauth-tutorial.html
+        quote: This tutorial describes how to configure OAuth 2.0 authentication for your Amazon MQ for RabbitMQ brokers using Amazon Cognito as the OAuth 2.0 provider.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/http-for-amq-for-rabbitmq.html
+        quote: Amazon MQ for RabbitMQ supports authentication and authorization of broker users using an external HTTP server.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/rabbitmq-ldap-tutorial.html
+        quote: This tutorial describes how to configure LDAP authentication and authorization for your Amazon MQ for RabbitMQ brokers using AWS Managed Microsoft AD.
+        checked: 2026-12-25
+
+  - mechanism: configuration_files
+    summary: RabbitMQ reads the passwords, private keys and certificates it needs from secrets and a bucket.
+    to: [aws_s3_bucket, aws_secretsmanager_secret]
+    purpose: [request]
+    when: {engine: [rabbitmq]}
+    opened_by: source
+    sent_by: service
+    conditions:
+      - This is for sign-in that needs a password, a key or a certificate. Name each one in the broker configuration.
+    sources:
+      - url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/arn-support-rabbitmq-configuration.html
+        quote: Amazon MQ requires using AWS Secrets Manager to store the private key.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/arn-support-rabbitmq-configuration.html
+        quote: Certificate authority file for SSL/TLS client connections. Amazon MQ requires using Amazon S3
+        checked: 2026-12-25
+
+  - mechanism: broker_logs
+    summary: The broker writes its logs to CloudWatch Logs.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on logging for the broker.
+    sources:
+      - url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/configure-logging-monitoring-activemq.html
+        quote: General logging enables the default INFO logging level (DEBUG logging isn't supported) and publishes activemq.log to a log group in your CloudWatch account.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/rabbitmq-logging-monitoring.html
+        quote: When you enable CloudWatch logging for your RabbitMQ brokers, Amazon MQ uses a service-linked role to publish general logs to CloudWatch.
+        checked: 2026-12-25
+
+  - mechanism: broker_metrics
+    summary: Amazon MQ sends metrics to CloudWatch every minute.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/welcome.html
+        quote: Metrics are automatically collected and pushed to CloudWatch every minute.
+        checked: 2026-12-25
+
+  - mechanism: prometheus_metrics
+    summary: Prometheus reads metrics from the broker.
+    to: ["group:load_balancer_targets"]
+    maybe_also: ["aws_service:managed-service-for-prometheus", "runs:customer_code"]
+    covers_ends_because: The quote is about a Prometheus server that you run, on a server or in a container.
+    purpose: [log_or_export]
+    when: {engine: [rabbitmq]}
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Only for RabbitMQ 4.2 and later.
+    sources:
+      - url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/rabbitmq-prometheus-metrics.html
+        quote: Amazon MQ for RabbitMQ supports Prometheus metrics, allowing you to scrape broker metrics using the Prometheus monitoring system.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: Amazon MQ uses a KMS key to encrypt stored messages.
+    to: [aws_kms_key]
+    purpose: [request]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose your own key when you create the broker. Otherwise AWS uses one of its own.
+    sources:
+      - url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/data-protection.html
+        quote: you can specify the AWS KMS key that you want Amazon MQ to use to encrypt your data at rest.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to Amazon MQ.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/security-logging-monitoring-cloudtrail.html
+        quote: CloudTrail captures API calls related to Amazon MQ brokers and configurations as events
+        checked: 2026-12-25

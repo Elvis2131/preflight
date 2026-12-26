@@ -1,0 +1,464 @@
+# Amazon ECS services and tasks, and AWS Fargate, which runs them. The containers are the customer's, so they can call
+# anything that accepts calls. This file holds what ECS does by itself: pull images, fetch secrets, send logs and
+# events. There is no inbound survey on purpose: a program in a container can read data from anywhere, so nobody can
+# list every way data gets in.
+id: aws_ecs_service
+
+also:
+  - id: aws_ecs_task_definition
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_definitions.html
+        quote: A task definition is a blueprint for your application.
+        checked: 2026-12-25
+  - id: aws_service:fargate
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/AWS_Fargate.html
+        quote: AWS Fargate is a technology that you can use with Amazon ECS to run containers without having to manage servers or clusters of Amazon EC2 instances.
+        checked: 2026-12-25
+
+runs_customer_code:
+  answer: true
+  conditions:
+    - The task role must allow the call if the other end is an AWS service.
+    - The task's security groups and routes must let the connection out.
+  sources:
+    - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/Welcome.html
+      quote: is a fully managed container orchestration service that helps you easily deploy, manage, and scale containerized applications
+      checked: 2026-12-25
+
+accepts:
+  - traffic: http
+    conditions:
+      - The container must listen on a port that the task definition maps.
+      - The task's security groups must let the caller in.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_definition_parameters.html
+        quote: Port mappings expose your container's network ports to the outside world.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/networking-inbound.html
+        quote: it opens a connection to the application using its private IP address. Then, it forwards the request over the internal connection.
+        checked: 2026-12-25
+  - traffic: https
+    conditions:
+      - The container must listen on a port that the task definition maps.
+      - The task's security groups must let the caller in.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_definition_parameters.html
+        quote: Port mappings expose your container's network ports to the outside world.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_PortMapping.html
+        quote: The protocol that's used for the port mapping. Valid values are tcp and udp
+        checked: 2026-12-25
+  - traffic: tcp
+    conditions:
+      - The container must listen on a port that the task definition maps.
+      - The task's security groups must let the caller in.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_definition_parameters.html
+        quote: Port mappings expose your container's network ports to the outside world.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_PortMapping.html
+        quote: The protocol that's used for the port mapping. Valid values are tcp and udp
+        checked: 2026-12-25
+  - traffic: udp
+    conditions:
+      - The container must listen on a port that the task definition maps.
+      - The task's security groups must let the caller in.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_definition_parameters.html
+        quote: Port mappings expose your container's network ports to the outside world.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_PortMapping.html
+        quote: The protocol that's used for the port mapping. Valid values are tcp and udp
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_CreateService.html
+        quote: Runs and maintains your desired number of tasks from a specified task definition.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: image_pull
+    summary: The task pulls its container images from the registry when it starts.
+    to: [aws_ecr_repository]
+    covers_ends_because: Amazon ECR is Amazon Elastic Container Registry.
+    purpose: [request, administration]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The task execution role must allow it.
+      - "The task needs a route to it: the internet, a NAT gateway or a VPC endpoint."
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/ECR_on_ECS.html
+        quote: You can use your Amazon ECR private repositories to host container images and artifacts that your Amazon ECS tasks may pull from.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/fargate-task-networking.html
+        quote: For a task on Fargate to pull a container image, the task must have a route to the internet.
+        checked: 2026-12-25
+
+  - mechanism: image_pull_received
+    summary: The registry sends the container images to the task when it starts.
+    from: [aws_ecr_repository]
+    covers_ends_because: Amazon ECR is Amazon Elastic Container Registry.
+    purpose: [request, administration]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - The task execution role must allow it.
+      - "The task needs a route to it: the internet, a NAT gateway or a VPC endpoint."
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/ECR_on_ECS.html
+        quote: You can use your Amazon ECR private repositories to host container images and artifacts that your Amazon ECS tasks may pull from.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/fargate-task-networking.html
+        quote: For a task on Fargate to pull a container image, the task must have a route to the internet.
+        checked: 2026-12-25
+
+  - mechanism: secret_injection
+    summary: ECS fetches the secret when the task starts and gives it to the container.
+    to: [aws_secretsmanager_secret, "aws_service:systems-manager"]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The task execution role must allow it.
+      - "The task needs a route to it: the internet, a NAT gateway or a VPC endpoint."
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/secrets-envvar-secrets-manager.html
+        quote: When you inject a secret as an environment variable, you can specify the full contents of a secret, a specific JSON key within a secret.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/secrets-envvar-ssm-paramstore.html
+        quote: Amazon ECS allows you to inject sensitive data into your containers by storing your sensitive data in AWS Systems Manager Parameter Store parameters and then referencing them in your container definition.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_execution_IAM_role.html
+        quote: the task definition references sensitive data using Secrets Manager secrets or AWS Systems Manager Parameter Store parameters
+        checked: 2026-12-25
+
+  - mechanism: secret_injection_received
+    summary: ECS puts the secret into the container when the task starts.
+    from: [aws_secretsmanager_secret, "aws_service:systems-manager"]
+    purpose: [request]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - The task execution role must allow it.
+      - "The task needs a route to it: the internet, a NAT gateway or a VPC endpoint."
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/secrets-envvar-secrets-manager.html
+        quote: When you inject a secret as an environment variable, you can specify the full contents of a secret, a specific JSON key within a secret.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/secrets-envvar-ssm-paramstore.html
+        quote: Amazon ECS allows you to inject sensitive data into your containers by storing your sensitive data in AWS Systems Manager Parameter Store parameters and then referencing them in your container definition.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_execution_IAM_role.html
+        quote: the task definition references sensitive data using Secrets Manager secrets or AWS Systems Manager Parameter Store parameters
+        checked: 2026-12-25
+
+  - mechanism: settings_file
+    summary: ECS reads a file of environment variables from the bucket when the task starts.
+    from: [aws_s3_bucket]
+    purpose: [request, administration]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - The task execution role must allow it.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/use-environment-file.html
+        quote: Environment variable files are objects in Amazon S3 and all Amazon S3 security considerations apply.
+        checked: 2026-12-25
+
+  - mechanism: shared_files
+    summary: The container writes files to a shared file system that the task mounts.
+    to: ["aws_service:elastic-file-system", "aws_service:fsx"]
+    covers_ends_because: FSx for Windows File Server is an Amazon FSx file system.
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - Name the file system as a volume in the task definition.
+      - The file system's security group must let the task in.
+      - ECS mounts FSx for Windows by itself only for Windows tasks on EC2 instances, not on Fargate. Elsewhere you must mount it yourself.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/efs-volumes.html
+        quote: Amazon Elastic File System (Amazon EFS) provides simple, scalable file storage for use with your Amazon ECS tasks.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/wfsx-volumes.html
+        quote: When using FSx for Windows File Server together with ECS, you can provision your Windows tasks with persistent, distributed, shared, static file storage.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/wfsx-volumes.html
+        quote: FSx for Windows File Server with Amazon ECS doesn't support AWS Fargate.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/wfsx-volumes.html
+        quote: FSx for Windows File Server volumes are natively supported with Amazon ECS on Windows Amazon EC2 instances
+        checked: 2026-12-25
+
+  - mechanism: shared_files_received
+    summary: The container reads files from a shared file system that the task mounts.
+    from: ["aws_service:elastic-file-system", "aws_service:fsx"]
+    covers_ends_because: FSx for Windows File Server is an Amazon FSx file system.
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Name the file system as a volume in the task definition.
+      - The file system's security group must let the task in.
+      - ECS mounts FSx for Windows by itself only for Windows tasks on EC2 instances, not on Fargate. Elsewhere you must mount it yourself.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/efs-volumes.html
+        quote: Amazon Elastic File System (Amazon EFS) provides simple, scalable file storage for use with your Amazon ECS tasks.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/wfsx-volumes.html
+        quote: When using FSx for Windows File Server together with ECS, you can provision your Windows tasks with persistent, distributed, shared, static file storage.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/wfsx-volumes.html
+        quote: FSx for Windows File Server with Amazon ECS doesn't support AWS Fargate.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/wfsx-volumes.html
+        quote: FSx for Windows File Server volumes are natively supported with Amazon ECS on Windows Amazon EC2 instances
+        checked: 2026-12-25
+
+  - mechanism: mounted_bucket
+    summary: The container writes objects as files through S3 Files.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - Set up an S3 Files file system for the bucket and name it as a volume in the task definition.
+      - The task must reach the file system's mount target in the VPC, and its security group must let the task in.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/s3files-volumes.html
+        quote: S3 Files is a shared file system that connects any AWS compute resource directly with your data in Amazon S3.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/s3files-volumes.html
+        quote: VPC and security group configuration — Your S3 file system must be accessible from the VPC and subnets where your Amazon ECS tasks run.
+        checked: 2026-12-25
+
+  - mechanism: mounted_bucket_received
+    summary: The container reads objects as files through S3 Files.
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Set up an S3 Files file system for the bucket and name it as a volume in the task definition.
+      - The task must reach the file system's mount target in the VPC, and its security group must let the task in.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/s3files-volumes.html
+        quote: S3 Files is a shared file system that connects any AWS compute resource directly with your data in Amazon S3.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/s3files-volumes.html
+        quote: VPC and security group configuration — Your S3 file system must be accessible from the VPC and subnets where your Amazon ECS tasks run.
+        checked: 2026-12-25
+
+  - mechanism: block_storage
+    summary: ECS attaches an EBS volume to the task.
+    to: ["aws_service:elastic-block-store"]
+    from: ["aws_service:elastic-block-store"]
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Configure the volume when you run the task or create the service.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/ebs-volumes.html
+        quote: Amazon EBS volumes that are attached to Amazon ECS tasks are managed by Amazon ECS on your behalf.
+        checked: 2026-12-25
+
+  - mechanism: container_logs
+    summary: The containers' output is sent to CloudWatch Logs.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Choose the awslogs log driver in the task definition.
+      - The task execution role must allow it.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/using_awslogs.html
+        quote: You can configure the containers in your tasks to send log information to CloudWatch Logs.
+        checked: 2026-12-25
+
+  - mechanism: routed_logs
+    summary: A FireLens container in the task sends the logs to the service you choose.
+    to: [aws_kinesis_firehose_delivery_stream, "aws_service:cloudwatch"]
+    maybe_also:
+      - aws_kinesis_stream
+      - aws_s3_bucket
+      - aws_opensearch_domain
+      - "accepts:https"
+      - "accepts:http"
+      - "accepts:data_api"
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Add a FireLens container to the task definition.
+      - The task role must allow writing to the destination.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/using_firelens.html
+        quote: You can use FireLens for Amazon ECS to use task definition parameters to route logs to an AWS service or AWS Partner Network (APN) destination for log storage and analytics.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/using_firelens.html
+        quote: if a container is routing logs to Firehose, the task requires permission to call the firehose:PutRecordBatch API
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/firelens-using-fluentbit.html
+        quote: AWS provides a Fluent Bit image with plugins for both CloudWatch Logs and Firehose.
+        checked: 2026-12-25
+
+  - mechanism: service_metrics
+    summary: ECS sends processor, memory and other metrics to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/cloudwatch-metrics.html
+        quote: Amazon ECS metric data is automatically sent to CloudWatch in 1-minute periods.
+        checked: 2026-12-25
+
+  - mechanism: service_events
+    summary: ECS sends an event to EventBridge when a task, service or deployment changes state.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the tasks, not about what your program does.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-ecs.html
+        quote: Amazon ECS sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: deployment_hook
+    summary: ECS calls your function at set points of a deployment.
+    to:
+      - {service: aws_lambda_function, when: any}
+    purpose: [event, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add a Lambda hook to the service's deployment settings.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/deployment-lifecycle-hooks.html
+        quote: Amazon ECS invokes a Lambda function at specific stages of a deployment.
+        checked: 2026-12-25
+
+  - mechanism: alarm_driven_change
+    summary: An alarm scales the service, or stops a deployment that goes wrong.
+    from: ["aws_service:cloudwatch"]
+    maybe_also: []
+    purpose: [administration, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Set up service auto scaling, or name the alarm in the deployment settings.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/service-auto-scaling.html
+        quote: You can use these and other CloudWatch metrics to scale out your service (add more tasks) to deal with high demand at peak times
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/deployment-alarm-failure.html
+        quote: You can configure Amazon ECS to set the deployment to failed when it detects that a specified CloudWatch alarm has gone into the ALARM state.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls that administer ECS.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for Amazon ECS as events.
+        checked: 2026-12-25
+
+  - mechanism: traces
+    summary: A sidecar container sends traces to X-Ray.
+    to: ["aws_service:x-ray"]
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Add the AWS Distro for OpenTelemetry container to the task, and make your application create traces.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/trace-data.html
+        quote: Amazon ECS uses an AWS Distro for OpenTelemetry sidecar container to collect and route trace data to AWS X-Ray.
+        checked: 2026-12-25
+
+  - mechanism: service_registry
+    summary: ECS keeps the addresses of the tasks up to date in Cloud Map, so others can find them by name.
+    to: [aws_service_discovery_service]
+    purpose: [administration, request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on service discovery or Service Connect for the service.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/service-discovery.html
+        quote: Service discovery uses AWS Cloud Map API actions to manage HTTP and DNS namespaces for your Amazon ECS services.
+        checked: 2026-12-25
+
+  - mechanism: service_connect_certificates
+    summary: ECS gets the certificates that encrypt Service Connect traffic from a private certificate authority.
+    to: [aws_acmpca_certificate_authority]
+    from: [aws_acmpca_certificate_authority]
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on TLS for Service Connect and choose the certificate authority.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/service-connect-tls.html
+        quote: When you point your Amazon ECS services toward an AWS Private Certificate Authority (AWS Private CA), Amazon ECS automatically provisions TLS certificates to encrypt traffic between your Amazon ECS Service Connect services.
+        checked: 2026-12-25
+
+  - mechanism: storage_encryption_key
+    summary: The task's disks are encrypted with a KMS key.
+    to: [aws_kms_key]
+    covers_ends_because: The first quote says which keys encrypt the volumes; the second is about the same kind of key for Fargate.
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the key for the EBS volumes or for the cluster's Fargate storage.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/ebs-kms-encryption.html
+        quote: Amazon EBS volumes are encrypted at rest by using AWS KMS keys.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/fargate-create-storage-key.html
+        quote: Create a customer managed key to encrypt data stored on Fargate ephemeral storage.
+        checked: 2026-12-25
+
+  - mechanism: directory_sign_in
+    summary: A container signs in with a service account from an Active Directory.
+    to: [aws_directory_service_directory]
+    signs_in: true
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Set up a group managed service account. The task must reach the directory over the network.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/windows-gmsa.html
+        quote: Amazon ECS supports Active Directory authentication for Windows containers through a special kind of service account called a group Managed Service Account (gMSA).
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/windows-gmsa.html
+        quote: Directory Service is an AWS managed Active Directory that's hosted on Amazon EC2.
+        checked: 2026-12-25
+
+  - mechanism: command_session
+    summary: Systems Manager carries the commands you run inside a container.
+    to: ["aws_service:systems-manager"]
+    purpose: [administration]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Turn on ECS Exec for the task.
+      - The task needs a route or a VPC endpoint to Systems Manager.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/ecs-exec.html
+        quote: you must create the interface Amazon VPC endpoints for the Systems Manager Session Manager (ssmmessages)
+        checked: 2026-12-25

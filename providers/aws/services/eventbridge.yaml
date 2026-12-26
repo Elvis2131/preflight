@@ -1,0 +1,399 @@
+# Amazon EventBridge: event buses and their rules, pipes, schedules and API destinations, which reach different
+# services. "Rule" is the default bus and the Classic custom bus; "subscriber" is the newer Custom Event Bus. A
+# subscriber has a much shorter list of targets than a rule, and can call API actions, which a rule cannot.
+# There is no outbound survey on purpose: an API destination can call any HTTPS address. There is no inbound survey
+# either: CloudTrail puts the API calls of nearly every service on the default bus, so nearly any arrow here is real.
+# Pipes that read SQS and DynamoDB are recorded in sqs.yaml and dynamodb.yaml.
+id: aws_cloudwatch_event_bus
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-what-is.html
+      quote: Amazon EventBridge is a serverless service that uses events to connect application components together
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to put events on the bus.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/APIReference/API_PutEvents.html
+        quote: Sends custom events to Amazon EventBridge so that they can be matched to rules.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/APIReference/API_CreateEventBus.html
+        quote: Creates a new event bus within your account.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: rule_target
+    summary: A rule on the bus sends each matching event to the target.
+    to:
+      - aws_api_gateway_rest_api
+      - aws_batch_job_definition
+      - aws_ecs_service
+      - aws_ecs_task_definition
+      - aws_glue_job
+      - aws_kinesis_firehose_delivery_stream
+      - aws_kinesis_stream
+      - {service: aws_lambda_function, when: any}
+      - aws_redshift_cluster
+      - "aws_service:appsync"
+      - "aws_service:cloudwatch"
+      - "aws_service:codebuild"
+      - "aws_service:codepipeline"
+      - "aws_service:ec2-image-builder"
+      - "aws_service:sagemaker-ai"
+      - "aws_service:systems-manager"
+      - "aws_service:systems-manager-incident-manager"
+      - aws_sfn_state_machine
+      - aws_sns_topic
+      - aws_sqs_queue
+    maybe_also: ["accepts:data_api"]
+    covers_ends_because: The page lists these targets directly under the quoted words.
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a rule with this target, and a role or policy that lets EventBridge use it.
+      - A Custom Event Bus of the newer kind has subscribers instead of rules. They reach only SQS, Lambda, SNS, Kinesis, Firehose, Kafka, Step Functions, API Gateway, web addresses and other buses in this way.
+      - For ECS, the event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: "You can have EventBridge send events to a number of AWS service resources. These include:"
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: A target is a resource or endpoint that EventBridge sends an event to when the event matches the event pattern defined for a rule.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-targets.html
+        quote: The following pages describe each target type. For an AWS API action that has no bespoke target, use a universal target.
+        checked: 2026-12-25
+
+  - mechanism: msk_target
+    summary: A subscriber on the bus writes each event to a Kafka topic.
+    to: [aws_msk_cluster]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The bus must be a Custom Event Bus. Rules on the default or Classic bus and pipes cannot write to Kafka.
+      - Turn on IAM access control on the cluster, and either its public access or private connectivity with a cluster policy for EventBridge.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-target-msk.html
+        quote: To deliver to an Amazon MSK cluster, set TargetArn to the cluster ARN and add MskParameters with the topic to produce to.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-target-msk.html
+        quote: In both PRIVATE cases, EventBridge establishes the private connection to your cluster.
+        checked: 2026-12-25
+
+  - mechanism: api_action_target
+    summary: A subscriber on the bus calls an API action of the service for each event, such as writing an item.
+    to:
+      - aws_dynamodb_global_table
+      - aws_dynamodb_table
+      - aws_s3_bucket
+      - "aws_service:bedrock-agentcore"
+      - aws_sfn_state_machine
+      - aws_sns_topic
+    maybe_also: ["accepts:data_api"]
+    covers_ends_because: The second quote names four of them and the third names AgentCore. AWS blocks some services and actions without listing them, so a service the page does not name is left open.
+    purpose: [event, request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The bus must be a Custom Event Bus with a universal target. Rules on the default or Classic bus cannot do this.
+      - The action must change something. EventBridge refuses actions that only read, and may block others.
+      - The delivery role must allow the action.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-what-is.html
+        quote: Universal targets that call any state-changing AWS API action directly
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: A subscriber can write an item to a DynamoDB table, put an object in an Amazon S3 bucket, publish to an Amazon SNS topic, or start a Step Functions execution without a Lambda function in the path.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: "Examples that work: sqs, sns, s3, dynamodb, bedrockagentcore."
+        checked: 2026-12-25
+
+  - mechanism: instance_actions
+    summary: A rule reboots, stops or terminates an instance, or takes a snapshot of a volume.
+    to: [aws_instance, "aws_service:elastic-block-store"]
+    maybe_also: []
+    covers_ends_because: "The page lists four actions: Amazon EBS CreateSnapshot, EC2 RebootInstances, EC2 StopInstances and EC2 TerminateInstances."
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a rule with this action as its target, and a role that allows it.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: "You can have EventBridge send events to a number of AWS service resources. These include:"
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: Amazon EBS CreateSnapshot API call EC2 Image Builder EC2 RebootInstances API call
+        checked: 2026-12-25
+
+  - mechanism: api_destination
+    summary: EventBridge sends the event to a web address you choose.
+    to:
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - "group:load_balancer_targets"
+    maybe_also: ["accepts:https", "runs:customer_code"]
+    covers_ends_because: A program on a server or in a container can answer at a web address. The second quote names an application behind a load balancer.
+    purpose: [event, request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Create an API destination and a connection that holds its credentials.
+      - The address must use HTTPS, with a certificate that is publicly trusted, and answer within 5 seconds.
+      - A private address needs a VPC Lattice resource configuration.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-api-destinations.html
+        quote: EventBridge API destinations are HTTPS endpoints. You can invoke one as the target of an event bus rule or pipe
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html
+        quote: you can create a connection to access an HTTPS-based application behind an Amazon Elastic Load Balancer
+        checked: 2026-12-25
+
+  - mechanism: bus_to_bus
+    summary: One bus passes matching events on to another.
+    to: [aws_cloudwatch_event_bus]
+    maybe_also: []
+    covers_ends_because: Both ends are event buses.
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Make the second bus the target of a rule or subscriber on the first.
+      - Between accounts, the second bus must also allow it.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can specify other event buses as targets for rules. This includes event buses in the same or different AWS accounts.
+        checked: 2026-12-25
+
+  - mechanism: event_replication
+    summary: A global endpoint copies custom events to a bus in a second Region.
+    to: [aws_cloudwatch_event_bus]
+    covers_ends_because: Both ends are event buses.
+    purpose: [replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a global endpoint with replication on. Both buses need the same name and account, and neither can be a Custom Event Bus of the newer kind.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-global-endpoints.html
+        quote: Event replication sends all custom events to the event buses in the primary and secondary Regions using managed rules.
+        checked: 2026-12-25
+
+  - mechanism: pipe_source
+    summary: A pipe reads the stream, topic or queue and passes the records on.
+    from:
+      - aws_kinesis_stream
+      - {service: aws_mq_broker, when: any}
+      - aws_msk_cluster
+    covers_ends_because: The page lists them under the first quote. The other two say how the records are fetched.
+    purpose: [event]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Create a pipe with it as the source, and a role that may read it.
+      - A broker or cluster in private subnets needs a NAT gateway or VPC endpoints for the pipe, and its security group must allow the broker port.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-source.html
+        quote: The following AWS services can be specified as sources for EventBridge Pipes
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-msk.html
+        quote: EventBridge internally polls for new messages from the source and then synchronously invokes the target.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-mq.html
+        quote: You can use EventBridge Pipes to receive records from an Amazon MQ message broker.
+        checked: 2026-12-25
+
+  - mechanism: pipe_target
+    summary: A pipe passes each record from its source to its target.
+    to:
+      - aws_api_gateway_rest_api
+      - aws_batch_job_definition
+      - aws_cloudwatch_event_bus
+      - aws_ecs_service
+      - aws_ecs_task_definition
+      - aws_kinesis_firehose_delivery_stream
+      - aws_kinesis_stream
+      - {service: aws_lambda_function, when: any}
+      - aws_redshift_cluster
+      - "aws_service:cloudwatch"
+      - "aws_service:sagemaker-ai"
+      - aws_sfn_state_machine
+      - aws_sns_topic
+      - aws_sqs_queue
+      - aws_timestreamwrite_table
+    covers_ends_because: The page lists these targets directly under the quoted words.
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a pipe with this target. A pipe has one source and one target.
+      - For ECS, the pipe starts a separate task. It does not reach a service that is already running.
+      - SNS topics must be the standard kind, and an event bus must be in the same account and Region and not a Custom Event Bus of the newer kind.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-target.html
+        quote: You can configure the following targets when setting up a pipe in EventBridge
+        checked: 2026-12-25
+
+  - mechanism: pipe_enrichment
+    summary: A pipe asks for more data about each record before passing it on.
+    to:
+      - aws_api_gateway_rest_api
+      - {service: aws_lambda_function, when: any}
+      - aws_sfn_state_machine
+    covers_ends_because: The page lists these directly under the quoted words.
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add an enrichment step to the pipe. A state machine must be an Express workflow.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/pipes-enrichment.html
+        quote: You can configure the following enrichments when setting up a pipe in EventBridge
+        checked: 2026-12-25
+
+  - mechanism: schedule_target
+    summary: EventBridge Scheduler calls the target at the times you set.
+    to:
+      - aws_cloudwatch_event_bus
+      - aws_ecs_service
+      - aws_ecs_task_definition
+      - aws_kinesis_firehose_delivery_stream
+      - aws_kinesis_stream
+      - {service: aws_lambda_function, when: any}
+      - "aws_service:codebuild"
+      - "aws_service:codepipeline"
+      - "aws_service:inspector"
+      - "aws_service:sagemaker-ai"
+      - aws_sfn_state_machine
+      - aws_sns_topic
+      - aws_sqs_queue
+    covers_ends_because: The page lists each of them under the quoted words.
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a schedule, with a role that may call the target. This runs at set times, not for each event.
+      - For ECS, the schedule starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/scheduler/latest/UserGuide/managing-targets-templated.html
+        quote: The following is a complete list of all templated targets that EventBridge Scheduler supports
+        checked: 2026-12-25
+
+  - mechanism: schedule_api_action
+    summary: EventBridge Scheduler calls an API action of the service at the times you set.
+    to:
+      - {service: aws_lambda_function, when: any}
+      - aws_sfn_state_machine
+      - aws_sqs_queue
+    maybe_also: ["accepts:data_api", aws_s3_bucket]
+    covers_ends_because: The page shows a schedule for each of these three. It also covers many other services, but says which only by the actions it leaves out.
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a schedule with a universal target, and a role that may call the action. This runs at set times, not for each event.
+      - The action must change something. Actions that only read cannot be called.
+    sources:
+      - url: https://docs.aws.amazon.com/scheduler/latest/UserGuide/what-is-scheduler.html
+        quote: you can use to create customized triggers that target more than 270 AWS services and over 6,000 API operations on a schedule
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/scheduler/latest/UserGuide/managing-targets-universal.html
+        quote: EventBridge Scheduler does not support read-only API actions
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/scheduler/latest/UserGuide/managing-targets-universal.html
+        quote: The following examples show you how to use the universal target to invoke common API operations with Lambda, Amazon SQS, and Step Functions.
+        checked: 2026-12-25
+
+  - mechanism: undelivered_events
+    summary: Events that could not be delivered go to a dead-letter queue.
+    to: [aws_sqs_queue]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Name a standard queue as the dead-letter queue, and allow EventBridge to write to it.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-rule-dlq.html
+        quote: EventBridge sends the events with failed invocations to the Amazon SQS queue selected.
+        checked: 2026-12-25
+
+  - mechanism: delivery_logs
+    summary: EventBridge logs how each event was handled.
+    to: [aws_kinesis_firehose_delivery_stream, aws_s3_bucket, "aws_service:cloudwatch"]
+    covers_ends_because: The page lists these three directly under the quoted words.
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on logging for the bus, subscriber or pipe.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-event-bus-logs.html
+        quote: You can select the following AWS services as log destinations to which EventBridge delivers logs for the specified event bus
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-logs.html
+        quote: You can select the following AWS services as log destinations to which EventBridge Pipes delivers records
+        checked: 2026-12-25
+
+  - mechanism: bus_metrics
+    summary: EventBridge sends metrics to CloudWatch every minute.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-monitoring.html
+        quote: EventBridge sends metrics to Amazon CloudWatch every minute for everything from the number of matched events to the number of times a target is invoked by a rule.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: EventBridge uses a KMS key to encrypt events it stores.
+    to: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose your own key for the bus, archive, pipe, schedule or connection, and allow EventBridge to use it.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-encryption-pipes-cmkey.html
+        quote: You can specify that EventBridge use a customer managed key to encrypt pipe data stored at rest, rather than use an AWS owned key as is the default.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/scheduler/latest/UserGuide/encryption-rest.html
+        quote: EventBridge Scheduler integrates with AWS Key Management Service (AWS KMS) to encrypt and decrypt your data using an AWS KMS key.
+        checked: 2026-12-25
+
+  - mechanism: connection_secret
+    summary: EventBridge keeps the credentials for a web address in a secret.
+    to: [aws_secretsmanager_secret]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - EventBridge creates and manages the secret when you create a connection.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-target-connection.html
+        quote: When you configure the authorization settings and create a connection, it creates a secret in AWS Secrets Manager to securely store the authorization information.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to EventBridge.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/logging-using-cloudtrail.html
+        quote: Amazon EventBridge is integrated with AWS CloudTrail. CloudTrail records the actions taken by a user, role, or an AWS service.
+        checked: 2026-12-25

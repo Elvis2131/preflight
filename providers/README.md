@@ -48,6 +48,10 @@ go run ./cmd/check-service-quotes sqs.yaml   # fetches the pages this file cites
 go run ./cmd/check-service-quotes            # the same for every file, which is slow
 ```
 
+Before writing a record, write down in `<cloud>/testdata/pairs/<you>.yaml` which connections AWS documents for the service, each
+with its page, and which answers would be wrong. `TestCheckConnection_PairFiles` keeps them true. Write a row from the page,
+never from what the evaluator said.
+
 The loader reports every problem at once, with the file and the entry. It refuses unknown and misspelled keys.
 
 ## What counts as evidence
@@ -145,7 +149,7 @@ runs_customer_code:
 settings:
   - key: deployment                     # one of the keys a design can state; see "Settings"
     label: deployment option            # shown to users: "the deployment option of Example Database"
-    terraform_attribute: deployment_mode
+    terraform_attribute: deployment_mode    # leave out if the resource type is the choice and also has the other one
     values:
       - {value: node_based, label: node-based, also: [provisioned]}   # also: other spellings designs use
       - {value: serverless, label: serverless}
@@ -439,6 +443,9 @@ and, for a database, every engine's extensions. Then:
 - If a page is open-ended for some setting, make that an exception. Do not survey what you did not read.
 - Include what is easy to forget because nobody thinks of it as traffic: encryption keys, certificates, stored
   credentials, and the directory it checks passwords with. People draw those arrows too.
+- Include what AWS joins with settings alone: an EventBridge pipe or rule, or a CloudWatch alarm. If the page shows it
+  between these two services, it is possible, and the condition says what to create. If it takes code of your own in
+  between, it is not.
 - Read the pages of every engine and edition the service has. What one engine can do is not listed under another.
 - If the service can call any address (webhooks, HTTP targets, custom scripts), do **not** write a survey. Nothing can
   be ruled out.

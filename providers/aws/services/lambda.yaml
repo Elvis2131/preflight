@@ -57,11 +57,11 @@ connections:
       - aws_dynamodb_global_table
       - aws_dynamodb_table
       - aws_kinesis_stream
-      - aws_mq_broker
+      - {service: aws_mq_broker, when: any}
       - aws_msk_cluster
       - aws_sqs_queue
     covers_ends_because: The first quote introduces the list on the page; the closed list below holds its items word for word.
-    purpose: [request, event]
+    purpose: [request, event, log_or_export]
     when: any
     opened_by: target
     sent_by: service
@@ -84,7 +84,7 @@ connections:
     summary: Your function connects from inside your VPC.
     to:
       - {service: aws_db_instance, when: any}
-      - aws_elasticache_replication_group
+      - {service: aws_elasticache_replication_group, when: any}
       - aws_instance
     purpose: [request, event, log_or_export]
     when: {vpc_attached: ["true"]}
@@ -175,7 +175,7 @@ closed_lists:
       - {text: Amazon DocumentDB (with MongoDB compatibility) (Amazon DocumentDB), services: [aws_docdb_cluster]}
       - {text: Amazon DynamoDB, services: [aws_dynamodb_table, aws_dynamodb_global_table]}
       - {text: Amazon Kinesis, services: [aws_kinesis_stream]}
-      - {text: Amazon MQ, services: [aws_mq_broker]}
+      - {text: Amazon MQ, services: [{service: aws_mq_broker, when: any}]}
       - {text: Amazon Managed Streaming for Apache Kafka (Amazon MSK), services: [aws_msk_cluster]}
       - {text: Self-managed Apache Kafka, no_identity: true}
       - {text: Amazon Simple Queue Service (Amazon SQS), services: [aws_sqs_queue]}

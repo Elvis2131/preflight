@@ -1,0 +1,540 @@
+# Amazon Redshift, provisioned clusters. Redshift Serverless is a separate resource with the same SQL features, but it
+# sends no audit logs to S3.
+id: aws_redshift_cluster
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/redshift/latest/dg/c_redshift_system_overview.html
+      quote: An Amazon Redshift data warehouse is an enterprise-class relational database query and management system.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/redshift/latest/dg/udf-constraints.html
+      quote: Python UDFs cannot access the network or read or write to the file system.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: tcp
+    conditions:
+      - The cluster's security group must let the caller in, and the caller needs a database user.
+    default_port:
+      number: 5439
+      sources:
+        - url: https://docs.aws.amazon.com/redshift/latest/gsg/new-user.html
+          quote: Though Amazon Redshift uses port 5439 by default
+          checked: 2026-12-25
+    sources:
+      - url: https://docs.aws.amazon.com/redshift/latest/dg/c_redshift_system_overview.html
+        quote: Amazon Redshift supports client connections with many types of applications
+        checked: 2026-12-25
+  - traffic: data_api
+    conditions:
+      - The caller needs permission for the Redshift Data API, and a database password in Secrets Manager or temporary credentials.
+    sources:
+      - url: https://docs.aws.amazon.com/redshift/latest/mgmt/data-api.html
+        quote: it provides a secure HTTP endpoint and integration with AWS SDKs. You can use the endpoint to run SQL statements without managing connections.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/redshift/latest/APIReference/API_CreateCluster.html
+        quote: Creates a new cluster with the specified parameters.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: lambda_function_in_sql
+    summary: SQL in Redshift calls a Lambda function and uses its answer.
+    to: [{service: aws_lambda_function, when: any}]
+    purpose: [request, event]
+    opened_by: service_side
+    sent_by: customer_code
+    conditions:
+      - Define the function in Redshift with CREATE EXTERNAL FUNCTION, and give the cluster an IAM role that may call it.
+    sources:
+      - url: https://docs.aws.amazon.com/redshift/latest/dg/udf-creating-a-lambda-sql-udf.html
+        quote: Amazon Redshift can use custom functions defined in AWS Lambda as part of SQL queries.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/redshift/latest/mgmt/data-tokenization.html
+        quote: Lambda in a separate, isolated network connection that's not accessible to clients.
+        checked: 2026-12-25
+
+  - mechanism: redshift_ml
+    summary: SQL in Redshift trains a model in SageMaker AI, or asks one for predictions.
+    to: ["aws_service:sagemaker-ai"]
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: customer_code
+    conditions:
+      - Give the cluster an IAM role for SageMaker AI and for the S3 bucket that holds the training data.
+    sources:
+      - url: https://docs.aws.amazon.com/redshift/latest/dg/machine_learning.html
+        quote: Then Amazon Redshift ML creates models in Amazon SageMaker AI that capture patterns in the input data.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/redshift/latest/dg/machine_learning_overview.html
+        quote: Remote inference is used when Amazon Redshift invokes a model endpoint deployed in SageMaker AI.
+        checked: 2026-12-25
+
+  - mechanism: bedrock_model_in_sql
+    summary: SQL in Redshift asks a Bedrock model to write or classify text.
+    to: ["aws_service:bedrock"]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: customer_code
+    conditions:
+      - Give the cluster an IAM role that may use Bedrock.
+    sources:
+      - url: https://docs.aws.amazon.com/redshift/latest/dg/machine-learning-br.html
+        quote: With this feature, you can invoke an Amazon Bedrock model using SQL
+        checked: 2026-12-25
+
+  - mechanism: federated_query
+    summary: SQL in Redshift reads live tables in the other database.
+    to: &federated
+      - {service: aws_db_instance, when: {engine: [postgres, mysql]}}
+      - {service: aws_rds_cluster, when: any}
+    purpose: [request]
+    opened_by: source
+    sent_by: customer_code
+    conditions: &federated_conditions
+      - Keep the database user and password in Secrets Manager, and give the cluster an IAM role for the secret.
+      - The cluster must be able to reach the database. This only reads. It cannot write there.
+    sources: &federated_sources
+      - url: https://docs.aws.amazon.com/redshift/latest/dg/federated-overview.html
+        quote: Federated queries can work with external databases in Amazon RDS for PostgreSQL, Amazon Aurora PostgreSQL-Compatible Edition, Amazon RDS for MySQL, and Amazon Aurora MySQL-Compatible Edition.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/redshift/latest/dg/federated-limitations.html
+        quote: Federated queries support read access to external data sources.
+        checked: 2026-12-25
+
+  - mechanism: federated_query_result
+    summary: SQL in Redshift reads live tables in the other database, so the rows flow into Redshift.
+    from: *federated
+    purpose: [request]
+    opened_by: target
+    sent_by: customer_code
+    conditions: *federated_conditions
+    sources: *federated_sources
+
+  - mechanism: copy_from_s3
+    summary: SQL in Redshift loads files from an S3 bucket, or reads them where they are.
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: customer_code
+    conditions: &s3_conditions
+      - Give the cluster an IAM role for the bucket.
+      - If you turn on enhanced VPC routing, the cluster's subnets need a route to S3.
+    sources:
+      - url: https://docs.aws.amazon.com/redshift/latest/dg/copy-parameters-data-source.html
+        quote: You can load data from text files in an Amazon S3 bucket, in an Amazon EMR cluster, or on a remote host that your cluster can access using an SSH connection.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/redshift/latest/dg/c-using-spectrum.html
+        quote: you can efficiently query and retrieve structured and semi-structured data from files in Amazon S3 without having to load the data into Amazon Redshift tables
+        checked: 2026-12-25
+
+  # Two entries for one feature on purpose: S3's own list of event destinations does not have Redshift on it.
+  - mechanism: s3_event_integration
+    summary: S3 tells Redshift that a new file has arrived.
+    from: [aws_s3_bucket]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: &auto_copy_conditions
+      - Create an S3 event integration and a copy job. The bucket must be in the same Region and allow it in its policy.
+    sources:
+      - url: https://docs.aws.amazon.com/redshift/latest/dg/loading-data-copy-job.html
+        quote: The first step to create an automatic COPY JOB is to create an S3 event integration.
+        checked: 2026-12-25
+
+  - mechanism: auto_copy
+    summary: Redshift loads each new file in an S3 bucket by itself.
+    from: [aws_s3_bucket]
+    purpose: [event, log_or_export, replication]
+    opened_by: service_side
+    sent_by: service
+    conditions: *auto_copy_conditions
+    sources:
+      - url: https://docs.aws.amazon.com/redshift/latest/dg/loading-data-copy-job.html
+        quote: When a new file appears in the Amazon S3 source bucket, Amazon Redshift then manages loading the files into your database using the COPY command.
+        checked: 2026-12-25
+
+  - mechanism: unload
+    summary: SQL in Redshift writes query results or Iceberg tables to an S3 bucket.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: customer_code
+    conditions: *s3_conditions
+    sources:
+      - url: https://docs.aws.amazon.com/redshift/latest/dg/c_unloading_data.html
+        quote: To unload data from database tables to a set of files in an Amazon S3 bucket, you can use the UNLOAD command
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/redshift/latest/dg/iceberg-writes.html
+        quote: With Amazon Redshift, you can create and write to Apache Iceberg tables stored in Amazon S3 and Amazon S3 table buckets.
+        checked: 2026-12-25
+
+  - mechanism: data_lake_catalog
+    summary: Redshift looks up tables in the Glue Data Catalog and queries them.
+    from: [aws_glue_job]
+    to: [aws_glue_job]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: customer_code
+    conditions:
+      - Create an external schema for the catalog database, and give the cluster an IAM role for it.
+    sources:
+      - url: https://docs.aws.amazon.com/redshift/latest/mgmt/authorizing-redshift-service.html
+        quote: Amazon Redshift Spectrum can use a data catalog in Amazon Athena or AWS Glue.
+        checked: 2026-12-25
+
+  - mechanism: metadata_discovery
+    summary: Redshift tells the Glue Data Catalog what tables it has.
+    to: [aws_glue_job]
+    purpose: [log_or_export, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on auto-discovery in the Data Catalog. It publishes only the names and columns, not the data.
+    sources:
+      - url: https://docs.aws.amazon.com/redshift/latest/mgmt/metadata-discovery.html
+        quote: Amazon Redshift publishes metadata about the databases, schemas, tables, and views (regular, late-binding, and materialized) in your provisioned clusters and serverless namespaces to the AWS Glue Data Catalog
+        checked: 2026-12-25
+
+  - mechanism: hive_metastore
+    summary: Redshift looks up tables in a Hive metastore, which can run on EMR.
+    to: [aws_emr_cluster]
+    maybe_also: []
+    purpose: [request]
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - Create an external schema for the metastore. The cluster must be able to reach it, by default on port 9083.
+    sources:
+      - url: https://docs.aws.amazon.com/redshift/latest/dg/r_CREATE_EXTERNAL_SCHEMA.html
+        quote: a database in an Apache Hive metastore, such as Amazon EMR
+        checked: 2026-12-25
+
+  - mechanism: copy_from_emr
+    summary: SQL in Redshift loads files from an EMR cluster's own file system.
+    from: [aws_emr_cluster]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: customer_code
+    conditions: &ssh_conditions
+      - Add the cluster's public key to the server, and let the cluster's addresses in over SSH.
+    sources:
+      - url: https://docs.aws.amazon.com/redshift/latest/dg/loading-data-from-emr.html
+        quote: You can use the COPY command to load data in parallel from an Amazon EMR cluster
+        checked: 2026-12-25
+
+  - mechanism: copy_over_ssh
+    summary: SQL in Redshift runs a command on a server over SSH and loads what it prints.
+    from: [aws_instance]
+    maybe_also: &ssh_hosts
+      - aws_autoscaling_group
+      - aws_ecs_service
+      - aws_ecs_task_definition
+      - aws_eks_node_group
+      - aws_lightsail_instance
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: customer_code
+    conditions: *ssh_conditions
+    sources: &ssh_sources
+      - url: https://docs.aws.amazon.com/redshift/latest/dg/loading-data-from-remote-hosts.html
+        quote: You can use the COPY command to load data in parallel from one or more remote hosts, such as Amazon EC2 instances or other computers.
+        checked: 2026-12-25
+
+  - mechanism: ssh_command
+    summary: SQL in Redshift runs a command on a server over SSH.
+    to: [aws_instance, aws_emr_cluster]
+    maybe_also: *ssh_hosts
+    purpose: [request]
+    opened_by: source
+    sent_by: customer_code
+    conditions: *ssh_conditions
+    sources:
+      - url: https://docs.aws.amazon.com/redshift/latest/dg/loading-data-from-remote-hosts.html
+        quote: COPY connects to the remote hosts using SSH and runs commands on the remote hosts to generate text output.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/redshift/latest/dg/using-redshift-with-other-services.html
+        quote: such as Amazon EMR clusters, Amazon EC2 instances, or other computers
+        checked: 2026-12-25
+
+  - mechanism: copy_from_dynamodb
+    summary: SQL in Redshift loads a DynamoDB table.
+    from: [aws_dynamodb_table]
+    maybe_also: [aws_dynamodb_global_table]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Give the cluster an IAM role for the table. The load uses up the table's read capacity.
+    sources:
+      - url: https://docs.aws.amazon.com/redshift/latest/dg/t_Loading-data-from-dynamodb.html
+        quote: You can use the COPY command to load a table with data from a single Amazon DynamoDB table.
+        checked: 2026-12-25
+
+  - mechanism: streaming_ingestion
+    summary: Redshift reads a stream or a Kafka topic into a materialized view.
+    from: [aws_kinesis_stream, aws_msk_cluster]
+    purpose: [event, log_or_export, request, replication]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Create an external schema and a materialized view for the stream, and give the cluster an IAM role for it.
+      - For Kafka, the cluster must also be able to reach the brokers over the network.
+    sources:
+      - url: https://docs.aws.amazon.com/redshift/latest/dg/materialized-view-streaming-ingestion.html
+        quote: Streaming ingestion provides low-latency, high-speed data ingestion from Amazon Kinesis Data Streams or Amazon Managed Streaming for Apache Kafka
+        checked: 2026-12-25
+
+  - mechanism: data_sharing
+    summary: One Redshift cluster lets another query its live data.
+    to: [aws_redshift_cluster]
+    purpose: [request, replication, log_or_export]
+    opened_by: service_side
+    sent_by: customer_code
+    conditions:
+      - Create a datashare in the cluster that owns the data. The other cluster reads it live and keeps no copy.
+    sources:
+      - url: https://docs.aws.amazon.com/redshift/latest/dg/datashare-overview.html
+        quote: With Amazon Redshift, you can securely share data across Amazon Redshift clusters or with other AWS services.
+        checked: 2026-12-25
+
+  - mechanism: cluster_from_snapshot
+    summary: Redshift creates a new cluster from a snapshot, in the same Region or another one.
+    to: [aws_redshift_cluster]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - This creates a new cluster. It does not keep the two in step.
+    sources:
+      - url: https://docs.aws.amazon.com/redshift/latest/mgmt/cross-region-snapshot-copy.html
+        quote: You can configure Amazon Redshift to automatically copy snapshots (automated or manual) for a cluster to another AWS Region.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/redshift/latest/mgmt/working-with-snapshots.html
+        quote: When you restore from a snapshot, Amazon Redshift creates a new cluster and makes the new cluster available before all of the data is loaded
+        checked: 2026-12-25
+
+  - mechanism: audit_logs
+    summary: Redshift sends its connection, user and user activity logs to CloudWatch or to an S3 bucket.
+    to: ["aws_service:cloudwatch", aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on audit logging and choose where the logs go.
+    sources:
+      - url: https://docs.aws.amazon.com/redshift/latest/mgmt/db-auditing.html
+        quote: Amazon Redshift exports logs to Amazon CloudWatch, or creates and uploads logs to Amazon S3
+        checked: 2026-12-25
+
+  - mechanism: system_tables_to_s3
+    summary: Redshift keeps its system tables in S3 Tables for longer than seven days.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on the integration. The bucket must be a table bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/redshift/latest/mgmt/system-table-s3-tables.html
+        quote: When you enable this feature, Redshift writes system table logs to S3 Tables in Apache Iceberg format
+        checked: 2026-12-25
+
+  - mechanism: warehouse_metrics
+    summary: Redshift sends metrics about the cluster to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/redshift/latest/mgmt/metrics.html
+        quote: Amazon CloudWatch metrics help you monitor physical aspects of your cluster
+        checked: 2026-12-25
+
+  - mechanism: event_subscription
+    summary: Redshift publishes events about the cluster to an SNS topic.
+    to: [aws_sns_topic]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an event subscription. The topic must be a standard topic, not a FIFO one.
+      - These are events about the cluster, not changes to its data.
+    sources:
+      - url: https://docs.aws.amazon.com/redshift/latest/mgmt/working-with-event-notifications-subscribe.html
+        quote: Whenever an event occurs that matches the filter criteria, Amazon Redshift publishes a notification message to the Amazon SNS topic.
+        checked: 2026-12-25
+
+  - mechanism: warehouse_event_bus
+    summary: Redshift sends events about finished Data API statements and zero-ETL integrations to EventBridge.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Ask for the event when you run the statement through the Data API.
+      - Events about the cluster itself go to an SNS topic instead.
+    sources:
+      - url: https://docs.aws.amazon.com/redshift/latest/mgmt/data-api-monitoring-events.html
+        quote: You can monitor Data API events in EventBridge, which delivers a stream of real-time data
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/redshift/latest/mgmt/integration-event-notifications.html
+        quote: Zero-ETL integration uses Amazon EventBridge to manage event notifications to keep you up-to-date regarding changes in your integrations.
+        checked: 2026-12-25
+
+  - mechanism: aws_backup
+    summary: AWS Backup takes and keeps snapshots of the cluster.
+    to: ["aws_service:backup"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add the cluster to a backup plan.
+    sources:
+      - url: https://docs.aws.amazon.com/redshift/latest/mgmt/managing-aws-backup.html
+        quote: Using AWS Backup for Amazon Redshift, you can configure data protection policies and monitor activity for different Amazon Redshift resources in one place.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/redshift/latest/mgmt/managing-aws-backup.html
+        quote: You can also create and store snapshots on Amazon Redshift provisioned clusters and serverless namespaces.
+        checked: 2026-12-25
+
+  - mechanism: password_in_secrets_manager
+    summary: Redshift keeps its admin password in Secrets Manager, and reads other databases' passwords from there.
+    to: [aws_secretsmanager_secret]
+    purpose: [administration, request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Let Redshift manage the admin password, or name the secret when you set up a federated query.
+    sources:
+      - url: https://docs.aws.amazon.com/redshift/latest/mgmt/redshift-secrets-manager-integration.html
+        quote: Amazon Redshift can integrate with AWS Secrets Manager to generate and manage your admin credentials inside an encrypted secret.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/redshift/latest/dg/federated-create-secret-iam-role.html
+        quote: The following steps show how to create a secret and an IAM role to use with federated
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: Redshift uses a KMS key to encrypt the cluster and its snapshots.
+    to: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose your own key when you create the cluster, or let the service manage one.
+    sources:
+      - url: https://docs.aws.amazon.com/redshift/latest/mgmt/security-server-side-encryption.html
+        quote: To manage the keys used for encrypting and decrypting your Amazon Redshift resources, you use AWS Key Management Service (AWS KMS).
+        checked: 2026-12-25
+
+  - mechanism: custom_domain_certificate
+    summary: Redshift uses a certificate from Certificate Manager for its custom domain name.
+    from: [aws_acm_certificate]
+    to: [aws_acm_certificate]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on relocation for the cluster, and point a CNAME record at its endpoint.
+    sources:
+      - url: https://docs.aws.amazon.com/redshift/latest/mgmt/connecting-connection-CNAME-security.html
+        quote: You can use the your AWS Certificate Manager account with an AWS KMS key for secure certificate management.
+        checked: 2026-12-25
+
+  - mechanism: identity_center_sign_in
+    summary: People sign in to Redshift through IAM Identity Center.
+    to: [aws_ssoadmin_permission_set]
+    signs_in: true
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Register Redshift as an application in IAM Identity Center and match its groups to database roles.
+    sources:
+      - url: https://docs.aws.amazon.com/redshift/latest/mgmt/redshift-iam-access-control-idp-connect-console.html
+        quote: Redshift can discover and connect to AWS IAM Identity Center automatically to receive sign-in and user directory services.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls that administer the cluster.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/redshift/latest/mgmt/logging-with-cloudtrail.html
+        quote: CloudTrail captures all API calls for Amazon Redshift as events.
+        checked: 2026-12-25
+
+outbound_survey:
+  checked: 2026-12-25
+  fix: Call a Lambda function from SQL, and let the function call the other service. For events about the warehouse itself, use its SNS notifications or an EventBridge rule.
+  covers:
+    requests:
+      found: [lambda_function_in_sql, redshift_ml, bedrock_model_in_sql, federated_query, data_lake_catalog, hive_metastore, ssh_command, data_sharing, password_in_secrets_manager, encryption_key, custom_domain_certificate, identity_center_sign_in]
+      sources:
+        - url: https://docs.aws.amazon.com/redshift/latest/mgmt/authorizing-redshift-service.html
+          quote: Some Amazon Redshift features require Amazon Redshift to access other AWS services on your behalf.
+          checked: 2026-12-25
+        - url: https://docs.aws.amazon.com/redshift/latest/dg/r_CREATE_EXTERNAL_SCHEMA.html
+          quote: A keyword that indicates where the external database is located.
+          checked: 2026-12-25
+    logs:
+      found: [audit_logs, system_tables_to_s3, warehouse_metrics, api_call_audit]
+      sources:
+        - url: https://docs.aws.amazon.com/redshift/latest/mgmt/db-auditing.html
+          quote: Amazon Redshift logs information about connections and user activities in your database.
+          checked: 2026-12-25
+    events:
+      found: [warehouse_event_bus]
+      sources:
+        - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-redshift.html
+          quote: Amazon Redshift sends service events directly to EventBridge, as well as via AWS CloudTrail.
+          checked: 2026-12-25
+        - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-redshift-data.html
+          quote: Redshift Data API sends service events directly to EventBridge, as well as via AWS CloudTrail.
+          checked: 2026-12-25
+    notifications:
+      found: [event_subscription]
+      sources:
+        - url: https://docs.aws.amazon.com/redshift/latest/mgmt/working-with-events.html
+          quote: When an event occurs that matches the filter criteria, Amazon Redshift uses Amazon Simple Notification Service to actively inform you that the event has occurred.
+          checked: 2026-12-25
+    backup_export:
+      found: [unload, cluster_from_snapshot, aws_backup, metadata_discovery]
+      sources:
+        - url: https://docs.aws.amazon.com/redshift/latest/dg/copy-parameters-data-source.html
+          quote: To export data from a table to a set of files in an Amazon S3, use the UNLOAD command.
+          checked: 2026-12-25
+        - url: https://docs.aws.amazon.com/redshift/latest/mgmt/working-with-snapshots.html
+          quote: Snapshots are point-in-time backups of a cluster.
+          checked: 2026-12-25
+    ml:
+      found: [redshift_ml, bedrock_model_in_sql]
+      sources:
+        - url: https://docs.aws.amazon.com/redshift/latest/dg/machine_learning.html
+          quote: Amazon Redshift ML uses a model to generate results.
+          checked: 2026-12-25
+    replication:
+      found: [data_sharing]
+      sources:
+        - url: https://docs.aws.amazon.com/redshift/latest/dg/datashare-overview.html
+          quote: With data sharing, you can share live data, without having to create a copy or move it.
+          checked: 2026-12-25
+
+inbound_survey:
+  checked: 2026-12-25
+  found: [federated_query_result, copy_from_s3, s3_event_integration, auto_copy, data_lake_catalog, copy_from_emr, copy_over_ssh, copy_from_dynamodb, streaming_ingestion, custom_domain_certificate]
+  sources:
+    - url: https://docs.aws.amazon.com/redshift/latest/dg/using-redshift-with-other-services.html
+      quote: This section describes how you can use other services as sources and destinations for Amazon Redshift data.
+      checked: 2026-12-25
+    # The zero-ETL connections themselves are in rds.yaml, aurora.yaml and dynamodb.yaml.
+    - url: https://docs.aws.amazon.com/redshift/latest/mgmt/zero-etl-using.html
+      quote: The following sources are currently supported for zero-ETL integrations
+      checked: 2026-12-25

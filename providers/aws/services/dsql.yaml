@@ -1,0 +1,232 @@
+# Amazon Aurora DSQL. It shares a name with Aurora but little else: no calls to other services from SQL, no exports, and
+# no SNS events. Its own change stream goes to Kinesis.
+id: aws_dsql_cluster
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/what-is-aurora-dsql.html
+      quote: Amazon Aurora DSQL is a serverless, distributed relational database service optimized for transactional workloads.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: tcp
+    conditions:
+      - The caller signs in with an IAM token instead of a password, and always over TLS.
+      - A resource policy on the cluster can limit who gets in, for example to one VPC endpoint.
+    default_port:
+      number: 5432
+      sources:
+        - url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/accessing.html
+          quote: N/A – use default 5432
+          checked: 2026-12-25
+    sources:
+      - url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/accessing.html
+        quote: You can connect to PostgreSQL using a variety of tools and clients
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/aurora-dsql/latest/APIReference/API_CreateCluster.html
+        quote: The CreateCluster API allows you to create both single-Region clusters and multi-Region clusters.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: change_stream_to_kinesis
+    summary: DSQL writes each committed change to a Kinesis data stream.
+    to: [aws_kinesis_stream]
+    purpose: [event, replication, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a stream for the cluster. The Kinesis data stream must be in the same account and Region.
+      - Give DSQL a role that may write to the data stream.
+    sources:
+      - url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/cdc-streams.html
+        quote: Amazon Aurora DSQL change data capture (CDC) streams committed database changes in near real time directly to Amazon Kinesis Data Streams.
+        checked: 2026-12-25
+
+  - mechanism: loader_from_s3
+    summary: The Aurora DSQL Loader reads files from an S3 bucket and writes them to the cluster.
+    from: [aws_s3_bucket]
+    purpose: [log_or_export, request]
+    opened_by: service_side
+    sent_by: customer_code
+    conditions:
+      - You run the loader yourself, on a computer that can reach both the bucket and the cluster.
+    sources:
+      - url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/loading-data.html
+        quote: The Aurora DSQL Loader is an open-source command-line utility designed to efficiently load data into Aurora DSQL clusters.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/loading-data.html
+        quote: Load data from local file system paths or directly from Amazon S3 buckets using S3 URIs.
+        checked: 2026-12-25
+
+  - mechanism: multi_region
+    summary: The clusters of a multi-Region cluster keep the same data.
+    to: [aws_dsql_cluster]
+    covers_ends_because: The page is about Aurora DSQL clusters, and a peer cluster is one of them.
+    purpose: [replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the Regions when you create the cluster. You cannot change them later.
+    sources:
+      - url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/multi-region-topologies.html
+        quote: In both topologies, each peer AWS Region has its own cluster, a Regional endpoint, and a full copy of your data.
+        checked: 2026-12-25
+
+  - mechanism: cluster_from_backup
+    summary: DSQL creates a new cluster with the data another one had at an earlier moment.
+    to: [aws_dsql_cluster]
+    covers_ends_because: The page is about Aurora DSQL clusters, and the new cluster is one too.
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on point-in-time recovery first, or use AWS Backup. This creates a new cluster and does not keep the two in step.
+    sources:
+      - url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/point-in-time-recovery.html
+        quote: You can then restore the cluster's data, as it was at any point in time within the recovery period, to a new cluster.
+        checked: 2026-12-25
+
+  - mechanism: audit_log
+    summary: DSQL writes a record of the SQL statements it ran to an S3 bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Set up log delivery to the bucket, then choose in SQL which statements to record.
+    sources:
+      - url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/audit-logging.html
+        quote: deliver the audit records to an Amazon Simple Storage Service (Amazon S3) bucket that you own
+        checked: 2026-12-25
+
+  - mechanism: cluster_metrics
+    summary: DSQL sends metrics, and statement statistics if you want them, to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/cloudwatch-monitoring.html
+        quote: Monitor Aurora DSQL using CloudWatch, which collects raw data and processes it into readable, near real-time metrics.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/dsql-statement-statistics.html
+        quote: It also writes up to 32 KiB of the normalized SQL text of each statement to Amazon CloudWatch Logs.
+        checked: 2026-12-25
+
+  - mechanism: api_call_events
+    summary: Calls that administer the cluster reach EventBridge through CloudTrail.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on a CloudTrail trail.
+      - These are calls such as creating a cluster. For changes to the data, use a stream.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-dsql.html
+        quote: Aurora DSQL sends service events to EventBridge via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: aws_backup
+    summary: AWS Backup takes and keeps full backups of the cluster.
+    to: ["aws_service:backup"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add the cluster to a backup plan.
+    sources:
+      - url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/backup-aurora-dsql.html
+        quote: With AWS Backup, you create full backups of your clusters on demand or on a schedule.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: DSQL uses a KMS key to encrypt the cluster.
+    to: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose your own key, or let the service use one it owns.
+    sources:
+      - url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/data-encryption.html
+        quote: Aurora DSQL integrates with AWS KMS to manage the encryption keys for your clusters.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls that administer the cluster and who connects to it.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for Aurora DSQL as events.
+        checked: 2026-12-25
+
+outbound_survey:
+  checked: 2026-12-25
+  fix: Send the changes to a Kinesis data stream, and let a function or application read them there.
+  covers:
+    requests:
+      found: [encryption_key]
+      sources:
+        - url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-postgresql-compatibility.html
+          quote: In the following sections, learn about Aurora DSQL support for PostgreSQL data types and SQL commands.
+          checked: 2026-12-25
+        - url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-plpgsql.html
+          quote: Aurora DSQL supports the following statements for creating and invoking PL/pgSQL code.
+          checked: 2026-12-25
+    logs:
+      found: [audit_log, cluster_metrics, api_call_audit]
+      sources:
+        - url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/monitoring-overview.html
+          quote: You should monitor and collect logging data from all parts of your Aurora DSQL resources so you can easily debug a multi-point failure.
+          checked: 2026-12-25
+    events:
+      found: [change_stream_to_kinesis, api_call_events]
+      sources:
+        - url: https://docs.aws.amazon.com/aurora-dsql/latest/APIReference/API_CreateStream.html
+          quote: The stream captures database changes and delivers them to the specified target destination.
+          checked: 2026-12-25
+    notifications:
+      found: []
+      sources:
+        - url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/monitoring-overview.html
+          quote: set alarms that notify you or take actions when a specified metric reaches a threshold that you specify
+          checked: 2026-12-25
+    backup_export:
+      found: [cluster_from_backup, aws_backup]
+      sources:
+        - url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/backup-aurora-dsql.html
+          quote: "Amazon Aurora DSQL offers two ways to back up and restore your clusters: point-in-time recovery and full backups with AWS Backup."
+          checked: 2026-12-25
+    ml:
+      found: []
+      sources:
+        - url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/SECTION_generative_ai.html
+          quote: This section provides detailed instructions for how to use Generative AI tools with Aurora DSQL
+          checked: 2026-12-25
+    replication:
+      found: [change_stream_to_kinesis, multi_region]
+      sources:
+        - url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/multi-region-topologies.html
+          quote: Aurora DSQL supports two multi-Region cluster topologies.
+          checked: 2026-12-25
+
+inbound_survey:
+  checked: 2026-12-25
+  found: [loader_from_s3]
+  sources:
+    - url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/loading-data.html
+      quote: This section covers the recommended tools and techniques for data loads of all sizes, from gigabytes to hundreds of terabytes.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-postgresql-compatibility-migration-guide.html
+      quote: This section provides practical guidance for migrating your application to Aurora DSQL
+      checked: 2026-12-25

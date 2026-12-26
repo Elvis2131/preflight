@@ -1,0 +1,1851 @@
+# Storage, security, observability, analytics and ML. Written from the AWS page in each row before its record.
+
+# kms
+- from: aws_lambda_function
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/kms/latest/APIReference/API_Decrypt.html
+  why: Any code with permission can ask KMS to encrypt or decrypt.
+- from: aws_kms_key
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/kms/latest/developerguide/data-keys.html
+  why: KMS returns data keys to the code that asked. People draw the key pointing at the function.
+- from: aws_kms_key
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingKMSEncryption.html
+  why: KMS sends the data key to S3.
+- from: aws_kms_key
+  to: aws_sqs_queue
+  want: possible
+  url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-key-management.html
+  why: SQS gets its data keys from KMS.
+- from: aws_kms_key
+  to: aws_dynamodb_table
+  want: possible
+  url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/encryption.usagenotes.html
+  why: DynamoDB asks KMS to decrypt the table key.
+- from: aws_kms_key
+  to: aws_db_instance
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Overview.Encryption.Keys.html
+  why: RDS uses the key for its database storage.
+- from: aws_kms_key
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/kms/latest/developerguide/kms-events.html
+  why: KMS sends rotation, expiry and deletion events.
+- from: aws_kms_key
+  to: aws_service:cloudtrail
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/kms/latest/developerguide/logging-using-cloudtrail.html
+  why: CloudTrail records every call to KMS.
+- from: aws_kms_key
+  to: aws_kms_key
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/kms/latest/developerguide/multi-region-keys-overview.html
+  why: A multi-Region key has replicas.
+- from: aws_kms_key
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/kms/latest/developerguide/monitoring-overview.html
+  why: Key alarms and events end in SNS through CloudWatch or EventBridge. Drawing it directly is loose, not wrong.
+- from: aws_wafv2_web_acl
+  to: aws_kms_key
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/kms/latest/developerguide/service-integration.html
+  why: AWS says the complete list of services that use KMS is on another page, so no service can be said not to use a key.
+- from: aws_kms_key
+  to: aws_service:workspaces-core
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/kms/latest/developerguide/service-integration.html
+  why: The same in the other direction.
+
+# secrets manager
+- from: aws_lambda_function
+  to: aws_secretsmanager_secret
+  want: possible
+  url: https://docs.aws.amazon.com/secretsmanager/latest/userguide/retrieving-secrets_lambda.html
+  why: A function reads its secrets when it runs.
+- from: aws_secretsmanager_secret
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/secretsmanager/latest/userguide/rotate-secrets_lambda.html
+  why: The function receives the secret, or rotates it.
+- from: aws_db_instance
+  to: aws_secretsmanager_secret
+  want: possible
+  url: https://docs.aws.amazon.com/secretsmanager/latest/userguide/rotate-secrets_managed.html
+  why: RDS keeps the master password there.
+- from: aws_secretsmanager_secret
+  to: aws_db_instance
+  want: possible
+  url: https://docs.aws.amazon.com/secretsmanager/latest/userguide/rotate-secrets_managed.html
+  why: The same password, drawn from the secret to the database.
+- from: aws_secretsmanager_secret
+  to: aws_ecs_service
+  want: possible
+  url: https://docs.aws.amazon.com/secretsmanager/latest/userguide/integrating_how-services-use-secrets_ecs-sc.html
+  why: ECS puts the secret into the container.
+- from: aws_secretsmanager_secret
+  to: aws_kinesis_firehose_delivery_stream
+  want: possible
+  url: https://docs.aws.amazon.com/secretsmanager/latest/userguide/integrating_how-services-use-secrets_AKF.html
+  why: Firehose reads the credentials of its destination.
+- from: aws_secretsmanager_secret
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/secretsmanager/latest/userguide/security-encryption.html
+  why: Every secret is encrypted with a KMS key.
+- from: aws_secretsmanager_secret
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/secretsmanager/latest/userguide/secret-event-notifications.html
+  why: Secrets Manager publishes events when labels change.
+- from: aws_secretsmanager_secret
+  to: aws_secretsmanager_secret
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/secretsmanager/latest/userguide/replicate-secrets.html
+  why: A secret can have replicas in other Regions.
+- from: aws_service:database-migration-service
+  to: aws_secretsmanager_secret
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/secretsmanager/latest/userguide/integrating.html
+  why: Not on the AWS list of services that use secrets, and yet it does.
+- from: aws_secretsmanager_secret
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/secretsmanager/latest/userguide/monitoring-cloudwatch.html
+  why: Alarms about secrets reach SNS through CloudWatch. Loose, not wrong.
+
+# cognito
+- from: aws_cognito_user_pool
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-working-with-lambda-triggers.html
+  why: Lambda triggers run at several stages of sign-up and sign-in.
+- from: aws_lambda_function
+  to: aws_cognito_user_pool
+  want: possible
+  url: https://docs.aws.amazon.com/cognito-user-identity-pools/latest/APIReference/API_InitiateAuth.html
+  why: Your code calls the user pool to sign users in.
+- from: aws_cognito_user_pool
+  to: aws_service:simple-email-service
+  want: possible
+  url: https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-email.html
+  why: Cognito calls SES to send its email.
+- from: aws_cognito_user_pool
+  to: aws_sns_topic
+  want: possible
+  url: https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-sms-settings.html
+  why: Cognito can send text messages through SNS.
+- from: aws_cognito_user_pool
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/cognito/latest/developerguide/exporting-quotas-and-usage.html
+  why: Sign-in logs can stream to Firehose.
+- from: aws_cognito_user_pool
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/cognito/latest/developerguide/exporting-quotas-and-usage.html
+  why: Sign-in logs can go to a bucket.
+- from: aws_cognito_user_pool
+  to: aws_acm_certificate
+  want: possible
+  url: https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-add-custom-domain.html
+  why: A custom domain needs a certificate from Certificate Manager.
+- from: aws_service:appsync
+  to: aws_cognito_user_pool
+  want: possible
+  url: https://docs.aws.amazon.com/appsync/latest/devguide/security-authz.html
+  why: AppSync can accept only requests with a token from a user pool.
+- from: aws_cognito_user_pool
+  to: aws_dynamodb_table
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/cognito/latest/developerguide/what-is-amazon-cognito.html
+  why: Signed-in users can reach DynamoDB with an identity pool. People draw that as Cognito pointing at the table.
+- from: aws_cognito_user_pool
+  to: aws_api_gateway_rest_api
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-accessing-resources-api-gateway-and-lambda.html
+  why: API Gateway checks the tokens that the user pool issues.
+
+# certificate manager
+- from: aws_cloudfront_distribution
+  to: aws_acm_certificate
+  want: possible
+  url: https://docs.aws.amazon.com/acm/latest/userguide/acm-services.html
+  why: CloudFront uses a certificate from ACM.
+- from: aws_acm_certificate
+  to: aws_cloudfront_distribution
+  want: possible
+  url: https://docs.aws.amazon.com/acm/latest/userguide/acm-services.html
+  why: The same, drawn from the certificate.
+- from: aws_acm_certificate
+  to: aws_api_gateway_rest_api
+  want: possible
+  url: https://docs.aws.amazon.com/acm/latest/userguide/acm-services.html
+  why: A custom domain name needs a certificate.
+- from: aws_acm_certificate
+  to: aws_lb
+  to_with: {load_balancer_type: application}
+  want: possible
+  url: https://docs.aws.amazon.com/acm/latest/userguide/acm-services.html
+  why: Load balancers use certificates from ACM.
+- from: aws_instance
+  to: aws_acm_certificate
+  want: possible
+  url: https://docs.aws.amazon.com/acm/latest/userguide/acm-acme.html
+  why: Your server asks ACM for a certificate with ACME.
+- from: aws_acm_certificate
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/acm/latest/userguide/supported-events.html
+  why: ACM announces certificates that are about to expire.
+- from: aws_acmpca_certificate_authority
+  to: aws_acm_certificate
+  want: possible
+  url: https://docs.aws.amazon.com/acm/latest/userguide/service-options.html
+  why: ACM manages certificates that your private authority issues.
+- from: aws_acm_certificate
+  to: aws_service:iot-core
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/acm/latest/userguide/acm-services.html
+  why: AWS says the number of services that can use a certificate is growing.
+- from: aws_acm_certificate
+  to: aws_db_instance
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/acm/latest/userguide/acm-services.html
+  why: RDS has its own certificates. Nothing on this page says it cannot use one from ACM.
+
+# efs
+- from: aws_service:elastic-file-system
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-elasticfilesystem.html
+  why: CloudTrail passes events about EFS to EventBridge.
+- from: aws_instance
+  to: aws_service:elastic-file-system
+  want: possible
+  url: https://docs.aws.amazon.com/efs/latest/ug/whatisefs.html
+  why: Programs there mount the file system and write files.
+- from: aws_lambda_function
+  to: aws_service:elastic-file-system
+  want: possible
+  url: https://docs.aws.amazon.com/efs/latest/ug/whatisefs.html
+  why: Programs there mount the file system and write files.
+- from: aws_ecs_service
+  to: aws_service:elastic-file-system
+  want: possible
+  url: https://docs.aws.amazon.com/efs/latest/ug/whatisefs.html
+  why: Programs there mount the file system and write files.
+- from: aws_eks_cluster
+  to: aws_service:elastic-file-system
+  want: possible
+  url: https://docs.aws.amazon.com/efs/latest/ug/whatisefs.html
+  why: Programs there mount the file system and write files.
+- from: aws_service:elastic-file-system
+  to: aws_instance
+  want: possible
+  url: https://docs.aws.amazon.com/efs/latest/ug/whatisefs.html
+  why: The same mount, drawn for reading.
+- from: aws_service:elastic-file-system
+  to: aws_service:elastic-file-system
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/efs/latest/ug/efs-replication.html
+  why: EFS keeps a second file system in step with the first.
+- from: aws_service:elastic-file-system
+  to: aws_service:backup
+  want: possible
+  url: https://docs.aws.amazon.com/efs/latest/ug/awsbackup.html
+  why: AWS Backup backs up file systems.
+- from: aws_service:elastic-file-system
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/efs/latest/ug/encryption-at-rest.html
+  why: A KMS key encrypts the files.
+- from: aws_kms_key
+  to: aws_service:elastic-file-system
+  want: possible
+  url: https://docs.aws.amazon.com/efs/latest/ug/encryption-at-rest.html
+  why: The same key, drawn from the key.
+- from: aws_service:elastic-file-system
+  to: aws_dynamodb_table
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/efs/latest/ug/whatisefs.html
+  why: Files do not move to a table by themselves. No page describes it.
+- from: aws_service:elastic-file-system
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-files.html
+  why: S3 Files is a file system built on EFS that writes changes back to a bucket.
+- from: aws_s3_bucket
+  to: aws_service:elastic-file-system
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-files.html
+  why: The same feature shows the objects of the bucket as files.
+- from: aws_service:elastic-file-system
+  to: aws_db_instance
+  to_with: {engine: oracle}
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/oracle-efs-integration.html
+  why: RDS for Oracle reads files from an EFS file system.
+- from: aws_service:elastic-file-system
+  to: aws_db_instance
+  to_with: {engine: mysql}
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/oracle-efs-integration.html
+  why: AWS documents this for the Oracle engine only.
+- from: aws_dynamodb_table
+  to: aws_service:elastic-file-system
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/efs/latest/ug/whatisefs.html
+  why: DynamoDB does not write files.
+- from: aws_service:codebuild
+  to: aws_service:elastic-file-system
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/efs/latest/ug/mounting-fs.html
+  why: Any Linux machine with an NFS client can mount the file system.
+- from: aws_service:elastic-file-system
+  to: aws_service:codebuild
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/efs/latest/ug/mounting-fs.html
+  why: Any Linux machine with an NFS client can mount the file system.
+
+# ebs
+- from: aws_instance
+  to: aws_service:elastic-block-store
+  want: possible
+  url: https://docs.aws.amazon.com/ebs/latest/userguide/EBSFeatures.html
+  why: A server writes to the volume attached to it.
+- from: aws_service:elastic-block-store
+  to: aws_instance
+  want: possible
+  url: https://docs.aws.amazon.com/ebs/latest/userguide/EBSFeatures.html
+  why: The same volume, drawn for reading.
+- from: aws_ecs_service
+  to: aws_service:elastic-block-store
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/ebs-volumes.html
+  why: ECS tasks can have an EBS volume each.
+- from: aws_eks_cluster
+  to: aws_service:elastic-block-store
+  want: possible
+  url: https://docs.aws.amazon.com/eks/latest/userguide/ebs-csi.html
+  why: Pods use EBS volumes through the CSI driver.
+- from: aws_service:elastic-block-store
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/ebs/latest/userguide/EBSFeatures.html
+  why: Snapshots are written to S3, in a bucket AWS owns.
+- from: aws_s3_bucket
+  to: aws_service:elastic-block-store
+  want: possible
+  url: https://docs.aws.amazon.com/ebs/latest/userguide/ebs-creating-volume.html
+  why: A volume made from a snapshot is filled from S3.
+- from: aws_service:elastic-block-store
+  to: aws_service:backup
+  want: possible
+  url: https://docs.aws.amazon.com/ebs/latest/userguide/snapshot-lifecycle-backup.html
+  why: AWS Backup backs up volumes.
+- from: aws_service:elastic-block-store
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/ebs/latest/userguide/ebs-cloud-watch-events.html
+  why: EBS sends volume and snapshot events.
+- from: aws_service:elastic-block-store
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/ebs/latest/userguide/ebs-encryption.html
+  why: A KMS key encrypts the volume.
+- from: aws_db_instance
+  with: {engine: postgres}
+  to: aws_service:elastic-block-store
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_Storage.html
+  why: RDS keeps its data on EBS volumes.
+- from: aws_service:elastic-block-store
+  to: aws_dynamodb_table
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/ebs/latest/userguide/what-is-ebs.html
+  why: A disk does not write to a table. A program on the server does.
+- from: aws_dynamodb_table
+  to: aws_service:elastic-block-store
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/ebs/latest/userguide/what-is-ebs.html
+  why: DynamoDB cannot write to a disk of yours.
+- from: aws_sqs_queue
+  to: aws_service:elastic-block-store
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/ebs/latest/userguide/what-is-ebs.html
+  why: A queue does not write to a disk.
+- from: aws_service:elastic-block-store
+  to: aws_service:elastic-file-system
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/ebs/latest/userguide/what-is-ebs.html
+  why: Copying files between them takes a program on a server that has both.
+- from: aws_service:elastic-block-store
+  to: aws_lambda_function
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/ebs/latest/userguide/ebs-cloud-watch-events.html
+  why: AWS shows a function that handles EBS events, through EventBridge. Drawing it directly is loose, not wrong.
+- from: aws_service:elastic-block-store
+  to: aws_db_instance
+  to_with: {engine: postgres}
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_Storage.html
+  why: RDS keeps the data on EBS volumes and reads it back, so storage is drawn both ways.
+- from: aws_service:elastic-block-store
+  to: aws_opensearch_domain
+  want: possible
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/what-is.html
+  why: The same for OpenSearch Service.
+
+# fsx
+- from: aws_instance
+  to: aws_service:fsx
+  want: possible
+  url: https://docs.aws.amazon.com/fsx/latest/LustreGuide/what-is.html
+  why: A server mounts the file system.
+- from: aws_eks_cluster
+  to: aws_service:fsx
+  want: possible
+  url: https://docs.aws.amazon.com/fsx/latest/LustreGuide/what-is.html
+  why: Containers on EKS can use FSx for Lustre.
+- from: aws_service:fsx
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/fsx/latest/LustreGuide/create-dra-linked-data-repo.html
+  why: FSx for Lustre exports changed files to a linked bucket.
+- from: aws_s3_bucket
+  to: aws_service:fsx
+  want: possible
+  url: https://docs.aws.amazon.com/fsx/latest/LustreGuide/create-dra-linked-data-repo.html
+  why: FSx for Lustre imports files from a linked bucket.
+- from: aws_service:fsx
+  to: aws_directory_service_directory
+  want: possible
+  url: https://docs.aws.amazon.com/fsx/latest/WindowsGuide/fsx-aws-managed-ad.html
+  why: A Windows file system joins a directory.
+- from: aws_directory_service_directory
+  to: aws_service:fsx
+  want: possible
+  url: https://docs.aws.amazon.com/fsx/latest/WindowsGuide/fsx-aws-managed-ad.html
+  why: The same sign-in, drawn from the directory.
+- from: aws_service:fsx
+  to: aws_service:athena
+  want: possible
+  url: https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/using-access-points-with-aws-services.html
+  why: Athena reads the files through an S3 access point.
+- from: aws_service:fsx
+  to: aws_service:kendra
+  want: possible
+  url: https://docs.aws.amazon.com/fsx/latest/WindowsGuide/kendra-integration.html
+  why: Kendra crawls the files.
+- from: aws_service:fsx
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/fsx/latest/WindowsGuide/file-access-auditing.html
+  why: FSx for Windows sends its audit log to Firehose.
+- from: aws_secretsmanager_secret
+  to: aws_service:fsx
+  want: possible
+  url: https://docs.aws.amazon.com/fsx/latest/WindowsGuide/self-managed-AD.html
+  why: FSx reads the password for the directory from Secrets Manager.
+- from: aws_service:fsx
+  to: aws_dynamodb_table
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/accessing-data-via-s3-access-points.html
+  why: A service that works with S3 can read the files through an access point, so no service can be ruled out.
+
+# ecr
+- from: aws_ecr_repository
+  to: aws_eks_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/ECR_on_EKS.html
+  why: EKS pulls the image.
+- from: aws_ecr_repository
+  to: aws_ecs_service
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/ECR_on_ECS.html
+  why: ECS pulls the image.
+- from: aws_ecr_repository
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/lambda/latest/dg/images-create.html
+  why: A function can be made from an image.
+- from: aws_ecr_repository
+  to: aws_service:codepipeline
+  want: possible
+  url: https://docs.aws.amazon.com/codepipeline/latest/userguide/action-reference-ECR.html
+  why: A pushed image starts a pipeline.
+- from: aws_service:codebuild
+  to: aws_ecr_repository
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/ecr-use-cases.html
+  why: A build pushes the image it made.
+- from: aws_service:codepipeline
+  to: aws_ecr_repository
+  want: possible
+  url: https://docs.aws.amazon.com/codepipeline/latest/userguide/action-reference-ECRBuildAndPublish.html
+  why: A pipeline action builds and pushes the image.
+- from: aws_ecr_repository
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-ecr.html
+  why: ECR sends push and scan events.
+- from: aws_ecr_repository
+  to: aws_service:inspector
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/image-scanning-enhanced.html
+  why: Inspector scans the images.
+- from: aws_ecr_repository
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/encryption-at-rest.html
+  why: ECR keeps images in buckets that it manages.
+- from: aws_ecr_repository
+  to: aws_ecr_repository
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/replication.html
+  why: Images are copied to another Region.
+- from: aws_ecr_repository
+  to: aws_dynamodb_table
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/what-is-ecr.html
+  why: A registry does not write to a table.
+- from: aws_s3_bucket
+  to: aws_ecr_repository
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/image-push.html
+  why: ECR keeps image layers in S3 buckets of its own, so the arrow is true. A bucket of yours cannot push an image, and the condition says so.
+- from: aws_sqs_queue
+  to: aws_ecr_repository
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/image-push.html
+  why: A queue cannot push an image.
+- from: aws_ecr_repository
+  to: aws_sns_topic
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/ecr-eventbridge.html
+  why: The ECR guide lists notifying a topic among the actions an EventBridge rule can take. The answer says to create the rule.
+
+# backup
+- from: aws_instance
+  to: aws_service:backup
+  want: possible
+  url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+  why: AWS Backup backs up servers.
+- from: aws_eks_cluster
+  to: aws_service:backup
+  want: possible
+  url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+  why: AWS Backup backs up EKS clusters.
+- from: aws_neptune_cluster
+  to: aws_service:backup
+  want: possible
+  url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+  why: AWS Backup backs up Neptune clusters.
+- from: aws_redshift_cluster
+  to: aws_service:backup
+  want: possible
+  url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+  why: AWS Backup backs up Redshift clusters.
+- from: aws_service:backup
+  to: aws_db_instance
+  want: possible
+  url: https://docs.aws.amazon.com/aws-backup/latest/devguide/restoring-a-backup.html
+  why: A restore makes a new database.
+- from: aws_service:backup
+  to: aws_service:elastic-file-system
+  want: possible
+  url: https://docs.aws.amazon.com/aws-backup/latest/devguide/restoring-a-backup.html
+  why: A restore brings the files back.
+- from: aws_service:backup
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/aws-backup/latest/devguide/working-with-audit-reports.html
+  why: Audit reports are written to a bucket, and a bucket can be restored.
+- from: aws_service:backup
+  to: aws_sns_topic
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/aws-backup/latest/devguide/backup-notifications.html
+  why: A vault publishes to a topic.
+- from: aws_service:backup
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/aws-backup/latest/devguide/eventbridge.html
+  why: AWS Backup sends job events.
+- from: aws_service:backup
+  to: aws_service:backup
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/aws-backup/latest/devguide/recov-point-create-a-copy.html
+  why: A backup is copied to a vault in another Region or account.
+- from: aws_service:backup
+  to: aws_service:guardduty
+  want: possible
+  url: https://docs.aws.amazon.com/aws-backup/latest/devguide/malware-protection.html
+  why: GuardDuty scans the backups.
+- from: aws_service:backup
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/aws-backup/latest/devguide/encryption.html
+  why: The vault has a key.
+- from: aws_sqs_queue
+  to: aws_service:backup
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+  why: A queue is not on the list of what AWS Backup can back up.
+- from: aws_service:backup
+  to: aws_lambda_function
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/aws-backup/latest/devguide/restore-testing-validation.html
+  why: A restore starts a function through EventBridge. Drawing it directly is loose, not wrong.
+
+# cloudtrail
+- from: aws_service:cloudtrail
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/how-cloudtrail-works.html
+  why: A trail writes log files to a bucket.
+- from: aws_service:cloudtrail
+  to: aws_service:cloudwatch
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/how-cloudtrail-works.html
+  why: A trail can also send events to CloudWatch Logs.
+- from: aws_service:cloudtrail
+  to: aws_sns_topic
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/configure-sns-notifications-for-cloudtrail.html
+  why: A trail tells a topic that a log file arrived.
+- from: aws_service:cloudtrail
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-aws-service-specific-topics.html
+  why: Recorded calls can start an EventBridge rule.
+- from: aws_service:cloudtrail
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/encrypting-cloudtrail-log-files-with-aws-kms.html
+  why: A KMS key encrypts the log files.
+- from: aws_service:cloudtrail
+  to: aws_service:athena
+  want: possible
+  url: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/query-federation.html
+  why: Athena queries the record.
+- from: aws_service:cloudtrail
+  to: aws_service:guardduty
+  want: possible
+  url: https://docs.aws.amazon.com/guardduty/latest/ug/guardduty_data-sources.html
+  why: GuardDuty reads CloudTrail events.
+- from: aws_service:config
+  to: aws_service:cloudtrail
+  want: possible
+  url: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-aws-service-specific-topics.html
+  why: CloudTrail Lake can keep AWS Config items.
+- from: aws_cloudhsm_v2_cluster
+  to: aws_service:cloudtrail
+  want: possible
+  url: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-aws-service-specific-topics.html
+  why: CloudHSM is in the table of recorded services.
+- from: aws_service:cloudtrail
+  to: aws_sqs_queue
+  want: not_assessable
+  url: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/how-cloudtrail-works.html
+  why: CloudTrail has no outbound survey. AWS says that services can have a channel of their own for its events and does not list them.
+- from: aws_service:cloudtrail
+  to: aws_dynamodb_table
+  want: not_assessable
+  url: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/how-cloudtrail-works.html
+  why: CloudTrail has no outbound survey, and people also draw this arrow to say that CloudTrail watches the table.
+- from: aws_instance
+  to: aws_service:cloudtrail
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-aws-service-specific-topics.html
+  why: EC2 is in the table of recorded services.
+
+# xray
+- from: aws_elastic_beanstalk_environment
+  to: aws_service:x-ray
+  want: possible
+  url: https://docs.aws.amazon.com/xray/latest/devguide/xray-services.html
+  why: Beanstalk runs the X-Ray daemon next to your program.
+- from: aws_instance
+  to: aws_service:x-ray
+  want: possible
+  url: https://docs.aws.amazon.com/xray/latest/devguide/xray-services-ec2.html
+  why: A program on a server sends traces through the daemon.
+- from: aws_service:cloudwatch
+  to: aws_service:x-ray
+  want: possible
+  url: https://docs.aws.amazon.com/xray/latest/devguide/xray-services-RUM.html
+  why: CloudWatch RUM records segments.
+- from: aws_service:x-ray
+  to: aws_service:cloudwatch
+  want: possible
+  url: https://docs.aws.amazon.com/xray/latest/devguide/xray-services-cloudwatch.html
+  why: Traces are shown and searched in CloudWatch.
+- from: aws_service:x-ray
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-xray.html
+  why: X-Ray sends an event when it finds a problem.
+- from: aws_service:x-ray
+  to: aws_service:managed-grafana
+  want: possible
+  url: https://docs.aws.amazon.com/grafana/latest/userguide/x-ray-data-source.html
+  why: Grafana shows traces.
+- from: aws_service:x-ray
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/xray/latest/devguide/xray-console-encryption.html
+  why: X-Ray can encrypt with a KMS key.
+- from: aws_service:x-ray
+  to: aws_sqs_queue
+  want: not_assessable
+  url: https://docs.aws.amazon.com/xray/latest/devguide/xray-console-insights.html
+  why: X-Ray has no outbound survey. People also draw this arrow to say that X-Ray watches the queue.
+- from: aws_service:x-ray
+  to: aws_dynamodb_table
+  want: not_assessable
+  url: https://docs.aws.amazon.com/xray/latest/devguide/aws-xray.html
+  why: X-Ray has no outbound survey. People also draw this arrow to say that X-Ray watches the calls to the table.
+- from: aws_lb
+  with: {load_balancer_type: application}
+  to: aws_service:x-ray
+  want: not_supported
+  url: https://docs.aws.amazon.com/xray/latest/devguide/xray-services-elb.html
+  why: AWS says load balancers do not send data to X-Ray.
+- from: aws_dynamodb_table
+  to: aws_service:x-ray
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/xray/latest/devguide/xray-concepts.html
+  why: DynamoDB sends no trace data itself, but it is on the trace map because its callers report it. Loose, not wrong.
+- from: aws_sqs_queue
+  to: aws_service:x-ray
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/xray/latest/devguide/xray-services.html
+  why: AWS counts SQS among the services integrated with X-Ray.
+- from: aws_s3_bucket
+  to: aws_service:x-ray
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/xray/latest/devguide/xray-services-s3.html
+  why: AWS says that X-Ray integrates with S3.
+
+# athena
+- from: aws_service:athena
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/athena/latest/ug/querying.html
+  why: Athena writes results to a bucket.
+- from: aws_s3_bucket
+  to: aws_service:athena
+  want: possible
+  url: https://docs.aws.amazon.com/athena/latest/ug/data-sources-glue.html
+  why: Athena reads the files in the bucket.
+- from: aws_service:athena
+  to: aws_glue_job
+  want: possible
+  url: https://docs.aws.amazon.com/athena/latest/ug/data-sources-glue.html
+  why: Table names and columns come from the Glue Data Catalog.
+- from: aws_service:athena
+  to: aws_db_instance
+  to_with: {engine: postgres}
+  want: possible
+  url: https://docs.aws.amazon.com/athena/latest/ug/connectors-postgresql.html
+  why: Athena queries the database through a connector.
+- from: aws_db_instance
+  with: {engine: mysql}
+  to: aws_service:athena
+  want: possible
+  url: https://docs.aws.amazon.com/athena/latest/ug/connectors-mysql.html
+  why: The same query, drawn the way the data travels.
+- from: aws_service:athena
+  to: aws_dynamodb_table
+  want: possible
+  url: https://docs.aws.amazon.com/athena/latest/ug/connectors-dynamodb.html
+  why: Athena queries the table through a connector.
+- from: aws_dynamodb_table
+  to: aws_service:athena
+  want: possible
+  url: https://docs.aws.amazon.com/athena/latest/ug/connectors-dynamodb.html
+  why: The same query, drawn the way the data travels.
+- from: aws_service:athena
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/athena/latest/ug/querying-udf.html
+  why: A query can call a function.
+- from: aws_service:athena
+  to: aws_service:sagemaker-ai
+  want: possible
+  url: https://docs.aws.amazon.com/athena/latest/ug/querying-mlmodel.html
+  why: A query can call a model.
+- from: aws_service:athena
+  to: aws_service:quick
+  want: possible
+  url: https://docs.aws.amazon.com/athena/latest/ug/athena-aws-service-integrations.html
+  why: Quick shows the results.
+- from: aws_service:athena
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/athena/latest/ug/athena-events.html
+  why: Athena sends an event when a query changes state.
+- from: aws_service:athena
+  to: aws_neptune_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/athena/latest/ug/connectors-neptune.html
+  why: Athena queries the graph through a connector.
+- from: aws_service:athena
+  to: aws_sqs_queue
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/athena/latest/ug/federated-queries.html
+  why: AWS lets you write your own connector, so no store can be ruled out.
+- from: aws_kinesis_stream
+  to: aws_service:athena
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/athena/latest/ug/federated-queries.html
+  why: The same in the other direction.
+
+# glue
+- from: aws_glue_job
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming-etl-connect-s3-home.html
+  why: A job writes files to a bucket.
+- from: aws_s3_bucket
+  to: aws_glue_job
+  want: possible
+  url: https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming-etl-connect-s3-home.html
+  why: A job reads files from a bucket.
+- from: aws_db_instance
+  with: {engine: mysql}
+  to: aws_glue_job
+  want: possible
+  url: https://docs.aws.amazon.com/glue/latest/dg/crawler-data-stores.html
+  why: A job or crawler reads the database.
+- from: aws_glue_job
+  to: aws_db_instance
+  to_with: {engine: postgres}
+  want: possible
+  url: https://docs.aws.amazon.com/glue/latest/dg/connection-properties.html
+  why: A job writes rows to the database.
+- from: aws_dynamodb_table
+  to: aws_glue_job
+  want: possible
+  url: https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming-etl-connect-dynamodb-home.html
+  why: A job reads the table.
+- from: aws_glue_job
+  to: aws_dynamodb_table
+  want: possible
+  url: https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming-etl-connect-dynamodb-home.html
+  why: A job writes to the table.
+- from: aws_glue_job
+  to: aws_redshift_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming-etl-connect-redshift-home.html
+  why: A job loads the warehouse.
+- from: aws_kinesis_stream
+  to: aws_glue_job
+  want: possible
+  url: https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming-etl-connect-kinesis-home.html
+  why: A streaming job reads the stream.
+- from: aws_sqs_queue
+  to: aws_glue_job
+  want: possible
+  url: https://docs.aws.amazon.com/glue/latest/dg/crawler-s3-event-notifications.html
+  why: A crawler reads S3 events from a queue.
+- from: aws_cloudwatch_event_bus
+  to: aws_glue_job
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/glue/latest/dg/starting-workflow-eventbridge.html
+  why: An event starts a workflow.
+- from: aws_glue_job
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/glue/latest/dg/automating-awsglue-with-cloudwatch-events.html
+  why: Glue sends job, crawler and catalog events.
+- from: aws_glue_job
+  to: aws_secretsmanager_secret
+  want: possible
+  url: https://docs.aws.amazon.com/glue/latest/dg/connection-properties-secrets-manager.html
+  why: A job reads its database password from Secrets Manager.
+- from: aws_glue_job
+  to: aws_service:lake-formation
+  want: possible
+  url: https://docs.aws.amazon.com/glue/latest/dg/secure-catalog.html
+  why: Lake Formation controls the catalog.
+- from: aws_glue_job
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming.html
+  why: A job runs your code, which can publish to a topic.
+- from: aws_s3_bucket
+  to: aws_glue_job
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/glue/latest/dg/crawler-s3-event-notifications.html
+  why: An S3 event reaches a crawler through a queue. Drawing it directly is loose, not wrong.
+
+# bedrock
+- from: aws_lambda_function
+  to: aws_service:bedrock
+  want: possible
+  url: https://docs.aws.amazon.com/bedrock/latest/userguide/what-is-bedrock.html
+  why: A function asks a model.
+- from: aws_service:bedrock
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/bedrock/latest/userguide/tool-use-server-side.html
+  why: An agent or flow calls a function.
+- from: aws_s3_bucket
+  to: aws_service:bedrock
+  want: possible
+  url: https://docs.aws.amazon.com/bedrock/latest/userguide/s3-data-source-connector.html
+  why: A knowledge base reads documents from a bucket.
+- from: aws_service:bedrock
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/bedrock/latest/userguide/batch-inference.html
+  why: Batch results are written to a bucket.
+- from: aws_service:bedrock
+  to: aws_opensearch_domain
+  want: possible
+  url: https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-setup.html
+  why: A knowledge base keeps its index in OpenSearch.
+- from: aws_service:bedrock
+  to: aws_rds_cluster
+  to_with: {engine: aurora-postgresql}
+  want: possible
+  url: https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-setup.html
+  why: A knowledge base keeps its index in Aurora.
+- from: aws_service:bedrock
+  to: aws_neptune_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-build-graphs.html
+  why: A knowledge base keeps a graph in Neptune Analytics.
+- from: aws_service:bedrock
+  to: aws_redshift_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-prereq-structured.html
+  why: A knowledge base asks Redshift for rows.
+- from: aws_service:bedrock
+  to: aws_service:cloudwatch
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/bedrock/latest/userguide/model-invocation-logging.html
+  why: Bedrock can log every call to CloudWatch Logs.
+- from: aws_service:bedrock
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-bedrock.html
+  why: Bedrock sends an event when a job changes state.
+- from: aws_service:bedrock
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/bedrock/latest/userguide/data-encryption.html
+  why: A KMS key encrypts custom models and agents.
+- from: aws_service:bedrock
+  to: aws_dynamodb_table
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/bedrock/latest/userguide/webcrawl-data-source-connector.html
+  why: Agents use tools you choose, so no service can be ruled out.
+- from: aws_sqs_queue
+  to: aws_service:bedrock
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/bedrock/latest/userguide/batch-inference.html
+  why: No page describes it, and AWS has no list of what cannot call Bedrock.
+
+# sagemaker ai
+- from: aws_lambda_function
+  to: aws_service:sagemaker-ai
+  want: possible
+  url: https://docs.aws.amazon.com/sagemaker/latest/dg/realtime-endpoints-test-endpoints.html
+  why: A function asks an endpoint.
+- from: aws_service:sagemaker-ai
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/sagemaker/latest/dg/async-inference.html
+  why: Results and models are written to a bucket.
+- from: aws_s3_bucket
+  to: aws_service:sagemaker-ai
+  want: possible
+  url: https://docs.aws.amazon.com/sagemaker/latest/dg/model-access-training-data.html
+  why: Training data is read from a bucket.
+- from: aws_service:elastic-file-system
+  to: aws_service:sagemaker-ai
+  want: possible
+  url: https://docs.aws.amazon.com/sagemaker/latest/dg/model-access-training-data.html
+  why: Training data is read from a file system.
+- from: aws_service:fsx
+  to: aws_service:sagemaker-ai
+  want: possible
+  url: https://docs.aws.amazon.com/sagemaker/latest/dg/model-access-training-data.html
+  why: The same for FSx for Lustre.
+- from: aws_ecr_repository
+  to: aws_service:sagemaker-ai
+  want: possible
+  url: https://docs.aws.amazon.com/sagemaker/latest/dg/your-algorithms-containers-inference-private.html
+  why: SageMaker AI pulls its image.
+- from: aws_service:sagemaker-ai
+  to: aws_sns_topic
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/sagemaker/latest/dg/async-inference.html
+  why: An asynchronous endpoint tells a topic that an answer is ready.
+- from: aws_service:sagemaker-ai
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/sagemaker/latest/dg/automating-sagemaker-with-eventbridge.html
+  why: SageMaker AI sends job and endpoint events.
+- from: aws_service:sagemaker-ai
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/sagemaker/latest/dg/sms-custom-templates-step3.html
+  why: A labeling workflow or pipeline calls a function.
+- from: aws_db_instance
+  with: {engine: postgres}
+  to: aws_service:sagemaker-ai
+  want: possible
+  url: https://docs.aws.amazon.com/sagemaker/latest/dg/canvas-connecting-external.html
+  why: Canvas imports rows from RDS.
+- from: aws_service:sagemaker-ai
+  to: aws_dynamodb_table
+  want: possible
+  url: https://docs.aws.amazon.com/sagemaker/latest/dg/how-it-works-training.html
+  why: The container runs your code, which can write to a table.
+- from: aws_neptune_cluster
+  to: aws_service:sagemaker-ai
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sagemaker/latest/dg/realtime-endpoints-test-endpoints.html
+  why: Neptune ML uses SageMaker AI.
+- from: aws_sqs_queue
+  to: aws_service:sagemaker-ai
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sagemaker/latest/dg/async-inference.html
+  why: No page describes it, and AWS has no list of what cannot call an endpoint.
+
+# emr
+- from: aws_s3_bucket
+  to: aws_emr_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/emr/latest/ManagementGuide/emr-what-is-emr.html
+  why: Programs read their input from a bucket.
+- from: aws_emr_cluster
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/emr/latest/ManagementGuide/emr-plan-debugging.html
+  why: Programs write results, and EMR writes logs, to a bucket.
+- from: aws_dynamodb_table
+  to: aws_emr_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/emr/latest/ReleaseGuide/EMRforDynamoDB.html
+  why: EMR has a connector for DynamoDB.
+- from: aws_emr_cluster
+  to: aws_dynamodb_table
+  want: possible
+  url: https://docs.aws.amazon.com/emr/latest/ReleaseGuide/EMRforDynamoDB.html
+  why: The same connector writes to a table.
+- from: aws_kinesis_stream
+  to: aws_emr_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-kinesis.html
+  why: Programs read the stream.
+- from: aws_emr_cluster
+  to: aws_redshift_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-spark-redshift.html
+  why: Spark writes to the warehouse.
+- from: aws_emr_cluster
+  to: aws_glue_job
+  want: possible
+  url: https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-hive-metastore-glue.html
+  why: Table definitions come from the Glue Data Catalog.
+- from: aws_emr_cluster
+  to: aws_db_instance
+  to_with: {engine: mysql}
+  want: possible
+  url: https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-hive-metastore-external.html
+  why: Hive keeps its table definitions in a database.
+- from: aws_emr_cluster
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-emr.html
+  why: EMR sends cluster and step events.
+- from: aws_ecr_repository
+  to: aws_emr_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/emr/latest/ManagementGuide/emr-plan-docker.html
+  why: Programs run in images from ECR.
+- from: aws_emr_cluster
+  to: aws_secretsmanager_secret
+  want: possible
+  url: https://docs.aws.amazon.com/emr/latest/ReleaseGuide/storing-sensitive-data.html
+  why: EMR reads secret settings from Secrets Manager.
+- from: aws_emr_cluster
+  to: aws_sqs_queue
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/emr/latest/ManagementGuide/emr-overview.html
+  why: The cluster runs your programs, which can send to a queue.
+- from: aws_emr_cluster
+  to: aws_directory_service_directory
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/emr/latest/ManagementGuide/emr-kerberos.html
+  why: AWS rules out AWS Managed Microsoft AD for Kerberos on EMR. Signing in through LDAP is another way in, so the arrow is not refused.
+
+# dms
+- from: aws_db_instance
+  with: {engine: postgres}
+  to: aws_service:database-migration-service
+  want: possible
+  url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Introduction.Sources.html
+  why: DMS reads a relational database.
+- from: aws_service:database-migration-service
+  to: aws_db_instance
+  to_with: {engine: mysql}
+  want: possible
+  url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Introduction.Targets.html
+  why: DMS writes to a relational database.
+- from: aws_rds_cluster
+  to: aws_service:database-migration-service
+  want: possible
+  url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Introduction.Sources.html
+  why: Aurora is a source.
+- from: aws_s3_bucket
+  to: aws_service:database-migration-service
+  want: possible
+  url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Source.S3.html
+  why: DMS reads files from a bucket.
+- from: aws_service:database-migration-service
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Target.S3.html
+  why: DMS writes files to a bucket.
+- from: aws_service:database-migration-service
+  to: aws_dynamodb_table
+  want: possible
+  url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Target.DynamoDB.html
+  why: DynamoDB is a target.
+- from: aws_service:database-migration-service
+  to: aws_kinesis_stream
+  want: possible
+  url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Target.Kinesis.html
+  why: Changes go to a stream.
+- from: aws_service:database-migration-service
+  to: aws_msk_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Target.Kafka.html
+  why: Changes go to a Kafka topic.
+- from: aws_service:database-migration-service
+  to: aws_opensearch_domain
+  want: possible
+  url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Target.Elasticsearch.html
+  why: OpenSearch Service is a target.
+- from: aws_service:database-migration-service
+  to: aws_neptune_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Target.Neptune.html
+  why: Neptune is a target.
+- from: aws_service:database-migration-service
+  to: aws_memorydb_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Target.Redis.html
+  why: The Redis page names MemoryDB. The page with all targets does not.
+- from: aws_service:database-migration-service
+  to: aws_timestreamwrite_table
+  want: possible
+  url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Target.Timestream.html
+  why: Timestream has its own page, and is missing from the page with all targets.
+- from: aws_service:database-migration-service
+  to: aws_secretsmanager_secret
+  want: possible
+  url: https://docs.aws.amazon.com/dms/latest/userguide/security_iam_secretsmanager.html
+  why: DMS reads database passwords from Secrets Manager.
+- from: aws_service:database-migration-service
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-dms.html
+  why: DMS sends events about its tasks.
+- from: aws_instance
+  to: aws_service:database-migration-service
+  want: possible
+  url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Introduction.Sources.html
+  why: The source can be a database you run on a server.
+- from: aws_lb
+  to: aws_service:database-migration-service
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Introduction.Sources.html
+  why: A database can sit behind a Network Load Balancer, which the page neither names nor rules out.
+
+# datasync
+- from: aws_s3_bucket
+  to: aws_service:datasync
+  want: possible
+  url: https://docs.aws.amazon.com/datasync/latest/userguide/working-with-locations.html
+  why: A bucket is a source.
+- from: aws_service:datasync
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/datasync/latest/userguide/working-with-locations.html
+  why: A bucket is a destination.
+- from: aws_service:elastic-file-system
+  to: aws_service:datasync
+  want: possible
+  url: https://docs.aws.amazon.com/datasync/latest/userguide/create-efs-location.html
+  why: A file system is a source.
+- from: aws_service:datasync
+  to: aws_service:elastic-file-system
+  want: possible
+  url: https://docs.aws.amazon.com/datasync/latest/userguide/create-efs-location.html
+  why: A file system is a destination.
+- from: aws_service:fsx
+  to: aws_service:datasync
+  want: possible
+  url: https://docs.aws.amazon.com/datasync/latest/userguide/create-fsx-location.html
+  why: An FSx file system is a source.
+- from: aws_service:datasync
+  to: aws_service:fsx
+  want: possible
+  url: https://docs.aws.amazon.com/datasync/latest/userguide/create-fsx-location.html
+  why: An FSx file system is a destination.
+- from: aws_instance
+  to: aws_service:datasync
+  want: possible
+  url: https://docs.aws.amazon.com/datasync/latest/userguide/how-datasync-transfer-works.html
+  why: The agent can run on a server in your VPC, next to a file server.
+- from: aws_service:datasync
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-datasync.html
+  why: DataSync sends events about its tasks.
+- from: aws_service:datasync
+  to: aws_secretsmanager_secret
+  want: possible
+  url: https://docs.aws.amazon.com/datasync/latest/userguide/location-credentials.html
+  why: The passwords of storage servers are kept in Secrets Manager.
+- from: aws_service:datasync
+  to: aws_service:cloudwatch
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/datasync/latest/userguide/monitor-datasync.html
+  why: DataSync sends metrics.
+- from: aws_service:datasync
+  to: aws_service:storage-gateway
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/datasync/latest/userguide/create-nfs-location.html
+  why: A gateway is a file server with an address. The page does not name it and does not rule it out.
+- from: aws_service:datasync
+  to: aws_service:elastic-block-store
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/datasync/latest/userguide/working-with-locations.html
+  why: A volume is reached through the server that shares its files.
+
+# transfer family
+- from: aws_service:transfer-family
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/transfer/latest/userguide/what-is-aws-transfer-family.html
+  why: Uploaded files go to a bucket.
+- from: aws_s3_bucket
+  to: aws_service:transfer-family
+  want: possible
+  url: https://docs.aws.amazon.com/transfer/latest/userguide/creating-connectors.html
+  why: A connector sends files from a bucket, and users download them.
+- from: aws_service:transfer-family
+  to: aws_service:elastic-file-system
+  want: possible
+  url: https://docs.aws.amazon.com/transfer/latest/userguide/what-is-aws-transfer-family.html
+  why: Uploaded files go to a file system.
+- from: aws_service:transfer-family
+  to: aws_service:fsx
+  want: possible
+  url: https://docs.aws.amazon.com/transfer/latest/userguide/fsx-s3-access-points.html
+  why: FSx for ONTAP works through an S3 access point.
+- from: aws_service:transfer-family
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/transfer/latest/userguide/custom-lambda-idp.html
+  why: A function checks who signs in, and can work on each file that arrives.
+- from: aws_service:transfer-family
+  to: aws_api_gateway_rest_api
+  want: possible
+  url: https://docs.aws.amazon.com/transfer/latest/userguide/authentication-api-gateway.html
+  why: An API can check who signs in.
+- from: aws_service:transfer-family
+  to: aws_directory_service_directory
+  want: possible
+  url: https://docs.aws.amazon.com/transfer/latest/userguide/directory-services-users.html
+  why: Users sign in with AWS Managed Microsoft AD.
+- from: aws_service:transfer-family
+  to: aws_ssoadmin_permission_set
+  want: possible
+  url: https://docs.aws.amazon.com/transfer/latest/userguide/webapp-identity-center.html
+  why: The web app signs people in with IAM Identity Center.
+- from: aws_service:transfer-family
+  to: aws_secretsmanager_secret
+  want: possible
+  url: https://docs.aws.amazon.com/transfer/latest/userguide/sftp-connector-secret-procedure.html
+  why: A connector reads its password from Secrets Manager.
+- from: aws_service:transfer-family
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-transfer.html
+  why: Transfer Family sends an event for each file.
+- from: aws_lb
+  with: {load_balancer_type: network}
+  to: aws_service:transfer-family
+  want: possible
+  url: https://docs.aws.amazon.com/transfer/latest/userguide/working-with-nlb.html
+  why: A Network Load Balancer may stand in front of an SFTP server in a VPC.
+- from: aws_service:transfer-family
+  to: aws_instance
+  want: possible
+  url: https://docs.aws.amazon.com/transfer/latest/userguide/creating-connectors.html
+  why: A connector sends files to an SFTP server that you run.
+- from: aws_lambda_function
+  to: aws_service:transfer-family
+  want: possible
+  url: https://docs.aws.amazon.com/transfer/latest/userguide/create-server-in-vpc.html
+  why: A function uploads a file over SFTP, or starts a transfer.
+- from: aws_service:transfer-family
+  to: aws_dynamodb_table
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/transfer/latest/userguide/custom-idp-toolkit.html
+  why: The sign-in function keeps its users in a table. Drawing it from Transfer Family is loose, not wrong.
+- from: aws_service:transfer-family
+  to: aws_sqs_queue
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/transfer/latest/userguide/eventbridge.html
+  why: File events reach a queue through EventBridge.
+
+# directory service
+- from: aws_ssoadmin_permission_set
+  to: aws_directory_service_directory
+  want: possible
+  url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/ms_ad_enable_apps_services.html
+  why: IAM Identity Center can take its users from the directory.
+- from: aws_directory_service_directory
+  to: aws_ssoadmin_permission_set
+  want: possible
+  url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/ms_ad_enable_apps_services.html
+  why: The same, drawn the way the user names travel.
+- from: aws_db_instance
+  with: {engine: sqlserver}
+  to: aws_directory_service_directory
+  want: possible
+  url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/ms_ad_enable_apps_services.html
+  why: Database users sign in with the directory.
+- from: aws_instance
+  to: aws_directory_service_directory
+  want: possible
+  url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/ms_ad_join_instance.html
+  why: A server joins the domain.
+- from: aws_directory_service_directory
+  to: aws_instance
+  want: possible
+  url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/ms_ad_join_instance.html
+  why: The same, drawn the other way.
+- from: aws_service:fsx
+  to: aws_directory_service_directory
+  want: possible
+  url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/ms_ad_app_compatibility.html
+  why: A Windows file system joins the domain.
+- from: aws_workspaces_workspace
+  to: aws_directory_service_directory
+  want: possible
+  url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/ms_ad_app_compatibility.html
+  why: People sign in to their desktop with the directory.
+- from: aws_service:transfer-family
+  to: aws_directory_service_directory
+  want: possible
+  url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/ms_ad_enable_apps_services.html
+  why: SFTP users sign in with the directory.
+- from: aws_directory_service_directory
+  to: aws_sns_topic
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/ms_ad_enable_notifications.html
+  why: A message is sent when the status of the directory changes.
+- from: aws_directory_service_directory
+  to: aws_service:cloudwatch
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/ms_ad_enable_log_forwarding.html
+  why: Security logs of the domain controllers go to CloudWatch Logs.
+- from: aws_directory_service_directory
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-ds.html
+  why: Directory Service sends events.
+- from: aws_lambda_function
+  to: aws_directory_service_directory
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/usecase3.html
+  why: Any program that speaks LDAP can use the directory.
+- from: aws_lb
+  to: aws_directory_service_directory
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/ms_ad_best_practices.html
+  why: AWS advises against a load balancer in front of the domain controllers. Advice is not a refusal.
+
+# identity center
+- from: aws_ssoadmin_permission_set
+  to: aws_directory_service_directory
+  want: possible
+  url: https://docs.aws.amazon.com/singlesignon/latest/userguide/manage-your-identity-source-ad.html
+  why: Its users can come from Directory Service.
+- from: aws_directory_service_directory
+  to: aws_ssoadmin_permission_set
+  want: possible
+  url: https://docs.aws.amazon.com/singlesignon/latest/userguide/manage-your-identity-source-ad.html
+  why: The same, drawn the way the user names travel.
+- from: aws_ssoadmin_permission_set
+  to: aws_redshift_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/singlesignon/latest/userguide/awsapps-that-work-with-identity-center.html
+  why: People sign in to Redshift with it.
+- from: aws_service:quick
+  to: aws_ssoadmin_permission_set
+  want: possible
+  url: https://docs.aws.amazon.com/singlesignon/latest/userguide/awsapps-that-work-with-identity-center.html
+  why: Quick asks it who is signing in.
+- from: aws_service:transfer-family
+  to: aws_ssoadmin_permission_set
+  want: possible
+  url: https://docs.aws.amazon.com/singlesignon/latest/userguide/awsapps-that-work-with-identity-center.html
+  why: Transfer Family web apps use it.
+- from: aws_ssoadmin_permission_set
+  to: aws_service:organizations
+  want: possible
+  url: https://docs.aws.amazon.com/singlesignon/latest/userguide/manage-your-accounts.html
+  why: It gives people access to the accounts of the organization.
+- from: aws_ssoadmin_permission_set
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-sso.html
+  why: Its events reach EventBridge through CloudTrail.
+- from: aws_ssoadmin_permission_set
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/singlesignon/latest/userguide/logging-ad-sync-errors.html
+  why: Logs of failed copies from Active Directory can go to Firehose.
+- from: aws_ssoadmin_permission_set
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/singlesignon/latest/userguide/encryption-at-rest.html
+  why: It can encrypt its users with your own key.
+- from: aws_ssoadmin_permission_set
+  to: aws_lb
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/singlesignon/latest/userguide/customermanagedapps.html
+  why: A web application behind a load balancer can use it for sign-in.
+- from: aws_ssoadmin_permission_set
+  to: aws_cognito_user_pool
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/singlesignon/latest/userguide/customermanagedapps.html
+  why: A user pool can take a SAML provider, and this is one.
+- from: aws_ssoadmin_permission_set
+  to: aws_instance
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/singlesignon/latest/userguide/customermanagedapps.html
+  why: Your own web application can use it for sign-in.
+
+# config
+- from: aws_service:config
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/config/latest/developerguide/WhatIsConfig.html
+  why: Config writes history and snapshots to a bucket.
+- from: aws_service:config
+  to: aws_sns_topic
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/config/latest/developerguide/WhatIsConfig.html
+  why: Config publishes changes to a topic.
+- from: aws_service:config
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/config/latest/developerguide/evaluate-config_develop-rules_lambda-functions.html
+  why: A custom rule runs a function.
+- from: aws_lambda_function
+  to: aws_service:config
+  want: possible
+  url: https://docs.aws.amazon.com/config/latest/developerguide/evaluate-config_develop-rules_lambda-functions.html
+  why: The function gives its verdict back.
+- from: aws_service:config
+  to: aws_service:systems-manager
+  want: possible
+  url: https://docs.aws.amazon.com/config/latest/developerguide/remediation.html
+  why: Config fixes a resource with a Systems Manager runbook.
+- from: aws_service:config
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-config.html
+  why: Config sends events.
+- from: aws_service:config
+  to: aws_service:security-hub
+  want: possible
+  url: https://docs.aws.amazon.com/config/latest/developerguide/setting-up-aws-config-rules-with-console-integration.html
+  why: Rule results can go to Security Hub.
+- from: aws_service:config
+  to: aws_service:cloudwatch
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/config/latest/developerguide/monitoring-vended-logs.html
+  why: Config can send every recorded change to CloudWatch Logs.
+- from: aws_db_instance
+  with: {engine: postgres}
+  to: aws_service:config
+  want: possible
+  url: https://docs.aws.amazon.com/config/latest/developerguide/resource-config-reference.html
+  why: Config records the settings of databases.
+- from: aws_service:config
+  to: aws_instance
+  want: possible
+  url: https://docs.aws.amazon.com/config/latest/developerguide/resource-config-reference.html
+  why: The same for servers, drawn the other way.
+- from: aws_vpc
+  to: aws_service:config
+  want: possible
+  url: https://docs.aws.amazon.com/config/latest/developerguide/resource-config-reference.html
+  why: The same for networks.
+- from: aws_service:config
+  to: aws_sqs_queue
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/config/latest/developerguide/monitor-resource-changes.html
+  why: Queues are recorded, and changes reach a queue through a topic.
+- from: aws_service:config
+  to: aws_service:fsx
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/config/latest/developerguide/resource-config-reference.html
+  why: FSx is not in the list this month. A gap in a list that grows is not a refusal.
+
+# guardduty
+- from: aws_service:guardduty
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-guardduty.html
+  why: Findings are sent as events.
+- from: aws_service:guardduty
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/guardduty/latest/ug/guardduty_exportfindings.html
+  why: Findings can be exported to a bucket.
+- from: aws_s3_bucket
+  to: aws_service:guardduty
+  want: possible
+  url: https://docs.aws.amazon.com/guardduty/latest/ug/gdu-malware-protection-s3.html
+  why: GuardDuty scans uploaded objects for malware.
+- from: aws_service:guardduty
+  to: aws_service:security-hub
+  want: possible
+  url: https://docs.aws.amazon.com/guardduty/latest/ug/guardduty_integrations.html
+  why: Findings go to Security Hub.
+- from: aws_service:guardduty
+  to: aws_service:detective
+  want: possible
+  url: https://docs.aws.amazon.com/guardduty/latest/ug/detective-integration.html
+  why: Detective draws the findings.
+- from: aws_service:guardduty
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/guardduty/latest/ug/guardduty_exportfindings.html
+  why: A KMS key encrypts exported findings.
+- from: aws_vpc
+  to: aws_service:guardduty
+  want: possible
+  url: https://docs.aws.amazon.com/guardduty/latest/ug/guardduty_data-sources.html
+  why: GuardDuty reads the flow logs of the network.
+- from: aws_eks_cluster
+  to: aws_service:guardduty
+  want: possible
+  url: https://docs.aws.amazon.com/guardduty/latest/ug/kubernetes-protection.html
+  why: GuardDuty reads the audit logs of the cluster.
+- from: aws_service:guardduty
+  to: aws_eks_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/guardduty/latest/ug/how-does-runtime-monitoring-work.html
+  why: The same, drawn as protection.
+- from: aws_db_instance
+  with: {engine: postgres}
+  to: aws_service:guardduty
+  want: possible
+  url: https://docs.aws.amazon.com/guardduty/latest/ug/rds-protection.html
+  why: GuardDuty reads sign-ins to the database.
+- from: aws_lambda_function
+  to: aws_service:guardduty
+  want: possible
+  url: https://docs.aws.amazon.com/guardduty/latest/ug/lambda-protection.html
+  why: GuardDuty reads the network activity of functions.
+- from: aws_instance
+  to: aws_service:guardduty
+  want: possible
+  url: https://docs.aws.amazon.com/guardduty/latest/ug/how-does-runtime-monitoring-work.html
+  why: An agent on the server reports what runs there.
+- from: aws_service:guardduty
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/guardduty/latest/ug/guardduty_findings_eventbridge.html
+  why: A finding reaches a topic through EventBridge.
+- from: aws_dynamodb_table
+  to: aws_service:guardduty
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/guardduty/latest/ug/guardduty_data-sources.html
+  why: Calls to DynamoDB are in the CloudTrail events that GuardDuty reads.
+
+# systems manager
+- from: aws_instance
+  to: aws_service:systems-manager
+  want: possible
+  url: https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager.html
+  why: The agent on a server calls Systems Manager, and programs read parameters.
+- from: aws_service:systems-manager
+  to: aws_instance
+  want: possible
+  url: https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager.html
+  why: Run Command and Session Manager act on the server.
+- from: aws_lambda_function
+  to: aws_service:systems-manager
+  want: possible
+  url: https://docs.aws.amazon.com/systems-manager/latest/userguide/ps-integration-lambda-extensions.html
+  why: A function reads parameters.
+- from: aws_service:systems-manager
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/systems-manager/latest/userguide/automation-action-lamb.html
+  why: A runbook calls a function.
+- from: aws_service:systems-manager
+  to: aws_sfn_state_machine
+  want: possible
+  url: https://docs.aws.amazon.com/systems-manager/latest/userguide/maintenance-windows.html
+  why: A maintenance window starts a state machine.
+- from: aws_service:systems-manager
+  to: aws_secretsmanager_secret
+  want: possible
+  url: https://docs.aws.amazon.com/systems-manager/latest/userguide/integration-ps-secretsmanager.html
+  why: A parameter can point at a secret.
+- from: aws_service:systems-manager
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/systems-manager/latest/userguide/secure-string-parameter-kms-encryption.html
+  why: A KMS key encrypts secret parameters.
+- from: aws_service:systems-manager
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-logging-s3.html
+  why: Session logs go to a bucket.
+- from: aws_service:systems-manager
+  to: aws_sns_topic
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/systems-manager/latest/userguide/monitoring-sns-notifications.html
+  why: A topic hears how a command ended.
+- from: aws_service:systems-manager
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-ssm.html
+  why: Systems Manager sends events.
+- from: aws_cloudwatch_event_bus
+  to: aws_service:systems-manager
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/systems-manager/latest/userguide/monitoring-systems-manager-targets.html
+  why: An event starts a runbook or a command.
+- from: aws_service:systems-manager
+  to: aws_lb
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/systems-manager/latest/userguide/maintenance-windows.html
+  why: A runbook can take a server out of a load balancer.
+- from: aws_service:systems-manager
+  to: aws_db_instance
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/systems-manager/latest/userguide/automation-aws-apis-calling.html
+  why: A runbook can call the API of RDS.
+
+# added by the second reading
+- from: aws_rds_cluster
+  to: aws_service:elastic-block-store
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraMySQL.Managing.Performance.html
+  why: Temporary files of an Aurora instance are on EBS, although its data is not.
+- from: aws_service:elastic-block-store
+  to: aws_rds_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraPostgreSQL.Managing.html
+  why: An Aurora instance reads its temporary files back from EBS.
+- from: aws_docdb_cluster
+  to: aws_service:elastic-block-store
+  want: possible
+  url: https://docs.aws.amazon.com/documentdb/latest/devguide/db-instance-nvme.html
+  why: The temporary space of a regular DocumentDB instance is on EBS.
+- from: aws_service:elastic-block-store
+  to: aws_docdb_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/documentdb/latest/devguide/db-instance-nvme.html
+  why: The temporary space of a regular DocumentDB instance is on EBS.
+- from: aws_neptune_cluster
+  to: aws_service:elastic-block-store
+  want: possible
+  url: https://docs.aws.amazon.com/neptune/latest/userguide/instance-types.html
+  why: The lookup cache of a Neptune instance is on an EBS volume.
+- from: aws_service:elastic-block-store
+  to: aws_neptune_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/neptune/latest/userguide/instance-types.html
+  why: The lookup cache of a Neptune instance is on an EBS volume.
+- from: aws_redshift_cluster
+  to: aws_service:elastic-block-store
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/redshift/latest/mgmt/working-with-clusters.html
+  why: No page read says whether the nodes use EBS, so this must not be a warning.
+- from: aws_elasticache_replication_group
+  to: aws_service:elastic-block-store
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.html
+  why: No page read says whether the nodes use EBS, so this must not be a warning.
+- from: aws_service:fargate
+  to: aws_service:elastic-block-store
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/ebs-volumes.html
+  why: ECS tasks on Fargate can use a volume.
+- from: aws_mq_broker
+  with: {engine: activemq}
+  to: aws_service:elastic-file-system
+  want: possible
+  url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/broker-storage.html
+  why: ActiveMQ brokers keep their messages on EFS unless you choose EBS.
+- from: aws_service:elastic-file-system
+  to: aws_mq_broker
+  to_with: {engine: activemq}
+  want: possible
+  url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/broker-storage.html
+  why: ActiveMQ brokers read their messages back from EFS.
+- from: aws_s3_bucket
+  to: aws_service:elastic-file-system
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-files-prereq-policies.html
+  why: S3 Files gets the events of the bucket through EventBridge.
+- from: aws_s3_bucket
+  to: aws_service:backup
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/aws-backup/latest/devguide/s3-backups.html
+  why: AWS Backup follows a bucket by its events.
+- from: aws_s3_bucket
+  to: aws_service:backup
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/aws-backup/latest/devguide/point-in-time-recovery.html
+  why: A continuous backup follows every change in the bucket.
+- from: aws_db_instance
+  to: aws_service:backup
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/aws-backup/latest/devguide/point-in-time-recovery.html
+  why: A continuous backup follows every change in the database.
+- from: aws_rds_cluster
+  to: aws_service:backup
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/aws-backup/latest/devguide/point-in-time-recovery.html
+  why: A continuous backup follows every change in the cluster.
+- from: aws_ecr_repository
+  to: aws_apprunner_service
+  want: possible
+  url: https://docs.aws.amazon.com/apprunner/latest/dg/service-source-image.html
+  why: App Runner fetches the image when you deploy.
+- from: aws_service:cloudwatch
+  to: aws_ecr_repository
+  never: [possible]
+  url: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/Subscriptions.html
+  why: A log subscription cannot deliver to a container registry.
+- from: aws_service:cloudwatch
+  to: aws_cognito_user_pool
+  never: [possible]
+  url: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/Subscriptions.html
+  why: A log subscription cannot deliver to a user pool.
+- from: aws_service:cloudwatch
+  to: aws_acm_certificate
+  purpose: log_or_export
+  never: [possible]
+  url: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/Subscriptions.html
+  why: A log subscription cannot deliver to a certificate.
+- from: aws_service:cloudtrail
+  to: aws_dynamodb_table
+  purpose: log_or_export
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-service-linked-channels.html
+  why: CloudTrail has no outbound survey, so this must not be a warning.
+- from: aws_service:x-ray
+  to: aws_lambda_function
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/xray/latest/devguide/aws-xray.html
+  why: People draw this to say that X-Ray watches the function.
+- from: aws_service:guardduty
+  to: aws_service:elastic-block-store
+  want: possible
+  url: https://docs.aws.amazon.com/guardduty/latest/ug/malware-protection.html
+  why: GuardDuty scans volumes for malware.
+- from: aws_directory_service_directory
+  to: aws_db_instance
+  to_with: {engine: db2}
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/db2-managed-active-directory.html
+  why: The directory tells a Db2 database who is signing in.
+- from: aws_lb
+  with: {load_balancer_type: network}
+  to: aws_ecr_repository
+  never: [no_documented_path, not_supported, possible]
+  url: https://docs.aws.amazon.com/mwaa/latest/userguide/configuring-custom-domain.html
+  why: AWS shows a load balancer in front of the private addresses of a VPC endpoint for other services, and says nothing about ECR.
+- from: aws_service:fsx
+  to: aws_service:transfer-family
+  want: possible
+  url: https://docs.aws.amazon.com/transfer/latest/userguide/fsx-s3-access-points.html
+  why: Users download files that are on FSx for ONTAP.
+- from: aws_acm_certificate
+  to: aws_eks_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/acm/latest/userguide/exportable-certificates-kubernetes.html
+  why: The controller in the cluster gets certificates from ACM.

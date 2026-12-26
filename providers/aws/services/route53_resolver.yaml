@@ -1,0 +1,201 @@
+# Route 53 VPC Resolver endpoints. DNS Firewall is a feature of the same Resolver, so what it sends is here too. There
+# is no outbound survey: a forwarding rule can hold the address of any DNS server. There is no inbound survey either:
+# any network the endpoint can be reached from may ask it.
+id: aws_route53_resolver_endpoint
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver.html
+      quote: Route 53 VPC Resolver responds recursively to DNS queries from AWS resources for public records, Amazon VPC-specific DNS names, and Amazon Route 53 private hosted zones, and is available by default in all VPCs.
+      checked: 2026-12-25
+
+# An inbound endpoint can also take DNS over HTTPS. That is left out on purpose: "https" here would say that any web
+# request, a webhook for example, gets an answer.
+accepts:
+  - traffic: udp
+    conditions:
+      - Only inbound endpoints take queries, and only DNS queries.
+      - The endpoint's security group must let the caller in on port 53.
+    default_port:
+      number: 53
+      sources:
+        - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-choose-vpc.html
+          quote: "Do53: DNS over port 53."
+          checked: 2026-12-25
+        - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-choose-vpc.html
+          quote: Uses either UDP or TCP to send the packets.
+          checked: 2026-12-25
+    sources:
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-choose-vpc.html
+        quote: "Do53: DNS over port 53."
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-choose-vpc.html
+        quote: Uses either UDP or TCP to send the packets.
+        checked: 2026-12-25
+  - traffic: tcp
+    conditions:
+      - Only inbound endpoints take queries, and only DNS queries.
+      - The endpoint's security group must let the caller in on port 53.
+    default_port:
+      number: 53
+      sources:
+        - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-choose-vpc.html
+          quote: "Do53: DNS over port 53."
+          checked: 2026-12-25
+        - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-choose-vpc.html
+          quote: Uses either UDP or TCP to send the packets.
+          checked: 2026-12-25
+    sources:
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-choose-vpc.html
+        quote: "Do53: DNS over port 53."
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-choose-vpc.html
+        quote: Uses either UDP or TCP to send the packets.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for Route 53 as events
+        checked: 2026-12-25
+
+connections:
+  - mechanism: private_zone_lookup
+    summary: The inbound endpoint answers questions from your network with the records of a private hosted zone.
+    to: [aws_route53_zone, aws_route53_record]
+    from: [aws_route53_zone, aws_route53_record]
+    covers_ends_because: The records of a hosted zone are what it answers with.
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for inbound endpoints.
+      - The private hosted zone must be associated with the endpoint's VPC.
+    sources:
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-overview-forward-network-to-vpc.html
+        quote: VPC Resolver returns the address to the AWS resource from the private hosted zone to the inbound endpoint.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver.html
+        quote: A VPC Resolver automatically answers DNS queries for
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver.html
+        quote: Records in private hosted zones
+        checked: 2026-12-25
+
+  - mechanism: forwarded_query
+    summary: The outbound endpoint passes questions about chosen names to the DNS servers of your own network.
+    to: [aws_dx_connection, aws_vpn_connection, aws_nat_gateway, aws_vpc_peering_connection, aws_vpc]
+    maybe_also:
+      - aws_ec2_transit_gateway
+      - aws_instance
+      - aws_directory_service_directory
+      - "accepts:udp"
+      - "accepts:tcp"
+      - "accepts:https"
+    covers_ends_because: The list names the VPC itself, another peered VPC, Direct Connect, a VPN and a NAT gateway as ways to reach the DNS servers.
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Only for outbound endpoints. Create a rule that names the domain and the DNS servers.
+      - The DNS servers must be reachable from the endpoint's subnets.
+    sources:
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-overview-DSN-queries-to-vpc.html
+        quote: Your network can include any network that is reachable from your VPC, such as the following
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-overview-DSN-queries-to-vpc.html
+        quote: An on-premises network that is connected to AWS with Direct Connect, a VPN, or a network address translation (NAT) gateway
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-forwarding-outbound-queries.html
+        quote: you need to connect your VPC to your network using Direct Connect connection, a VPN connection, or a network address translation (NAT) gateway
+        checked: 2026-12-25
+
+  - mechanism: query_from_network
+    summary: DNS servers in your own network send questions about names in AWS to the inbound endpoint.
+    from: [aws_dx_connection, aws_vpn_connection]
+    maybe_also: [aws_ec2_transit_gateway, aws_vpc_peering_connection, aws_directory_service_directory]
+    covers_ends_because: The endpoint has private addresses only, so the page asks for Direct Connect or a VPN.
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Only for inbound endpoints.
+      - Your network needs a private connection to the VPC.
+    sources:
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-forwarding-inbound-queries.html
+        quote: To forward DNS queries from your network to VPC Resolver, you create an inbound endpoint.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-forwarding-inbound-queries.html
+        quote: Those IP addresses aren't public IP addresses, so for each inbound endpoint, you need to connect your VPC to your network using either an Direct Connect connection or a VPN connection.
+        checked: 2026-12-25
+
+  - mechanism: query_logs
+    summary: Resolver writes a log of the DNS questions and answers.
+    to: ["aws_service:cloudwatch", aws_s3_bucket, aws_kinesis_firehose_delivery_stream]
+    covers_ends_because: The page lists a CloudWatch Logs log group, an S3 bucket and a Firehose delivery stream right after the quoted words.
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on query logging. It is set up for a VPC, not for one endpoint.
+    sources:
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-query-logs-choosing-target-resource.html
+        quote: You can send VPC Resolver query logs to the following AWS resources
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-query-logs.html
+        quote: Queries from on-premises resources that use an inbound Resolver endpoint.
+        checked: 2026-12-25
+
+  - mechanism: endpoint_metrics
+    summary: Resolver sends the number of forwarded questions to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/monitoring-resolver-with-cloudwatch.html
+        quote: You can use Amazon CloudWatch to monitor the number of DNS queries that are forwarded by Route 53 VPC Resolver endpoints.
+        checked: 2026-12-25
+
+  - mechanism: firewall_events
+    summary: DNS Firewall sends an event to EventBridge when a rule blocks or flags a question.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only when DNS Firewall protects the VPC.
+    sources:
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/dns-firewall-eventbridge-integration.html
+        quote: DNS Firewall generates and sends events to the EventBridge default event bus
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-route53resolver.html
+        quote: Route 53 Resolver sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: firewall_findings
+    summary: DNS Firewall sends what it finds to Security Hub.
+    to: ["aws_service:security-hub"]
+    purpose: [event, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on the integration in Security Hub.
+    sources:
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/securityhub-integration.html
+        quote: By integrating Resolver DNS Firewall with Security Hub CSPM, you can send findings from DNS Firewall to Security Hub CSPM.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls that administer the endpoint.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for Route 53 as events
+        checked: 2026-12-25

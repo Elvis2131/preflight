@@ -88,6 +88,19 @@ connections:
         quote: You can monitor web requests and web ACLs and rules using Amazon CloudWatch, which collects and processes raw data from AWS WAF and AWS Shield Advanced into readable, near real-time metrics.
         checked: 2026-12-25
 
+  - mechanism: api_call_events
+    summary: EventBridge receives an event when somebody changes the web ACL.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These events are records of API calls, which CloudTrail passes on. They are not the web requests.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-wafv2.html
+        quote: AWS WAFV2 sends service events to EventBridge via AWS CloudTrail.
+        checked: 2026-12-25
+
 closed_lists:
   - mechanisms: [web_acl_association]
     summary: AWS lists every kind of resource a web ACL can protect.
@@ -133,7 +146,7 @@ outbound_survey:
           quote: This section describes the logging options that you can choose from for your AWS WAF logs.
           checked: 2026-12-25
     events:
-      found: []
+      found: [api_call_events]
       sources:
         - url: https://docs.aws.amazon.com/waf/latest/developerguide/monitoring-cloudwatch.html
           quote: Alarms invoke actions for sustained state changes only.

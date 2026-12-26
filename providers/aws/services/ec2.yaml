@@ -1,0 +1,284 @@
+# Amazon EC2 instances. An instance runs whatever the customer installs, so it can call anything that accepts calls;
+# what each service accepts is in that service's own file. This file holds what the EC2 service does by itself, and what
+# AWS documents an instance reading. There is no inbound survey on purpose: a program on an instance can read data from
+# anywhere, so nobody can list every way data gets in.
+id: aws_instance
+
+runs_customer_code:
+  answer: true
+  conditions:
+    - The instance's role must allow the call if the other end is an AWS service.
+    - The instance's security groups and routes must let the connection out.
+  sources:
+    - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/concepts.html
+      quote: An EC2 instance is a virtual server in the AWS Cloud.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/concepts.html
+      quote: Using Amazon EC2 reduces hardware costs so you can develop and deploy applications faster.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: http
+    conditions:
+      - A program on the instance must listen on the port.
+      - The instance's security groups must let the caller in.
+    sources:
+      - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/security-group-rules-reference.html
+        quote: The following inbound rules allow HTTP and HTTPS access from any IP address.
+        checked: 2026-12-25
+  - traffic: https
+    conditions:
+      - A program on the instance must listen on the port.
+      - The instance's security groups must let the caller in.
+    sources:
+      - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/security-group-rules-reference.html
+        quote: The following inbound rules allow HTTP and HTTPS access from any IP address.
+        checked: 2026-12-25
+  - traffic: tcp
+    conditions:
+      - A program on the instance must listen on the port.
+      - The instance's security groups must let the caller in.
+    sources:
+      - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/concepts.html
+        quote: A virtual firewall that allows you to specify the protocols, ports, and source IP ranges that can reach your instances, and the destination IP ranges to which your instances can connect.
+        checked: 2026-12-25
+  - traffic: udp
+    conditions:
+      - A program on the instance must listen on the port.
+      - The instance's security groups must let the caller in.
+    sources:
+      - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/security-group-rules-reference.html
+        quote: If you've set up your EC2 instance as a DNS server, you must ensure that TCP and UDP traffic can reach your DNS server over port 53.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_RunInstances.html
+        quote: Launches the specified number of instances using an AMI for which you have permissions.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: object_download
+    summary: A program on the instance copies files from the bucket, or reads them through a mounted file system.
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - The instance's role must allow it.
+    sources:
+      - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/AmazonS3.html
+        quote: You can copy files from Amazon S3 to your instance, copy files from your instance to Amazon S3, and copy files from one Amazon S3 location to another.
+        checked: 2026-12-25
+
+  - mechanism: file_system_write
+    summary: The instance mounts the file system and writes files to it.
+    to: ["aws_service:elastic-file-system", "aws_service:fsx"]
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - Mount the file system on the instance. EFS works with Linux instances only.
+      - The file system's security group must let the instance in.
+    sources:
+      - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/AmazonEFS.html
+        quote: You can use an EFS file system as a common data source for workloads and applications running on multiple instances.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/AmazonEFS.html
+        quote: Amazon EFS provides scalable file storage for use with Amazon EC2.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/storage_fsx.html
+        quote: You can use the new launch instance wizard to automatically attach the following types of Amazon FSx file systems to your Amazon EC2 instances at launch
+        checked: 2026-12-25
+
+  - mechanism: file_system_read
+    summary: The instance mounts the file system and reads files from it.
+    from: ["aws_service:elastic-file-system", "aws_service:fsx"]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Mount the file system on the instance. EFS works with Linux instances only.
+      - The file system's security group must let the instance in.
+    sources:
+      - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/AmazonEFS.html
+        quote: You can use an EFS file system as a common data source for workloads and applications running on multiple instances.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/AmazonEFS.html
+        quote: Amazon EFS provides scalable file storage for use with Amazon EC2.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/storage_fsx.html
+        quote: You can use the new launch instance wizard to automatically attach the following types of Amazon FSx file systems to your Amazon EC2 instances at launch
+        checked: 2026-12-25
+
+  - mechanism: block_storage
+    summary: The instance keeps its disks on EBS volumes.
+    to: ["aws_service:elastic-block-store"]
+    from: ["aws_service:elastic-block-store"]
+    maybe_also: []
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The volume must be in the same Availability Zone as the instance.
+    sources:
+      - url: https://docs.aws.amazon.com/ebs/latest/userguide/what-is-ebs.html
+        quote: Amazon EBS volumes — These are storage volumes that you attach to Amazon EC2 instances.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/ebs/latest/userguide/ebs-volumes.html
+        quote: The volume and instance must be in the same Availability Zone.
+        checked: 2026-12-25
+
+  - mechanism: image_store
+    summary: EC2 stores a machine image in the bucket, and can restore it from there.
+    to: [aws_s3_bucket]
+    from: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Start a store or restore task for the image.
+    sources:
+      - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ami-store-restore.html
+        quote: You can store an Amazon Machine Image (AMI) in an Amazon S3 bucket, copy the AMI to another S3 bucket, and then restore it from the S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: usage_export
+    summary: EC2 writes Spot usage or capacity data to the bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Subscribe to the Spot data feed or create a Capacity Manager export.
+    sources:
+      - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/spot-data-feeds.html
+        quote: This data feed is sent to an Amazon S3 bucket that you specify when you subscribe to the data feed.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/exporting-cm-data.html
+        quote: You can export capacity data from EC2 Capacity Manager to Amazon S3 to enable further analysis
+        checked: 2026-12-25
+
+  - mechanism: instance_metrics
+    summary: EC2 sends the instance's metrics to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - EC2 sends metrics by itself. Logs need the CloudWatch agent on the instance.
+    sources:
+      - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/using-cloudwatch.html
+        quote: By default, Amazon EC2 sends metric data to CloudWatch in 5-minute periods.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/using-cloudwatch.html
+        quote: Install and configure the CloudWatch agent using the Amazon EC2 console to add additional metrics
+        checked: 2026-12-25
+
+  - mechanism: instance_events
+    summary: EC2 sends an event to EventBridge when an instance changes state or a Spot interruption is coming.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the instance, not about what your program does.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-ec2.html
+        quote: Amazon EC2 sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls that administer the instance.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/monitor-with-cloudtrail.html
+        quote: CloudTrail captures all Amazon EC2 API calls as events.
+        checked: 2026-12-25
+
+  - mechanism: volume_encryption_key
+    summary: The instance's volumes are encrypted with a KMS key.
+    to: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on encryption for the volumes.
+    sources:
+      - url: https://docs.aws.amazon.com/ebs/latest/userguide/ebs-encryption.html
+        quote: Amazon EBS encryption uses AWS KMS keys when creating encrypted volumes and snapshots.
+        checked: 2026-12-25
+
+  - mechanism: aws_backup
+    summary: AWS Backup takes and keeps backups of the instance and its volumes.
+    to: ["aws_service:backup"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add the instance to a backup plan.
+    sources:
+      - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/concepts.html
+        quote: AWS Backup Automate backing up your Amazon EC2 instances and the Amazon EBS volumes attached to them.
+        checked: 2026-12-25
+
+  - mechanism: management_agent
+    summary: An agent on the instance asks Systems Manager for work and reports back.
+    to: ["aws_service:systems-manager"]
+    purpose: [administration, request, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The agent must be running and must reach Systems Manager over HTTPS.
+      - The instance's role must allow it.
+    sources:
+      - url: https://docs.aws.amazon.com/systems-manager/latest/userguide/ssm-agent.html
+        quote: The agent processes requests from the Systems Manager service in the AWS Cloud, and then runs them as specified in the request.
+        checked: 2026-12-25
+
+  - mechanism: managed_by_agent
+    summary: Systems Manager runs commands on the instance through its agent.
+    from: ["aws_service:systems-manager"]
+    purpose: [administration, request]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - The agent must be running and must reach Systems Manager over HTTPS.
+      - The instance's role must allow it.
+    sources:
+      - url: https://docs.aws.amazon.com/systems-manager/latest/userguide/ssm-agent.html
+        quote: SSM Agent makes it possible for Systems Manager to update, manage, and configure these resources.
+        checked: 2026-12-25
+
+  - mechanism: directory_join
+    summary: The instance joins a managed directory's domain, so people sign in with their directory accounts.
+    to: [aws_directory_service_directory]
+    signs_in: true
+    covers_ends_because: The page is part of the AWS Directory Service guide, and the directory it joins is an AWS Managed Microsoft AD.
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The instance must reach the directory over the network.
+    sources:
+      - url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/ms_ad_join_instance.html
+        quote: You can seamlessly join an Amazon EC2 instance to your Active Directory domain when the instance is launched.
+        checked: 2026-12-25
+
+  - mechanism: certificate_export
+    summary: A certificate exported from Certificate Manager is installed on the instance.
+    from: [aws_acm_certificate]
+    maybe_also: []
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: customer_code
+    conditions:
+      - The certificate must be exportable, and you install it on the instance yourself.
+    sources:
+      - url: https://docs.aws.amazon.com/acm/latest/userguide/acm-exportable-certificates.html
+        quote: AWS Certificate Manager exportable public certificates lets you provision, manage, and deploy SSL/TLS certificates anywhere - including Amazon EC2 instances, containers, and on-premises hosts.
+        checked: 2026-12-25

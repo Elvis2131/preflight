@@ -101,12 +101,13 @@ connections:
   - mechanism: log_subscription
     summary: A subscription sends matching log events on as they arrive.
     to:
-      - "accepts:https"
       - aws_kinesis_firehose_delivery_stream
       - aws_kinesis_stream
       - {service: aws_lambda_function, when: any}
       - aws_opensearch_domain
-    covers_ends_because: The quote names each service, and any HTTPS endpoint that takes OpenTelemetry logs.
+    # Any address can be named, but something behind it has to understand OTLP logs.
+    maybe_also: ["accepts:https"]
+    covers_ends_because: The quote names each service.
     purpose: [event, log_or_export]
     opened_by: service_side
     sent_by: service

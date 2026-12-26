@@ -1,0 +1,1957 @@
+# Messaging, events, workflow and streaming: written from the AWS pages before the records. The rows that say only
+# what an answer must never be are there to catch a survey, in any file, that missed something.
+
+# SNS
+- from: aws_sns_topic
+  to: aws_sqs_queue
+  want: possible
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-sqs-as-subscriber.html
+  why: A queue can subscribe to a topic.
+- from: aws_sns_topic
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-lambda-as-subscriber.html
+  why: SNS invokes a subscribed function.
+- from: aws_sns_topic
+  to: aws_kinesis_firehose_delivery_stream
+  want: possible
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-firehose-as-subscriber.html
+  why: A Firehose stream can subscribe to a topic.
+- from: aws_sns_topic
+  to: aws_service:q-developer-in-chat-applications
+  want: possible
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-destinations.html
+  why: It is on the list of destinations.
+- from: aws_sns_topic
+  to: aws_service:end-user-messaging-sms
+  want: possible
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-mobile-phone-number-as-subscriber.html
+  why: AWS End User Messaging SMS delivers the text messages SNS sends.
+- from: aws_sns_topic
+  to: aws_service:cloudwatch
+  want: possible
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-topic-attributes.html
+  why: SNS writes delivery status logs to CloudWatch Logs.
+- from: aws_sns_topic
+  to: aws_service:cloudtrail
+  want: possible
+  url: https://docs.aws.amazon.com/sns/latest/dg/logging-using-cloudtrail.html
+  why: CloudTrail records calls to SNS.
+- from: aws_sns_topic
+  to: aws_service:x-ray
+  want: possible
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-active-tracing.html
+  why: Active tracing sends trace data to X-Ray.
+- from: aws_sns_topic
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-server-side-encryption.html
+  why: Topic encryption uses a KMS key.
+- from: aws_sns_topic
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/sns/latest/dg/sms_stats_usage.html
+  why: SNS writes a daily SMS usage report to a bucket.
+- from: aws_sns_topic
+  to: aws_instance
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-http-https-endpoint-as-subscriber.html
+  why: Any public web address can subscribe, and a program on a server can be one.
+- from: aws_sns_topic
+  to: aws_lb
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-http-https-endpoint-as-subscriber.html
+  why: Any public web address can subscribe, and a load balancer has one.
+- from: aws_sns_topic
+  to: aws_api_gateway_rest_api
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-http-https-endpoint-as-subscriber.html
+  why: Any public web address can subscribe, and an API has one.
+- from: aws_sns_topic
+  to: aws_wafv2_web_acl
+  purpose: event
+  want: not_supported
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-destinations.html
+  why: AWS lists every destination, and a web ACL is not one and answers at no web address.
+- from: aws_lambda_function
+  to: aws_sns_topic
+  want: possible
+  url: https://docs.aws.amazon.com/sns/latest/api/API_Publish.html
+  why: Code can publish to a topic.
+- from: aws_sqs_queue
+  to: aws_sns_topic
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-target.html
+  why: A queue never sends messages by itself, but an EventBridge pipe can read it and publish each message to a standard topic.
+- from: aws_lb
+  to: aws_sns_topic
+  want: possible
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-networking-content-delivery.html
+  why: AWS lists Elastic Load Balancing as an event source, through CloudWatch alarms.
+- from: aws_dynamodb_table
+  to: aws_sns_topic
+  want: possible
+  url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/eventbridge-for-dynamodb.html
+  why: Changes to a table reach a topic through its stream and an EventBridge pipe. The SNS page names DynamoDB only for maintenance of a DAX cluster.
+- from: aws_service:athena
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-analytics.html
+  why: AWS lists it as an event source for topics.
+- from: aws_service:data-pipeline
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-analytics.html
+  why: AWS lists it as an event source for topics.
+- from: aws_redshift_cluster
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-analytics.html
+  why: AWS lists it as an event source for topics.
+- from: aws_cloudwatch_event_bus
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-application-integration.html
+  why: AWS lists it as an event source for topics.
+- from: aws_sfn_state_machine
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-application-integration.html
+  why: AWS lists it as an event source for topics.
+- from: aws_service:billing-and-cost-management
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-billing-cost-management.html
+  why: AWS lists it as an event source for topics.
+- from: aws_service:chime
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-business-applications.html
+  why: AWS lists it as an event source for topics.
+- from: aws_service:chime-sdk
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-business-applications.html
+  why: AWS lists it as an event source for topics.
+- from: aws_autoscaling_group
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-compute.html
+  why: AWS lists it as an event source for topics.
+- from: aws_service:ec2-image-builder
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-compute.html
+  why: AWS lists it as an event source for topics.
+- from: aws_elastic_beanstalk_environment
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-compute.html
+  why: AWS lists it as an event source for topics.
+- from: aws_lightsail_instance
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-compute.html
+  why: AWS lists it as an event source for topics.
+- from: aws_service:connect-customer
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-customer-engagement.html
+  why: AWS lists it as an event source for topics.
+- from: aws_service:end-user-messaging-sms
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-customer-engagement.html
+  why: AWS lists it as an event source for topics.
+- from: aws_service:simple-email-service
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-customer-engagement.html
+  why: AWS lists it as an event source for topics.
+- from: aws_service:database-migration-service
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-database.html
+  why: AWS lists it as an event source for topics.
+- from: aws_elasticache_replication_group
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-database.html
+  why: AWS lists it as an event source for topics.
+- from: aws_neptune_cluster
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-database.html
+  why: AWS lists it as an event source for topics.
+- from: aws_db_instance
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-database.html
+  why: AWS lists it as an event source for topics.
+- from: aws_service:codebuild
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-developer-tools.html
+  why: AWS lists it as an event source for topics.
+- from: aws_service:codedeploy
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-developer-tools.html
+  why: AWS lists it as an event source for topics.
+- from: aws_service:codeguru
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-developer-tools.html
+  why: AWS lists it as an event source for topics.
+- from: aws_service:codepipeline
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-developer-tools.html
+  why: AWS lists it as an event source for topics.
+- from: aws_gamelift_fleet
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-game-development.html
+  why: AWS lists it as an event source for topics.
+- from: aws_service:iot-core
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-iot.html
+  why: AWS lists it as an event source for topics.
+- from: aws_service:iot-device-defender
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-iot.html
+  why: AWS lists it as an event source for topics.
+- from: aws_service:iot-greengrass
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-iot.html
+  why: AWS lists it as an event source for topics.
+- from: aws_service:devops-guru
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-machine-learning.html
+  why: AWS lists it as an event source for topics.
+- from: aws_service:rekognition
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-machine-learning.html
+  why: AWS lists it as an event source for topics.
+- from: aws_service:sagemaker-ai
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-machine-learning.html
+  why: AWS lists it as an event source for topics.
+- from: aws_service:cloudformation
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-management-governance.html
+  why: AWS lists it as an event source for topics.
+- from: aws_service:cloudtrail
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-management-governance.html
+  why: AWS lists it as an event source for topics.
+- from: aws_service:cloudwatch
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-management-governance.html
+  why: AWS lists it as an event source for topics.
+- from: aws_service:config
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-management-governance.html
+  why: AWS lists it as an event source for topics.
+- from: aws_service:control-tower
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-management-governance.html
+  why: AWS lists it as an event source for topics.
+- from: aws_service:license-manager
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-management-governance.html
+  why: AWS lists it as an event source for topics.
+- from: aws_service:service-catalog
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-management-governance.html
+  why: AWS lists it as an event source for topics.
+- from: aws_service:systems-manager
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-management-governance.html
+  why: AWS lists it as an event source for topics.
+- from: aws_service:snowball-edge
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-migration-transfer.html
+  why: AWS lists it as an event source for topics.
+- from: aws_api_gateway_rest_api
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-networking-content-delivery.html
+  why: AWS lists it as an event source for topics.
+- from: aws_cloudfront_distribution
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-networking-content-delivery.html
+  why: AWS lists it as an event source for topics.
+- from: aws_route53_record
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-networking-content-delivery.html
+  why: AWS lists it as an event source for topics.
+- from: aws_vpc_endpoint
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-networking-content-delivery.html
+  why: AWS lists it as an event source for topics.
+- from: aws_dx_connection
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-networking-content-delivery.html
+  why: AWS lists it as an event source for topics.
+- from: aws_directory_service_directory
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-security-identity-compliance.html
+  why: AWS lists it as an event source for topics.
+- from: aws_service:guardduty
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-security-identity-compliance.html
+  why: AWS lists it as an event source for topics.
+- from: aws_service:inspector
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-security-identity-compliance.html
+  why: AWS lists it as an event source for topics.
+- from: aws_service:security-hub
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-security-identity-compliance.html
+  why: AWS lists it as an event source for topics.
+- from: aws_service:backup
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-storage.html
+  why: AWS lists it as an event source for topics.
+- from: aws_service:elastic-file-system
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-storage.html
+  why: AWS lists it as an event source for topics.
+- from: aws_glacier_vault
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-storage.html
+  why: AWS lists it as an event source for topics.
+- from: aws_s3_bucket
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-storage.html
+  why: AWS lists it as an event source for topics.
+- from: aws_sns_topic
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/sns/latest/dg/sns-firehose-as-subscriber.html
+  why: AWS describes this for storing every message of a topic.
+
+# EventBridge
+- from: aws_cloudwatch_event_bus
+  to: aws_api_gateway_rest_api
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+  why: It is on the list of targets of a rule.
+- from: aws_cloudwatch_event_bus
+  to: aws_service:appsync
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+  why: It is on the list of targets of a rule.
+- from: aws_cloudwatch_event_bus
+  to: aws_batch_job_definition
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+  why: It is on the list of targets of a rule.
+- from: aws_cloudwatch_event_bus
+  to: aws_service:cloudwatch
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+  why: It is on the list of targets of a rule.
+- from: aws_cloudwatch_event_bus
+  to: aws_service:codebuild
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+  why: It is on the list of targets of a rule.
+- from: aws_cloudwatch_event_bus
+  to: aws_service:codepipeline
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+  why: It is on the list of targets of a rule.
+- from: aws_cloudwatch_event_bus
+  to: aws_service:ec2-image-builder
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+  why: It is on the list of targets of a rule.
+- from: aws_cloudwatch_event_bus
+  to: aws_ecs_task_definition
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+  why: It is on the list of targets of a rule.
+- from: aws_cloudwatch_event_bus
+  to: aws_ecs_service
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+  why: It is on the list of targets of a rule.
+- from: aws_cloudwatch_event_bus
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+  why: It is on the list of targets of a rule.
+- from: aws_cloudwatch_event_bus
+  to: aws_glue_job
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+  why: It is on the list of targets of a rule.
+- from: aws_cloudwatch_event_bus
+  to: aws_service:systems-manager-incident-manager
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+  why: It is on the list of targets of a rule.
+- from: aws_cloudwatch_event_bus
+  to: aws_kinesis_stream
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+  why: It is on the list of targets of a rule.
+- from: aws_cloudwatch_event_bus
+  to: aws_lambda_function
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+  why: It is on the list of targets of a rule.
+- from: aws_cloudwatch_event_bus
+  to: aws_redshift_cluster
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+  why: It is on the list of targets of a rule.
+- from: aws_cloudwatch_event_bus
+  to: aws_service:sagemaker-ai
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+  why: It is on the list of targets of a rule.
+- from: aws_cloudwatch_event_bus
+  to: aws_sns_topic
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+  why: It is on the list of targets of a rule.
+- from: aws_cloudwatch_event_bus
+  to: aws_sqs_queue
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+  why: It is on the list of targets of a rule.
+- from: aws_cloudwatch_event_bus
+  to: aws_sfn_state_machine
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+  why: It is on the list of targets of a rule.
+- from: aws_cloudwatch_event_bus
+  to: aws_service:systems-manager
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+  why: It is on the list of targets of a rule.
+- from: aws_cloudwatch_event_bus
+  to: aws_msk_cluster
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-target-msk.html
+  why: A subscriber on a Custom Event Bus can write to a Kafka topic.
+- from: aws_cloudwatch_event_bus
+  to: aws_dynamodb_table
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+  why: Not a target of a rule or a pipe, but the page says a subscriber on a Custom Event Bus can write an item to a table.
+- from: aws_cloudwatch_event_bus
+  to: aws_s3_bucket
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+  why: The same page says a subscriber can put an object in a bucket.
+- from: aws_cloudwatch_event_bus
+  to: aws_timestreamwrite_table
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-target.html
+  why: A pipe can write to a Timestream for LiveAnalytics table.
+- from: aws_cloudwatch_event_bus
+  to: aws_instance
+  purpose: event
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-api-destinations.html
+  why: An API destination calls any HTTPS address, and a program on a server can answer at one.
+- from: aws_cloudwatch_event_bus
+  to: aws_instance
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+  why: A rule can reboot, stop or terminate an instance.
+- from: aws_cloudwatch_event_bus
+  to: aws_lb
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html
+  why: AWS gives an application behind a load balancer as the example of a private address to call.
+- from: aws_cloudwatch_event_bus
+  to: aws_dynamodb_table
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+  why: The page names PutItem as an action that a subscriber can call.
+- from: aws_cloudwatch_event_bus
+  to: aws_service:bedrock-agentcore
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+  why: AgentCore is one of the five services the page names as working.
+- from: aws_cloudwatch_event_bus
+  to: aws_kms_key
+  purpose: event
+  never: [possible, no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+  why: AWS blocks some services and actions and does not list them, so a service the page does not name stays open.
+- from: aws_cloudwatch_event_bus
+  to: aws_cloudwatch_event_bus
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-bus-to-bus.html
+  why: One bus can be the target of another.
+- from: aws_cloudwatch_event_bus
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-encryption-event-bus-cmkey.html
+  why: A bus can use your key.
+- from: aws_cloudwatch_event_bus
+  to: aws_secretsmanager_secret
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-target-connection.html
+  why: A connection keeps its credentials in a secret.
+- from: aws_cloudwatch_event_bus
+  to: aws_service:cloudtrail
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/logging-using-cloudtrail.html
+  why: CloudTrail records calls to EventBridge.
+- from: aws_kinesis_stream
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-source.html
+  why: It is on the list of sources for a pipe.
+- from: aws_mq_broker
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-source.html
+  why: It is on the list of sources for a pipe.
+- from: aws_msk_cluster
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-source.html
+  why: It is on the list of sources for a pipe.
+- from: aws_sqs_queue
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-source.html
+  why: It is on the list of sources for a pipe.
+- from: aws_dynamodb_table
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-source.html
+  why: It is on the list of sources for a pipe.
+- from: aws_lambda_function
+  to: aws_cloudwatch_event_bus
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/APIReference/API_PutEvents.html
+  why: Code can put events on a bus.
+
+# Step Functions
+- from: aws_sfn_state_machine
+  to: aws_api_gateway_rest_api
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/connect-api-gateway.html
+  why: AWS has a page for a workflow step that calls this service.
+- from: aws_sfn_state_machine
+  to: aws_service:athena
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/connect-athena.html
+  why: AWS has a page for a workflow step that calls this service.
+- from: aws_sfn_state_machine
+  to: aws_batch_job_definition
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/connect-batch.html
+  why: AWS has a page for a workflow step that calls this service.
+- from: aws_sfn_state_machine
+  to: aws_service:bedrock
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/connect-bedrock.html
+  why: AWS has a page for a workflow step that calls this service.
+- from: aws_sfn_state_machine
+  to: aws_service:codebuild
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/connect-codebuild.html
+  why: AWS has a page for a workflow step that calls this service.
+- from: aws_sfn_state_machine
+  to: aws_dynamodb_table
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/connect-ddb.html
+  why: AWS has a page for a workflow step that calls this service.
+- from: aws_sfn_state_machine
+  to: aws_ecs_task_definition
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/connect-ecs.html
+  why: AWS has a page for a workflow step that calls this service.
+- from: aws_sfn_state_machine
+  to: aws_eks_cluster
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/connect-eks.html
+  why: AWS has a page for a workflow step that calls this service.
+- from: aws_sfn_state_machine
+  to: aws_emr_cluster
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/connect-emr.html
+  why: AWS has a page for a workflow step that calls this service.
+- from: aws_sfn_state_machine
+  to: aws_cloudwatch_event_bus
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/connect-eventbridge.html
+  why: AWS has a page for a workflow step that calls this service.
+- from: aws_sfn_state_machine
+  to: aws_glue_job
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/connect-glue.html
+  why: AWS has a page for a workflow step that calls this service.
+- from: aws_sfn_state_machine
+  to: aws_lambda_function
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/connect-lambda.html
+  why: AWS has a page for a workflow step that calls this service.
+- from: aws_sfn_state_machine
+  to: aws_service:elemental-mediaconvert
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/connect-mediaconvert.html
+  why: AWS has a page for a workflow step that calls this service.
+- from: aws_sfn_state_machine
+  to: aws_service:sagemaker-ai
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/connect-sagemaker.html
+  why: AWS has a page for a workflow step that calls this service.
+- from: aws_sfn_state_machine
+  to: aws_sns_topic
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/connect-sns.html
+  why: AWS has a page for a workflow step that calls this service.
+- from: aws_sfn_state_machine
+  to: aws_sqs_queue
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/connect-sqs.html
+  why: AWS has a page for a workflow step that calls this service.
+- from: aws_sfn_state_machine
+  to: aws_sfn_state_machine
+  want: possible
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/concepts-nested-workflows.html
+  why: A workflow can start another one.
+- from: aws_sfn_state_machine
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/input-output-resultwriter.html
+  why: A large map run can write its results to a bucket.
+- from: aws_s3_bucket
+  to: aws_sfn_state_machine
+  want: possible
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/input-output-itemreader.html
+  why: A large map run can read its items from a bucket.
+- from: aws_sfn_state_machine
+  to: aws_db_instance
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/supported-services-awssdk.html
+  why: A step can call API actions of RDS.
+- from: aws_sfn_state_machine
+  to: aws_instance
+  purpose: request
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/concepts-activities.html
+  why: A program on an instance can ask for the next task.
+- from: aws_sfn_state_machine
+  to: aws_ecs_service
+  purpose: request
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/call-https-apis.html
+  why: A step can call an HTTPS API, including a private one in a VPC.
+- from: aws_sfn_state_machine
+  to: aws_lb
+  to_with: {load_balancer_type: application}
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html
+  why: A step uses an EventBridge connection, which can reach an application behind a load balancer.
+- from: aws_sfn_state_machine
+  to: aws_service:cloudwatch
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/cw-logs.html
+  why: A workflow can write its history to CloudWatch Logs.
+- from: aws_sfn_state_machine
+  to: aws_service:x-ray
+  want: possible
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/concepts-xray-tracing.html
+  why: A workflow sends its traces to X-Ray.
+- from: aws_sfn_state_machine
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/encryption-at-rest.html
+  why: A state machine can use your key.
+- from: aws_sfn_state_machine
+  to: aws_secretsmanager_secret
+  want: possible
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/call-https-apis.html
+  why: The credentials of an HTTP step are kept in a secret.
+- from: aws_sfn_state_machine
+  to: aws_service:cloudtrail
+  want: possible
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/procedure-cloud-trail.html
+  why: CloudTrail records calls to Step Functions.
+- from: aws_sfn_state_machine
+  to: aws_kinesis_stream
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/supported-services-awssdk.html
+  why: Kinesis is on the list of services a step can call.
+- from: aws_sfn_state_machine
+  to: aws_kinesis_firehose_delivery_stream
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/supported-services-awssdk.html
+  why: Firehose is on the list of services a step can call.
+- from: aws_sfn_state_machine
+  to: aws_secretsmanager_secret
+  purpose: request
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/supported-services-awssdk.html
+  why: Secrets Manager is on the list of services a step can call.
+- from: aws_api_gateway_rest_api
+  to: aws_sfn_state_machine
+  purpose: request
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/tutorial-api-gateway.html
+  why: API Gateway can start an execution.
+- from: aws_cloudwatch_event_bus
+  to: aws_sfn_state_machine
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+  why: A state machine can be the target of a rule.
+- from: aws_lambda_function
+  to: aws_sfn_state_machine
+  want: possible
+  url: https://docs.aws.amazon.com/step-functions/latest/apireference/API_StartExecution.html
+  why: Code can start an execution.
+- from: aws_sqs_queue
+  to: aws_sfn_state_machine
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/eb-pipes-integration.html
+  why: A queue does not start a workflow by itself, but the SQS guide says EventBridge Pipes connect a queue to Step Functions. No code is needed.
+- from: aws_dynamodb_table
+  to: aws_sfn_state_machine
+  want: possible
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/connect-ddb.html
+  why: A step can read an item from a table.
+- from: aws_dynamodb_table
+  to: aws_sfn_state_machine
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/eventbridge-for-dynamodb.html
+  why: A change in a table does not start a workflow by itself, but an EventBridge pipe reads the table's stream and starts one. No code is needed.
+- from: aws_sqs_queue
+  to: aws_sfn_state_machine
+  purpose: request
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/supported-services-awssdk.html
+  why: A step can call the API of SQS to receive messages.
+- from: aws_sfn_state_machine
+  to: aws_ecs_service
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/connect-ecs.html
+  why: The palette calls this Amazon ECS. A step starts a task there, as an EventBridge rule does.
+
+# Kinesis Data Streams
+- from: aws_kinesis_stream
+  to: aws_emr_cluster
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/streams/latest/dev/using-other-services-emr.html
+  why: An EMR cluster can read a stream.
+- from: aws_kinesis_stream
+  to: aws_glue_job
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/streams/latest/dev/using-other-services-glue.html
+  why: A Glue streaming job can read a stream.
+- from: aws_kinesis_stream
+  to: aws_redshift_cluster
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/streams/latest/dev/using-other-services-redshift.html
+  why: Redshift can load a stream into a view.
+- from: aws_kinesis_stream
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/streams/latest/dev/using-other-services-ev-pipes.html
+  why: A pipe can read a stream.
+- from: aws_kinesis_stream
+  to: aws_lambda_function
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/streams/latest/dev/lambda-consumer.html
+  why: A function can process the records of a stream.
+- from: aws_kinesis_stream
+  to: aws_kinesisanalyticsv2_application
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/streams/latest/dev/kda-consumer.html
+  why: A Flink application can read a stream.
+- from: aws_kinesis_stream
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/streams/latest/dev/kdf-consumer.html
+  why: Firehose can read a stream.
+- from: aws_kinesis_stream
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/streams/latest/dev/data-delivery-s3.html
+  why: A stream can deliver straight to a bucket. This is newer than most examples, which use Firehose.
+- from: aws_kinesis_stream
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/streams/latest/dev/data-delivery-st.html
+  why: It can also keep an Iceberg table up to date.
+- from: aws_kinesis_stream
+  to: aws_instance
+  purpose: event
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/streams/latest/dev/building-consumers.html
+  why: A program on an instance can read the stream.
+- from: aws_kinesis_stream
+  to: aws_ecs_service
+  purpose: event
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/streams/latest/dev/building-consumers.html
+  why: A container can read the stream.
+- from: aws_kinesis_stream
+  to: aws_dynamodb_table
+  purpose: event
+  never: [possible, not_supported]
+  url: https://docs.aws.amazon.com/streams/latest/dev/building-consumers.html
+  why: A stream does not write to a table. Something has to read the stream and write the item.
+- from: aws_kinesis_stream
+  to: aws_opensearch_domain
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/configure-client-kinesis.html
+  why: OpenSearch Ingestion can read a stream.
+- from: aws_kinesis_stream
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/streams/latest/dev/what-is-sse.html
+  why: A stream can use your key.
+- from: aws_kinesis_stream
+  to: aws_service:cloudwatch
+  want: possible
+  url: https://docs.aws.amazon.com/streams/latest/dev/monitoring-with-cloudwatch.html
+  why: Kinesis sends metrics to CloudWatch.
+- from: aws_kinesis_stream
+  to: aws_service:cloudtrail
+  want: possible
+  url: https://docs.aws.amazon.com/streams/latest/dev/logging-using-cloudtrail.html
+  why: CloudTrail records calls to the stream.
+- from: aws_dynamodb_table
+  to: aws_kinesis_stream
+  want: possible
+  url: https://docs.aws.amazon.com/streams/latest/dev/using-other-services-ddb.html
+  why: The page says this service can write to a stream.
+- from: aws_service:cloudwatch
+  to: aws_kinesis_stream
+  want: possible
+  url: https://docs.aws.amazon.com/streams/latest/dev/using-other-services-cw-logs.html
+  why: The page says this service can write to a stream.
+- from: aws_cloudwatch_event_bus
+  to: aws_kinesis_stream
+  want: possible
+  url: https://docs.aws.amazon.com/streams/latest/dev/using-other-services-eventbridges.html
+  why: The page says this service can write to a stream.
+- from: aws_db_instance
+  with: {engine: oracle-ee}
+  to: aws_kinesis_stream
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/streams/latest/dev/using-other-services-rds.html
+  why: RDS can send a record of database activity to a stream.
+- from: aws_amplify_app
+  to: aws_kinesis_stream
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/streams/latest/dev/using-other-services-amplify.html
+  why: The page says this service can write to a stream.
+- from: aws_rds_cluster
+  to: aws_kinesis_stream
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/streams/latest/dev/using-other-services-aurora.html
+  why: The page says this service can write to a stream.
+- from: aws_cloudfront_distribution
+  to: aws_kinesis_stream
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/streams/latest/dev/using-other-services-CloudFront.html
+  why: The page says this service can write to a stream.
+- from: aws_service:connect-customer
+  to: aws_kinesis_stream
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/streams/latest/dev/using-other-services-connect.html
+  why: The page says this service can write to a stream.
+- from: aws_service:database-migration-service
+  to: aws_kinesis_stream
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/streams/latest/dev/using-other-services-migration.html
+  why: The page says this service can write to a stream.
+- from: aws_service:iot-core
+  to: aws_kinesis_stream
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/streams/latest/dev/using-other-services-iot-core.html
+  why: The page says this service can write to a stream.
+- from: aws_service:pinpoint
+  to: aws_kinesis_stream
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/streams/latest/dev/using-other-services-pinpoint.html
+  why: The page says this service can write to a stream.
+- from: aws_lambda_function
+  to: aws_kinesis_stream
+  want: possible
+  url: https://docs.aws.amazon.com/streams/latest/dev/developing-producers-with-sdk.html
+  why: Code can write to a stream.
+- from: aws_s3_bucket
+  to: aws_kinesis_stream
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/EventBridge.html
+  why: A stream is not one of the four destinations S3 sends events to, but EventBridge is, and one of its rules can put them on a stream.
+- from: aws_kinesis_stream
+  to: aws_lambda_function
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/streams/latest/dev/introduction.html
+  why: Processing logs is the first use the page gives for a stream, and the reader is a program of yours.
+- from: aws_dynamodb_table
+  to: aws_kinesis_stream
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/kds.html
+  why: The page says changes to the table are replicated to the stream.
+
+# Firehose
+- from: aws_kinesis_firehose_delivery_stream
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/firehose/latest/dev/create-name.html
+  why: S3 is on the list of destinations.
+- from: aws_kinesis_firehose_delivery_stream
+  to: aws_redshift_cluster
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/firehose/latest/dev/create-name.html
+  why: Redshift is on the list of destinations.
+- from: aws_kinesis_firehose_delivery_stream
+  to: aws_opensearch_domain
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/firehose/latest/dev/create-name.html
+  why: OpenSearch is on the list of destinations.
+- from: aws_kinesis_firehose_delivery_stream
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/firehose/latest/dev/data-transformation.html
+  why: Firehose can call a function to change each record before it delivers it.
+- from: aws_kinesis_firehose_delivery_stream
+  to: aws_glue_job
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/firehose/latest/dev/record-format-conversion.html
+  why: The schema for format conversion is kept in the Glue Data Catalog.
+- from: aws_kinesis_firehose_delivery_stream
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/firehose/latest/dev/encryption.html
+  why: A Firehose stream can use your key.
+- from: aws_kinesis_firehose_delivery_stream
+  to: aws_secretsmanager_secret
+  want: possible
+  url: https://docs.aws.amazon.com/firehose/latest/dev/using-secrets-manager.html
+  why: The credentials of a destination can be kept in a secret.
+- from: aws_kinesis_firehose_delivery_stream
+  to: aws_service:cloudwatch
+  want: possible
+  url: https://docs.aws.amazon.com/firehose/latest/dev/monitoring-with-cloudwatch-logs.html
+  why: Firehose writes its errors to CloudWatch Logs.
+- from: aws_kinesis_firehose_delivery_stream
+  to: aws_service:cloudtrail
+  want: possible
+  url: https://docs.aws.amazon.com/firehose/latest/dev/monitoring-using-cloudtrail.html
+  why: CloudTrail records calls to Firehose.
+- from: aws_kinesis_firehose_delivery_stream
+  to: aws_instance
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/firehose/latest/dev/create-destination.html
+  why: Firehose can send records to an HTTPS address, and a program on a server can answer at one.
+- from: aws_kinesis_firehose_delivery_stream
+  to: aws_api_gateway_rest_api
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/firehose/latest/dev/create-destination.html
+  why: Firehose can send records to an HTTPS address, and an API can answer at one.
+- from: aws_kinesis_firehose_delivery_stream
+  to: aws_dynamodb_table
+  never: [possible]
+  url: https://docs.aws.amazon.com/firehose/latest/dev/create-name.html
+  why: DynamoDB is not on the list of destinations.
+- from: aws_kinesis_stream
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/firehose/latest/dev/writing-with-kinesis-streams.html
+  why: A stream can be the source.
+- from: aws_msk_cluster
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/firehose/latest/dev/writing-with-msk.html
+  why: A Kafka topic can be the source.
+- from: aws_lambda_function
+  to: aws_kinesis_firehose_delivery_stream
+  want: possible
+  url: https://docs.aws.amazon.com/firehose/latest/dev/create-name.html
+  why: It is on the list of services that can send data straight to Firehose.
+- from: aws_service:cloudwatch
+  to: aws_kinesis_firehose_delivery_stream
+  want: possible
+  url: https://docs.aws.amazon.com/firehose/latest/dev/create-name.html
+  why: It is on the list of services that can send data straight to Firehose.
+- from: aws_cloudwatch_event_bus
+  to: aws_kinesis_firehose_delivery_stream
+  want: possible
+  url: https://docs.aws.amazon.com/firehose/latest/dev/create-name.html
+  why: It is on the list of services that can send data straight to Firehose.
+- from: aws_sns_topic
+  to: aws_kinesis_firehose_delivery_stream
+  want: possible
+  url: https://docs.aws.amazon.com/firehose/latest/dev/create-name.html
+  why: It is on the list of services that can send data straight to Firehose.
+- from: aws_wafv2_web_acl
+  to: aws_kinesis_firehose_delivery_stream
+  want: possible
+  url: https://docs.aws.amazon.com/firehose/latest/dev/create-name.html
+  why: It is on the list of services that can send data straight to Firehose.
+- from: aws_service:iot-core
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: log_or_export
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/firehose/latest/dev/create-name.html
+  why: It is on the list of services that can send data straight to Firehose.
+- from: aws_service:simple-email-service
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: log_or_export
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/firehose/latest/dev/create-name.html
+  why: It is on the list of services that can send data straight to Firehose.
+- from: aws_api_gateway_rest_api
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: log_or_export
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/firehose/latest/dev/create-name.html
+  why: It is on the list of services that can send data straight to Firehose.
+- from: aws_service:pinpoint
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: log_or_export
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/firehose/latest/dev/create-name.html
+  why: It is on the list of services that can send data straight to Firehose.
+- from: aws_msk_cluster
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: log_or_export
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/firehose/latest/dev/create-name.html
+  why: It is on the list of services that can send data straight to Firehose.
+- from: aws_route53_resolver_endpoint
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: log_or_export
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/firehose/latest/dev/create-name.html
+  why: It is on the list of services that can send data straight to Firehose.
+- from: aws_networkfirewall_firewall
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: log_or_export
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/firehose/latest/dev/create-name.html
+  why: It is on the list of services that can send data straight to Firehose.
+- from: aws_elasticache_replication_group
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: log_or_export
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/firehose/latest/dev/create-name.html
+  why: It is on the list of services that can send data straight to Firehose.
+- from: aws_ec2_transit_gateway
+  to: aws_kinesis_firehose_delivery_stream
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/vpc/latest/tgw/flow-logs-firehose.html
+  why: Transit gateway flow logs can go to Firehose.
+- from: aws_s3_bucket
+  to: aws_kinesis_firehose_delivery_stream
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/ServerLogs.html
+  why: Server access logs can be delivered to Firehose.
+- from: aws_s3_bucket
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/AWS-logs-destinations-table.html
+  why: The table of log sources says yes under Firehose for S3 server access logs.
+- from: aws_db_instance
+  with: {engine: mysql}
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: replication
+  never: [possible, not_supported]
+  url: https://docs.aws.amazon.com/firehose/latest/dev/history.html
+  why: Firehose could read a database in a preview. The page says AWS removed that in September 2025.
+
+# MSK
+- from: aws_msk_cluster
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/msk/latest/developerguide/msk-data-delivery-s3.html
+  why: A cluster with Express brokers can deliver a topic straight to a bucket.
+- from: aws_msk_cluster
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/msk/latest/developerguide/msk-logging.html
+  why: Broker logs can go to a bucket.
+- from: aws_msk_cluster
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/msk/latest/developerguide/msk-logging.html
+  why: Broker logs can go to Firehose.
+- from: aws_msk_cluster
+  to: aws_service:cloudwatch
+  want: possible
+  url: https://docs.aws.amazon.com/msk/latest/developerguide/msk-logging.html
+  why: Broker logs can go to CloudWatch Logs.
+- from: aws_msk_cluster
+  to: aws_lambda_function
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/msk/latest/developerguide/integrations-lambda.html
+  why: A function can process the messages of a topic.
+- from: aws_msk_cluster
+  to: aws_redshift_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/msk/latest/developerguide/integrations-redshift.html
+  why: Redshift can load a topic into a view.
+- from: aws_msk_cluster
+  to: aws_service:athena
+  want: possible
+  url: https://docs.aws.amazon.com/msk/latest/developerguide/integrations-athena.html
+  why: Athena can query a topic.
+- from: aws_msk_cluster
+  to: aws_kinesisanalyticsv2_application
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/managed-flink/latest/java/how-sources.html
+  why: A Flink application can read a topic.
+- from: aws_msk_cluster
+  to: aws_glue_job
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/glue/latest/dg/add-job-streaming.html
+  why: A Glue streaming job can read a topic.
+- from: aws_msk_cluster
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/msk/latest/developerguide/eb-pipes-integration.html
+  why: A pipe can read a topic, and a connector can send its messages to a bus.
+- from: aws_msk_cluster
+  to: aws_msk_cluster
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/msk/latest/developerguide/msk-replicator.html
+  why: MSK Replicator copies one cluster to another.
+- from: aws_msk_cluster
+  to: aws_secretsmanager_secret
+  want: possible
+  url: https://docs.aws.amazon.com/msk/latest/developerguide/msk-password-howitworks.html
+  why: Sign-in credentials are kept in a secret.
+- from: aws_msk_cluster
+  to: aws_acmpca_certificate_authority
+  want: possible
+  url: https://docs.aws.amazon.com/msk/latest/developerguide/msk-authentication.html
+  why: Checking client certificates needs a private certificate authority.
+- from: aws_msk_cluster
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/msk/latest/developerguide/msk-encryption.html
+  why: A cluster can use your key.
+- from: aws_msk_cluster
+  to: aws_service:managed-service-for-prometheus
+  want: possible
+  url: https://docs.aws.amazon.com/msk/latest/developerguide/open-monitoring.html
+  why: Metrics can go to Prometheus.
+- from: aws_msk_cluster
+  to: aws_service:cloudtrail
+  want: possible
+  url: https://docs.aws.amazon.com/msk/latest/developerguide/logging-API-using-cloudtrail.html
+  why: CloudTrail records calls to MSK.
+- from: aws_msk_cluster
+  to: aws_dynamodb_table
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/msk/latest/developerguide/msk-connect.html
+  why: A connector can copy a topic to another system. AWS does not list them all.
+- from: aws_msk_cluster
+  to: aws_db_instance
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/msk/latest/developerguide/msk-connect.html
+  why: A connector can copy a topic to a database.
+- from: aws_msk_cluster
+  to: aws_opensearch_domain
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/msk/latest/developerguide/msk-connect.html
+  why: A connector can copy a topic to a search index.
+- from: aws_msk_cluster
+  to: aws_instance
+  purpose: event
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/msk/latest/developerguide/produce-consume.html
+  why: A program on an instance can read a topic.
+- from: aws_rds_cluster
+  with: {engine: aurora-mysql}
+  to: aws_msk_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/msk/latest/developerguide/mkc-debeziumsource-connector-example.html
+  why: A connector can copy the changes of an Aurora MySQL database to a topic.
+- from: aws_db_instance
+  to: aws_msk_cluster
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/msk/latest/developerguide/msk-connect.html
+  why: A connector can copy the changes of a database to a topic.
+- from: aws_lambda_function
+  to: aws_msk_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/msk/latest/developerguide/port-info.html
+  why: Code can write to a topic.
+- from: aws_cloudwatch_event_bus
+  to: aws_msk_cluster
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-target-msk.html
+  why: A subscriber on a Custom Event Bus can write to a topic.
+- from: aws_service:database-migration-service
+  to: aws_msk_cluster
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Target.Kafka.html
+  why: DMS can write to a Kafka topic.
+
+# Amazon MQ
+- from: aws_mq_broker
+  with: {engine: ActiveMQ}
+  to: aws_lambda_function
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/lambda/latest/dg/with-mq.html
+  why: A function can process the messages of a broker.
+- from: aws_mq_broker
+  with: {engine: ActiveMQ}
+  to: aws_service:cloudwatch
+  want: possible
+  url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/welcome.html
+  why: Metrics go to CloudWatch every minute.
+- from: aws_mq_broker
+  with: {engine: ActiveMQ}
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/data-protection.html
+  why: A broker can use your key.
+- from: aws_mq_broker
+  with: {engine: RabbitMQ}
+  to: aws_lambda_function
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/lambda/latest/dg/with-mq.html
+  why: A function can process the messages of a broker.
+- from: aws_mq_broker
+  with: {engine: RabbitMQ}
+  to: aws_service:cloudwatch
+  want: possible
+  url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/welcome.html
+  why: Metrics go to CloudWatch every minute.
+- from: aws_mq_broker
+  with: {engine: RabbitMQ}
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/data-protection.html
+  why: A broker can use your key.
+- from: aws_mq_broker
+  to: aws_lambda_function
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/lambda/latest/dg/with-mq.html
+  why: The answer is the same for both engines.
+- from: aws_mq_broker
+  to: aws_service:cloudwatch
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/configure-logging-monitoring-activemq.html
+  why: Broker logs can go to CloudWatch Logs.
+- from: aws_mq_broker
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-mq.html
+  why: A pipe can read a queue on a broker.
+- from: aws_mq_broker
+  with: {engine: ActiveMQ}
+  to: aws_mq_broker
+  to_with: {engine: ActiveMQ}
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/network-of-brokers.html
+  why: ActiveMQ brokers can pass messages to each other.
+- from: aws_mq_broker
+  with: {engine: ActiveMQ}
+  to: aws_mq_broker
+  to_with: {engine: ActiveMQ}
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/crdr-for-active-mq.html
+  why: ActiveMQ can keep a copy in another Region.
+- from: aws_mq_broker
+  with: {engine: RabbitMQ}
+  to: aws_mq_broker
+  to_with: {engine: RabbitMQ}
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/rabbitmq-basic-elements-plugins.html
+  why: A shovel moves messages from one RabbitMQ broker to another.
+- from: aws_mq_broker
+  with: {engine: RabbitMQ}
+  to: aws_cognito_user_pool
+  want: possible
+  url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/oauth-tutorial.html
+  why: AWS shows how to let Cognito users sign in to RabbitMQ.
+- from: aws_mq_broker
+  with: {engine: ActiveMQ}
+  to: aws_directory_service_directory
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/security-authentication-authorization.html
+  why: ActiveMQ can check passwords with an LDAP server, such as Active Directory.
+- from: aws_mq_broker
+  with: {engine: RabbitMQ}
+  to: aws_secretsmanager_secret
+  want: possible
+  url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/arn-support-rabbitmq-configuration.html
+  why: RabbitMQ keeps the passwords and private keys it uses in secrets.
+- from: aws_mq_broker
+  to: aws_instance
+  purpose: event
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-working-java-example.html
+  why: A program on an instance can receive messages.
+- from: aws_mq_broker
+  to: aws_service:cloudtrail
+  want: possible
+  url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/security-logging-monitoring-cloudtrail.html
+  why: CloudTrail records calls to Amazon MQ.
+- from: aws_mq_broker
+  to: aws_dynamodb_table
+  purpose: event
+  never: [possible, not_supported]
+  url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/welcome.html
+  why: Nothing on these pages says a broker writes to a table.
+- from: aws_lambda_function
+  to: aws_mq_broker
+  want: possible
+  url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-basic-elements.html
+  why: Code can send messages to a broker.
+- from: aws_ecs_service
+  to: aws_mq_broker
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-basic-elements.html
+  why: A container can send messages to a broker.
+
+# Managed Service for Apache Flink
+- from: aws_kinesisanalyticsv2_application
+  to: aws_kinesis_stream
+  want: possible
+  url: https://docs.aws.amazon.com/managed-flink/latest/java/how-sinks.html
+  why: An application can write to a stream.
+- from: aws_kinesisanalyticsv2_application
+  to: aws_msk_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/managed-flink/latest/java/how-sinks.html
+  why: An application can write to a topic.
+- from: aws_kinesisanalyticsv2_application
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/managed-flink/latest/java/how-sinks.html
+  why: An application can write objects to a bucket.
+- from: aws_kinesisanalyticsv2_application
+  to: aws_kinesis_firehose_delivery_stream
+  want: possible
+  url: https://docs.aws.amazon.com/managed-flink/latest/java/how-sinks.html
+  why: An application can write to Firehose.
+- from: aws_kinesisanalyticsv2_application
+  to: aws_dynamodb_table
+  want: possible
+  url: https://docs.aws.amazon.com/managed-flink/latest/java/how-sinks.html
+  why: The page names DynamoDB among the services an application can write to.
+- from: aws_kinesisanalyticsv2_application
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/streams/latest/dev/kda-consumer.html
+  why: An application can pass its results to a function.
+- from: aws_kinesisanalyticsv2_application
+  to: aws_sqs_queue
+  want: possible
+  url: https://docs.aws.amazon.com/managed-flink/latest/java/how-connectors.html
+  why: Code in the application can send messages to a queue.
+- from: aws_kinesisanalyticsv2_application
+  to: aws_opensearch_domain
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/managed-flink/latest/java/how-flink-connectors.html
+  why: There is a connector for OpenSearch.
+- from: aws_kinesisanalyticsv2_application
+  to: aws_service:bedrock
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/msk/latest/developerguide/ai-vector-embedding-integration-learn-more.html
+  why: AWS has a ready-made application that calls Bedrock.
+- from: aws_kinesisanalyticsv2_application
+  to: aws_db_instance
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/managed-flink/latest/java/vpc.html
+  why: An application in your VPC can reach a database.
+- from: aws_kinesisanalyticsv2_application
+  to: aws_glue_job
+  want: possible
+  url: https://docs.aws.amazon.com/managed-flink/latest/java/how-zeppelin-glue.html
+  why: A Studio notebook keeps its table definitions in Glue.
+- from: aws_kinesisanalyticsv2_application
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/managed-flink/latest/java/key-management-flink.html
+  why: An application can use your key.
+- from: aws_kinesisanalyticsv2_application
+  to: aws_service:cloudwatch
+  want: possible
+  url: https://docs.aws.amazon.com/managed-flink/latest/java/cloudwatch-logs.html
+  why: An application writes logs and metrics to CloudWatch.
+- from: aws_kinesisanalyticsv2_application
+  to: aws_service:cloudtrail
+  want: possible
+  url: https://docs.aws.amazon.com/managed-flink/latest/java/logging-using-cloudtrail.html
+  why: CloudTrail records calls to the service.
+- from: aws_s3_bucket
+  to: aws_kinesisanalyticsv2_application
+  want: possible
+  url: https://docs.aws.amazon.com/managed-flink/latest/java/snapshots-import-export.html
+  why: An application can start from a savepoint in a bucket, and can read files.
+- from: aws_dynamodb_table
+  to: aws_kinesisanalyticsv2_application
+  want: possible
+  url: https://docs.aws.amazon.com/managed-flink/latest/java/how-connectors.html
+  why: There is a connector for DynamoDB Streams.
+- from: aws_sns_topic
+  to: aws_kinesisanalyticsv2_application
+  never: [possible]
+  url: https://docs.aws.amazon.com/managed-flink/latest/java/how-sources.html
+  why: An application reads its sources. It does not answer web calls.
+- from: aws_db_instance
+  to: aws_kinesisanalyticsv2_application
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/managed-flink/latest/java/how-async.html
+  why: An application can look up rows in a database.
+
+# SES
+- from: aws_service:simple-email-service
+  to: aws_sns_topic
+  want: possible
+  url: https://docs.aws.amazon.com/ses/latest/dg/event-publishing-add-event-destination.html
+  why: SNS is on the list of places for sending events.
+- from: aws_service:simple-email-service
+  to: aws_kinesis_firehose_delivery_stream
+  want: possible
+  url: https://docs.aws.amazon.com/ses/latest/dg/event-publishing-add-event-destination.html
+  why: Firehose is on the list of places for sending events.
+- from: aws_service:simple-email-service
+  to: aws_cloudwatch_event_bus
+  want: possible
+  url: https://docs.aws.amazon.com/ses/latest/dg/event-publishing-add-event-destination.html
+  why: EventBridge is on the list of places for sending events.
+- from: aws_service:simple-email-service
+  to: aws_service:cloudwatch
+  want: possible
+  url: https://docs.aws.amazon.com/ses/latest/dg/event-publishing-add-event-destination.html
+  why: CloudWatch is on the list of places for sending events.
+- from: aws_service:simple-email-service
+  to: aws_service:pinpoint
+  never: [possible, no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/pinpoint/latest/userguide/welcome.html
+  why: The SES page still lists Pinpoint, but AWS ended support for it on October 30, 2026.
+- from: aws_db_instance
+  with: {engine: sqlserver}
+  to: aws_service:simple-email-service
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/SQLServer.DBMail.html
+  why: Database Mail can send the result of a query, which is how a report leaves the database.
+- from: aws_service:simple-email-service
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/ses/latest/dg/receiving-email-action-lambda.html
+  why: A received email can start a function.
+- from: aws_service:simple-email-service
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/ses/latest/dg/receiving-email-action-s3.html
+  why: A received email can be stored in a bucket.
+- from: aws_service:simple-email-service
+  to: aws_service:workmail
+  want: possible
+  url: https://docs.aws.amazon.com/ses/latest/dg/receiving-email-action-workmail.html
+  why: A received email can go to WorkMail.
+- from: aws_service:simple-email-service
+  to: aws_service:bedrock-agentcore
+  want: possible
+  url: https://docs.aws.amazon.com/ses/latest/dg/autonomous-replies-how-it-works.html
+  why: An agent can write the reply to an email.
+- from: aws_service:simple-email-service
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/ses/latest/dg/encryption-rest.html
+  why: An archive can use your key.
+- from: aws_service:simple-email-service
+  to: aws_secretsmanager_secret
+  want: possible
+  url: https://docs.aws.amazon.com/ses/latest/dg/eb-ingress-auth.html
+  why: The password for incoming email can be kept in a secret.
+- from: aws_service:simple-email-service
+  to: aws_service:cloudtrail
+  want: possible
+  url: https://docs.aws.amazon.com/ses/latest/dg/logging-using-cloudtrail.html
+  why: CloudTrail records calls to SES.
+- from: aws_service:simple-email-service
+  to: aws_sns_topic
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/ses/latest/dg/configure-sns-notifications.html
+  why: SES can tell a topic about bounces and complaints.
+- from: aws_service:simple-email-service
+  to: aws_route53_record
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/ses/latest/dg/send-email-authentication-dkim-easy.html
+  why: SES can create the DNS records for a domain in Route 53.
+- from: aws_service:simple-email-service
+  to: aws_instance
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/ses/latest/dg/eb-relay.html
+  why: SES can pass email on to a mail server.
+- from: aws_service:simple-email-service
+  to: aws_dynamodb_table
+  purpose: event
+  never: [possible]
+  url: https://docs.aws.amazon.com/ses/latest/dg/receiving-email-action.html
+  why: Writing to a table is not one of the actions for a received email.
+- from: aws_s3_bucket
+  to: aws_service:simple-email-service
+  want: possible
+  url: https://docs.aws.amazon.com/ses/latest/dg/sending-email-list-management.html
+  why: SES can load a contact list from a bucket.
+- from: aws_lambda_function
+  to: aws_service:simple-email-service
+  want: possible
+  url: https://docs.aws.amazon.com/ses/latest/dg/send-email-api.html
+  why: Code can send email.
+- from: aws_sfn_state_machine
+  to: aws_service:simple-email-service
+  want: possible
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/supported-services-awssdk.html
+  why: SES is on the list of services a workflow step can call.
+- from: aws_ecs_service
+  to: aws_service:simple-email-service
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/ses/latest/dg/send-email-smtp.html
+  why: A program in a container can send email over SMTP.
+- from: aws_cognito_user_pool
+  to: aws_service:simple-email-service
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-email.html
+  why: Cognito can send its messages with SES.
+- from: aws_db_instance
+  with: {engine: oracle}
+  to: aws_service:simple-email-service
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Oracle.Concepts.ONA.html
+  why: PL/SQL in an Oracle database can send email through SES.
+- from: aws_db_instance
+  to: aws_service:simple-email-service
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Oracle.Concepts.ONA.html
+  why: Some engines can send email, so an arrow with no engine must not be warned about.
+
+# AppFlow
+- from: aws_service:appflow
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/appflow/latest/userguide/s3.html
+  why: S3 can be the source or the destination.
+- from: aws_s3_bucket
+  to: aws_service:appflow
+  want: possible
+  url: https://docs.aws.amazon.com/appflow/latest/userguide/s3.html
+  why: S3 can be the source or the destination.
+- from: aws_service:appflow
+  to: aws_redshift_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/appflow/latest/userguide/redshift.html
+  why: Redshift can be a destination.
+- from: aws_redshift_cluster
+  to: aws_service:appflow
+  purpose: log_or_export
+  never: [possible, not_supported]
+  url: https://docs.aws.amazon.com/appflow/latest/userguide/redshift.html
+  why: The page says no for the Redshift connector, but a connector of your own could still read it.
+- from: aws_service:appflow
+  to: aws_db_instance
+  to_with: {engine: postgres}
+  want: possible
+  url: https://docs.aws.amazon.com/appflow/latest/userguide/connectors-amazon-rds-postgres-sql.html
+  why: RDS for PostgreSQL can be a destination.
+- from: aws_db_instance
+  with: {engine: postgres}
+  to: aws_service:appflow
+  want: possible
+  url: https://docs.aws.amazon.com/appflow/latest/userguide/connectors-jdbc.html
+  why: The RDS connector cannot read, but the JDBC connector can.
+- from: aws_service:appflow
+  to: aws_db_instance
+  to_with: {engine: sqlserver}
+  never: [possible, not_supported]
+  url: https://docs.aws.amazon.com/appflow/latest/userguide/connectors-jdbc.html
+  why: The JDBC connector has drivers for MySQL and PostgreSQL only.
+- from: aws_service:appflow
+  to: aws_service:connect-customer
+  want: possible
+  url: https://docs.aws.amazon.com/appflow/latest/userguide/connectors-amazon-connect.html
+  why: Customer profiles can be a destination.
+- from: aws_service:appflow
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/appflow/latest/userguide/EventBridge.html
+  why: Salesforce events can go to a bus.
+- from: aws_service:appflow
+  to: aws_glue_job
+  want: possible
+  url: https://docs.aws.amazon.com/appflow/latest/userguide/flows-catalog.html
+  why: AppFlow can add what it wrote to the Glue Data Catalog.
+- from: aws_service:appflow
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/appflow/1.0/APIReference/API_RegisterConnector.html
+  why: A connector of your own runs as a function.
+- from: aws_service:appflow
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/appflow/latest/userguide/data-protection.html
+  why: A flow can use your key.
+- from: aws_service:appflow
+  to: aws_secretsmanager_secret
+  want: possible
+  url: https://docs.aws.amazon.com/appflow/latest/userguide/data-protection.html
+  why: AppFlow keeps the credentials of each connection in Secrets Manager.
+- from: aws_service:appflow
+  to: aws_service:cloudwatch
+  want: possible
+  url: https://docs.aws.amazon.com/appflow/latest/userguide/monitoring-cloudwatch.html
+  why: AppFlow sends metrics to CloudWatch.
+- from: aws_service:appflow
+  to: aws_service:cloudtrail
+  want: possible
+  url: https://docs.aws.amazon.com/appflow/latest/userguide/appflow-cloudtrail-logs.html
+  why: CloudTrail records calls to AppFlow.
+- from: aws_service:appflow
+  to: aws_dynamodb_table
+  never: [possible, not_supported]
+  url: https://docs.aws.amazon.com/appflow/latest/userguide/app-specific.html
+  why: DynamoDB is not on the list of connectors, but a connector of your own could write to it.
+- from: aws_sqs_queue
+  to: aws_service:appflow
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/appflow/1.0/APIReference/API_RegisterConnector.html
+  why: A connector of your own can read any source.
+- from: aws_dynamodb_table
+  to: aws_service:appflow
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/appflow/1.0/APIReference/API_RegisterConnector.html
+  why: A connector of your own can read any source.
+
+# Simple Workflow Service
+- from: aws_service:simple-workflow-service
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/amazonswf/latest/developerguide/lambda-task.html
+  why: A Lambda task runs a function directly.
+- from: aws_lambda_function
+  to: aws_service:simple-workflow-service
+  want: possible
+  url: https://docs.aws.amazon.com/amazonswf/latest/developerguide/swf-dg-start-workflow-exec.html
+  why: Any application can start a workflow.
+- from: aws_service:simple-workflow-service
+  to: aws_service:simple-workflow-service
+  want: possible
+  url: https://docs.aws.amazon.com/amazonswf/latest/developerguide/swf-dev-adv-child-workflows.html
+  why: A workflow can start a child workflow.
+- from: aws_service:simple-workflow-service
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/amazonswf/latest/developerguide/ev-events.html
+  why: Status changes go to the default bus.
+- from: aws_cloudwatch_event_bus
+  to: aws_service:simple-workflow-service
+  purpose: event
+  never: [possible, no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/scheduler/latest/UserGuide/managing-targets-universal.html
+  why: EventBridge can call the API of many services, but no page says that SWF is one of them.
+- from: aws_service:simple-workflow-service
+  to: aws_service:user-notifications
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/amazonswf/latest/developerguide/using-user-notifications-swf.html
+  why: User Notifications can tell people about SWF events.
+- from: aws_service:simple-workflow-service
+  to: aws_service:cloudwatch
+  want: possible
+  url: https://docs.aws.amazon.com/amazonswf/latest/developerguide/cw-metrics.html
+  why: SWF sends metrics to CloudWatch.
+- from: aws_service:simple-workflow-service
+  to: aws_service:cloudtrail
+  want: possible
+  url: https://docs.aws.amazon.com/amazonswf/latest/developerguide/ct-logging.html
+  why: CloudTrail records calls to SWF.
+- from: aws_service:simple-workflow-service
+  to: aws_instance
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/amazonswf/latest/developerguide/swf-dg-develop-activity.html
+  why: A worker on an instance can ask SWF for tasks.
+- from: aws_service:simple-workflow-service
+  to: aws_ecs_service
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/amazonswf/latest/developerguide/swf-dg-develop-activity.html
+  why: A worker in a container can ask SWF for tasks.
+- from: aws_instance
+  to: aws_service:simple-workflow-service
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/amazonswf/latest/developerguide/swf-dg-start-workflow-exec.html
+  why: Any application can start a workflow.
+- from: aws_service:simple-workflow-service
+  to: aws_dynamodb_table
+  never: [possible, not_supported]
+  url: https://docs.aws.amazon.com/amazonswf/latest/apireference/API_Decision.html
+  why: No decision writes to DynamoDB. A worker has to do it.
+- from: aws_service:simple-workflow-service
+  to: aws_sqs_queue
+  never: [possible, not_supported]
+  url: https://docs.aws.amazon.com/amazonswf/latest/apireference/API_Decision.html
+  why: No decision sends a message to a queue. A worker has to do it.
+- from: aws_service:simple-workflow-service
+  to: aws_sns_topic
+  never: [possible, not_supported]
+  url: https://docs.aws.amazon.com/amazonswf/latest/apireference/API_Decision.html
+  why: No decision publishes to a topic. A rule on the event bus can pass on status events.
+- from: aws_service:simple-workflow-service
+  to: aws_sfn_state_machine
+  never: [possible, not_supported]
+  url: https://docs.aws.amazon.com/amazonswf/latest/apireference/API_Decision.html
+  why: No decision starts a state machine.
+- from: aws_kinesis_stream
+  to: aws_service:simple-workflow-service
+  never: [possible, not_supported]
+  url: https://docs.aws.amazon.com/amazonswf/latest/developerguide/swf-dev-actors.html
+  why: SWF does not read streams. Its actors call it.
+- from: aws_s3_bucket
+  to: aws_service:simple-workflow-service
+  purpose: event
+  never: [possible]
+  url: https://docs.aws.amazon.com/amazonswf/latest/developerguide/swf-dev-actors.html
+  why: A bucket cannot start a workflow by itself.
+
+# Managed Workflows for Apache Airflow
+- from: aws_mwaa_environment
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/mwaa/latest/userguide/what-is-mwaa.html
+  why: S3 is on the list of integrations.
+- from: aws_mwaa_environment
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/mwaa/latest/userguide/what-is-mwaa.html
+  why: Lambda is on the list of integrations.
+- from: aws_mwaa_environment
+  to: aws_dynamodb_table
+  want: possible
+  url: https://docs.aws.amazon.com/mwaa/latest/userguide/what-is-mwaa.html
+  why: DynamoDB is on the list of integrations.
+- from: aws_mwaa_environment
+  to: aws_sqs_queue
+  want: possible
+  url: https://docs.aws.amazon.com/mwaa/latest/userguide/what-is-mwaa.html
+  why: SQS is on the list of integrations.
+- from: aws_mwaa_environment
+  to: aws_sns_topic
+  want: possible
+  url: https://docs.aws.amazon.com/mwaa/latest/userguide/what-is-mwaa.html
+  why: SNS is on the list of integrations.
+- from: aws_mwaa_environment
+  to: aws_kinesis_firehose_delivery_stream
+  want: possible
+  url: https://docs.aws.amazon.com/mwaa/latest/userguide/what-is-mwaa.html
+  why: Firehose is on the list of integrations.
+- from: aws_mwaa_environment
+  to: aws_redshift_cluster
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/mwaa/latest/userguide/what-is-mwaa.html
+  why: Redshift is on the list of integrations.
+- from: aws_mwaa_environment
+  to: aws_glue_job
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/mwaa/latest/userguide/what-is-mwaa.html
+  why: Glue is on the list of integrations.
+- from: aws_mwaa_environment
+  to: aws_service:athena
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/mwaa/latest/userguide/what-is-mwaa.html
+  why: Athena is on the list of integrations.
+- from: aws_mwaa_environment
+  to: aws_ecs_service
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/mwaa/latest/userguide/what-is-mwaa.html
+  why: A task can start containers on ECS.
+- from: aws_mwaa_environment
+  to: aws_db_instance
+  to_with: {engine: sqlserver}
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/mwaa/latest/userguide/samples-sql-server.html
+  why: A task can query a SQL Server database in RDS.
+- from: aws_db_instance
+  with: {engine: sqlserver}
+  to: aws_mwaa_environment
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/mwaa/latest/userguide/samples-sql-server.html
+  why: A task can read rows from RDS.
+- from: aws_mwaa_environment
+  to: aws_mwaa_environment
+  want: possible
+  url: https://docs.aws.amazon.com/mwaa/latest/userguide/samples-invoke-dag.html
+  why: A DAG in one environment can start a DAG in another.
+- from: aws_s3_bucket
+  to: aws_mwaa_environment
+  want: possible
+  url: https://docs.aws.amazon.com/mwaa/latest/userguide/configuring-dag-folder.html
+  why: The environment copies its DAGs from a bucket.
+- from: aws_lambda_function
+  to: aws_mwaa_environment
+  want: possible
+  url: https://docs.aws.amazon.com/mwaa/latest/userguide/samples-lambda.html
+  why: A function can start a DAG.
+- from: aws_cloudwatch_event_bus
+  to: aws_mwaa_environment
+  purpose: event
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/mwaa/latest/userguide/access-mwaa-apache-airflow-rest-api.html
+  why: Workflows can start in response to events from other systems, through the API.
+- from: aws_lb
+  with: {load_balancer_type: application}
+  to: aws_mwaa_environment
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/mwaa/latest/userguide/configuring-custom-domain.html
+  why: A load balancer can stand in front of a private web server.
+- from: aws_mwaa_environment
+  to: aws_service:cloudwatch
+  want: possible
+  url: https://docs.aws.amazon.com/mwaa/latest/userguide/monitoring-airflow.html
+  why: Logs and metrics go to CloudWatch.
+- from: aws_mwaa_environment
+  to: aws_service:cloudtrail
+  want: possible
+  url: https://docs.aws.amazon.com/mwaa/latest/userguide/monitoring-cloudtrail.html
+  why: CloudTrail records calls to MWAA.
+- from: aws_mwaa_environment
+  to: aws_kms_key
+  want: possible
+  url: https://docs.aws.amazon.com/mwaa/latest/userguide/custom-keys-certs.html
+  why: An environment can use your key.
+- from: aws_mwaa_environment
+  to: aws_secretsmanager_secret
+  want: possible
+  url: https://docs.aws.amazon.com/mwaa/latest/userguide/connections-secrets-manager.html
+  why: Airflow can keep its connections in Secrets Manager.
+- from: aws_mwaa_environment
+  to: aws_ssoadmin_permission_set
+  want: possible
+  url: https://docs.aws.amazon.com/mwaa/latest/userguide/identity-center-integration.html
+  why: People can sign in through IAM Identity Center.

@@ -1,0 +1,241 @@
+# AWS Batch jobs. The containers are the customer's, so a job can call anything that accepts calls. This file holds what
+# Batch does by itself: pull images, fetch secrets, send logs and events. There is no inbound survey on purpose: a job
+# can read data from anywhere.
+id: aws_batch_job_definition
+
+runs_customer_code:
+  answer: true
+  conditions:
+    - The job role must allow the call if the other end is an AWS service.
+    - The security groups and routes of the compute environment must let the connection out.
+  sources:
+    - url: https://docs.aws.amazon.com/batch/latest/userguide/jobs.html
+      quote: Jobs can be invoked as containerized applications that run on Amazon ECS container instances in an ECS cluster.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller's role must allow submitting jobs.
+    sources:
+      - url: https://docs.aws.amazon.com/batch/latest/APIReference/API_SubmitJob.html
+        quote: Submits an AWS Batch job from a job definition.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/batch/latest/userguide/logging-using-cloudtrail.html
+        quote: The calls captured include calls from the AWS Batch console and code calls to the AWS Batch API operations.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: image_pull
+    summary: The job pulls its container image from the registry when it starts.
+    to: [aws_ecr_repository]
+    covers_ends_because: Amazon ECR is Amazon Elastic Container Registry.
+    purpose: [request, administration]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The job's execution role must allow it.
+      - "The compute environment needs a route to the registry: the internet, a NAT gateway or a VPC endpoint."
+    sources:
+      - url: https://docs.aws.amazon.com/batch/latest/userguide/job_definition_parameters.html
+        quote: Images in Amazon ECR repositories use the full registry/repository:[tag] naming convention.
+        checked: 2026-12-25
+
+  - mechanism: image_pull_received
+    summary: The registry sends the container image to the job when it starts.
+    from: [aws_ecr_repository]
+    covers_ends_because: Amazon ECR is Amazon Elastic Container Registry.
+    purpose: [request, administration]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - The job's execution role must allow it.
+      - "The compute environment needs a route to the registry: the internet, a NAT gateway or a VPC endpoint."
+    sources:
+      - url: https://docs.aws.amazon.com/batch/latest/userguide/job_definition_parameters.html
+        quote: Images in Amazon ECR repositories use the full registry/repository:[tag] naming convention.
+        checked: 2026-12-25
+
+  - mechanism: secret_injection
+    summary: Batch fetches the secret when the job starts and gives it to the container.
+    to: [aws_secretsmanager_secret, "aws_service:systems-manager"]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The job's execution role must allow it.
+    sources:
+      - url: https://docs.aws.amazon.com/batch/latest/userguide/specifying-sensitive-data-secrets.html
+        quote: you can inject sensitive data into your jobs by storing your sensitive data in AWS Secrets Manager secrets and then referencing them in your job definition
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/batch/latest/userguide/specifying-sensitive-data-parameters.html
+        quote: you can inject sensitive data into your containers by storing your sensitive data in AWS Systems Manager Parameter Store parameters and then referencing them in your container definition
+        checked: 2026-12-25
+
+  - mechanism: secret_injection_received
+    summary: Batch puts the secret into the container when the job starts.
+    from: [aws_secretsmanager_secret, "aws_service:systems-manager"]
+    purpose: [request]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - The job's execution role must allow it.
+    sources:
+      - url: https://docs.aws.amazon.com/batch/latest/userguide/specifying-sensitive-data-secrets.html
+        quote: you can inject sensitive data into your jobs by storing your sensitive data in AWS Secrets Manager secrets and then referencing them in your job definition
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/batch/latest/userguide/specifying-sensitive-data-parameters.html
+        quote: you can inject sensitive data into your containers by storing your sensitive data in AWS Systems Manager Parameter Store parameters and then referencing them in your container definition
+        checked: 2026-12-25
+
+  - mechanism: shared_files
+    summary: The job writes files to a shared file system that it mounts.
+    to: ["aws_service:elastic-file-system"]
+    maybe_also: ["aws_service:fsx"]
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - Name the file system as a volume in the job definition.
+      - The file system's security group must let the job in.
+    sources:
+      - url: https://docs.aws.amazon.com/batch/latest/userguide/efs-volumes.html
+        quote: Amazon Elastic File System (Amazon EFS) provides simple, scalable file storage for use with your AWS Batch jobs.
+        checked: 2026-12-25
+
+  - mechanism: shared_files_received
+    summary: The job reads files from a shared file system that it mounts.
+    from: ["aws_service:elastic-file-system"]
+    maybe_also: ["aws_service:fsx"]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Name the file system as a volume in the job definition.
+      - The file system's security group must let the job in.
+    sources:
+      - url: https://docs.aws.amazon.com/batch/latest/userguide/efs-volumes.html
+        quote: Amazon Elastic File System (Amazon EFS) provides simple, scalable file storage for use with your AWS Batch jobs.
+        checked: 2026-12-25
+
+  - mechanism: mounted_bucket
+    summary: The job writes objects as files through S3 Files.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - Set up an S3 Files file system for the bucket and name it as a volume in the job definition.
+      - The job must reach the file system's mount target in the VPC, and its security group must let the job in.
+    sources:
+      - url: https://docs.aws.amazon.com/batch/latest/userguide/s3files-volumes.html
+        quote: you can define S3 Files volumes in your job definitions so that your containers can read and write Amazon S3 data using standard file operations
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/batch/latest/userguide/s3files-volumes.html
+        quote: The mount target security group must allow inbound NFS traffic (TCP port 2049) from the compute environment security group.
+        checked: 2026-12-25
+
+  - mechanism: mounted_bucket_received
+    summary: The job reads objects as files through S3 Files.
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Set up an S3 Files file system for the bucket and name it as a volume in the job definition.
+      - The job must reach the file system's mount target in the VPC, and its security group must let the job in.
+    sources:
+      - url: https://docs.aws.amazon.com/batch/latest/userguide/s3files-volumes.html
+        quote: you can define S3 Files volumes in your job definitions so that your containers can read and write Amazon S3 data using standard file operations
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/batch/latest/userguide/s3files-volumes.html
+        quote: The mount target security group must allow inbound NFS traffic (TCP port 2049) from the compute environment security group.
+        checked: 2026-12-25
+
+  - mechanism: job_logs
+    summary: The job's output goes to CloudWatch Logs.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - This is the default. Another log driver sends the output elsewhere.
+      - The job's execution role must allow it.
+    sources:
+      - url: https://docs.aws.amazon.com/batch/latest/userguide/using_awslogs.html
+        quote: By default, AWS Batch enables the awslogs log driver to send log information to CloudWatch Logs.
+        checked: 2026-12-25
+
+  - mechanism: container_insights
+    summary: Processor, memory and disk use of the jobs goes to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on Container Insights for the compute environment.
+    sources:
+      - url: https://docs.aws.amazon.com/batch/latest/userguide/cloudwatch-container-insights.html
+        quote: CloudWatch Container Insights collects, aggregates, and summarizes metrics and logs from your AWS Batch compute environments and jobs.
+        checked: 2026-12-25
+
+  - mechanism: job_events
+    summary: Batch sends an event to EventBridge when a job changes state or a queue is blocked.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the job, not about what your program does.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-batch.html
+        quote: AWS Batch sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls that submit jobs and administer Batch.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/batch/latest/userguide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for AWS Batch as events.
+        checked: 2026-12-25
+
+  - mechanism: job_placement
+    summary: Batch starts the job on the servers or cluster you chose.
+    to: [aws_eks_cluster, "aws_service:fargate", aws_instance]
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose them in the compute environment.
+    sources:
+      - url: https://docs.aws.amazon.com/batch/latest/userguide/eks.html
+        quote: AWS Batch is a managed service that orchestrates batch workloads in your Kubernetes clusters that are managed by Amazon Elastic Kubernetes Service (Amazon EKS).
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/batch/latest/userguide/what-is-batch.html
+        quote: AWS Batch is able to scale compute capacity on Amazon EC2 instances, Fargate resources, and Amazon ECS Managed Instances.
+        checked: 2026-12-25
+
+  - mechanism: training_job
+    summary: Batch starts a SageMaker training job when its turn in the queue comes.
+    to: ["aws_service:sagemaker-ai", "aws_service:sagemaker"]
+    covers_ends_because: SageMaker Training is a part of Amazon SageMaker AI, which was called Amazon SageMaker before.
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for service jobs, which use their own kind of job queue.
+    sources:
+      - url: https://docs.aws.amazon.com/batch/latest/userguide/service-jobs.html
+        quote: Currently, AWS Batch supports SageMaker Training jobs as service jobs.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/batch/latest/userguide/getting-started-sagemaker.html
+        quote: AWS Batch service jobs enable you to submit SageMaker Training jobs through AWS Batch job queues with scheduling, prioritization, and queuing capabilities.
+        checked: 2026-12-25

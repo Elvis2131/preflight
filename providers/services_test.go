@@ -269,6 +269,30 @@ accepts:
 	}
 }
 
+// Some choices are not an attribute: the resource type is the choice, and an identity in also states it.
+func TestLoadServices_SettingWithoutAnAttribute(t *testing.T) {
+	const attribute, states = "    terraform_attribute: deployment_mode    # leave out if the resource type is the choice and also has the other one\n", "    states: {deployment: serverless}\n"
+	without := func(cuts ...string) error {
+		files := readmeExample(t)
+		db := string(files["example_database.yaml"].Data)
+		for _, cut := range cuts {
+			if strings.Count(db, cut) != 1 {
+				t.Fatalf("%q is not in the example once", cut)
+			}
+			db = strings.Replace(db, cut, "", 1)
+		}
+		files["example_database.yaml"] = &fstest.MapFile{Data: []byte(db)}
+		_, err := LoadServices(files)
+		return err
+	}
+	if err := without(attribute); err != nil {
+		t.Errorf("an identity states it, but: %v", err)
+	}
+	if err := without(attribute, states); err == nil || !strings.Contains(err.Error(), "needs a terraform_attribute, unless an identity in also states it") {
+		t.Errorf("got %v", err)
+	}
+}
+
 func TestMentionedIn(t *testing.T) {
 	for _, c := range []struct {
 		name, quote string

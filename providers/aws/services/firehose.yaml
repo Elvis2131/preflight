@@ -1,0 +1,282 @@
+# Amazon Data Firehose: takes records in and delivers them in batches. There is no outbound survey on purpose: one of
+# the destinations is any HTTPS address. Reading a Kinesis stream is recorded in kinesis_data_streams.yaml.
+# Reading a MySQL or PostgreSQL database was a preview that AWS removed on 24 September 2025; only the API pages still
+# show it.
+id: aws_kinesis_firehose_delivery_stream
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/firehose/latest/dev/what-is-this-service.html
+      quote: Amazon Data Firehose is a fully managed service for delivering real-time streaming data to destinations
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to write to the Firehose stream.
+      - A Firehose stream that reads from Kinesis or MSK takes records from there only.
+    sources:
+      - url: https://docs.aws.amazon.com/firehose/latest/APIReference/API_PutRecord.html
+        quote: Writes a single data record into an Firehose stream.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/firehose/latest/dev/writing-with-kinesis-streams.html
+        quote: When you configure a Kinesis data stream as the source of a Firehose stream, the Amazon Data Firehose PutRecord and PutRecordBatch operations are disabled.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/firehose/latest/APIReference/API_CreateDeliveryStream.html
+        quote: A Firehose stream can be configured to receive records directly from providers using PutRecord or PutRecordBatch
+        checked: 2026-12-25
+
+connections:
+  - mechanism: s3_destination
+    summary: Firehose collects records and writes them to a bucket as objects or as an Iceberg table.
+    to: [aws_s3_bucket]
+    covers_ends_because: The page lists Amazon S3 under the first quote.
+    purpose: [event, log_or_export, replication]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Choose the bucket as the destination, and give Firehose a role that may write to it.
+    sources:
+      - url: https://docs.aws.amazon.com/firehose/latest/dev/create-name.html
+        quote: Choose a destination for your Firehose stream from one of the following destinations that Firehose supports.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/firehose/latest/dev/apache-iceberg-destination.html
+        quote: You can use Firehose to deliver streaming data to Apache Iceberg Tables in Amazon S3.
+        checked: 2026-12-25
+
+  - mechanism: backup_bucket
+    summary: Firehose keeps a copy of the records it could not deliver, or of all of them, in a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Every destination except S3 needs a backup bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/firehose/latest/dev/create-configure-backup.html
+        quote: Amazon Data Firehose uses Amazon S3 to backup all or failed only data that it attempts to deliver to your chosen destination.
+        checked: 2026-12-25
+
+  - mechanism: redshift_destination
+    summary: Firehose writes records to a bucket and then tells Redshift to load them.
+    to: [aws_redshift_cluster]
+    purpose: [event, log_or_export, replication]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The cluster or workgroup must be publicly accessible and allow the Firehose addresses.
+      - It cannot be a cluster that uses enhanced VPC routing.
+      - A bucket is needed as the place in between.
+    sources:
+      - url: https://docs.aws.amazon.com/firehose/latest/dev/what-is-this-service.html
+        quote: Amazon Data Firehose then issues an Amazon Redshift COPY command to load data from your S3 bucket to your Amazon Redshift cluster.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/firehose/latest/dev/controlling-access.html
+        quote: If your Amazon Redshift provisioned cluster or Amazon Redshift Serverless workgroup is in a virtual private cloud (VPC), it must be publicly accessible with a public IP address.
+        checked: 2026-12-25
+
+  - mechanism: opensearch_destination
+    summary: Firehose adds records to an OpenSearch index.
+    to: [aws_opensearch_domain]
+    purpose: [event, log_or_export, replication]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Choose the domain or collection as the destination.
+      - For one inside a VPC, give Firehose its subnets and security groups, and allow HTTPS between them.
+    sources:
+      - url: https://docs.aws.amazon.com/firehose/latest/dev/what-is-this-service.html
+        quote: For OpenSearch Service destinations, streaming data is delivered to your OpenSearch Service cluster
+        checked: 2026-12-25
+
+  - mechanism: http_destination
+    summary: Firehose sends records to an HTTPS address that you name.
+    to: [aws_apprunner_service, aws_elastic_beanstalk_environment, "group:load_balancer_targets"]
+    maybe_also: ["accepts:https", "runs:customer_code"]
+    covers_ends_because: A program on a server or in a container can answer at a web address.
+    purpose: [event, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The address must use HTTPS.
+      - Whatever answers there must follow the request and response format that Firehose expects.
+    sources:
+      - url: https://docs.aws.amazon.com/firehose/latest/dev/create-destination.html
+        quote: "Specify the URL for the HTTP endpoint in the following format: https://xyz.httpendpoint.com. The URL must be an HTTPS URL."
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/firehose/latest/dev/what-is-this-service.html
+        quote: any custom HTTP endpoint or HTTP endpoints owned by supported third-party service providers
+        checked: 2026-12-25
+
+  - mechanism: record_transformation
+    summary: Firehose calls your function to change each batch of records before it delivers them.
+    to:
+      - {service: aws_lambda_function, when: any}
+    purpose: [request, event]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Turn on record transformation and choose the function, which must return the changed records within 5 minutes.
+    sources:
+      - url: https://docs.aws.amazon.com/firehose/latest/dev/data-transformation.html
+        quote: Amazon Data Firehose can invoke your Lambda function to transform incoming source data and deliver the transformed data to destinations.
+        checked: 2026-12-25
+
+  - mechanism: table_schema
+    summary: Firehose reads the table definition from the Glue Data Catalog.
+    to: [aws_glue_job]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - This is for converting records to another file format, or for delivery to Iceberg tables.
+    sources:
+      - url: https://docs.aws.amazon.com/firehose/latest/dev/record-format-conversion.html
+        quote: Use AWS Glue to create a schema in the AWS Glue Data Catalog. Amazon Data Firehose then references that schema and uses it to interpret your input data.
+        checked: 2026-12-25
+
+  - mechanism: msk_source
+    summary: Firehose reads a Kafka topic and delivers the records.
+    from: [aws_msk_cluster]
+    purpose: [event, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Choose the topic as the source when you create the Firehose stream. S3 is then the destination.
+      - Turn on IAM access control on the cluster, and either multi-VPC private connectivity with a cluster policy for Firehose, or public access.
+    sources:
+      - url: https://docs.aws.amazon.com/firehose/latest/dev/writing-with-msk.html
+        quote: You can then use Firehose to read data easily from a specific Amazon MSK cluster and topic and load it into the specified S3 destination.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/firehose/latest/dev/writing-with-msk.html
+        quote: Multi-VPC private connectivity must be enabled for the IAM access control method.
+        checked: 2026-12-25
+
+  - mechanism: bucket_event_rule
+    summary: An EventBridge rule passes the bucket's events to the Firehose stream.
+    from: [aws_s3_bucket]
+    covers_ends_because: The first quote is about S3 events. The second page lists a Firehose delivery stream directly under the quoted sentence.
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on EventBridge for the bucket, and create a rule with the Firehose stream as its target.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/EventBridge.html
+        quote: You can use EventBridge rules to route events to additional targets.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: destination_secret
+    summary: Firehose reads the credentials for its destination from a secret.
+    to: [aws_secretsmanager_secret]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - This is for destinations that sign in with a password or a key, such as Redshift or an HTTPS address.
+    sources:
+      - url: https://docs.aws.amazon.com/firehose/latest/dev/using-secrets-manager.html
+        quote: This integration allows Firehose to retrieve a secret from Secrets Manager at runtime
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: Firehose uses a KMS key to encrypt the records it holds and the objects it writes.
+    to: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose your own key for the Firehose stream or for the bucket, and allow Firehose to use it.
+    sources:
+      - url: https://docs.aws.amazon.com/firehose/latest/dev/encryption.html
+        quote: for data stored in interim storage during processing, Amazon Data Firehose encrypts data using AWS Key Management Service
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/firehose/latest/dev/create-destination.html
+        quote: Firehose supports Amazon S3 server-side encryption with AWS Key Management Service (SSE-KMS) for encrypting delivered data in Amazon S3.
+        checked: 2026-12-25
+
+  - mechanism: error_logs
+    summary: Firehose writes delivery errors to CloudWatch Logs.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on error logging for the Firehose stream.
+    sources:
+      - url: https://docs.aws.amazon.com/firehose/latest/dev/monitoring-with-cloudwatch-logs.html
+        quote: Amazon Data Firehose integrates with Amazon CloudWatch Logs so that you can view the specific error logs when the Lambda invocation for data transformation or data delivery fails.
+        checked: 2026-12-25
+
+  - mechanism: delivery_metrics
+    summary: Firehose sends metrics to CloudWatch every minute.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/firehose/latest/dev/monitoring-with-cloudwatch-metrics.html
+        quote: Amazon Data Firehose collects and publishes CloudWatch metrics every minute.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to Firehose.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/firehose/latest/dev/monitoring-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for Amazon Data Firehose as events.
+        checked: 2026-12-25
+
+closed_lists:
+  - mechanisms: [s3_destination, redshift_destination, opensearch_destination, http_destination]
+    summary: AWS lists every destination a Firehose stream can have.
+    limits: [to]
+    count: 19
+    items:
+      - {text: Amazon OpenSearch Service, services: [aws_opensearch_domain]}
+      - {text: Amazon OpenSearch Serverless, services: [aws_opensearch_domain]}
+      - {text: Amazon Redshift, services: [aws_redshift_cluster]}
+      - {text: Amazon S3, services: [aws_s3_bucket]}
+      - {text: Apache Iceberg Tables, services: [aws_s3_bucket]}
+      - {text: Coralogix, no_identity: true}
+      - {text: Datadog, no_identity: true}
+      - {text: Dynatrace, no_identity: true}
+      - {text: Elastic, no_identity: true}
+      - {text: HTTP Endpoint, services: ["group:load_balancer_targets", aws_apprunner_service, aws_elastic_beanstalk_environment, "runs:customer_code", "accepts:https"]}
+      - {text: Honeycomb, no_identity: true}
+      - {text: Logic Monitor, no_identity: true}
+      - {text: Logz.io, no_identity: true}
+      - {text: MongoDB Cloud, no_identity: true}
+      - {text: New Relic, no_identity: true}
+      - {text: Splunk, no_identity: true}
+      - {text: Splunk Observability Cloud, no_identity: true}
+      - {text: Sumo Logic, no_identity: true}
+      - {text: Snowflake, no_identity: true}
+    fix: Deliver to S3 and load the data from there, or send it to an HTTPS address where your code answers.
+    sources:
+      - url: https://docs.aws.amazon.com/firehose/latest/dev/create-name.html
+        quote: Choose a destination for your Firehose stream from one of the following destinations that Firehose supports.
+        checked: 2026-12-25
+
+inbound_survey:
+  checked: 2026-12-25
+  found: [msk_source, bucket_event_rule]
+  sources:
+    - url: https://docs.aws.amazon.com/firehose/latest/dev/create-name.html
+      quote: Amazon MSK – Choose this option to configure a Firehose stream that uses Amazon MSK as a data source.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/firehose/latest/dev/configure-source.html
+      quote: There are no source settings available for Direct PUT as the source.
+      checked: 2026-12-25

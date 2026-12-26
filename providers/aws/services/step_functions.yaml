@@ -1,0 +1,314 @@
+# AWS Step Functions: state machines. A step can call nearly any AWS API, and an HTTP step can call any HTTPS address,
+# so there is no outbound survey on purpose. Nothing depends on the workflow type; the conditions say where Standard and
+# Express workflows differ.
+id: aws_sfn_state_machine
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/step-functions/latest/dg/welcome.html
+      quote: With AWS Step Functions, you can create workflows, also called State machines
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to start the state machine.
+    sources:
+      - url: https://docs.aws.amazon.com/step-functions/latest/apireference/API_StartExecution.html
+        quote: Starts a state machine execution.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/step-functions/latest/apireference/API_CreateStateMachine.html
+        quote: A state machine consists of a collection of states that can do work (Task states)
+        checked: 2026-12-25
+
+connections:
+  - mechanism: optimized_integration
+    summary: A step of the workflow calls the service and uses its answer in the next step.
+    to:
+      - aws_api_gateway_rest_api
+      - aws_batch_job_definition
+      - aws_cloudwatch_event_bus
+      - aws_dynamodb_global_table
+      - aws_dynamodb_table
+      - aws_ecs_service
+      - aws_ecs_task_definition
+      - aws_eks_cluster
+      - aws_emr_cluster
+      - aws_glue_job
+      - {service: aws_lambda_function, when: any}
+      - "aws_service:athena"
+      - "aws_service:bedrock"
+      - "aws_service:bedrock-agentcore"
+      - "aws_service:codebuild"
+      - "aws_service:elemental-mediaconvert"
+      - "aws_service:sagemaker-ai"
+      - aws_sns_topic
+      - aws_sqs_queue
+    maybe_also: []
+    covers_ends_because: The table under the first quote lists these services.
+    purpose: [request, event]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The state machine role must allow the call.
+      - For ECS, the step starts a separate task. It does not reach a service that is already running.
+      - For EKS, the step calls the Kubernetes API, which must have a public endpoint.
+      - An Express workflow can only make the call and move on. It cannot wait for a job to finish.
+    sources:
+      - url: https://docs.aws.amazon.com/step-functions/latest/dg/integrate-optimized.html
+        quote: Your workflow can call optimized services directly using the Resource field of a Task state.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/step-functions/latest/dg/connect-ddb.html
+        quote: You can integrate Step Functions with DynamoDB to perform CRUD operations on a DynamoDB table.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/step-functions/latest/dg/connect-eks.html
+        quote: The Step Functions EKS integration supports only Kubernetes APIs with public endpoint access.
+        checked: 2026-12-25
+
+  - mechanism: aws_api_call
+    summary: A step of the workflow calls an API action of the service.
+    to: ["accepts:data_api", aws_s3_bucket]
+    maybe_also: []
+    covers_ends_because: The first quote says almost any service. S3 has its own actions on the same list.
+    purpose: [request, event]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The state machine role must allow the action.
+      - A few services and actions are left out. The page has the list of services that work.
+    sources:
+      - url: https://docs.aws.amazon.com/step-functions/latest/dg/supported-services-awssdk.html
+        quote: With Step Functions' AWS SDK integration, your workflows can call almost any AWS service's API actions.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/step-functions/latest/dg/integrate-services.html
+        quote: Using AWS SDK integrations, your state machines can call over 19,000 API actions for over 400 AWS services.
+        checked: 2026-12-25
+
+  - mechanism: http_task
+    summary: A step of the workflow calls an HTTPS API that you name.
+    to:
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - "group:load_balancer_targets"
+    maybe_also: ["accepts:https", "runs:customer_code"]
+    covers_ends_because: A program on a server or in a container can answer at a web address. The last quote names an application behind a load balancer.
+    purpose: [request, event]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Create an EventBridge connection that holds the credentials for the address.
+      - The address needs a public domain name with a certificate that is publicly trusted, and must answer within 60 seconds.
+      - A private address needs a VPC Lattice resource configuration in the connection.
+    sources:
+      - url: https://docs.aws.amazon.com/step-functions/latest/dg/call-https-apis.html
+        quote: An HTTP Task is a type of Task workflow state state that you can use to call HTTPS APIs in your workflows.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/step-functions/latest/dg/call-https-apis.html
+        quote: You can also call private API, such as HTTPS-based applications in an Amazon Virtual Private Cloud.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html
+        quote: you can create a connection to access an HTTPS-based application behind an Amazon Elastic Load Balancer
+        checked: 2026-12-25
+
+  - mechanism: activity_worker
+    summary: Your program asks the workflow for the next task, does the work, and reports the result.
+    to: ["runs:customer_code"]
+    maybe_also: []
+    covers_ends_because: The quote says any application that can make an HTTP connection, wherever it runs.
+    purpose: [request, event]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Add an activity step to a Standard workflow, and run a worker that polls for its tasks.
+    sources:
+      - url: https://docs.aws.amazon.com/step-functions/latest/dg/concepts-activities.html
+        quote: "An activity worker can be an application running on an Amazon EC2 instance, an AWS Lambda function, a mobile device: any application that can make an HTTP connection, hosted anywhere."
+        checked: 2026-12-25
+
+  - mechanism: nested_workflow
+    summary: A step starts another workflow.
+    to: [aws_sfn_state_machine]
+    covers_ends_because: Both ends are state machines.
+    purpose: [request, event]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The role of the first state machine must be allowed to start the second.
+    sources:
+      - url: https://docs.aws.amazon.com/step-functions/latest/dg/concepts-nested-workflows.html
+        quote: AWS Step Functions can start workflow executions directly from a Task state of a state machine.
+        checked: 2026-12-25
+
+  - mechanism: map_run_items
+    summary: A distributed map step lists or reads the objects in a bucket and works through them.
+    from: [aws_s3_bucket]
+    purpose: [request]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Use a distributed map step in a Standard workflow.
+      - To list the objects, the bucket must be in the same account and Region as the state machine.
+    sources:
+      - url: https://docs.aws.amazon.com/step-functions/latest/dg/input-output-itemreader.html
+        quote: Your Amazon S3 buckets must be in the same AWS account and AWS Region as your state machine.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/step-functions/latest/dg/input-output-itemreader.html
+        quote: A Distributed Map state can iterate over the objects that are stored in an Amazon S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: bucket_event_rule
+    summary: An EventBridge rule starts the workflow when something happens to an object in the bucket.
+    from: [aws_s3_bucket]
+    covers_ends_because: The tutorial starts a state machine from a bucket.
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on EventBridge for the bucket, and create a rule with the state machine as its target.
+    sources:
+      - url: https://docs.aws.amazon.com/step-functions/latest/dg/tutorial-cloudwatch-events-s3.html
+        quote: Whenever files are added to an Amazon Simple Storage Service (Amazon S3) bucket, the EventBridge rule will start the state machine.
+        checked: 2026-12-25
+
+  - mechanism: task_reads_data
+    summary: A step of the workflow reads data with an API call and uses it in the next step.
+    from: [aws_dynamodb_table]
+    maybe_also: ["accepts:data_api"]
+    purpose: [request]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - The workflow makes the call. A change in the data does not start the workflow.
+      - The role of the state machine must be allowed to read the data.
+    sources:
+      - url: https://docs.aws.amazon.com/step-functions/latest/dg/connect-ddb.html
+        quote: You can integrate Step Functions with DynamoDB to perform CRUD operations on a DynamoDB table.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/step-functions/latest/dg/connect-ddb.html
+        quote: Only GetItem, PutItem, UpdateItem, and DeleteItem API actions are available through optimized integration.
+        checked: 2026-12-25
+
+  - mechanism: map_run_results
+    summary: A distributed map step writes its results to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Add a result writer to the distributed map step.
+      - The bucket must be in the same account and Region as the state machine.
+    sources:
+      - url: https://docs.aws.amazon.com/step-functions/latest/dg/input-output-resultwriter.html
+        quote: Make sure that the Amazon S3 bucket you use to export the results of a Map Run is under the same AWS account and AWS Region as your state machine.
+        checked: 2026-12-25
+
+  - mechanism: execution_logs
+    summary: The state machine writes the history of each run to CloudWatch Logs.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Turn on logging for the state machine. Express workflows keep no other history.
+    sources:
+      - url: https://docs.aws.amazon.com/step-functions/latest/dg/cw-logs.html
+        quote: Standard Workflows record execution history in AWS Step Functions, although you can optionally configure logging to Amazon CloudWatch Logs.
+        checked: 2026-12-25
+
+  - mechanism: workflow_metrics
+    summary: Step Functions sends numbers about each state machine to CloudWatch, where alarms can watch them.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/step-functions/latest/dg/procedure-cw-metrics.html
+        quote: Step Functions provides the following types of metrics to Amazon CloudWatch.
+        checked: 2026-12-25
+
+  - mechanism: trace_data
+    summary: The state machine sends a trace of each run to X-Ray.
+    to: ["aws_service:x-ray"]
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Turn on tracing for the state machine.
+    sources:
+      - url: https://docs.aws.amazon.com/step-functions/latest/dg/concepts-xray-tracing.html
+        quote: Your state machine sends trace data to X-Ray
+        checked: 2026-12-25
+
+  - mechanism: status_events
+    summary: Step Functions puts an event on the default bus when a run changes state.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Only Standard workflows do this.
+      - The events reach the default bus of the account. Add a rule there to pass them on.
+    sources:
+      - url: https://docs.aws.amazon.com/step-functions/latest/dg/eventbridge-integration.html
+        quote: Step Functions generates and sends events to the default EventBridge event bus
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/step-functions/latest/dg/eventbridge-integration.html
+        quote: Only standard workflows emit events to EventBridge.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: Step Functions uses your key to encrypt the state machine and the history of its runs.
+    to: [aws_kms_key]
+    covers_ends_because: The quote is about KMS keys, and the page links to the KMS guide.
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Choose a symmetric customer managed key when you create or update the state machine.
+    sources:
+      - url: https://docs.aws.amazon.com/step-functions/latest/dg/encryption-at-rest.html
+        quote: Step Functions supports the use of a symmetric customer managed key that you create, own, and manage
+        checked: 2026-12-25
+
+  - mechanism: connection_secret
+    summary: The credentials that an HTTP step uses are kept in a secret.
+    to: [aws_secretsmanager_secret]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The state machine role must be allowed to read the secret.
+    sources:
+      - url: https://docs.aws.amazon.com/step-functions/latest/dg/call-https-apis.html
+        quote: When you create a connection, EventBridge creates a secret in AWS Secrets Manager.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to Step Functions.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a trail to keep the records for longer than 90 days.
+    sources:
+      - url: https://docs.aws.amazon.com/step-functions/latest/dg/procedure-cloud-trail.html
+        quote: CloudTrail captures all API calls for Step Functions as events.
+        checked: 2026-12-25
+
+inbound_survey:
+  checked: 2026-12-25
+  found: [map_run_items, bucket_event_rule, task_reads_data]
+  sources:
+    - url: https://docs.aws.amazon.com/step-functions/latest/dg/statemachine-starting.html
+      quote: A state machine execution occurs when an AWS Step Functions state machine runs and performs its tasks.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/step-functions/latest/dg/input-output-itemreader.html
+      quote: A Distributed Map state can iterate over the objects that are stored in an Amazon S3 bucket.
+      checked: 2026-12-25
