@@ -79,7 +79,7 @@ await page.waitForTimeout(500);
 await page.click("text=Run baseline (no fault)");
 await page.waitForTimeout(2200);
 const unplaced = await flowOf(page, "checkout");
-check("a load balancer in no subnet is not said to be reachable from the internet", /route_selection/.test(unplaced) && /not placed in a subnet/.test(unplaced), unplaced);
+check("a load balancer in no subnet is not said to be reachable from the internet", /^Could not check: stopped at/.test(unplaced) && /not placed in a subnet/.test(unplaced), unplaced);
 
 await page.click("[data-mode=design]");
 await page.waitForTimeout(500);
@@ -114,7 +114,7 @@ await page.waitForTimeout(500);
 await page.click("text=Run baseline (no fault)");
 await page.waitForTimeout(2200);
 const blocked = await flowOf(page, "checkout");
-check("removing the one allowing rule fails the journey AT the SG step", /Blocked at/.test(blocked) && /sg_dest_ingress/.test(blocked) && /no rule matched/.test(blocked), blocked);
+check("removing the one allowing rule fails the journey AT the SG step", /^Blocked at/.test(blocked) && /no inbound security group rule allows it/.test(blocked), blocked);
 
 await close();
 done("01-sg-authoring");

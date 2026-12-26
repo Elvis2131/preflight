@@ -1,12 +1,19 @@
 {
-  "schema_version": "1.4.0",
+  "schema_version": "1.5.0",
   "version_number": 1,
-  "version_hash": "sha256:3c45e19453e3e326bda51795543e0cf4ec0bc50c762b670d8c0af97e3de6a01f",
+  "version_hash": "sha256:a0ab7ab192bfadf66b26d7a605bc10f400653d0fc0250aa2b418c718210e7268",
   "nodes": [
     {
       "id": "aws_vpc.main",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_vpc",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "cidr_block": "10.0.0.0/16",
@@ -21,6 +28,13 @@
       "id": "aws_subnet.public_a",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_subnet",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "availability_zone": "eu-west-1a",
         "capability_level": "NETWORK_BEHAVIOR",
@@ -36,6 +50,13 @@
       "id": "aws_subnet.public_b",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_subnet",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "availability_zone": "eu-west-1b",
         "capability_level": "NETWORK_BEHAVIOR",
@@ -51,6 +72,13 @@
       "id": "aws_subnet.private_a",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_subnet",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "availability_zone": "eu-west-1a",
         "capability_level": "NETWORK_BEHAVIOR",
@@ -66,6 +94,13 @@
       "id": "aws_subnet.private_b",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_subnet",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "availability_zone": "eu-west-1b",
         "capability_level": "NETWORK_BEHAVIOR",
@@ -81,6 +116,13 @@
       "id": "aws_subnet.data_a",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_subnet",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "availability_zone": "eu-west-1a",
         "capability_level": "NETWORK_BEHAVIOR",
@@ -96,6 +138,13 @@
       "id": "aws_subnet.data_b",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_subnet",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "availability_zone": "eu-west-1b",
         "capability_level": "NETWORK_BEHAVIOR",
@@ -111,6 +160,13 @@
       "id": "aws_route53_record.app",
       "type": "dns",
       "resolution": "known",
+      "service": {
+        "id": "aws_route53_record",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "REQUEST_SIMULATION",
         "network_role": "name_resolution",
@@ -125,6 +181,23 @@
       "id": "aws_lb.web",
       "type": "load_balancer",
       "resolution": "known",
+      "service": {
+        "id": "aws_lb",
+        "settings": [
+          {
+            "key": "load_balancer_type",
+            "value": "application",
+            "provenance": {
+              "kind": "stated",
+              "source": "canvas"
+            }
+          }
+        ],
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "sizing": {
         "load_balancer_type": "application"
       },
@@ -148,6 +221,13 @@
       "id": "aws_eks_cluster.app",
       "type": "container_workload",
       "resolution": "known",
+      "service": {
+        "id": "aws_eks_cluster",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "REQUEST_SIMULATION"
       },
@@ -160,6 +240,13 @@
       "id": "aws_db_subnet_group.db",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_db_subnet_group",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "CONNECTIVITY"
       },
@@ -177,6 +264,13 @@
         "failover_mechanism": "Multi-AZ automatic failover to a synchronous standby replica",
         "encryption_mechanism": "true",
         "multi_az_implementation": "true"
+      },
+      "service": {
+        "id": "aws_db_instance",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
       },
       "raw_attributes": {
         "capability_level": "FAILURE_SIMULATION",
@@ -200,6 +294,13 @@
       "id": "aws_elasticache_subnet_group.cache",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_elasticache_subnet_group",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "CONNECTIVITY"
       },
@@ -212,6 +313,13 @@
       "id": "aws_elasticache_replication_group.cache",
       "type": "cache",
       "resolution": "known",
+      "service": {
+        "id": "aws_elasticache_replication_group",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "FAILURE_SIMULATION"
       },
@@ -224,6 +332,13 @@
       "id": "aws_nat_gateway.nat_a",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_nat_gateway",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "zone_spread": "single_zone"
@@ -237,6 +352,13 @@
       "id": "aws_nat_gateway.nat_b",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_nat_gateway",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "zone_spread": "single_zone"
@@ -250,6 +372,13 @@
       "id": "aws_internet_gateway.igw",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_internet_gateway",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR"
       },
@@ -262,6 +391,13 @@
       "id": "aws_route_table.public",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_route_table",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "network_role": "route_table"
@@ -275,6 +411,13 @@
       "id": "aws_route_table.private",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_route_table",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "network_role": "route_table"
@@ -288,6 +431,13 @@
       "id": "aws_network_acl.default",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_network_acl",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "nacl_rules": [
@@ -316,6 +466,13 @@
       "id": "aws_security_group.lb",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_security_group",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "security_group_rules": [
@@ -346,6 +503,13 @@
       "id": "aws_security_group.app",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_security_group",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "security_group_rules": [
@@ -374,6 +538,13 @@
       "id": "aws_security_group.db",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_security_group",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "security_group_rules": [

@@ -98,24 +98,26 @@ export function buildFault(kind: FaultKind, target: string, rule?: CanvasSecurit
   return { type: kind, target };
 }
 
-export function describeFault(f: Fault): string {
+// describeFault says what a fault does, naming components as the drawing does. A zone or region is its own name.
+export function describeFault(f: Fault, labelForNode: (id: string) => string = (id) => id): string {
+  const name = labelForNode(f.target);
   switch (f.type) {
     case "node_loss":
-      return `lose ${f.target}`;
+      return `lose ${name}`;
     case "external_dependency_outage":
-      return `${f.target} outage`;
+      return `${name} outage`;
     case "nat_gateway_loss":
-      return `lose NAT ${f.target}`;
+      return /\bNAT\b/i.test(name) ? `lose ${name}` : `lose NAT gateway ${name}`;
     case "zone_loss":
       return `lose availability zone ${f.target}`;
     case "region_loss":
       return `lose region ${f.target}`;
     case "sg_rule_change":
-      return `remove an SG rule on ${f.target}`;
+      return `remove an SG rule on ${name}`;
     case "target_deregistration":
-      return `deregister ${f.deregister_target} from ${f.target}`;
+      return `deregister ${labelForNode(f.deregister_target ?? "")} from ${name}`;
     default:
-      return `${f.type} ${f.target}`;
+      return `${f.type.replaceAll("_", " ")} ${name}`; // one this page cannot build, saved through the API
   }
 }
 

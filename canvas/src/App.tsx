@@ -64,7 +64,7 @@ import { FlowTracePanel } from "./FlowTracePanel";
 import type { DeclaredJourney } from "./workloadTypes";
 import { FLOW_CHECK_JOURNEY_ID, flowNodeOptions, replayPath } from "./flowTrace";
 import { SimulationStatus } from "./SimulationStatus";
-import { DESIGN_CHANGED, loadNote } from "./simulationLabels";
+import { DESIGN_CHANGED, drawingNames, loadNote } from "./simulationLabels";
 import { useTrafficPlayback } from "./useTrafficPlayback";
 import { dnsLookupForJourney, trafficHopKey } from "./trafficPlayback";
 import { arrangeServiceView, attachedResources, configurationSummary, replaceAttachment, visibleServiceNodes, type ConfigurationSpec } from "./serviceConfiguration";
@@ -717,6 +717,8 @@ function CanvasInner() {
           data: {
             ...n.data,
             serviceID: serviceID || undefined,
+            // The settings describe the service they were entered for.
+            serviceSettings: serviceID === n.data.serviceID ? n.data.serviceSettings : undefined,
             placedOnCanvas: true,
             label: serviceID && n.data.label === (n.data.serviceID ? labelForService(n.data.serviceID) : NODE_TYPE_LABELS[n.data.nodeType])
               ? labelForService(serviceID) : n.data.label,
@@ -892,7 +894,8 @@ function CanvasInner() {
   const dnsLookup = useMemo(() => dnsNodeID && dnsAliasID ? { From: "internet" as const, To: dnsNodeID, ResolvesTo: dnsAliasID } : null, [dnsNodeID, dnsAliasID]);
   const architectureDns = dnsLookupForJourney(doc.nodes, journeys.find((j) => j.path[0] === "internet"));
   const traffic = useTrafficPlayback(selectedFlow, trafficVisible && !simBusy, dnsLookup);
-  const labelForNode = (id: string) => id === "internet" ? "Internet clients" : nodes.find((n) => n.id === id)?.data.label ?? id;
+  const labelForNode = drawingNames(nodes, journeys);
+  const journeyLabel = (id: string) => journeys.find((j) => j.id === id)?.name || id;
   const selectTrafficJourney = (id: string) => { traffic.pause(); setSelectedJourneyID(id); };
   const followTraffic = async () => {
     setMode("simulate");
@@ -1290,7 +1293,7 @@ function CanvasInner() {
       <div className="canvas-column">
         {simError ? <div className="status-strip mode-error" role="alert">Simulation could not run: {simError}</div>
           : simulationStale && !simBusy ? <div className="status-strip results-stale" role="status" data-testid="results-stale">{DESIGN_CHANGED}</div>
-          : currentSimulation && <SimulationStatus result={currentSimulation} runKind={simRunKind} labelForNode={labelForNode} animationStep={animStep} journeyLabel={(id) => journeys.find((j) => j.id === id)?.name || id}
+          : currentSimulation && <SimulationStatus result={currentSimulation} runKind={simRunKind} labelForNode={labelForNode} animationStep={animStep} journeyLabel={journeyLabel}
             onSetCapacity={() => { traffic.pause(); setMode("design"); setSelectedNodeID(null); setShowWorkloadForm(true); }} />}
         <div className="canvas-stage" data-editable={caps.canEditDesign}
           onKeyDownCapture={(event) => {
@@ -1426,6 +1429,8 @@ function CanvasInner() {
             results={scenarioResults?.results ?? null}
             resultsVersion={scenarioResults?.version ?? null}
             resultsStale={!!scenarioResults && scenarioResults.inputKey !== simulationInputKey}
+            labelForNode={labelForNode}
+            journeyLabel={journeyLabel}
           />
         </div>
       )}

@@ -71,9 +71,9 @@
   },
   {
     "id": "finding.compliance.nat-gateway-redundancy",
-    "title": "NAT gateway redundancy across public subnets",
+    "title": "NAT gateway redundancy across availability zones",
     "dimensions": {
-      "trigger": "a single NAT gateway's AZ is lost, or the gateway itself fails",
+      "trigger": "the availability zone of a NAT gateway is lost",
       "affected_components": [
         "aws_dynamodb_table.orders",
         "aws_lambda_function.api",
@@ -126,12 +126,12 @@
     },
     "evidence": [
       {
-        "description": "no public subnets were found to check NAT gateway coverage against"
+        "description": "no subnet in this design sends its internet traffic through a NAT gateway, so there is nothing to check"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "no public subnets were found to check NAT gateway coverage against",
+      "reason": "no subnet in this design sends its internet traffic through a NAT gateway, so there is nothing to check",
       "provenance": {
         "kind": "derived",
         "source": "core/analyse:nat-gateway-redundancy"
@@ -330,12 +330,12 @@
     },
     "evidence": [
       {
-        "description": "journey \"checkout\" does not structurally flow today (Blocked at aws_lambda_function.api (capability_check): service aws_lambda_function.api (capability_level CONFIGURATION) does not reach REQUEST_SIMULATION) — a configuration blast surface is not meaningful without a working baseline"
+        "description": "whether journey \"checkout\" flows today is not known (Could not be checked at aws_lambda_function.api: the network traffic of aws_lambda_function.api is not modelled). Which single rule changes would break it can only be worked out for a journey that flows"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "journey \"checkout\" does not structurally flow today (Blocked at aws_lambda_function.api (capability_check): service aws_lambda_function.api (capability_level CONFIGURATION) does not reach REQUEST_SIMULATION) — a configuration blast surface is not meaningful without a working baseline",
+      "reason": "whether journey \"checkout\" flows today is not known (Could not be checked at aws_lambda_function.api: the network traffic of aws_lambda_function.api is not modelled). Which single rule changes would break it can only be worked out for a journey that flows",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:checkout"
@@ -399,12 +399,12 @@
     },
     "evidence": [
       {
-        "description": "journey \"order_record\" does not structurally flow today (Blocked at aws_lambda_function.api (capability_check): service aws_lambda_function.api (capability_level CONFIGURATION) does not reach REQUEST_SIMULATION) — a configuration blast surface is not meaningful without a working baseline"
+        "description": "whether journey \"order_record\" flows today is not known (Could not be checked at aws_lambda_function.api: the network traffic of aws_lambda_function.api is not modelled). Which single rule changes would break it can only be worked out for a journey that flows"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "journey \"order_record\" does not structurally flow today (Blocked at aws_lambda_function.api (capability_check): service aws_lambda_function.api (capability_level CONFIGURATION) does not reach REQUEST_SIMULATION) — a configuration blast surface is not meaningful without a working baseline",
+      "reason": "whether journey \"order_record\" flows today is not known (Could not be checked at aws_lambda_function.api: the network traffic of aws_lambda_function.api is not modelled). Which single rule changes would break it can only be worked out for a journey that flows",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:order_record"

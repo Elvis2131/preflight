@@ -206,3 +206,104 @@ func TestCanvasSchema_AppLink(t *testing.T) {
 		}
 	}
 }
+
+// Service identity, settings and purpose: accepted on both sides of ingest, optional, and refused when malformed.
+func TestServiceIdentityAndPurpose(t *testing.T) {
+	prov := map[string]any{"kind": "stated", "source": "s"}
+	canvas := func(node, edge map[string]any) any {
+		n := map[string]any{"id": "n", "type": "external_dependency", "label": "Amazon Athena", "capability": map[string]any{}}
+		e := map[string]any{"id": "e", "type": "reads/writes", "from": "n", "to": "n"}
+		return map[string]any{"nodes": []any{with(n, node)}, "edges": []any{with(e, edge)}}
+	}
+	ir := func(node, edge map[string]any) any {
+		n := map[string]any{"id": "n", "type": "external_dependency", "resolution": "known", "provenance": prov}
+		e := map[string]any{"id": "e", "type": "reads/writes", "from": "n", "to": "n", "resolution": "known", "provenance": prov}
+		return map[string]any{"schema_version": "1.5.0", "version_number": 1, "version_hash": "h", "nodes": []any{with(n, node)}, "edges": []any{with(e, edge)}}
+	}
+	service := func(settings ...any) map[string]any {
+		s := map[string]any{"id": "aws_service:athena", "provenance": prov}
+		if settings != nil {
+			s["settings"] = settings
+		}
+		return map[string]any{"service": s}
+	}
+	for _, c := range []struct {
+		name, schema string
+		doc          any
+		ok           bool
+	}{
+		{"a document from before these fields", "canvas.schema.json", canvas(nil, nil), true},
+		{"a directory service with settings and a purpose", "canvas.schema.json",
+			canvas(map[string]any{"service_id": "aws_service:athena", "service_settings": map[string]any{"engine": "x"}}, map[string]any{"purpose": "log_or_export"}), true},
+		{"a purpose nobody defined", "canvas.schema.json", canvas(nil, map[string]any{"purpose": "logs"}), false},
+		{"a setting that is not text", "canvas.schema.json", canvas(map[string]any{"service_settings": map[string]any{"vpc_attached": true}}, nil), false},
+		{"a version stored before these fields", "ir.schema.json", ir(nil, nil), true},
+		{"a service with no settings", "ir.schema.json", ir(service(), map[string]any{"purpose": "event"}), true},
+		{"a setting that could not be read", "ir.schema.json", ir(service(map[string]any{"key": "engine", "value": "", "provenance": prov}), nil), true},
+		{"a setting with no provenance", "ir.schema.json", ir(service(map[string]any{"key": "engine", "value": "postgres"}), nil), false},
+		{"a setting with no value at all", "ir.schema.json", ir(service(map[string]any{"key": "engine", "provenance": prov}), nil), false},
+		{"a service with no id", "ir.schema.json", ir(map[string]any{"service": map[string]any{"provenance": prov}}, nil), false},
+		{"a purpose nobody defined", "ir.schema.json", ir(nil, map[string]any{"purpose": "logs"}), false},
+	} {
+		if err := compileContract(t, c.schema).Validate(c.doc); (err == nil) != c.ok {
+			t.Errorf("%s: %s: accepted = %v, want %v (%v)", c.schema, c.name, err == nil, c.ok, err)
+		}
+	}
+}
+
+func with(base, extra map[string]any) map[string]any {
+	for k, v := range extra {
+		base[k] = v
+	}
+	return base
+}
+
+// Every design in the repository, as the two producers write it today, satisfies the contracts, and an IR says it
+// follows the version of the contract that is checked in.
+func TestCheckedInDesignsSatisfyTheContracts(t *testing.T) {
+	for schema, pattern := range map[string][]string{
+		"canvas.schema.json": {"../golden/templates/*/canvas.json"},
+		"ir.schema.json":     {"../golden/templates/*/ir.json", "../golden/fixtures/*.ir.json"},
+	} {
+		sch := compileContract(t, schema)
+		var files []string
+		for _, p := range pattern {
+			found, err := filepath.Glob(p)
+			if err != nil || len(found) == 0 {
+				t.Fatalf("%s matches nothing (%v)", p, err)
+			}
+			files = append(files, found...)
+		}
+		for _, f := range files {
+			data, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var doc any
+			if err := json.Unmarshal(data, &doc); err != nil {
+				t.Fatal(err)
+			}
+			if err := sch.Validate(doc); err != nil {
+				t.Errorf("%s: %v", f, err)
+			}
+			if got, ok := doc.(map[string]any)["schema_version"]; ok && got != contractVersion(t, schema) {
+				t.Errorf("%s says it follows version %v; %s is %s", f, got, schema, contractVersion(t, schema))
+			}
+		}
+	}
+}
+
+func contractVersion(t *testing.T, schema string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "contracts", schema))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s struct {
+		Version string `json:"x-schema-version"`
+	}
+	if err := json.Unmarshal(data, &s); err != nil || s.Version == "" {
+		t.Fatalf("%s has no version (%v)", schema, err)
+	}
+	return s.Version
+}

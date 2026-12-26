@@ -47,17 +47,19 @@ type CanvasNode struct {
 	// Terraform-ingested node missing the same fact.
 	Sizing map[string]string `json:"sizing,omitempty" jsonschema:"description=Free-form sizing key/value pairs entered via the canvas UI Design inspector (PC-110). Keys are core.Sizing's own canonical field names. Blank/absent means unknown, never defaulted — the Cost Engine reports cost_unknown for that dimension."`
 
-	// ServiceID is PC-136's own addition: the real provider Terraform resource_type
-	// string (e.g. "aws_db_instance", "aws_lambda_function") the architect selected
-	// for this node — the SAME key providers.Registry is keyed by for the Terraform
-	// ingest path (providers/mapping.go's own ResourceMapping.ResourceType). Required
-	// because CanvasNode.Type alone is a structural category, not a specific
-	// service — "compute" cannot distinguish EC2 from Lambda, which carry different
-	// PC-107 capability levels. Absent or a value with no registry entry (or one whose
-	// own NodeType disagrees with this node's declared Type) leaves capability_level
-	// unresolved, exactly as an out-of-vocabulary Terraform resource would — never
-	// guessed, never defaulted (I4).
-	ServiceID string `json:"service_id,omitempty" jsonschema:"description=The real provider resource_type this node represents (e.g. aws_db_instance) — the same key providers.Registry uses for the Terraform ingest path. Absent or unresolvable leaves capability_level unresolved, never guessed."`
+	// ServiceID is PC-136's own addition: which service the architect chose for this node. Either a real
+	// provider Terraform resource_type (e.g. "aws_db_instance", "aws_lambda_function") — the SAME key
+	// providers.Registry is keyed by for the Terraform ingest path — or, since canvas 1.9.0, the identity of a
+	// service listed in the palette's directory with no such type ("aws_service:athena"). CanvasNode.Type alone
+	// is a structural category, not a specific service: "compute" cannot distinguish EC2 from Lambda. It
+	// reaches the IR as Node.Service. Absent or a value with no registry entry (or one whose own NodeType
+	// disagrees with this node's declared Type) leaves capability_level unresolved, exactly as an
+	// out-of-vocabulary Terraform resource would — never guessed, never defaulted (I4).
+	ServiceID string `json:"service_id,omitempty" jsonschema:"description=Which service this node is: a provider resource_type (e.g. aws_db_instance) or a directory identity (e.g. aws_service:athena). Naming a service does not claim Preflight models it: one it has no mapping for has no capability_level."`
+
+	// ServiceSettings are design facts that change what the service can connect to. A blank value means not
+	// stated. A load balancer's type is stated once, in Sizing["load_balancer_type"], which ingest reads here too.
+	ServiceSettings map[string]string `json:"service_settings,omitempty" jsonschema:"description=Design facts that change what this service can connect to: engine (a database) or deployment (a cache: node_based or serverless) or vpc_attached (a function: true or false). Blank or absent means not stated. State a load balancer's type in sizing.load_balancer_type instead; it is read as this setting and wins over a value given here. Needs a service_id."`
 
 	// SecurityGroupRules is PC-137's own addition: real, structured Security Group
 	// rules the architect authored on this node — mirrors ingest/securitygroups.go's
@@ -159,6 +161,9 @@ type CanvasEdge struct {
 	Type EdgeType `json:"type" validate:"required,oneof=depends_on routes_to reads/writes authenticates_via replicates_to contained_in" jsonschema:"required"`
 	From string   `json:"from" validate:"required" jsonschema:"required,minLength=1"`
 	To   string   `json:"to" validate:"required" jsonschema:"required,minLength=1"`
+
+	// Purpose says what the connection is for. Absent means not stated, never a guess.
+	Purpose ConnectionPurpose `json:"purpose,omitempty" validate:"omitempty,oneof=request event log_or_export replication administration" jsonschema:"enum=request,enum=event,enum=log_or_export,enum=replication,enum=administration,description=What the connection is for. Absent means not stated."`
 }
 
 type CanvasDocument struct {

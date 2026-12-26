@@ -173,15 +173,12 @@
   },
   {
     "id": "finding.compliance.nat-gateway-redundancy",
-    "title": "NAT gateway redundancy across public subnets",
+    "title": "NAT gateway redundancy across availability zones",
     "dimensions": {
-      "trigger": "a single NAT gateway's AZ is lost, or the gateway itself fails",
+      "trigger": "the availability zone of a NAT gateway is lost",
       "affected_components": [
-        "aws_db_instance.simple",
-        "aws_iam_role.simple_app",
-        "aws_instance.simple",
-        "aws_lb.simple",
-        "aws_route53_record.simple"
+        "aws_subnet.simple_app_a",
+        "aws_subnet.simple_app_b"
       ],
       "detection": "modeled",
       "impact": {
@@ -229,12 +226,12 @@
     },
     "evidence": [
       {
-        "description": "no public subnets were found to check NAT gateway coverage against"
+        "description": "losing one availability zone also cuts off internet access for subnets in another: aws_subnet.simple_app_b (eu-west-1b) uses aws_nat_gateway.simple_a in eu-west-1a. Put a NAT gateway in each zone and route each subnet to the one in its own zone"
       }
     ],
     "outcome": {
-      "state": "not_assessable",
-      "reason": "no public subnets were found to check NAT gateway coverage against",
+      "state": "assessed",
+      "value": "unsatisfied",
       "provenance": {
         "kind": "derived",
         "source": "core/analyse:nat-gateway-redundancy"
@@ -499,13 +496,13 @@
     "evidence": [
       {
         "node_id": "aws_iam_role.simple_app",
-        "description": "role \"aws_iam_role.simple_app\" has no trust policy captured in this IR",
+        "description": "the design does not show a trust policy for the role \"aws_iam_role.simple_app\"",
         "attribute": "iam_trust_policy"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "role \"aws_iam_role.simple_app\" has no trust policy captured in this IR",
+      "reason": "the design does not show a trust policy for the role \"aws_iam_role.simple_app\"",
       "provenance": {
         "kind": "derived",
         "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_iam_role.simple_app"
@@ -569,12 +566,12 @@
     },
     "evidence": [
       {
-        "description": "journey \"simple_request\" does not structurally flow today (Blocked at aws_instance.simple (capability_check): service aws_instance.simple (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION) — a configuration blast surface is not meaningful without a working baseline"
+        "description": "whether journey \"simple_request\" flows today is not known (Could not be checked at aws_instance.simple: the network traffic of aws_instance.simple is not modelled). Which single rule changes would break it can only be worked out for a journey that flows"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "journey \"simple_request\" does not structurally flow today (Blocked at aws_instance.simple (capability_check): service aws_instance.simple (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION) — a configuration blast surface is not meaningful without a working baseline",
+      "reason": "whether journey \"simple_request\" flows today is not known (Could not be checked at aws_instance.simple: the network traffic of aws_instance.simple is not modelled). Which single rule changes would break it can only be worked out for a journey that flows",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:simple_request"
@@ -718,12 +715,12 @@
     },
     "evidence": [
       {
-        "description": "journey \"simple_app\" does not structurally flow today (Blocked at aws_instance.simple (capability_check): service aws_instance.simple (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION) — a configuration blast surface is not meaningful without a working baseline"
+        "description": "whether journey \"simple_app\" flows today is not known (Could not be checked at aws_instance.simple: the network traffic of aws_instance.simple is not modelled). Which single rule changes would break it can only be worked out for a journey that flows"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "journey \"simple_app\" does not structurally flow today (Blocked at aws_instance.simple (capability_check): service aws_instance.simple (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION) — a configuration blast surface is not meaningful without a working baseline",
+      "reason": "whether journey \"simple_app\" flows today is not known (Could not be checked at aws_instance.simple: the network traffic of aws_instance.simple is not modelled). Which single rule changes would break it can only be worked out for a journey that flows",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:simple_app"
@@ -785,12 +782,12 @@
     },
     "evidence": [
       {
-        "description": "journey \"simple_data\" does not structurally flow today (Blocked at aws_instance.simple (capability_check): service aws_instance.simple (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION) — a configuration blast surface is not meaningful without a working baseline"
+        "description": "whether journey \"simple_data\" flows today is not known (Could not be checked at aws_instance.simple: the network traffic of aws_instance.simple is not modelled). Which single rule changes would break it can only be worked out for a journey that flows"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "journey \"simple_data\" does not structurally flow today (Blocked at aws_instance.simple (capability_check): service aws_instance.simple (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION) — a configuration blast surface is not meaningful without a working baseline",
+      "reason": "whether journey \"simple_data\" flows today is not known (Could not be checked at aws_instance.simple: the network traffic of aws_instance.simple is not modelled). Which single rule changes would break it can only be worked out for a journey that flows",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:simple_data"

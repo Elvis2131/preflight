@@ -67,8 +67,8 @@ type ComponentLoad struct {
 //
 // What is reported is the load that is certain. A component that more traffic may also reach has a utilisation
 // only if the certain part alone already exceeds its capacity. More may arrive from a hop that could not be
-// DECIDED (not_assessable, as opposed to denied) or that names a deleted component, from a journey switched to
-// its fallback path (that load is not modelled), or from a journey with no declared peak rate.
+// DECIDED (not_assessable, as opposed to denied), from a journey switched to its fallback path (that load is not
+// modelled), or from a journey with no declared peak rate.
 func ComputeComponentLoad(ir *IR, workload Workload, killed map[string]bool) []ComponentLoad {
 	confirmed, _ := componentLoads(ir, workload, killed)
 	return confirmed
@@ -86,11 +86,6 @@ func componentLoads(ir *IR, workload Workload, killed map[string]bool) (confirme
 	receives := func(id string) bool {
 		n, ok := byID[id]
 		return ok && id != JourneyInternetSentinel && !isNameResolution(n)
-	}
-
-	deleted := func(id string) bool {
-		_, ok := byID[id]
-		return !ok && id != "" && id != JourneyInternetSentinel
 	}
 
 	offered := map[string]float64{}
@@ -129,7 +124,7 @@ func componentLoads(ir *IR, workload Workload, killed map[string]bool) (confirme
 			}
 			unchecked := map[string]bool{}
 			for _, h := range flow.Hops {
-				if h.GroupIndex == i && !slices.Contains(members, h.To) && (h.NotAssessable || deleted(h.From) || deleted(h.To)) {
+				if h.GroupIndex == i && !slices.Contains(members, h.To) && h.NotAssessable {
 					unchecked[h.To] = true
 				}
 			}
@@ -189,8 +184,13 @@ func componentLoads(ir *IR, workload Workload, killed map[string]bool) (confirme
 
 	for nodeID, js := range uncertain {
 		if _, ok := offered[nodeID]; !ok {
-			unconfirmed = append(unconfirmed, ComponentLoad{NodeID: nodeID, NodeType: byID[nodeID].Type, unconfirmed: true,
-				NotAssessableReason: "the load is unknown: whether the traffic of " + strings.Join(js, ", ") + " reaches this component could not be checked"})
+			c := resolveNodeCapacity(workload, byID[nodeID])
+			l := ComponentLoad{NodeID: nodeID, NodeType: byID[nodeID].Type, CapacityKey: c.Key, unconfirmed: true,
+				NotAssessableReason: "the load is unknown: whether the traffic of " + quotedList(js) + " reaches this component could not be checked"}
+			if c.Known {
+				l.Capacity = &c.Value
+			}
+			unconfirmed = append(unconfirmed, l)
 		}
 	}
 	sort.Slice(unconfirmed, func(a, b int) bool { return unconfirmed[a].NodeID < unconfirmed[b].NodeID })
@@ -203,19 +203,22 @@ func componentLoads(ir *IR, workload Workload, killed map[string]bool) (confirme
 		if divided[nodeID] {
 			cl.LoadDivisionNote = LoadDivisionAssumption
 		}
+		var gaps []string
+		if js := uncertain[nodeID]; len(js) > 0 {
+			gaps = append(gaps, "whether all the traffic of "+quotedList(js)+" reaches this component could not be checked")
+		}
+		if js := cl.uncounted; len(js) > 0 {
+			gaps = append(gaps, "no peak rate is declared for "+quotedList(js)+", which may add to it (declare 0 for traffic that is already counted)")
+		}
 		if !c.Known {
 			cl.NotAssessableReason = unknownCapacityReason(node, c)
+			if len(gaps) > 0 {
+				cl.NotAssessableReason += ". More may arrive: " + strings.Join(gaps, " and ")
+			}
 			out = append(out, cl)
 			continue
 		}
 		cl.Capacity = &c.Value
-		var gaps []string
-		if js := uncertain[nodeID]; len(js) > 0 {
-			gaps = append(gaps, "whether all the traffic of "+strings.Join(js, ", ")+" reaches this component could not be checked")
-		}
-		if js := cl.uncounted; len(js) > 0 {
-			gaps = append(gaps, "no peak rate is declared for "+strings.Join(js, ", ")+", which may add to it (declare 0 for traffic that is already counted)")
-		}
 		if util := cl.OfferedRPS / c.Value; util > 1 || len(gaps) == 0 {
 			cl.Utilization = &util
 		} else {
@@ -224,6 +227,16 @@ func componentLoads(ir *IR, workload Workload, killed map[string]bool) (confirme
 		out = append(out, cl)
 	}
 	return out, unconfirmed
+}
+
+// quotedList names journeys in a sentence. A journey's id may be an ordinary word ("data"), so every text puts it
+// in quotes: a reader, and the canvas that swaps in the journey's name, can tell it from the words around it.
+func quotedList(ids []string) string {
+	quoted := make([]string, len(ids))
+	for i, id := range ids {
+		quoted[i] = fmt.Sprintf("%q", id)
+	}
+	return strings.Join(quoted, ", ")
 }
 
 // RankBottlenecks orders components by utilisation, highest first, followed by those whose utilisation

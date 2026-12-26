@@ -30,8 +30,8 @@ import "strconv"
 // "the set of single rule changes that would break it", derived information in the same
 // shape as the zone-kill findings ("2 component(s) affected"); whether a given
 // fragility matters is the architect's judgement, never a pass/fail here. It is
-// NotAssessable only when the journey does not structurally flow at all today (a blast
-// surface is undefined without a working baseline to measure against).
+// NotAssessable only when the journey does not flow today, or whether it does could not be
+// decided (a blast surface is undefined without a working baseline to measure against).
 func BuildConfigurationBlastSurfaceFindings(ir *IR, workload Workload) []Finding {
 	var findings []Finding
 	for _, j := range workload.Journeys {
@@ -49,7 +49,11 @@ func configurationBlastSurfaceFinding(ir *IR, j DeclaredJourney) Finding {
 	var value string
 	if !baseline.Flows {
 		notAssessable = true
-		evidence = []EvidenceRef{{Description: "journey \"" + j.ID + "\" does not structurally flow today (" + baseline.BlockedReason + ") — a configuration blast surface is not meaningful without a working baseline"}}
+		today := "journey \"" + j.ID + "\" does not flow today"
+		if baseline.NotAssessable {
+			today = "whether journey \"" + j.ID + "\" flows today is not known"
+		}
+		evidence = []EvidenceRef{{Description: today + " (" + baseline.BlockedReason + "). Which single rule changes would break it can only be worked out for a journey that flows"}}
 	} else {
 		surface := ComputeConfigurationBlastSurface(ir, j, nil)
 		capNote := ""
@@ -57,7 +61,7 @@ func configurationBlastSurfaceFinding(ir *IR, j DeclaredJourney) Finding {
 			capNote = " (search capped at " + strconv.Itoa(ConfigBlastSurfaceCap) + " candidate rules — more may exist)"
 		}
 		if len(surface.BreakingChanges) > 0 {
-			value = strconv.Itoa(len(surface.BreakingChanges)) + " of " + strconv.Itoa(surface.RulesConsidered) + " rules on the security groups and NACLs along this journey's path (every rule on those groups, not only the ones this journey uses) would break it if changed alone" + capNote
+			value = strconv.Itoa(surface.breaksWhole()) + " of " + strconv.Itoa(surface.RulesConsidered) + " rules on the security groups and NACLs along this journey's path (every rule on those groups, not only the ones this journey uses) would break it if changed alone" + surface.partNote() + capNote
 			evidence = journeyBlastSurfaceEvidence(surface)
 		} else {
 			value = "no single rule change among the " + strconv.Itoa(surface.RulesConsidered) + " rules on the security groups and NACLs along this journey's path breaks it" + capNote
@@ -100,7 +104,7 @@ func configurationBlastSurfaceFinding(ir *IR, j DeclaredJourney) Finding {
 // one), plus a summary EvidenceRef naming the total/cap. Finding.Evidence requires at
 // least one entry; this always produces at least the summary.
 func journeyBlastSurfaceEvidence(surface ConfigBlastSurfaceResult) []EvidenceRef {
-	summary := strconv.Itoa(len(surface.BreakingChanges)) + " of " + strconv.Itoa(surface.RulesConsidered) + " rules on the security groups and NACLs along this journey's path (every rule on those groups), if removed alone, would break it"
+	summary := strconv.Itoa(surface.breaksWhole()) + " of " + strconv.Itoa(surface.RulesConsidered) + " rules on the security groups and NACLs along this journey's path (every rule on those groups), if removed alone, would break it" + surface.partNote()
 	if surface.Capped {
 		summary += " (search capped at " + strconv.Itoa(ConfigBlastSurfaceCap) + " candidate rules — more may exist)"
 	}
@@ -109,19 +113,43 @@ func journeyBlastSurfaceEvidence(surface ConfigBlastSurfaceResult) []EvidenceRef
 	sgAttr := "security_group_rules"
 	naclAttr := "nacl_rules"
 	for _, entry := range surface.BreakingChanges {
+		effect := "breaks the journey"
+		if entry.PartOnly {
+			effect = "may stop part of the journey's traffic"
+		}
 		if entry.SGRule != nil {
 			nodeID := entry.SGNodeID
 			evidence = append(evidence, EvidenceRef{
 				NodeID: &nodeID, Attribute: &sgAttr,
-				Description: "removing this rule (" + entry.SGRule.Direction + " " + entry.SGRule.Protocol + ") alone breaks the journey",
+				Description: "removing this rule (" + entry.SGRule.Direction + " " + entry.SGRule.Protocol + ") alone " + effect,
 			})
 		} else {
 			nodeID := entry.NACLNodeID
 			evidence = append(evidence, EvidenceRef{
 				NodeID: &nodeID, Attribute: &naclAttr,
-				Description: "removing this rule (" + entry.NACLRule.Direction + " " + entry.NACLRule.Protocol + ") alone breaks the journey",
+				Description: "removing this rule (" + entry.NACLRule.Direction + " " + entry.NACLRule.Protocol + ") alone " + effect,
 			})
 		}
 	}
 	return evidence
+}
+
+// breaksWhole counts the changes that stop the whole journey.
+func (r ConfigBlastSurfaceResult) breaksWhole() int {
+	n := 0
+	for _, c := range r.BreakingChanges {
+		if !c.PartOnly {
+			n++
+		}
+	}
+	return n
+}
+
+// partNote mentions the changes that may stop only part of the journey, if there are any.
+func (r ConfigBlastSurfaceResult) partNote() string {
+	n := len(r.BreakingChanges) - r.breaksWhole()
+	if n == 0 {
+		return ""
+	}
+	return ", and " + strconv.Itoa(n) + " more may stop part of its traffic"
 }

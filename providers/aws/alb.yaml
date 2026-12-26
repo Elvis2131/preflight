@@ -72,4 +72,16 @@ unresolved_matters:
     affects: placement
   - attribute: security_groups
     affects: security_groups
-
+# Settings that change what this service can connect to. The API has the same default: "The type of load balancer.
+# The default is application. [...] Valid Values: application | network | gateway"
+# (docs.aws.amazon.com/elasticloadbalancing/latest/APIReference/API_CreateLoadBalancer.html, fetched 2026-12-25).
+service_settings:
+  - key: load_balancer_type
+    source_attribute: load_balancer_type
+    canvas_sizing: load_balancer_type
+    default: application
+    citation: >-
+      Terraform AWS provider docs, aws_lb: "load_balancer_type - (Optional) Type of load balancer to create.
+      Possible values are application, gateway, or network. The default value is application."
+      raw.githubusercontent.com/hashicorp/terraform-provider-aws/main/website/docs/r/lb.html.markdown
+      (fetched 2026-12-25).

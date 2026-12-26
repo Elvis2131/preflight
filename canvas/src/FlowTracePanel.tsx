@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { describeSimError, type FlowCheckResponse, type FlowPath, type FlowPathsResponse } from "./api";
 import { collectPorts, INTERNET_ID, suggestedPorts, type FlowNodeOption } from "./flowTrace";
-import { DESIGN_CHANGED, flowLabel } from "./simulationLabels";
+import { Details } from "./Details";
+import { DESIGN_CHANGED, flowLabel, namesIn } from "./simulationLabels";
 
 // "Trace a flow": pick where traffic starts and where it should end, with no journey declared first.
 // The server finds the connections the design draws between the two and gives the verdict; this panel only
@@ -91,7 +92,7 @@ export function FlowTracePanel({ options, busy, designKey, onFindPaths, onCheck,
 
       {error && <p className="flow-trace-error" role="alert">{error}</p>}
       {stale && <p className="flow-trace-none" data-testid="flow-stale" role="status">{DESIGN_CHANGED}</p>}
-      {found && found.paths.length === 0 && <p className="flow-trace-none" data-testid="flow-no-path" role="status">{found.reason}</p>}
+      {found && found.paths.length === 0 && <p className="flow-trace-none" data-testid="flow-no-path" role="status">{namesIn(found.reason ?? "", label)}</p>}
 
       {found && found.paths.length > 1 && (
         <fieldset className="flow-trace-paths">
@@ -122,6 +123,7 @@ export function FlowTracePanel({ options, busy, designKey, onFindPaths, onCheck,
       )}
 
       {answer && <p className="flow-trace-verdict" data-tone={answer.tone} data-testid="flow-verdict" role="status">{answer.text}</p>}
+      {answer && !verdict!.flow.Flows && <Details value={verdict!.flow} />}
     </section>
   );
 }

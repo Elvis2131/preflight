@@ -15,7 +15,7 @@
   ],
   "capacity": {
     "state": "not_assessable",
-    "reason": "capacity_unknown: \"app_node_rps\" was not declared in workload.yaml — surviving instance count alone is never treated as a capacity value (CLAUDE.md §9)",
+    "reason": "capacity_unknown: \"app_node_rps\" is not declared in the workload, and the number of instances does not say how much they can carry",
     "provenance": {
       "kind": "derived",
       "source": "template-fixture"
@@ -98,7 +98,7 @@
           "From": "aws_eks_cluster.app",
           "To": "aws_db_instance.db",
           "Allowed": false,
-          "Reason": "component aws_db_instance.db is unreachable under the declared fault",
+          "Reason": "Blocked at aws_db_instance.db: it is lost in this fault",
           "GroupIndex": 1
         }
       ],
@@ -109,7 +109,7 @@
         []
       ],
       "BlockedAt": "aws_db_instance.db",
-      "BlockedReason": "component aws_db_instance.db is unreachable under the declared fault"
+      "BlockedReason": "Blocked at aws_db_instance.db: it is lost in this fault"
     }
   ],
   "load": [],
@@ -118,7 +118,7 @@
       "journey_id": "web",
       "result": {
         "state": "not_assessable",
-        "reason": "journey \"web\" has no declared peak_rps",
+        "reason": "no peak rate (peak_rps) is declared for journey \"web\"",
         "provenance": {
           "kind": "derived",
           "source": "template-fixture"
@@ -129,7 +129,7 @@
       "journey_id": "api",
       "result": {
         "state": "not_assessable",
-        "reason": "journey \"api\" has no declared peak_rps",
+        "reason": "no peak rate (peak_rps) is declared for journey \"api\"",
         "provenance": {
           "kind": "derived",
           "source": "template-fixture"
@@ -140,7 +140,7 @@
       "journey_id": "data",
       "result": {
         "state": "not_assessable",
-        "reason": "journey \"data\" has no declared peak_rps",
+        "reason": "no peak rate (peak_rps) is declared for journey \"data\"",
         "provenance": {
           "kind": "derived",
           "source": "template-fixture"
@@ -170,7 +170,7 @@
         "journey_id": "data",
         "status": "broken_by_fault",
         "after_fault_blocked_at": "aws_db_instance.db",
-        "after_fault_reason": "component aws_db_instance.db is unreachable under the declared fault"
+        "after_fault_reason": "Blocked at aws_db_instance.db: it is lost in this fault"
       }
     ]
   }

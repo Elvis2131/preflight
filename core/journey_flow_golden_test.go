@@ -11,7 +11,6 @@ package core_test
 // regional endpoint with no subnet, so its route is genuinely not assessable.
 
 import (
-	"strings"
 	"testing"
 
 	"preflight/core"
@@ -45,7 +44,7 @@ func TestGoldenWorkload_CheckoutJourney_StructuralFlow_HandVerified(t *testing.T
 
 func TestGoldenWorkload_SettlementJourney_StaysNotAssessable(t *testing.T) {
 	flow := core.ComputeJourneyFlow(realGoldenIR(t), goldenJourney(t, "settlement"), nil)
-	if flow.Flows || flow.BlockedAt != "aws_sqs_queue.settlement" || !strings.Contains(flow.BlockedReason, "route_selection") {
+	if flow.Flows || flow.BlockedAt != "aws_sqs_queue.settlement" || stoppedStep(flow) != "route_selection" {
 		t.Fatalf("EKS -> SQS must stay blocked at route_selection (a regional endpoint has no subnet): %+v", flow)
 	}
 }

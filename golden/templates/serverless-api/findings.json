@@ -70,9 +70,9 @@
   },
   {
     "id": "finding.compliance.nat-gateway-redundancy",
-    "title": "NAT gateway redundancy across public subnets",
+    "title": "NAT gateway redundancy across availability zones",
     "dimensions": {
-      "trigger": "a single NAT gateway's AZ is lost, or the gateway itself fails",
+      "trigger": "the availability zone of a NAT gateway is lost",
       "affected_components": [
         "aws_dynamodb_table.items",
         "aws_lambda_function.handler",
@@ -124,12 +124,12 @@
     },
     "evidence": [
       {
-        "description": "no public subnets were found to check NAT gateway coverage against"
+        "description": "no subnet in this design sends its internet traffic through a NAT gateway, so there is nothing to check"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "no public subnets were found to check NAT gateway coverage against",
+      "reason": "no subnet in this design sends its internet traffic through a NAT gateway, so there is nothing to check",
       "provenance": {
         "kind": "derived",
         "source": "core/analyse:nat-gateway-redundancy"

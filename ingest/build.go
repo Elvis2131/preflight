@@ -11,6 +11,9 @@ import (
 	"preflight/providers"
 )
 
+// irSchemaVersion is the ir.schema.json version both producers write (cmd/gen-contracts stamps the same one).
+const irSchemaVersion = "1.5.0"
+
 // OutOfVocabularyResource is a parsed resource whose Terraform type has no provider
 // mapping — i.e. it is outside the golden vocabulary (CLAUDE.md §14/§27: "a resource
 // outside this vocabulary surfaces as not_assessable, never silently ignored"). It is
@@ -196,11 +199,15 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 		addresses[i] = n.ID
 	}
 	if annotations != nil {
+		annotateSettings(nodes, nodeMappings, annotations)
 		nodes, edges = applyAnnotations(nodes, edges, annotations)
 	}
 	// After the annotations, which may state what the resource arguments leave out.
 	for i := range nodes {
 		nodes[i].RawAttributes = withZoneSpread(nodes[i].RawAttributes, nodeMappings[i])
+	}
+	if err := stampZoneClasses(dir, nodes, addresses, nodeMappings, byKey); err != nil {
+		return Result{}, err
 	}
 	if err := stampWorkerSubnets(dir, nodes, addresses, nodeMappings, parsed, byKey, registry); err != nil {
 		return Result{}, err
@@ -211,7 +218,7 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 	edges = dedupeIdenticalEdges(edges)
 
 	ir := &core.IR{
-		SchemaVersion: "1.4.0",
+		SchemaVersion: irSchemaVersion,
 		VersionNumber: versionNumber,
 		VersionHash:   contentHash(nodes, edges),
 		Nodes:         nodes,
@@ -286,6 +293,7 @@ func buildNode(r ParsedResource, mapping providers.ResourceMapping) core.Node {
 		Type:           mapping.NodeType,
 		Resolution:     resolution,
 		Capability:     buildCapability(r, mapping),
+		Service:        terraformService(r, mapping),
 		Sizing:         buildSizing(r.Attributes),
 		IAMTrustPolicy: buildTrustPolicy(r, prov),
 		RawAttributes:  withTrackedUnresolved(withPublicAddressModel(withNetworkRole(withCapabilityLevel(r.Attributes, mapping.CapabilityLevel), mapping.NetworkRole), mapping, func(name string) any { return r.Attributes[name] }), r, mapping),
@@ -601,13 +609,14 @@ func contentHash(nodes []core.Node, edges []core.Edge) string {
 
 // dedupeIdenticalEdges drops a second edge with the same type, endpoints and no per-edge
 // data (PC-151: aws_main_route_table_association restates the containment the route
-// table's own vpc_id already gave it). Edges that carry data (routes) are never merged.
+// table's own vpc_id already gave it). Edges that carry data (routes) are never merged, nor are two
+// connections with different purposes.
 func dedupeIdenticalEdges(edges []core.Edge) []core.Edge {
 	seen := map[string]bool{}
 	out := edges[:0]
 	for _, e := range edges {
 		if len(e.RawAttributes) == 0 {
-			key := string(e.Type) + "\x00" + e.From + "\x00" + e.To
+			key := string(e.Type) + "\x00" + e.From + "\x00" + e.To + "\x00" + string(e.Purpose)
 			if seen[key] {
 				continue
 			}

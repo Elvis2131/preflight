@@ -121,6 +121,10 @@ resource "aws_instance" "app" {
   vpc_security_group_ids = [aws_security_group.open.id]
   %INSTANCE%
 }
+resource "aws_eks_node_group" "app" {
+  cluster_name = aws_eks_cluster.app.name
+  subnet_ids   = [aws_subnet.a.id, aws_subnet.b.id]
+}
 resource "aws_eks_cluster" "app" {
   vpc_config {
     subnet_ids         = [aws_subnet.a.id, aws_subnet.b.id]
@@ -319,7 +323,7 @@ func TestInternetEntry_DeletingTheGatewayAndRouteStopsTraffic(t *testing.T) {
 	doc.Nodes = nodes
 	doc = withoutArrow(doc, igw, "aws_vpc.main")
 	flow := core.ComputeJourneyFlow(canvasIR(t, doc), path, nil)
-	if flow.Flows || flow.NotAssessable || !strings.Contains(flow.BlockedReason, "route_selection") {
+	if flow.Flows || flow.NotAssessable || stoppedStep(flow) != "route_selection" {
 		t.Fatalf("got %+v, want a deny at the route", flow)
 	}
 }
@@ -335,7 +339,7 @@ func TestInternetEntry_PrivateDatabaseStaysUnreachableWithOpenRules(t *testing.T
 		}
 	}
 	flow := core.ComputeJourneyFlow(canvasIR(t, doc), journeyOver(5432, core.JourneyInternetSentinel, ttDB), nil)
-	if flow.Flows || flow.NotAssessable || !strings.Contains(flow.BlockedReason, "route_selection") {
+	if flow.Flows || flow.NotAssessable || stoppedStep(flow) != "route_selection" {
 		t.Fatalf("got %+v, want a deny at the route", flow)
 	}
 }

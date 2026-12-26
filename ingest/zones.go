@@ -69,6 +69,7 @@ func localName(expr hcl.Expression) (string, bool) {
 // is stamped when it is not stated, is not exactly true or false, or is stated two ways that disagree.
 func withZoneSpread(raw map[string]any, mapping providers.ResourceMapping) map[string]any {
 	delete(raw, core.ZoneSpreadAttr) // ours to write, never the design's
+	delete(raw, core.ZoneSpreadReasonAttr)
 	spread := mapping.ZoneSpread
 	if spread == nil {
 		return raw
@@ -102,6 +103,13 @@ func withZoneSpread(raw map[string]any, mapping providers.ResourceMapping) map[s
 		raw = make(map[string]any, 1)
 	}
 	raw[core.ZoneSpreadAttr] = value
+	if spread.InClasses != nil {
+		if class, ok := raw[spread.InClasses.Attribute]; ok && class != "" {
+			if problem := oneZoneClass(*spread.InClasses, fmt.Sprint(class)); problem != "" {
+				withoutZoneSpread(raw, "its data may be kept in one zone: "+problem)
+			}
+		}
+	}
 	return raw
 }
 

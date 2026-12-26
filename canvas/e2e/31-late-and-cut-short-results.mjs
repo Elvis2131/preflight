@@ -18,7 +18,7 @@ check("the journey panel says where the journey stopped", (await panel.innerText
 await page.getByTestId("follow-traffic").click();
 await page.getByTestId("traffic-player").waitFor();
 const replay = await page.getByTestId("traffic-player").innerText();
-check("the replay says there are no hops, and why", replay.includes("No traffic hops returned.") && replay.includes("Does not flow: component aws_lb.web is unreachable"), replay);
+check("the replay says there are no hops, and why", replay.includes("No traffic hops returned.") && replay.includes("Does not flow: blocked at Application Load Balancer: it is lost in this fault"), replay);
 
 // ---- an answer for a design that has been replaced ----------------------------------------------
 // Holds the next answer from one endpoint until release() is called.

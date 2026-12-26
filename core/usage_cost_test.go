@@ -213,6 +213,9 @@ func TestComputeUsageBasedCost_CrossAZ_ComponentInSeveralZones_CostUnknown(t *te
 	setSubnetAZ(ir, "subnetA", "eu-west-1a")
 	setSubnetAZ(ir, "subnetB", "eu-west-1b")
 	ir.Edges = append(ir.Edges, core.Edge{ID: "app-second-zone", From: "app", To: "subnetB", Type: core.EdgeTypeContainedIn, Resolution: core.ResolutionKnown})
+	setAttr(ir, "sgDb", "security_group_rules", []map[string]any{ // the database admits both of the app's subnets
+		{"direction": "ingress", "protocol": "tcp", "from_port": 5432, "to_port": 5432, "cidr_blocks": []any{"10.0.0.0/16"}},
+	})
 	j := core.DeclaredJourney{
 		ID: "j1", Name: "j1", Path: []string{"app", "db"}, Protocol: "tcp", Port: 5432, Criticality: "tier1",
 		SteadyRPS: steadyRPS(10), AvgRequestBytes: avgBytes(1000), AvgResponseBytes: avgBytes(4000),

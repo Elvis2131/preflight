@@ -212,16 +212,16 @@ func TestThreeTier_JourneysFlow_AndEachNetworkControlIsLoadBearing(t *testing.T)
 		name    string
 		tpl     templates.Template
 		journey string
-		step    string
+		reason  string
 	}{
 		{"remove the only rule letting the app reach the database (SG)",
 			mutate("aws_security_group.db", func(n *core.CanvasNode) {
 				n.SecurityGroupRules = n.SecurityGroupRules[1:] // drops the 5432 ingress rule, keeps egress
-			}), "data", "sg_dest_ingress"},
+			}), "data", "aws_db_instance.db: no inbound security group rule allows it"},
 		{"turn the NACL's ingress allow into a deny",
 			mutate("aws_network_acl.default", func(n *core.CanvasNode) {
 				n.NACLRules[0].Action = "deny"
-			}), "web", "nacl"},
+			}), "web", "aws_network_acl.default: inbound network ACL rule 100 denies it"},
 	}
 	for _, c := range cases {
 		got := flows(c.tpl)[c.journey]
@@ -229,8 +229,8 @@ func TestThreeTier_JourneysFlow_AndEachNetworkControlIsLoadBearing(t *testing.T)
 			t.Errorf("%s: journey %q must fail but still flows", c.name, c.journey)
 			continue
 		}
-		if !strings.Contains(got.BlockedReason, c.step) {
-			t.Errorf("%s: journey %q blocked, but not at %q — %s", c.name, c.journey, c.step, got.BlockedReason)
+		if !strings.Contains(got.BlockedReason, c.reason) {
+			t.Errorf("%s: journey %q blocked, but not with %q: %s", c.name, c.journey, c.reason, got.BlockedReason)
 		}
 	}
 	// A route table's routes are NOT load-bearing for a hop inside one VPC: AWS gives every route table a

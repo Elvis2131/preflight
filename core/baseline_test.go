@@ -76,7 +76,7 @@ func TestBaseline_BrokenBaseline_IsNeverCountedAsSurvived(t *testing.T) {
 	}
 	r := loseWebA(ir, w)
 	b := baselineOf(t, r, "via-b")
-	if b.Status != core.BaselineAlreadyBlocked || b.BaselineBlockedAt != "aws_lb.main" || !strings.Contains(b.BaselineReason, "sg_dest_ingress") {
+	if b.Status != core.BaselineAlreadyBlocked || b.BaselineBlockedAt != "aws_lb.main" || !strings.Contains(b.BaselineReason, "no inbound security group rule allows it") {
 		t.Fatalf("via-b = %+v, want already_blocked at aws_lb.main (sg_dest_ingress)", b)
 	}
 	if r.Baseline.Summary.Value != core.BaselineSomeDeclaredJourneysBlocked {
@@ -114,8 +114,8 @@ func TestBaseline_UndecidableHop_IsNotAssessableNotBlocked(t *testing.T) {
 	w := loadGoldenWorkload(t)
 	r := core.Simulate(ir, w, []core.Fault{{Type: "node_loss", Target: "aws_eks_cluster.payments"}}, core.NewProvenance(core.KindDerived, "test"))
 	s := baselineOf(t, r, "settlement")
-	if s.Status != core.BaselineNotAssessable || !strings.Contains(s.BaselineReason, "no resolvable effective route table") {
-		t.Errorf("settlement = %+v, want not_assessable (no resolvable route table), not already_blocked", s)
+	if s.Status != core.BaselineNotAssessable || !strings.Contains(s.BaselineReason, "is not placed in a subnet") {
+		t.Errorf("settlement = %+v, want not_assessable (a queue is not in a subnet), not already_blocked", s)
 	}
 }
 

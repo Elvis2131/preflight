@@ -9,7 +9,7 @@
   ],
   "capacity": {
     "state": "not_assessable",
-    "reason": "capacity_unknown: \"app_node_rps\" was not declared in workload.yaml — surviving instance count alone is never treated as a capacity value (CLAUDE.md §9)",
+    "reason": "capacity_unknown: \"app_node_rps\" is not declared in the workload, and the number of instances does not say how much they can carry",
     "provenance": {
       "kind": "derived",
       "source": "template-fixture"
@@ -32,7 +32,7 @@
   },
   "traffic": {
     "state": "not_assessable",
-    "reason": "the declared journeys cannot be judged as a whole: whether simple_request flowed before the fault could not be decided (Blocked at aws_instance.simple (capability_check): service aws_instance.simple (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION); whether simple_app flowed before the fault could not be decided (Blocked at aws_instance.simple (capability_check): service aws_instance.simple (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION); whether simple_data flowed before the fault could not be decided (Blocked at aws_instance.simple (capability_check): service aws_instance.simple (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION)",
+    "reason": "the declared journeys cannot be judged as a whole: whether journey \"simple_request\" flowed before the fault could not be decided (Could not be checked at aws_instance.simple: the network traffic of aws_instance.simple is not modelled); whether journey \"simple_app\" flowed before the fault could not be decided (Could not be checked at aws_instance.simple: the network traffic of aws_instance.simple is not modelled); whether journey \"simple_data\" flowed before the fault could not be decided (Could not be checked at aws_instance.simple: the network traffic of aws_instance.simple is not modelled)",
     "provenance": {
       "kind": "derived",
       "source": "template-fixture"
@@ -54,7 +54,7 @@
           "From": "aws_lb.simple",
           "To": "aws_instance.simple",
           "Allowed": false,
-          "Reason": "component aws_instance.simple is unreachable under the declared fault",
+          "Reason": "Blocked at aws_instance.simple: it is lost in this fault",
           "GroupIndex": 2
         }
       ],
@@ -68,7 +68,7 @@
         []
       ],
       "BlockedAt": "aws_instance.simple",
-      "BlockedReason": "component aws_instance.simple is unreachable under the declared fault"
+      "BlockedReason": "Blocked at aws_instance.simple: it is lost in this fault"
     },
     {
       "JourneyID": "simple_web",
@@ -101,7 +101,7 @@
           "From": "aws_lb.simple",
           "To": "aws_instance.simple",
           "Allowed": false,
-          "Reason": "component aws_instance.simple is unreachable under the declared fault",
+          "Reason": "Blocked at aws_instance.simple: it is lost in this fault",
           "GroupIndex": 1
         }
       ],
@@ -112,7 +112,7 @@
         []
       ],
       "BlockedAt": "aws_instance.simple",
-      "BlockedReason": "component aws_instance.simple is unreachable under the declared fault"
+      "BlockedReason": "Blocked at aws_instance.simple: it is lost in this fault"
     },
     {
       "JourneyID": "simple_data",
@@ -122,7 +122,7 @@
         []
       ],
       "BlockedAt": "aws_instance.simple",
-      "BlockedReason": "component aws_instance.simple is unreachable under the declared fault"
+      "BlockedReason": "Blocked at aws_instance.simple: it is lost in this fault"
     }
   ],
   "load": [],
@@ -131,7 +131,7 @@
       "journey_id": "simple_request",
       "result": {
         "state": "not_assessable",
-        "reason": "journey \"simple_request\" has no declared peak_rps",
+        "reason": "no peak rate (peak_rps) is declared for journey \"simple_request\"",
         "provenance": {
           "kind": "derived",
           "source": "template-fixture"
@@ -142,7 +142,7 @@
       "journey_id": "simple_web",
       "result": {
         "state": "not_assessable",
-        "reason": "journey \"simple_web\" has no declared peak_rps",
+        "reason": "no peak rate (peak_rps) is declared for journey \"simple_web\"",
         "provenance": {
           "kind": "derived",
           "source": "template-fixture"
@@ -153,7 +153,7 @@
       "journey_id": "simple_app",
       "result": {
         "state": "not_assessable",
-        "reason": "journey \"simple_app\" has no declared peak_rps",
+        "reason": "no peak rate (peak_rps) is declared for journey \"simple_app\"",
         "provenance": {
           "kind": "derived",
           "source": "template-fixture"
@@ -164,7 +164,7 @@
       "journey_id": "simple_data",
       "result": {
         "state": "not_assessable",
-        "reason": "journey \"simple_data\" has no declared peak_rps",
+        "reason": "no peak rate (peak_rps) is declared for journey \"simple_data\"",
         "provenance": {
           "kind": "derived",
           "source": "template-fixture"
@@ -175,7 +175,7 @@
   "baseline": {
     "summary": {
       "state": "not_assessable",
-      "reason": "the baseline of 3 declared journey(s) could not be decided: [simple_request (Blocked at aws_instance.simple (capability_check): service aws_instance.simple (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION) simple_app (Blocked at aws_instance.simple (capability_check): service aws_instance.simple (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION) simple_data (Blocked at aws_instance.simple (capability_check): service aws_instance.simple (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION)]",
+      "reason": "whether every declared journey flows without a fault is not known: journey \"simple_request\" (Could not be checked at aws_instance.simple: the network traffic of aws_instance.simple is not modelled); journey \"simple_app\" (Could not be checked at aws_instance.simple: the network traffic of aws_instance.simple is not modelled); journey \"simple_data\" (Could not be checked at aws_instance.simple: the network traffic of aws_instance.simple is not modelled)",
       "provenance": {
         "kind": "derived",
         "source": "template-fixture"
@@ -186,7 +186,7 @@
         "journey_id": "simple_request",
         "status": "not_assessable",
         "baseline_blocked_at": "aws_instance.simple",
-        "baseline_reason": "Blocked at aws_instance.simple (capability_check): service aws_instance.simple (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION"
+        "baseline_reason": "Could not be checked at aws_instance.simple: the network traffic of aws_instance.simple is not modelled"
       },
       {
         "journey_id": "simple_web",
@@ -196,13 +196,13 @@
         "journey_id": "simple_app",
         "status": "not_assessable",
         "baseline_blocked_at": "aws_instance.simple",
-        "baseline_reason": "Blocked at aws_instance.simple (capability_check): service aws_instance.simple (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION"
+        "baseline_reason": "Could not be checked at aws_instance.simple: the network traffic of aws_instance.simple is not modelled"
       },
       {
         "journey_id": "simple_data",
         "status": "not_assessable",
         "baseline_blocked_at": "aws_db_instance.simple",
-        "baseline_reason": "Blocked at aws_instance.simple (capability_check): service aws_instance.simple (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION"
+        "baseline_reason": "Could not be checked at aws_instance.simple: the network traffic of aws_instance.simple is not modelled"
       }
     ]
   }

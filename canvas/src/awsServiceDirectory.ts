@@ -1,8 +1,8 @@
 // Snapshot of AWS's product documentation index, retrieved 2026-10-02.
 // Source: https://docs.aws.amazon.com/
 // Toolkits and guides are excluded. Group assignments describe the role in a
-// design; they do not grant simulation or pricing support. aws_service: IDs are
-// UI catalogue identities, not Terraform resources, and are not serialized.
+// design; they do not grant simulation or pricing support. aws_service: IDs name
+// the service in a design; they are not Terraform resource types.
 import type { NodeType } from "./goldenVocabulary";
 
 export interface AWSDirectoryService {

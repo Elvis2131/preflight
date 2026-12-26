@@ -1,0 +1,166 @@
+# AWS WAF. A web ACL is attached to a resource that receives web requests, and that resource asks it about each one.
+# It takes no application traffic of its own.
+id: aws_wafv2_web_acl
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/waf/latest/developerguide/what-is-aws-waf.html
+      quote: AWS WAF is a web application firewall that lets you monitor the HTTP and HTTPS requests that are forwarded to your protected web application resources.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/waf/latest/developerguide/waf-api-using.html
+        quote: This section describes how to make requests to the AWS WAF and Shield Advanced API for creating and managing match sets, rules, and protection packs (web ACLs)
+        checked: 2026-12-25
+
+connections:
+  # Designs draw this both ways: the firewall in front, or the resource asking it. AWS documents one mechanism.
+  - mechanism: web_acl_association
+    summary: The resource passes each web request to the web ACL for inspection before answering it.
+    to: &protected
+      - aws_amplify_app
+      - aws_api_gateway_rest_api
+      - aws_apprunner_service
+      - aws_cloudfront_distribution
+      - aws_cognito_user_pool
+      - {service: aws_lb, when: {load_balancer_type: [application]}}
+      - aws_service:appsync
+      - aws_service:bedrock-agentcore
+      - aws_verifiedaccess_instance
+    from: *protected
+    covers_ends_because: The page lists these resource types under the quoted words; the closed list below holds them word for word.
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Associate the web ACL with the resource. They must be in the same Region, or US East (N. Virginia) for CloudFront.
+    sources:
+      - url: https://docs.aws.amazon.com/waf/latest/developerguide/what-is-aws-waf.html
+        quote: You can protect the following resource types
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/waf/latest/developerguide/how-aws-waf-works.html
+        quote: The associated resources forward incoming requests to AWS WAF for inspection by the web ACL.
+        checked: 2026-12-25
+
+  - mechanism: web_acl_logs
+    summary: WAF sends a log of the requests it inspected to the destination you choose.
+    to:
+      - aws_kinesis_firehose_delivery_stream
+      - aws_s3_bucket
+      - aws_service:cloudwatch
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on logging for the web ACL.
+    sources:
+      - url: https://docs.aws.amazon.com/waf/latest/developerguide/logging.html
+        quote: You can send protection pack (web ACL) logs to an Amazon CloudWatch Logs log group, an Amazon Simple Storage Service (Amazon S3) bucket, or an Amazon Data Firehose delivery stream.
+        checked: 2026-12-25
+
+  - mechanism: security_lake_collection
+    summary: Security Lake collects the web ACL's data.
+    to: [aws_service:security-lake]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Set this up in Security Lake.
+    sources:
+      - url: https://docs.aws.amazon.com/waf/latest/developerguide/logging.html
+        quote: You can configure Security Lake to collect protection pack (web ACL) data.
+        checked: 2026-12-25
+
+  - mechanism: request_metrics
+    summary: WAF sends request metrics to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/waf/latest/developerguide/monitoring-cloudwatch.html
+        quote: You can monitor web requests and web ACLs and rules using Amazon CloudWatch, which collects and processes raw data from AWS WAF and AWS Shield Advanced into readable, near real-time metrics.
+        checked: 2026-12-25
+
+closed_lists:
+  - mechanisms: [web_acl_association]
+    summary: AWS lists every kind of resource a web ACL can protect.
+    limits: [to, from]
+    count: 11
+    items:
+      - {text: Amazon CloudFront distribution, services: [aws_cloudfront_distribution]}
+      - {text: Amazon API Gateway REST API, services: [aws_api_gateway_rest_api]}
+      - text: Application Load Balancer
+        services:
+          - {service: aws_lb, when: {load_balancer_type: [application]}}
+      - {text: Elastic Load Balancing for Envoy proxy, no_identity: true}
+      - {text: AWS AppSync GraphQL API, services: ["aws_service:appsync"]}
+      - {text: Amazon Cognito user pool, services: [aws_cognito_user_pool]}
+      - {text: AWS App Runner service, services: [aws_apprunner_service]}
+      - {text: Amazon Bedrock AgentCore Gateway, services: ["aws_service:bedrock-agentcore"]}
+      - {text: AWS Verified Access instance, services: [aws_verifiedaccess_instance]}
+      - {text: AWS Amplify Hosting app, services: [aws_amplify_app]}
+      - {text: AWS Amplify Gen 3 app, services: [aws_amplify_app]}
+    stated_by:
+      purpose: [request]
+      because: Inspecting the web requests of an associated resource is the only thing a web ACL does with requests.
+    fix: Associate the web ACL with something on the list that sits in front, such as an Application Load Balancer or a CloudFront distribution.
+    sources:
+      - url: https://docs.aws.amazon.com/waf/latest/developerguide/what-is-aws-waf.html
+        quote: You can protect the following resource types
+        checked: 2026-12-25
+
+outbound_survey:
+  checked: 2026-12-25
+  fix: Associate the web ACL with the load balancer, API or CloudFront distribution that receives the web requests.
+  covers:
+    requests:
+      found: [web_acl_association]
+      sources:
+        - url: https://docs.aws.amazon.com/waf/latest/developerguide/how-aws-waf-works-resources.html
+          quote: You can use an AWS WAF protection pack (web ACL) to protect global or regional resource types.
+          checked: 2026-12-25
+    logs:
+      found: [web_acl_logs, security_lake_collection, request_metrics]
+      sources:
+        - url: https://docs.aws.amazon.com/waf/latest/developerguide/logging-destinations.html
+          quote: This section describes the logging options that you can choose from for your AWS WAF logs.
+          checked: 2026-12-25
+    events:
+      found: []
+      sources:
+        - url: https://docs.aws.amazon.com/waf/latest/developerguide/monitoring-cloudwatch.html
+          quote: Alarms invoke actions for sustained state changes only.
+          checked: 2026-12-25
+    notifications:
+      found: []
+      sources:
+        - url: https://docs.aws.amazon.com/waf/latest/developerguide/monitoring-cloudwatch.html
+          quote: You can create an Amazon CloudWatch alarm that sends an Amazon SNS message when the alarm changes state.
+          checked: 2026-12-25
+    backup_export:
+      found: []
+      sources:
+        - url: https://docs.aws.amazon.com/waf/latest/developerguide/logging.html
+          quote: In addition to logging, you can enable the following options for data collection and analysis
+          checked: 2026-12-25
+    ml:
+      found: []
+      sources:
+        - url: https://docs.aws.amazon.com/waf/latest/developerguide/logging.html
+          quote: In addition to logging, you can enable the following options for data collection and analysis
+          checked: 2026-12-25
+
+inbound_survey:
+  checked: 2026-12-25
+  found: [web_acl_association]
+  sources:
+    - url: https://docs.aws.amazon.com/waf/latest/developerguide/how-aws-waf-works.html
+      quote: You do this by defining a web access control list (web ACL) and then associating it with one or more web application resources that you want to protect.
+      checked: 2026-12-25

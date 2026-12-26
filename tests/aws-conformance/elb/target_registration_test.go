@@ -11,8 +11,6 @@ import (
 	"preflight/tests/aws-conformance/harness"
 )
 
-const targetGroupsDoc = "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html"
-
 func lbIR(scope string, targets ...string) *core.IR {
 	prov := core.NewProvenance(core.KindStated, "conformance")
 	mk := func(id string, t core.NodeType, raw map[string]any) core.Node {
@@ -60,7 +58,7 @@ func TestElbTargetGroup_001_DeregisteredTargetReceivesNoRequests(t *testing.T) {
 	spec := harness.Verify(t, harness.Spec{
 		ID:            "ELB-TG-REG-001",
 		Rule:          "Deregistering a target removes it from the target group, and the load balancer stops routing requests to a target as soon as it is deregistered.",
-		Source:        targetGroupsDoc,
+		Source:        "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html",
 		Scenario:      "A load balancer whose only registered target is deregistered by a fault.",
 		Configuration: "lb registers web (attachments-only edge); network path lb -> web is open on tcp/8080",
 		Request:       "Trace lb -> web on tcp/8080, before and after the target_deregistration fault.",
@@ -85,7 +83,7 @@ func TestElbTargetGroup_002_AttachmentsDoNotProveAbsence(t *testing.T) {
 	spec := harness.Verify(t, harness.Spec{
 		ID:            "ELB-TG-REG-002",
 		Rule:          "If you register targets by instance ID, you can use your load balancer with an Auto Scaling group: after a target group is attached to an Auto Scaling group, Auto Scaling registers your targets with the target group for you when it launches them.",
-		Source:        targetGroupsDoc,
+		Source:        "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html",
 		Scenario:      "A target group whose registered targets come from attachment resources, asked about an instance those resources do not list.",
 		Configuration: "lb registers web through an attachment (attachments-only edge); other is not listed",
 		Request:       "Trace lb -> other on tcp/8080.",
@@ -105,7 +103,7 @@ func TestElbTargetGroup_003_TargetTypeDeterminesWhatIsRegistered(t *testing.T) {
 	spec := harness.Verify(t, harness.Spec{
 		ID:            "ELB-TG-TYPE-001",
 		Rule:          "A target group's target type determines the type of target you specify when registering targets: an instance ID for type instance, an IP address for type ip, a Lambda function for type lambda.",
-		Source:        targetGroupsDoc,
+		Source:        "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html",
 		Scenario:      "The same attachment against target groups of different types.",
 		Configuration: "a listener forwards to a target group; an attachment names an aws_instance as target_id",
 		Request:       "Ingest the bundle with target_type unset (instance), \"ip\", and \"lambda\".",

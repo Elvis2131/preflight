@@ -3,6 +3,7 @@ package templates
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"preflight/core"
 	"preflight/ingest"
@@ -53,7 +54,7 @@ func DeriveFrom(t Template, registry providers.Registry) (Derived, error) {
 		return Derived{}, err
 	}
 	if res.IR == nil {
-		return Derived{}, fmt.Errorf("template %q is below the Minimum Viable Graph threshold: %+v", id, res.Insufficient)
+		return Derived{}, fmt.Errorf("template %q is too small to check: it is missing %s", id, strings.Join(res.Insufficient.Missing, ", "))
 	}
 	return DeriveFromIR(id, res.IR, t.Workload)
 }

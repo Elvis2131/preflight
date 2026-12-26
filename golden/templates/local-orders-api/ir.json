@@ -1,12 +1,19 @@
 {
-  "schema_version": "1.4.0",
+  "schema_version": "1.5.0",
   "version_number": 1,
-  "version_hash": "sha256:e18924fdb4b69ccb6de83323fb5f67d80280a4939fe5cffd54fbc7b265e55922",
+  "version_hash": "sha256:d6d491be4ba7c542b0233b7e32861b9586ee9bcae65d60a7199d921edfc1ac27",
   "nodes": [
     {
       "id": "aws_route53_record.orders",
       "type": "dns",
       "resolution": "known",
+      "service": {
+        "id": "aws_route53_record",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "REQUEST_SIMULATION",
         "network_role": "name_resolution",
@@ -21,6 +28,13 @@
       "id": "aws_lambda_function.api",
       "type": "compute",
       "resolution": "known",
+      "service": {
+        "id": "aws_lambda_function",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "CONFIGURATION",
         "zone_spread": "multi_zone"
@@ -36,6 +50,13 @@
       "resolution": "known",
       "capability": {
         "encryption_mechanism": "true"
+      },
+      "service": {
+        "id": "aws_sqs_queue",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
       },
       "raw_attributes": {
         "capability_level": "REQUEST_SIMULATION",
@@ -53,6 +74,13 @@
       "resolution": "known",
       "capability": {
         "encryption_mechanism": "true"
+      },
+      "service": {
+        "id": "aws_dynamodb_table",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
       },
       "raw_attributes": {
         "capability_level": "CONFIGURATION",

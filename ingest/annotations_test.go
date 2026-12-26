@@ -7,6 +7,8 @@ package ingest
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"preflight/core"
@@ -315,4 +317,48 @@ func deref(s *string) any {
 		return nil
 	}
 	return *s
+}
+
+// Two connections between the same two nodes are two facts (a request, and an export of logs), with or without a
+// reference that joins them.
+func TestApplyAnnotations_KeepsEveryConnectionBetweenTheSameTwoNodes(t *testing.T) {
+	for _, edges := range [][]core.Edge{nil, {refEdge("r1", core.EdgeType("depends_on"), "aws_lambda_function.fn", "aws_db_instance.db")}} {
+		nodes := []core.Node{{ID: "aws_lambda_function.fn"}, {ID: "aws_db_instance.db"}}
+		a := testAnnotations(nil,
+			AnnotationEdge{ID: "e1", Type: "reads/writes", From: "aws_lambda_function.fn", To: "aws_db_instance.db", Purpose: core.PurposeRequest},
+			AnnotationEdge{ID: "e2", Type: "reads/writes", From: "aws_lambda_function.fn", To: "aws_db_instance.db", Purpose: core.PurposeLogOrExport},
+		)
+		_, got := applyAnnotations(nodes, edges, a)
+		got = dedupeIdenticalEdges(got)
+		if len(got) != 2 || got[0].ID != "e1" || got[0].Purpose != core.PurposeRequest || got[1].ID != "e2" || got[1].Purpose != core.PurposeLogOrExport {
+			t.Errorf("with %d reference edges: got %+v, want e1 (request) and e2 (log_or_export)", len(edges), got)
+		}
+	}
+}
+
+// An unknown purpose is an error that names it; a bundle written before settings and purposes existed still reads.
+func TestParseAnnotations_SettingsAndPurpose(t *testing.T) {
+	old, err := parseAnnotations(writeBundle(t, map[string]string{"preflight.tf": annotatedPreflightTF}))
+	if err != nil || old == nil {
+		t.Fatalf("a bundle without the new fields: %v, %v", old, err)
+	}
+	if old.Nodes["aws_db_instance.db"].Settings != nil || old.Edges[0].Purpose != "" {
+		t.Errorf("a bundle that states neither got %+v", old)
+	}
+	with := func(purpose, setting string) (*Annotations, error) {
+		tf := strings.Replace(annotatedPreflightTF, `to = "aws_db_instance.db" }`, `to = "aws_db_instance.db", purpose = "`+purpose+`" }`, 1)
+		tf = strings.Replace(tf, `design = {`, `settings = [{ key = "`+setting+`", value = "mysql" }]
+        design = {`, 1)
+		return parseAnnotations(writeBundle(t, map[string]string{"preflight.tf": tf}))
+	}
+	a, err := with("event", "engine")
+	if err != nil || a.Edges[0].Purpose != core.PurposeEvent || !slices.Equal(a.Nodes["aws_db_instance.db"].Settings, []AnnotationSetting{{Key: "engine", Value: "mysql"}}) {
+		t.Errorf("with(event) = %+v, %v", a, err)
+	}
+	if _, err := with("event", " "); err == nil || !strings.Contains(err.Error(), "aws_db_instance.db") {
+		t.Errorf("a setting with no name: err = %v, want one naming the resource", err)
+	}
+	if _, err := with("logs", "engine"); err == nil || !strings.Contains(err.Error(), "logs") || !strings.Contains(err.Error(), "e1") {
+		t.Errorf("with(logs): err = %v, want one naming the connection and the purpose", err)
+	}
 }

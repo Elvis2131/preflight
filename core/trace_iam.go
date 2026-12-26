@@ -32,7 +32,7 @@ func withIAMStep(ir *IR, trace Trace, destID, principalID, action, resourceARN s
 	if !trace.Allowed {
 		trace.Steps = append(trace.Steps, TraceStep{
 			Step: "iam_check", Component: destID, Operation: fmt.Sprintf("evaluate whether %s may %s on %s", principalID, action, destID),
-			Decision: TraceDeny, Reason: "not evaluated — a preceding network step already blocks this request", Reached: false, Provenance: prov,
+			Decision: TraceDeny, Reason: "not checked: an earlier network step already stops this request", Reached: false, Provenance: prov,
 		})
 		return trace
 	}
@@ -66,14 +66,14 @@ func withIAMStep(ir *IR, trace Trace, destID, principalID, action, resourceARN s
 	})
 	if decision != TraceAllow {
 		trace.Allowed = false
-		trace.Concise = fmt.Sprintf("Blocked at %s (iam_check): %s", destID, reason)
+		trace.Concise = stoppedAt(destID, decision, reason)
 	}
 	return trace
 }
 
 func statementSidOrNone(sid string) string {
 	if sid == "" {
-		return "<no Sid>"
+		return "without a Sid"
 	}
 	return sid
 }

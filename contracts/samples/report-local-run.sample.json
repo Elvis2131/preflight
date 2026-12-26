@@ -494,7 +494,7 @@
               "source": "core/compliance_pci_dss"
             }
           },
-          "Rationale": "principal \"aws_iam_role.eks_cluster\" has identity policies that could not be read: arn:aws:iam::aws:policy/AmazonEKSClusterPolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled"
+          "Rationale": "the identity \"aws_iam_role.eks_cluster\" has policies that could not be read: arn:aws:iam::aws:policy/AmazonEKSClusterPolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled"
         },
         {
           "ControlID": "pci_dss_4:7.2.2",
@@ -510,7 +510,7 @@
               "source": "core/compliance_pci_dss"
             }
           },
-          "Rationale": "principal \"aws_iam_role.eks_node\" has identity policies that could not be read: arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled"
+          "Rationale": "the identity \"aws_iam_role.eks_node\" has policies that could not be read: arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled"
         },
         {
           "ControlID": "pci_dss_4:7.2.2",
@@ -959,7 +959,7 @@
               "source": "core/compliance_soc2"
             }
           },
-          "Rationale": "principal \"aws_iam_role.eks_cluster\" has identity policies that could not be read: arn:aws:iam::aws:policy/AmazonEKSClusterPolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled"
+          "Rationale": "the identity \"aws_iam_role.eks_cluster\" has policies that could not be read: arn:aws:iam::aws:policy/AmazonEKSClusterPolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled"
         },
         {
           "ControlID": "soc2:CC6.3",
@@ -975,7 +975,7 @@
               "source": "core/compliance_soc2"
             }
           },
-          "Rationale": "principal \"aws_iam_role.eks_node\" has identity policies that could not be read: arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled"
+          "Rationale": "the identity \"aws_iam_role.eks_node\" has policies that could not be read: arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled"
         },
         {
           "ControlID": "soc2:CC6.3",
@@ -1318,7 +1318,7 @@
           "ControlID": "cis_aws.nat_gateway_redundancy",
           "Framework": "cis_aws",
           "RequirementID": "unmapped",
-          "Title": "NAT gateway redundancy across public subnets",
+          "Title": "NAT gateway redundancy across availability zones",
           "Classification": "assessable_from_architecture",
           "NodeID": "",
           "Result": {
@@ -1328,7 +1328,7 @@
               "source": "core/compliance_cis_aws"
             }
           },
-          "Rationale": "all 3 public subnet(s) have independent NAT gateway coverage"
+          "Rationale": "losing one availability zone does not cut off internet access for subnets in another: the 3 subnet(s) that use a NAT gateway each use one in their own zone"
         }
       ]
     }
@@ -1602,13 +1602,13 @@
       },
       {
         "id": "finding.compliance.nat-gateway-redundancy",
-        "title": "NAT gateway redundancy across public subnets",
+        "title": "NAT gateway redundancy across availability zones",
         "dimensions": {
-          "trigger": "a single NAT gateway's AZ is lost, or the gateway itself fails",
+          "trigger": "the availability zone of a NAT gateway is lost",
           "affected_components": [
-            "aws_subnet.public_a",
-            "aws_subnet.public_b",
-            "aws_subnet.public_c"
+            "aws_subnet.private_a",
+            "aws_subnet.private_b",
+            "aws_subnet.private_c"
           ],
           "detection": "modeled",
           "impact": {
@@ -1656,7 +1656,7 @@
         },
         "evidence": [
           {
-            "description": "all 3 public subnet(s) have independent NAT gateway coverage"
+            "description": "losing one availability zone does not cut off internet access for subnets in another: the 3 subnet(s) that use a NAT gateway each use one in their own zone"
           }
         ],
         "outcome": {
@@ -2059,13 +2059,13 @@
         "evidence": [
           {
             "node_id": "aws_iam_role.eks_cluster",
-            "description": "principal \"aws_iam_role.eks_cluster\" has identity policies that could not be read: arn:aws:iam::aws:policy/AmazonEKSClusterPolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled",
+            "description": "the identity \"aws_iam_role.eks_cluster\" has policies that could not be read: arn:aws:iam::aws:policy/AmazonEKSClusterPolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled",
             "attribute": "iam_identity_policies"
           }
         ],
         "outcome": {
           "state": "not_assessable",
-          "reason": "principal \"aws_iam_role.eks_cluster\" has identity policies that could not be read: arn:aws:iam::aws:policy/AmazonEKSClusterPolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled",
+          "reason": "the identity \"aws_iam_role.eks_cluster\" has policies that could not be read: arn:aws:iam::aws:policy/AmazonEKSClusterPolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled",
           "provenance": {
             "kind": "derived",
             "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_iam_role.eks_cluster"
@@ -2195,13 +2195,13 @@
         "evidence": [
           {
             "node_id": "aws_iam_role.eks_node",
-            "description": "principal \"aws_iam_role.eks_node\" has identity policies that could not be read: arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled",
+            "description": "the identity \"aws_iam_role.eks_node\" has policies that could not be read: arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled",
             "attribute": "iam_identity_policies"
           }
         ],
         "outcome": {
           "state": "not_assessable",
-          "reason": "principal \"aws_iam_role.eks_node\" has identity policies that could not be read: arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled",
+          "reason": "the identity \"aws_iam_role.eks_node\" has policies that could not be read: arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled",
           "provenance": {
             "kind": "derived",
             "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_iam_role.eks_node"
@@ -2561,12 +2561,12 @@
         },
         "evidence": [
           {
-            "description": "journey \"settlement\" does not structurally flow today (Blocked at aws_sqs_queue.settlement (route_selection): destination has no resolvable effective route table) — a configuration blast surface is not meaningful without a working baseline"
+            "description": "whether journey \"settlement\" flows today is not known (Could not be checked at aws_sqs_queue.settlement: aws_sqs_queue.settlement is not placed in a subnet, so the routes and network ACLs its traffic crosses are not known). Which single rule changes would break it can only be worked out for a journey that flows"
           }
         ],
         "outcome": {
           "state": "not_assessable",
-          "reason": "journey \"settlement\" does not structurally flow today (Blocked at aws_sqs_queue.settlement (route_selection): destination has no resolvable effective route table) — a configuration blast surface is not meaningful without a working baseline",
+          "reason": "whether journey \"settlement\" flows today is not known (Could not be checked at aws_sqs_queue.settlement: aws_sqs_queue.settlement is not placed in a subnet, so the routes and network ACLs its traffic crosses are not known). Which single rule changes would break it can only be worked out for a journey that flows",
           "provenance": {
             "kind": "derived",
             "source": "core/config_blast_surface:settlement"
@@ -2902,9 +2902,10 @@
             "From": "aws_eks_cluster.payments",
             "To": "aws_sqs_queue.settlement",
             "Allowed": false,
-            "Reason": "Blocked at aws_sqs_queue.settlement (route_selection): destination has no resolvable effective route table",
+            "Reason": "Could not be checked at aws_sqs_queue.settlement: aws_sqs_queue.settlement is not placed in a subnet, so the routes and network ACLs its traffic crosses are not known",
             "GroupIndex": 1,
-            "NotAssessable": true
+            "NotAssessable": true,
+            "Step": "route_selection"
           }
         ],
         "ReachedByGroup": [
@@ -2914,7 +2915,7 @@
           []
         ],
         "BlockedAt": "aws_sqs_queue.settlement",
-        "BlockedReason": "Blocked at aws_sqs_queue.settlement (route_selection): destination has no resolvable effective route table",
+        "BlockedReason": "Could not be checked at aws_sqs_queue.settlement: aws_sqs_queue.settlement is not placed in a subnet, so the routes and network ACLs its traffic crosses are not known",
         "NotAssessable": true
       },
       {

@@ -102,10 +102,13 @@ func TestJourney_AgainstTheArrowIsDenied(t *testing.T) {
 	if flow.BlockedAt != ttApp {
 		t.Errorf("BlockedAt = %q, want %q", flow.BlockedAt, ttApp)
 	}
-	for _, want := range []string{"connection_check", "no connection is drawn from " + ttDB + " to " + ttApp, "drawn from " + ttApp + " to " + ttDB} {
+	for _, want := range []string{"no connection is drawn from " + ttDB + " to " + ttApp, "drawn from " + ttApp + " to " + ttDB} {
 		if !strings.Contains(flow.BlockedReason, want) {
 			t.Errorf("reason %q does not contain %q", flow.BlockedReason, want)
 		}
+	}
+	if stoppedStep(flow) != "connection_check" {
+		t.Errorf("got %+v, want it stopped at connection_check", flow)
 	}
 	// An arrow shows where data flows; it is never called wrong or backwards.
 	for _, never := range []string{"backward", "reversed", "wrong way"} {
@@ -203,7 +206,7 @@ func TestJourney_DeregisteredTargetIsNotReportedAsUndrawn(t *testing.T) {
 		t.Fatal("precondition: the app is a registered target of the load balancer")
 	}
 	flow := core.ComputeJourneyFlow(ir, journeyOver(8080, ttLB, ttApp), nil)
-	if flow.Flows || !strings.Contains(flow.BlockedReason, "target_registration") {
+	if flow.Flows || stoppedStep(flow) != "target_registration" {
 		t.Fatalf("got %+v, want blocked at target_registration", flow)
 	}
 }

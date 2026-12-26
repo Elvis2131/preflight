@@ -25,7 +25,7 @@ await mode(page, "simulate");
 await baseline(page);
 check("simple HTTPS ingress is assessed by the real backend", await flowOf(page, "simple_web") === "Flows end-to-end");
 const ec2 = await flowOf(page, "simple_app");
-check("unmodelled EC2 request behavior is disclosed", /capability_check/.test(ec2), ec2);
+check("unmodelled EC2 request behavior is disclosed", /the network traffic of .+ is not modelled/.test(ec2), ec2);
 await mode(page, "design");
 await loadTemplate(page, "enterprise-aws-network");
 check("the enterprise blueprint opens as thirteen services and their internet client", await page.locator(".react-flow__node-golden").count() === 14);
@@ -46,6 +46,6 @@ const hybrid = await flowOf(page, "hybrid_dns");
 // The isolated database subnets use a route table with only AWS's local route; inside the production VPC that
 // carries the app-to-database hop (an assumption the engine states), and nothing beyond the VPC is decided.
 check("the isolated database hop is decided from the local route inside the VPC", data === "Flows end-to-end", data);
-check("hybrid VPN behavior remains unknown rather than falsely passing", /capability_check/.test(hybrid), hybrid);
+check("hybrid VPN behavior remains unknown rather than falsely passing", /the network traffic of .+ is not modelled/.test(hybrid), hybrid);
 await close();
 done("09-network-templates");

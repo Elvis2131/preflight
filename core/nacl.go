@@ -3,7 +3,11 @@
 // into it" split PC-111/112 already established.
 package core
 
-import "preflight/core/internal/analyse"
+import (
+	"slices"
+
+	"preflight/core/internal/analyse"
+)
 
 type NACLRule = analyse.NACLRule
 type NACLProfile = analyse.NACLProfile
@@ -126,7 +130,8 @@ type NACLResolution struct {
 //  3. none, and nothing declared -> AWS's documented allow-all default, tagged assumed.
 //
 // ok is false (not_assessable, I4) when an explicit association cannot be ruled out —
-// an unresolved or dangling depends_on edge from the subnet — or when default NACLs
+// an unresolved or dangling depends_on edge from the subnet — when the subnet has two of
+// them, or when default NACLs
 // are declared but this subnet's VPC cannot be resolved to choose between them.
 func ResolveSubnetNACL(nodes []Node, edges []Edge, subnetID string) (NACLResolution, bool) {
 	// PC-158: an association or a rule ingest could not read puts this subnet's NACL in doubt.
@@ -136,6 +141,15 @@ func ResolveSubnetNACL(nodes []Node, edges []Edge, subnetID string) (NACLResolut
 		}
 	}
 	if p, ok := NACLProfileForSubnet(nodes, edges, subnetID); ok {
+		// "a subnet can be associated with only one network ACL at a time" (vpc-network-acls.html): with two in
+		// the design, often on different copies of a counted subnet, which one applies is not known.
+		for _, e := range edges {
+			if e.Type == EdgeTypeDependsOn && e.From == subnetID && e.To != p.NACLID && slices.ContainsFunc(nodes, func(n Node) bool {
+				return n.ID == e.To && hasRawRules(n.RawAttributes["nacl_rules"])
+			}) {
+				return NACLResolution{}, false
+			}
+		}
 		for _, n := range nodes {
 			if n.ID == p.NACLID && len(UnresolvedInputs(n, AffectsNACL)) > 0 {
 				return NACLResolution{}, false // a rule or association ingest could not read: the profile is incomplete

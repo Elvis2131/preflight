@@ -13,6 +13,7 @@ package providers
 import (
 	"embed"
 	"fmt"
+	"strings"
 
 	"go.yaml.in/yaml/v3"
 
@@ -133,8 +134,23 @@ type ZoneSpreadMapping struct {
 	// WhenAttribute names the boolean attribute that puts it in more than one zone. False means one zone;
 	// absent or unreadable means unknown.
 	WhenAttribute string `yaml:"when_attribute,omitempty"`
+	// InClasses qualifies Always: it holds only for data in one of these storage classes.
+	InClasses *ZoneClasses `yaml:"in_classes,omitempty"`
 	// Citation is required: the documentation page and its words.
 	Citation string `yaml:"citation"`
+}
+
+// ZoneClasses names where a design states a storage class and which classes are kept in several zones. Data in
+// any other class, or in one that cannot be read, may be kept in one zone.
+type ZoneClasses struct {
+	// Attribute states the class: on the component, or at any depth in a resource of one of the From types.
+	Attribute    string   `yaml:"attribute"`
+	SeveralZones []string `yaml:"several_zones"`
+	// From lists the resource types that put a component's data in a class. OwnerAttribute, in the same block or
+	// the nearest one around it, names the component: by reference, or by the name the component gives itself
+	// under the same attribute.
+	From           []string `yaml:"from,omitempty"`
+	OwnerAttribute string   `yaml:"owner_attribute,omitempty"`
 }
 
 // WorkersMapping says which other resources a component's work runs on, for a component that Terraform places
@@ -156,6 +172,60 @@ type WorkerSource struct {
 	OwnerAttribute string `yaml:"owner_attribute,omitempty"`
 	// SubnetsAttribute lists the subnets the work runs in.
 	SubnetsAttribute string `yaml:"subnets_attribute,omitempty"`
+}
+
+// ServiceSettingSource says where a design states one of the settings that change what a service can connect to
+// (core.NodeServiceSetting). What each value means for a connection is not decided here.
+type ServiceSettingSource struct {
+	// Key names the setting, e.g. "engine".
+	Key string `yaml:"key"`
+	// SourceAttribute is the Terraform attribute that states it; a nested one is written "block.attr".
+	SourceAttribute string `yaml:"source_attribute,omitempty"`
+	// TrueWhenListed reads a list attribute as a yes or no: "true" when it names anything, "false" when it is empty.
+	TrueWhenListed bool `yaml:"true_when_listed,omitempty"`
+	// Default is the value the provider documents for a resource that does not declare SourceAttribute. It is
+	// recorded as assumed. Terraform only: a drawing that says nothing has not stated the setting.
+	Default string `yaml:"default,omitempty"`
+	// DefaultUnless names an argument or block whose presence means Default does not hold.
+	DefaultUnless string `yaml:"default_unless,omitempty"`
+	// Always is the value every resource of this type has, because another value is another resource type.
+	Always string `yaml:"always,omitempty"`
+	// CanvasSizing is the canvas sizing field that already asks for the same fact.
+	CanvasSizing string `yaml:"canvas_sizing,omitempty"`
+	// Citation is required: the documentation page and its words. Shown as the reason for Default and Always.
+	Citation string `yaml:"citation"`
+}
+
+// Argument is the plain Terraform argument that states this setting, or "" when it has none: it is a list, sits in
+// a nested block, or is fixed by the resource type.
+func (s ServiceSettingSource) Argument() string {
+	if s.TrueWhenListed || strings.Contains(s.SourceAttribute, ".") {
+		return ""
+	}
+	return s.SourceAttribute
+}
+
+func (m ResourceMapping) validateServiceSettings() error {
+	seen := map[string]bool{}
+	for _, s := range m.ServiceSettings {
+		if s.Key == "" || s.Citation == "" {
+			return fmt.Errorf("mapping %s: a service_settings entry needs a key and a citation", m.ResourceType)
+		}
+		if seen[s.Key] {
+			return fmt.Errorf("mapping %s: service_settings lists %q twice", m.ResourceType, s.Key)
+		}
+		seen[s.Key] = true
+		if (s.SourceAttribute == "") == (s.Always == "") {
+			return fmt.Errorf("mapping %s: service_settings %s needs exactly one of source_attribute and always", m.ResourceType, s.Key)
+		}
+		if s.SourceAttribute == "" && (s.TrueWhenListed || s.Default != "") {
+			return fmt.Errorf("mapping %s: service_settings %s: true_when_listed and default only qualify source_attribute", m.ResourceType, s.Key)
+		}
+		if s.DefaultUnless != "" && s.Default == "" {
+			return fmt.Errorf("mapping %s: service_settings %s: default_unless only qualifies default", m.ResourceType, s.Key)
+		}
+	}
+	return nil
 }
 
 // EdgeMapping declares that a Terraform resource type produces no IR node of its own
@@ -264,6 +334,9 @@ type ResourceMapping struct {
 	Workers      *WorkersMapping     `yaml:"workers,omitempty"`
 	Edge         *EdgeMapping        `yaml:"edge,omitempty"`
 
+	// ServiceSettings lists where a resource of this type states the settings that change what it can connect to.
+	ServiceSettings []ServiceSettingSource `yaml:"service_settings,omitempty"`
+
 	// ReferenceEdgeType, when set, is the edge type ingest must use for any OTHER
 	// resource's reference TO a node of this type — e.g. a reference to a subnet is
 	// containment (contained_in), not an ordinary dependency (depends_on). Unset means
@@ -366,6 +439,9 @@ func (m ResourceMapping) validate() error {
 		if m.Workers != nil {
 			return fmt.Errorf("mapping %s: workers is not permitted on an edge mapping — an edge runs nowhere", m.ResourceType)
 		}
+		if len(m.ServiceSettings) > 0 {
+			return fmt.Errorf("mapping %s: service_settings is not permitted on an edge mapping — an edge is not a service", m.ResourceType)
+		}
 		return nil
 	}
 
@@ -399,6 +475,9 @@ func (m ResourceMapping) validate() error {
 		return fmt.Errorf("mapping %s: default_nacl is only meaningful on a network_boundary node", m.ResourceType)
 	}
 	if err := m.validatePublicAddress(); err != nil {
+		return err
+	}
+	if err := m.validateServiceSettings(); err != nil {
 		return err
 	}
 	if m.ReferenceEdgeType != "" {
@@ -450,6 +529,9 @@ func (m ResourceMapping) validate() error {
 		}
 		if z.UnlessInSubnets && !z.Always {
 			return fmt.Errorf("mapping %s: zone_spread.unless_in_subnets only qualifies always", m.ResourceType)
+		}
+		if c := z.InClasses; c != nil && (!z.Always || c.Attribute == "" || len(c.SeveralZones) == 0 || (len(c.From) > 0) != (c.OwnerAttribute != "")) {
+			return fmt.Errorf("mapping %s: zone_spread.in_classes qualifies always, and needs an attribute, the classes kept in several zones and, with from, an owner_attribute", m.ResourceType)
 		}
 		if z.Citation == "" {
 			return fmt.Errorf("mapping %s: zone_spread requires a citation", m.ResourceType)

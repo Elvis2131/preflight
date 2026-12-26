@@ -6,7 +6,6 @@ package core_test
 
 import (
 	"reflect"
-	"strings"
 	"testing"
 
 	"preflight/core"
@@ -106,8 +105,8 @@ func TestComputeJourneyFlow_BlockedBySG_CitesTraceStep(t *testing.T) {
 	if flow.Flows {
 		t.Fatal("got Flows=true, want false (SG denies this port)")
 	}
-	if !strings.Contains(flow.BlockedReason, "sg_dest_ingress") {
-		t.Errorf("BlockedReason = %q, want it to cite the sg_dest_ingress trace step", flow.BlockedReason)
+	if want := "Blocked at db: no inbound security group rule allows it"; flow.BlockedReason != want || stoppedStep(flow) != "sg_dest_ingress" {
+		t.Errorf("got %+v, want %q at the sg_dest_ingress trace step", flow, want)
 	}
 }
 
@@ -118,8 +117,8 @@ func TestComputeJourneyFlow_BlockedByNACL_CitesTraceStep(t *testing.T) {
 	if flow.Flows {
 		t.Fatal("got Flows=true, want false (dest NACL denies)")
 	}
-	if !strings.Contains(flow.BlockedReason, "nacl_dest_ingress") {
-		t.Errorf("BlockedReason = %q, want it to cite the nacl_dest_ingress trace step", flow.BlockedReason)
+	if want := "Blocked at naclB: inbound network ACL rule * denies it"; flow.BlockedReason != want || stoppedStep(flow) != "nacl_dest_ingress" {
+		t.Errorf("got %+v, want %q at the nacl_dest_ingress trace step", flow, want)
 	}
 }
 
@@ -151,8 +150,8 @@ func TestComputeJourneyFlow_InternetSentinel(t *testing.T) {
 	if flow.Flows {
 		t.Fatalf("got Flows=true — an internet source should not match a rule restricted to 10.0.1.0/24, got %+v", flow)
 	}
-	if !strings.Contains(flow.BlockedReason, "sg_dest_ingress") {
-		t.Errorf("BlockedReason = %q, want the security group to be what stops it", flow.BlockedReason)
+	if stoppedStep(flow) != "sg_dest_ingress" {
+		t.Errorf("got %+v, want the security group to be what stops it", flow)
 	}
 }
 

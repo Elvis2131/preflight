@@ -117,6 +117,7 @@ func EvaluateNACLDirectional(profile NACLProfile, direction, cidr, protocol stri
 		return ni < nj
 	})
 
+	way := directionWord(direction)
 	for i := range directional {
 		rule := directional[i]
 		if !naclProtocolMatches(rule, protocol) || !naclPortMatches(rule, port) {
@@ -125,15 +126,15 @@ func EvaluateNACLDirectional(profile NACLProfile, direction, cidr, protocol stri
 		match, ambiguous := cidrMatch(rule.CIDR, cidr)
 		if ambiguous {
 			return NACLDecision{Allowed: false, NotAssessable: true, NACLID: profile.NACLID, MatchedRuleNumber: ruleNumberLabel(rule.Number),
-				Reason: "not_assessable: CIDR partially overlaps rule " + ruleNumberLabel(rule.Number) + "'s range without being fully contained — cannot determine whether the real address is covered"}
+				Reason: "only part of the address range is covered by " + way + " network ACL rule " + ruleNumberLabel(rule.Number) + ", so whether the real address is covered is not known"}
 		}
 		if !match {
 			continue
 		}
-		reason := "rule " + ruleNumberLabel(rule.Number) + " (" + allowDenyLabel(rule.Allow) + ") matched"
+		reason := way + " network ACL rule " + ruleNumberLabel(rule.Number) + " " + allowDenyLabel(rule.Allow) + " it"
 		return NACLDecision{Allowed: rule.Allow, NACLID: profile.NACLID, MatchedRuleNumber: ruleNumberLabel(rule.Number), Reason: reason}
 	}
-	return NACLDecision{Allowed: false, NACLID: profile.NACLID, MatchedRuleNumber: "", Reason: "no rule matched at all, not even a catch-all — denied per AWS's own default-deny behavior"}
+	return NACLDecision{Allowed: false, NACLID: profile.NACLID, MatchedRuleNumber: "", Reason: "no " + way + " network ACL rule matches, so it is denied"}
 }
 
 func ruleNumberLabel(n int) string {
@@ -143,11 +144,19 @@ func ruleNumberLabel(n int) string {
 	return itoa(n)
 }
 
+// directionWord is a rule's direction in the words the AWS console uses.
+func directionWord(direction string) string {
+	if direction == "egress" {
+		return "outbound"
+	}
+	return "inbound"
+}
+
 func allowDenyLabel(allow bool) string {
 	if allow {
-		return "ALLOW"
+		return "allows"
 	}
-	return "DENY"
+	return "denies"
 }
 
 // itoa avoids importing strconv for one call site's single int-to-string need in this

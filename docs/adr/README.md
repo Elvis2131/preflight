@@ -15,6 +15,8 @@ than as a routine implementation choice.
 | [006](ADR-006-pricing-source-and-snapshot-model.md) | Pricing source: AWS Bulk Price List API, dated snapshots via `cmd/runnerd` | Accepted |
 | [007](ADR-007-floci-local-engine.md) | Local engine: Floci for Rung 2, hidden OpenTofu, full rebuild on change, owned by P3 | Accepted |
 | [008](ADR-008-hcl-ingest-preflight-annotations.md) | HCL ingest reads Preflight-authored annotations (`preflight.tf` locals) in generated bundles | Accepted |
+| [009](ADR-009-connection-policy-and-evidence.md) | Connection policy: one evaluator, cited evidence, missing data is `not_assessable`, arrows show data flow | Accepted |
+| [010](ADR-010-service-catalogue.md) | Service catalogue on the server: listed, reviewed and simulated are three separate claims | Accepted |
 
 Superseded ADRs stay in the log. Deleting one destroys the record of what was known when,
 which is the only thing that makes a later reversal auditable rather than arbitrary.
@@ -37,6 +39,13 @@ Surfaced here as well as in each ADR, because a trigger nobody can find is not a
 - **ADR-008 (Preflight annotations in HCL):** a real Terraform argument appearing for
   something an annotation carries; per-field provenance (PC-11) landing; or a second
   generated-bundle schema version.
+- **ADR-009 (connection policy):** a confirmed false red, or a pattern of false ambers, in
+  a real design; the provider publishing a complete machine-readable list of its
+  integrations; users routinely accepting the same warning; or a sixth purpose being
+  needed.
+- **ADR-010 (service catalogue):** records or fields that no connection answer reads;
+  keeping quotes current costing more than the answers are worth; documentation terms
+  that stop allowing short linked quotes; or a second cloud not fitting the format.
 
 ## Provenance of this log
 

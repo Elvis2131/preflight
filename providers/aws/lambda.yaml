@@ -26,3 +26,18 @@ zone_spread:
 unresolved_matters:
   - attribute: vpc_config.subnet_ids
     affects: placement
+
+# Settings that change what this service can connect to. A function on a capacity provider runs in that
+# provider's subnets ("VpcConfig SubnetIds (required): At least one subnet",
+# docs.aws.amazon.com/lambda/latest/dg/lambda-managed-instances-capacity-providers.html, fetched 2026-12-25) and
+# cannot have a vpc_config ("If `capacity_provider_config` is set, `vpc_config` cannot be set."), so no default there.
+service_settings:
+  - key: vpc_attached
+    source_attribute: vpc_config.subnet_ids
+    true_when_listed: true
+    default: "false"
+    default_unless: capacity_provider_config
+    citation: >-
+      AWS Lambda Developer Guide: "By default, Lambda functions run in a Lambda-managed VPC that has internet
+      access. To access resources in a VPC in your account, you can add a VPC configuration to a function."
+      docs.aws.amazon.com/lambda/latest/dg/configuration-vpc-internet.html (fetched 2026-12-25).

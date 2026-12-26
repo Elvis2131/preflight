@@ -51,6 +51,8 @@ export interface JourneyHopFlow {
   GroupIndex: number;
   // Set when the server could not decide this hop. Allowed is false then too, but it is not a deny.
   NotAssessable?: boolean;
+  // The name of the check that stopped the hop. A detail, never shown as part of the answer.
+  Step?: string;
 }
 
 export interface JourneyFlowResult {
@@ -168,7 +170,7 @@ export class APIError extends Error {
   code: string;
   status: number;
   constructor(status: number, code: string, message: string) {
-    super(message);
+    super(message.replace(/^server: /, "")); // the server's own prefix for its log
     this.name = "APIError";
     this.status = status;
     this.code = code;
@@ -186,7 +188,7 @@ export class APIError extends Error {
 // falls back to its own message text unchanged, exactly as before PC-95 existed.
 export function describeSimError(err: unknown): string {
   if (err instanceof APIError && err.code === "session_not_found") {
-    return `This session no longer exists on the server (it may have restarted). Click "Kill selected node" again to start a fresh one. [${err.code}]`;
+    return `This session no longer exists on the server (it may have restarted). Click "Kill selected node" again to start a fresh one.`;
   }
   return err instanceof Error ? err.message : String(err);
 }

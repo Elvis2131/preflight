@@ -46,8 +46,8 @@ func SurvivingCapacity(declaredCapacity map[string]float64, capacityKey string, 
 		// this check is ever removed or bypassed, the function reverts to exactly
 		// the anti-pattern the rule exists to prevent — a fact this comment states
 		// explicitly so a future editor sees the stakes before touching it.
-		return 0, false, "capacity_unknown: \"" + capacityKey + "\" was not declared in workload.yaml — " +
-			"surviving instance count alone is never treated as a capacity value (CLAUDE.md §9)"
+		return 0, false, "capacity_unknown: \"" + capacityKey + "\" is not declared in the workload, and the number of instances " +
+			"does not say how much they can carry"
 	}
 	return perInstance * float64(survivingInstances), true, ""
 }

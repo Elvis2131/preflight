@@ -1,6 +1,5 @@
 import type { Node, Edge } from "@xyflow/react";
 import type { CanvasNodeData, CanvasEdgeData, CanvasDocument } from "./types";
-import { isDirectoryService } from "./awsCatalog";
 import { toWire } from "./appLink";
 
 // serialize is the ONE function permitted to turn React Flow's live state into a
@@ -8,8 +7,9 @@ import { toWire } from "./appLink";
 // it." React Flow's own Node/Edge carry position, selected, dragging, sourceHandle,
 // draggable, and more (verified directly against @xyflow/system's real NodeBase/
 // EdgeBase type declarations, not assumed) — every one of those is deliberately left
-// out below. Only id/type/label/capability/sizing/service_id/security_group_rules/
-// availability_zone/cidr_block/app_link (nodes) and id/type/from/to (edges) ever cross into the serialized document.
+// out below. Only id/type/label/capability/sizing/service_id/service_settings/security_group_rules/
+// availability_zone/cidr_block/routes/nacl_rules/app_link (nodes) and id/type/from/to/purpose (edges) ever cross into
+// the serialized document.
 export function serialize(
   nodes: Node<CanvasNodeData>[],
   edges: Edge<CanvasEdgeData>[],
@@ -28,7 +28,10 @@ export function serialize(
       // service_id (PC-136) is only included once the architect has actually picked
       // one — omitted, never an empty string, so "no service chosen yet" stays
       // indistinguishable-by-design from "chosen but blank" (there is no such state).
-      ...(n.data.serviceID && !isDirectoryService(n.data.serviceID) ? { service_id: n.data.serviceID } : {}),
+      // An AWS directory entry sends its identity too: the server records which service it is,
+      // and answers "not enough information" for anything it does not model.
+      ...(n.data.serviceID ? { service_id: n.data.serviceID } : {}),
+      ...statedSettings(n.data),
       // security_group_rules (PC-137) is only included when at least one rule was
       // actually authored — an empty array would still be honest (ingest treats
       // both the same), but omitting it keeps a node nobody ever gave a rule
@@ -53,6 +56,14 @@ export function serialize(
       type: (e.data?.edgeType ?? "depends_on") as CanvasEdgeData["edgeType"],
       from: e.source,
       to: e.target,
+      ...(e.data?.purpose ? { purpose: e.data.purpose } : {}),
     })),
   };
+}
+
+// statedSettings is the settings the architect filled in. They describe the chosen service, so without one there
+// is nothing they could mean.
+function statedSettings({ serviceID, serviceSettings }: CanvasNodeData): { service_settings?: Record<string, string> } {
+  const stated = Object.entries(serviceSettings ?? {}).filter(([, value]) => value.trim() !== "");
+  return serviceID && stated.length > 0 ? { service_settings: Object.fromEntries(stated) } : {};
 }

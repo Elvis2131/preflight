@@ -131,5 +131,5 @@ func TestSimulate_Load_CountsOnlyWhatIsCertainUnderAFault(t *testing.T) {
 	if l.OfferedRPS != 500 || l.Utilization != nil || !strings.Contains(l.NotAssessableReason, "from-app") {
 		t.Errorf("within capacity: %+v, want 500 certain and no utilisation, naming the undecided journey", l)
 	}
-	wantNA(t, "latency of the journey that flows", latency, `"db"`, "from-app")
+	wantNA(t, "latency of the journey that flows", latency, "the load on db", "from-app")
 }

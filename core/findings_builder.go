@@ -13,9 +13,8 @@ import (
 // Conversation names for the MCP/HTTP split, generalized here to the generator too.
 //
 // Scope is deliberately narrow, not exhaustive: one zone-loss FailureMode for each zone
-// the design's own subnets use (zoneLossFindings), and one topology-redundancy check
-// (PC-28), which stays hardcoded to the golden AWS public subnets: golden/azure has no NAT
-// gateway concept in this bundle.
+// the design's own subnets use (zoneLossFindings), and one check that subnets reach the
+// internet through a NAT gateway in their own zone (natGatewayRedundancy).
 //
 // The compliance checks below (storage encryption, RPO feasibility) are NOT
 // hardcoded, as of PC-29: they now run against every managed_database node the IR
@@ -34,7 +33,7 @@ func BuildFindings(ir *IR, workload Workload) []Finding {
 		}
 	}
 
-	findings := append(zoneLossFindings(ir, containmentEdges, workload), natGatewayRedundancyFinding(ir, containmentEdges))
+	findings := zoneLossFindings(ir, containmentEdges, workload)
 	// PC-158: these read where things live (containment). A node whose placement attribute ingest
 	// could not read may sit inside the zone being killed, so the blast radius, and whether anything
 	// survives, is unknown: not_assessable, never the radius computed without it.
@@ -43,11 +42,9 @@ func BuildFindings(ir *IR, workload Workload) []Finding {
 			findings[i] = degradeToNotAssessable(findings[i], "a placement input could not be read, so which resources live in this zone is unknown: "+strings.Join(unread, "; "))
 		}
 	}
-	// PC-129: a real, route-based check (does more than one route table's own
-	// default route share the SAME NAT gateway) — distinct from
-	// natGatewayRedundancyFinding above (PC-28's own containment-blast-radius-based
-	// coverage check, hardcoded to golden's own public subnet IDs); this one is
-	// generic (any IR, any route table) and answers PC-78's real open question.
+	findings = append(findings, natGatewayRedundancyFinding(ir))
+	// PC-129: does more than one route table's own default route share the SAME NAT gateway?
+	// This names each shared gateway; the check above asks whether a subnet's gateway is in its own zone.
 	findings = append(findings, BuildNATSharedAcrossAZsFindings(ir)...)
 
 	for _, node := range ir.Nodes {
@@ -331,38 +328,12 @@ func storageEncryptionFinding(node Node) Finding {
 	}
 }
 
-// goldenPublicSubnets are the golden architecture's own three public subnets
-// (network.tf) — hardcoded, per this function's own scope note above.
-var goldenPublicSubnets = []string{"aws_subnet.public_a", "aws_subnet.public_b", "aws_subnet.public_c"}
-
-func natGatewayRedundancyFinding(ir *IR, containmentEdges []DirectedEdge) Finding {
-	nodeTypeByID := map[string]NodeType{}
-	for _, n := range ir.Nodes {
-		nodeTypeByID[n.ID] = n.Type
-	}
-
-	counts := map[string]int{}
-	var evaluated []string
-	for _, subnet := range goldenPublicSubnets {
-		if _, present := nodeTypeByID[subnet]; !present {
-			continue // this subnet isn't in the IR at all (out of scope for this bundle)
-		}
-		evaluated = append(evaluated, subnet)
-		count := 0
-		for _, id := range ContainmentBlastRadius(containmentEdges, subnet) {
-			if nodeTypeByID[id] == NodeTypeNetworkBoundary && isNATGatewayID(id) {
-				count++
-			}
-		}
-		counts[subnet] = count
-	}
-
-	if len(evaluated) == 0 {
-		evaluated = placedComponents(ir) // a design without those subnets never has them named in its findings
-	}
-
+func natGatewayRedundancyFinding(ir *IR) Finding {
 	prov := NewProvenance(KindDerived, "core/analyse:nat-gateway-redundancy")
-	result, rationale := NATGatewayRedundancyCheck(counts, prov)
+	result, rationale, affected := natGatewayRedundancy(ir, prov)
+	if len(affected) == 0 {
+		affected = placedComponents(ir) // never empty: the schema requires at least one
+	}
 
 	outcome := AssessmentEnvelope{State: AssessmentStateAssessed, Value: string(result.Status), Provenance: prov}
 	if result.Status == ComplianceNotAssessable {
@@ -371,12 +342,10 @@ func natGatewayRedundancyFinding(ir *IR, containmentEdges []DirectedEdge) Findin
 
 	return Finding{
 		ID:    "finding.compliance.nat-gateway-redundancy",
-		Title: "NAT gateway redundancy across public subnets",
+		Title: natRedundancyTitle,
 		Dimensions: FailureMode{
-			Trigger: "a single NAT gateway's AZ is lost, or the gateway itself fails",
-			// What this check is about, never empty: the schema requires at least one, and a
-			// canvas or Azure design has none of the golden subnets (PC-93).
-			AffectedComponents: evaluated,
+			Trigger:            "the availability zone of a NAT gateway is lost",
+			AffectedComponents: affected,
 			Detection:          DetectionModeled,
 			Impact:             NotAssessable[any]("impact dimension not evaluated by this compliance check", prov).ToEnvelope(),
 			Likelihood:         DeriveLikelihood(prov).ToEnvelope(),
@@ -391,10 +360,6 @@ func natGatewayRedundancyFinding(ir *IR, containmentEdges []DirectedEdge) Findin
 		},
 		Outcome: outcome,
 	}
-}
-
-func isNATGatewayID(id string) bool {
-	return len(id) > len("aws_nat_gateway.") && id[:len("aws_nat_gateway.")] == "aws_nat_gateway."
 }
 
 // rdsRPOFeasibilityFinding directly checks the ONE declared hard requirement

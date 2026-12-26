@@ -39,7 +39,7 @@
   ],
   "capacity": {
     "state": "not_assessable",
-    "reason": "capacity_unknown: \"app_node_rps\" was not declared in workload.yaml — surviving instance count alone is never treated as a capacity value (CLAUDE.md §9)",
+    "reason": "capacity_unknown: \"app_node_rps\" is not declared in the workload, and the number of instances does not say how much they can carry",
     "provenance": {
       "kind": "derived",
       "source": "template-fixture"
@@ -62,7 +62,7 @@
   },
   "traffic": {
     "state": "not_assessable",
-    "reason": "the declared journeys cannot be judged as a whole: whether hybrid_dns flowed before the fault could not be decided (Blocked at aws_vpn_connection.hybrid_a (capability_check): service aws_vpn_connection.hybrid_a (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION); whether nonproduction_shared flowed before the fault could not be decided (Blocked at aws_ec2_transit_gateway.hub (capability_check): service aws_ec2_transit_gateway.hub (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION). The fault does stop production_request, production_api, production_data",
+    "reason": "the declared journeys cannot be judged as a whole: whether journey \"hybrid_dns\" flowed before the fault could not be decided (Could not be checked at aws_vpn_connection.hybrid_a: the network traffic of aws_vpn_connection.hybrid_a is not modelled); whether journey \"nonproduction_shared\" flowed before the fault could not be decided (Could not be checked at aws_ec2_transit_gateway.hub: the network traffic of aws_ec2_transit_gateway.hub is not modelled). The fault does stop \"production_request\", \"production_api\", \"production_data\"",
     "provenance": {
       "kind": "derived",
       "source": "template-fixture"
@@ -84,7 +84,7 @@
           "From": "aws_lb.production",
           "To": "aws_eks_cluster.production",
           "Allowed": false,
-          "Reason": "component aws_eks_cluster.production is unreachable under the declared fault",
+          "Reason": "Blocked at aws_eks_cluster.production: it is lost in this fault",
           "GroupIndex": 2
         }
       ],
@@ -98,7 +98,7 @@
         []
       ],
       "BlockedAt": "aws_eks_cluster.production",
-      "BlockedReason": "component aws_eks_cluster.production is unreachable under the declared fault"
+      "BlockedReason": "Blocked at aws_eks_cluster.production: it is lost in this fault"
     },
     {
       "JourneyID": "production_web",
@@ -131,7 +131,7 @@
           "From": "aws_lb.production",
           "To": "aws_eks_cluster.production",
           "Allowed": false,
-          "Reason": "component aws_eks_cluster.production is unreachable under the declared fault",
+          "Reason": "Blocked at aws_eks_cluster.production: it is lost in this fault",
           "GroupIndex": 1
         }
       ],
@@ -142,7 +142,7 @@
         []
       ],
       "BlockedAt": "aws_eks_cluster.production",
-      "BlockedReason": "component aws_eks_cluster.production is unreachable under the declared fault"
+      "BlockedReason": "Blocked at aws_eks_cluster.production: it is lost in this fault"
     },
     {
       "JourneyID": "production_data",
@@ -152,7 +152,7 @@
         []
       ],
       "BlockedAt": "aws_eks_cluster.production",
-      "BlockedReason": "component aws_eks_cluster.production is unreachable under the declared fault"
+      "BlockedReason": "Blocked at aws_eks_cluster.production: it is lost in this fault"
     },
     {
       "JourneyID": "hybrid_dns",
@@ -162,17 +162,19 @@
           "From": "external.corporate_network",
           "To": "aws_vpn_connection.hybrid_a",
           "Allowed": false,
-          "Reason": "Blocked at aws_vpn_connection.hybrid_a (capability_check): service aws_vpn_connection.hybrid_a (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION",
+          "Reason": "Could not be checked at aws_vpn_connection.hybrid_a: the network traffic of aws_vpn_connection.hybrid_a is not modelled",
           "GroupIndex": 1,
-          "NotAssessable": true
+          "NotAssessable": true,
+          "Step": "capability_check"
         },
         {
           "From": "external.corporate_network",
           "To": "aws_vpn_connection.hybrid_b",
           "Allowed": false,
-          "Reason": "Blocked at aws_vpn_connection.hybrid_b (capability_check): service aws_vpn_connection.hybrid_b (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION",
+          "Reason": "Could not be checked at aws_vpn_connection.hybrid_b: the network traffic of aws_vpn_connection.hybrid_b is not modelled",
           "GroupIndex": 1,
-          "NotAssessable": true
+          "NotAssessable": true,
+          "Step": "capability_check"
         }
       ],
       "ReachedByGroup": [
@@ -182,7 +184,7 @@
         []
       ],
       "BlockedAt": "aws_vpn_connection.hybrid_a",
-      "BlockedReason": "Blocked at aws_vpn_connection.hybrid_a (capability_check): service aws_vpn_connection.hybrid_a (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION",
+      "BlockedReason": "Could not be checked at aws_vpn_connection.hybrid_a: the network traffic of aws_vpn_connection.hybrid_a is not modelled",
       "NotAssessable": true
     },
     {
@@ -193,9 +195,10 @@
           "From": "aws_eks_cluster.nonproduction",
           "To": "aws_ec2_transit_gateway.hub",
           "Allowed": false,
-          "Reason": "Blocked at aws_ec2_transit_gateway.hub (capability_check): service aws_ec2_transit_gateway.hub (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION",
+          "Reason": "Could not be checked at aws_ec2_transit_gateway.hub: the network traffic of aws_ec2_transit_gateway.hub is not modelled",
           "GroupIndex": 1,
-          "NotAssessable": true
+          "NotAssessable": true,
+          "Step": "capability_check"
         }
       ],
       "ReachedByGroup": [
@@ -205,7 +208,7 @@
         []
       ],
       "BlockedAt": "aws_ec2_transit_gateway.hub",
-      "BlockedReason": "Blocked at aws_ec2_transit_gateway.hub (capability_check): service aws_ec2_transit_gateway.hub (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION",
+      "BlockedReason": "Could not be checked at aws_ec2_transit_gateway.hub: the network traffic of aws_ec2_transit_gateway.hub is not modelled",
       "NotAssessable": true
     }
   ],
@@ -215,7 +218,7 @@
       "journey_id": "production_request",
       "result": {
         "state": "not_assessable",
-        "reason": "journey \"production_request\" has no declared peak_rps",
+        "reason": "no peak rate (peak_rps) is declared for journey \"production_request\"",
         "provenance": {
           "kind": "derived",
           "source": "template-fixture"
@@ -226,7 +229,7 @@
       "journey_id": "production_web",
       "result": {
         "state": "not_assessable",
-        "reason": "journey \"production_web\" has no declared peak_rps",
+        "reason": "no peak rate (peak_rps) is declared for journey \"production_web\"",
         "provenance": {
           "kind": "derived",
           "source": "template-fixture"
@@ -237,7 +240,7 @@
       "journey_id": "production_api",
       "result": {
         "state": "not_assessable",
-        "reason": "journey \"production_api\" has no declared peak_rps",
+        "reason": "no peak rate (peak_rps) is declared for journey \"production_api\"",
         "provenance": {
           "kind": "derived",
           "source": "template-fixture"
@@ -248,7 +251,7 @@
       "journey_id": "production_data",
       "result": {
         "state": "not_assessable",
-        "reason": "journey \"production_data\" has no declared peak_rps",
+        "reason": "no peak rate (peak_rps) is declared for journey \"production_data\"",
         "provenance": {
           "kind": "derived",
           "source": "template-fixture"
@@ -259,7 +262,7 @@
       "journey_id": "hybrid_dns",
       "result": {
         "state": "not_assessable",
-        "reason": "journey \"hybrid_dns\" has no declared peak_rps",
+        "reason": "no peak rate (peak_rps) is declared for journey \"hybrid_dns\"",
         "provenance": {
           "kind": "derived",
           "source": "template-fixture"
@@ -270,7 +273,7 @@
       "journey_id": "nonproduction_shared",
       "result": {
         "state": "not_assessable",
-        "reason": "journey \"nonproduction_shared\" has no declared peak_rps",
+        "reason": "no peak rate (peak_rps) is declared for journey \"nonproduction_shared\"",
         "provenance": {
           "kind": "derived",
           "source": "template-fixture"
@@ -281,7 +284,7 @@
   "baseline": {
     "summary": {
       "state": "not_assessable",
-      "reason": "the baseline of 2 declared journey(s) could not be decided: [hybrid_dns (Blocked at aws_vpn_connection.hybrid_a (capability_check): service aws_vpn_connection.hybrid_a (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION) nonproduction_shared (Blocked at aws_ec2_transit_gateway.hub (capability_check): service aws_ec2_transit_gateway.hub (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION)]",
+      "reason": "whether every declared journey flows without a fault is not known: journey \"hybrid_dns\" (Could not be checked at aws_vpn_connection.hybrid_a: the network traffic of aws_vpn_connection.hybrid_a is not modelled); journey \"nonproduction_shared\" (Could not be checked at aws_ec2_transit_gateway.hub: the network traffic of aws_ec2_transit_gateway.hub is not modelled)",
       "provenance": {
         "kind": "derived",
         "source": "template-fixture"
@@ -292,7 +295,7 @@
         "journey_id": "production_request",
         "status": "broken_by_fault",
         "after_fault_blocked_at": "aws_eks_cluster.production",
-        "after_fault_reason": "component aws_eks_cluster.production is unreachable under the declared fault"
+        "after_fault_reason": "Blocked at aws_eks_cluster.production: it is lost in this fault"
       },
       {
         "journey_id": "production_web",
@@ -302,25 +305,25 @@
         "journey_id": "production_api",
         "status": "broken_by_fault",
         "after_fault_blocked_at": "aws_eks_cluster.production",
-        "after_fault_reason": "component aws_eks_cluster.production is unreachable under the declared fault"
+        "after_fault_reason": "Blocked at aws_eks_cluster.production: it is lost in this fault"
       },
       {
         "journey_id": "production_data",
         "status": "broken_by_fault",
         "after_fault_blocked_at": "aws_eks_cluster.production",
-        "after_fault_reason": "component aws_eks_cluster.production is unreachable under the declared fault"
+        "after_fault_reason": "Blocked at aws_eks_cluster.production: it is lost in this fault"
       },
       {
         "journey_id": "hybrid_dns",
         "status": "not_assessable",
         "baseline_blocked_at": "aws_vpn_connection.hybrid_a",
-        "baseline_reason": "Blocked at aws_vpn_connection.hybrid_a (capability_check): service aws_vpn_connection.hybrid_a (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION"
+        "baseline_reason": "Could not be checked at aws_vpn_connection.hybrid_a: the network traffic of aws_vpn_connection.hybrid_a is not modelled"
       },
       {
         "journey_id": "nonproduction_shared",
         "status": "not_assessable",
         "baseline_blocked_at": "aws_ec2_transit_gateway.hub",
-        "baseline_reason": "Blocked at aws_ec2_transit_gateway.hub (capability_check): service aws_ec2_transit_gateway.hub (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION"
+        "baseline_reason": "Could not be checked at aws_ec2_transit_gateway.hub: the network traffic of aws_ec2_transit_gateway.hub is not modelled"
       }
     ]
   }

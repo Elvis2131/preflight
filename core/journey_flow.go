@@ -93,6 +93,16 @@ type JourneyHopFlow struct {
 	// (an unreadable or unmodelled input), as opposed to a real deny. Allowed is false either way;
 	// before this field the two read identically ("Blocked at ...").
 	NotAssessable bool `json:",omitempty"`
+
+	// Step is the name of the check that stopped the hop (route_selection, sg_dest_ingress, iam_check, ...),
+	// empty when it is allowed or the fault removed one of its ends. Reason leaves it out: it is a detail for
+	// whoever looks the check up, not part of the answer.
+	Step string `json:",omitempty"`
+}
+
+// lostInFault is the reason given for a component the fault removes.
+func lostInFault(id string) string {
+	return stoppedAt(id, TraceDeny, "it is lost in this fault")
 }
 
 // JourneyFlowResult is one journey's full structural flow outcome. ReachedByGroup
@@ -218,7 +228,7 @@ func computeJourneyPathFlow(ir *IR, j DeclaredJourney, killed map[string]bool, f
 	result.ReachedByGroup = append(result.ReachedByGroup, sortedStrings(reached))
 	if len(reached) == 0 {
 		rep := sortedStrings(groups[0])[0]
-		reason := "component " + rep + " is unreachable under the declared fault"
+		reason := lostInFault(rep)
 		result.Flows, result.BlockedAt, result.BlockedReason = false, rep, reason
 		return result
 	}
@@ -245,7 +255,7 @@ func computeJourneyPathFlow(ir *IR, j DeclaredJourney, killed map[string]bool, f
 		hopPort := j.PortForHop(j.Path[i+1])
 		for _, d := range sortedStrings(groups[i+1]) {
 			if killed[d] {
-				reason := "component " + d + " is unreachable under the declared fault"
+				reason := lostInFault(d)
 				from := ""
 				if len(sources) > 0 {
 					from = sources[0]
@@ -255,7 +265,7 @@ func computeJourneyPathFlow(ir *IR, j DeclaredJourney, killed map[string]bool, f
 				continue
 			}
 			if len(sources) == 0 {
-				reason := "no member of the previous hop group survived to reach this component"
+				reason := stoppedAt(d, TraceDeny, "nothing that sends traffic to it is left")
 				result.Hops = append(result.Hops, JourneyHopFlow{From: "", To: d, Allowed: false, Reason: reason, GroupIndex: i + 1})
 				reasonFor[d] = reason
 				continue
@@ -274,8 +284,8 @@ func computeJourneyPathFlow(ir *IR, j DeclaredJourney, killed map[string]bool, f
 					pairs = append(pairs, s)
 					continue
 				}
-				undrawn = append(undrawn, JourneyHopFlow{From: s, To: d, Reason: "Blocked at " + d + " (connection_check): " + reason,
-					GroupIndex: i + 1, NotAssessable: decision == TraceNotAssessable})
+				undrawn = append(undrawn, JourneyHopFlow{From: s, To: d, Reason: stoppedAt(d, decision, reason),
+					GroupIndex: i + 1, NotAssessable: decision == TraceNotAssessable, Step: "connection_check"})
 			}
 			if len(pairs) == 0 {
 				result.Hops = append(result.Hops, undrawn...)
@@ -288,7 +298,7 @@ func computeJourneyPathFlow(ir *IR, j DeclaredJourney, killed map[string]bool, f
 			var blocked []JourneyHopFlow
 			for _, s := range pairs {
 				trace := traceJourneyHop(ir, s, d, j.Protocol, hopPort)
-				hop := JourneyHopFlow{From: s, To: d, Allowed: trace.Allowed, Reason: trace.Concise, GroupIndex: i + 1, NotAssessable: !trace.Allowed && traceUndecidable(trace)}
+				hop := JourneyHopFlow{From: s, To: d, Allowed: trace.Allowed, Reason: trace.Concise, GroupIndex: i + 1, NotAssessable: !trace.Allowed && traceUndecidable(trace), Step: stoppedStep(trace)}
 				result.Hops = append(result.Hops, hop)
 				if trace.Allowed {
 					allowedSource, allowedTrace = s, trace
@@ -314,7 +324,7 @@ func computeJourneyPathFlow(ir *IR, j DeclaredJourney, killed map[string]bool, f
 				iamTrace := withIAMStep(ir, allowedTrace, d, j.IAMCheck.PrincipalID, j.IAMCheck.Action, j.IAMCheck.ResourceARN)
 				if !iamTrace.Allowed {
 					iamNA := traceUndecidable(iamTrace)
-					result.Hops = append(result.Hops, JourneyHopFlow{From: allowedSource, To: d, Allowed: false, Reason: iamTrace.Concise, GroupIndex: i + 1, NotAssessable: iamNA})
+					result.Hops = append(result.Hops, JourneyHopFlow{From: allowedSource, To: d, Allowed: false, Reason: iamTrace.Concise, GroupIndex: i + 1, NotAssessable: iamNA, Step: stoppedStep(iamTrace)})
 					reasonFor[d] = iamTrace.Concise
 					naFor[d] = iamNA
 					continue

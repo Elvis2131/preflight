@@ -1,0 +1,302 @@
+# Elastic Load Balancing: Application, Network and Gateway Load Balancers, which one Terraform resource covers. They
+# take different traffic and reach different targets, so nearly every fact depends on the type.
+id: aws_lb
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/userguide/what-is-load-balancing.html
+      quote: Elastic Load Balancing supports multiple load balancer types.
+      checked: 2026-12-25
+
+settings:
+  - key: load_balancer_type
+    label: load balancer type
+    terraform_attribute: load_balancer_type
+    values:
+      - {value: application, label: Application, also: [alb]}
+      - {value: network, label: Network, also: [nlb]}
+      - {value: gateway, label: Gateway, also: [gwlb]}
+    sources:
+      - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/APIReference/API_CreateLoadBalancer.html
+        quote: Creates an Application Load Balancer, Network Load Balancer, or Gateway Load Balancer.
+        checked: 2026-12-25
+
+accepts:
+  - traffic: http
+    when: {load_balancer_type: [application]}
+    conditions: &listener
+      - Add a listener for the port the caller uses.
+    sources: &alb_listener
+      - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-listeners.html
+        quote: "Protocols : HTTP, HTTPS Ports : 1-65535"
+        checked: 2026-12-25
+  - traffic: https
+    when: {load_balancer_type: [application]}
+    conditions: *listener
+    sources: *alb_listener
+  - traffic: tcp
+    when: {load_balancer_type: [network]}
+    conditions: *listener
+    sources: &nlb_listener
+      - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-listeners.html
+        quote: "Protocols : TCP, TLS, UDP, TCP_UDP, QUIC, TCP_QUIC Ports : 1-65535"
+        checked: 2026-12-25
+  - traffic: udp
+    when: {load_balancer_type: [network]}
+    conditions: *listener
+    sources: *nlb_listener
+  - traffic: management_api
+    when: any
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/APIReference/API_CreateLoadBalancer.html
+        quote: Creates an Application Load Balancer, Network Load Balancer, or Gateway Load Balancer.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: application_target
+    summary: The load balancer forwards each web request to a registered server or container.
+    to: ["group:load_balancer_targets"]
+    # AWS lets a target be any private IP address, so nobody can list them all.
+    maybe_also:
+      - "accepts:http"
+      - "accepts:https"
+      - {service: aws_lb, when: any, same: none}
+    covers_ends_because: Every member runs on instances or has private IP addresses, which are the two ways to register one.
+    purpose: [request]
+    when: {load_balancer_type: [application]}
+    opened_by: source
+    sent_by: service
+    conditions: &target_group
+      - Register it in a target group.
+      - Its security group must allow the load balancer in.
+    sources:
+      - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html
+        quote: "The following are the possible target types: instance The targets are specified by instance ID. ip The targets are IP addresses. lambda The target is a Lambda function."
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/userguide/what-is-load-balancing.html
+        quote: Elastic Load Balancing automatically distributes your incoming traffic across multiple targets, such as EC2 instances, containers, and IP addresses, in one or more Availability Zones.
+        checked: 2026-12-25
+
+  - mechanism: application_lambda_target
+    summary: The load balancer calls the function for each web request.
+    to:
+      - {service: aws_lambda_function, when: any}
+    purpose: [request]
+    when: {load_balancer_type: [application]}
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Register the function in a target group of type lambda and allow the load balancer to invoke it.
+      - The function and the target group must be in the same account and Region.
+    sources:
+      - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html
+        quote: When the load balancer receives a request for the Lambda function, it invokes the Lambda function.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/lambda-functions.html
+        quote: The load balancer invokes the Lambda function directly instead of using a network connection.
+        checked: 2026-12-25
+
+  - mechanism: network_target
+    summary: The load balancer passes each connection to a registered server, container or database.
+    to:
+      - "group:load_balancer_targets"
+      - {service: aws_db_instance, when: any}
+    maybe_also: ["accepts:tcp", "accepts:udp", "accepts:http", "accepts:https"]
+    covers_ends_because: Every member runs on instances or has private IP addresses, and the page gives databases as an example of the second.
+    purpose: [request]
+    when: {load_balancer_type: [network]}
+    opened_by: source
+    sent_by: service
+    conditions: *target_group
+    sources:
+      - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-target-groups.html
+        quote: "The following are the possible target types: instance The targets are specified by instance ID. ip The targets are specified by IP address. alb The target is an Application Load Balancer."
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-target-groups.html
+        quote: AWS resources that are addressable by IP address and port (for example, databases).
+        checked: 2026-12-25
+
+  - mechanism: network_to_application
+    summary: The Network Load Balancer passes connections to an Application Load Balancer.
+    to:
+      - {service: aws_lb, when: {load_balancer_type: [application]}, same: none}
+    purpose: [request]
+    when: {load_balancer_type: [network]}
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Both load balancers must be in the same VPC and account.
+    sources:
+      - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/network/application-load-balancer-target.html
+        quote: To associate an Application Load Balancer as a target of a Network Load Balancer, the load balancers must be in the same VPC within the same account.
+        checked: 2026-12-25
+
+  - mechanism: gateway_appliance
+    summary: The load balancer passes all traffic through your virtual appliances.
+    to: [aws_autoscaling_group, aws_instance]
+    covers_ends_because: An appliance is software on an instance; the page registers targets by instance ID or IP address.
+    purpose: [request]
+    when: {load_balancer_type: [gateway]}
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The appliance must accept GENEVE traffic on port 6081.
+    sources:
+      - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/gateway/gateway-load-balancers.html
+        quote: forwards traffic to the target group that's specified in the listener rule, using the GENEVE protocol on port 6081
+        checked: 2026-12-25
+
+  - mechanism: application_sign_in
+    summary: The load balancer signs users in through a Cognito user pool before forwarding their request.
+    to: [aws_cognito_user_pool]
+    signs_in: true
+    maybe_also: []
+    purpose: [request]
+    when: {load_balancer_type: [application]}
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The listener must use HTTPS and have an authenticate action.
+    sources:
+      - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/listener-authenticate-users.html
+        quote: Authenticate users through social IdPs, such as Amazon, Facebook, or Google, through the user pools supported by Amazon Cognito.
+        checked: 2026-12-25
+
+  # Drawn both ways: the certificate going to the load balancer, or the load balancer using it.
+  - mechanism: server_certificate
+    summary: The load balancer uses a certificate from AWS Certificate Manager for encrypted connections.
+    to: [aws_acm_certificate]
+    from: [aws_acm_certificate]
+    purpose: [request, administration]
+    when: {load_balancer_type: [application, network]}
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add an encrypted listener (HTTPS or TLS) with the certificate.
+    sources:
+      - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/https-listener-certificates.html
+        quote: We recommend that you create certificates for your load balancer using AWS Certificate Manager (ACM).
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/network/tls-listener-certificates.html
+        quote: We recommend that you create certificates for your load balancers using AWS Certificate Manager (ACM).
+        checked: 2026-12-25
+
+  - mechanism: application_logs
+    summary: The load balancer sends its access logs to the place you choose.
+    to: &log_destinations
+      - aws_kinesis_firehose_delivery_stream
+      - aws_s3_bucket
+      - aws_service:cloudwatch
+    purpose: [log_or_export]
+    when: {load_balancer_type: [application]}
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on access logs.
+    sources:
+      - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-cloudwatch-logs.html
+        quote: You can configure delivery of Application Load Balancer access logs to Amazon CloudWatch Logs, Amazon Data Firehose, and Amazon Simple Storage Service (Amazon S3)
+        checked: 2026-12-25
+
+  - mechanism: network_logs
+    summary: The load balancer sends logs of its TLS connections to the place you choose.
+    to: *log_destinations
+    purpose: [log_or_export]
+    when: {load_balancer_type: [network]}
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on access logs. Only a load balancer with a TLS listener writes them.
+    sources:
+      - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-cloudwatch-logs.html
+        quote: You can configure delivery of Network Load Balancer access logs to Amazon CloudWatch Logs, Amazon Data Firehose, and Amazon Simple Storage Service (Amazon S3)
+        checked: 2026-12-25
+
+  - mechanism: load_balancer_metrics
+    summary: The load balancer reports its metrics to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-cloudwatch-metrics.html
+        quote: Elastic Load Balancing publishes data points to Amazon CloudWatch for your load balancers and your targets.
+        checked: 2026-12-25
+
+not_supported:
+  - mechanism: lambda_needs_application_type
+    statement: Only an Application Load Balancer can call a Lambda function.
+    to:
+      - {service: aws_lambda_function, when: any}
+    purpose: [request]
+    covers_ends_because: The lambda target type is a Lambda function.
+    covers_unstated_because: The only thing a load balancer does with a function is pass web requests to it.
+    when: {load_balancer_type: [network, gateway]}
+    fix: Use an Application Load Balancer in front of the function.
+    sources:
+      - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-target-groups.html
+        quote: Application Load Balancers are the only load balancers that support the lambda target type.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-target-groups.html
+        quote: Network Load Balancers do not support the lambda target type.
+        checked: 2026-12-25
+
+outbound_survey:
+  checked: 2026-12-25
+  when: {load_balancer_type: [application, network]}
+  fix: Put a function or application between them. It can be the load balancer's target and call the other service.
+  covers:
+    requests:
+      found: [application_target, application_lambda_target, network_target, network_to_application, gateway_appliance, application_sign_in, server_certificate]
+      sources:
+        - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html
+          quote: The following are the possible target types
+          checked: 2026-12-25
+        - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-target-groups.html
+          quote: The following are the possible target types
+          checked: 2026-12-25
+    logs:
+      found: [application_logs, network_logs, load_balancer_metrics]
+      sources:
+        - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-monitoring.html
+          quote: You can use the following features to monitor your load balancers, analyze traffic patterns, and troubleshoot issues with your load balancers and targets.
+          checked: 2026-12-25
+    events:
+      found: []
+      sources: &integrations
+        - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-integrations.html
+          quote: You can optimize your Application Load Balancer architecture by integrating with several other AWS services
+          checked: 2026-12-25
+        - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-monitoring.html
+          quote: You can use the following features to monitor your load balancers, analyze traffic patterns, and troubleshoot issues with your load balancers and targets.
+          checked: 2026-12-25
+    notifications:
+      found: []
+      sources: *integrations
+    backup_export:
+      found: []
+      sources: *integrations
+    ml:
+      found: []
+      sources: *integrations
+  exceptions:
+    - when: {load_balancer_type: [gateway]}
+      because: A Gateway Load Balancer passes traffic to appliances you run, and they decide where it goes next.
+      when_unstated: not_assessable
+      sources:
+        - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/gateway/introduction.html
+          quote: Gateway Load Balancers enable you to deploy, scale, and manage virtual appliances
+          checked: 2026-12-25
+
+inbound_survey:
+  checked: 2026-12-25
+  when: any
+  found: [server_certificate]
+  sources:
+    - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-listeners.html
+      quote: A listener is a process that checks for connection requests, using the protocol and port that you configure.
+      checked: 2026-12-25

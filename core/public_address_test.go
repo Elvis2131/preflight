@@ -146,7 +146,7 @@ func TestOutboundViaInternetGateway_JourneyFlow(t *testing.T) {
 		t.Fatalf("blocked: %s", open.BlockedReason)
 	}
 	closed := core.ComputeJourneyFlow(igwIR(t, ``, ``, ``), j, nil)
-	if closed.Flows || !strings.Contains(closed.BlockedReason, "public_address") {
+	if closed.Flows || stoppedStep(closed) != "public_address" {
 		t.Errorf("flows=%v reason=%q, want blocked at public_address", closed.Flows, closed.BlockedReason)
 	}
 

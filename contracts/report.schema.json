@@ -562,6 +562,9 @@
         },
         "NotAssessable": {
           "type": "boolean"
+        },
+        "Step": {
+          "type": "string"
         }
       },
       "additionalProperties": false,
@@ -1775,5 +1778,5 @@
     "provenance"
   ],
   "x-changelog": "contracts/CHANGELOG.md",
-  "x-schema-version": "1.11.0"
+  "x-schema-version": "1.12.0"
 }

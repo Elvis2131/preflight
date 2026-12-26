@@ -70,6 +70,13 @@ describe("faultBuilder (PC-131): names faults, never decides what they break", (
   it("describes a fault in words", () => {
     expect(describeFault({ type: "node_loss", target: "db" })).toBe("lose db");
     expect(describeFault({ type: "mystery", target: "x" })).toBe("mystery x");
+    const name = (id: string) => ({ db: "Orders database", lb: "Web balancer", app: "Orders app", nat1: "NAT A", egress: "Way out", acl: "Public rules" })[id] ?? id;
+    expect(describeFault({ type: "nat_gateway_loss", target: "nat1" }, name)).toBe("lose NAT A");
+    expect(describeFault({ type: "nat_gateway_loss", target: "egress" }, name)).toBe("lose NAT gateway Way out");
+    expect(describeFault({ type: "nacl_rule_change", target: "acl" }, name)).toBe("nacl rule change Public rules"); // saved through the API
+    expect(describeFault({ type: "node_loss", target: "db" }, name)).toBe("lose Orders database");
+    expect(describeFault({ type: "target_deregistration", target: "lb", deregister_target: "app" }, name)).toBe("deregister Orders app from Web balancer");
+    expect(describeFault({ type: "zone_loss", target: "db" }, name)).toBe("lose availability zone db"); // a zone is not a component
   });
 });
 

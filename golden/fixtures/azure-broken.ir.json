@@ -1,12 +1,19 @@
 {
-  "schema_version": "1.4.0",
+  "schema_version": "1.5.0",
   "version_number": 1,
-  "version_hash": "sha256:257287e71fd54843ebb15b521f962a9fbb58207ab1deb6da6b2e6cb23996a5ce",
+  "version_hash": "sha256:b775d849d1d99ca30fc0e595fda85f3beaf3804c8fc06c1b8135dd2b37514180",
   "nodes": [
     {
       "id": "azurerm_application_gateway.payments",
       "type": "load_balancer",
       "resolution": "known",
+      "service": {
+        "id": "azurerm_application_gateway",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/azure-broken/application_gateway.tf:23:azurerm_application_gateway.payments"
+        }
+      },
       "raw_attributes": {
         "backend_address_pool.name": "payments-backend-pool",
         "backend_http_settings.cookie_based_affinity": "Disabled",
@@ -43,6 +50,13 @@
       "id": "azurerm_dns_a_record.api",
       "type": "dns",
       "resolution": "known",
+      "service": {
+        "id": "azurerm_dns_a_record",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/azure-broken/dns.tf:19:azurerm_dns_a_record.api"
+        }
+      },
       "raw_attributes": {
         "capability_level": "REQUEST_SIMULATION",
         "name": "api",
@@ -58,6 +72,13 @@
       "type": "container_workload",
       "resolution": "known",
       "capability": {},
+      "service": {
+        "id": "azurerm_kubernetes_cluster",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/azure-broken/aks.tf:2:azurerm_kubernetes_cluster.payments"
+        }
+      },
       "raw_attributes": {
         "capability_level": "REQUEST_SIMULATION",
         "default_node_pool.name": "default",
@@ -82,6 +103,13 @@
         "failover_mechanism": "none",
         "encryption_mechanism": "false"
       },
+      "service": {
+        "id": "azurerm_mssql_database",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/azure-broken/sql.tf:17:azurerm_mssql_database.payments"
+        }
+      },
       "raw_attributes": {
         "capability_level": "FAILURE_SIMULATION",
         "name": "payments-db",
@@ -99,6 +127,13 @@
       "type": "cache",
       "resolution": "known",
       "capability": {},
+      "service": {
+        "id": "azurerm_redis_cache",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/azure-broken/cache.tf:2:azurerm_redis_cache.payments"
+        }
+      },
       "raw_attributes": {
         "capability_level": "FAILURE_SIMULATION",
         "capacity": 1,
@@ -116,6 +151,13 @@
       "id": "azurerm_role_assignment.aks_to_rg",
       "type": "identity",
       "resolution": "known",
+      "service": {
+        "id": "azurerm_role_assignment",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/azure-broken/rbac.tf:7:azurerm_role_assignment.aks_to_rg"
+        }
+      },
       "raw_attributes": {
         "capability_level": "CONFIGURATION",
         "role_definition_name": "Contributor"
@@ -130,6 +172,13 @@
       "type": "queue/stream",
       "resolution": "known",
       "capability": {},
+      "service": {
+        "id": "azurerm_servicebus_queue",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/azure-broken/queue.tf:9:azurerm_servicebus_queue.settlement"
+        }
+      },
       "raw_attributes": {
         "capability_level": "REQUEST_SIMULATION",
         "dead_lettering_on_message_expiration": true,
@@ -145,6 +194,13 @@
       "type": "network_boundary",
       "resolution": "known",
       "capability": {},
+      "service": {
+        "id": "azurerm_web_application_firewall_policy",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/azure-broken/application_gateway.tf:5:azurerm_web_application_firewall_policy.payments"
+        }
+      },
       "raw_attributes": {
         "capability_level": "CONNECTIVITY",
         "name": "payments-waf-policy",

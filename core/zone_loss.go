@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
 	"regexp"
 	"slices"
@@ -25,6 +26,8 @@ const (
 	ZoneSpreadMulti = "multi_zone"
 	// ZoneSpreadSingle: it runs in one zone.
 	ZoneSpreadSingle = "single_zone"
+	// ZoneSpreadReasonAttr is why ingest withdrew a spread that the service has by default.
+	ZoneSpreadReasonAttr = "zone_spread_reason"
 )
 
 // The work of an EKS cluster runs on its worker nodes, and Terraform places those apart from the cluster. Ingest
@@ -69,7 +72,7 @@ type placement struct {
 func placementOf(ir *IR) placement {
 	p := placement{ir: ir, zoneOf: map[string]string{}, parents: map[string][]Edge{}, byZone: map[string][]string{}}
 	for _, n := range ir.Nodes {
-		// The two ways the request engine recognises a subnet (resolveSubnetID).
+		// The two ways the request engine recognises a subnet (isSubnet).
 		if n.Type != NodeTypeNetworkBoundary {
 			continue
 		}
@@ -191,6 +194,9 @@ func (p placement) onlyZone(id string) (zone, reason string) {
 	case spread == ZoneSpreadRegional, spread == ZoneSpreadMulti && isDataStore(n.Type):
 		return "", id + " runs in several zones"
 	}
+	if why, _ := n.RawAttributes[ZoneSpreadReasonAttr].(string); why != "" {
+		return "", id + ": " + why
+	}
 	subnets, incomplete := p.subnetsOf(n)
 	if workers, open, apart := workerSubnets(n); apart {
 		subnets, incomplete = workers, open
@@ -267,6 +273,9 @@ func (p placement) fateOf(n Node, lost map[string]bool) (zoneFate, string) {
 	spread, _ := n.RawAttributes[ZoneSpreadAttr].(string)
 	if spread == ZoneSpreadRegional {
 		return fateReduced, ""
+	}
+	if why, _ := n.RawAttributes[ZoneSpreadReasonAttr].(string); why != "" {
+		return fateUnknown, why // wherever the design draws it
 	}
 	subnets, incomplete := p.subnetsOf(n)
 	inLost, kept, lostZones := 0, 0, map[string]bool{}
@@ -363,10 +372,19 @@ func (p placement) fateOfWorkers(workers []string, open string, lost map[string]
 	return fateStops, ""
 }
 
-// withoutLostSubnets returns a copy of ir in which every component that is not certainly lost is placed only in
-// the subnets that are left.
+// withoutLostSubnets returns a copy of ir in which every component that is not certainly lost is placed, and has
+// its worker nodes, only in the subnets that are left.
 func (z zoneImpact) withoutLostSubnets(ir *IR) *IR {
 	out := *ir
+	out.Nodes = slices.Clone(ir.Nodes)
+	for i, n := range out.Nodes {
+		workers, _, apart := workerSubnets(n)
+		if !apart || z.stops[n.ID] {
+			continue
+		}
+		out.Nodes[i].RawAttributes = maps.Clone(n.RawAttributes)
+		out.Nodes[i].RawAttributes[WorkerSubnetsAttr] = slices.DeleteFunc(slices.Clone(workers), func(s string) bool { return z.subnets[s] })
+	}
 	out.Edges = make([]Edge, 0, len(ir.Edges))
 	for _, e := range ir.Edges {
 		if e.Type != EdgeTypeContainedIn || !z.subnets[e.To] || z.stops[e.From] {

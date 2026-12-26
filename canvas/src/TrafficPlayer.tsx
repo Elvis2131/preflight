@@ -2,7 +2,7 @@ import type { JourneyFlowResult } from "./api";
 import type { DeclaredJourney } from "./workloadTypes";
 import type { TrafficPlayback } from "./useTrafficPlayback";
 import { trafficStepStopped, trafficStepUnchecked } from "./trafficPlayback";
-import { DESIGN_CHANGED, flowLabel, uncheckedReason } from "./simulationLabels";
+import { DESIGN_CHANGED, flowLabel, namesIn, sentence, stopText } from "./simulationLabels";
 
 interface Props {
   journeys: DeclaredJourney[];
@@ -58,8 +58,8 @@ export function TrafficPlayer({ journeys, selectedJourneyID, onSelectJourney, fl
         </div>
       </div>
       {dns && <p className="traffic-dns-note">DNS lookup via the client's resolver returns the load balancer's address. This step illustrates the declared architecture; DNS resolution is not assessed. The HTTPS request follows separately.</p>}
-      {p.active?.hops.filter((h) => !h.Allowed).map((h, i) => <p className={`traffic-hop-reason${h.NotAssessable ? " unchecked" : ""}`} key={i}>{h.NotAssessable ? `Could not check: ${uncheckedReason(h.Reason)}` : h.Reason}</p>)}
-      {answer && <p className={`traffic-hop-reason${answer.tone === "unknown" ? " unchecked" : ""}`} data-testid="traffic-answer">{answer.text}{flow?.Degraded ? ` The declared fallback flows: ${flow.DegradedVia}.` : ""}</p>}
+      {p.active?.hops.filter((h) => !h.Allowed).map((h, i) => <p className={`traffic-hop-reason${h.NotAssessable ? " unchecked" : ""}`} key={i}>{h.NotAssessable ? `Could not check: ${stopText(h.Reason, h.To, true, labelForNode)}` : sentence(stopText(h.Reason, h.To, false, labelForNode))}</p>)}
+      {answer && <p className={`traffic-hop-reason${answer.tone === "unknown" ? " unchecked" : ""}`} data-testid="traffic-answer">{answer.text}{flow?.Degraded ? ` The declared fallback flows: ${namesIn(flow.DegradedVia ?? "", labelForNode)}.` : ""}</p>}
     </section>
   );
 }

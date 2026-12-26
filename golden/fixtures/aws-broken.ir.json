@@ -1,7 +1,7 @@
 {
-  "schema_version": "1.4.0",
+  "schema_version": "1.5.0",
   "version_number": 1,
-  "version_hash": "sha256:f22afe74f95aa2e0152ed434e7995db80ce4a57d05b9dba78d61539c3974f105",
+  "version_hash": "sha256:92d67bfae7239b9f77606014ba2b5a5f3f57144c66763a041828ce98ccb73306",
   "nodes": [
     {
       "id": "aws_db_instance.payments",
@@ -13,6 +13,23 @@
         "backup_semantics": "1",
         "encryption_mechanism": "false",
         "multi_az_implementation": "false"
+      },
+      "service": {
+        "id": "aws_db_instance",
+        "settings": [
+          {
+            "key": "engine",
+            "value": "postgres",
+            "provenance": {
+              "kind": "stated",
+              "source": "golden/aws-broken/rds.tf:39:aws_db_instance.payments"
+            }
+          }
+        ],
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws-broken/rds.tf:39:aws_db_instance.payments"
+        }
       },
       "sizing": {
         "instance_class": "db.r6g.xlarge",
@@ -68,6 +85,13 @@
       "id": "aws_db_subnet_group.payments",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_db_subnet_group",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws-broken/rds.tf:15:aws_db_subnet_group.payments"
+        }
+      },
       "raw_attributes": {
         "capability_level": "CONNECTIVITY",
         "name": "payments-db-subnets",
@@ -84,6 +108,13 @@
       "id": "aws_eip.nat_a",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_eip",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws-broken/network.tf:143:aws_eip.nat_a"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "domain": "vpc",
@@ -102,6 +133,13 @@
       "type": "container_workload",
       "resolution": "known",
       "capability": {},
+      "service": {
+        "id": "aws_eks_cluster",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws-broken/eks.tf:13:aws_eks_cluster.payments"
+        }
+      },
       "sizing": {
         "instance_type": "m6i.large",
         "count": 1
@@ -135,6 +173,24 @@
         "failover_mechanism": "none",
         "encryption_mechanism": "false",
         "multi_az_implementation": "false"
+      },
+      "service": {
+        "id": "aws_elasticache_replication_group",
+        "settings": [
+          {
+            "key": "deployment",
+            "value": "node_based",
+            "provenance": {
+              "kind": "derived",
+              "source": "golden/aws-broken/cache.tf:16:aws_elasticache_replication_group.payments",
+              "reason": "Terraform AWS provider docs, aws_elasticache_replication_group: \"node_type - (Optional) Instance class to be used.\"; a serverless cache is a separate resource, aws_elasticache_serverless_cache. Amazon ElastiCache User Guide: \"Amazon ElastiCache has two deployment options: serverless and node-based clusters.\" docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.deployment.html (fetched 2026-12-25)."
+            }
+          }
+        ],
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws-broken/cache.tf:16:aws_elasticache_replication_group.payments"
+        }
       },
       "sizing": {
         "count": 1,
@@ -172,6 +228,13 @@
       "id": "aws_elasticache_subnet_group.payments",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_elasticache_subnet_group",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws-broken/cache.tf:11:aws_elasticache_subnet_group.payments"
+        }
+      },
       "raw_attributes": {
         "capability_level": "CONNECTIVITY",
         "name": "payments-cache-subnets"
@@ -186,6 +249,13 @@
       "type": "identity",
       "resolution": "known",
       "capability": {},
+      "service": {
+        "id": "aws_iam_role",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws-broken/iam.tf:12:aws_iam_role.eks_cluster"
+        }
+      },
       "iam_trust_policy": {
         "id": "aws_iam_role.eks_cluster",
         "version": "2012-10-17",
@@ -227,6 +297,13 @@
       "type": "identity",
       "resolution": "known",
       "capability": {},
+      "service": {
+        "id": "aws_iam_role",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws-broken/iam.tf:38:aws_iam_role.eks_node"
+        }
+      },
       "iam_trust_policy": {
         "id": "aws_iam_role.eks_node",
         "version": "2012-10-17",
@@ -270,6 +347,13 @@
       "type": "identity",
       "resolution": "known",
       "capability": {},
+      "service": {
+        "id": "aws_iam_role",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws-broken/iam.tf:78:aws_iam_role.payments_app"
+        }
+      },
       "iam_identity_policies": [
         {
           "id": "aws_iam_policy.payments_app",
@@ -331,6 +415,13 @@
       "id": "aws_internet_gateway.payments",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_internet_gateway",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws-broken/network.tf:25:aws_internet_gateway.payments"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "tags": {
@@ -347,6 +438,23 @@
       "type": "load_balancer",
       "resolution": "known",
       "capability": {},
+      "service": {
+        "id": "aws_lb",
+        "settings": [
+          {
+            "key": "load_balancer_type",
+            "value": "application",
+            "provenance": {
+              "kind": "stated",
+              "source": "golden/aws-broken/alb.tf:5:aws_lb.payments"
+            }
+          }
+        ],
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws-broken/alb.tf:5:aws_lb.payments"
+        }
+      },
       "sizing": {
         "load_balancer_type": "application"
       },
@@ -380,6 +488,13 @@
       "id": "aws_nat_gateway.nat_a",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_nat_gateway",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws-broken/network.tf:151:aws_nat_gateway.nat_a"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "tags": {
@@ -397,6 +512,13 @@
       "type": "dns",
       "resolution": "known",
       "capability": {},
+      "service": {
+        "id": "aws_route53_record",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws-broken/dns.tf:20:aws_route53_record.api"
+        }
+      },
       "raw_attributes": {
         "alias.evaluate_target_health": false,
         "capability_level": "REQUEST_SIMULATION",
@@ -414,6 +536,13 @@
       "id": "aws_route_table.private_a",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_route_table",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws-broken/network.tf:191:aws_route_table.private_a"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "network_role": "route_table",
@@ -431,6 +560,13 @@
       "id": "aws_route_table.private_b",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_route_table",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws-broken/network.tf:204:aws_route_table.private_b"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "network_role": "route_table",
@@ -448,6 +584,13 @@
       "id": "aws_route_table.private_c",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_route_table",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws-broken/network.tf:217:aws_route_table.private_c"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "network_role": "route_table",
@@ -465,6 +608,13 @@
       "id": "aws_route_table.public",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_route_table",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws-broken/network.tf:163:aws_route_table.public"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "network_role": "route_table",
@@ -482,6 +632,13 @@
       "id": "aws_security_group.alb",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_security_group",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws-broken/security.tf:21:aws_security_group.alb"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "description": "Public ingress to the payments ALB. HTTPS only.",
@@ -528,6 +685,13 @@
       "id": "aws_security_group.cache",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_security_group",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws-broken/security.tf:113:aws_security_group.cache"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "description": "Payments ElastiCache. Reachable only from the workload security group.",
@@ -558,6 +722,13 @@
       "id": "aws_security_group.database",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_security_group",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws-broken/security.tf:95:aws_security_group.database"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "description": "Payments RDS. Reachable only from the workload security group.",
@@ -588,6 +759,13 @@
       "id": "aws_security_group.workload",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_security_group",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws-broken/security.tf:47:aws_security_group.workload"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "description": "EKS payments workload.",
@@ -645,6 +823,13 @@
       "type": "queue/stream",
       "resolution": "known",
       "capability": {},
+      "service": {
+        "id": "aws_sqs_queue",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws-broken/queue.tf:10:aws_sqs_queue.settlement"
+        }
+      },
       "raw_attributes": {
         "capability_level": "REQUEST_SIMULATION",
         "message_retention_seconds": 345600,
@@ -667,6 +852,13 @@
       "id": "aws_subnet.data_a",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_subnet",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws-broken/network.tf:108:aws_subnet.data_a"
+        }
+      },
       "raw_attributes": {
         "availability_zone": "eu-west-1a",
         "capability_level": "NETWORK_BEHAVIOR",
@@ -686,6 +878,13 @@
       "id": "aws_subnet.data_b",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_subnet",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws-broken/network.tf:119:aws_subnet.data_b"
+        }
+      },
       "raw_attributes": {
         "availability_zone": "eu-west-1b",
         "capability_level": "NETWORK_BEHAVIOR",
@@ -705,6 +904,13 @@
       "id": "aws_subnet.data_c",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_subnet",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws-broken/network.tf:130:aws_subnet.data_c"
+        }
+      },
       "raw_attributes": {
         "availability_zone": "eu-west-1c",
         "capability_level": "NETWORK_BEHAVIOR",
@@ -724,6 +930,13 @@
       "id": "aws_subnet.private_a",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_subnet",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws-broken/network.tf:73:aws_subnet.private_a"
+        }
+      },
       "raw_attributes": {
         "availability_zone": "eu-west-1a",
         "capability_level": "NETWORK_BEHAVIOR",
@@ -743,6 +956,13 @@
       "id": "aws_subnet.private_b",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_subnet",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws-broken/network.tf:84:aws_subnet.private_b"
+        }
+      },
       "raw_attributes": {
         "availability_zone": "eu-west-1b",
         "capability_level": "NETWORK_BEHAVIOR",
@@ -762,6 +982,13 @@
       "id": "aws_subnet.private_c",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_subnet",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws-broken/network.tf:95:aws_subnet.private_c"
+        }
+      },
       "raw_attributes": {
         "availability_zone": "eu-west-1c",
         "capability_level": "NETWORK_BEHAVIOR",
@@ -781,6 +1008,13 @@
       "id": "aws_subnet.public_a",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_subnet",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws-broken/network.tf:35:aws_subnet.public_a"
+        }
+      },
       "raw_attributes": {
         "availability_zone": "eu-west-1a",
         "capability_level": "NETWORK_BEHAVIOR",
@@ -801,6 +1035,13 @@
       "id": "aws_subnet.public_b",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_subnet",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws-broken/network.tf:47:aws_subnet.public_b"
+        }
+      },
       "raw_attributes": {
         "availability_zone": "eu-west-1b",
         "capability_level": "NETWORK_BEHAVIOR",
@@ -821,6 +1062,13 @@
       "id": "aws_subnet.public_c",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_subnet",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws-broken/network.tf:59:aws_subnet.public_c"
+        }
+      },
       "raw_attributes": {
         "availability_zone": "eu-west-1c",
         "capability_level": "NETWORK_BEHAVIOR",
@@ -841,6 +1089,13 @@
       "id": "aws_vpc.payments",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_vpc",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws-broken/network.tf:12:aws_vpc.payments"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "enable_dns_hostnames": true,
@@ -863,6 +1118,13 @@
       "type": "network_boundary",
       "resolution": "known",
       "capability": {},
+      "service": {
+        "id": "aws_wafv2_web_acl",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws-broken/waf.tf:12:aws_wafv2_web_acl.payments"
+        }
+      },
       "raw_attributes": {
         "capability_level": "CONNECTIVITY",
         "name": "payments-api-waf",

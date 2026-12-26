@@ -1,5 +1,7 @@
 package core
 
+import "slices"
+
 // NodeType is the canonical, cloud-agnostic node vocabulary (PRD §4): "Provider
 // resources normalise to capability-level node types." Exactly the eleven listed —
 // adding a twelfth requires the scenario-driven minimalism test (CLAUDE.md §8): which
@@ -31,6 +33,25 @@ const (
 	EdgeTypeReplicatesTo     EdgeType = "replicates_to"
 	EdgeTypeContainedIn      EdgeType = "contained_in"
 )
+
+// ConnectionPurpose is what a connection is for. One pair of services can be linked for several reasons (a
+// request, a log export, a replica), and whether the provider documents it depends on which one is meant.
+// Empty means the design does not say.
+type ConnectionPurpose string
+
+const (
+	PurposeRequest        ConnectionPurpose = "request"
+	PurposeEvent          ConnectionPurpose = "event"
+	PurposeLogOrExport    ConnectionPurpose = "log_or_export"
+	PurposeReplication    ConnectionPurpose = "replication"
+	PurposeAdministration ConnectionPurpose = "administration"
+)
+
+// ConnectionPurposes lists every purpose, in the order the contracts do.
+var ConnectionPurposes = []ConnectionPurpose{PurposeRequest, PurposeEvent, PurposeLogOrExport, PurposeReplication, PurposeAdministration}
+
+// Known reports whether p is one of the defined purposes. An empty purpose is not: it is "not stated".
+func (p ConnectionPurpose) Known() bool { return slices.Contains(ConnectionPurposes, p) }
 
 // ResolutionState is PRD §4's tri-state: "partial input is the normal case." Unresolved
 // elements propagate to analysis as not_assessable (I4), never a passing or failing
@@ -111,6 +132,25 @@ type Sizing struct {
 	Region *string `json:"region,omitempty" jsonschema:"description=AWS region code this component runs in (e.g. eu-west-1). Absent: the workload's region is used only if it declares exactly one; otherwise cost is cost_unknown naming region. Never defaulted."`
 }
 
+// NodeService says which provider service a node is. Type alone cannot: Athena and a third-party payment
+// provider are both external_dependency. It is a name, never a claim: it gives a node no capability_level,
+// and no assessment, trace, simulation or cost reads it.
+type NodeService struct {
+	ID       string               `json:"id" validate:"required" jsonschema:"required,minLength=1,description=The service the design names: the canvas service_id as sent (a resource type or a directory identity such as aws_service:athena) or the Terraform resource type. Not a claim that Preflight models it."`
+	Settings []NodeServiceSetting `json:"settings,omitempty" validate:"dive" jsonschema:"description=Design facts that change what this service can connect to. Sorted by key. A setting that is missing here is not stated by the design."`
+
+	Provenance Provenance `json:"provenance" validate:"required" jsonschema:"required"`
+}
+
+// NodeServiceSetting is one design fact, such as the engine of a database. It has its own provenance because
+// one service can mix a value the design states with a default the provider documents.
+type NodeServiceSetting struct {
+	Key   string `json:"key" validate:"required" jsonschema:"required,minLength=1,description=e.g. engine or load_balancer_type or deployment or vpc_attached"`
+	Value string `json:"value" jsonschema:"required,description=Empty means the design declares this setting but it could not be read; provenance.reason says why. Never read as a value or as not declared."`
+
+	Provenance Provenance `json:"provenance" validate:"required" jsonschema:"required"`
+}
+
 // Node is one element of the IR's canonical semantic model, carrying its provider
 // capability model alongside it (the two-level model, PRD §4).
 //
@@ -127,6 +167,9 @@ type Node struct {
 	Type       NodeType         `json:"type" validate:"required,oneof=compute container_workload managed_database cache load_balancer queue/stream object_store dns network_boundary identity external_dependency" jsonschema:"required"`
 	Resolution ResolutionState  `json:"resolution" validate:"required,oneof=known inferred unresolved" jsonschema:"required,enum=known,enum=inferred,enum=unresolved"`
 	Capability *CapabilityModel `json:"capability,omitempty" jsonschema:"description=Present only when Resolution is known or inferred enough to populate it; a node with capability entirely nil is not a claim of no capabilities, only that none are known yet."`
+
+	// Service is nil when the design does not name one (a canvas box with no service chosen).
+	Service *NodeService `json:"service,omitempty" jsonschema:"description=Which provider service this node is and the settings that change what it can connect to. Absent: the design does not name one."`
 
 	// Sizing is PC-115's addition — see Sizing's own doc comment. Nil (not a
 	// zero-valued struct) means no sizing is known for this node at all, distinct
@@ -162,6 +205,9 @@ type Edge struct {
 	To         string          `json:"to" validate:"required" jsonschema:"required,description=Node ID."`
 	Resolution ResolutionState `json:"resolution" validate:"required,oneof=known inferred unresolved" jsonschema:"required"`
 	Provenance Provenance      `json:"provenance" validate:"required" jsonschema:"required"`
+
+	// Purpose is empty when the design does not say what the connection is for.
+	Purpose ConnectionPurpose `json:"purpose,omitempty" validate:"omitempty,oneof=request event log_or_export replication administration" jsonschema:"enum=request,enum=event,enum=log_or_export,enum=replication,enum=administration,description=What the connection is for. Absent: not stated."`
 
 	// RawAttributes is PC-111's ir.schema.json 1.1.0 addition — the Edge-level
 	// counterpart to Node.RawAttributes above, added for the same reason: a routes_to

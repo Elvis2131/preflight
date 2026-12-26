@@ -1,0 +1,163 @@
+# Amazon SQS. A queue never calls anybody: consumers come and get the messages. The one thing the service does by
+# itself is move a message to a dead-letter queue. Lambda's polling is recorded in lambda.yaml, because Lambda does
+# the work.
+id: aws_sqs_queue
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/welcome.html
+      quote: Amazon Simple Queue Service (Amazon SQS) offers a secure, durable, and available hosted queue
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to send messages to the queue.
+    sources:
+      - url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/welcome.html
+        quote: It provides a generic web services API that you can access using any programming language that the AWS SDK supports.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/APIReference/API_SendMessage.html
+        quote: Delivers a message to the specified queue.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/APIReference/API_CreateQueue.html
+        quote: Creates a new standard or FIFO queue.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: consumer_receives
+    summary: A consumer you run asks the queue for messages and deletes them when it is done.
+    to: [runs:customer_code]
+    covers_ends_because: The page describes a consumer as any component that receives messages, whatever it runs on.
+    purpose: [request, event]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - The consumer needs permission to receive and delete messages.
+    sources:
+      - url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/welcome.html
+        quote: consumers (components that receive messages from the queue)
+        checked: 2026-12-25
+
+  - mechanism: dead_letter_queue
+    summary: Messages that keep failing are moved to a dead-letter queue.
+    to: [aws_sqs_queue]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The source queue needs a redrive policy that names the dead-letter queue.
+      - Both queues must be in the same account and Region.
+    sources:
+      - url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-dead-letter-queues.html
+        quote: Amazon SQS supports dead-letter queues (DLQs), which source queues can target for messages that are not processed successfully.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-dead-letter-queues.html
+        quote: The dead-letter queue must be in the same AWS account and Region as the source queue.
+        checked: 2026-12-25
+
+  - mechanism: eventbridge_pipe
+    summary: An EventBridge pipe reads the queue and passes the messages on.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Create a pipe with the queue as its source.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-source.html
+        quote: The following AWS services can be specified as sources for EventBridge Pipes
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/eb-pipes-integration.html
+        quote: On the details page for an Amazon SQS queue, you can view the pipes that use that queue as their source.
+        checked: 2026-12-25
+
+  - mechanism: queue_metrics
+    summary: SQS sends queue metrics to CloudWatch every minute.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/monitoring-using-cloudwatch.html
+        quote: CloudWatch metrics for your Amazon SQS queues are automatically collected and pushed to CloudWatch at one-minute intervals.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: SQS uses a KMS key to encrypt the messages.
+    to: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose encryption with a KMS key for the queue, and allow producers and consumers to use the key.
+    sources:
+      - url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-server-side-encryption.html
+        quote: keys managed in the AWS Key Management Service (SSE-KMS)
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to the queue.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/logging-using-cloudtrail.html
+        quote: CloudTrail allows you to log and monitor Amazon SQS operations using two event types
+        checked: 2026-12-25
+
+outbound_survey:
+  checked: 2026-12-25
+  fix: Put a function or application between them that reads the queue and calls the other service.
+  covers:
+    requests:
+      found: [consumer_receives, encryption_key]
+      sources:
+        - url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/welcome.html
+          quote: When a consumer (Component 2) is ready to process messages, it consumes messages from the queue
+          checked: 2026-12-25
+    events:
+      found: [dead_letter_queue, eventbridge_pipe]
+      sources:
+        - url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/eb-pipes-integration.html
+          quote: Pipes are intended for point-to-point integrations between supported sources and targets
+          checked: 2026-12-25
+    logs:
+      found: [queue_metrics, api_call_audit]
+      sources:
+        - url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/monitoring-using-cloudwatch.html
+          quote: Amazon SQS and Amazon CloudWatch are integrated so you can use CloudWatch to view and analyze metrics for your Amazon SQS queues.
+          checked: 2026-12-25
+    notifications:
+      found: []
+      sources:
+        - url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-automating-using-eventbridge.html
+          quote: EventBridge supports multiple targets, including Amazon SQS standard and FIFO queues, which receive events in JSON format.
+          checked: 2026-12-25
+    backup_export:
+      found: []
+      sources:
+        - url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-managing-large-messages.html
+          quote: These libraries store the message payload in an Amazon S3 bucket and send a reference to the stored object in the Amazon SQS queue.
+          checked: 2026-12-25
+    ml:
+      found: []
+      sources:
+        - url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/welcome.html
+          quote: multiple producers can send and multiple consumers can receive messages at the same time
+          checked: 2026-12-25
+
+inbound_survey:
+  checked: 2026-12-25
+  found: []
+  sources:
+    - url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/welcome.html
+      quote: A producer (Component 1) sends message A to a queue, and the message is distributed across the Amazon SQS servers redundantly.
+      checked: 2026-12-25

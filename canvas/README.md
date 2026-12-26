@@ -211,12 +211,20 @@ cascade or "before the fault" text.
 
 Missing capacity is shown as unset, with **Set capacity** opening Workload; instance counts never substitute
 for tested throughput. The Journey panel also lists components whose capacity is unknown, with the traffic
-arriving at them and the server's reason. When none of the arriving traffic is certain it shows no rate.
-**Technical details** retains the original server values and reasons.
+arriving at them and the server's reason. When none of the arriving traffic is certain it shows no rate. When no
+load could be worked out at all, it says why for each journey (no peak rate declared, or where its traffic stops).
+
+**Peak rates add up.** Where two journeys share a component, both peak rates are counted there. Give a journey a
+peak rate of 0 when its traffic is already counted in another journey (a sub-path declared only to check its own
+ports). The Workload form and the Journey panel both say so.
+
+Results name components as the drawing does. **Details** keeps the ids, the name of the check that decided
+(`Step` on a hop) and the server's own values and reasons.
 
 A result belongs to the design it was run on. Editing the design or workload replaces it with "Design changed.
 Test again." (simulation, traced flow, scenario results) and removes the fault marks from the canvas; undoing
-the edit brings it back. Loading a template or clearing the design drops every earlier result, and any answer
+the edit brings it back. A saved scenario's result also belongs to the faults it was run with: saving the scenario
+again with other faults, or deleting it, replaces the result with a sentence that says so. Loading a template or clearing the design drops every earlier result, and any answer
 still on its way for the design it replaced.
 
 ## Failure/cascade animation (PC-89)

@@ -114,11 +114,11 @@ code{background:#f1f5f9;padding:0 .2rem}
 </tr><tr>
 <td><code>pci_dss_4:7.2.2</code></td><td>7.2.2</td><td>Access is granted by job function using least privilege</td><td>partially_assessable</td>
 <td class="not-assessable">not_assessable</td>
-<td class="reason">principal &#34;aws_iam_role.eks_cluster&#34; has identity policies that could not be read: arn:aws:iam::aws:policy/AmazonEKSClusterPolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled</td>
+<td class="reason">the identity &#34;aws_iam_role.eks_cluster&#34; has policies that could not be read: arn:aws:iam::aws:policy/AmazonEKSClusterPolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled</td>
 </tr><tr>
 <td><code>pci_dss_4:7.2.2</code></td><td>7.2.2</td><td>Access is granted by job function using least privilege</td><td>partially_assessable</td>
 <td class="not-assessable">not_assessable</td>
-<td class="reason">principal &#34;aws_iam_role.eks_node&#34; has identity policies that could not be read: arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled</td>
+<td class="reason">the identity &#34;aws_iam_role.eks_node&#34; has policies that could not be read: arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled</td>
 </tr><tr>
 <td><code>pci_dss_4:7.2.2</code></td><td>7.2.2</td><td>Access is granted by job function using least privilege</td><td>partially_assessable</td>
 <td>applicable</td>
@@ -230,11 +230,11 @@ code{background:#f1f5f9;padding:0 .2rem}
 </tr><tr>
 <td><code>soc2:CC6.3</code></td><td>CC6.3</td><td>Access is role-based and follows least privilege</td><td>partially_assessable</td>
 <td class="not-assessable">not_assessable</td>
-<td class="reason">principal &#34;aws_iam_role.eks_cluster&#34; has identity policies that could not be read: arn:aws:iam::aws:policy/AmazonEKSClusterPolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled</td>
+<td class="reason">the identity &#34;aws_iam_role.eks_cluster&#34; has policies that could not be read: arn:aws:iam::aws:policy/AmazonEKSClusterPolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled</td>
 </tr><tr>
 <td><code>soc2:CC6.3</code></td><td>CC6.3</td><td>Access is role-based and follows least privilege</td><td>partially_assessable</td>
 <td class="not-assessable">not_assessable</td>
-<td class="reason">principal &#34;aws_iam_role.eks_node&#34; has identity policies that could not be read: arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled</td>
+<td class="reason">the identity &#34;aws_iam_role.eks_node&#34; has policies that could not be read: arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled</td>
 </tr><tr>
 <td><code>soc2:CC6.3</code></td><td>CC6.3</td><td>Access is role-based and follows least privilege</td><td>partially_assessable</td>
 <td>applicable</td>
@@ -320,9 +320,9 @@ code{background:#f1f5f9;padding:0 .2rem}
 <td>satisfied</td>
 <td class="reason">storage encryption is enabled — data at rest, snapshots, and automated backups are protected</td>
 </tr><tr>
-<td><code>cis_aws.nat_gateway_redundancy</code></td><td>unmapped</td><td>NAT gateway redundancy across public subnets</td><td>assessable_from_architecture</td>
+<td><code>cis_aws.nat_gateway_redundancy</code></td><td>unmapped</td><td>NAT gateway redundancy across availability zones</td><td>assessable_from_architecture</td>
 <td>satisfied</td>
-<td class="reason">all 3 public subnet(s) have independent NAT gateway coverage</td>
+<td class="reason">losing one availability zone does not cut off internet access for subnets in another: the 3 subnet(s) that use a NAT gateway each use one in their own zone</td>
 </tr></table>
 
 
@@ -360,8 +360,8 @@ code{background:#f1f5f9;padding:0 .2rem}
 5 component(s) affected
 </td>
 </tr><tr>
-<td><code>finding.compliance.nat-gateway-redundancy</code><br>NAT gateway redundancy across public subnets</td>
-<td>a single NAT gateway&#39;s AZ is lost, or the gateway itself fails</td>
+<td><code>finding.compliance.nat-gateway-redundancy</code><br>NAT gateway redundancy across availability zones</td>
+<td>the availability zone of a NAT gateway is lost</td>
 <td>modeled</td>
 <td class="not-assessable">
 <span class="reason">not_assessable: impact dimension not evaluated by this compliance check</span>
@@ -427,7 +427,7 @@ consistent: declared public, and a real default route to an internet gateway con
 <span class="reason">not_assessable: impact dimension not evaluated by this compliance check</span>
 </td>
 <td class="not-assessable">
-<span class="reason">not_assessable: principal &#34;aws_iam_role.eks_cluster&#34; has identity policies that could not be read: arn:aws:iam::aws:policy/AmazonEKSClusterPolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled</span>
+<span class="reason">not_assessable: the identity &#34;aws_iam_role.eks_cluster&#34; has policies that could not be read: arn:aws:iam::aws:policy/AmazonEKSClusterPolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled</span>
 </td>
 </tr><tr>
 <td><code>finding.compliance.iam-least-privilege-assumable-by-any-principal.aws_iam_role.eks_cluster</code><br>IAM role aws_iam_role.eks_cluster: least-privilege check for an overly broad trust policy</td>
@@ -447,7 +447,7 @@ satisfied
 <span class="reason">not_assessable: impact dimension not evaluated by this compliance check</span>
 </td>
 <td class="not-assessable">
-<span class="reason">not_assessable: principal &#34;aws_iam_role.eks_node&#34; has identity policies that could not be read: arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled</span>
+<span class="reason">not_assessable: the identity &#34;aws_iam_role.eks_node&#34; has policies that could not be read: arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled</span>
 </td>
 </tr><tr>
 <td><code>finding.compliance.iam-least-privilege-assumable-by-any-principal.aws_iam_role.eks_node</code><br>IAM role aws_iam_role.eks_node: least-privilege check for an overly broad trust policy</td>
@@ -497,7 +497,7 @@ satisfied
 <span class="reason">not_assessable: impact dimension not evaluated by this check</span>
 </td>
 <td class="not-assessable">
-<span class="reason">not_assessable: journey &#34;settlement&#34; does not structurally flow today (Blocked at aws_sqs_queue.settlement (route_selection): destination has no resolvable effective route table) — a configuration blast surface is not meaningful without a working baseline</span>
+<span class="reason">not_assessable: whether journey &#34;settlement&#34; flows today is not known (Could not be checked at aws_sqs_queue.settlement: aws_sqs_queue.settlement is not placed in a subnet, so the routes and network ACLs its traffic crosses are not known). Which single rule changes would break it can only be worked out for a journey that flows</span>
 </td>
 </tr><tr>
 <td><code>finding.resilience.configuration-blast-surface.payment-rail</code><br>Journey &#34;Payment rail: EKS -&gt; NAT -&gt; internet&#34;: configuration blast surface (single rule changes that would break it)</td>
@@ -545,7 +545,7 @@ satisfied
 <h2>Traffic and capacity</h2>
 
 <table><tr><th>Journey</th><th>Flows</th><th>Blocked at</th><th>Reason</th></tr>
-<tr><td>checkout</td><td>true</td><td></td><td class="reason"></td></tr><tr><td>settlement</td><td>could not check</td><td>aws_sqs_queue.settlement</td><td class="reason">Blocked at aws_sqs_queue.settlement (route_selection): destination has no resolvable effective route table</td></tr><tr><td>payment-rail</td><td>true</td><td></td><td class="reason"></td></tr>
+<tr><td>checkout</td><td>true</td><td></td><td class="reason"></td></tr><tr><td>settlement</td><td>could not check</td><td>aws_sqs_queue.settlement</td><td class="reason">Could not be checked at aws_sqs_queue.settlement: aws_sqs_queue.settlement is not placed in a subnet, so the routes and network ACLs its traffic crosses are not known</td></tr><tr><td>payment-rail</td><td>true</td><td></td><td class="reason"></td></tr>
 </table>
 
 

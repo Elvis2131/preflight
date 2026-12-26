@@ -54,6 +54,23 @@ describe("templateToCanvasState (PC-108)", () => {
     expect(norm(doc)).toEqual(norm(t.canvas));
   });
 
+  it("a loaded design keeps each service's identity and settings and each connection's purpose", () => {
+    const canvas: Template["canvas"] = {
+      nodes: [
+        ...t.canvas.nodes.map((n) => (n.id === "db" ? { ...n, service_settings: { engine: "mysql" } } : n)),
+        { id: "athena", type: "external_dependency", label: "Athena", capability: {}, service_id: "aws_service:athena" },
+      ],
+      edges: [
+        ...t.canvas.edges.map((e) => (e.id === "e6" ? { ...e, purpose: "request" as const } : e)),
+        { id: "e7", type: "reads/writes", from: "athena", to: "db", purpose: "log_or_export" },
+      ],
+    };
+    const loaded = templateToCanvasState({ ...t, canvas });
+    const doc = serialize(loaded.nodes, loaded.edges);
+    expect(doc.nodes).toEqual(canvas.nodes);
+    expect(doc.edges.filter((e) => e.type !== "contained_in")).toEqual(canvas.edges.filter((e) => e.type !== "contained_in"));
+  });
+
   it("containers get explicit size and layering; layout never reaches the document", () => {
     const vpc = nodes.find((n) => n.id === "vpc")!;
     expect(vpc.style).toEqual({ width: 700, height: 400 });

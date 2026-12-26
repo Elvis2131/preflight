@@ -6,6 +6,7 @@ package server
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"preflight/core"
@@ -187,7 +188,7 @@ func toUnsupportedRouteInfos(routes []ingest.UnsupportedRoute) []core.Unsupporte
 func assessFromResult(store *Store, sessionID string, versionNumber int, hadPrev bool, prev StoredVersion, workload core.Workload, result ingest.Result, start time.Time, priceSnapshotID string) (AssessResponse, error) {
 	if result.Insufficient != nil {
 		return AssessResponse{}, newAPIError(http.StatusUnprocessableEntity, "insufficient_model",
-			"server: bundle below the Minimum Viable Graph threshold: %+v", result.Insufficient)
+			"This design is too small to check. %s", strings.Join(result.Insufficient.Guidance, " "))
 	}
 	if err := workload.ValidateAgainst(result.IR); err != nil {
 		return AssessResponse{}, newAPIError(http.StatusUnprocessableEntity, "invalid_workload", "server: %s", err)

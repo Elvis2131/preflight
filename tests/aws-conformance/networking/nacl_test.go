@@ -230,3 +230,37 @@ func TestNACL_DefaultRules_001(t *testing.T) {
 		t.Fatalf("%s (%s): a custom NACL with no rules must deny everything — do not confuse it with the default: %+v", spec.ID, spec.Rule, tr.Steps)
 	}
 }
+
+func TestNACL_EverySubnet_001(t *testing.T) {
+	spec := harness.Verify(t, harness.Spec{
+		ID:            "NACL-SUBNET-GROUP-001",
+		Rule:          "A database's subnet group lists several subnets, and Amazon RDS chooses the one the instance uses. Each subnet has its own network ACL, evaluated when traffic enters and leaves that subnet.",
+		Source:        "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_VPC.WorkingWithRDSInstanceinaVPC.html",
+		Scenario:      "A database that may run in two subnets, one of them behind a network ACL that denies everything.",
+		Configuration: "db placed in subnetB and subnetC of one VPC; a custom network ACL with no rules on subnetC; SGs permit tcp/5432",
+		Request:       "Trace app -> db on tcp/5432.",
+		Expected:      "Not assessable, naming the subnets that differ: the design does not say which one RDS chose. With both subnets behind that ACL it is denied.",
+	})
+	prov := core.NewProvenance(core.KindStated, "conformance")
+	ir := flowIRWithoutNACLs()
+	ir.Nodes = append(ir.Nodes,
+		core.Node{ID: "subnetC", Type: core.NodeTypeNetworkBoundary, Resolution: core.ResolutionKnown, Provenance: prov, RawAttributes: map[string]any{"network_role": "subnet", "cidr_block": "10.0.3.0/24"}},
+		core.Node{ID: "shut", Type: core.NodeTypeNetworkBoundary, Resolution: core.ResolutionKnown, Provenance: prov, RawAttributes: map[string]any{"nacl_rules": []map[string]any{}}})
+	edge := func(from, to string, typ core.EdgeType) {
+		ir.Edges = append(ir.Edges, core.Edge{ID: from + "-" + to, Type: typ, From: from, To: to, Resolution: core.ResolutionKnown, Provenance: prov})
+	}
+	edge("db", "subnetC", core.EdgeTypeContainedIn)
+	edge("subnetC", "vpc", core.EdgeTypeContainedIn)
+	edge("subnetC", "shut", core.EdgeTypeDependsOn)
+	last := func() core.TraceStep {
+		tr := core.BuildTrace(ir, "app", "db", "", "tcp", 5432)
+		return tr.Steps[len(tr.Steps)-1]
+	}
+	if s := last(); s.Decision != core.TraceNotAssessable || !strings.Contains(s.Reason, "subnetB") || !strings.Contains(s.Reason, "subnetC") {
+		t.Errorf("%s (%s): got %+v, want not_assessable naming both subnets", spec.ID, spec.Rule, s)
+	}
+	edge("subnetB", "shut", core.EdgeTypeDependsOn)
+	if s := last(); s.Decision != core.TraceDeny {
+		t.Errorf("%s: both subnets behind the ACL: got %+v, want deny", spec.ID, s)
+	}
+}

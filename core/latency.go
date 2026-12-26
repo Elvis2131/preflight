@@ -119,7 +119,7 @@ func journeyLatency(ir *IR, workload Workload, j DeclaredJourney, flow JourneyFl
 		return NotAssessable[any](fmt.Sprintf("whether journey %q flows could not be decided (%s), so there is no latency to estimate", j.ID, flow.BlockedReason), prov).ToEnvelope()
 	}
 	if !flow.Flows {
-		return NotAssessable[any](fmt.Sprintf("journey %q does not flow under this fault (blocked at %s: %s) — there is no request path to estimate latency for", j.ID, flow.BlockedAt, flow.BlockedReason), prov).ToEnvelope()
+		return NotAssessable[any](fmt.Sprintf("journey %q does not flow under this fault (%s), so there is no latency to estimate", j.ID, flow.BlockedReason), prov).ToEnvelope()
 	}
 
 	est := JourneyLatencyEstimate{Components: []ComponentLatency{}, Assumptions: latencyAssumptions, Seed: LatencySeedNote}
@@ -143,12 +143,12 @@ func journeyLatency(ir *IR, workload Workload, j DeclaredJourney, flow JourneyFl
 			if !ok || (l.Capacity == nil && l.NotAssessableReason == "") {
 				// Cannot happen after the readiness gate, but a defaulted capacity would
 				// be the one unforgivable failure here, so it is checked, not trusted.
-				return NotAssessable[any](fmt.Sprintf("component %q has no declared capacity — latency is never estimated from a guessed service rate", id), prov).ToEnvelope()
+				return NotAssessable[any](fmt.Sprintf("no capacity is declared for %s, and latency is not estimated from a guess", id), prov).ToEnvelope()
 			}
 			if l.Utilization == nil {
 				// The arrival rate is only a lower bound, or the capacity is not what it was before the
 				// fault, so any latency from them would be too low.
-				return NotAssessable[any](fmt.Sprintf("the load on component %q is not fully known: %s", id, l.NotAssessableReason), prov).ToEnvelope()
+				return NotAssessable[any](fmt.Sprintf("the load on %s is not fully known: %s", id, l.NotAssessableReason), prov).ToEnvelope()
 			}
 			if !seenInput[l.capacityInput] {
 				seenInput[l.capacityInput] = true

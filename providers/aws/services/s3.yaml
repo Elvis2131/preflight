@@ -1,0 +1,284 @@
+# Amazon S3. A bucket never calls an application, except through the features below: event notifications, Batch
+# Operations and Object Lambda.
+id: aws_s3_bucket
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html
+      quote: Amazon Simple Storage Service (Amazon S3) is an object storage service
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission for the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html
+        quote: Customers of all sizes and industries can use Amazon S3 to store and protect any amount of data for a range of use cases
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html
+        quote: Adds an object to a bucket.
+        checked: 2026-12-25
+  - traffic: http
+    conditions:
+      - Turn on static website hosting for the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/WebsiteHosting.html
+        quote: You can use Amazon S3 to host a static website.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/WebsiteEndpoints.html
+        quote: Amazon S3 website endpoints do not support HTTPS or access points.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonS3/latest/API/API_CreateBucket.html
+        quote: Creates a new S3 bucket.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: event_notifications
+    summary: S3 sends an event when something happens to an object in the bucket.
+    to:
+      - aws_cloudwatch_event_bus
+      - {service: aws_lambda_function, when: any}
+      - aws_sns_topic
+      - aws_sqs_queue
+    covers_ends_because: The page lists these four destinations directly under the quoted sentence; the closed list below holds them word for word.
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add a notification to the bucket, and allow S3 to use the destination.
+      - Queues and topics must be the standard kind, not FIFO.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/notification-how-to-event-types-and-destinations.html
+        quote: Amazon S3 can send event notification messages to the following destinations.
+        checked: 2026-12-25
+
+  - mechanism: batch_operations_lambda
+    summary: An S3 Batch Operations job runs your function on each object in a list.
+    to:
+      - {service: aws_lambda_function, when: any}
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a Batch Operations job that invokes the function.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/batch-ops-invoke-lambda.html
+        quote: The Invoke AWS Lambda function Batch Operations operation initiates AWS Lambda functions to perform custom actions on objects that are listed in a manifest.
+        checked: 2026-12-25
+
+  - mechanism: object_lambda
+    summary: S3 calls your function to change an object as it is being read.
+    to:
+      - {service: aws_lambda_function, when: any}
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - S3 Object Lambda is open only to customers who already use it.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/transforming-objects.html
+        quote: When you send a request to your Object Lambda Access Point, Amazon S3 automatically calls your Lambda function.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/transforming-objects.html
+        quote: S3 Object Lambda is available only to existing customers that are currently using the service
+        checked: 2026-12-25
+
+  - mechanism: bucket_replication
+    summary: S3 copies new and changed objects to another bucket.
+    to: [aws_s3_bucket]
+    purpose: [replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add a replication rule and turn on versioning for both buckets.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/replication.html
+        quote: You can use replication to enable automatic, asynchronous copying of objects across Amazon S3 buckets.
+        checked: 2026-12-25
+
+  - mechanism: batch_copy
+    summary: An S3 Batch Operations job copies a list of objects to another bucket.
+    to: [aws_s3_bucket]
+    covers_ends_because: The page is part of the S3 guide, so the bucket it names is an S3 bucket.
+    purpose: [log_or_export, replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a Batch Operations copy job.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/batch-ops-copy-object.html
+        quote: You can copy objects to a bucket in the same AWS Region or to a bucket in a different Region.
+        checked: 2026-12-25
+
+  - mechanism: server_access_logs
+    summary: S3 sends a log of the requests made to the bucket.
+    to: [aws_s3_bucket, "aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on server access logging. A destination bucket must be in the same Region and account.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/ServerLogs.html
+        quote: You can deliver logs to Amazon CloudWatch Logs or to an Amazon S3 general purpose bucket.
+        checked: 2026-12-25
+
+  - mechanism: inventory_reports
+    summary: S3 writes a regular list of the bucket's objects to another bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on S3 Inventory.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/storage-inventory.html
+        quote: Amazon S3 Inventory list files are written to the destination bucket.
+        checked: 2026-12-25
+
+  - mechanism: storage_lens_export
+    summary: S3 Storage Lens sends usage metrics out of S3.
+    to: [aws_s3_bucket, "aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on the export in the Storage Lens dashboard. Publishing to CloudWatch needs the paid tier.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/storage_lens.html
+        quote: You can also send a daily metrics report in CSV or Parquet format to a general purpose S3 bucket
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/storage_lens.html
+        quote: You can publish S3 Storage Lens usage and activity metrics to Amazon CloudWatch
+        checked: 2026-12-25
+
+  - mechanism: bucket_metrics
+    summary: S3 reports storage and request metrics to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/cloudwatch-monitoring.html
+        quote: Monitor bucket storage using CloudWatch, which collects and processes storage data from Amazon S3 into readable, daily metrics.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: S3 uses a KMS key to encrypt the objects.
+    to: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose encryption with a KMS key for the bucket, and allow the callers to use the key.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingKMSEncryption.html
+        quote: Amazon S3 uses server-side encryption with AWS KMS (SSE-KMS) to encrypt your S3 object data.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to S3.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/cloudtrail-logging.html
+        quote: CloudTrail captures all API calls for Amazon S3 as events.
+        checked: 2026-12-25
+
+  - mechanism: aws_backup
+    summary: AWS Backup takes and keeps backups of the bucket.
+    to: ["aws_service:backup"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add the bucket to a backup plan.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/backup-for-s3.html
+        quote: AWS Backup automates the creation of Amazon S3 backups and securely stores the backups in an encrypted backup vault that you designate in your backup plan
+        checked: 2026-12-25
+
+closed_lists:
+  - mechanisms: [event_notifications]
+    summary: AWS lists every destination S3 can send bucket events to.
+    limits: [to]
+    count: 4
+    items:
+      - {text: Amazon Simple Notification Service (Amazon SNS) topics, services: [aws_sns_topic]}
+      - {text: Amazon Simple Queue Service (Amazon SQS) queues, services: [aws_sqs_queue]}
+      - text: AWS Lambda
+        services:
+          - {service: aws_lambda_function, when: any}
+      - {text: Amazon EventBridge, services: [aws_cloudwatch_event_bus]}
+    stated_by:
+      purpose: [event]
+      because: Bucket events leave S3 only as event notifications; every other feature here is a job, a log or a copy.
+    fix: Send the event to EventBridge, SNS, SQS or a Lambda function, and pass it on from there.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/notification-how-to-event-types-and-destinations.html
+        quote: Amazon S3 can send event notification messages to the following destinations.
+        checked: 2026-12-25
+
+outbound_survey:
+  checked: 2026-12-25
+  fix: Send the bucket's events to a function or application that calls the other service.
+  covers:
+    requests:
+      found: [batch_operations_lambda, object_lambda, encryption_key]
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/batch-ops.html
+          quote: S3 Batch Operations can perform a single operation on lists of Amazon S3 objects that you specify.
+          checked: 2026-12-25
+    events:
+      found: [event_notifications]
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/EventNotifications.html
+          quote: You can use the Amazon S3 Event Notifications feature to receive notifications when certain events happen in your S3 bucket.
+          checked: 2026-12-25
+    logs:
+      found: [server_access_logs, bucket_metrics, api_call_audit]
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/ServerLogs.html
+          quote: You can deliver server access logs to two destinations.
+          checked: 2026-12-25
+    notifications:
+      found: [event_notifications]
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/EventNotifications.html
+          quote: Amazon S3 can send event notification messages to the following destinations.
+          checked: 2026-12-25
+    backup_export:
+      found: [inventory_reports, storage_lens_export, batch_copy, aws_backup]
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/backup-for-s3.html
+          quote: Amazon S3 is natively integrated with AWS Backup, a fully managed, policy-based service
+          checked: 2026-12-25
+    ml:
+      found: []
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html
+          quote: Amazon S3 provides management features so that you can optimize, organize, and configure access to your data
+          checked: 2026-12-25
+    replication:
+      found: [bucket_replication]
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/replication.html
+          quote: You can replicate objects to a single destination bucket or to multiple destination buckets.
+          checked: 2026-12-25
+
+inbound_survey:
+  checked: 2026-12-25
+  found: []
+  sources:
+    - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/batch-ops.html
+      quote: Use S3 Batch Operations to copy objects, update server-side encryption of objects, and set object tags or access control lists (ACLs).
+      checked: 2026-12-25

@@ -86,8 +86,8 @@ func TestSimulate_ExternalDependencyOutage_RefusesNonExternalOrMissingTarget(t *
 		if resp.Verdict.State != core.AssessmentStateNotAssessable {
 			t.Errorf("%s: got verdict state %q, want not_assessable (refusing to guess)", name, resp.Verdict.State)
 		}
-		if !strings.Contains(resp.Verdict.Reason, "external_dependency_outage") {
-			t.Errorf("%s: reason %q should name the fault type", name, resp.Verdict.Reason)
+		if !strings.Contains(resp.Verdict.Reason, target) || !strings.Contains(resp.Verdict.Reason, "external service") {
+			t.Errorf("%s: reason %q should name the target and say it is not an external service of the design", name, resp.Verdict.Reason)
 		}
 	}
 }

@@ -9,7 +9,8 @@ import {
   type SavedScenario,
   type ScenarioResult,
 } from "./api";
-import { connectionLabel, DESIGN_CHANGED, trafficLabel } from "./simulationLabels";
+import { Details } from "./Details";
+import { connectionLabel, DESIGN_CHANGED, namesIn, SCENARIO_CHANGED, SCENARIO_DELETED, trafficLabel } from "./simulationLabels";
 import { FAULT_KINDS, targetsFor, registeredTargets, buildFault, describeFault, ruleLabel, type FaultKind } from "./faultBuilder";
 
 // FailureLab (PC-131) is the Failure Lab mode's scenario panel: pick faults from the
@@ -33,6 +34,8 @@ export function FailureLab({
   results,
   resultsVersion,
   resultsStale = false,
+  labelForNode,
+  journeyLabel,
 }: {
   sessionID: string;
   nodes: Node<CanvasNodeData>[];
@@ -45,6 +48,8 @@ export function FailureLab({
   resultsVersion: number | null;
   // The design has changed since the results were computed, so they are not shown.
   resultsStale?: boolean;
+  labelForNode: (id: string) => string;
+  journeyLabel: (id: string) => string;
 }) {
   const [kind, setKind] = useState<FaultKind>("node_loss");
   const [target, setTarget] = useState("");
@@ -52,7 +57,9 @@ export function FailureLab({
   const [deregister, setDeregister] = useState("");
   const [faults, setFaults] = useState<Fault[]>([]);
   const [name, setName] = useState("");
-  const [saved, setSaved] = useState<SavedScenario[]>([]);
+  // null until the list has been read, and when it could not be.
+  const [savedList, setSaved] = useState<SavedScenario[] | null>(null);
+  const saved = savedList ?? [];
   const [error, setError] = useState<string | null>(null);
 
   const targets = targetsFor(kind, nodes, regions, edges);
@@ -63,9 +70,10 @@ export function FailureLab({
   const refresh = useCallback(() => {
     listScenarios(sessionID)
       .then(setSaved)
-      .catch(() => setSaved([])); // no backend yet / empty session: the list is simply empty
+      .catch(() => setSaved(null)); // no backend yet, or an empty session
   }, [sessionID]);
-  useEffect(refresh, [refresh]);
+  // Read again with every run, so a scenario another window has saved is not called changed for ever.
+  useEffect(refresh, [refresh, results]);
 
   // Keep the target valid when the kind (or the design) changes.
   useEffect(() => {
@@ -152,7 +160,7 @@ export function FailureLab({
         <ul style={{ paddingLeft: 16, margin: "4px 0" }} data-testid="scenario-faults">
           {faults.map((f, i) => (
             <li key={i}>
-              {describeFault(f)}{" "}
+              {describeFault(f, labelForNode)}{" "}
               <button style={{ fontSize: 10 }} onClick={() => setFaults((fs) => fs.filter((_, j) => j !== i))} aria-label="remove fault">
                 ×
               </button>
@@ -178,7 +186,7 @@ export function FailureLab({
           {saved.map((sc) => (
             <li key={sc.name} style={{ borderTop: "1px solid var(--surface-soft)", padding: "4px 0" }}>
               <div style={{ fontWeight: 600 }}>{sc.name}</div>
-              <div style={small}>{sc.faults.map(describeFault).join(" + ")}</div>
+              <div style={small}>{sc.faults.map((f) => describeFault(f, labelForNode)).join(" + ")}</div>
               <button style={{ fontSize: 10 }} onClick={() => setFaults(sc.faults)}>
                 load
               </button>{" "}
@@ -212,36 +220,57 @@ export function FailureLab({
         <div className="lab-card result-card" style={box} data-testid="scenario-results">
           <strong>Results — current design (v{resultsVersion})</strong>
           <div style={small}>Computed by the server just now, from the saved definitions.</div>
-          <ul style={{ listStyle: "none", padding: 0, margin: "4px 0 0" }}>
-            {results.map((r) => (
-              <li key={r.name} style={{ borderTop: "1px solid var(--line)", padding: "6px 0", overflowWrap: "anywhere" }}>
-                <div style={{ fontWeight: 600 }}>{r.name}</div>
-                <ScenarioOutcome result={r} />
-                {r.failed_journeys.length > 0 && <div style={{ color: "var(--danger-ink)" }}>broken by the fault: {r.failed_journeys.join(", ")}</div>}
-                {r.degraded_journeys.length > 0 && <div style={{ color: "var(--warning-ink)" }}>degraded journeys: {r.degraded_journeys.join(", ")}</div>}
-                {(r.already_blocked_journeys?.length ?? 0) > 0 && <div style={{ color: "var(--warning-ink)" }} data-testid="scenario-already-blocked">already blocked before the fault (not a result of it): {r.already_blocked_journeys!.join(", ")}</div>}
-                {(r.unchecked_journeys?.length ?? 0) > 0 && <div style={{ color: "var(--subtle)" }}>could not be checked: {r.unchecked_journeys!.join(", ")}</div>}
-              </li>
-            ))}
-          </ul>
+          <ScenarioResults results={results} saved={savedList} labelForNode={labelForNode} journeyLabel={journeyLabel} />
         </div>
       )}
     </div>
   );
 }
 
+// One entry per scenario that was run. A result belongs to the faults it was run with: once the scenario is saved
+// again with others, or deleted, the entry says so instead of showing it. With no saved list to compare with
+// (null) nothing is called changed.
+export function ScenarioResults({ results, saved, labelForNode, journeyLabel }: {
+  results: ScenarioResult[]; saved: SavedScenario[] | null; labelForNode: (id: string) => string; journeyLabel: (id: string) => string;
+}) {
+  const outdated = (r: ScenarioResult) => {
+    if (!saved) return null;
+    const now = saved.find((s) => s.name === r.name);
+    if (!now) return SCENARIO_DELETED;
+    return JSON.stringify(now.faults) === JSON.stringify(r.faults) ? null : SCENARIO_CHANGED;
+  };
+  const names = (ids: string[]) => ids.map(journeyLabel).join(", ");
+  return <ul style={{ listStyle: "none", padding: 0, margin: "4px 0 0" }}>
+    {results.map((r) => {
+      const old = outdated(r);
+      return <li key={r.name} style={{ borderTop: "1px solid var(--line)", padding: "6px 0", overflowWrap: "anywhere" }}>
+        <div style={{ fontWeight: 600 }}>{r.name}</div>
+        {old ? <div style={{ color: "var(--warning-ink)" }} role="status" data-testid="scenario-outdated">{old}</div> : <>
+          <div style={small}>{r.faults.map((f) => describeFault(f, labelForNode)).join(" + ")}</div>
+          <ScenarioOutcome result={r} labelForNode={labelForNode} />
+          {r.failed_journeys.length > 0 && <div style={{ color: "var(--danger-ink)" }}>broken by the fault: {names(r.failed_journeys)}</div>}
+          {r.degraded_journeys.length > 0 && <div style={{ color: "var(--warning-ink)" }}>degraded journeys: {names(r.degraded_journeys)}</div>}
+          {(r.already_blocked_journeys?.length ?? 0) > 0 && <div style={{ color: "var(--warning-ink)" }} data-testid="scenario-already-blocked">already blocked before the fault (not a result of it): {names(r.already_blocked_journeys!)}</div>}
+          {(r.unchecked_journeys?.length ?? 0) > 0 && <div style={{ color: "var(--subtle)" }}>could not be checked: {names(r.unchecked_journeys!)}</div>}
+          <Details value={r} />
+        </>}
+      </li>;
+    })}
+  </ul>;
+}
+
 const TONE_COLOR = { ok: "var(--success-ink)", warn: "var(--warning-ink)", bad: "var(--danger-ink)", unknown: "var(--muted)" };
 
 // Traffic first, then the structural answer under its own name. Both are the server's words for this scenario.
-export function ScenarioOutcome({ result: r }: { result: ScenarioResult }) {
+export function ScenarioOutcome({ result: r, labelForNode }: { result: ScenarioResult; labelForNode: (id: string) => string }) {
   const connections = connectionLabel(r.verdict);
   const traffic = trafficLabel(r.traffic);
   // An older server sends no traffic answer but still lists what happened to each journey below.
   const journeysListed = [r.failed_journeys, r.degraded_journeys, r.already_blocked_journeys, r.unchecked_journeys].some((l) => l?.length);
   return <>
     {(r.traffic || !journeysListed) && <div style={{ color: TONE_COLOR[traffic.tone] }} data-testid="scenario-traffic" data-tone={traffic.tone}>
-      {traffic.text}{traffic.reason && traffic.reason !== connections.reason ? ` ${traffic.reason}` : ""}
+      {traffic.text}{traffic.reason && traffic.reason !== connections.reason ? ` ${namesIn(traffic.reason, labelForNode)}` : ""}
     </div>}
-    <div style={{ color: "var(--muted)" }} data-testid="scenario-connections">Connections only: {connections.text}{connections.reason ? ` ${connections.reason}` : ""}</div>
+    <div style={{ color: "var(--muted)" }} data-testid="scenario-connections">Connections only: {connections.text}{connections.reason ? ` ${namesIn(connections.reason, labelForNode)}` : ""}</div>
   </>;
 }

@@ -1,12 +1,19 @@
 {
-  "schema_version": "1.4.0",
+  "schema_version": "1.5.0",
   "version_number": 1,
-  "version_hash": "sha256:cd5a0de4f8e30f7111fff84d864f2cd017ac14ca188cae6e86f37e5ae736495f",
+  "version_hash": "sha256:9b75bfa237a177a50a59ca4997f6b12bc8f9fc01904974dc2d0700c2ad99549a",
   "nodes": [
     {
       "id": "aws_route53_record.ingest",
       "type": "dns",
       "resolution": "known",
+      "service": {
+        "id": "aws_route53_record",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "REQUEST_SIMULATION",
         "network_role": "name_resolution",
@@ -21,6 +28,13 @@
       "id": "aws_lambda_function.producer",
       "type": "compute",
       "resolution": "known",
+      "service": {
+        "id": "aws_lambda_function",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "CONFIGURATION",
         "zone_spread": "multi_zone"
@@ -37,6 +51,13 @@
       "capability": {
         "encryption_mechanism": "true"
       },
+      "service": {
+        "id": "aws_sqs_queue",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "REQUEST_SIMULATION",
         "server_side_encryption": "true",
@@ -51,6 +72,13 @@
       "id": "aws_lambda_function.consumer",
       "type": "compute",
       "resolution": "known",
+      "service": {
+        "id": "aws_lambda_function",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "CONFIGURATION",
         "zone_spread": "multi_zone"
@@ -66,6 +94,13 @@
       "resolution": "known",
       "capability": {
         "encryption_mechanism": "true"
+      },
+      "service": {
+        "id": "aws_dynamodb_table",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
       },
       "raw_attributes": {
         "capability_level": "CONFIGURATION",

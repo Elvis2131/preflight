@@ -248,14 +248,15 @@ func TestZoneLoss_ClusterGoesWithItsWorkerNodes(t *testing.T) {
 		want    core.JourneyBaselineStatus
 		reason  string
 	}{
-		"nodes in another zone too":           {[]string{a, b}, "", core.BaselineFlowsBeforeAndAfter, ""},
-		"nodes only in the lost zone":         {[]string{a}, "", core.BaselineBrokenByFault, ""},
-		"nodes nowhere in the design":         {[]string{}, "", core.BaselineNotAssessable, "does not say where its worker nodes run"},
+		"nodes in another zone too":   {[]string{a, b}, "", core.BaselineFlowsBeforeAndAfter, ""},
+		"nodes only in the lost zone": {[]string{a}, "", core.BaselineBrokenByFault, ""},
+		"nodes nowhere in the design": {[]string{}, "", core.BaselineNotAssessable, "does not say where its worker nodes run"},
+		// The rules of a subnet that could not be read are unknown, before the fault as well.
 		"the rest of the nodes unreadable":    {[]string{a}, open, core.BaselineNotAssessable, open},
-		"some nodes certainly somewhere else": {[]string{a, b}, open, core.BaselineFlowsBeforeAndAfter, ""},
+		"some nodes certainly somewhere else": {[]string{a, b}, open, core.BaselineNotAssessable, open},
 	} {
 		got := baselineOf(t, core.Simulate(workers(c.subnets, c.open), w, zoneLoss(zoneA), simProv), "checkout")
-		if got.Status != c.want || !strings.Contains(got.AfterFaultReason, c.reason) {
+		if got.Status != c.want || !strings.Contains(got.BaselineReason+got.AfterFaultReason, c.reason) {
 			t.Errorf("%s: checkout = %+v, want %s mentioning %q", name, got, c.want, c.reason)
 		}
 	}
@@ -284,6 +285,40 @@ func TestZoneLoss_ServiceThatSpansZonesByItself(t *testing.T) {
 	}
 	if got := pairStatus(t, r, "aws_route53_record.app", "unknown_queue"); got != core.JourneyNotAssessable {
 		t.Errorf("queue of no stated service = %s, want not_assessable", got)
+	}
+}
+
+// "all of the storage classes except for S3 One Zone-IA (ONEZONE_IA) and S3 Express One Zone (EXPRESS_ONEZONE)
+// are designed to be resilient to the physical loss of an Availability Zone resulting from disasters"
+// (docs.aws.amazon.com/AmazonS3/latest/userguide/storage-class-intro.html, fetched 2026-12-25).
+func TestZoneLoss_BucketInAOneZoneClass_IsNotSaidToSurvive(t *testing.T) {
+	for class, want := range map[string]core.JourneyStatus{"": core.JourneySurvives, "STANDARD_IA": core.JourneySurvives,
+		"ONEZONE_IA": core.JourneyNotAssessable, "EXPRESS_ONEZONE": core.JourneyNotAssessable} {
+		ir, w := editedTemplate(t, "three-tier-vpc", func(d *core.CanvasDocument) {
+			d.Nodes = append(d.Nodes, core.CanvasNode{ID: "files", Type: core.NodeTypeObjectStore, ServiceID: "aws_s3_bucket", Capability: map[string]string{"storage_class": class}})
+			d.Edges = append(d.Edges, core.CanvasEdge{ID: "app-files", Type: core.EdgeTypeReadsWrites, From: "aws_eks_cluster.app", To: "files"})
+		})
+		r := core.Simulate(ir, w, zoneLoss(zoneA), simProv)
+		if got := pairStatus(t, r, "aws_route53_record.app", "files"); got != want {
+			t.Errorf("storage class %q: %s, want %s", class, got, want)
+		}
+		if want == core.JourneyNotAssessable {
+			wantNA(t, "storage class "+class, r.Verdict, "files", class)
+		}
+	}
+}
+
+// Drawing the bucket in a subnet does not say in which zone S3 keeps the data.
+func TestZoneLoss_BucketInAOneZoneClassDrawnInASubnet_IsNotDecided(t *testing.T) {
+	ir, w := editedTemplate(t, "three-tier-vpc", func(d *core.CanvasDocument) {
+		d.Nodes = append(d.Nodes, core.CanvasNode{ID: "files", Type: core.NodeTypeObjectStore, ServiceID: "aws_s3_bucket", Capability: map[string]string{"storage_class": "ONEZONE_IA"}})
+		d.Edges = append(d.Edges, core.CanvasEdge{ID: "app-files", Type: core.EdgeTypeReadsWrites, From: "aws_eks_cluster.app", To: "files"},
+			core.CanvasEdge{ID: "files-in", Type: core.EdgeTypeContainedIn, From: "files", To: "aws_subnet.private_a"})
+	})
+	for _, zone := range []string{zoneA, zoneB} {
+		if got := pairStatus(t, core.Simulate(ir, w, zoneLoss(zone), simProv), "aws_route53_record.app", "files"); got != core.JourneyNotAssessable {
+			t.Errorf("zone %s lost: %s, want not_assessable", zone, got)
+		}
 	}
 }
 
@@ -673,8 +708,9 @@ func TestZoneLoss_JourneyThroughWhatIsLeft(t *testing.T) {
 		others []subnet
 		want   core.JourneyBaselineStatus
 	}{
-		"nothing is left":                       {nil, core.BaselineBrokenByFault},
-		"what is left never got through":        {[]subnet{c}, core.BaselineBrokenByFault},
+		"nothing is left": {nil, core.BaselineBrokenByFault},
+		// Only part of the traffic got through before the fault, so it cannot be said to have broken it.
+		"what is left never got through":        {[]subnet{c}, core.BaselineNotAssessable},
 		"what is left gets through":             {[]subnet{d}, core.BaselineFlowsBeforeAndAfter},
 		"one of those left gets through, not c": {[]subnet{c, d}, core.BaselineNotAssessable},
 	} {
@@ -684,7 +720,7 @@ func TestZoneLoss_JourneyThroughWhatIsLeft(t *testing.T) {
 		}
 	}
 
-	// Part of where app runs could not be read: it may still be running, and the reason is about the zone.
+	// Part of where app runs could not be read, so whether it got through before the fault is not known either.
 	ir, w := design()
 	for i := range ir.Nodes {
 		if ir.Nodes[i].ID == "app" {
@@ -692,12 +728,13 @@ func TestZoneLoss_JourneyThroughWhatIsLeft(t *testing.T) {
 		}
 	}
 	r := core.Simulate(ir, w, zoneLoss(zoneA), simProv)
-	if b := baselineOf(t, r, "j"); b.Status != core.BaselineNotAssessable || !strings.Contains(b.AfterFaultReason, "where it is placed could not be read") {
+	if b := baselineOf(t, r, "j"); b.Status != core.BaselineNotAssessable || !strings.Contains(b.BaselineReason, "the subnets of app could not be read") {
 		t.Errorf("unreadable placement: %+v, want not_assessable because of the placement", b)
 	}
-	// The database is certainly gone with its own zone, whatever is unknown about app.
-	if b := baselineOf(t, core.Simulate(ir, w, zoneLoss(zoneB), simProv), "j"); b.Status != core.BaselineBrokenByFault {
-		t.Errorf("database lost: %+v, want broken_by_fault", b)
+	// The database is certainly gone with its own zone, whatever is unknown about app: that much is still said.
+	r = core.Simulate(ir, w, zoneLoss(zoneB), simProv)
+	if f := r.FlowDetail[0]; f.Flows || f.NotAssessable || f.BlockedAt != "db" {
+		t.Errorf("database lost: %+v, want blocked at db", f)
 	}
 }
 

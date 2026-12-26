@@ -140,6 +140,9 @@ const (
 type AttrInfo struct {
 	Shape AttrShape
 	Refs  []ResourceRef
+	// Listed is true when the references are written out as a list, so the list is known to hold something. One
+	// bare reference can be to a whole list, which may be empty.
+	Listed bool
 }
 
 // classifyAttr decides an attribute's shape from its expression.
@@ -157,7 +160,8 @@ func classifyAttr(expr hcl.Expression) AttrInfo {
 				}
 				refs = append(refs, ref)
 			}
-			return AttrInfo{Shape: ShapeRefs, Refs: refs}
+			_, listed := sx.(*hclsyntax.TupleConsExpr)
+			return AttrInfo{Shape: ShapeRefs, Refs: refs, Listed: listed}
 		}
 	}
 	return AttrInfo{Shape: ShapeOther}

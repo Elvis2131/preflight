@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ComponentLoad, Journey, JourneyFlowResult } from "./api";
-import { connectionLabel, flowLabel, groupDestinations, loadNote, namesIn, trafficLabel, uncheckedReason } from "./simulationLabels";
+import { connectionLabel, drawingNames, flowLabel, groupDestinations, loadNote, namesIn, stopText, trafficLabel } from "./simulationLabels";
 
 describe("trafficLabel", () => {
   it("has a label and tone for each answer the server gives", () => {
@@ -8,10 +8,6 @@ describe("trafficLabel", () => {
     expect(trafficLabel({ state: "assessed", value: "some_journeys_broken", reason: "Web now uses its fallback path" })).toEqual({ text: "The fault breaks or weakens some journeys.", tone: "warn", reason: "Web now uses its fallback path" });
     expect(trafficLabel({ state: "assessed", value: "all_journeys_broken" })).toMatchObject({ text: "The fault breaks every journey.", tone: "bad" });
     expect(trafficLabel({ state: "not_assessable", reason: "no journey is declared" })).toEqual({ text: "Could not check whether traffic survives the fault.", tone: "unknown", reason: "no journey is declared" });
-  });
-  it("does not call an undecided hop blocked inside a longer reason", () => {
-    expect(trafficLabel({ state: "not_assessable", reason: "whether web still flows could not be decided (Blocked at fn (capability_check): not modelled)" }).reason)
-      .toBe("whether web still flows could not be decided (stopped at fn (capability_check): not modelled)");
   });
   it("never reads a missing or unrecognised answer as a success", () => {
     for (const answer of [undefined, null, { state: "assessed" as const }, { state: "assessed" as const, value: "brand_new_value" }, { state: "assessed" as const, value: "constructor" }]) {
@@ -57,22 +53,25 @@ describe("groupDestinations", () => {
 });
 
 describe("flowLabel", () => {
-  const flow = (over: Partial<JourneyFlowResult>): JourneyFlowResult => ({ JourneyID: "f", Flows: false, Hops: [], ReachedByGroup: [], BlockedAt: "fn", BlockedReason: "Blocked at fn (capability_check): this service has no traffic model", ...over });
-  const name = (id: string) => (id === "fn" ? "Orders function" : id);
+  const flow = (over: Partial<JourneyFlowResult>): JourneyFlowResult => ({ JourneyID: "f", Flows: false, Hops: [], ReachedByGroup: [], BlockedAt: "fn", BlockedReason: "Blocked at sg_app: no inbound security group rule allows it", ...over });
+  const name = (id: string) => ({ fn: "Orders function", sg_app: "App firewall" })[id] ?? id;
   it("keeps 'could not check' apart from 'does not flow'", () => {
     expect(flowLabel(flow({ Flows: true, BlockedAt: "", BlockedReason: "" }), name)).toEqual({ text: "Flows end to end.", tone: "ok" });
-    expect(flowLabel(flow({}), name)).toEqual({ text: "Does not flow: Blocked at fn (capability_check): this service has no traffic model", tone: "bad" });
-    const unknown = flowLabel(flow({ NotAssessable: true }), name);
-    expect(unknown).toEqual({ text: "Could not check: stopped at fn (capability_check): this service has no traffic model", tone: "unknown" });
+    expect(flowLabel(flow({}), name)).toEqual({ text: "Does not flow: blocked at App firewall: no inbound security group rule allows it", tone: "bad" });
+    const unknown = flowLabel(flow({ NotAssessable: true, BlockedReason: "Could not be checked at fn: the network traffic of fn is not modelled" }), name);
+    expect(unknown).toEqual({ text: "Could not check: stopped at Orders function: the network traffic of Orders function is not modelled", tone: "unknown" });
     expect(unknown.text).not.toMatch(/blocked|does not flow/i);
   });
   it("names the component when the server sends no reason", () => {
     expect(flowLabel(flow({ BlockedReason: "" }), name).text).toBe("Does not flow: blocked at Orders function");
     expect(flowLabel(flow({ BlockedReason: "", NotAssessable: true }), name).text).toBe("Could not check: stopped at Orders function");
   });
-  it("never says blocked for an undecided flow, wherever the reason names the hop", () => {
-    expect(uncheckedReason("with app in subnet_a: Blocked at db (route_check): no route table")).toBe("with app in subnet_a: stopped at db (route_check): no route table");
-    expect(uncheckedReason()).toBe("");
+  it("gives a reason that names no place as it is, and says where when the answer is a block", () => {
+    expect(stopText("it depends on fn, which may be in the lost zone", "fn", true, name)).toBe("it depends on Orders function, which may be in the lost zone");
+    expect(stopText("fn is lost in this fault", "fn", false, name)).toBe("blocked at Orders function: Orders function is lost in this fault");
+  });
+  it("reads a place whose id has spaces", () => {
+    expect(stopText("Blocked at my db: network ACL rule 100: denies it", "my db", false, (id) => id)).toBe("blocked at my db: network ACL rule 100: denies it");
   });
 });
 
@@ -82,6 +81,8 @@ describe("loadNote", () => {
     expect(loadNote(load({}))).toBe("Capacity unknown");
     expect(loadNote(load({ Capacity: 1000 }))).toBe("Load could not be checked");
     expect(loadNote(load({ Capacity: 1000, Utilization: 0 }))).toBeUndefined();
+    // Nothing certain arrives and no capacity is declared: the capacity is not the only thing missing.
+    expect(loadNote(load({ OfferedRPS: 0 }))).toBe("Utilization could not be checked");
     expect(loadNote(undefined)).toBeUndefined();
   });
 });
@@ -93,5 +94,14 @@ describe("namesIn", () => {
   });
   it("leaves longer words, field names and ordinary text alone", () => {
     for (const text of ['"app_node_rps" or "my-app"', "app.web is unknown", "it reaches the internet"]) expect(namesIn(text, name)).toBe(text);
+  });
+  // The three-tier template has journeys "web", "api" and "data", which are also ordinary words.
+  it("takes a word for a journey only when the server puts it in quotes", () => {
+    const names = drawingNames([{ id: "aws_lb.web", data: { label: "Web balancer" } }], [{ id: "web", name: "Full request" }, { id: "data", name: "App to database" }, { id: "unnamed", name: "" }]);
+    expect(namesIn('whether the traffic of "web", "data" reaches this component could not be checked', names)).toBe('whether the traffic of "Full request", "App to database" reaches this component could not be checked');
+    expect(namesIn("some of its data may be kept in one zone, so the web tier is not decided", names)).toBe("some of its data may be kept in one zone, so the web tier is not decided");
+    expect(namesIn('journey "unnamed" starts at "aws_lb.web" (tcp "443")', names)).toBe('journey "unnamed" starts at "Web balancer" (tcp "443")');
+    expect(names("web")).toBe("web");
+    expect(names("internet")).toBe("Internet clients");
   });
 });

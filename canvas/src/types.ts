@@ -38,7 +38,14 @@ export interface CanvasNode {
   // PC-107 capability levels, so a canvas node with no service_id resolves no
   // capability_level at all and every journey through it is honestly
   // not_assessable (core/trace.go's own capability gate).
+  // Every palette entry sends its identity, whether or not the server models the service:
+  // an AWS directory entry sends "aws_service:<name>" (canvas.schema.json 1.9.0). An identity
+  // the server has no model for never carries a capability level.
   service_id?: string;
+  // service_settings: what the design states about the service that decides what it can connect
+  // to (engine, deployment, vpc_attached). Absent or blank means not stated. A load balancer's
+  // type stays in sizing.load_balancer_type, which the server reads as the same setting.
+  service_settings?: Record<string, string>;
   // security_group_rules: PC-137's own addition — real, structured Security Group
   // rules authored on this node, mirroring core.CanvasSecurityGroupRule field for
   // field. A structured list, not a string map like capability/sizing, since one
@@ -101,7 +108,12 @@ export interface CanvasEdge {
   type: EdgeType;
   from: string;
   to: string;
+  // purpose: why the connection exists. Absent means not stated; the server refuses any other value.
+  purpose?: ConnectionPurpose;
 }
+
+// ConnectionPurpose mirrors core.ConnectionPurpose.
+export type ConnectionPurpose = "request" | "event" | "log_or_export" | "replication" | "administration";
 
 export interface CanvasDocument {
   nodes: CanvasNode[];
@@ -133,6 +145,7 @@ export interface CanvasNodeData extends Record<string, unknown> {
   capability: Record<string, string>;
   sizing?: Record<string, string>;
   serviceID?: string;
+  serviceSettings?: Record<string, string>;
   // View and layout metadata stay in the browser; the graph remains complete.
   placedOnCanvas?: boolean;
   servicePosition?: { x: number; y: number };
@@ -165,6 +178,7 @@ export interface CanvasNodeData extends Record<string, unknown> {
 
 export interface CanvasEdgeData extends Record<string, unknown> {
   edgeType: EdgeType;
+  purpose?: ConnectionPurpose;
   severed?: boolean;
   journeyOnPath?: boolean;
   traffic?: {

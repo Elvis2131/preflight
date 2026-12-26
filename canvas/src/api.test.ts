@@ -15,12 +15,18 @@ describe("describeSimError", () => {
     const err = new APIError(404, "session_not_found", "server: no session x found");
     const msg = describeSimError(err);
     expect(msg).toContain("no longer exists on the server");
-    expect(msg).toContain("session_not_found");
+    expect(msg).not.toMatch(/session_not_found|server: /); // the code is on the error, not in the sentence
+    expect(err.code).toBe("session_not_found");
   });
 
   it("falls back to the plain message for any OTHER APIError code", () => {
     const err = new APIError(404, "version_not_found", "server: no version 5 found");
-    expect(describeSimError(err)).toBe("server: no version 5 found");
+    expect(describeSimError(err)).toBe("no version 5 found");
+  });
+
+  it("gives a too-small design the server's own advice", () => {
+    const message = "This design is too small to check. Add a data store (a database, cache, queue or object store): a design that keeps no data gives a failure nothing to threaten.";
+    expect(describeSimError(new APIError(422, "insufficient_model", message))).toBe(message);
   });
 
   it("falls back to the plain message for a non-APIError Error", () => {

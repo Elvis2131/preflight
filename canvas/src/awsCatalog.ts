@@ -7,11 +7,6 @@ export interface AWSServiceCatalogEntry extends ServiceCatalogEntry {
   documentation_url?: string;
 }
 
-// Catalogue-only product identities are UI metadata, never provider resource IDs.
-export function isDirectoryService(serviceID: string): boolean {
-  return serviceID.startsWith("aws_service:");
-}
-
 // Infrastructure entries supplement the AWS product directory. Model support is
 // always supplied by the backend registry, including when the UI works offline.
 export const DEFAULT_AWS_SERVICE_CATALOG: ServiceCatalogEntry[] = [

@@ -35,16 +35,16 @@ func TrafficOutcome(workload Workload, b BaselineValidity, prov Provenance) Asse
 		case j.Status == BaselineBrokenByFault:
 			broken = append(broken, j.JourneyID)
 		case j.Status == BaselineAlreadyBlocked:
-			notBefore = append(notBefore, fmt.Sprintf("%s was already blocked before the fault (%s)", j.JourneyID, j.BaselineReason))
+			notBefore = append(notBefore, fmt.Sprintf("journey %q was already blocked before the fault (%s)", j.JourneyID, j.BaselineReason))
 		case j.BaselineReason != "" || j.AfterFaultReason == "":
-			notBefore = append(notBefore, fmt.Sprintf("whether %s flowed before the fault could not be decided (%s)", j.JourneyID, j.BaselineReason))
+			notBefore = append(notBefore, fmt.Sprintf("whether journey %q flowed before the fault could not be decided (%s)", j.JourneyID, j.BaselineReason))
 		default:
-			notAfter = append(notAfter, fmt.Sprintf("whether %s still flows could not be decided (%s)", j.JourneyID, j.AfterFaultReason))
+			notAfter = append(notAfter, fmt.Sprintf("whether journey %q still flows could not be decided (%s)", j.JourneyID, j.AfterFaultReason))
 		}
 	}
 	stopped := ""
 	if len(broken) > 0 {
-		stopped = ". The fault does stop " + strings.Join(broken, ", ")
+		stopped = ". The fault does stop " + quotedList(broken)
 	}
 	switch {
 	case len(notBefore) > 0:
@@ -62,8 +62,6 @@ func TrafficOutcome(workload Workload, b BaselineValidity, prov Provenance) Asse
 
 // journeyFlowsUnderFault runs the flow engine on the faulted design, then withdraws the answers the engine
 // cannot stand behind:
-//   - it traces a component from one of its subnets only, so a fault that touches another subnet would be
-//     missed, and one that touches only that subnet would read as a full break;
 //   - it reads a lost node only when that node is on the journey's path, so a lost subnet, security group or
 //     role under the path would read as "flows";
 //   - it does not say when a declared fallback could not be checked, so that would read as "broken".
@@ -79,29 +77,16 @@ func journeyFlowsUnderFault(before, after *IR, workload Workload, killed map[str
 			flows = append(flows, f) // no fault
 			continue
 		}
-		if !f.NotAssessable {
-			if at, reason := partlyCutOff(before, after, j, killed); reason != "" {
-				undecided(at, reason)
-			}
-		}
 		if j.Fallback != nil && !f.Flows && !f.Degraded && !f.NotAssessable {
 			other := j
 			other.Path, other.Fallback = j.Fallback.Path, nil
-			fb := ComputeJourneyFlow(after, other, killed)
-			at, reason := fb.BlockedAt, fb.BlockedReason
-			if !fb.NotAssessable {
-				at, reason = partlyCutOff(before, after, other, killed)
-			}
-			if reason != "" {
-				undecided(at, fmt.Sprintf("the main path is cut off (%s), and whether its fallback gets through could not be decided (%s)", f.BlockedReason, reason))
+			if fb := ComputeJourneyFlow(after, other, killed); fb.NotAssessable {
+				undecided(fb.BlockedAt, fmt.Sprintf("the main path is cut off (%s), and whether its fallback gets through could not be decided (%s)", f.BlockedReason, fb.BlockedReason))
 			}
 		}
 		used := j
 		if f.Degraded {
 			used.Path, used.Fallback = j.Fallback.Path, nil
-			if at, reason := partlyCutOff(before, after, used, killed); reason != "" {
-				undecided(at, reason)
-			}
 		}
 		if f.Flows || f.Degraded {
 			if lost, user := lostUnderPath(before, used, killed); lost != "" {
@@ -111,158 +96,6 @@ func journeyFlowsUnderFault(before, after *IR, workload Workload, killed map[str
 		flows = append(flows, f)
 	}
 	return flows
-}
-
-// maxPlacementCombinations bounds partlyCutOff's work, so that a simulation stays interactive (NFR-7): eight
-// components in two subnets each, or five in three.
-const maxPlacementCombinations = 256
-
-// partlyCutOff re-runs the journey with every multi-subnet component on its path pinned to each of its
-// remaining subnets in turn. It returns a reason when the fault leaves some of those placements working and
-// stops others: how requests spread over the subnets is not modelled, so the journey is neither flowing nor
-// broken. A placement that did not work before the fault is not held against a journey that still flows, but
-// it does not make one broken either while another placement works.
-func partlyCutOff(before, after *IR, j DeclaredJourney, killed map[string]bool) (at, reason string) {
-	j.Fallback = nil
-	if surelyCut(j, killed) || before == after && !anyLost(j, killed) {
-		return "", "" // no placement gets through, or the fault changes nothing the flow engine reads here
-	}
-	var members []string
-	subnets := map[string][]string{}
-	combinations := 1
-	for _, hop := range j.Path {
-		for _, m := range splitJourneyHopGroup(hop) {
-			if _, done := subnets[m]; done || m == JourneyInternetSentinel || killed[m] {
-				continue
-			}
-			subnets[m] = subnetsHolding(after, m)
-			if n := len(subnets[m]); n > 1 {
-				members = append(members, m)
-				if combinations *= n; combinations > maxPlacementCombinations {
-					return m, "the components on this path can be placed in too many subnet combinations to check them all under the fault"
-				}
-			}
-		}
-	}
-	if len(members) == 0 {
-		return "", ""
-	}
-	type outcome struct {
-		pinned map[string]string
-		flow   JourneyFlowResult
-	}
-	flowsNow := ComputeJourneyFlow(after, j, killed).Flows
-	var works, stops, unsure []outcome
-	for c := 0; c < combinations; c++ {
-		pinned, rest := map[string]string{}, c
-		for _, m := range members {
-			pinned[m] = subnets[m][rest%len(subnets[m])]
-			rest /= len(subnets[m])
-		}
-		o := outcome{pinned, ComputeJourneyFlow(pinnedTo(after, pinned), j, killed)}
-		switch {
-		case o.flow.Flows:
-			works = append(works, o)
-		case !ComputeJourneyFlow(pinnedTo(before, pinned), j, nil).Flows:
-			switch {
-			case flowsNow:
-			case o.flow.NotAssessable:
-				unsure = append(unsure, o)
-			default:
-				stops = append(stops, o)
-			}
-		case o.flow.NotAssessable:
-			unsure = append(unsure, o)
-		default:
-			stops = append(stops, o)
-		}
-	}
-	where := func(o outcome, than map[string]string) string {
-		var parts []string
-		for _, m := range members {
-			if than == nil || o.pinned[m] != than[m] {
-				parts = append(parts, m+" in "+o.pinned[m])
-			}
-		}
-		return strings.Join(parts, " and ")
-	}
-	switch {
-	case len(stops) > 0 && len(works) > 0:
-		s, closest := stops[0], works[0].pinned
-		for _, w := range works {
-			if pinnedDifference(s.pinned, w.pinned) < pinnedDifference(s.pinned, closest) {
-				closest = w.pinned
-			}
-		}
-		return s.flow.BlockedAt, fmt.Sprintf("the fault stops only part of this traffic: %s does not get through (%s), while another subnet still does. How requests spread over the subnets is not modelled", where(s, closest), s.flow.BlockedReason)
-	case len(unsure) > 0:
-		u := unsure[0]
-		return u.flow.BlockedAt, fmt.Sprintf("with %s: %s", where(u, nil), u.flow.BlockedReason)
-	}
-	return "", ""
-}
-
-// anyLost reports whether the fault took down a component on j's path.
-func anyLost(j DeclaredJourney, killed map[string]bool) bool {
-	for _, m := range journeyMembers(j) {
-		if killed[m] {
-			return true
-		}
-	}
-	return false
-}
-
-func pinnedDifference(a, b map[string]string) int {
-	n := 0
-	for m := range a {
-		if a[m] != b[m] {
-			n++
-		}
-	}
-	return n
-}
-
-// subnetsHolding lists the subnets a component is placed in, directly or through a subnet group, in ID order.
-func subnetsHolding(ir *IR, id string) []string {
-	seen, queue := map[string]bool{id: true}, []string{id}
-	var out []string
-	for len(queue) > 0 {
-		cur := queue[0]
-		queue = queue[1:]
-		if n, ok := findNode(ir, cur); ok && cur != id && n.RawAttributes["network_role"] == "subnet" {
-			out = append(out, cur)
-			continue
-		}
-		for _, e := range ir.Edges {
-			if e.Type == EdgeTypeContainedIn && e.From == cur && !seen[e.To] {
-				seen[e.To] = true
-				queue = append(queue, e.To)
-			}
-		}
-	}
-	sort.Strings(out)
-	return out
-}
-
-// pinnedTo returns a copy of ir with each named component placed in exactly the given subnet.
-func pinnedTo(ir *IR, pinned map[string]string) *IR {
-	out := *ir
-	out.Edges = make([]Edge, 0, len(ir.Edges)+len(pinned))
-	for _, e := range ir.Edges {
-		if _, ok := pinned[e.From]; !ok || e.Type != EdgeTypeContainedIn {
-			out.Edges = append(out.Edges, e)
-		}
-	}
-	members := make([]string, 0, len(pinned))
-	for m := range pinned {
-		members = append(members, m)
-	}
-	sort.Strings(members)
-	for _, m := range members {
-		out.Edges = append(out.Edges, Edge{ID: m + "@" + pinned[m], Type: EdgeTypeContainedIn, From: m, To: pinned[m], Resolution: ResolutionKnown,
-			Provenance: NewProvenance(KindDerived, "core/simulate: one placement at a time")})
-	}
-	return &out
 }
 
 // lostUnderPath returns the first lost node (in ID order) that a component still running on j's path relies on,
@@ -428,8 +261,8 @@ func keepCertainLoad(design *IR, cases []faultedDesign, workload Workload, flows
 }
 
 // arrivalInDoubt reports whether the part of j's path the flow engine let through may not carry all of the
-// journey after all: the fault stops some placements of a component on it, or took something it relies on. A
-// journey can be undecided further on and still certainly reach what comes before.
+// journey after all, because the fault took something it relies on. A journey can be undecided further on and
+// still certainly reach what comes before.
 func arrivalInDoubt(design *IR, cases []faultedDesign, j DeclaredJourney) bool {
 	reached := ComputeJourneyFlow(cases[0].ir, j, cases[0].killed).ReachedByGroup
 	n := 0
@@ -438,9 +271,6 @@ func arrivalInDoubt(design *IR, cases []faultedDesign, j DeclaredJourney) bool {
 	}
 	j.Path, j.Fallback, j.IAMCheck = j.Path[:n], nil, nil
 	for _, c := range cases {
-		if _, reason := partlyCutOff(design, c.ir, j, c.killed); reason != "" {
-			return true
-		}
 		if lost, _ := lostUnderPath(design, j, c.killed); lost != "" {
 			return true
 		}

@@ -64,11 +64,13 @@ either didn't differ between bundles at all, or used a free-form `Outcome` value
 Card ("treat any agent failure to converge as a signal to fix the output shape, not the
 agent"), this is that fix:
 
-- **`finding.compliance.nat-gateway-redundancy`** (PC-28) — a pure topology check, no
-  new AWS-doc verification needed: does every declared public subnet retain independent
-  NAT gateway coverage? `unsatisfied` in `aws-broken.findings.json` (names
-  `aws_subnet.public_b`/`aws_subnet.public_c` as uncovered — defect 1's exact shape:
-  only `nat_a` remains), `satisfied` in `aws.findings.json` (one NAT gateway per AZ).
+- **`finding.compliance.nat-gateway-redundancy`** (PC-28) — does each subnet that
+  reaches the internet through a NAT gateway use one in its own zone (the VPC User
+  Guide's own advice, cited in `core/internal/analyse/redundancy.go`)? Read from the
+  routes and the placement the design declares, whatever its resources are called.
+  `unsatisfied` in `aws-broken.findings.json` (names `aws_subnet.private_b` and
+  `aws_subnet.private_c`, which use `nat_a` in another zone — defect 1's exact shape),
+  `satisfied` in `aws.findings.json` (one NAT gateway per zone, each used by its own zone).
   Verified end-to-end in `core/findings_builder_golden_test.go`'s
   `TestNATRedundancyFinding_AgainstGoldenBundles`.
 - **`finding.compliance.rds-rpo-feasibility.aws_db_instance.payments`** (PC-28) —

@@ -25,6 +25,15 @@ type AnnotationNode struct {
 	Type   string            `json:"type"`
 	Label  string            `json:"label"`
 	Design map[string]string `json:"design"`
+	// Settings are the service settings the design states and no resource argument can (core.CanvasNode.ServiceSettings).
+	Settings []AnnotationSetting `json:"settings"`
+}
+
+// AnnotationSetting is one stated setting. They are a list, not a map, because a design may name a setting with a
+// word Terraform reserves ("for").
+type AnnotationSetting struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
 }
 
 // AnnotationEdge is one local.preflight.edges entry; From/To are resource addresses.
@@ -33,6 +42,8 @@ type AnnotationEdge struct {
 	Type string `json:"type"`
 	From string `json:"from"`
 	To   string `json:"to"`
+	// Purpose is why the connection exists (core.CanvasEdge.Purpose). Empty when the design does not say.
+	Purpose core.ConnectionPurpose `json:"purpose"`
 }
 
 // Annotations is the decoded local.preflight value of a generated bundle.
@@ -72,6 +83,18 @@ func parseAnnotations(dir string) (*Annotations, error) {
 		}
 		if a.Schema != BundleSchema {
 			return nil, nil
+		}
+		for _, e := range a.Edges {
+			if e.Purpose != "" && !e.Purpose.Known() {
+				return nil, fmt.Errorf("ingest: %s: connection %q has the purpose %q, which is not one a connection can have", path, e.ID, string(e.Purpose))
+			}
+		}
+		for addr, n := range a.Nodes {
+			for _, s := range n.Settings {
+				if blank(s.Key) {
+					return nil, fmt.Errorf("ingest: %s: %s has a setting (%q) with no name", path, addr, s.Value)
+				}
+			}
 		}
 		a.sourceFile, a.sourceLine = path, attr.SrcRange.Start.Line
 		return &a, nil
@@ -187,14 +210,15 @@ func applyAnnotations(nodes []core.Node, edges []core.Edge, a *Annotations) ([]c
 		retyped := false
 		for i := range edges {
 			if !claimed[i] && edges[i].From == from && edges[i].To == to && len(edges[i].RawAttributes) == 0 {
-				edges[i].ID, edges[i].Type, edges[i].Provenance = ae.ID, core.EdgeType(ae.Type), prov
+				edges[i].ID, edges[i].Type, edges[i].Purpose, edges[i].Provenance = ae.ID, core.EdgeType(ae.Type), ae.Purpose, prov
 				claimed[i], retyped = true, true
 				break
 			}
 		}
 		if !retyped {
+			claimed[len(edges)] = true // or the next annotation between the same two nodes would overwrite this one
 			edges = append(edges, core.Edge{
-				ID: ae.ID, Type: core.EdgeType(ae.Type), From: from, To: to,
+				ID: ae.ID, Type: core.EdgeType(ae.Type), From: from, To: to, Purpose: ae.Purpose,
 				Resolution: core.ResolutionKnown, Provenance: prov,
 			})
 		}

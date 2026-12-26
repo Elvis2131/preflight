@@ -61,11 +61,11 @@ func CheckMVG(nodes []core.Node) *InsufficientModel {
 	m := &InsufficientModel{Status: "insufficient_model"}
 	if !hasEntryPoint {
 		m.Missing = append(m.Missing, "entry_point")
-		m.Guidance = append(m.Guidance, "Add at least one entry point (dns or load_balancer) so a request path into this architecture exists to assess.")
+		m.Guidance = append(m.Guidance, "Add an entry point (a DNS record or a load balancer), so there is a way in for traffic to follow.")
 	}
 	if !hasStateful {
 		m.Missing = append(m.Missing, "stateful_node")
-		m.Guidance = append(m.Guidance, "Add at least one stateful node (managed_database, cache, queue/stream, or object_store) — a fragment with no state has nothing for a failure scenario to threaten yet.")
+		m.Guidance = append(m.Guidance, "Add a data store (a database, cache, queue or object store): a design that keeps no data gives a failure nothing to threaten.")
 	}
 	return m
 }

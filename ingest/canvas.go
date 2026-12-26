@@ -70,6 +70,7 @@ func buildCanvasNodesAndEdges(doc core.CanvasDocument, registry providers.Regist
 			Type:       n.Type,
 			Resolution: core.ResolutionKnown,
 			Capability: withCanvasFailover(buildCanvasCapability(n.Capability), n, registry),
+			Service:    canvasService(n, registry, prov),
 			Sizing:     buildCanvasSizing(n.Sizing),
 			RawAttributes: withCanvasNACLRules(
 				withCanvasPlacement(
@@ -100,6 +101,7 @@ func buildCanvasNodesAndEdges(doc core.CanvasDocument, registry providers.Regist
 			To:         e.To,
 			Resolution: resolution,
 			Provenance: edgeProv,
+			Purpose:    e.Purpose,
 		})
 	}
 
@@ -116,7 +118,7 @@ func IngestCanvas(doc core.CanvasDocument, registry providers.Registry, versionN
 	}
 
 	ir := &core.IR{
-		SchemaVersion: "1.4.0",
+		SchemaVersion: irSchemaVersion,
 		VersionNumber: versionNumber,
 		VersionHash:   contentHash(nodes, edges),
 		Nodes:         nodes,
@@ -133,7 +135,7 @@ func IngestCanvas(doc core.CanvasDocument, registry providers.Registry, versionN
 // source of assessment results — nothing is stored and no verdict is derived from it.
 func DeriveCanvasIR(doc core.CanvasDocument, registry providers.Registry) *core.IR {
 	nodes, edges := buildCanvasNodesAndEdges(doc, registry)
-	return &core.IR{SchemaVersion: "1.4.0", VersionNumber: 0, VersionHash: contentHash(nodes, edges), Nodes: nodes, Edges: edges}
+	return &core.IR{SchemaVersion: irSchemaVersion, VersionNumber: 0, VersionHash: contentHash(nodes, edges), Nodes: nodes, Edges: edges}
 }
 
 // buildCanvasCapability reuses assignCapabilityField unchanged — see this file's own
@@ -213,7 +215,7 @@ func canvasCapabilityToRawAttributes(capability map[string]string) map[string]an
 	}
 	raw := make(map[string]any, len(capability))
 	for k, v := range capability {
-		if k != core.ZoneSpreadAttr { // ours to write (withZoneSpread), also for a service with no mapping
+		if k != core.ZoneSpreadAttr && k != core.ZoneSpreadReasonAttr { // ours to write (withZoneSpread), also for a service with no mapping
 			raw[k] = v
 		}
 	}

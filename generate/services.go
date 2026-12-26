@@ -23,10 +23,10 @@ var serviceStructure = map[string]structure{
 	"aws_db_instance": func(c *structCtx, n core.CanvasNode, name string, res *hclwrite.Body) {
 		// The canvas states size only when the user entered it; otherwise it is the
 		// deployer's choice, not a guessed instance class.
-		if n.Sizing["instance_class"] == "" {
+		if blank(n.Sizing["instance_class"]) {
 			c.input(res, c.addrs[n.ID], "instance_class", "string")
 		}
-		if n.Sizing["allocated_storage_gb"] == "" {
+		if blank(n.Sizing["allocated_storage_gb"]) {
 			c.input(res, c.addrs[n.ID], "allocated_storage", "number")
 		}
 		// RDS references its subnet group by name (golden/aws/rds.tf), not by ID.
@@ -34,6 +34,14 @@ var serviceStructure = map[string]structure{
 			c.refAttr(res, c.addrs[n.ID], "db_subnet_group_name", to, "name")
 		}
 		c.refList(res, c.addrs[n.ID], "vpc_security_group_ids", c.outgoing(n, core.EdgeTypeDependsOn, "aws_security_group"), false)
+	},
+	"aws_lambda_function": func(c *structCtx, n core.CanvasNode, name string, res *hclwrite.Body) {
+		if n.ServiceSettings["vpc_attached"] != "true" {
+			return
+		}
+		vpc, owner := res.AppendNewBlock("vpc_config", nil).Body(), c.addrs[n.ID]+".vpc_config"
+		c.refList(vpc, owner, "subnet_ids", c.outgoing(n, core.EdgeTypeContainedIn, "aws_subnet"), true)
+		c.refList(vpc, owner, "security_group_ids", c.outgoing(n, core.EdgeTypeDependsOn, "aws_security_group"), true)
 	},
 	"aws_iam_role": func(c *structCtx, n core.CanvasNode, name string, res *hclwrite.Body) {
 		if n.Capability["assume_role_policy"] == "" {

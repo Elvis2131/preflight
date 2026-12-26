@@ -22,8 +22,11 @@ import "fmt"
 const ConfigBlastSurfaceCap = 50
 
 // ConfigBlastSurfaceEntry names one real rule whose removal, alone, would break the
-// journey — exactly one of SGNodeID/SGRule or NACLNodeID/NACLRule is set.
+// journey — exactly one of SGNodeID/SGRule or NACLNodeID/NACLRule is set. PartOnly says that
+// the change does not certainly break the whole journey: its components run in several
+// subnets, and some of its traffic may still get through.
 type ConfigBlastSurfaceEntry struct {
+	PartOnly   bool
 	SGNodeID   string
 	SGRule     *SGRule
 	NACLNodeID string
@@ -103,7 +106,8 @@ func ComputeConfigurationBlastSurface(ir *IR, j DeclaredJourney, killed map[stri
 					}
 				}
 			}
-			if subnetID, ok := resolveSubnetID(ir, side); ok {
+			subnets, _ := trafficSubnets(ir, side)
+			for _, subnetID := range subnets {
 				if profile, ok := NACLProfileForSubnet(ir.Nodes, ir.Edges, subnetID); ok {
 					for _, r := range profile.Rules {
 						rule := r
@@ -137,7 +141,7 @@ func ComputeConfigurationBlastSurface(ir *IR, j DeclaredJourney, killed map[stri
 		}
 		if flow := ComputeJourneyFlow(mutated, j, killed); !flow.Flows {
 			result.BreakingChanges = append(result.BreakingChanges, ConfigBlastSurfaceEntry{
-				SGNodeID: c.sgNodeID, SGRule: c.sgRule, NACLNodeID: c.naclNodeID, NACLRule: c.naclRule,
+				SGNodeID: c.sgNodeID, SGRule: c.sgRule, NACLNodeID: c.naclNodeID, NACLRule: c.naclRule, PartOnly: flow.NotAssessable,
 			})
 		}
 	}

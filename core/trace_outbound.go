@@ -3,10 +3,11 @@
 //
 // "internet" is not an IR node, so BuildTrace's destination lookup cannot represent it.
 // BuildOutboundTrace evaluates only what the design itself decides, in the order AWS
-// applies it on the way out: the source subnet's default route (EvaluateEgressRoute, with
-// the route's target still required to exist, which is how NAT loss breaks the journey),
-// the source subnet's NACL (outbound leg plus the stateless return leg), and the source's
-// security groups (outbound rule; the response is allowed because SGs are stateful).
+// applies it on the way out, for every subnet the source may use (core/hop_placement.go):
+// the subnet's default route (EvaluateEgressRoute, with the route's target still required to
+// exist, which is how NAT loss breaks the journey), the subnet's NACL (outbound leg plus the
+// stateless return leg), and the source's security groups (outbound rule; the response is
+// allowed because SGs are stateful).
 //
 // The far side is outside the design. Its own network behaviour is never modelled; the
 // final step says so and does not gate the verdict (I4: it is stated as out of scope, not
@@ -23,41 +24,56 @@ import (
 func BuildOutboundTrace(ir *IR, sourceID, protocol string, port int) Trace {
 	prov := NewProvenance(KindDerived, fmt.Sprintf("core/trace_outbound:%s->internet:%s/%d", sourceID, protocol, port))
 	trace := Trace{Source: sourceID, Destination: JourneyInternetSentinel, Protocol: protocol, Port: port}
-	reached := true
-	step := func(name, component, operation string, decision TraceDecision, reason, rule string) {
-		trace.Steps = append(trace.Steps, TraceStep{Step: name, Component: component, Operation: operation, Decision: decision, Reason: reason, RuleCited: rule, Reached: reached, Provenance: prov})
-		if reached && decision != TraceAllow {
-			reached = false
-		}
+	steps := stepList{prov: prov}
+	done := func() Trace {
+		trace.Steps = steps.steps
+		return finalizeOutbound(trace)
 	}
 
 	src, ok := findNode(ir, sourceID)
 	if !ok {
-		step("resolve_source", sourceID, "look up the source node in the IR", TraceDeny, "source node not found in the IR", "")
-		return finalizeOutbound(trace)
+		steps.add("resolve_source", sourceID, "find the source in the design", TraceNotAssessable, notInDesign(sourceID), "")
+		return done()
 	}
-	step("resolve_source", sourceID, "look up the source node in the IR", TraceAllow, "source node exists", "")
+	steps.add("resolve_source", sourceID, "find the source in the design", TraceAllow, "the source is in the design", "")
 
 	if !requestSimulationCapable(src) {
-		step("capability_check", sourceID, "check whether this service supports request simulation", TraceNotAssessable,
-			fmt.Sprintf("service %s (capability_level %v) does not reach REQUEST_SIMULATION", sourceID, src.RawAttributes["capability_level"]), "")
-		return finalizeOutbound(trace)
+		steps.add("capability_check", sourceID, "check whether this service supports request simulation", TraceNotAssessable, trafficNotModelled(sourceID), "")
+		return done()
 	}
-	step("capability_check", sourceID, "check whether this service supports request simulation", TraceAllow, "service type is modelled for request simulation", "")
+	steps.add("capability_check", sourceID, "check whether this service supports request simulation", TraceAllow, "traffic to and from this service is modelled", "")
 
-	subnetID, hasSubnet := resolveSubnetID(ir, sourceID)
-	if !hasSubnet {
-		step("route_selection", sourceID, "resolve the source's effective route table", TraceNotAssessable, "source has no resolvable effective route table", "")
-		return finalizeOutbound(trace)
+	subnets, unknown := trafficSubnets(ir, sourceID)
+	if unknown != "" {
+		steps.add("route_selection", sourceID, "find the subnets the source uses", TraceNotAssessable, unknown, "")
+		return done()
 	}
+	srcSG := SecurityGroupProfile(ir.Nodes, ir.Edges, sourceID)
+	var placements []hopPlacement
+	for _, s := range subnets {
+		placements = append(placements, hopPlacement{source: s, steps: outboundSteps(ir, sourceID, s, srcSG, protocol, port, prov)})
+	}
+	steps.steps = append(steps.steps, agreeOnPlacements(placements, sourceID, "")...)
+	if steps.stopped() {
+		return done()
+	}
+	steps.add("internet_boundary", JourneyInternetSentinel, "the request leaves the design at the internet boundary", TraceAllow,
+		"the far side is outside the design; its own network behaviour is not modelled and nothing is claimed about it", "")
+	return done()
+}
+
+// outboundSteps checks the way out for a source running in subnetID, up to the first step that stops it.
+func outboundSteps(ir *IR, sourceID, subnetID string, srcSG SGProfile, protocol string, port int, prov Provenance) []TraceStep {
+	l := stepList{prov: prov}
+	const routeOperation = "select the subnet's default route (0.0.0.0/0) toward the internet"
 
 	// An undeterminable route table (an association or route ingest could not read, or no declared main
 	// table) is not a denial: the engine cannot tell, so it says so (PC-158).
 	tableID, _, resolvable := ResolveSubnetRouteTable(ir, subnetID)
 	if !resolvable {
-		step("route_selection", subnetID, "select the subnet's default route (0.0.0.0/0) toward the internet", TraceNotAssessable,
-			"subnet has no resolvable effective route table (an association or route could not be read, or the design declares no main route table)", "")
-		return finalizeOutbound(trace)
+		l.add("route_selection", subnetID, routeOperation, TraceNotAssessable,
+			"the route table of "+subnetID+" is not known: an association or a route could not be read, it has more than one association, or it has none and the design declares no main route table", "")
+		return l.steps
 	}
 	// Route: the default route must exist and its target must still exist.
 	allowed, targetKind, reason := EvaluateEgressRoute(ir, subnetID)
@@ -68,20 +84,20 @@ func BuildOutboundTrace(ir *IR, sourceID, protocol string, port int) Trace {
 		if unmodelled != nil {
 			decision, reason = TraceNotAssessable, unmodelled.mayCover(tableID, "traffic to the internet")
 		}
-		step("route_selection", subnetID, "select the subnet's default route (0.0.0.0/0) toward the internet", decision, reason, "")
-		return finalizeOutbound(trace)
+		l.add("route_selection", subnetID, routeOperation, decision, reason, "")
+		return l.steps
 	case targetKind != "nat_gateway" && targetKind != "internet_gateway":
-		step("route_selection", subnetID, "select the subnet's default route (0.0.0.0/0) toward the internet", TraceNotAssessable,
-			"the default route targets a "+orUnknown(targetKind)+", which is not modelled as an outbound path", "")
-		return finalizeOutbound(trace)
+		l.add("route_selection", subnetID, routeOperation, TraceNotAssessable,
+			"the default route leads to "+kindWords(targetKind)+", which is not modelled as a way out", "")
+		return l.steps
 	}
 	if targetKind == "internet_gateway" {
 		if decision, why := gatewayServesSubnet(ir, gatewayID, subnetID); decision != TraceAllow {
-			step("route_selection", subnetID, "select the subnet's default route (0.0.0.0/0) toward the internet", decision, why, internetGatewayRule)
-			return finalizeOutbound(trace)
+			l.add("route_selection", subnetID, routeOperation, decision, why, internetGatewayRule)
+			return l.steps
 		}
 	}
-	step("route_selection", subnetID, "select the subnet's default route (0.0.0.0/0) toward the internet", TraceAllow, reason, "")
+	l.add("route_selection", subnetID, routeOperation, TraceAllow, reason, "")
 
 	// An internet gateway only carries IPv4 traffic for a resource that holds a public IPv4
 	// address (a NAT gateway supplies its own, so that route needs no such check).
@@ -91,65 +107,50 @@ func BuildOutboundTrace(ir *IR, sourceID, protocol string, port int) Trace {
 		if pa.Assumed {
 			pubProv = NewProvenance(KindAssumed, "core/trace_outbound:"+subnetID+":map_public_ip_on_launch-default").WithReason(pa.Reason)
 		}
-		trace.Steps = append(trace.Steps, TraceStep{Step: "public_address", Component: sourceID,
-			Operation: "check the source holds a public IPv4 address (an internet gateway only carries IPv4 traffic for one)",
-			Decision:  pa.Decision, Reason: pa.Reason, RuleCited: pa.Rule, Reached: reached, Provenance: pubProv})
-		if pa.Decision != TraceAllow {
-			return finalizeOutbound(trace)
+		l.addAs(pubProv, "public_address", sourceID,
+			"check the source holds a public IPv4 address (an internet gateway only carries IPv4 traffic for one)", pa.Decision, pa.Reason, pa.Rule)
+		if l.stopped() {
+			return l.steps
 		}
 	}
 
-	// NACL: the outbound rule on the source subnet, and the stateless return leg. The
-	// internet side has no NACL of its own, so a permissive placeholder stands in for it.
+	// NACL: the outbound rule on the source subnet, and the stateless return leg.
 	srcRes, hasNACL := ResolveSubnetNACL(ir.Nodes, ir.Edges, subnetID)
 	if !hasNACL {
-		step("nacl_check", subnetID, "resolve the associated NACL for the source subnet", TraceNotAssessable, "source subnet has no resolvable associated NACL", "")
-		return finalizeOutbound(trace)
+		l.add("nacl_check", subnetID, "resolve the associated NACL for the source subnet", TraceNotAssessable, "the network ACL of "+subnetID+" is not known", "")
+		return l.steps
 	}
-	open := NACLProfile{NACLID: "internet", Rules: []NACLRule{
-		{Number: NACLCatchAll, Direction: "ingress", Protocol: "-1", CIDR: "0.0.0.0/0", Allow: true},
-		{Number: NACLCatchAll, Direction: "egress", Protocol: "-1", CIDR: "0.0.0.0/0", Allow: true},
-	}}
-	srcCIDR := "0.0.0.0/0"
-	if c, ok := subnetCIDR(ir, subnetID); ok {
-		srcCIDR = c
-	}
-	_, naclOK, fwd, ret := EvaluateNACLPath(subnetID, "internet", srcRes.Profile, open, srcCIDR, "0.0.0.0/0", protocol, port, 0, 0)
+	srcCIDR := addressOf(ir, subnetID)
+	_, naclOK, fwd, ret := EvaluateNACLPath(subnetID, "internet", srcRes.Profile, openACL, srcCIDR, "0.0.0.0/0", protocol, port, 0, 0)
 	assumedNote := ""
 	if srcRes.Source == NACLAssumedDefault {
 		assumedNote = "; " + NACLAssumedDefaultReason
 	}
-	step("nacl_source_egress", srcRes.Profile.NACLID, "evaluate source subnet's NACL, outbound", naclStepDecision(fwd[0]), fwd[0].Reason+assumedNote, "NACL "+fwd[0].NACLID+" rule "+fwd[0].MatchedRuleNumber)
-	if !fwd[0].Allowed {
-		return finalizeOutbound(trace)
+	l.add("nacl_source_egress", srcRes.Profile.NACLID, "evaluate source subnet's NACL, outbound", naclStepDecision(fwd[0]), fwd[0].Reason+assumedNote, "NACL "+fwd[0].NACLID+" rule "+fwd[0].MatchedRuleNumber)
+	if l.stopped() {
+		return l.steps
 	}
 	if !naclOK {
-		step("nacl_response_path", srcRes.Profile.NACLID, "evaluate the stateless return path (source subnet inbound, ephemeral ports)", naclStepDecision(ret[1]), "return traffic not permitted: "+ret[1].Reason+assumedNote, "")
-		return finalizeOutbound(trace)
+		l.add("nacl_response_path", srcRes.Profile.NACLID, "evaluate the stateless return path (source subnet inbound, ephemeral ports)", naclStepDecision(ret[1]), "return traffic not permitted: "+ret[1].Reason+assumedNote, "")
+		return l.steps
 	}
 
 	// Security group: outbound rule on the source; a response is allowed back (stateful).
-	srcSG := SecurityGroupProfile(ir.Nodes, ir.Edges, sourceID)
+	const sgOperation = "evaluate source's security groups, outbound (union of all attached SGs)"
 	if len(srcSG.Unresolved) > 0 {
-		step("sg_source_egress", sourceID, "evaluate source's security groups, outbound (union of all attached SGs)", TraceNotAssessable,
+		l.add("sg_source_egress", sourceID, sgOperation, TraceNotAssessable,
 			"a security group input could not be read, so the rules are incomplete: "+strings.Join(srcSG.Unresolved, "; "), "")
-		return finalizeOutbound(trace)
+		return l.steps
 	}
 	if len(srcSG.SGIDs) == 0 {
-		step("sg_source_egress", sourceID, "evaluate source's security groups, outbound (union of all attached SGs)", TraceNotAssessable,
-			"no security group is attached to "+sourceID+" — its own outbound posture is unknown, never assumed", "")
-		return finalizeOutbound(trace)
+		l.add("sg_source_egress", sourceID, sgOperation, TraceNotAssessable,
+			"no security group is attached to "+sourceID+", so what it may send is not known", "")
+		return l.steps
 	}
 	openSG := SGProfile{SGIDs: []string{"internet"}, Rules: []SGRule{{Direction: "ingress", Protocol: "-1", CIDRs: []string{"0.0.0.0/0"}}}}
-	okConn, initD, _ := EvaluateConnection(srcSG, openSG, srcCIDR, "0.0.0.0/0", protocol, port)
-	step("sg_source_egress", sourceID, "evaluate source's security groups, outbound (union of all attached SGs)", sgStepDecision(initD), sgReasonOrDefault(initD), "SG "+initD.MatchedSG)
-	if !okConn {
-		return finalizeOutbound(trace)
-	}
-
-	step("internet_boundary", JourneyInternetSentinel, "the request leaves the design at the internet boundary", TraceAllow,
-		"the far side is outside the design; its own network behaviour is not modelled and nothing is claimed about it", "")
-	return finalizeOutbound(trace)
+	_, initD, _ := EvaluateConnection(srcSG, openSG, srcCIDR, "0.0.0.0/0", protocol, port)
+	l.add("sg_source_egress", sourceID, sgOperation, sgStepDecision(initD), sgReasonOrDefault(initD), "SG "+initD.MatchedSG)
+	return l.steps
 }
 
 // defaultRoute returns the gateway a table's default route leads to, and a route the engine cannot follow
@@ -194,7 +195,7 @@ type PublicAddress struct {
 func ResolvePublicIPv4(ir *IR, sourceID, subnetID string) PublicAddress {
 	src, ok := findNode(ir, sourceID)
 	if !ok {
-		return PublicAddress{Decision: TraceNotAssessable, Reason: "source node not found in the IR"}
+		return PublicAddress{Decision: TraceNotAssessable, Reason: notInDesign(sourceID)}
 	}
 	if src.RawAttributes["public_address_model"] != "launch_attribute" {
 		return PublicAddress{Decision: TraceNotAssessable,
@@ -227,7 +228,7 @@ func ResolvePublicIPv4(ir *IR, sourceID, subnetID string) PublicAddress {
 
 	sub, ok := findNode(ir, subnetID)
 	if !ok {
-		return PublicAddress{Decision: TraceNotAssessable, Reason: "subnet " + subnetID + " not found in the IR"}
+		return PublicAddress{Decision: TraceNotAssessable, Reason: "subnet " + subnetID + " is not in the design"}
 	}
 	if attrUnresolved(sub, subnetAttr) {
 		return PublicAddress{Decision: TraceNotAssessable, Reason: subnetID + " sets " + subnetAttr + " to a value the design does not resolve, and " + sourceID + " neither overrides it nor has an Elastic IP"}
@@ -262,13 +263,6 @@ func attrUnresolved(n Node, attr string) bool {
 		}
 	}
 	return false
-}
-
-func orUnknown(s string) string {
-	if s == "" {
-		return "target of unknown kind"
-	}
-	return s
 }
 
 func finalizeOutbound(t Trace) Trace {

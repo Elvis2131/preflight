@@ -22,7 +22,7 @@ for (const port of await page.locator('[data-testid^="flow-port-"]').all()) awai
 await page.getByTestId("flow-check").click();
 await page.getByTestId("flow-verdict").waitFor();
 const verdict = await text("flow-verdict");
-check("a Lambda has no network model, so the answer is 'could not check' with the reason, never 'does not flow'", verdict.startsWith("Could not check:") && /capability/i.test(verdict) && !/does not flow|blocked/i.test(verdict), verdict);
+check("a Lambda has no network model, so the answer is 'could not check' with the reason, never 'does not flow'", verdict.startsWith("Could not check:") && /is not modelled/.test(verdict) && !/does not flow|blocked/i.test(verdict), verdict);
 check("and it is shown as unknown, not as a failure", (await page.getByTestId("flow-verdict").getAttribute("data-tone")) === "unknown");
 const replay = await text("traffic-player");
 check("the replay says the hop could not be checked, not that traffic stopped there", replay.includes("Could not check hop 1") && !/Stopped at hop|Blocked at/.test(replay) && (await page.getByTestId("traffic-stop-marker").count()) === 0, replay);

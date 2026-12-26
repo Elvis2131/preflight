@@ -11,6 +11,63 @@ stamped by `cmd/gen-contracts` — check that field against this file, not the o
 around, since a schema file is regenerated output, not hand-edited.
 
 
+## canvas.schema.json 1.9.0 — 2026-12-25 (any service can be named; service settings; a purpose for a connection)
+
+**Additive change to `canvas.schema.json` only: one field accepts more, two optional fields are new.**
+
+- `CanvasNode.service_id` may now also be a directory identity such as `aws_service:athena`: a service the palette
+  lists that has no Terraform resource type of its own. Before, the canvas left the field out for 175 of the
+  directory's services, so the server could not tell Athena from a third-party provider. Naming a service claims
+  nothing about it: one with no provider mapping still has no `capability_level`.
+- `CanvasNode.service_settings` (optional, string to string): design facts that change what a service can connect to.
+  The keys in use are `engine`, `deployment` (`node_based` or `serverless`) and `vpc_attached` (`true` or `false`).
+  A blank or absent value means not stated. A load balancer's type is still stated once, in
+  `sizing.load_balancer_type`; it is read as the setting `load_balancer_type` and wins over a value given here.
+- `CanvasEdge.purpose` (optional): `request`, `event`, `log_or_export`, `replication` or `administration`. Absent
+  means not stated.
+
+The server refuses an unknown purpose, a setting with no name, and settings on a node with no `service_id`, with 422
+`error_code: invalid_service_facts`, naming the connection or node.
+
+**Migration**: a 1.8.0 document needs no change and gives the same results. A reader that checks documents strictly
+must accept the two new fields.
+
+## ir.schema.json 1.5.0 — 2026-12-25 (Node.service and Edge.purpose added)
+
+**Additive change to `ir.schema.json` only: two optional fields.**
+
+- `Node.service`: `{id, settings, provenance}`. `id` is the canvas `service_id` as sent, or the Terraform resource
+  type. `settings` is a list of `{key, value, provenance}` sorted by key, left out when there are none. Which
+  Terraform attribute states a setting is provider data (`service_settings` in `providers/<cloud>/*.yaml`).
+  - A setting the design does not state is absent.
+  - One it declares but that could not be read (a variable, a function) has an empty `value` and a
+    `provenance.reason`. Do not read it as a value, or as absent.
+  - Terraform only: a value the provider documents for a resource that leaves the attribute out is `assumed`, and
+    one that follows from the resource type itself is `derived`, both with the citation as the reason. A drawing
+    that says nothing has not stated the setting, and neither has the Terraform Preflight writes for that drawing
+    (ADR-008, amendment of 2026-12-25).
+- `Edge.purpose`: the same values as the canvas field.
+
+No finding, trace, simulation or cost reads either field, so results do not change. `version_hash` does, for every
+design that names a service, because it covers the nodes.
+
+**Migration**: a 1.4.0 document (a stored version) needs no change; treat an absent `service` as "the design does
+not name one". A reader must not take `service` as a sign that Preflight models the service.
+
+## report.schema.json 1.12.0 — 2026-12-25 (a stopped hop names its check in `Step`; reasons are plain sentences)
+
+**Additive change to `report.schema.json` only.** Each hop in `traffic.flows[].Hops` may carry an optional `Step`: the
+name of the check that stopped it (`route_selection`, `nacl_dest_ingress`, `sg_dest_ingress`, `target_registration`,
+`iam_check`, `connection_check` and so on). It is absent for an allowed hop, and for one the fault itself removed.
+
+The name used to be inside the text: `Blocked at db (sg_dest_ingress): no rule matched`. `Reason` and
+`BlockedReason` now leave it out and say `Blocked at db: no inbound security group rule allows it`, or
+`Could not be checked at db: ...` when the answer is not known (`NotAssessable`), which was never a block.
+
+**Migration**: none for a stored document; a report written against 1.11.0 validates unchanged. A reader that looked for
+a step name in `Reason` or `BlockedReason` must read `Step`. No reason text is part of the contract: read the
+fields, show the text.
+
 ## workload.schema.json 1.7.0 — 2026-12-25 (per-component capacity; only a name and a region are required; numbers are checked)
 
 **Change to `workload.schema.json` only: one new field, some fields relaxed, some values tightened.**

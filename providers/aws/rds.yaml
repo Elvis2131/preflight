@@ -88,3 +88,15 @@ zone_spread:
     Amazon RDS User Guide, "Multi-AZ DB instance deployments for Amazon RDS": "Amazon RDS automatically provisions and
     maintains a synchronous standby replica in a different Availability Zone."
     docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.MultiAZSingleStandby.html (fetched 2026-12-25).
+
+# Settings that change what this service can connect to. Terraform may leave the engine out ("Required unless a
+# `snapshot_identifier`, `replicate_source_db`, or `replicate_source_db_cluster` is provided"): the restored or
+# copied database then decides it, so there is no default. Values are the ones the RDS API lists, for example
+# postgres, mysql, oracle-se2 (docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_CreateDBInstance.html).
+service_settings:
+  - key: engine
+    source_attribute: engine
+    citation: >-
+      Terraform AWS provider docs, aws_db_instance: "engine - (Optional) Database engine to use."
+      raw.githubusercontent.com/hashicorp/terraform-provider-aws/main/website/docs/r/db_instance.html.markdown
+      (fetched 2026-12-25).

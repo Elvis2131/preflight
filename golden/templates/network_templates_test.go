@@ -191,7 +191,7 @@ func TestNetworkTemplates_ModelledFlowsAndHonestLimits(t *testing.T) {
 				t.Fatalf("HTTPS entry is blocked: %s", flows[web].BlockedReason)
 			}
 			if id == "simple-aws-network" {
-				if flows["simple_app"].Flows || !strings.Contains(flows["simple_app"].BlockedReason, "capability_check") {
+				if flows["simple_app"].Flows || !flows["simple_app"].NotAssessable || !strings.Contains(flows["simple_app"].BlockedReason, "the network traffic of aws_instance.simple is not modelled") {
 					t.Error("unmapped EC2 must not falsely claim request simulation")
 				}
 			} else {
@@ -227,7 +227,7 @@ func TestNetworkTemplates_ModelledFlowsAndHonestLimits(t *testing.T) {
 				}
 				mutated, _ := ingest.IngestCanvas(tpl.Canvas, reg, 2)
 				trace = core.BuildTrace(mutated.IR, "aws_lb.production", "aws_eks_cluster.production", "", "tcp", 8443)
-				if trace.Allowed || !strings.Contains(trace.Concise, "sg_dest_ingress") {
+				if trace.Allowed || !strings.Contains(trace.Concise, "no inbound security group rule allows it") {
 					t.Error("removing the app's TLS ingress rule must block at the SG step")
 				}
 			}

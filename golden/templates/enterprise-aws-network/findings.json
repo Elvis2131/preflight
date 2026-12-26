@@ -243,22 +243,14 @@
   },
   {
     "id": "finding.compliance.nat-gateway-redundancy",
-    "title": "NAT gateway redundancy across public subnets",
+    "title": "NAT gateway redundancy across availability zones",
     "dimensions": {
-      "trigger": "a single NAT gateway's AZ is lost, or the gateway itself fails",
+      "trigger": "the availability zone of a NAT gateway is lost",
       "affected_components": [
-        "aws_db_instance.production",
-        "aws_eks_cluster.nonproduction",
-        "aws_eks_cluster.production",
-        "aws_iam_role.nonproduction_cluster",
-        "aws_iam_role.production_cluster",
-        "aws_lb.production",
-        "aws_route53_record.production",
-        "aws_route53_resolver_endpoint.inbound",
-        "aws_route53_resolver_endpoint.outbound",
-        "aws_route53_zone.private",
-        "aws_s3_bucket.network_logs",
-        "external.corporate_network"
+        "aws_subnet.nonprod_app_a",
+        "aws_subnet.nonprod_app_b",
+        "aws_subnet.prod_app_a",
+        "aws_subnet.prod_app_b"
       ],
       "detection": "modeled",
       "impact": {
@@ -306,12 +298,12 @@
     },
     "evidence": [
       {
-        "description": "no public subnets were found to check NAT gateway coverage against"
+        "description": "losing one availability zone does not cut off internet access for subnets in another: the 4 subnet(s) that use a NAT gateway each use one in their own zone"
       }
     ],
     "outcome": {
-      "state": "not_assessable",
-      "reason": "no public subnets were found to check NAT gateway coverage against",
+      "state": "assessed",
+      "value": "satisfied",
       "provenance": {
         "kind": "derived",
         "source": "core/analyse:nat-gateway-redundancy"
@@ -576,13 +568,13 @@
     "evidence": [
       {
         "node_id": "aws_iam_role.production_cluster",
-        "description": "role \"aws_iam_role.production_cluster\" has no trust policy captured in this IR",
+        "description": "the design does not show a trust policy for the role \"aws_iam_role.production_cluster\"",
         "attribute": "iam_trust_policy"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "role \"aws_iam_role.production_cluster\" has no trust policy captured in this IR",
+      "reason": "the design does not show a trust policy for the role \"aws_iam_role.production_cluster\"",
       "provenance": {
         "kind": "derived",
         "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_iam_role.production_cluster"
@@ -712,13 +704,13 @@
     "evidence": [
       {
         "node_id": "aws_iam_role.nonproduction_cluster",
-        "description": "role \"aws_iam_role.nonproduction_cluster\" has no trust policy captured in this IR",
+        "description": "the design does not show a trust policy for the role \"aws_iam_role.nonproduction_cluster\"",
         "attribute": "iam_trust_policy"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "role \"aws_iam_role.nonproduction_cluster\" has no trust policy captured in this IR",
+      "reason": "the design does not show a trust policy for the role \"aws_iam_role.nonproduction_cluster\"",
       "provenance": {
         "kind": "derived",
         "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_iam_role.nonproduction_cluster"
@@ -1182,12 +1174,12 @@
     },
     "evidence": [
       {
-        "description": "journey \"hybrid_dns\" does not structurally flow today (Blocked at aws_vpn_connection.hybrid_a (capability_check): service aws_vpn_connection.hybrid_a (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION) — a configuration blast surface is not meaningful without a working baseline"
+        "description": "whether journey \"hybrid_dns\" flows today is not known (Could not be checked at aws_vpn_connection.hybrid_a: the network traffic of aws_vpn_connection.hybrid_a is not modelled). Which single rule changes would break it can only be worked out for a journey that flows"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "journey \"hybrid_dns\" does not structurally flow today (Blocked at aws_vpn_connection.hybrid_a (capability_check): service aws_vpn_connection.hybrid_a (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION) — a configuration blast surface is not meaningful without a working baseline",
+      "reason": "whether journey \"hybrid_dns\" flows today is not known (Could not be checked at aws_vpn_connection.hybrid_a: the network traffic of aws_vpn_connection.hybrid_a is not modelled). Which single rule changes would break it can only be worked out for a journey that flows",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:hybrid_dns"
@@ -1249,12 +1241,12 @@
     },
     "evidence": [
       {
-        "description": "journey \"nonproduction_shared\" does not structurally flow today (Blocked at aws_ec2_transit_gateway.hub (capability_check): service aws_ec2_transit_gateway.hub (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION) — a configuration blast surface is not meaningful without a working baseline"
+        "description": "whether journey \"nonproduction_shared\" flows today is not known (Could not be checked at aws_ec2_transit_gateway.hub: the network traffic of aws_ec2_transit_gateway.hub is not modelled). Which single rule changes would break it can only be worked out for a journey that flows"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "journey \"nonproduction_shared\" does not structurally flow today (Blocked at aws_ec2_transit_gateway.hub (capability_check): service aws_ec2_transit_gateway.hub (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION) — a configuration blast surface is not meaningful without a working baseline",
+      "reason": "whether journey \"nonproduction_shared\" flows today is not known (Could not be checked at aws_ec2_transit_gateway.hub: the network traffic of aws_ec2_transit_gateway.hub is not modelled). Which single rule changes would break it can only be worked out for a journey that flows",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:nonproduction_shared"

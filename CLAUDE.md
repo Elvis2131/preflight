@@ -68,7 +68,8 @@ An engine that:
 4. Adds LLM narrative *annotation* on top of the deterministic result — never in place of it.
 5. Versions every assessment and computes an Assurance Delta between iterations, so an architect or an agent can self-correct.
 6. Validates its own predictions empirically, at the cheapest rung that answers the question (§13).
-7. Reports on traffic flow, cost, and a shareable per-version report (PC-97–101) — all of these are projections of results core already computes, never a new verdict source (§9's non-goals rule extends to every one of them).
+7. Checks whether two connected services can talk to each other at all, from cited provider documentation (ADR-009/010; built, not yet used by traces or assessments). Missing evidence is `not_assessable`, never a refusal.
+8. Reports on traffic flow, cost, and a shareable per-version report (PC-97–101) — all of these are projections of results core already computes, never a new verdict source (§9's non-goals rule extends to every one of them).
 
 ### What this project IS NOT
 
@@ -171,6 +172,7 @@ Everything hangs off a cloud-agnostic IR, frozen as a contract in week 1:
 - **Provider capability model** — typed, per-node capabilities that failure/compliance semantics actually depend on (replication mode, failover mechanism, encryption, multi-AZ implementation). This is where AWS-vs-Azure differences live, not in the canonical layer.
 - **Resolution state** on every node/edge: `known` | `inferred` | `unresolved`. Partial input is the *normal* case — agents call mid-authoring. Unresolved never gets silently dropped; it propagates to `not_assessable` (I4).
 - **Governing rule: scenario-driven minimalism.** Nothing enters the IR unless one of the six golden failure scenarios (§14) needs it. This is the test for every new field: which scenario needs this? If none, it stays out.
+- **The service catalogue is not the IR** (ADR-010). `providers/<cloud>/services/` holds cited facts about what each service can connect to; core receives them as plain values. Its own test for growth: does an answer about a connection a user can draw need this fact?
 
 Seven frozen contracts in `contracts/`: `ir.schema.json`, `provenance.schema.json`, `workload.schema.json`, `finding.schema.json`, `adr.schema.json`, `canvas.schema.json` (PC-86 — the canvas UI's second IR producer, same freezing discipline as the original five, not an implicit TS→Go shape), `report.schema.json` (PC-120 — the report assembly endpoint's own contract; projection-only, no new verdict logic). Breaking changes require a version bump and migration note (`contracts/CHANGELOG.md`). Everything else in the codebase may churn freely.
 
@@ -274,6 +276,8 @@ AWS                          Azure
 
 Six failure scenarios made exceptional: **AZ loss, database failure, queue failure, identity/credential failure, region loss, external-dependency (payment rail) outage.** Coverage is capability-based, not resource-count-based — the product does not claim to support arbitrary Terraform, and a resource outside this vocabulary surfaces as `not_assessable`, never silently ignored.
 
+Three claims about a service stay separate (ADR-010): **listed** (the server knows its name), **reviewed** (cited facts say what it can connect to) and **simulated** (Preflight predicts how it fails). The vocabulary above is the simulated one. Never report one as another.
+
 ------------------------------------------------------------------------
 
 ## 15. HCL ingestion scope
@@ -296,6 +300,8 @@ Source of truth: the ADR log, not this file — check it before assuming a decis
 - **ADR-002** — SQLite (WAL), not Neo4j. The provenance model (`{value, provenance, evidence[]}`) is incompatible with flat property-graph properties; versioning and determinism both favour immutable documents.
 - **ADR-003** — three processes split by failure domain, not microservices. A bulkhead around something that cannot partially fail (pure in-memory graph analysis) is cost without benefit.
 - **ADR-004** — Go supersedes ADR-001. Triggered by a candidate reference implementation surfacing mid-design (§5); decided on Go's own merits (official SDKs verified for both Anthropic and MCP, `internal/` giving I1 a compiler-enforced guarantee) once the language question was reopened, not because it lets the reference project's code run as-is.
+- **ADR-009** — connection policy. One evaluator (`core.CheckConnection`), five answers. Red needs the provider saying no; amber needs a dated survey of both ends; anything else missing is `not_assessable`. Arrows show data flow.
+- **ADR-010** — the service catalogue is server-side data with citations; listed, reviewed and simulated are separate claims.
 
 If you find yourself arguing for Neo4j, microservices, Python, or an SLA-derived Monte Carlo model: that argument has already been made and rejected with reasoning on record. Read the ADR before repeating it.
 
@@ -387,6 +393,7 @@ Analyze / Report) built on top of it. What the original deferral got right, and 
 still holds:
 - It is an IR **producer** (`POST /sessions/{id}/assess_canvas`, PC-86/93), symmetric to `ingest/`, feeding the *same unchanged* `core` pipeline — never a second source of truth, never a way to hand-edit an assessment (§3's narrowed rule).
 - The palette is now intentionally wider than the original golden vocabulary (PC-96: "an expanded AWS palette governed by per-service capability levels") — the constraint that actually matters was never palette size, it was that every added service declares an honest capability level, and behaviour not modelled returns `not_assessable` (I4), never a silent pass. Recorded as a real widening of an earlier rule, not an unprincipled one.
+- Arrows on the canvas show where **data flows**, and a connection may state its purpose (ADR-009). Which end opens the connection is the engine's job. Any connection may be drawn; whether it makes sense is answered by the server, never the browser.
 - The reference project named in the original deferral (`@xyflow` UI layer, AWS network-physics logic) is now formally the AWS Architecture Lab reference (`github.com/norbutlepcha25/aws-resilience-simulator`, cited across PC-96/97/99) — same ADR-004 caveat applies: port and verify against AWS's own documentation, never vendor its code or trust its logic unverified. It has shipped at least one known correctness bug (Multi-AZ recovery inferred without checking surviving capacity) — a concrete reason the "port and verify, don't vendor" rule is load-bearing here, not boilerplate caution.
 
 The workspace holds UI state only (PC-104's own restated rule): no mode computes a

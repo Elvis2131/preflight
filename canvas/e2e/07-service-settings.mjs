@@ -28,7 +28,7 @@ await rules.getByRole("spinbutton", { name: "To port", exact: true }).first().fi
 await mode(page, "simulate");
 await baseline(page);
 const blocked = await flowOf(page, "api");
-check("editing an inline rule changes the real simulation at the SG step", /Blocked at/.test(blocked) && /sg_dest_ingress/.test(blocked) && /no rule matched/.test(blocked), blocked);
+check("editing an inline rule changes the real simulation at the SG step", /^Blocked at/.test(blocked) && /no inbound security group rule allows it/.test(blocked), blocked);
 check("an unaffected journey still flows", await flowOf(page, "web") === "Flows end-to-end");
 await mode(page, "design");
 await select(page, "aws_eks_cluster.app");

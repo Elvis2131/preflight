@@ -202,14 +202,18 @@ func TestValidate_ZoneSpread(t *testing.T) {
 		spread ZoneSpreadMapping
 		ok     bool
 	}{
-		"always":         {ZoneSpreadMapping{Always: true, Citation: "docs"}, true},
-		"single":         {ZoneSpreadMapping{Single: true, Citation: "docs"}, true},
-		"when attribute": {ZoneSpreadMapping{WhenAttribute: "ha", Citation: "docs"}, true},
-		"no source":      {ZoneSpreadMapping{Always: true}, false},
-		"says nothing":   {ZoneSpreadMapping{Citation: "docs"}, false},
-		"says two":       {ZoneSpreadMapping{Always: true, WhenAttribute: "ha", Citation: "docs"}, false},
-		"always, unless": {ZoneSpreadMapping{Always: true, UnlessInSubnets: true, Citation: "docs"}, true},
-		"single, unless": {ZoneSpreadMapping{Single: true, UnlessInSubnets: true, Citation: "docs"}, false},
+		"always":             {ZoneSpreadMapping{Always: true, Citation: "docs"}, true},
+		"single":             {ZoneSpreadMapping{Single: true, Citation: "docs"}, true},
+		"when attribute":     {ZoneSpreadMapping{WhenAttribute: "ha", Citation: "docs"}, true},
+		"no source":          {ZoneSpreadMapping{Always: true}, false},
+		"says nothing":       {ZoneSpreadMapping{Citation: "docs"}, false},
+		"says two":           {ZoneSpreadMapping{Always: true, WhenAttribute: "ha", Citation: "docs"}, false},
+		"always, unless":     {ZoneSpreadMapping{Always: true, UnlessInSubnets: true, Citation: "docs"}, true},
+		"single, unless":     {ZoneSpreadMapping{Single: true, UnlessInSubnets: true, Citation: "docs"}, false},
+		"in classes":         {ZoneSpreadMapping{Always: true, Citation: "docs", InClasses: &ZoneClasses{Attribute: "class", SeveralZones: []string{"A"}}}, true},
+		"single, in classes": {ZoneSpreadMapping{Single: true, Citation: "docs", InClasses: &ZoneClasses{Attribute: "class", SeveralZones: []string{"A"}}}, false},
+		"no classes":         {ZoneSpreadMapping{Always: true, Citation: "docs", InClasses: &ZoneClasses{Attribute: "class"}}, false},
+		"classes of no one":  {ZoneSpreadMapping{Always: true, Citation: "docs", InClasses: &ZoneClasses{Attribute: "class", SeveralZones: []string{"A"}, From: []string{"x"}}}, false},
 	} {
 		m := base
 		m.ZoneSpread = &c.spread
@@ -252,5 +256,34 @@ func TestValidate_Workers(t *testing.T) {
 	}
 	if err := edge.validate(); err == nil {
 		t.Error("workers on an edge mapping was accepted")
+	}
+}
+
+func TestValidate_ServiceSettings(t *testing.T) {
+	mapping := func(s ...ServiceSettingSource) ResourceMapping {
+		return ResourceMapping{ResourceType: "test_widget", NodeType: "compute", CapabilityLevel: core.CapabilityConfiguration, LocalCoverage: LocalAPIOnly, ServiceSettings: s}
+	}
+	good := ServiceSettingSource{Key: "engine", SourceAttribute: "engine", Default: "x", DefaultUnless: "y", Citation: "docs"}
+	if err := mapping(good, ServiceSettingSource{Key: "deployment", Always: "nodes", Citation: "docs"}).validate(); err != nil {
+		t.Fatalf("a well-formed mapping was refused: %v", err)
+	}
+	with := func(change func(*ServiceSettingSource)) ServiceSettingSource {
+		s := good
+		change(&s)
+		return s
+	}
+	for name, m := range map[string]ResourceMapping{
+		"no key":                       mapping(with(func(s *ServiceSettingSource) { s.Key = "" })),
+		"no citation":                  mapping(with(func(s *ServiceSettingSource) { s.Citation = "" })),
+		"nothing says where to read":   mapping(ServiceSettingSource{Key: "engine", Citation: "docs"}),
+		"two places to read it from":   mapping(with(func(s *ServiceSettingSource) { s.Always = "x" })),
+		"a default with no attribute":  mapping(ServiceSettingSource{Key: "engine", Always: "x", Default: "y", Citation: "docs"}),
+		"an exception to no default":   mapping(with(func(s *ServiceSettingSource) { s.Default = "" })),
+		"the same key twice":           mapping(good, good),
+		"on a resource that is a link": {ResourceType: "test_link", Edge: &EdgeMapping{Type: core.EdgeTypeDependsOn, FromAttribute: "a", ToAttribute: "b"}, ServiceSettings: []ServiceSettingSource{good}},
+	} {
+		if err := m.validate(); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
 	}
 }

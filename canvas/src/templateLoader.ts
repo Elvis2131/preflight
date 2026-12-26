@@ -31,6 +31,7 @@ export function templateToCanvasState(t: Template): { nodes: Node<CanvasNodeData
         ...(typeof pos.service_x === "number" && typeof pos.service_y === "number" ? { servicePosition: { x: pos.service_x, y: pos.service_y } } : {}),
         ...(n.sizing ? { sizing: n.sizing } : {}),
         ...(n.service_id ? { serviceID: n.service_id } : {}),
+        ...(n.service_settings ? { serviceSettings: n.service_settings } : {}),
         ...(n.security_group_rules ? { securityGroupRules: n.security_group_rules } : {}),
         ...(n.availability_zone ? { availabilityZone: n.availability_zone } : {}),
         ...(n.cidr_block ? { cidrBlock: n.cidr_block } : {}),
@@ -52,7 +53,7 @@ export function templateToCanvasState(t: Template): { nodes: Node<CanvasNodeData
       const child = nodes.find((n) => n.id === e.from);
       if (child && innermostContainer(child, nodes) === e.to) id = AUTO_EDGE_PREFIX + e.from;
     }
-    return { id, source: e.from, target: e.to, type: "default", label: e.type, data: { edgeType: e.type } };
+    return { id, source: e.from, target: e.to, type: "default", label: e.type, data: { edgeType: e.type, ...(e.purpose ? { purpose: e.purpose } : {}) } };
   });
 
   return { nodes, edges };

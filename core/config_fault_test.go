@@ -18,7 +18,6 @@ package core_test
 
 import (
 	"fmt"
-	"strings"
 	"testing"
 
 	"preflight/core"
@@ -342,8 +341,9 @@ func TestGolden_Simulate_RemovingTheWorkloadToRDSRule_BreaksTheDatabaseLeg(t *te
 	if len(after.FlowDetail) != 1 || after.FlowDetail[0].Flows {
 		t.Fatalf("after removing the only rule that admits workload -> RDS the journey must stop flowing: %+v", after.FlowDetail)
 	}
-	if got := after.FlowDetail[0].BlockedReason; !strings.Contains(got, "sg_dest_ingress") || !strings.Contains(got, "aws_db_instance.payments") {
-		t.Errorf("BlockedReason = %q, want it to name the sg_dest_ingress step at aws_db_instance.payments", got)
+	got := after.FlowDetail[0]
+	if want := "Blocked at aws_db_instance.payments: no inbound security group rule allows it"; got.BlockedReason != want || stoppedStep(got) != "sg_dest_ingress" {
+		t.Errorf("got %+v, want %q at the sg_dest_ingress step", got, want)
 	}
 }
 
@@ -445,7 +445,7 @@ func TestGolden_RemovingTheWorkloadToRDSRule_BreaksTheCheckoutJourney(t *testing
 	after := flowOf([]core.Fault{{Type: "sg_rule_change", Target: "aws_security_group.database", SGRuleRemove: &core.SGRule{
 		Direction: "ingress", Protocol: "tcp", FromPort: 5432, ToPort: 5432, SourceSG: "aws_security_group.workload",
 	}}})
-	if after.Flows || after.BlockedAt != "aws_db_instance.payments" || !strings.Contains(after.BlockedReason, "sg_dest_ingress") {
+	if after.Flows || after.BlockedAt != "aws_db_instance.payments" || stoppedStep(after) != "sg_dest_ingress" {
 		t.Fatalf("after removing the rule the checkout journey must break at the database's SG step: %+v", after)
 	}
 }

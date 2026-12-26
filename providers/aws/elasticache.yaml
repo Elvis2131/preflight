@@ -59,3 +59,15 @@ zone_spread:
     OSS": "When you enable Multi-AZ, ElastiCache distributes your replicas across different Availability Zones
     and enables automatic failover."
     docs.aws.amazon.com/AmazonElastiCache/latest/dg/AutoFailover.html (fetched 2026-12-25).
+
+# Settings that change what this service can connect to. A serverless cache is another Terraform resource
+# (aws_elasticache_serverless_cache, "Provides an ElastiCache Serverless Cache resource which manages memcached,
+# redis or valkey."). On the canvas one palette entry stands for both, so there it is not stated until chosen.
+service_settings:
+  - key: deployment
+    always: node_based
+    citation: >-
+      Terraform AWS provider docs, aws_elasticache_replication_group: "node_type - (Optional) Instance class to
+      be used."; a serverless cache is a separate resource, aws_elasticache_serverless_cache. Amazon ElastiCache
+      User Guide: "Amazon ElastiCache has two deployment options: serverless and node-based clusters."
+      docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.deployment.html (fetched 2026-12-25).

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { acknowledgeExport, exportDownloadURL, getExport, pushExport, startExport, type ExportView } from "./api";
+import { labelForService } from "./awsIcons";
 import type { CanvasDocument } from "./types";
 import { branchHint, nextStep, repoHint, statusLine, STEP_STATUS_COPY } from "./exportRepo";
 
@@ -75,7 +76,7 @@ export function ExportRepoDialog({ sessionID, canvas, name, version, onClose }: 
           {view.omitted.length > 0 && (
             <div data-testid="export-omitted">
               <strong>Not in the repository:</strong>
-              <ul style={{ margin: "2px 0", paddingLeft: 16 }}>{view.omitted.map((o) => <li key={o.node_id}><code>{o.node_id}</code>{o.service_id ? ` (${o.service_id})` : ""}: {o.reason}</li>)}</ul>
+              <ul style={{ margin: "2px 0", paddingLeft: 16 }}>{view.omitted.map((o) => <li key={o.node_id}><code>{o.node_id}</code>{o.service_id ? ` (${labelForService(o.service_id)})` : ""}: {o.reason}</li>)}</ul>
             </div>
           )}
           {next === "acknowledge_omitted" && (

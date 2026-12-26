@@ -1,6 +1,9 @@
 package core
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // PC-161: baseline validity. A fault simulation is only meaningful for traffic that flowed BEFORE the
 // fault. Without this, a journey that never worked (a wrong port, a missing rule) came back from
@@ -68,7 +71,7 @@ type BaselineValidity struct {
 func ComputeBaselineValidity(workload Workload, before, after []JourneyFlowResult, prov Provenance) BaselineValidity {
 	out := BaselineValidity{Journeys: make([]JourneyBaseline, 0, len(before))}
 	if len(workload.Journeys) == 0 {
-		out.Summary = NotAssessable[any]("no journey is declared, so whether traffic flows through this design was not checked; the verdict reports graph reachability only and says nothing about ports, security groups, network ACLs or routes", prov).ToEnvelope()
+		out.Summary = NotAssessable[any]("no journey is declared, so whether traffic flows through this design was not checked; the rest of this result only says which services are joined up, and nothing about ports, security groups, network ACLs or routes", prov).ToEnvelope()
 		return out
 	}
 	var blocked, undecided []string
@@ -82,11 +85,11 @@ func ComputeBaselineValidity(workload Workload, before, after []JourneyFlowResul
 		case !b.Flows && b.NotAssessable:
 			jb.Status = BaselineNotAssessable
 			jb.BaselineBlockedAt, jb.BaselineReason = b.BlockedAt, b.BlockedReason
-			undecided = append(undecided, fmt.Sprintf("%s (%s)", b.JourneyID, b.BlockedReason))
+			undecided = append(undecided, fmt.Sprintf("journey %q (%s)", b.JourneyID, b.BlockedReason))
 		case !b.Flows:
 			jb.Status = BaselineAlreadyBlocked
 			jb.BaselineBlockedAt, jb.BaselineReason = b.BlockedAt, b.BlockedReason
-			blocked = append(blocked, fmt.Sprintf("%s (%s)", b.JourneyID, b.BlockedReason))
+			blocked = append(blocked, fmt.Sprintf("journey %q (%s)", b.JourneyID, b.BlockedReason))
 		case a.Flows:
 			jb.Status = BaselineFlowsBeforeAndAfter
 		case a.Degraded:
@@ -105,7 +108,7 @@ func ComputeBaselineValidity(workload Workload, before, after []JourneyFlowResul
 	case len(blocked) > 0:
 		out.Summary = Assessed[any](BaselineSomeDeclaredJourneysBlocked, prov).ToEnvelope()
 	case len(undecided) > 0:
-		out.Summary = NotAssessable[any](fmt.Sprintf("the baseline of %d declared journey(s) could not be decided: %v", len(undecided), undecided), prov).ToEnvelope()
+		out.Summary = NotAssessable[any]("whether every declared journey flows without a fault is not known: "+strings.Join(undecided, "; "), prov).ToEnvelope()
 	default:
 		out.Summary = Assessed[any](BaselineAllDeclaredJourneysFlow, prov).ToEnvelope()
 	}
@@ -118,8 +121,8 @@ func baselineBlockedReason(b BaselineValidity) string {
 	var parts []string
 	for _, j := range b.Journeys {
 		if j.Status == BaselineAlreadyBlocked {
-			parts = append(parts, fmt.Sprintf("journey %q was already blocked before the fault at %s (%s)", j.JourneyID, j.BaselineBlockedAt, j.BaselineReason))
+			parts = append(parts, fmt.Sprintf("journey %q was already blocked before the fault (%s)", j.JourneyID, j.BaselineReason))
 		}
 	}
-	return fmt.Sprintf("%v; a survival verdict for a design that never carried this traffic would be meaningless. See baseline for each journey; severed_paths, cascade and journeys are structural facts and are still reported", parts)
+	return strings.Join(parts, "; ") + ". A design that never carried this traffic cannot be said to have survived the fault"
 }

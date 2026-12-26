@@ -1,50 +1,34 @@
 package analyse
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
-func TestNATGatewayRedundancyCheck_AllCovered_Satisfied(t *testing.T) {
-	status, rationale := NATGatewayRedundancyCheck(map[string]int{
-		"public_a": 1, "public_b": 1, "public_c": 1,
-	})
-	if status != "satisfied" {
-		t.Errorf("status = %q, want satisfied", status)
-	}
-	if rationale == "" {
-		t.Error("expected a non-empty rationale")
-	}
+func use(subnetZone, gatewayZone string) NATUse {
+	return NATUse{Subnet: "subnet-" + subnetZone, SubnetZone: subnetZone, Gateway: "nat-" + gatewayZone, GatewayZone: gatewayZone}
 }
 
-// TestNATGatewayRedundancyCheck_SharedSinglePoint_Unsatisfied is exactly golden/
-// aws-broken's defect 1 shape: public_a has the one remaining gateway, public_b/c
-// have none of their own.
-func TestNATGatewayRedundancyCheck_SharedSinglePoint_Unsatisfied(t *testing.T) {
-	status, rationale := NATGatewayRedundancyCheck(map[string]int{
-		"public_a": 1, "public_b": 0, "public_c": 0,
-	})
-	if status != "unsatisfied" {
-		t.Errorf("status = %q, want unsatisfied", status)
-	}
-	if rationale == "" {
-		t.Error("expected a non-empty rationale naming the uncovered subnets")
-	}
-}
-
-func TestNATGatewayRedundancyCheck_NoSubnetsGiven_NotAssessable(t *testing.T) {
-	status, _ := NATGatewayRedundancyCheck(map[string]int{})
-	if status != "not_assessable" {
-		t.Errorf("status = %q, want not_assessable", status)
-	}
-}
-
-func TestNATGatewayRedundancyCheck_NeverReturnsABareBool(t *testing.T) {
-	for _, input := range []map[string]int{
-		{}, {"a": 0}, {"a": 1}, {"a": 1, "b": 0},
+func TestNATGatewayRedundancyCheck(t *testing.T) {
+	for name, c := range map[string]struct {
+		uses     []NATUse
+		unknown  []string
+		want     string
+		mentions string
+	}{
+		"each zone has its own":                 {[]NATUse{use("a", "a"), use("b", "b"), use("c", "c")}, nil, "satisfied", "3 subnet(s)"},
+		"one gateway for three zones":           {[]NATUse{use("a", "a"), use("b", "a"), use("c", "a")}, nil, "unsatisfied", "subnet-c (c) uses nat-a in a"},
+		"one zone only":                         {[]NATUse{use("a", "a")}, nil, "satisfied", ""},
+		"a gateway that runs in every zone":     {[]NATUse{use("a", ""), use("b", "")}, nil, "satisfied", ""},
+		"nothing uses one":                      {nil, nil, "not_assessable", "nothing to check"},
+		"one could not be worked out":           {[]NATUse{use("a", "a")}, []string{"no zone is stated for b"}, "not_assessable", "no zone is stated for b"},
+		"known to cross, whatever the other is": {[]NATUse{use("b", "a")}, []string{"no zone is stated for c"}, "unsatisfied", "subnet-b"},
 	} {
-		status, _ := NATGatewayRedundancyCheck(input)
-		switch status {
-		case "applicable", "satisfied", "partial", "unsatisfied", "not_assessable":
-		default:
-			t.Errorf("input=%v: status %q is not one of the 5 defined ComplianceStatus values", input, status)
-		}
+		t.Run(name, func(t *testing.T) {
+			status, rationale := NATGatewayRedundancyCheck(c.uses, c.unknown)
+			if status != c.want || rationale == "" || !strings.Contains(rationale, c.mentions) {
+				t.Errorf("got %s (%s), want %s mentioning %q", status, rationale, c.want, c.mentions)
+			}
+		})
 	}
 }

@@ -117,10 +117,10 @@ func survivingAppCapacity(ir *IR, w Workload, killed map[string]bool) (total flo
 // standing in for the gap.
 func EvaluateJourneyLoadReadiness(ir *IR, workload Workload, j DeclaredJourney, prov Provenance) AssessmentEnvelope {
 	if j.PeakRPS == nil {
-		return NotAssessable[any](fmt.Sprintf("journey %q has no declared peak_rps", j.ID), prov).ToEnvelope()
+		return NotAssessable[any](fmt.Sprintf("no peak rate (peak_rps) is declared for journey %q", j.ID), prov).ToEnvelope()
 	}
 	if j.SteadyRPS == nil {
-		return NotAssessable[any](fmt.Sprintf("journey %q has no declared steady_rps", j.ID), prov).ToEnvelope()
+		return NotAssessable[any](fmt.Sprintf("no steady rate (steady_rps) is declared for journey %q", j.ID), prov).ToEnvelope()
 	}
 
 	byID := make(map[string]Node, len(ir.Nodes))
@@ -142,7 +142,7 @@ func EvaluateJourneyLoadReadiness(ir *IR, workload Workload, j DeclaredJourney, 
 			}
 			node, ok := byID[nodeID]
 			if !ok {
-				return NotAssessable[any](fmt.Sprintf("journey %q references component %q, which does not exist in this IR", j.ID, nodeID), prov).ToEnvelope()
+				return NotAssessable[any](fmt.Sprintf("journey %q names %s, which is not in the design", j.ID, nodeID), prov).ToEnvelope()
 			}
 			if isNameResolution(node) {
 				continue // looked up, never sent the request, so it needs no capacity

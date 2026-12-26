@@ -95,7 +95,8 @@ type SimulateResponse struct {
 	// (ComputeComponentLoad/RankBottlenecks) against the SAME fault-mutated IR/killed
 	// set FlowDetail already reflects, so a Simulate-mode UI can show "before" and
 	// "after" utilization for one fault without a second round-trip or reimplementing
-	// the load engine. Empty (never nil) when the workload declares no journeys.
+	// the load engine. A component that traffic may reach but could not be followed to is listed last, with
+	// an unknown load. Empty (never nil) when the workload declares no journeys.
 	Load []ComponentLoad `json:"load"`
 
 	// Latency is PC-128's own addition — Layer 3 latency/saturation under the SAME
@@ -217,14 +218,20 @@ func Simulate(ir *IR, workload Workload, faults []Fault, prov Provenance) Simula
 		if len(zone.unknown) > 0 {
 			cases = append(cases, faultedDesign{worstIR, worstKilled})
 		}
-		componentLoad := ComputeComponentLoad(ir, workload, killed)
+		componentLoad, unknownLoad := componentLoads(ir, workload, killed)
 		if len(faults) > 0 {
 			keepCertainLoad(effect.placed, cases, workload, flowDetail, componentLoad)
 			zone.settleLoad(componentLoad)
+			for i := range unknownLoad {
+				if zone.touched(unknownLoad[i].NodeID) {
+					unknownLoad[i].Capacity = nil // it was declared for what ran before the loss
+				}
+			}
 		}
 		latency = latencyUnderLoad(ir, workload, componentLoad, flowDetail, prov)
 		// Never nil: a JSON null here is not a list (every slice in this response is kept non-nil).
 		load = append(load, RankBottlenecks(componentLoad)...)
+		load = append(load, unknownLoad...) // last: nothing is known to compare them by
 	}
 
 	// PC-161: validate the baseline first. The same flow engine, on the design as drawn and with no fault.
@@ -284,29 +291,29 @@ func resolveFaults(ir *IR, workload Workload, faults []Fault) (effect faultEffec
 		switch f.Type {
 		case "route_removal":
 			if !nodeExists(mutatedIR, f.Target) {
-				return refuse("route_removal target \"" + f.Target + "\" (a route table) does not exist in this IR — refusing to guess which route table was meant")
+				return refuse(missingFromDesign("the route table", f.Target))
 			}
 			if f.DestinationCIDR == "" {
-				return refuse("route_removal requires destination_cidr — refusing to guess which route on \"" + f.Target + "\" was meant")
+				return refuse("route_removal needs destination_cidr, to say which route of " + f.Target + " is removed")
 			}
 			mutatedIR = WithRouteRemoved(mutatedIR, f.Target, f.DestinationCIDR)
 		case "iam_policy_change":
 			hasRemove := f.IAMRemoveStatementSid != ""
 			hasAdd := f.IAMAddDenyStatement != nil
 			if hasRemove == hasAdd {
-				return refuse("iam_policy_change requires exactly one of iam_remove_statement_sid or iam_add_deny_statement, not both or neither")
+				return refuse("iam_policy_change needs one of iam_remove_statement_sid and iam_add_deny_statement, not both and not neither")
 			}
 			var mutated *IR
 			var ok bool
 			if hasRemove {
 				mutated, ok = WithIAMStatementRemoved(mutatedIR, f.Target, f.IAMRemoveStatementSid)
 				if !ok {
-					return refuse("iam_policy_change target \"" + f.Target + "\" (a policy document ID) or statement Sid \"" + f.IAMRemoveStatementSid + "\" does not exist in this IR — refusing to guess which statement was meant")
+					return refuse("the design has no policy " + f.Target + " with a statement \"" + f.IAMRemoveStatementSid + "\", so the statement could not be removed")
 				}
 			} else {
 				mutated, ok = WithIAMDenyStatementAdded(mutatedIR, f.Target, *f.IAMAddDenyStatement)
 				if !ok {
-					return refuse("iam_policy_change target \"" + f.Target + "\" (a policy document ID) does not exist in this IR — refusing to guess which policy was meant")
+					return refuse(missingFromDesign("the policy", f.Target))
 				}
 			}
 			mutatedIR = mutated
@@ -314,45 +321,45 @@ func resolveFaults(ir *IR, workload Workload, faults []Fault) (effect faultEffec
 			hasRemove := f.SGRuleRemove != nil
 			hasAdd := f.SGRuleAdd != nil
 			if hasRemove == hasAdd {
-				return refuse("sg_rule_change requires exactly one of sg_rule_remove or sg_rule_add, not both or neither")
+				return refuse("sg_rule_change needs one of sg_rule_remove and sg_rule_add, not both and not neither")
 			}
 			var mutated *IR
 			var ok bool
 			if hasRemove {
 				mutated, ok = WithSGRuleRemoved(mutatedIR, f.Target, *f.SGRuleRemove)
 				if !ok {
-					return refuse("sg_rule_change target \"" + f.Target + "\" does not exist, or has no rule exactly matching sg_rule_remove — refusing to guess which rule was meant")
+					return refuse("the design has no security group " + f.Target + " with exactly this rule, so the rule could not be removed")
 				}
 			} else {
 				mutated, ok = WithSGRuleAdded(mutatedIR, f.Target, *f.SGRuleAdd)
 				if !ok {
-					return refuse("sg_rule_change target \"" + f.Target + "\" (a security group) does not exist in this IR")
+					return refuse(missingFromDesign("the security group", f.Target))
 				}
 			}
 			mutatedIR = mutated
 		case "target_deregistration":
 			mutated, ok := WithTargetDeregistered(mutatedIR, f.Target, f.DeregisterTarget)
 			if !ok {
-				return refuse("target_deregistration target \"" + f.Target + "\" is not a load balancer with a modelled registration of \"" + f.DeregisterTarget + "\" (registrations come from canvas-authored targets or HCL aws_lb_target_group_attachment resources; targets registered by an Auto Scaling group, ECS service or controller are not visible) — refusing to guess")
+				return refuse("the design does not show " + f.DeregisterTarget + " registered as a target of " + f.Target + ", so it could not be deregistered. Targets that an Auto Scaling group, a container service or a controller registers are not visible in a design")
 			}
 			mutatedIR = mutated
 		case "nacl_rule_change":
 			hasRemove := f.NACLRuleRemove != nil
 			hasAdd := f.NACLRuleAdd != nil
 			if hasRemove == hasAdd {
-				return refuse("nacl_rule_change requires exactly one of nacl_rule_remove or nacl_rule_add, not both or neither")
+				return refuse("nacl_rule_change needs one of nacl_rule_remove and nacl_rule_add, not both and not neither")
 			}
 			var mutated *IR
 			var ok bool
 			if hasRemove {
 				mutated, ok = WithNACLRuleRemoved(mutatedIR, f.Target, *f.NACLRuleRemove)
 				if !ok {
-					return refuse("nacl_rule_change target \"" + f.Target + "\" does not exist, or has no rule exactly matching nacl_rule_remove — refusing to guess which rule was meant")
+					return refuse("the design has no network ACL " + f.Target + " with exactly this rule, so the rule could not be removed")
 				}
 			} else {
 				mutated, ok = WithNACLRuleAdded(mutatedIR, f.Target, *f.NACLRuleAdd)
 				if !ok {
-					return refuse("nacl_rule_change target \"" + f.Target + "\" (a NACL) does not exist in this IR")
+					return refuse(missingFromDesign("the network ACL", f.Target))
 				}
 			}
 			mutatedIR = mutated
@@ -382,6 +389,11 @@ func resolveFaults(ir *IR, workload Workload, faults []Fault) (effect faultEffec
 	return effect, true, ""
 }
 
+// missingFromDesign is why a fault that names something the design does not have is not simulated.
+func missingFromDesign(what, id string) string {
+	return what + " " + id + " is not in the design, so this fault could not be simulated"
+}
+
 // killedNodesForFaults resolves a fault list into the concrete set of killed node
 // IDs. See Simulate's own doc comment for the full scope statement.
 func killedNodesForFaults(ir *IR, workload Workload, faults []Fault) (killed map[string]bool, ok bool, reason string) {
@@ -390,14 +402,14 @@ func killedNodesForFaults(ir *IR, workload Workload, faults []Fault) (killed map
 		switch f.Type {
 		case "region_loss":
 			if len(workload.Regions) != 1 || workload.Regions[0] != f.Target {
-				return nil, false, "region_loss target \"" + f.Target + "\" does not match the workload's own single declared region — multi-region topologies are not modeled in the IR (no per-node region attribute exists), so a partial regional kill cannot be honestly computed"
+				return nil, false, "the loss of a region can only be worked out for a workload that declares that one region. Region " + f.Target + " is not the only one declared, and the design does not say which region each component is in"
 			}
 			for _, n := range ir.Nodes {
 				killed[n.ID] = true
 			}
 		case "node_loss":
 			if !nodeExists(ir, f.Target) {
-				return nil, false, "node_loss target \"" + f.Target + "\" does not exist in this IR — refusing to guess which node was meant"
+				return nil, false, missingFromDesign("the component", f.Target)
 			}
 			killed[f.Target] = true
 		case "external_dependency_outage":
@@ -407,15 +419,15 @@ func killedNodesForFaults(ir *IR, workload Workload, faults []Fault) (killed map
 			// fault here, since "outage" of an ordinary component is node_loss.
 			n, found := nodeByID(ir, f.Target)
 			if !found {
-				return nil, false, "external_dependency_outage target \"" + f.Target + "\" does not exist in this IR — refusing to guess which dependency was meant"
+				return nil, false, missingFromDesign("the external service", f.Target)
 			}
 			if n.Type != NodeTypeExternalDependency {
-				return nil, false, "external_dependency_outage target \"" + f.Target + "\" is a " + string(n.Type) + ", not an external_dependency — use node_loss for an ordinary component"
+				return nil, false, f.Target + " is part of the design, not an external service. Choose the loss of a component instead"
 			}
 			killed[f.Target] = true
 		case "nat_gateway_loss":
 			if !nodeExists(ir, f.Target) {
-				return nil, false, "nat_gateway_loss target \"" + f.Target + "\" does not exist in this IR — refusing to guess which NAT gateway was meant"
+				return nil, false, missingFromDesign("the NAT gateway", f.Target)
 			}
 			killed[f.Target] = true
 		case "zone_loss", "route_removal", "iam_policy_change", "sg_rule_change", "nacl_rule_change", "target_deregistration":

@@ -28,6 +28,8 @@
 // assessable and partially assessable controls are in compliance_catalog_checks.go.
 package core
 
+import "strings"
+
 // ComplianceFramework is one selectable compliance framework — PC-110's future
 // framework selector reads exactly this catalog to decide what it may offer.
 type ComplianceFramework string
@@ -99,39 +101,40 @@ func notAssessableFromArchitectureResultWithRationale(controlID string, framewor
 // reachable from the internet" as architecturally assessable) — reuses
 // core.IsPublicSubnet (core/routing.go, PC-111) verbatim, zero new evaluation logic.
 func databaseNotPubliclyRoutableResult(ir *IR, db Node, controlID string, framework ComplianceFramework, requirementID, title string, prov Provenance) ComplianceControlResult {
-	nodeID := db.ID
-	subnetID, hasSubnet := resolveSubnetID(ir, db.ID)
-	if !hasSubnet {
+	answer := func(status ComplianceStatus, rationale string) ComplianceControlResult {
 		return ComplianceControlResult{
 			ControlID: controlID, Framework: framework, RequirementID: requirementID, Title: title,
-			Classification: ClassificationAssessable, NodeID: nodeID,
-			Result:    ComplianceResult{Status: ComplianceNotAssessable, Provenance: prov},
-			Rationale: "this resource has no resolvable subnet placement",
+			Classification: ClassificationAssessable, NodeID: db.ID,
+			Result:    ComplianceResult{Status: status, Provenance: prov},
+			Rationale: rationale,
 		}
 	}
-	isPublic, hasRouteTable := IsPublicSubnetIR(ir, subnetID)
-	if !hasRouteTable {
-		return ComplianceControlResult{
-			ControlID: controlID, Framework: framework, RequirementID: requirementID, Title: title,
-			Classification: ClassificationAssessable, NodeID: nodeID,
-			Result:    ComplianceResult{Status: ComplianceNotAssessable, Provenance: prov},
-			Rationale: "this resource's own subnet has no resolvable effective route table",
+	subnets, unknown := placedSubnets(ir, db.ID)
+	switch {
+	case unknown != "":
+		return answer(ComplianceNotAssessable, unknown)
+	case len(subnets) == 0:
+		return answer(ComplianceNotAssessable, "this resource has no resolvable subnet placement")
+	}
+	var public, private []string
+	for _, s := range subnets {
+		isPublic, hasRouteTable := IsPublicSubnetIR(ir, s)
+		switch {
+		case !hasRouteTable:
+			return answer(ComplianceNotAssessable, "this resource's own subnet has no resolvable effective route table")
+		case isPublic:
+			public = append(public, s)
+		default:
+			private = append(private, s)
 		}
 	}
-	if isPublic {
-		return ComplianceControlResult{
-			ControlID: controlID, Framework: framework, RequirementID: requirementID, Title: title,
-			Classification: ClassificationAssessable, NodeID: nodeID,
-			Result:    ComplianceResult{Status: ComplianceUnsatisfied, Provenance: prov},
-			Rationale: "this resource's own subnet has a route to an Internet Gateway — it is directly reachable from the internet",
-		}
+	switch {
+	case len(public) > 0 && len(private) > 0:
+		return answer(ComplianceNotAssessable, "the design does not say which of its subnets this resource runs in: "+strings.Join(public, ", ")+" has a route to an Internet Gateway, "+strings.Join(private, ", ")+" does not")
+	case len(public) > 0:
+		return answer(ComplianceUnsatisfied, "this resource's own subnet has a route to an Internet Gateway — it is directly reachable from the internet")
 	}
-	return ComplianceControlResult{
-		ControlID: controlID, Framework: framework, RequirementID: requirementID, Title: title,
-		Classification: ClassificationAssessable, NodeID: nodeID,
-		Result:    ComplianceResult{Status: ComplianceSatisfied, Provenance: prov},
-		Rationale: "this resource's own subnet has no route to an Internet Gateway",
-	}
+	return answer(ComplianceSatisfied, "this resource's own subnet has no route to an Internet Gateway")
 }
 
 // ComplianceCatalogCounts is PC-121's own acceptance criterion, verbatim: "Report

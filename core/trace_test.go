@@ -218,9 +218,9 @@ func TestBuildTrace_DestinationNotFound(t *testing.T) {
 	ir := buildTwoSubnetIR(true, true)
 	tr := core.BuildTrace(ir, "app", "nonexistent", "", "tcp", 5432)
 	if tr.Allowed {
-		t.Fatalf("got allowed, want denied: %+v", tr)
+		t.Fatalf("got allowed, want not_assessable: %+v", tr)
 	}
-	if len(tr.Steps) != 1 || tr.Steps[0].Step != "resolve_destination" {
+	if len(tr.Steps) != 1 || tr.Steps[0].Step != "resolve_destination" || tr.Steps[0].Decision != core.TraceNotAssessable {
 		t.Fatalf("got steps %+v, want exactly one resolve_destination step", tr.Steps)
 	}
 }

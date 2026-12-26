@@ -52,8 +52,8 @@ await page.waitForTimeout(600);
 await lab.locator('[data-testid="rerun-all"]').click();
 await page.waitForTimeout(2500);
 const results = await lab.locator('[data-testid="scenario-results"]').innerText();
-check("the Failure Lab lists api as already blocked", (await lab.locator('[data-testid="scenario-already-blocked"]').innerText()).includes("api"));
-check("and does not list api as broken by the fault", !/broken by the fault:[^\n]*\bapi\b/.test(results), results.slice(0, 300));
+check("the Failure Lab lists api as already blocked", (await lab.locator('[data-testid="scenario-already-blocked"]').innerText()).includes("Load balancer to app"));
+check("and does not list api as broken by the fault", !/broken by the fault:[^\n]*Load balancer to app/.test(results), results.slice(0, 300));
 
 // A hop the engine cannot DECIDE is "could not be checked", never "already blocked": unassign every security
 // group from the cluster, so its own inbound posture is unknown (never assumed).

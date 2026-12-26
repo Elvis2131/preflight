@@ -53,7 +53,7 @@ if (await workloadButton.getAttribute("aria-pressed") === "false") await workloa
 await page.getByPlaceholder("path (e.g. internet, lb-1, db-1)").first().fill("internet, aws_lb.web, aws_eks_cluster.app");
 await follow();
 await page.getByTestId("traffic-stop-marker").waitFor({ timeout: 10000 });
-check("playback advances in order and stops at the backend-rejected hop", (await page.getByTestId("traffic-progress").innerText()).includes("Stopped at hop 2 of 2") && (await page.getByTestId("traffic-player").innerText()).includes("sg_dest_ingress") && await page.getByTestId("traffic-packet").count() === 0 && await page.getByTestId("traffic-play").innerText() === "Play");
+check("playback advances in order and stops at the backend-rejected hop", (await page.getByTestId("traffic-progress").innerText()).includes("Stopped at hop 2 of 2") && (await page.getByTestId("traffic-player").innerText()).includes("no inbound security group rule allows it") && await page.getByTestId("traffic-packet").count() === 0 && await page.getByTestId("traffic-play").innerText() === "Play");
 
 // Restore actual access: a fresh assessment must replace the old stopped result.
 await mode(page, "design");
@@ -90,7 +90,7 @@ check("baseline status explains missing capacity without exposing internal instr
 await page.getByRole("button", { name: "Show hop 2", exact: true }).click();
 check("after DNS, HTTPS goes directly from client to ALB", (await page.getByTestId("traffic-progress").innerText()).includes("Internet clients → HTTPS entry point") && await page.locator('[data-testid="traffic-packet"][data-traffic-kind="assessed"]').count() === 1 && await page.locator('[data-testid="traffic-packet"][data-traffic-kind="dns"]').count() === 0);
 await page.getByLabel("Traffic journey", { exact: true }).selectOption("simple_app");
-check("changing journeys discards the previous frame and preserves unknown results", (await page.getByTestId("traffic-progress").innerText()).includes("Could not check hop 1 of 1") && (await page.getByTestId("traffic-player").innerText()).includes("capability_check") && await page.getByTestId("traffic-unchecked-marker").count() === 1 && await page.getByTestId("traffic-stop-marker").count() === 0 && await page.getByTestId("traffic-packet").count() === 0);
+check("changing journeys discards the previous frame and preserves unknown results", (await page.getByTestId("traffic-progress").innerText()).includes("Could not check hop 1 of 1") && (await page.getByTestId("traffic-player").innerText()).includes("is not modelled") && await page.getByTestId("traffic-unchecked-marker").count() === 1 && await page.getByTestId("traffic-stop-marker").count() === 0 && await page.getByTestId("traffic-packet").count() === 0);
 await page.setViewportSize({ width: 1024, height: 800 });
 await page.waitForTimeout(500);
 check("playback controls fit the supported desktop width", await page.getByTestId("traffic-player").evaluate((el) => el.scrollWidth <= el.clientWidth));
@@ -113,6 +113,6 @@ await page.getByRole("button", { name: "Show hop 4" }).click();
 // that decides the hop (an assumption the engine states), so the replay plays it like any other allowed hop.
 const hop4 = await page.getByTestId("traffic-progress").innerText();
 const player4 = await page.getByTestId("traffic-player").innerText();
-check("the complete request reaches the isolated database hop and replays it", hop4.includes("Hop 4 of 4") && !hop4.includes("Stopped") && !player4.includes("route_selection") && await page.getByTestId("traffic-packet").count() === 1);
+check("the complete request reaches the isolated database hop and replays it", hop4.includes("Hop 4 of 4") && !hop4.includes("Stopped") && !/Blocked at|Could not check/.test(player4) && await page.getByTestId("traffic-packet").count() === 1);
 await close();
 done("10-traffic-playback");

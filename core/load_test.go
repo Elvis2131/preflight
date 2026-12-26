@@ -213,3 +213,67 @@ func TestBuildLoadFindings_NoCapacity_NotAssessable(t *testing.T) {
 		t.Errorf("State = %v, want not_assessable", findings[0].Outcome.State)
 	}
 }
+
+// A component whose traffic could not be followed is listed with an unknown load. Leaving it out reads as "no
+// load reaches it".
+func TestSimulate_ListsAComponentWhoseLoadIsUnknown(t *testing.T) {
+	ir := buildTwoSubnetIR(true, true)
+	for i := range ir.Nodes {
+		if ir.Nodes[i].ID == "db" {
+			ir.Nodes[i].RawAttributes = map[string]any{"capability_level": string(core.CapabilityConfiguration)}
+		}
+	}
+	peak := 100.0
+	w := core.Workload{
+		Journeys: []core.DeclaredJourney{{ID: "web", Path: []string{"app", "db"}, Protocol: "tcp", Port: 5432, PeakRPS: &peak}},
+		Capacity: map[string]float64{"managed_database_rps": 400},
+	}
+	res := core.Simulate(ir, w, nil, core.NewProvenance(core.KindDerived, "test"))
+	if !res.FlowDetail[0].NotAssessable {
+		t.Fatalf("flow = %+v, want not_assessable", res.FlowDetail[0])
+	}
+	for _, l := range res.Load {
+		if l.NodeID != "db" {
+			continue
+		}
+		if l.Utilization != nil || l.OfferedRPS != 0 || !strings.Contains(l.NotAssessableReason, "the load is unknown") || !strings.Contains(l.NotAssessableReason, "web") {
+			t.Errorf("load on db = %+v, want an unknown load naming the journey", l)
+		}
+		if l.Capacity == nil || *l.Capacity != 400 {
+			t.Errorf("capacity of db = %v, want the declared 400: only its load is unknown", l.Capacity)
+		}
+		return
+	}
+	t.Errorf("load = %+v, want db listed", res.Load)
+}
+
+// An undeclared capacity is not the only gap when more traffic may arrive than the figure given.
+func TestSimulate_UnknownCapacityStillSaysThatMoreMayArrive(t *testing.T) {
+	ir := buildTwoSubnetIR(true, true)
+	for i := range ir.Nodes {
+		if ir.Nodes[i].ID == "db" {
+			ir.Nodes[i].RawAttributes = map[string]any{"capability_level": string(core.CapabilityConfiguration)}
+		}
+	}
+	peak := 100.0
+	w := core.Workload{Journeys: []core.DeclaredJourney{
+		{ID: "web", Path: []string{"app", "db"}, Protocol: "tcp", Port: 5432, PeakRPS: &peak},
+		{ID: "export", Path: []string{"db", "app"}, Protocol: "tcp", Port: 443, PeakRPS: &peak},
+		{ID: "unrated", Path: []string{"db", "app"}, Protocol: "tcp", Port: 443},
+	}}
+	for _, l := range core.Simulate(ir, w, nil, core.NewProvenance(core.KindDerived, "test")).Load {
+		if l.NodeID != "db" {
+			continue
+		}
+		if l.OfferedRPS != 100 || l.Capacity != nil || l.Utilization != nil {
+			t.Fatalf("load on db = %+v, want the 100 that start there and no capacity", l)
+		}
+		for _, want := range []string{"no capacity is declared for db", "More may arrive: ", `whether all the traffic of "web" reaches this component could not be checked`, `no peak rate is declared for "unrated"`} {
+			if !strings.Contains(l.NotAssessableReason, want) {
+				t.Errorf("reason %q does not say %q", l.NotAssessableReason, want)
+			}
+		}
+		return
+	}
+	t.Error("db is not listed")
+}

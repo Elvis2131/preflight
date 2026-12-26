@@ -40,7 +40,7 @@ await page.locator('[data-testid="nacl-editor"] select').nth(1).selectOption("de
 await mode(page, "simulate");
 await baseline(page);
 const denied = await flowOf(page, "api");
-check("restoring the route and denying the NACL blocks api at the NACL step, rule named", /nacl_dest_ingress/.test(denied) && /rule 100 \(DENY\)/.test(denied), denied);
+check("restoring the route and denying the NACL blocks api at the NACL step, rule named", /^Blocked at .+: inbound network ACL rule 100 denies it/.test(denied), denied);
 
 // out-of-range rule number is flagged in the editor (the server decides, and has its own test)
 await mode(page, "design");

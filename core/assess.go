@@ -184,10 +184,3 @@ func StorageEncryptionCheck(encrypted *bool, prov Provenance) (result Compliance
 	status, reason := analyse.StorageEncryptionCheck(encrypted)
 	return ComplianceResult{Status: ComplianceStatus(status), Provenance: prov}, reason
 }
-
-// NATGatewayRedundancyCheck wraps core/internal/analyse's plain-tuple check into a
-// real ComplianceResult with real Provenance.
-func NATGatewayRedundancyCheck(natGatewayCountBySubnet map[string]int, prov Provenance) (result ComplianceResult, rationale string) {
-	status, reason := analyse.NATGatewayRedundancyCheck(natGatewayCountBySubnet)
-	return ComplianceResult{Status: ComplianceStatus(status), Provenance: prov}, reason
-}

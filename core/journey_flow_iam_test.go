@@ -44,8 +44,8 @@ func TestBuildTraceWithIAM_NetworkPassesIAMFails_CitesDecidingStatement(t *testi
 	if iamStep.Decision != core.TraceDeny {
 		t.Fatalf("iam_check decision = %q, want deny", iamStep.Decision)
 	}
-	if !strings.Contains(trace.Concise, "iam_check") {
-		t.Errorf("Concise = %q, want it to name the iam_check step as where this request is blocked", trace.Concise)
+	if trace.Concise != "Blocked at db: "+iamStep.Reason || !strings.Contains(iamStep.Reason, "no statement allows this action") {
+		t.Errorf("Concise = %q, want the permission check's own reason %q", trace.Concise, iamStep.Reason)
 	}
 }
 
@@ -85,8 +85,8 @@ func TestBuildTraceWithIAM_NetworkBlocked_IAMStepNeverReached(t *testing.T) {
 	if iamStep.Reached {
 		t.Error("iam_check.Reached = true, want false — a preceding network step already blocked this request")
 	}
-	if !strings.Contains(trace.Concise, "sg_dest_ingress") {
-		t.Errorf("Concise = %q, want the network failure (sg_dest_ingress) cited, not IAM", trace.Concise)
+	if !strings.Contains(trace.Concise, "no inbound security group rule allows it") {
+		t.Errorf("Concise = %q, want the network failure (the security group) cited, not IAM", trace.Concise)
 	}
 }
 
@@ -117,8 +117,8 @@ func TestComputeJourneyFlow_IAMCheck_FinalHop(t *testing.T) {
 	if flow.BlockedAt != "db" {
 		t.Errorf("BlockedAt = %q, want %q", flow.BlockedAt, "db")
 	}
-	if !strings.Contains(flow.BlockedReason, "iam_check") {
-		t.Errorf("BlockedReason = %q, want it to cite the iam_check step", flow.BlockedReason)
+	if stoppedStep(flow) != "iam_check" {
+		t.Errorf("got %+v, want it stopped at the iam_check step", flow)
 	}
 }
 
@@ -153,16 +153,16 @@ func TestComputeJourneyFlow_IAMCheck_FromTheInternet(t *testing.T) {
 	}
 
 	denied := core.ComputeJourneyFlow(withRole(canvasIR(t, threeTierDoc(t)), "app:Other"), j, nil)
-	if denied.Flows || denied.NotAssessable || !strings.Contains(denied.BlockedReason, "iam_check") {
+	if denied.Flows || denied.NotAssessable || stoppedStep(denied) != "iam_check" {
 		t.Errorf("got %+v, want denied by the permission check", denied)
 	}
-	if strings.Contains(denied.BlockedReason, "resolve_source") {
+	if strings.Contains(denied.BlockedReason, "not in the design") {
 		t.Errorf("reason %q treats the internet as a component", denied.BlockedReason)
 	}
 
 	// No such principal in the design: the permission answer is unknown, never a deny.
 	unknown := core.ComputeJourneyFlow(canvasIR(t, threeTierDoc(t)), j, nil)
-	if unknown.Flows || !unknown.NotAssessable || !strings.Contains(unknown.BlockedReason, "iam_check") {
+	if unknown.Flows || !unknown.NotAssessable || stoppedStep(unknown) != "iam_check" {
 		t.Errorf("got %+v, want not assessable at the permission check", unknown)
 	}
 }
@@ -188,7 +188,7 @@ func TestComputeJourneyFlow_IAMCheck_ToTheInternetIsNotAssessable(t *testing.T) 
 	j := journeyOver(443, ttApp, core.JourneyInternetSentinel)
 	j.IAMCheck = &core.JourneyIAMCheck{PrincipalID: "role", Action: "app:Call", ResourceARN: "*"}
 	flow := core.ComputeJourneyFlow(withRole(canvasIR(t, threeTierDoc(t)), "app:Call"), j, nil)
-	if flow.Flows || !flow.NotAssessable || !strings.Contains(flow.BlockedReason, "iam_check") {
+	if flow.Flows || !flow.NotAssessable || stoppedStep(flow) != "iam_check" {
 		t.Errorf("got %+v, want not assessable at the permission check", flow)
 	}
 }

@@ -185,7 +185,7 @@ func classifyHopUsageCost(ir *IR, journeyID string, hop JourneyHopFlow, monthlyG
 			matchInternetEgressRow))
 	}
 
-	// NAT data processing: the non-internet side's own subnet egresses via a NAT
+	// NAT data processing: the subnets of the non-internet side egress via a NAT
 	// gateway (PC-129's own EvaluateEgressRoute, reused verbatim).
 	realSide := hop.From
 	if realSide == JourneyInternetSentinel {
@@ -198,11 +198,25 @@ func classifyHopUsageCost(ir *IR, journeyID string, hop JourneyHopFlow, monthlyG
 		realSide = ""
 	}
 	if realSide != "" {
-		if subnetID, ok := resolveSubnetID(ir, realSide); ok {
+		var viaNAT, other []string
+		subnets, _ := trafficSubnets(ir, realSide)
+		for _, subnetID := range subnets {
 			if allowed, targetKind, _ := EvaluateEgressRoute(ir, subnetID); allowed && targetKind == "nat_gateway" {
-				out = append(out, priceUsageEntry(journeyID, hop, UsageCostNATDataProcessing, monthlyGB, table, assumedProv,
-					matchNATDataProcessingRow))
+				viaNAT = append(viaNAT, subnetID)
+			} else {
+				other = append(other, subnetID)
 			}
+		}
+		switch {
+		case len(viaNAT) > 0 && len(other) > 0:
+			out = append(out, UsageBasedCostEntry{
+				JourneyID: journeyID, HopFrom: hop.From, HopTo: hop.To, Kind: UsageCostNATDataProcessing,
+				Decision: CostUnknown, Reason: "how much of this traffic goes through a NAT gateway is not known: " + realSide + " runs in " + strings.Join(viaNAT, ", ") + ", which use one, and in " + strings.Join(other, ", ") + ", which do not",
+				SnapshotID: table.SnapshotID, Provenance: NewProvenance(KindDerived, "core/usage_cost:nat:"+journeyID),
+			})
+		case len(viaNAT) > 0:
+			out = append(out, priceUsageEntry(journeyID, hop, UsageCostNATDataProcessing, monthlyGB, table, assumedProv,
+				matchNATDataProcessingRow))
 		}
 	}
 

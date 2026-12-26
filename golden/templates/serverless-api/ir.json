@@ -1,12 +1,19 @@
 {
-  "schema_version": "1.4.0",
+  "schema_version": "1.5.0",
   "version_number": 1,
-  "version_hash": "sha256:480a5667d3535a170a1f3673c2576b508c9c0493952f7742e239e7994825f2d0",
+  "version_hash": "sha256:54d5dc119bbd153c2d24d41846109dc1493d01b625984a48f799241d898634ad",
   "nodes": [
     {
       "id": "aws_route53_record.api",
       "type": "dns",
       "resolution": "known",
+      "service": {
+        "id": "aws_route53_record",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "REQUEST_SIMULATION",
         "network_role": "name_resolution",
@@ -21,6 +28,13 @@
       "id": "aws_lambda_function.handler",
       "type": "compute",
       "resolution": "known",
+      "service": {
+        "id": "aws_lambda_function",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "CONFIGURATION",
         "zone_spread": "multi_zone"
@@ -36,6 +50,13 @@
       "resolution": "known",
       "capability": {
         "encryption_mechanism": "true"
+      },
+      "service": {
+        "id": "aws_dynamodb_table",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
       },
       "raw_attributes": {
         "capability_level": "CONFIGURATION",

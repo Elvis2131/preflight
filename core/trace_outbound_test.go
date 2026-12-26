@@ -43,21 +43,18 @@ func TestOutboundJourney_Golden_NATLossBreaksAtRouteStep(t *testing.T) {
 	if !tr0.Allowed {
 		t.Fatalf("baseline blocked: %s", tr0.Concise)
 	}
-	// The cluster spans three private subnets; its first resolvable subnet's NAT is the one
-	// the trace used. Lose every NAT gateway in turn: exactly the one serving that subnet
-	// must break the journey.
-	broke := 0
+	// The cluster spans three private subnets, each with its own NAT gateway. Losing any one cuts off a third
+	// of it, so the trace could not be decided; losing all three is a certain block.
+	lost := ir
 	for _, id := range []string{"aws_nat_gateway.nat_a", "aws_nat_gateway.nat_b", "aws_nat_gateway.nat_c"} {
-		tr := core.BuildOutboundTrace(core.WithNATGatewayLost(ir, id), "aws_eks_cluster.payments", "tcp", 443)
-		if !tr.Allowed {
-			broke++
-			if !strings.Contains(tr.Concise, "route_selection") || !strings.Contains(tr.Concise, id) {
-				t.Errorf("concise = %q, want it to name route_selection and %s", tr.Concise, id)
-			}
+		s := lastStep(core.BuildOutboundTrace(core.WithNATGatewayLost(ir, id), "aws_eks_cluster.payments", "tcp", 443))
+		if s.Step != "route_selection" || s.Decision != core.TraceNotAssessable || !strings.Contains(s.Reason, id) {
+			t.Errorf("%s lost: %+v, want route_selection not_assessable naming the gateway", id, s)
 		}
+		lost = core.WithNATGatewayLost(lost, id)
 	}
-	if broke != 1 {
-		t.Errorf("%d NAT losses broke the journey, want exactly 1 (the NAT serving the resolved subnet)", broke)
+	if s := lastStep(core.BuildOutboundTrace(lost, "aws_eks_cluster.payments", "tcp", 443)); s.Step != "route_selection" || s.Decision != core.TraceDeny {
+		t.Errorf("every gateway lost: %+v, want a deny at route_selection", s)
 	}
 }
 
@@ -67,15 +64,15 @@ func TestOutboundTrace_SGEgressBlocked(t *testing.T) {
 	if tr.Allowed {
 		t.Fatal("port 22 outbound allowed, want blocked: the workload SG only permits 443 egress")
 	}
-	if !strings.Contains(tr.Concise, "sg_source_egress") && !strings.Contains(tr.Concise, "nacl_source_egress") {
-		t.Errorf("concise = %q, want a NACL or SG egress step", tr.Concise)
+	if !strings.Contains(tr.Concise, "no outbound security group rule allows it") {
+		t.Errorf("concise = %q, want the outbound security group rules to be what stops it", tr.Concise)
 	}
 }
 
-func TestOutboundTrace_UnknownSource_Denied(t *testing.T) {
+func TestOutboundTrace_UnknownSource_NotAssessable(t *testing.T) {
 	tr := core.BuildOutboundTrace(realGoldenIR(t), "aws_nope.x", "tcp", 443)
-	if tr.Allowed || !strings.Contains(tr.Concise, "resolve_source") {
-		t.Errorf("got %q, want blocked at resolve_source", tr.Concise)
+	if last := lastStep(tr); tr.Allowed || last.Step != "resolve_source" || last.Decision != core.TraceNotAssessable {
+		t.Errorf("got %+v, want not_assessable at resolve_source", last)
 	}
 }
 
@@ -83,18 +80,16 @@ func TestOutboundTrace_UnknownSource_Denied(t *testing.T) {
 func TestOutboundJourney_Golden_NATLossBlocksJourney(t *testing.T) {
 	ir := realGoldenIR(t)
 	j := goldenJourney(t, "payment-rail")
-	blocked := 0
+	lost := ir
 	for _, id := range []string{"aws_nat_gateway.nat_a", "aws_nat_gateway.nat_b", "aws_nat_gateway.nat_c"} {
 		flow := core.ComputeJourneyFlow(core.WithNATGatewayLost(ir, id), j, nil)
-		if !flow.Flows {
-			blocked++
-			if flow.BlockedAt != core.JourneyInternetSentinel || !strings.Contains(flow.BlockedReason, "route_selection") {
-				t.Errorf("%s: blocked at %q reason %q, want internet / route_selection", id, flow.BlockedAt, flow.BlockedReason)
-			}
+		if flow.Flows || !flow.NotAssessable || flow.BlockedAt != core.JourneyInternetSentinel || !strings.Contains(flow.BlockedReason, id) {
+			t.Errorf("%s lost: %+v, want not_assessable at the internet, naming the gateway", id, flow)
 		}
+		lost = core.WithNATGatewayLost(lost, id)
 	}
-	if blocked != 1 {
-		t.Errorf("%d NAT losses blocked the journey, want 1", blocked)
+	if flow := core.ComputeJourneyFlow(lost, j, nil); flow.Flows || flow.NotAssessable {
+		t.Errorf("every gateway lost: %+v, want blocked", flow)
 	}
 }
 
@@ -150,6 +145,9 @@ func TestOutbound_DefaultRouteTheEngineCannotFollowIsNotAssessable(t *testing.T)
 		{"internet gateway of another VPC", instance, entry{"INSTANCE": "associate_public_ip_address = true", "IGW_VPC": "aws_vpc.other.id", "EXTRA": otherVPC}, core.TraceDeny, "attached to aws_vpc.other"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			if c.from == cluster {
+				c.over["ROUTE_B"] = c.over["ROUTE_A"] // the cluster runs in both subnets
+			}
 			s := blockedStep(core.BuildOutboundTrace(entryIR(t, c.over), c.from, "tcp", 443))
 			if s.Decision != c.want || (c.want != core.TraceAllow && s.Step != "route_selection") || !strings.Contains(s.Reason, c.reason) {
 				t.Errorf("got %s at %q (%s), want %s mentioning %q", s.Decision, s.Step, s.Reason, c.want, c.reason)
@@ -157,7 +155,7 @@ func TestOutbound_DefaultRouteTheEngineCannotFollowIsNotAssessable(t *testing.T)
 		})
 	}
 	// A route a fault removed is known to be gone, so it stays a deny.
-	lost := core.WithRouteRemoved(entryIR(t, entry{"ROUTE_A": routeToNAT}), "aws_route_table.a", "0.0.0.0/0")
+	lost := core.WithRouteRemoved(core.WithRouteRemoved(entryIR(t, entry{"ROUTE_A": routeToNAT, "ROUTE_B": routeToNAT}), "aws_route_table.a", "0.0.0.0/0"), "aws_route_table.b", "0.0.0.0/0")
 	if s := blockedStep(core.BuildOutboundTrace(lost, cluster, "tcp", 443)); s.Decision != core.TraceDeny {
 		t.Errorf("removed route: got %s (%s), want deny", s.Decision, s.Reason)
 	}

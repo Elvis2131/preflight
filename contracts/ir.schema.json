@@ -57,6 +57,17 @@
         "provenance": {
           "$ref": "#/$defs/Provenance"
         },
+        "purpose": {
+          "type": "string",
+          "enum": [
+            "request",
+            "event",
+            "log_or_export",
+            "replication",
+            "administration"
+          ],
+          "description": "What the connection is for. Absent: not stated."
+        },
         "raw_attributes": {
           "type": "object"
         }
@@ -93,6 +104,10 @@
           "$ref": "#/$defs/CapabilityModel",
           "description": "Present only when Resolution is known or inferred enough to populate it; a node with capability entirely nil is not a claim of no capabilities"
         },
+        "service": {
+          "$ref": "#/$defs/NodeService",
+          "description": "Which provider service this node is and the settings that change what it can connect to. Absent: the design does not name one."
+        },
         "sizing": {
           "$ref": "#/$defs/Sizing",
           "description": "Present only when at least one sizing fact is known for this node; absent entirely means cost_unknown for every costable dimension"
@@ -122,6 +137,54 @@
         "id",
         "type",
         "resolution",
+        "provenance"
+      ]
+    },
+    "NodeService": {
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The service the design names: the canvas service_id as sent (a resource type or a directory identity such as aws_service:athena) or the Terraform resource type. Not a claim that Preflight models it."
+        },
+        "settings": {
+          "items": {
+            "$ref": "#/$defs/NodeServiceSetting"
+          },
+          "type": "array",
+          "description": "Design facts that change what this service can connect to. Sorted by key. A setting that is missing here is not stated by the design."
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "id",
+        "provenance"
+      ]
+    },
+    "NodeServiceSetting": {
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "description": "e.g. engine or load_balancer_type or deployment or vpc_attached"
+        },
+        "value": {
+          "type": "string",
+          "description": "Empty means the design declares this setting but it could not be read; provenance.reason says why. Never read as a value or as not declared."
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "key",
+        "value",
         "provenance"
       ]
     },
@@ -332,5 +395,5 @@
     "edges"
   ],
   "x-changelog": "contracts/CHANGELOG.md",
-  "x-schema-version": "1.4.0"
+  "x-schema-version": "1.5.0"
 }

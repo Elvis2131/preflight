@@ -1,0 +1,22 @@
+# The Azure services Preflight maps from Terraform. None is reviewed yet, so every connection question about one
+# is answered with "Preflight has not reviewed this". See ../../README.md.
+provider: azure
+docs_host: learn.microsoft.com
+identities:
+  - id: azurerm_application_gateway
+    name: Azure Application Gateway
+  - id: azurerm_dns_a_record
+    name: Azure DNS
+  - id: azurerm_kubernetes_cluster
+    name: Azure Kubernetes Service
+  - id: azurerm_mssql_database
+    name: Azure SQL Database
+  - id: azurerm_redis_cache
+    name: Azure Cache for Redis
+  - id: azurerm_servicebus_queue
+    name: Azure Service Bus
+  - id: azurerm_web_application_firewall_policy
+    name: Azure Web Application Firewall
+  - id: azurerm_role_assignment
+    name: Azure role assignment
+    role: identity

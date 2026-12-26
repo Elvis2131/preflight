@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { RATES_ADD_UP } from "./simulationLabels";
 import type { Requirement, RequirementPriority, Workload, DeclaredJourney } from "./workloadTypes";
 import { NUMERIC_REQUIREMENT_IDS, WORKLOAD_SCHEMA_VERSION } from "./workloadTypes";
 
@@ -436,6 +437,9 @@ export function WorkloadForm({
         database. Use "Pick path on canvas" to click the nodes in order, then add
         peak traffic if you know it.
       </div>
+      {value.journeyRows.length > 0 && <p className="setting-help" id="rates-help">
+        <strong>Peak rate</strong> is requests per second. {RATES_ADD_UP} Leave it blank when the rate is not known.
+      </p>}
       {value.journeyRows.map((row, i) => (
         <div key={i} style={{ marginBottom: 6, paddingBottom: 6, borderBottom: "1px dashed var(--line-strong)" }}>
           <div style={rowStyle}>
@@ -560,6 +564,9 @@ export function WorkloadForm({
             <input
               style={{ ...inputStyle, width: 80 }}
               placeholder="peak_rps"
+              title="Peak rate, in requests per second"
+              aria-label="Peak rate, in requests per second"
+              aria-describedby="rates-help"
               value={row.peakRPSText}
               onChange={(e) => {
                 const rows = value.journeyRows.slice();

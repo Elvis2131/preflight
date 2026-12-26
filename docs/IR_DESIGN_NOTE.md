@@ -38,6 +38,14 @@ from AWS's `multi_az` boolean or Azure's `zone_redundant` boolean. Write the che
 against the canonical `replication_mode` field, and it works on both clouds — which is
 the whole cloud-agnostic claim this project makes, made checkable rather than asserted.
 
+Beside those two layers, a node also records *which service it is* and the few settings
+that decide what it can connect to (a database engine, whether a function is attached to
+a VPC), and an edge can record why it exists (a request, an event, an export of logs).
+This is identity, not analysis: no failure, compliance, traffic or cost result reads it,
+and a service being named never implies that its behaviour is modelled. A setting the
+design leaves out is absent, and one it declares in a way the parser cannot read is kept
+with an empty value and the reason, so the two are never confused.
+
 **Working through this against real Terraform surfaced one case where the split
 doesn't hold cleanly: a Web Application Firewall (WAF).**
 

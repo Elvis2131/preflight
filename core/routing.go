@@ -9,6 +9,8 @@ package core
 import (
 	"fmt"
 	"net/netip"
+	"slices"
+	"strings"
 
 	"preflight/core/internal/analyse"
 )
@@ -112,6 +114,26 @@ func explicitRouteTable(ir *IR, subnetID string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// severalRouteTables says that a subnet is associated with more than one route table, or "". AWS allows one
+// at a time, so with two (often on different copies of a counted subnet) which one applies is not known.
+func severalRouteTables(ir *IR, subnetID string) string {
+	var tables []string
+	for _, e := range ir.Edges {
+		if e.Type != EdgeTypeDependsOn || e.From != subnetID || slices.Contains(tables, e.To) {
+			continue
+		}
+		n, _ := findNode(ir, e.To)
+		if n.RawAttributes["network_role"] == "route_table" || slices.ContainsFunc(ir.Edges, func(r Edge) bool { return r.Type == EdgeTypeRoutesTo && r.From == e.To }) {
+			tables = append(tables, e.To)
+		}
+	}
+	if len(tables) < 2 {
+		return ""
+	}
+	slices.Sort(tables)
+	return subnetID + " is associated with more than one route table (" + strings.Join(tables, ", ") + "), so which routes apply is not known"
 }
 
 // UnsupportedRouteInfo is the plain-data mirror of ingest.UnsupportedRoute — core
@@ -238,8 +260,8 @@ const (
 //     decides intra-VPC reachability (the trace's route_selection step) but says nothing
 //     about internet egress, and an undeclared main table is not assumed to be one.
 //
-// ok is also false when an explicit association cannot be ruled out, when the subnet's VPC is
-// unknown, or when more than one main route table is declared for the VPC (ambiguous).
+// ok is also false when an explicit association cannot be ruled out, when there are two of them, when
+// the subnet's VPC is unknown, or when more than one main route table is declared for the VPC (ambiguous).
 func ResolveSubnetRouteTable(ir *IR, subnetID string) (tableID string, source RouteTableSource, ok bool) {
 	// PC-158: an association ingest could not read may concern this subnet, and a route table with a route
 	// it could not read has unknown routes: neither may be answered as if complete.
@@ -261,6 +283,9 @@ func resolveSubnetRouteTable(ir *IR, subnetID string) (tableID string, source Ro
 	// removed or not modelled, so it must stay unresolved (never "private"). Only the intra-VPC hop
 	// decision (trace route_selection) may rely on the local route of a table with no declared route.
 	if id, found := EffectiveRouteTableID(ir.Edges, subnetID); found {
+		if severalRouteTables(ir, subnetID) != "" {
+			return "", "", false
+		}
 		return id, RouteTableExplicit, true
 	}
 	if hasExplicitRouteTableAssociation(ir, subnetID) {

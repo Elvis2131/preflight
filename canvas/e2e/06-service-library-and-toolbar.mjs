@@ -52,7 +52,7 @@ await drop("external_dependency", "aws_service:bedrock", 360);
 await page.getByTestId("canvas-json-toggle").click();
 const document = JSON.parse(await page.locator("pre").innerText());
 check("real provider identities are preserved", document.nodes.some((n) => n.service_id === "aws_instance"));
-check("catalogue-only products keep their labels without invented provider IDs", document.nodes.some((n) => n.label === "Amazon Bedrock" && n.type === "external_dependency" && !n.service_id));
+check("a service Preflight only names still says which service it is", document.nodes.some((n) => n.label === "Amazon Bedrock" && n.type === "external_dependency" && n.service_id === "aws_service:bedrock"));
 await page.getByTestId("canvas-json-toggle").click();
 
 check("connection type is chosen after drawing, without a global preset", await page.getByTestId("connection-type").count() === 0 && (await page.locator("#connection-guide").innerText()).includes("then choose a connection type"));

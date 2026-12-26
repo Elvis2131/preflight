@@ -177,12 +177,14 @@
   },
   {
     "id": "finding.compliance.nat-gateway-redundancy",
-    "title": "NAT gateway redundancy across public subnets",
+    "title": "NAT gateway redundancy across availability zones",
     "dimensions": {
-      "trigger": "a single NAT gateway's AZ is lost, or the gateway itself fails",
+      "trigger": "the availability zone of a NAT gateway is lost",
       "affected_components": [
-        "aws_subnet.public_a",
-        "aws_subnet.public_b"
+        "aws_subnet.data_a",
+        "aws_subnet.data_b",
+        "aws_subnet.private_a",
+        "aws_subnet.private_b"
       ],
       "detection": "modeled",
       "impact": {
@@ -230,12 +232,12 @@
     },
     "evidence": [
       {
-        "description": "all 2 public subnet(s) have independent NAT gateway coverage"
+        "description": "losing one availability zone also cuts off internet access for subnets in another: aws_subnet.data_b (eu-west-1b) uses aws_nat_gateway.nat_a in eu-west-1a; aws_subnet.private_b (eu-west-1b) uses aws_nat_gateway.nat_a in eu-west-1a. Put a NAT gateway in each zone and route each subnet to the one in its own zone"
       }
     ],
     "outcome": {
       "state": "assessed",
-      "value": "satisfied",
+      "value": "unsatisfied",
       "provenance": {
         "kind": "derived",
         "source": "core/analyse:nat-gateway-redundancy"

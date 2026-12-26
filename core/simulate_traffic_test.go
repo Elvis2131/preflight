@@ -158,7 +158,7 @@ func TestBaseline_UndecidedAfterTheFault_IsNotAssessableNotBroken(t *testing.T) 
 	if got := mk(undecided, ok, ok); got.State != core.AssessmentStateNotAssessable || !strings.Contains(got.Reason, "unreadable") {
 		t.Errorf("one undecided, rest flow: %+v, want not_assessable", got)
 	}
-	if got := mk(undecided, broken, broken); got.State != core.AssessmentStateNotAssessable || !strings.Contains(got.Reason, "b, c") {
+	if got := mk(undecided, broken, broken); got.State != core.AssessmentStateNotAssessable || !strings.Contains(got.Reason, `"b", "c"`) {
 		t.Errorf("one undecided, rest broken: %+v, want not_assessable naming the broken ones", got)
 	}
 	// One broken and one flowing: "some" is true whatever the undecided one does.
@@ -351,9 +351,8 @@ func TestTraffic_FallbackThatCannotBeDecided_IsNotBroken(t *testing.T) {
 	}
 }
 
-// Hops that each run in several subnets multiply. The search gives up with a reason instead of taking seconds
-// (/simulate has one).
-func TestTraffic_TooManyPlacements_GivesUpWithAReason(t *testing.T) {
+// Services that each run in several subnets are still decided, hop by hop, and quickly (/simulate has seconds).
+func TestTraffic_ManyPlacementsAreStillDecided(t *testing.T) {
 	ir := buildFlowTestIR(true, true)
 	open := rt("open", core.NodeTypeNetworkBoundary)
 	open.RawAttributes = map[string]any{"security_group_rules": []map[string]any{
@@ -380,7 +379,20 @@ func TestTraffic_TooManyPlacements_GivesUpWithAReason(t *testing.T) {
 	}
 	rule := core.SGRule{Direction: "ingress", Protocol: "tcp", FromPort: 1, ToPort: 2}
 	r := core.Simulate(ir, w, []core.Fault{{Type: "sg_rule_change", Target: "open", SGRuleAdd: &rule}}, simProv)
-	if b := baselineOf(t, r, "j0"); b.Status != core.BaselineNotAssessable || !strings.Contains(b.AfterFaultReason, "too many subnet combinations") {
-		t.Errorf("j0 = %+v, want not_assessable because there are too many combinations", b)
+	if b := baselineOf(t, r, "j0"); b.Status != core.BaselineFlowsBeforeAndAfter {
+		t.Errorf("j0 = %+v, want it to flow: every subnet lets it through", b)
+	}
+	// One of the last service's four subnets is shut.
+	shut := rt("shut", core.NodeTypeNetworkBoundary)
+	shut.RawAttributes = aclRules(false)
+	ir.Nodes = append(ir.Nodes, shut)
+	for i, e := range ir.Edges {
+		if e.From == "s4-3" && e.To == "naclA" {
+			ir.Edges[i].To = "shut"
+		}
+	}
+	r = core.Simulate(ir, w, nil, simProv)
+	if b := baselineOf(t, r, "j0"); b.Status != core.BaselineNotAssessable || !strings.Contains(b.BaselineReason, "app4 in s4-3") {
+		t.Errorf("j0 with one subnet shut = %+v, want not_assessable naming app4 in s4-3", b)
 	}
 }

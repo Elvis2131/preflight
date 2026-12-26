@@ -1,0 +1,132 @@
+# Amazon CloudWatch, including CloudWatch Logs. There is no outbound survey on purpose: canaries run scripts the
+# customer writes, so nobody can say what CloudWatch cannot call. Undocumented connections from it stay
+# "could not check".
+id: aws_service:cloudwatch
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/WhatIsCloudWatch.html
+      quote: Amazon CloudWatch monitors your Amazon Web Services (AWS) resources and the applications you run on AWS in real time
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to write logs or metrics.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonCloudWatchLogs/latest/APIReference/API_PutLogEvents.html
+        quote: Uploads a batch of log events to the specified log stream.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonCloudWatch/latest/APIReference/API_PutMetricData.html
+        quote: Publishes metric data to Amazon CloudWatch.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonCloudWatch/latest/APIReference/API_PutMetricAlarm.html
+        quote: Creates or updates an alarm and associates it with the specified metric
+        checked: 2026-12-25
+
+connections:
+  - mechanism: alarm_notification
+    summary: An alarm sends a message to an SNS topic when it changes state.
+    to: [aws_sns_topic]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an alarm with the topic as its action.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/alarm-actions.html
+        quote: Notify one or more subscribers by using an Amazon Simple Notification Service topic.
+        checked: 2026-12-25
+
+  - mechanism: alarm_runs_function
+    summary: An alarm calls your function when it changes state.
+    to:
+      - {service: aws_lambda_function, when: any}
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an alarm with the function as its action, and allow CloudWatch to invoke the function.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/alarms-and-actions-Lambda.html
+        quote: CloudWatch alarms guarantees an asynchronous invocation of the Lambda function for a given state change
+        checked: 2026-12-25
+
+  - mechanism: alarm_scales_or_repairs
+    summary: An alarm scales a group or stops, restarts or recovers an instance.
+    to: [aws_autoscaling_group, aws_instance]
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an alarm with a scaling or instance action.
+    maybe_also: []
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/alarm-actions.html
+        quote: Alarms based on EC2 metrics can also perform EC2 actions, such as stopping, terminating, rebooting, or recovering an EC2 instance.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/alarm-actions.html
+        quote: Alarms can scale an Auto Scaling group or an Application Auto Scaling target.
+        checked: 2026-12-25
+
+  - mechanism: alarm_events
+    summary: CloudWatch sends an event to EventBridge when an alarm changes.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/cloudwatch-and-eventbridge.html
+        quote: CloudWatch sends events to Amazon EventBridge whenever a CloudWatch alarm is created, updated, deleted, or changes alarm state.
+        checked: 2026-12-25
+
+  - mechanism: metric_stream
+    summary: A metric stream sends metrics out as they arrive, through Firehose.
+    to: [aws_kinesis_firehose_delivery_stream]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a metric stream.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch-Metric-Streams.html
+        quote: Create a metric stream and direct it to an Amazon Data Firehose delivery stream that delivers your CloudWatch metrics to where you want them to go.
+        checked: 2026-12-25
+
+  - mechanism: log_subscription
+    summary: A subscription sends matching log events on as they arrive.
+    to:
+      - "accepts:https"
+      - aws_kinesis_firehose_delivery_stream
+      - aws_kinesis_stream
+      - {service: aws_lambda_function, when: any}
+      - aws_opensearch_domain
+    covers_ends_because: The quote names each service, and any HTTPS endpoint that takes OpenTelemetry logs.
+    purpose: [event, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add a subscription filter to the log group.
+      - An HTTPS endpoint must accept OpenTelemetry (OTLP) logs.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/SubscriptionFilters.html
+        quote: You can use a subscription filter with Amazon Kinesis Data Streams, AWS Lambda, Amazon Data Firehose, Amazon OpenSearch Service, or an HTTPS endpoint that accepts OpenTelemetry Protocol (OTLP) data.
+        checked: 2026-12-25
+
+  - mechanism: log_export
+    summary: CloudWatch Logs copies stored logs to an S3 bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an export task and allow CloudWatch Logs to write to the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/S3Export.html
+        quote: you can export log data from your log groups to an Amazon S3 bucket for custom processing and analysis
+        checked: 2026-12-25

@@ -9,7 +9,7 @@
   ],
   "capacity": {
     "state": "not_assessable",
-    "reason": "capacity_unknown: \"app_node_rps\" was not declared in workload.yaml — surviving instance count alone is never treated as a capacity value (CLAUDE.md §9)",
+    "reason": "capacity_unknown: \"app_node_rps\" is not declared in the workload, and the number of instances does not say how much they can carry",
     "provenance": {
       "kind": "derived",
       "source": "template-fixture"
@@ -44,7 +44,7 @@
   "baseline": {
     "summary": {
       "state": "not_assessable",
-      "reason": "no journey is declared, so whether traffic flows through this design was not checked; the verdict reports graph reachability only and says nothing about ports, security groups, network ACLs or routes",
+      "reason": "no journey is declared, so whether traffic flows through this design was not checked; the rest of this result only says which services are joined up, and nothing about ports, security groups, network ACLs or routes",
       "provenance": {
         "kind": "derived",
         "source": "template-fixture"

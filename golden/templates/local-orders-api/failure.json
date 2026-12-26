@@ -15,7 +15,7 @@
   ],
   "capacity": {
     "state": "not_assessable",
-    "reason": "capacity_unknown: \"app_node_rps\" was not declared in workload.yaml — surviving instance count alone is never treated as a capacity value (CLAUDE.md §9)",
+    "reason": "capacity_unknown: \"app_node_rps\" is not declared in the workload, and the number of instances does not say how much they can carry",
     "provenance": {
       "kind": "derived",
       "source": "template-fixture"
@@ -40,7 +40,7 @@
   },
   "traffic": {
     "state": "not_assessable",
-    "reason": "the declared journeys cannot be judged as a whole: whether checkout flowed before the fault could not be decided (Blocked at aws_lambda_function.api (capability_check): service aws_lambda_function.api (capability_level CONFIGURATION) does not reach REQUEST_SIMULATION); whether order_record flowed before the fault could not be decided (Blocked at aws_lambda_function.api (capability_check): service aws_lambda_function.api (capability_level CONFIGURATION) does not reach REQUEST_SIMULATION)",
+    "reason": "the declared journeys cannot be judged as a whole: whether journey \"checkout\" flowed before the fault could not be decided (Could not be checked at aws_lambda_function.api: the network traffic of aws_lambda_function.api is not modelled); whether journey \"order_record\" flowed before the fault could not be decided (Could not be checked at aws_lambda_function.api: the network traffic of aws_lambda_function.api is not modelled)",
     "provenance": {
       "kind": "derived",
       "source": "template-fixture"
@@ -55,7 +55,7 @@
           "From": "internet",
           "To": "aws_lambda_function.api",
           "Allowed": false,
-          "Reason": "component aws_lambda_function.api is unreachable under the declared fault",
+          "Reason": "Blocked at aws_lambda_function.api: it is lost in this fault",
           "GroupIndex": 2
         }
       ],
@@ -69,7 +69,7 @@
         []
       ],
       "BlockedAt": "aws_lambda_function.api",
-      "BlockedReason": "component aws_lambda_function.api is unreachable under the declared fault"
+      "BlockedReason": "Blocked at aws_lambda_function.api: it is lost in this fault"
     },
     {
       "JourneyID": "order_record",
@@ -79,7 +79,7 @@
           "From": "internet",
           "To": "aws_lambda_function.api",
           "Allowed": false,
-          "Reason": "component aws_lambda_function.api is unreachable under the declared fault",
+          "Reason": "Blocked at aws_lambda_function.api: it is lost in this fault",
           "GroupIndex": 2
         }
       ],
@@ -93,7 +93,7 @@
         []
       ],
       "BlockedAt": "aws_lambda_function.api",
-      "BlockedReason": "component aws_lambda_function.api is unreachable under the declared fault"
+      "BlockedReason": "Blocked at aws_lambda_function.api: it is lost in this fault"
     }
   ],
   "load": [],
@@ -102,7 +102,7 @@
       "journey_id": "checkout",
       "result": {
         "state": "not_assessable",
-        "reason": "journey \"checkout\" has no declared peak_rps",
+        "reason": "no peak rate (peak_rps) is declared for journey \"checkout\"",
         "provenance": {
           "kind": "derived",
           "source": "template-fixture"
@@ -113,7 +113,7 @@
       "journey_id": "order_record",
       "result": {
         "state": "not_assessable",
-        "reason": "journey \"order_record\" has no declared peak_rps",
+        "reason": "no peak rate (peak_rps) is declared for journey \"order_record\"",
         "provenance": {
           "kind": "derived",
           "source": "template-fixture"
@@ -124,7 +124,7 @@
   "baseline": {
     "summary": {
       "state": "not_assessable",
-      "reason": "the baseline of 2 declared journey(s) could not be decided: [checkout (Blocked at aws_lambda_function.api (capability_check): service aws_lambda_function.api (capability_level CONFIGURATION) does not reach REQUEST_SIMULATION) order_record (Blocked at aws_lambda_function.api (capability_check): service aws_lambda_function.api (capability_level CONFIGURATION) does not reach REQUEST_SIMULATION)]",
+      "reason": "whether every declared journey flows without a fault is not known: journey \"checkout\" (Could not be checked at aws_lambda_function.api: the network traffic of aws_lambda_function.api is not modelled); journey \"order_record\" (Could not be checked at aws_lambda_function.api: the network traffic of aws_lambda_function.api is not modelled)",
       "provenance": {
         "kind": "derived",
         "source": "template-fixture"
@@ -135,13 +135,13 @@
         "journey_id": "checkout",
         "status": "not_assessable",
         "baseline_blocked_at": "aws_lambda_function.api",
-        "baseline_reason": "Blocked at aws_lambda_function.api (capability_check): service aws_lambda_function.api (capability_level CONFIGURATION) does not reach REQUEST_SIMULATION"
+        "baseline_reason": "Could not be checked at aws_lambda_function.api: the network traffic of aws_lambda_function.api is not modelled"
       },
       {
         "journey_id": "order_record",
         "status": "not_assessable",
         "baseline_blocked_at": "aws_lambda_function.api",
-        "baseline_reason": "Blocked at aws_lambda_function.api (capability_check): service aws_lambda_function.api (capability_level CONFIGURATION) does not reach REQUEST_SIMULATION"
+        "baseline_reason": "Could not be checked at aws_lambda_function.api: the network traffic of aws_lambda_function.api is not modelled"
       }
     ]
   }

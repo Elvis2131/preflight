@@ -1,0 +1,14 @@
+# Named groups of services that several facts share. A group is a shorthand: the loader expands it, so a member
+# that should not be there is a wrong fact about every connection that uses the group.
+groups:
+  - name: load_balancer_targets
+    meaning: Servers and containers a load balancer can register as targets, by instance ID or by IP address.
+    members:
+      - aws_autoscaling_group
+      - aws_ecs_service
+      - aws_ecs_task_definition
+      - aws_eks_cluster
+      - aws_eks_fargate_profile
+      - aws_eks_node_group
+      - aws_instance
+      - aws_service:fargate

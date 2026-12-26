@@ -149,7 +149,7 @@ func evaluateCondition(cond map[string]any, ctx map[string]string) (conditionOut
 	for _, op := range operators {
 		keys, ok := toStringKeyedMapOK(cond[op])
 		if !ok {
-			return conditionIndeterminate, fmt.Sprintf("condition operator %q has a non-object value, which this engine does not evaluate", op)
+			return conditionIndeterminate, fmt.Sprintf("condition operator %q has a non-object value, which is not evaluated", op)
 		}
 		if !supportedConditionOperators[op] {
 			// Name one representative key so the reason is concrete, not just the
@@ -529,7 +529,7 @@ func statementLabel(stmt PolicyStatement) string {
 	if stmt.Sid != "" {
 		return stmt.Sid
 	}
-	return "<no Sid>"
+	return "without a Sid"
 }
 
 // EvaluateIAMRequest answers req against PrincipalID's identity policies (union of
@@ -545,17 +545,17 @@ func EvaluateIAMRequest(ir *IR, req IAMRequest, prov Provenance) IAMEvaluationRe
 
 	principal, ok := byID[req.PrincipalID]
 	if !ok {
-		return notAssessableResult(fmt.Sprintf("principal %q does not exist in this IR", req.PrincipalID), prov)
+		return notAssessableResult(fmt.Sprintf("the identity %q is not in the design", req.PrincipalID), prov)
 	}
 	if principal.Type != NodeTypeIdentity {
-		return notAssessableResult(fmt.Sprintf("principal %q is not an identity node (type %q)", req.PrincipalID, principal.Type), prov)
+		return notAssessableResult(fmt.Sprintf("%q is not an identity, such as an IAM role, so it holds no permissions to check", req.PrincipalID), prov)
 	}
 
 	// PC-157: an identity policy ingest could not read (not a static value, malformed, or defined outside
 	// the bundle) could hold any statement, including an explicit Deny, so no decision about this
 	// principal is safe: not_assessable, naming each, never an implicit "grants nothing".
 	if unread := stringList(principal.RawAttributes["unresolved_identity_policies"]); len(unread) > 0 {
-		return notAssessableResult(fmt.Sprintf("principal %q has identity policies that could not be read: %s", req.PrincipalID, strings.Join(unread, "; ")), prov)
+		return notAssessableResult(fmt.Sprintf("the identity %q has policies that could not be read: %s", req.PrincipalID, strings.Join(unread, "; ")), prov)
 	}
 
 	var candidates []candidateStatement
@@ -570,12 +570,12 @@ func EvaluateIAMRequest(ir *IR, req IAMRequest, prov Provenance) IAMEvaluationRe
 	if req.ResourceID != "" {
 		resourceNode, ok := byID[req.ResourceID]
 		if !ok {
-			return notAssessableResult(fmt.Sprintf("resource %q does not exist in this IR", req.ResourceID), prov)
+			return notAssessableResult(fmt.Sprintf("%q is not in the design", req.ResourceID), prov)
 		}
 		// PC-158: a resource-based policy ingest could not read may hold an explicit Deny (or an Allow), so no
 		// decision about this resource is safe.
 		if unread := UnresolvedInputs(resourceNode, AffectsResourcePolicy); len(unread) > 0 {
-			return notAssessableResult(fmt.Sprintf("resource %q has a resource-based policy that could not be read: %s", req.ResourceID, strings.Join(unread, "; ")), prov)
+			return notAssessableResult(fmt.Sprintf("%q has a resource policy that could not be read: %s", req.ResourceID, strings.Join(unread, "; ")), prov)
 		}
 		if resourceNode.IAMResourcePolicy != nil {
 			for _, stmt := range resourceNode.IAMResourcePolicy.Statements {
@@ -608,13 +608,13 @@ func EvaluateAssumeRole(ir *IR, req IAMAssumeRoleRequest, prov Provenance) IAMEv
 		}
 	}
 	if role == nil {
-		return notAssessableResult(fmt.Sprintf("role %q does not exist in this IR", req.RoleID), prov)
+		return notAssessableResult(fmt.Sprintf("the role %q is not in the design", req.RoleID), prov)
 	}
 	if role.Type != NodeTypeIdentity {
-		return notAssessableResult(fmt.Sprintf("role %q is not an identity node (type %q)", req.RoleID, role.Type), prov)
+		return notAssessableResult(fmt.Sprintf("%q is not a role", req.RoleID), prov)
 	}
 	if role.IAMTrustPolicy == nil {
-		return notAssessableResult(fmt.Sprintf("role %q has no trust policy captured in this IR", req.RoleID), prov)
+		return notAssessableResult(fmt.Sprintf("the design does not show a trust policy for the role %q", req.RoleID), prov)
 	}
 
 	var candidates []candidateStatement

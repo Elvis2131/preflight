@@ -57,6 +57,10 @@ resource "aws_security_group" "b" {
   vpc_id = aws_vpc.b.id
   %SG%
 }
+resource "aws_eks_node_group" "app" {
+  cluster_name = aws_eks_cluster.app.name
+  subnet_ids   = [aws_subnet.a.id]
+}
 resource "aws_eks_cluster" "app" {
   vpc_config {
     subnet_ids         = [aws_subnet.a.id]

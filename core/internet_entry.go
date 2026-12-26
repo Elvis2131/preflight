@@ -104,6 +104,9 @@ func subnetRouteTable(ir *IR, subnetID string) (tableID, unknown string) {
 	if sn, ok := findNode(ir, subnetID); ok && len(UnresolvedInputs(sn, AffectsRouting)) > 0 {
 		return "", "a route table association for " + subnetID + " could not be read, so its routes are unknown"
 	}
+	if several := severalRouteTables(ir, subnetID); several != "" {
+		return "", several
+	}
 	id, ok := explicitRouteTable(ir, subnetID)
 	if !ok {
 		id, _, ok = resolveSubnetRouteTable(ir, subnetID)
@@ -249,7 +252,7 @@ func placedSubnets(ir *IR, id string) (subnets []string, unknown string) {
 	return subnets, ""
 }
 
-// isSubnet recognises a subnet the way resolveSubnetID does: by its role, or by having a route table.
+// isSubnet recognises a subnet by its role, or by having a route table. Never by a provider's naming.
 func isSubnet(ir *IR, id string) bool {
 	if n, ok := findNode(ir, id); ok && n.RawAttributes["network_role"] == "subnet" {
 		return true

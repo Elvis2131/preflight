@@ -481,11 +481,12 @@ func readme(doc core.CanvasDocument, m Meta, r Repo, vars []variable) []byte {
 	b.WriteString("| Component | Service |\n|---|---|\n")
 	nodes := append([]core.CanvasNode(nil), doc.Nodes...)
 	sort.Slice(nodes, func(i, j int) bool { return nodes[i].ID < nodes[j].ID })
-	omitted := map[string]bool{}
+	omitted, names := map[string]bool{}, map[string]string{}
 	for _, o := range r.Omitted {
 		omitted[o.NodeID] = true
 	}
 	for _, n := range nodes {
+		names[n.ID] = firstNonEmpty(n.Label, n.ID)
 		if omitted[n.ID] {
 			continue
 		}
@@ -505,7 +506,7 @@ func readme(doc core.CanvasDocument, m Meta, r Repo, vars []variable) []byte {
 	if len(r.Omitted) > 0 {
 		b.WriteString("## Not included\n\nThese parts of the design could not be generated yet and are NOT in this repository:\n\n")
 		for _, o := range r.Omitted {
-			fmt.Fprintf(&b, "- `%s`%s: %s\n", o.NodeID, optional(o.ServiceID), o.Reason)
+			fmt.Fprintf(&b, "- %s (`%s`): %s\n", mdEscape(names[o.NodeID]), o.NodeID, o.Reason)
 		}
 		b.WriteString("\n")
 	}
@@ -538,13 +539,6 @@ func firstNonEmpty(a, b string) string {
 		return a
 	}
 	return b
-}
-
-func optional(s string) string {
-	if s == "" {
-		return ""
-	}
-	return " (" + s + ")"
 }
 
 func mdEscape(s string) string { return strings.NewReplacer("|", "\\|", "\n", " ").Replace(s) }
