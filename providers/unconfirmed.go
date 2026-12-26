@@ -106,13 +106,13 @@ func nowUnknown(was, is core.ServiceCatalogue, q, open core.ConnectionQuestion, 
 	var unknown []string
 	for _, purpose := range append([]string{""}, core.ConnectionUses()...) {
 		q.Purpose, open.Purpose = purpose, purpose
-		before := core.CheckConnection(was, q)
+		before := core.CheckConnectionWithoutHint(was, q)
 		if q.Edge == core.EdgeTypeAuthenticatesVia && purpose == "" && before.Verdict == core.ConnectionNotTraffic {
 			break // nothing was documented for any purpose, and taking a fact away documents nothing
 		}
-		after := core.CheckConnection(is, q)
+		after := core.CheckConnectionWithoutHint(is, q)
 		maybeListed := after.Verdict == core.ConnectionNoDocumentedPath && (listTo.has(purpose) || listFrom.has(purpose))
-		if maybeListed || !sameClaim(before, after) || (settingLost && !sameClaim(before, core.CheckConnection(is, open))) {
+		if maybeListed || !sameClaim(before, after) || (settingLost && !sameClaim(before, core.CheckConnectionWithoutHint(is, open))) {
 			unknown = append(unknown, purpose)
 		}
 	}

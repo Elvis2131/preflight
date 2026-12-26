@@ -121,31 +121,47 @@ func CheckConnection(cat ServiceCatalogue, q ConnectionQuestion) ConnectionCheck
 			return known
 		}
 	}
-	out := checkConnection(cat, q)
-	out.Provenance = NewProvenance(KindDerived, fmt.Sprintf("connection_check:%s->%s", q.Source.ServiceID, q.Target.ServiceID))
+	out, e := weighConnection(cat, q)
+	if e != nil {
+		out.Hint = e.hint(out.Verdict)
+	}
+	out.Provenance = connectionProvenance(q)
 	if cat.asked != nil {
 		cat.asked[key] = out
 	}
 	return out
 }
 
-func checkConnection(cat ServiceCatalogue, q ConnectionQuestion) ConnectionCheck {
+// CheckConnectionWithoutHint gives the same answer, but for its Hint, which is empty. Looking for a hint is a third of the
+// work, and who compares many answers with each other does not read it.
+func CheckConnectionWithoutHint(cat ServiceCatalogue, q ConnectionQuestion) ConnectionCheck {
+	out, _ := weighConnection(cat, q)
+	out.Provenance = connectionProvenance(q)
+	return out
+}
+
+func connectionProvenance(q ConnectionQuestion) Provenance {
+	return NewProvenance(KindDerived, "connection_check:"+q.Source.ServiceID+"->"+q.Target.ServiceID)
+}
+
+// weighConnection gives the answer, and what can look for its hint when there may be one.
+func weighConnection(cat ServiceCatalogue, q ConnectionQuestion) (ConnectionCheck, *connectionEvaluation) {
 	switch q.Edge {
 	case EdgeTypeDependsOn:
-		return notTraffic("This arrow says one part needs another. It does not carry traffic.")
+		return notTraffic("This arrow says one part needs another. It does not carry traffic."), nil
 	case EdgeTypeContainedIn:
-		return notTraffic("This arrow says one part sits inside another. It does not carry traffic.")
+		return notTraffic("This arrow says one part sits inside another. It does not carry traffic."), nil
 	case EdgeTypeRoutesTo, EdgeTypeReadsWrites, EdgeTypeAuthenticatesVia, EdgeTypeReplicatesTo:
 	default:
-		return cannotSay(fmt.Sprintf("Preflight does not know the connection type %q.", string(q.Edge)))
+		return cannotSay(fmt.Sprintf("Preflight does not know the connection type %q.", string(q.Edge))), nil
 	}
 	if q.Purpose != "" && !slices.Contains(connectionUses, q.Purpose) {
-		return cannotSay(fmt.Sprintf("Preflight does not know the connection purpose %q.", q.Purpose))
+		return cannotSay(fmt.Sprintf("Preflight does not know the connection purpose %q.", q.Purpose)), nil
 	}
 	purpose := q.Purpose
 	if q.Edge == EdgeTypeReplicatesTo {
 		if purpose != "" && purpose != useReplication {
-			return cannotSay(fmt.Sprintf("The arrow is drawn as replication, but its purpose is %s. Choose one.", useWords(purpose)))
+			return cannotSay(fmt.Sprintf("The arrow is drawn as replication, but its purpose is %s. Choose one.", useWords(purpose))), nil
 		}
 		purpose = useReplication
 	}
@@ -156,7 +172,7 @@ func checkConnection(cat ServiceCatalogue, q ConnectionQuestion) ConnectionCheck
 	specificOnly := q.Edge == EdgeTypeAuthenticatesVia || (srcOK && src.Role != "") || (dstOK && dst.Role != "")
 	if !specificOnly {
 		if msg := unknownEnds(q, srcOK, dstOK); msg != "" {
-			return cannotSay(msg)
+			return cannotSay(msg), nil
 		}
 	}
 
@@ -168,13 +184,13 @@ func checkConnection(cat ServiceCatalogue, q ConnectionQuestion) ConnectionCheck
 		results[i] = e.judge(w)
 	}
 	if specificOnly && !slices.ContainsFunc(results, func(r connectionResult) bool { return r.verdict != ConnectionNotTraffic }) {
-		return notTraffic(e.notTrafficReason(srcOK, dstOK))
+		return notTraffic(e.notTrafficReason(srcOK, dstOK)), nil
 	}
 	out := e.combine(worlds, results)
-	if out.Verdict != ConnectionNotTraffic {
-		out.Hint = e.hint(out.Verdict)
+	if out.Verdict == ConnectionNotTraffic {
+		return out, nil
 	}
-	return out
+	return out, &e
 }
 
 func notTraffic(reason string) ConnectionCheck {
