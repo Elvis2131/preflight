@@ -4,14 +4,12 @@
 // The request comes from the internet, so the load balancer first needs a public subnet: until it has
 // one, the server says it cannot tell whether the internet reaches it. Its type is set because the types take
 // different traffic: only a Network Load Balancer takes any TCP port.
-import { open, check, done, flowOf, testDesign, tool, openWorkload, addPath } from "./lib.mjs";
+import { open, check, done, flowOf, testDesign, tool, openWorkload, addPath, projectDetails } from "./lib.mjs";
 
 const { page, close } = await open();
+await projectDetails(page, { name: "checkout-svc", importance: "tier1" });
 const form = await openWorkload(page, "targets");
-await form.getByLabel("Name", { exact: true }).fill("checkout-svc");
-await form.getByLabel("Business importance", { exact: true }).selectOption("tier1");
 await form.getByLabel("Data classification", { exact: true }).fill("PCI");
-await form.getByLabel("Region", { exact: true }).selectOption("eu-west-1");
 
 async function drag(serviceID, group, x, y) {
   const card = page.locator(`[data-service="${serviceID}"]`);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arrange, arrangeServices, openView, switchView } from "./arrange";
+import { arrange, arrangedWith, arrangeServices, openView, switchView } from "./arrange";
 import { boxesUnder, CONTAINER_SIZE, overlaps, rectOf } from "./containment";
 import { summaryOf } from "./placement";
 import { serialize } from "./serialize";
@@ -76,5 +76,48 @@ describe("the two views of one design", () => {
     const placed = nodes.map((n, i) => ({ ...n, position: { x: i * 300, y: 40 } }));
     expect(at(switchView(placed, edges, true, never))).toEqual(at(placed));
     expect(at(switchView(switchView(placed, edges, false, never), edges, true, never))).toEqual(at(placed));
+  });
+});
+
+describe("a drawing that got something new", () => {
+  const zone = (id: string, az: string) => { const n = part(id, "aws_subnet", "network_boundary"); return { ...n, data: { ...n.data, availabilityZone: az } }; };
+  // Drawn as public, private and database: the order of the alphabet is another one.
+  const boxes = [part("vpc", "aws_vpc", "network_boundary"), zone("Public A", "a"), zone("Public B", "b"), zone("Private A", "a"), zone("Private B", "b"), zone("Database A", "a"), zone("Database B", "b")];
+  const inVPC = boxes.slice(1).map((n) => line(n.id, "vpc", "contained_in"));
+  const before = { nodes: openView(boxes, inVPC, true, never).nodes, edges: inVPC };
+  const next = { nodes: [...before.nodes, part("app", "aws_instance", "compute", 900, 900)], edges: [...inVPC, line("app", "Private B", "contained_in")] };
+  const row = (list: ServiceNode[]) => ["Public", "Private", "Database"].map((kind) => ["A", "B"].map((z) => rectOf(list.find((n) => n.id === `${kind} ${z}`)!)));
+
+  it("keeps its rows in line, in the order they were drawn, when nobody moved anything by hand", () => {
+    const laid = arrangedWith(next, before, never)!;
+    for (const [a, b] of row(laid)) expect([a.y, a.h]).toEqual([b.y, b.h]);
+    const tops = row(laid).map(([a]) => a.y);
+    expect(tops).toEqual([...tops].sort((a, b) => a - b));
+    expect(boxesUnder(laid.find((n) => n.id === "app")!, laid).subnets).toEqual(["Private B"]);
+    expect(arrangedWith(next, { ...before, nodes: laid.filter((n) => n.id !== "app") }, never), "its rows are higher now than without the service").toBeNull();
+  });
+
+  it("has a database of two zones under the server that writes to it, in the same row of subnets", () => {
+    const flow = [...inVPC, line("app", "Private A", "contained_in"), line("db", "Private A", "contained_in"), line("db", "Private B", "contained_in"), line("app", "db", "routes_to")];
+    const y = (id: string) => arrange([...boxes, part("db", "aws_db_instance", "managed_database"), part("app", "aws_instance", "compute")], flow, true, never).find((n) => n.id === id)!.position.y;
+    expect(y("app")).toBeLessThan(y("db"));
+  });
+
+  it("keeps what was put there first on top while no arrow says who calls whom", () => {
+    const inBoxes = [...inVPC, line("app", "Private A", "contained_in"), line("db", "Private A", "contained_in"), line("db", "Private B", "contained_in")];
+    const app = part("app", "aws_instance", "compute"), db = part("db", "aws_db_instance", "managed_database");
+    const order = (services: ServiceNode[], edges = inBoxes) => arrange([...boxes, ...services], edges, true, never).filter((n) => services.some((s) => s.id === n.id)).sort((a, b) => a.position.y - b.position.y).map((n) => n.id);
+    expect(order([app, db])).toEqual(["app", "db"]);
+    expect(order([db, app])).toEqual(["db", "app"]);
+    expect(order([db, app], [...inBoxes, line("app", "db", "routes_to")]), "an arrow decides").toEqual(["app", "db"]);
+  });
+
+  it("is left as it is when somebody moved a part", () => {
+    const moved = before.nodes.map((n) => n.id === "Public A" ? { ...n, position: { x: n.position.x + 5, y: n.position.y } } : n);
+    expect(arrangedWith(next, { ...before, nodes: moved }, never)).toBeNull();
+  });
+
+  it("is left as it is without a VPC or a subnet on it", () => {
+    expect(arrangedWith({ nodes, edges }, { nodes: nodes.slice(1), edges: [] }, never)).toBeNull();
   });
 });

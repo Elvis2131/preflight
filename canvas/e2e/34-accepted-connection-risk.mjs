@@ -20,10 +20,9 @@ const call = async (method, path, body) => {
 
 // The session of the page, with a design that has the warning as its newest version.
 await loadTemplate(page, "simple-aws-network");
-await mode(page, "simulate");
 const posted = page.waitForRequest((r) => r.method() === "POST" && /\/sessions\/[^/]+\/test$/.test(r.url()));
 const ran = page.waitForResponse((r) => r.url().endsWith("/simulate"));
-await page.getByTestId("run-baseline").click();
+await mode(page, "simulate"); // the step tests by itself
 const path = new URL((await posted).url()).pathname.replace(/\/test$/, "");
 await ran;
 const assessed = await call("POST", `${path}/canvas`, { canvas: design("mysql"), workload });

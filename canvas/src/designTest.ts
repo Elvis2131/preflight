@@ -1,6 +1,6 @@
 import type { CheckedConnection, CheckedPath, CheckedPort, DerivedConnection, DesignTestResponse, HopStatus, JourneyFlowResult, JourneyHopFlow, NetworkAnswer } from "./api";
 import { connectionWords, type ConnectionWords } from "./connectionWords";
-import { plainNames, splitReason, type Tone } from "./simulationLabels";
+import { plainNames, splitReason } from "./simulationLabels";
 import { providerOf } from "./sourcePages";
 
 // Words and order for the answers of POST /sessions/{id}/test. The server decided every one of them; this only puts
@@ -19,6 +19,10 @@ export const withAccepted = (r: DesignTestResponse, drawn: Map<string, DerivedCo
 
 // The server lists connections by edge, so equal answers keep that order.
 export const worstFirst = (connections: CheckedConnection[]) => [...connections].sort((a, b) => place(a.status) - place(b.status));
+
+// The two services an answer is about. Two arrows drawn through a private endpoint are about one call.
+export const endsOf = (c: CheckedConnection): { from: string; to: string } => c.call ?? c;
+export const joins = (c: CheckedConnection, from: string, to: string) => c.from === from && c.to === to || c.call?.from === from && c.call.to === to;
 
 // Where traffic is known to stop, as against where nobody knows.
 const STOPS: readonly HopStatus[] = ["blocked", "no_documented_way", "not_supported"];
@@ -46,63 +50,11 @@ export const serverText = (text: string, names: Names) => asSentence(plainNames(
 // The server starts a reason with the answer and the place, which the page already shows.
 const withoutPlace = (reason: string) => splitReason(reason).why;
 
-const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
-// "1 connection has no documented way." The first sentence says what is counted, the rest only count.
-function countSentence(status: HopStatus, n: number, first: boolean, accepted: number): string {
-  const what = (one: string, many: string) => first ? count(n, `connection ${one}`, `connections ${many}`) : count(n, one, many);
-  switch (status) {
-    case "not_supported": return `${what("is not supported", "are not supported")}.`;
-    case "no_documented_way": return `${what("has no documented way", "have no documented way")}${!accepted ? "" : accepted === n ? " (accepted)" : ` (${accepted} accepted)`}.`;
-    case "blocked": return `${what("is blocked", "are blocked")}.`;
-    case "works": return `${what("works", "work")}.`;
-    case "makes_sense_network_not_checked": return `${what("makes sense, but its network was not checked", "make sense, but their network was not checked")}.`;
-    default: return `${what("couldn't be checked", "couldn't be checked")}.`;
-  }
-}
-
-// Problems, then what works, then what is not known.
-const HEADLINE_ORDER: readonly HopStatus[] = ["not_supported", "no_documented_way", "blocked", "works", "makes_sense_network_not_checked", "could_not_check"];
-
-export interface Headline { text: string; tone: Tone }
-
-export function headline(r: DesignTestResponse): Headline {
-  const total = r.connections.length;
-  if (r.status === "all_connections_work") return { text: total === 1 ? "The connection works." : `All ${total} connections work.`, tone: "ok" };
-  const fallbacks = r.journey_fallbacks ?? [], described = [...r.journeys, ...fallbacks];
-  const stops = described.filter((j) => !j.Flows && !j.NotAssessable), stopped = stops.length;
-  const unsure = (fallback: boolean) => (j: JourneyFlowResult) => j.NotAssessable || !!lookupNote(r, j, fallback);
-  const unknown = r.journeys.filter(unsure(false)).length + fallbacks.filter(unsure(true)).length;
-  // A missing document is a warning. Red is for what the network or AWS refuses.
-  const tone: Tone = r.status !== "problems_found" ? "unknown" : r.counts.blocked + r.counts.not_supported > 0 || stops.some((j) => journeyWords(j).tone === "bad") ? "bad" : "warn";
-  if (total === 0) return { text: `No connection to test.${arrowsNotChecked(r)}`, tone };
-  const accepted = r.connections.filter((c) => c.accepted).length;
-  // An answer this page does not know is counted as not checked.
-  const known = HEADLINE_ORDER.reduce((n, s) => n + (r.counts[s] ?? 0), 0);
-  const counts = { ...r.counts, could_not_check: (r.counts.could_not_check ?? 0) + Math.max(0, total - known) };
-  const parts = HEADLINE_ORDER.filter((s) => counts[s] > 0).map((s, i) => countSentence(s, counts[s], i === 0, accepted));
-
-  // Only when the connections do not already say that something is wrong, or not known.
-  const allWork = r.counts.works === total;
-  if (stopped > 0) parts.push(`${count(stopped, "traffic path you described doesn't", "traffic paths you described don't")} get through.`);
-  if (allWork && unknown > 0) parts.push(`${count(unknown, "traffic path you described", "traffic paths you described")} couldn't be checked.`);
-  if (allWork && stopped + unknown === 0) {
-    const paths = r.paths.filter((p) => p.stopped_at).length;
-    if (paths > 0) parts.push(`${count(paths, "path", "paths")} couldn't be checked from start to end.`);
-    else if (r.not_checked_as_traffic.length > 0) parts.push(arrowsNotChecked(r).trim());
-    else parts.push("Not everything could be checked.");
-  }
-  return { text: parts.join(" "), tone };
-}
-
-function arrowsNotChecked(r: DesignTestResponse): string {
-  const n = r.not_checked_as_traffic.length;
-  return n === 0 ? "" : ` ${count(n, "arrow was", "arrows were")} not checked as traffic.`;
-}
-
 // Why a connection has its answer, in one or two sentences. When the two services do not go together, or nobody knows
 // whether they do, that is the reason; otherwise it is the network.
 export function connectionReason(c: CheckedConnection, names: Names): string {
+  // Without an answer, the server says what is missing for one.
+  if (c.gap) return serverText(c.gap.reason, names);
   const verdict = c.check?.verdict;
   if (c.check && verdict !== "possible" && (verdict !== "not_traffic" || c.network.step === "port")) return serverText(c.check.reason, names);
   if (openerIsMissing(c)) return "The network answer depends on what this connection is for, and the design does not say.";
@@ -132,7 +84,7 @@ export const pathName = (nodes: string[], names: Names) => nodes.map((id) => nam
 
 // The connection a path stops at, when that connection has the same answer.
 export const stopOf = (p: CheckedPath, connections: CheckedConnection[]) => p.stopped_at
-  ? connections.find((c) => c.from === p.nodes[p.nodes.indexOf(p.stopped_at!) - 1] && c.to === p.stopped_at && c.status === p.status) : undefined;
+  ? connections.find((c) => joins(c, p.nodes[p.nodes.indexOf(p.stopped_at!) - 1], p.stopped_at!) && c.status === p.status) : undefined;
 
 // Where a path stops. The reason follows only when the connection it stops at does not already give it.
 export function pathReason(p: CheckedPath, connections: CheckedConnection[], names: Names): string {
@@ -169,7 +121,7 @@ export function pathReplay(id: string, p: CheckedPath, connections: CheckedConne
   const hops: JourneyHopFlow[] = [];
   for (let i = 1; i < p.nodes.length; i++) {
     const [from, to] = [p.nodes[i - 1], p.nodes[i]];
-    const drawn = connections.filter((c) => c.from === from && c.to === to);
+    const drawn = connections.filter((c) => joins(c, from, to));
     const c = worstFirst(drawn).at(-1);
     const here = p.stopped_at === to;
     if (!c && !here) continue; // a name is looked up there, and no traffic is sent to it
@@ -183,4 +135,12 @@ export function pathReplay(id: string, p: CheckedPath, connections: CheckedConne
   const passes = p.status === "works";
   return { JourneyID: id, Flows: passes, Hops: hops, ReachedByGroup: [], BlockedAt: p.stopped_at ?? "", BlockedReason: p.reason ?? "",
     ...(passes || STOPS.includes(p.status) ? {} : { NotAssessable: true }) };
+}
+
+// The same path along the arrows of the drawing: a step nobody drew directly takes the two arrows through its private
+// endpoint, both at once.
+export function alongArrows(flow: JourneyFlowResult, connections: CheckedConnection[]): JourneyFlowResult {
+  const through = (h: JourneyHopFlow) => connections.some((c) => c.from === h.From && c.to === h.To) ? undefined : connections.find((c) => joins(c, h.From, h.To))?.call?.through;
+  if (!flow.Hops?.some(through)) return flow;
+  return { ...flow, Hops: flow.Hops.flatMap((h) => { const part = through(h); return part ? [{ ...h, To: part }, { ...h, From: part }] : [h]; }) };
 }

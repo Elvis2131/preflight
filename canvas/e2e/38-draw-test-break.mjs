@@ -1,6 +1,6 @@
 // The three steps as one piece of work: what is accepted, typed or missing in the results shows in the drawing and in
-// the Workload drawer, and the other way round. And nothing of an old design is left after an edit, a load or a clear.
-import { open, check, done, mode, drop, connect, placeIn, tool, testDesign, loadTemplate, openWorkload, select } from "./lib.mjs";
+// the drawer Traffic and limits, and the other way round. And nothing of an old design is left after an edit, a load or a clear.
+import { open, check, checkOnePath, done, mode, drop, connect, placeIn, tool, testDesign, loadTemplate, openWorkload, select, workloadDrawer } from "./lib.mjs";
 
 const { page, close } = await open();
 const text = async (locator) => (await locator.innerText()).trim();
@@ -9,7 +9,7 @@ const headline = page.getByTestId("test-headline");
 const chips = page.locator(".tested-chip");
 const chipWords = async () => (await chips.allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()).join("|");
 const dialog = page.getByRole("dialog");
-const drawer = page.getByRole("complementary", { name: "Workload" });
+const drawer = workloadDrawer(page);
 const saved = async () => {
   const toggle = async () => { for (const id of ["more-tools", "canvas-json-toggle"]) await page.getByTestId(id).dispatchEvent("click"); };
   await toggle();
@@ -18,7 +18,7 @@ const saved = async () => {
   return doc;
 };
 
-// ---- a design without a name or a region ------------------------------------------------------------------------
+// ---- the database that sends to a table ------------------------------------------------------------------------
 await drop(page, "dns", "aws_route53_record", 700, 120);
 const rds = await drop(page, "managed_database", "aws_db_instance", 300, 150);
 const table = await drop(page, "managed_database", "aws_dynamodb_table", 300, 500);
@@ -26,42 +26,35 @@ await page.locator(".react-flow__pane").click({ position: { x: 12, y: 12 } });
 await tool(page, "arrange-canvas");
 await page.waitForTimeout(600);
 await connect(page, rds, table);
-await page.locator(".toolbar-test-action").click();
-const ask = results.getByRole("button", { name: "Open Workload" }).first();
-await ask.waitFor();
-await ask.click();
-check("what is missing opens Workload at the field to fill in", await drawer.getByLabel("Name", { exact: true }).evaluate((e) => e === document.activeElement));
-await drawer.getByLabel("Name", { exact: true }).fill("Orders");
-await page.locator(".toolbar-test-action").click();
-await ask.waitFor();
-await ask.click();
-check("and the next thing at its own field", await drawer.getByLabel("Region", { exact: true }).evaluate((e) => e === document.activeElement));
-await drawer.getByLabel("Region", { exact: true }).selectOption("eu-west-1");
-await page.getByLabel("Close workload").click();
 
 // ---- the results open the card, and accept there -------------------------------------------------------------------
 await testDesign(page);
 const row = page.locator('.test-row[data-status="no_documented_way"]');
 const arrow = page.locator(".react-flow__edge");
-await row.getByRole("button", { name: "Open connection" }).click();
+const moreOf = async (line) => { // presses the line of a connection, and opens the rest of its answer
+  if ((await line.getAttribute("data-open")) !== "true") await line.locator(".test-row-head").click();
+  const more = line.getByTestId("more-about");
+  if ((await more.getAttribute("open")) === null) await more.locator("> summary").click();
+};
+await page.getByTestId("test-to-fix").getByRole("button", { name: "Change this arrow" }).click();
 await page.getByTestId("connection-answer").filter({ hasText: "No documented way" }).waitFor();
 await page.waitForTimeout(600);
 const beside = await dialog.boundingBox(), services = await Promise.all([rds, table].map((id) => page.locator(`.react-flow__node[data-id="${id}"]`).boundingBox()));
-check("Open connection shows the card beside the arrow, not over its services", services.every((s) => s.x + s.width <= beside.x || beside.x + beside.width <= s.x || s.y + s.height <= beside.y || beside.y + beside.height <= s.y)
+check("Change this arrow shows the card beside the arrow, not over its services", services.every((s) => s.x + s.width <= beside.x || beside.x + beside.width <= s.x || s.y + s.height <= beside.y || beside.y + beside.height <= s.y)
   && Math.min(...services.map((s) => Math.min(Math.abs(beside.x - s.x - s.width), Math.abs(s.x - beside.x - beside.width)))) < 60, JSON.stringify([beside, ...services]));
 await page.keyboard.press("Escape");
 check("closing it gives the keyboard back to the arrow", (await dialog.count()) === 0 && await arrow.evaluate((e) => e === document.activeElement));
 
 await mode(page, "simulate");
+await moreOf(row);
 await row.getByRole("button", { name: "Accept this warning…" }).click();
 await row.getByLabel("Your name").fill("Ada");
 await row.getByLabel("Why is it fine?").fill("Our own job copies the rows.");
 await row.getByRole("button", { name: "Accept warning" }).click();
-await row.getByTestId("accepted-warning").waitFor({ state: "detached" }).catch(() => undefined);
-await row.filter({ hasText: "No documented way (accepted by Ada)" }).waitFor();
-check("a warning accepted in the results reads as accepted there", /Accepted warning\s+Ada on \d+ \w+ \d{4}: Our own job copies the rows\. It is still a warning\./.test(await text(row)), await text(row));
-check("and in the headline", (await text(headline)) === "1 connection has no documented way (accepted)." && (await headline.getAttribute("data-tone")) === "warn", await text(headline));
-check("and on the arrow", (await chipWords()) === "No documented way (accepted by Ada)", await chipWords());
+await row.locator(".test-row-head").filter({ hasText: "Accepted" }).waitFor();
+check("a warning accepted in the results reads as accepted there", /Ada accepted this warning on \d+ \w+ \d{4}: Our own job copies the rows\. It is still a warning\./.test(await text(row)), await text(row));
+check("and in the headline, with nothing left to fix", (await text(headline)) === "Works, with 1 warning you accepted" && (await headline.getAttribute("data-tone")) === "warn" && (await page.getByTestId("test-to-fix").count()) === 0, await text(headline));
+check("and on the arrow", (await chipWords()) === "Accepted", await chipWords());
 check("never as a pass", (await results.locator('.test-headline[data-tone="ok"], .test-row-head .answer[data-tone="ok"]').count()) === 0 && (await page.locator('.tested-chip[data-tone="ok"]').count()) === 0);
 await mode(page, "design");
 check("the drawing says the same", (await page.locator('.arrow-mark[data-kind="accepted"]').innerText()).trim() === "Accepted");
@@ -71,7 +64,7 @@ await page.getByTestId("accepted-warning").getByRole("button", { name: "Withdraw
 await page.locator('.arrow-mark[data-kind="warning"]').waitFor();
 await page.keyboard.press("Escape");
 await mode(page, "simulate");
-check("taking it back in the drawing takes it back in the results", (await text(headline)) === "1 connection has no documented way." && (await chipWords()) === "No documented way", await text(headline));
+check("taking it back in the drawing takes it back in the results", (await text(headline)) === "1 thing to fix" && (await chipWords()) === "Undocumented", await text(headline));
 
 // ---- a port stated in the results --------------------------------------------------------------------------------------
 await mode(page, "design");
@@ -79,21 +72,25 @@ await loadTemplate(page, "three-tier-vpc");
 // Nobody documents a port for this one: it depends on what runs on the machine.
 const server = await drop(page, "compute", "aws_instance", 200, 200);
 await connect(page, "aws_eks_cluster.app", server);
-await placeIn(page, server, "aws_subnet.private_a", "aws_security_group.app");
+// The group of the load balancer lets one port in, and nobody says that it is the one. The group of the app is let into the database.
+await placeIn(page, server, "aws_subnet.private_a", "aws_security_group.lb");
+await page.locator(".inspector-panel").getByRole("combobox", { name: "Assign Security groups", exact: true }).selectOption("aws_security_group.app");
 await testDesign(page);
 const machine = page.getByTestId("test-connections").locator("> li").filter({ hasText: "→ Amazon EC2" });
-if ((await machine.getAttribute("data-open")) !== "true") await machine.locator(".test-row-head").click();
-await page.getByTestId("ask-port").fill("8080");
+await page.getByTestId("ask-port").fill("443");
 await page.getByTestId("ask-port").press("Enter");
-await machine.filter({ hasText: "8080, from the traffic path App cluster to Amazon EC2" }).waitFor();
+await page.getByTestId("ask-port").waitFor({ state: "detached" });
+await moreOf(machine);
+check("the port that was stated is the port of the connection", /443, from the traffic path App cluster to Amazon EC2/.test(await text(machine)), await text(machine));
 await mode(page, "design");
 await openWorkload(page, "traffic");
 const card = drawer.getByTestId("traffic-path").last();
-check("the port is a traffic path in Workload", (await card.getByLabel("Port", { exact: true }).inputValue()) === "8080" && /App cluster.*Amazon EC2/s.test(await text(card)), await text(card));
+check("and a traffic path in Traffic and limits", (await card.getByLabel("Port", { exact: true }).inputValue()) === "443" && /App cluster.*Amazon EC2/s.test(await text(card)), await text(card));
 await card.getByLabel(/peak/i).first().fill("20");
-await page.getByLabel("Close workload").click();
+await page.getByLabel("Close traffic and limits").click();
 await testDesign(page);
-check("and is still used after the path was edited", /8080, from the traffic path App cluster to Amazon EC2/.test(await text(machine)) || await machine.locator(".test-row-head").click().then(async () => /8080, from the traffic path App cluster to Amazon EC2/.test(await text(machine))), await text(machine));
+await moreOf(machine);
+check("and is still used after the path was edited", /443, from the traffic path App cluster to Amazon EC2/.test(await text(machine)), await text(machine));
 
 // ---- what decides a port, stated in the results ------------------------------------------------------------------------
 await mode(page, "design");
@@ -102,9 +99,15 @@ await connect(page, server, store);
 await placeIn(page, store, "aws_db_subnet_group.db", "aws_security_group.db");
 await testDesign(page);
 const toStore = page.getByTestId("test-connections").locator("> li").filter({ hasText: "Amazon EC2 → Amazon RDS" });
-if ((await toStore.getAttribute("data-open")) !== "true") await toStore.locator(".test-row-head").click();
-check("the port of a database depends on its engine: both can be said where it is asked", /Which port\? AWS uses .*5432.*Say which database engine/s.test(await text(toStore)) && (await toStore.getByTestId("ask-port").count()) === 1, await text(toStore));
-await toStore.getByLabel("Engine of Amazon RDS").selectOption("postgres");
+const asksEngine = page.getByTestId("test-to-fix").locator("> li").filter({ hasText: "Which database engine does Amazon RDS use?" });
+check("the port of a database depends on its engine: that is the one thing asked, not a port nobody knows", (await asksEngine.count()) === 1 && (await page.getByTestId("ask-port").count()) === 0, await text(results));
+await moreOf(toStore);
+check("somebody who knows the port can say that instead", (await text(toStore)).includes("Or say which port it uses") && (await toStore.getByTestId("ask-port").count()) === 1, await text(toStore));
+await asksEngine.getByRole("combobox").selectOption("postgres");
+await asksEngine.getByRole("button", { name: "Use this" }).click();
+await asksEngine.waitFor({ state: "detached" });
+await headline.waitFor();
+await moreOf(toStore);
 await toStore.filter({ hasText: "5432, AWS default" }).waitFor();
 check("a stated engine settles the port, and it reads as a default that is assumed", (await toStore.getAttribute("data-status")) === "works" && (await toStore.getByTestId("ask-port").count()) === 0, await text(toStore));
 await mode(page, "design");
@@ -115,11 +118,11 @@ await mode(page, "design");
 for (const id of ["aws_route53_record.app", "aws_lb.web"]) { await select(page, id); await page.keyboard.press("Backspace"); }
 await page.waitForTimeout(400);
 await testDesign(page);
-const missing = page.getByTestId("test-not-assessed");
-check("a design that is too small says what it needs, and keeps every answer", (await text(missing)).includes("Add an entry point (a DNS record or a load balancer)") && (await page.getByTestId("test-connections").locator("> li").count()) > 2 && (await chips.count()) > 2, await text(missing));
+const next = page.getByTestId("test-next-line");
+check("a design that is too small to break says what it needs, and keeps every answer", (await text(next)).startsWith("To see what breaks, the design needs more. Add an entry point (a DNS record or a load balancer)") && (await page.getByTestId("test-connections").locator("> li").count()) > 2 && (await chips.count()) > 2, await text(results));
 check("and is not offered to be broken", (await page.getByTestId("see-what-breaks").count()) === 0);
-await missing.getByRole("button", { name: "Go to the drawing" }).click();
-check("the way back to the drawing is one click", (await page.locator('[data-mode="design"]').getAttribute("aria-current")) !== null || (await page.locator('[data-mode="design"]').getAttribute("aria-pressed")) === "true");
+await results.getByRole("button", { name: "Go to the drawing" }).click();
+check("the way back to the drawing is one click", (await page.locator('[data-mode="design"]').getAttribute("aria-current")) === "step");
 
 // ---- a change while the test is running ----------------------------------------------------------------------------------
 let letGo;
@@ -137,7 +140,8 @@ await page.getByLabel("Name", { exact: true }).fill("Customers database");
 letGo();
 await page.waitForTimeout(900);
 await mode(page, "simulate");
-check("an answer for the design before the edit is not shown", (await text(results)) === "Design changed. Test again." && (await chips.count()) === 0, await text(results));
+await headline.waitFor();
+check("an answer for the design before the edit is not shown: the step tests the design as it is now", (await text(results)).includes("Customers database") && !(await text(results)).includes("Database (Multi-AZ)"), await text(results));
 
 await testDesign(page);
 await mode(page, "design");
@@ -147,9 +151,10 @@ await loadTemplate(page, "simple-aws-network");
 letGo();
 await page.waitForTimeout(900);
 await mode(page, "simulate");
-check("nor one for a design that was replaced", (await text(results)).startsWith("Not tested yet.") && (await chips.count()) === 0, await text(results));
+await headline.waitFor();
+check("nor one for a design that was replaced", !(await text(results)).includes("Customers database") && (await text(results)).includes("HTTPS entry point"), await text(results));
 
-// ---- a pick, a card and the workload go with the design they were for ---------------------------------------------------
+// ---- a pick, a card and the traffic go with the design they were for ---------------------------------------------------
 await mode(page, "design");
 await loadTemplate(page, "three-tier-vpc");
 await openWorkload(page, "traffic");
@@ -161,7 +166,7 @@ await headline.waitFor();
 await page.locator('.react-flow__node[data-id="aws_db_instance.db"]').dispatchEvent("click");
 await mode(page, "design");
 check("testing ends a pick: a click on the results' drawing adds no step", (await page.getByTestId("path-picking").count()) === 0 && (await openWorkload(page, "traffic").then((d) => d.getByTestId("traffic-path").count())) === paths && (await drawer.getByTestId("path-unused").count()) === 1, await text(drawer));
-await page.getByLabel("Close workload").click();
+await page.getByLabel("Close traffic and limits").click();
 await page.locator('.react-flow__edge[aria-label*="Orders database"], .react-flow__edge').first().focus();
 await page.keyboard.press("Enter");
 await dialog.waitFor();
@@ -172,7 +177,7 @@ await mode(page, "design");
 await tool(page, "clear-architecture");
 await page.waitForTimeout(400);
 const empty = await openWorkload(page, "targets");
-check("clearing takes the workload along", (await empty.getByLabel("Name", { exact: true }).inputValue()) === "" && (await openWorkload(page, "traffic").then((d) => d.getByTestId("traffic-path").count())) === 0);
+check("clearing takes the traffic and limits along", (await empty.getByLabel("Data you can afford to lose (RPO)", { exact: true }).inputValue()) === "" && (await openWorkload(page, "traffic").then((d) => d.getByTestId("traffic-path").count())) === 0);
 await mode(page, "simulate");
 check("and every answer", (await text(results)).startsWith("There is nothing to test yet.") && (await chips.count()) === 0, await text(results));
 
@@ -181,7 +186,7 @@ await mode(page, "design");
 await loadTemplate(page, "three-tier-vpc");
 const name = (await saved()).nodes.find((n) => n.service_id === "aws_route53_record");
 await mode(page, "simulate");
-await page.getByTestId("open-flow-trace").click();
+await checkOnePath(page);
 if (name) {
   await page.getByTestId("flow-start").selectOption("internet");
   await page.getByTestId("flow-end").selectOption(name.id);
@@ -202,12 +207,8 @@ const vpc = await drop(page, "network_boundary", "aws_vpc", 300, 150);
 await options.waitFor();
 check("a VPC has its two settings, and nothing is assumed", (await options.locator("select").evaluateAll((all) => all.map((s) => [s.labels[0].textContent, s.selectedOptions[0].textContent].join(": ")))).join("|") === "DNS hostnames: Not stated|DNS resolution: Not stated", await text(options));
 await options.getByLabel("DNS hostnames").selectOption("true");
-const endpoint = await drop(page, "network_boundary", "aws_vpc_endpoint", 900, 300);
-await options.getByLabel("Private DNS").waitFor();
-await options.getByLabel("Service the endpoint is for").selectOption("s3");
-await options.getByLabel("Endpoint type").selectOption("Gateway");
 let nodes = (await saved()).nodes;
-check("what is stated goes into the design, and only that", JSON.stringify(nodes.find((n) => n.id === vpc).service_settings) === '{"enable_dns_hostnames":"true"}' && JSON.stringify(nodes.find((n) => n.id === endpoint).service_settings) === '{"service_name":"s3","vpc_endpoint_type":"Gateway"}', JSON.stringify(nodes));
+check("what is stated goes into the design, and only that", JSON.stringify(nodes.find((n) => n.id === vpc).service_settings) === '{"enable_dns_hostnames":"true"}', JSON.stringify(nodes));
 
 // The same VPC, edited as the network of a subnet.
 const subnet = await drop(page, "network_boundary", "aws_subnet", 900, 600);
@@ -220,6 +221,18 @@ await inside.getByLabel("DNS resolution").selectOption("true");
 await inside.getByLabel("DNS hostnames").selectOption("");
 nodes = (await saved()).nodes;
 check("and writes them to the network, not to the service", JSON.stringify(nodes.find((n) => n.id === vpc).service_settings) === '{"enable_dns_support":"true"}' && !nodes.find((n) => n.id === subnet).service_settings, JSON.stringify(nodes));
+
+// An endpoint is asked for by the service it is for. What it needs of the VPC comes with it (45 has the rest).
+await page.getByLabel("Search AWS services").fill("vpc endpoint");
+await page.locator('.library-service[data-service="aws_vpc_endpoint"]').press("Enter");
+const question = page.getByTestId("endpoint-dialog");
+await question.getByRole("radio", { name: "S3", exact: true }).check();
+await question.locator(".primary-action:enabled").click();
+await page.getByTestId("endpoint-settings").waitFor();
+await page.getByLabel("Search AWS services").fill("");
+nodes = (await saved()).nodes;
+check("an endpoint states its service and its kind, and nothing else", JSON.stringify(nodes.find((n) => n.service_id === "aws_vpc_endpoint").service_settings) === '{"service_name":"s3","vpc_endpoint_type":"Gateway"}'
+  && JSON.stringify(nodes.find((n) => n.id === vpc).service_settings) === '{"enable_dns_hostnames":"true","enable_dns_support":"true"}', JSON.stringify(nodes));
 
 // ---- a small window ---------------------------------------------------------------------------------------------------------
 await page.setViewportSize({ width: 900, height: 800 });

@@ -10,7 +10,7 @@ const control = process.env.STUB_CONTROL;
 if (!control) throw new Error("STUB_CONTROL is not set — run this spec through e2e/run.mjs");
 // Earlier specs (09) leave the stand-in worker keyless; this one sets the mode it needs.
 writeFileSync(control, "ok");
-const { page, close } = await open({ initScript: () => { crypto.randomUUID = () => "e2e-code-privacy-session"; } });
+const { page, close } = await open({ id: "e2e-code-privacy-session" });
 await mode(page, "analyze");
 const panel = page.getByTestId("code-privacy-panel");
 const state = () => page.getByTestId("code-privacy-state");

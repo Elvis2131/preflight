@@ -122,6 +122,7 @@ func contains(ss []string, s string) bool {
 // SG match on the same rule — a rule is one or the other, never a conjunction).
 func EvaluateDirectional(profile SGProfile, direction, sourceCIDR string, sourceSGIDs []string, protocol string, port int) SGDecision {
 	way := directionWord(direction)
+	var partly *SGRule // the first rule that covers part of the range; another may cover all of it
 	for i := range profile.Rules {
 		rule := profile.Rules[i]
 		if rule.Direction != direction {
@@ -137,21 +138,20 @@ func EvaluateDirectional(profile SGProfile, direction, sourceCIDR string, source
 			}
 			continue
 		}
-		anyAmbiguous := false
 		for _, cidr := range rule.CIDRs {
 			match, ambiguous := cidrMatch(cidr, sourceCIDR)
 			if match {
 				return SGDecision{Allowed: true, MatchedSG: matchedSGFor(profile, rule), MatchedRule: &rule,
 					Reason: "allowed by an " + way + " rule for " + cidr}
 			}
-			if ambiguous {
-				anyAmbiguous = true
+			if ambiguous && partly == nil {
+				partly = &rule
 			}
 		}
-		if anyAmbiguous {
-			return SGDecision{Allowed: false, NotAssessable: true, MatchedRule: &rule,
-				Reason: "only part of " + sourceCIDR + " is covered by an " + way + " security group rule, so whether the real source address is covered is not known"}
-		}
+	}
+	if partly != nil {
+		return SGDecision{Allowed: false, NotAssessable: true, MatchedRule: partly,
+			Reason: "only part of " + sourceCIDR + " is covered by an " + way + " security group rule, so whether the real source address is covered is not known"}
 	}
 	return SGDecision{Allowed: false, Reason: "no " + way + " security group rule allows it"}
 }

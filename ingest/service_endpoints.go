@@ -79,6 +79,9 @@ func (s *unresolvedStamper) stampServiceEndpoints(parsed []ParsedResource) {
 			for _, b := range r.NestedBlocks[block] {
 				usual = usual && !isTrue(b.Attributes[name])
 			}
+			if len(r.NestedBlocks[block]) == 0 && slices.Contains(m.UsualName.OutsideOnlyUnlessStated, service) {
+				usual = false
+			}
 		}
 		s.nodes[s.byID[r.Key()]].RawAttributes[core.ServiceEndpointAttr] = serviceEndpointFacts(m, service, kind, usual)
 		if _, declared := r.AttrInfo[m.Policy]; declared {
@@ -215,6 +218,13 @@ func stampCanvasServiceEndpoints(nodes []core.Node, edges []core.Edge, doc core.
 		default:
 			if kind == "" {
 				unstated("which type of endpoint it is")
+			}
+		}
+		if text := settings[m.Policy]; text != "" {
+			if policy, err := parsePolicyDocument(n.ID, text, core.NewProvenance(core.KindStated, "canvas")); err == nil {
+				nodes[i].IAMResourcePolicy = &policy
+			} else {
+				s.add(n.ID, core.AffectsResourcePolicy, "it is not a policy document in JSON")
 			}
 		}
 		if nodes[i].RawAttributes == nil {

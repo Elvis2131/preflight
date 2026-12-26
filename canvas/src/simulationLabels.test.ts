@@ -68,7 +68,7 @@ describe("flowLabel", () => {
   });
   it("gives a reason that names no place as it is, and says where when the answer is a block", () => {
     expect(stopText("it depends on fn, which may be in the lost zone", "fn", true, name)).toBe("it depends on Orders function, which may be in the lost zone");
-    expect(stopText("fn is lost in this fault", "fn", false, name)).toBe("blocked at Orders function: Orders function is lost in this fault");
+    expect(stopText("fn is lost in this fault", "fn", false, name)).toBe("blocked at Orders function: Orders function is lost in this failure");
   });
   it("keeps the answer the server starts its reason with", () => {
     expect(flowLabel(flow({ BlockedReason: "No documented way to fn: we found none" }), name)).toEqual({ text: "No documented way to Orders function: we found none", tone: "warn" });

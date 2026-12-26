@@ -136,6 +136,15 @@ describe("a change of the drawing", () => {
     expect(disagreements(after)).toEqual([]);
   });
 
+  it("puts what is let go between two subnets into both, also near their lower border", () => {
+    const d = small(), { measured: _, ...store } = part("store", "aws_db_instance", "managed_database", 292 - 110, 230 - 26);
+    const at = underNew(store, d.nodes, { x: 292, y: 230 }); // A and B end at 250, and nobody knows yet how tall the card will be
+    expect(at.subnets.toSorted()).toEqual(["A", "B"]);
+    const after = afterDrop(["store"], d, [...d.nodes, store], { ...shown, room: true, at });
+    expect(placeOf("store", after).subnets.toSorted()).toEqual(["A", "B"]);
+    expect(disagreements(after)).toEqual([]);
+  });
+
   it("puts an internet gateway into the VPC that it lies on, when the mouse points at a subnet of its own beside it", () => {
     const d: Design = { nodes: [part("Main", "aws_vpc", "network_boundary", 300, 0), part("Loose", "aws_subnet", "network_boundary", 20, 0)], edges: [] };
     const { measured: _, ...igw } = part("igw", "aws_internet_gateway", "network_boundary", 200, 60);

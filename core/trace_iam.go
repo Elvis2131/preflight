@@ -23,7 +23,7 @@ const stepPermission = "iam_check"
 // as an unreached TraceStep so callers see structurally why it was skipped, the same
 // "Reached" convention BuildTrace's own steps already use.
 func BuildTraceWithIAM(ir *IR, cat ServiceCatalogue, sourceID, destID, principalID, action, resourceARN, sourceCIDR, protocol string, port int) Trace {
-	trace := checkAsDrawn(ir, cat, nil, Hop{From: sourceID, To: destID, SourceCIDR: sourceCIDR, Protocol: protocol, Port: port,
+	trace := checkAsDrawn(WithDrawnCalls(ir, cat), cat, nil, Hop{From: sourceID, To: destID, SourceCIDR: sourceCIDR, Protocol: protocol, Port: port,
 		Permission: &JourneyIAMCheck{PrincipalID: principalID, Action: action, ResourceARN: resourceARN}})
 	return withIAMStep(ir, trace, destID, principalID, action, resourceARN)
 }

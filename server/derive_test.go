@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -45,20 +46,34 @@ func TestDeriveCanvas_ThreeTierTemplate_PublicPrivateAndRegionFromRoutesAndAZ(t 
 	}
 }
 
-func TestDeriveCanvas_RemovingTheRoutesMakesVisibilityNotAssessable_NeverPrivate(t *testing.T) {
-	tpl, _ := templates.Load("three-tier-vpc")
-	for i := range tpl.Canvas.Nodes {
-		if tpl.Canvas.Nodes[i].ID == "aws_route_table.public" {
-			tpl.Canvas.Nodes[i].Routes = nil
+// A route table without routes is on the drawing, so the subnet has no way out: isolated, as AWS calls it. Without a route
+// table nothing is known. Neither is ever called private.
+func TestDeriveCanvas_WithoutRoutesASubnetIsIsolated_WithoutARouteTableItIsNotAssessable(t *testing.T) {
+	cases := map[core.SubnetVisibility]func(*core.CanvasDocument){
+		core.SubnetIsolated: func(doc *core.CanvasDocument) {
+			for i := range doc.Nodes {
+				if doc.Nodes[i].ID == "aws_route_table.public" {
+					doc.Nodes[i].Routes = nil
+				}
+			}
+		},
+		core.SubnetVisibilityUnknown: func(doc *core.CanvasDocument) {
+			doc.Edges = slices.DeleteFunc(doc.Edges, func(e core.CanvasEdge) bool { return e.To == "aws_route_table.public" })
+		},
+	}
+	for want, change := range cases {
+		tpl, err := templates.Load("three-tier-vpc")
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	resp, err := server.DeriveCanvas(server.DeriveRequest{Canvas: tpl.Canvas}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, f := range resp.Subnets {
-		if f.NodeID == "aws_subnet.public_a" && (f.Visibility != core.SubnetVisibilityUnknown || f.Reason == "") {
-			t.Fatalf("a subnet whose route table lost its routes has no resolvable route table: want not_assessable, got %+v", f)
+		change(&tpl.Canvas)
+		resp, err := server.DeriveCanvas(server.DeriveRequest{Canvas: tpl.Canvas}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(resp.Subnets, func(f core.SubnetFact) bool { return f.NodeID == "aws_subnet.public_a" })
+		if f := resp.Subnets[i]; f.Visibility != want || f.Reason == "" {
+			t.Errorf("got %+v, want %s and why", f, want)
 		}
 	}
 }

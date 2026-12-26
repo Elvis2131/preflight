@@ -51,6 +51,11 @@ export interface DeclaredJourney {
   fallback?: { description: string; path: string[] };
 }
 
+export interface NetworkRange {
+  region: string;
+  cidr: string;
+}
+
 export interface Workload {
   schema_version: string;
   // PC-128: optional squared coefficient of variation of each component type's service time,
@@ -61,8 +66,13 @@ export interface Workload {
   // Left out when not stated: impact is then not assessable, never guessed.
   criticality?: string;
   data_classification?: string;
+  // What the project is for and whose it is. The report shows them, and nothing is worked out from them.
+  description?: string;
+  owner?: string;
   regions: string[];
   compliance_profiles?: string[];
+  // The range of addresses the project takes its networks from in each region. Mirrors core.NetworkRange.
+  network_ranges?: NetworkRange[];
   requirements?: Requirement[];
   // capacity is deliberately OPTIONAL and sparse: a node-type-scoped key absent from
   // this map means capacity_unknown for that key (core/workload.go's own doc

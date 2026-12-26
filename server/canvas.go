@@ -83,7 +83,7 @@ func AssessCanvas(store *Store, req AssessCanvasRequest) (AssessResponse, error)
 		return AssessResponse{}, err
 	}
 	if req.ReuseUnchanged && hadPrev && result.Insufficient == nil && store.holds(prev, result.IR, workload, req.PriceSnapshotID) {
-		if err := store.Rename(req.SessionID, prev.VersionNumber, result.Labels); err != nil {
+		if err := store.Rename(req.SessionID, prev.VersionNumber, result.Labels, workload); err != nil {
 			return AssessResponse{}, err
 		}
 		unlock()
@@ -109,8 +109,16 @@ func readCanvas(req AssessCanvasRequest, versionNumber int) (core.Workload, inge
 	return workload, result, err
 }
 
+// Why readDrawing refuses a design whose network the provider would not build.
+const (
+	codeInvalidPlacement       = "invalid_placement"
+	codeInvalidNetworkControls = "invalid_network_controls"
+	codeInvalidNACLRuleNumber  = "invalid_nacl_rule_number"
+)
+
 // readDrawing checks a posted design and builds its IR.
 func readDrawing(canvas core.CanvasDocument, versionNumber int) (ingest.Result, error) {
+	canvas = canvas.Trimmed()
 	// PC-105: placement is decided here, on the server — the browser may highlight a
 	// violation but never decides one. Every violation is named (rule + resource).
 	if violations := core.ValidateCanvasPlacement(canvas); len(violations) > 0 {
@@ -118,7 +126,7 @@ func readDrawing(canvas core.CanvasDocument, versionNumber int) (ingest.Result, 
 		for i, v := range violations {
 			msgs[i] = v.String()
 		}
-		return ingest.Result{}, newAPIError(http.StatusUnprocessableEntity, "invalid_placement",
+		return ingest.Result{}, newAPIError(http.StatusUnprocessableEntity, codeInvalidPlacement,
 			"server: invalid placement (%d violation(s)): %s", len(violations), strings.Join(msgs, "; "))
 	}
 
@@ -127,11 +135,11 @@ func readDrawing(canvas core.CanvasDocument, versionNumber int) (ingest.Result, 
 	// rule number outside 1-32766 gets its OWN error code (PC-113's decision) so a caller
 	// can tell "bad number" from every other network-control problem.
 	if violations := core.ValidateCanvasNetworkControls(canvas); len(violations) > 0 {
-		code := "invalid_network_controls"
+		code := codeInvalidNetworkControls
 		var msgs []string
 		for _, v := range violations {
 			if v.Rule == core.NetCtlNACLRange {
-				code = "invalid_nacl_rule_number"
+				code = codeInvalidNACLRuleNumber
 			}
 			msgs = append(msgs, v.String())
 		}

@@ -1,5 +1,10 @@
 package core
 
+import (
+	"slices"
+	"strings"
+)
+
 // CanvasDocument is the wire contract a canvas UI posts to become an assessable
 // architecture (PC-86) — the SIXTH frozen contract, given the same treatment as the
 // five PC-7 already froze (IR, provenance, workload, finding, ADR): generated into
@@ -59,7 +64,7 @@ type CanvasNode struct {
 
 	// ServiceSettings are design facts that change what the service can connect to. A blank value means not
 	// stated. A load balancer's type is stated once, in Sizing["load_balancer_type"], which ingest reads here too.
-	ServiceSettings map[string]string `json:"service_settings,omitempty" jsonschema:"description=Design facts that change what this service can connect to: engine (a database or a cache or a message broker) or deployment (a cache: node_based or serverless) or client_authentication (a Kafka cluster: iam or scram or tls or plaintext) or vpc_attached (a function or an OpenSearch domain: true or false). A private endpoint (aws_vpc_endpoint) states here what it is for: service_name and vpc_endpoint_type and private_dns_enabled. A VPC (aws_vpc) states here whether names in it can lead to an endpoint: enable_dns_hostnames and enable_dns_support (true or false). Blank or absent means not stated. State a load balancer's type in sizing.load_balancer_type instead; it is read as this setting and wins over a value given here. Needs a service_id."`
+	ServiceSettings map[string]string `json:"service_settings,omitempty" jsonschema:"description=Design facts that change what this service can connect to: engine (a database or a cache or a message broker) or deployment (a cache: node_based or serverless) or client_authentication (a Kafka cluster: iam or scram or tls or plaintext) or vpc_attached (a function or an OpenSearch domain: true or false). A private endpoint (aws_vpc_endpoint) states here what it is for: service_name and vpc_endpoint_type and private_dns_enabled; and policy (its endpoint policy as JSON text; absent means the provider's default). A VPC (aws_vpc) states here whether names in it can lead to an endpoint: enable_dns_hostnames and enable_dns_support (true or false). Blank or absent means not stated. State a load balancer's type in sizing.load_balancer_type instead; it is read as this setting and wins over a value given here. Needs a service_id."`
 
 	// SecurityGroupRules is PC-137's own addition: real, structured Security Group
 	// rules the architect authored on this node — mirrors ingest/securitygroups.go's
@@ -169,6 +174,29 @@ type CanvasEdge struct {
 type CanvasDocument struct {
 	Nodes []CanvasNode `json:"nodes" validate:"dive" jsonschema:"required"`
 	Edges []CanvasEdge `json:"edges" validate:"dive" jsonschema:"required"`
+}
+
+// Trimmed is the document without the spaces that came along when an address range was pasted. Nothing else changes.
+func (d CanvasDocument) Trimmed() CanvasDocument {
+	d.Nodes = slices.Clone(d.Nodes)
+	for i := range d.Nodes {
+		n := &d.Nodes[i]
+		n.CIDRBlock, n.Routes, n.NACLRules, n.SecurityGroupRules = strings.TrimSpace(n.CIDRBlock), slices.Clone(n.Routes), slices.Clone(n.NACLRules), slices.Clone(n.SecurityGroupRules)
+		for k := range n.Routes {
+			n.Routes[k].DestinationCIDR = strings.TrimSpace(n.Routes[k].DestinationCIDR)
+		}
+		for k := range n.NACLRules {
+			n.NACLRules[k].CIDRBlock = strings.TrimSpace(n.NACLRules[k].CIDRBlock)
+		}
+		for k := range n.SecurityGroupRules {
+			ranges := slices.Clone(n.SecurityGroupRules[k].CIDRBlocks)
+			for m := range ranges {
+				ranges[m] = strings.TrimSpace(ranges[m])
+			}
+			n.SecurityGroupRules[k].CIDRBlocks = ranges
+		}
+	}
+	return d
 }
 
 // Validate checks this CanvasDocument against the same struct tags

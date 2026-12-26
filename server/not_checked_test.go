@@ -61,7 +61,7 @@ func TestAssess_ResourcesNobodyChecksAreNamed(t *testing.T) {
 // Files that hold only such parts are told so, not only that an entry point is missing.
 func TestAssess_ATooSmallDesignNamesWhatDidNotCount(t *testing.T) {
 	dir := t.TempDir()
-	tf := "resource \"aws_ecs_service\" \"web\" {}\nresource \"aws_rds_cluster\" \"orders\" {}\nresource \"aws_ecs_service\" \"jobs\" {}\n"
+	tf := "resource \"aws_ecs_service\" \"web\" {}\nresource \"aws_ebs_volume\" \"orders\" {}\nresource \"aws_ecs_service\" \"jobs\" {}\n"
 	if err := os.WriteFile(filepath.Join(dir, "main.tf"), []byte(tf), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestAssess_ATooSmallDesignNamesWhatDidNotCount(t *testing.T) {
 	}
 	defer store.Close()
 	_, err = server.Assess(store, server.AssessRequest{SessionID: "s", BundleDir: dir, WorkloadPath: "../golden/workload.yaml"})
-	if err == nil || !strings.Contains(err.Error(), "they did not count: aws_ecs_service, aws_rds_cluster.") {
+	if err == nil || !strings.Contains(err.Error(), "they did not count: aws_ebs_volume, aws_ecs_service.") {
 		t.Errorf("%v", err)
 	}
 }

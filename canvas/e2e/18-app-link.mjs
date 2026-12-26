@@ -12,10 +12,10 @@ await page.locator(".canvas-stage").evaluate((stage) => {
 });
 await page.waitForTimeout(400);
 const node = page.locator(".react-flow__node").first();
-check("an unlinked box says 'No app linked' and is not an error", (await node.getByTestId("app-link-badge").innerText()).includes("No app linked"));
+check("a box without an app says nothing about apps on the drawing", await node.getByTestId("app-link-badge").count() === 0);
 await node.click();
 const panel = page.getByTestId("app-link-panel");
-check("the inspector offers the app-code panel", await panel.isVisible());
+check("the inspector offers the app-code panel, and says that nothing is wrong", await panel.isVisible() && (await panel.innerText()).includes("No app linked"));
 await tool(page, "canvas-json-toggle");
 const before = await page.locator("pre").innerText();
 
@@ -40,7 +40,7 @@ await page.setViewportSize({ width: 600, height: 800 });
 await page.waitForTimeout(200);
 check("the panel is reachable on a small screen", await panel.isVisible());
 await panel.getByRole("button", { name: "Unlink" }).click();
-check("unlinking returns to the neutral state", (await node.getByTestId("app-link-badge").getAttribute("data-state")) === "unlinked");
+check("unlinking returns to the neutral state", await node.getByTestId("app-link-badge").count() === 0 && await panel.getByTestId("app-link-state").getAttribute("data-state") === "unlinked");
 check("unlinking removes the link from the document again", (await page.locator("pre").innerText()) === before);
 await close();
 done("18-app-link");

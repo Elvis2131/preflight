@@ -107,6 +107,7 @@ var emitters = map[string]emitter{
 	"aws_route_table":      {structure: networkStructure["aws_route_table"], handles: []string{"routes"}},
 	"aws_security_group":   {structure: networkStructure["aws_security_group"], handles: []string{"security_group_rules"}},
 	"aws_network_acl":      {structure: networkStructure["aws_network_acl"], handles: []string{"nacl_rules"}},
+	"aws_vpc_endpoint":     {structure: vpcEndpoint, lacks: wayThroughEndpoint},
 
 	// Tiers on the network (services.go).
 	"aws_lb": {structure: serviceStructure["aws_lb"], lacks: listenerAndTargets, sizing: map[string]string{"load_balancer_type": "load_balancer_type"}},
@@ -125,6 +126,7 @@ var emitters = map[string]emitter{
 // generator reverses (providers/aws).
 func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, error) {
 	b := Bundle{Files: map[string][]byte{}, Addresses: map[string]string{}}
+	doc = doc.Trimmed()
 
 	if v := core.ValidateCanvasServiceFacts(doc); len(v) > 0 {
 		return Bundle{}, fmt.Errorf("generate: %s: %s", v[0].ResourceID, v[0].Message)
@@ -210,7 +212,7 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 	main := hclwrite.NewEmptyFile()
 	vars := hclwrite.NewEmptyFile()
 	services := map[string]bool{}
-	sc := &structCtx{addrs: b.Addresses, nodes: byID, edges: edges, main: main.Body(), vars: vars.Body(), declared: map[string]string{}}
+	sc := &structCtx{registry: registry, addrs: b.Addresses, nodes: byID, edges: edges, main: main.Body(), vars: vars.Body(), declared: map[string]string{}}
 	for i, p := range plan {
 		services[p.node.ServiceID] = true
 		if i > 0 {
@@ -438,7 +440,7 @@ func planNode(n core.CanvasNode, registry providers.Registry, byID map[string]co
 		}
 	}
 	for k, v := range ingest.CanvasServiceSettings(n, mapping) {
-		if named[k] {
+		if named[k] || contains(endpointSettings(mapping.ServiceEndpoint), k) {
 			continue
 		}
 		if arg := argOf[k]; arg != "" {
@@ -652,6 +654,7 @@ var endpointKey = map[string]string{
 	"aws_route_table":      "ec2",
 	"aws_security_group":   "ec2",
 	"aws_network_acl":      "ec2",
+	"aws_vpc_endpoint":     "ec2",
 
 	"aws_lb":                       "elbv2",
 	"aws_db_instance":              "rds",

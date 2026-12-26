@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -19,7 +20,7 @@ import (
 // A design too small to assess, or whose workload has no name or region, gets its connections checked and is not stored.
 
 // aboutDesignTest says how to read the answer, for the API document and the MCP tool.
-const aboutDesignTest = "Each connection has one status. works: it was checked and nothing stops it. makes_sense_network_not_checked: the provider documents this connection, and whether the design's network lets it through is not known. blocked: the network or the protocol stops it. no_documented_way: the provider documents no way for these two to connect directly. not_supported: the provider says they cannot. could_not_check: not enough is known, which is never a pass. check has the evidence and what to do instead, network what the design's network says, and port where the port comes from (stated by a journey, assumed from the provider's documentation, or unknown). The status of the whole design is all_connections_work only when every connection, path and declared journey was checked and works. That takes a journey for a design that starts at a DNS name, because nothing else says who looks the name up, and every one of the parallel components a journey names has to be reached. journey_fallbacks has the other path of each journey that declares one, checked the same way: it has to work too. not_checked_as_traffic lists arrows such as \"depends on\", which do not say that traffic flows, and the arrow of a DNS name, which only shows where the name leads: whoever looks it up connects there. paths_truncated is present when not every path is listed; every connection is checked all the same. journey_notes names the journeys that end where a name is only looked up, which is no checked traffic. assessment says whether the design was also stored as a version. too_small (no entry point or nothing that keeps data) and workload_incomplete (no name or no region) mean it was not: version_number is then 0, the connections are answered all the same, missing and guidance say what an assessment needs, and the status is never all_connections_work. A reason calls a component by its label on the drawing, or by its ID when the label is not unique; every other field has the ID."
+const aboutDesignTest = "Each connection has one status. works: it was checked and nothing stops it. makes_sense_network_not_checked: the provider documents this connection, and whether the design's network lets it through is not known. blocked: the network or the protocol stops it. no_documented_way: the provider documents no way for these two to connect directly. not_supported: the provider says they cannot. could_not_check: not enough is known, which is never a pass. check has the evidence and what to do instead, network what the design's network says, and port where the port comes from (stated by a journey, assumed from the provider's documentation, or unknown). The status of the whole design is all_connections_work only when every connection, path and declared journey was checked and works. That takes a journey for a design that starts at a DNS name, because nothing else says who looks the name up, and every one of the parallel components a journey names has to be reached. journey_fallbacks has the other path of each journey that declares one, checked the same way: it has to work too. not_checked_as_traffic lists arrows such as \"depends on\", which do not say that traffic flows, and the arrow of a DNS name, which only shows where the name leads: whoever looks it up connects there. paths_truncated is present when not every path is listed; every connection is checked all the same. journey_notes names the journeys that end where a name is only looked up, which is no checked traffic. assessment says whether the design was also stored as a version. too_small (no entry point or nothing that keeps data), workload_incomplete (no name or no region) and must_fix_first (part of the network cannot be built or followed as it is drawn) mean it was not: version_number is then 0, the connections are answered all the same, missing and guidance say what an assessment needs, and the status is never all_connections_work. problems is what the provider would refuse or what stops traffic, the worst first and also what hides behind another problem, each with fixes: a change that can be applied as it is. fix_all is one change for all that has the level must_fix, and with any of those the status is problems_found. A reason calls a component by its label on the drawing, or by its ID when the label is not unique; every other field has the ID."
 
 // DesignTestRequest is the body of POST /sessions/{id}/test, with the fields of POST /sessions/{id}/canvas.
 type DesignTestRequest struct {
@@ -41,6 +42,10 @@ type DesignTestResponse struct {
 	// ReusedVersion is true when the design and workload are those of the latest version, so no new one was stored.
 	ReusedVersion bool             `json:"reused_version"`
 	Assessment    DesignAssessment `json:"assessment"`
+	// Problems is what is wrong with the design, the worst first, each with the ways to put it right. Drawing gives the same list.
+	Problems []core.DesignProblem `json:"problems"`
+	// FixAll puts all of it right at once. It is null when a problem that must be fixed has no fix.
+	FixAll *core.DesignFix `json:"fix_all" jsonschema:"nullable"`
 	core.DesignCheck
 }
 
@@ -51,14 +56,16 @@ const (
 	AssessmentStored             AssessmentStatus = "stored"
 	AssessmentTooSmall           AssessmentStatus = "too_small"
 	AssessmentWorkloadIncomplete AssessmentStatus = "workload_incomplete"
+	// AssessmentMustFixFirst: the network cannot be built as it is drawn, or has a route Preflight cannot follow.
+	AssessmentMustFixFirst AssessmentStatus = "must_fix_first"
 )
 
 // DesignAssessment names what an assessment needs that the design or its workload does not have. The connections are
 // answered without it.
 type DesignAssessment struct {
-	Status AssessmentStatus `json:"status" jsonschema:"enum=stored,enum=too_small,enum=workload_incomplete"`
+	Status AssessmentStatus `json:"status" jsonschema:"enum=stored,enum=too_small,enum=workload_incomplete,enum=must_fix_first"`
 	Reason string           `json:"reason,omitempty"`
-	// Missing is entry_point, stateful_node, name or regions. Guidance says what to do about each, in the same order.
+	// Missing is network, entry_point, stateful_node, name or regions. Guidance says what to do about each, in the same order.
 	Missing  []string `json:"missing"`
 	Guidance []string `json:"guidance"`
 }
@@ -90,6 +97,12 @@ func RunDesignTest(store *Store, req DesignTestRequest) (DesignTestResponse, err
 	if d.assessment.Status != AssessmentStored && out.Status == core.DesignAllWork {
 		out.Status = core.DesignNotAllChecked // every connection works, but that is no pass for a design nobody assessed
 	}
+	if out.Problems, out.FixAll, err = designProblems(req.Canvas, &d.workload); err != nil {
+		return DesignTestResponse{}, err
+	}
+	if slices.ContainsFunc(out.Problems, func(p core.DesignProblem) bool { return p.Level == core.ProblemMustFix }) {
+		out.Status = core.DesignProblemsFound
+	}
 	nameComponents(&out.DesignCheck, req.Canvas, d.workload, cat, registry)
 	return out, nil
 }
@@ -118,15 +131,16 @@ func (s *Store) designToTest(req AssessCanvasRequest, registry providers.Registr
 		return d, newAPIError(http.StatusUnprocessableEntity, "invalid_workload", "server: load workload: %s", err)
 	}
 	result, err := readDrawing(req.Canvas, number)
-	if err != nil {
+	broken := cannotBeBuilt(err)
+	if err != nil && !broken {
 		return d, err
 	}
-	if result.Insufficient != nil || len(lacks) > 0 {
+	if broken || result.Insufficient != nil || len(lacks) > 0 {
 		ir := ingest.DeriveCanvasIR(req.Canvas, registry)
 		if err := workload.ValidateAgainst(ir); err != nil {
 			return d, newAPIError(http.StatusUnprocessableEntity, "invalid_workload", "server: %s", err)
 		}
-		return designToTest{ir: ir, workload: workload, assessment: notAssessed(result.Insufficient, lacks)}, nil
+		return designToTest{ir: ir, workload: workload, assessment: notAssessed(broken, result.Insufficient, lacks)}, nil
 	}
 
 	stored := DesignAssessment{Status: AssessmentStored, Missing: []string{}, Guidance: []string{}}
@@ -138,6 +152,13 @@ func (s *Store) designToTest(req AssessCanvasRequest, registry providers.Registr
 	}
 	v, _, err := s.GetVersion(req.SessionID, number)
 	return designToTest{version: v.VersionNumber, ir: v.IR, workload: v.Workload, assessment: stored}, err
+}
+
+// cannotBeBuilt reports whether a drawing was refused only for its network. A test answers that with the problems it
+// finds, and not with an error.
+func cannotBeBuilt(err error) bool {
+	var refused *APIError
+	return errors.As(err, &refused) && slices.Contains([]string{codeInvalidPlacement, codeInvalidNetworkControls, codeInvalidNACLRuleNumber}, refused.Code)
 }
 
 // workloadLacks is what a workload can go without in a test. No connection depends on either.
@@ -172,9 +193,13 @@ func workloadToTest(req AssessCanvasRequest) (w core.Workload, lacks []workloadL
 }
 
 // notAssessed says in plain words why there is no assessment, and what would make one possible.
-func notAssessed(small *ingest.InsufficientModel, lacks []workloadLacks) DesignAssessment {
+func notAssessed(broken bool, small *ingest.InsufficientModel, lacks []workloadLacks) DesignAssessment {
 	a := DesignAssessment{Status: AssessmentWorkloadIncomplete, Missing: []string{}, Guidance: []string{}}
 	var why []string
+	if broken {
+		a.Status, why = AssessmentMustFixFirst, append(why, "part of its network cannot be built or followed as it is drawn")
+		a.Missing, a.Guidance = append(a.Missing, "network"), append(a.Guidance, "Put right what is listed about the network, then test again.")
+	}
 	if small != nil {
 		a.Status, why = AssessmentTooSmall, append(why, "the design is too small for that")
 		a.Missing, a.Guidance = append(a.Missing, small.Missing...), append(a.Guidance, small.Guidance...)
@@ -191,9 +216,10 @@ func notAssessed(small *ingest.InsufficientModel, lacks []workloadLacks) DesignA
 	return a
 }
 
-// holds reports whether a stored version is of this very design and workload, with the prices the caller asks for.
+// holds reports whether a stored version is of this very design and workload, with the prices the caller asks for. What
+// the project is called is no part of it.
 func (s *Store) holds(v StoredVersion, ir *core.IR, workload core.Workload, snapshot string) bool {
-	return sameDesign(v.IR, ir) && sameJSON(v.Workload, workload) && s.pricedWith(v, snapshot)
+	return sameDesign(v.IR, ir) && workload.AsksTheSameAs(v.Workload) && s.pricedWith(v, snapshot)
 }
 
 // pricedWith reports whether a version's costs are from the snapshot a caller asks for. One who asks for none takes
@@ -218,12 +244,6 @@ func sameParts[T any](a, b []T) bool {
 		return out
 	}
 	return slices.EqualFunc(sorted(a), sorted(b), bytes.Equal)
-}
-
-func sameJSON(a, b any) bool {
-	x, errX := json.Marshal(a)
-	y, errY := json.Marshal(b)
-	return errX == nil && errY == nil && bytes.Equal(x, y)
 }
 
 // DesignTestHandler serves POST /sessions/{id}/test.

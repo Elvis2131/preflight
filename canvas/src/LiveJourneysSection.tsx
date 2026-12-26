@@ -28,7 +28,7 @@ export function LiveJourneysSection({ journeys, ready, busy, report, stale, erro
     <section data-testid="live-journeys" aria-labelledby="live-journeys-heading" style={{ borderTop: "1px solid var(--line)", marginTop: 10, paddingTop: 8 }}>
       <h3 id="live-journeys-heading" style={{ fontSize: 13, margin: "0 0 4px" }}>Traffic paths on your machine</h3>
       {journeys.length === 0 ? (
-        <p data-testid="live-journeys-none" style={{ fontSize: 12 }}>No traffic path is described. Add one in Workload to send a real request along it.</p>
+        <p data-testid="live-journeys-none" style={{ fontSize: 12 }}>No traffic path is described. Add one in Traffic and limits to send a real request along it.</p>
       ) : (
         <>
           <p style={{ fontSize: 12, margin: "0 0 6px", color: "var(--muted)" }}>Sends one real request to your app and follows what it did, next to what the design says should happen.</p>

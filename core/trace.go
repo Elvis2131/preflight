@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"iter"
 	"slices"
+	"strings"
 )
 
 type TraceDecision string
@@ -71,6 +72,8 @@ type Trace struct {
 	NetworkReason string        `json:"network_reason"`
 	// NetworkStep names the check that decided Network, when one did.
 	NetworkStep string `json:"network_step,omitempty"`
+	// ServiceWay is there when code in the design's own subnets calls a service at an address the provider runs.
+	ServiceWay *ServiceWay `json:"service_way,omitempty"`
 
 	opener ConnectionOpener // who opened the connection the network was checked for, for Concise
 }
@@ -148,7 +151,7 @@ func nodeIn(nodes []Node, id string) (Node, bool) {
 // The connection is judged as the design draws it. A pair with no arrow can be asked about too: that is a "what if"
 // question, judged with no purpose. cat is what is known about each service.
 func BuildTrace(ir *IR, cat ServiceCatalogue, sourceID, destID, sourceCIDR, protocol string, port int) Trace {
-	return checkAsDrawn(ir, cat, nil, Hop{From: sourceID, To: destID, SourceCIDR: sourceCIDR, Protocol: protocol, Port: port})
+	return checkAsDrawn(WithDrawnCalls(ir, cat), cat, nil, Hop{From: sourceID, To: destID, SourceCIDR: sourceCIDR, Protocol: protocol, Port: port})
 }
 
 // checkAsDrawn checks a hop with the type and purpose of the arrow the design draws for it. lookups are the DNS
@@ -260,7 +263,6 @@ func hopNetwork(l *stepList, ir *IR, caller, callee Node, sourceCIDR, protocol s
 		}
 	}
 	l.steps = append(l.steps, agreeOnPlacements(placements, caller.ID, callee.ID)...)
-	l.checkRanges(ir, caller.ID, callee.ID)
 }
 
 // naclStepDecision and sgStepDecision map an evaluator's decision to a trace decision: an ambiguous one (an
@@ -298,22 +300,29 @@ func sgReasonOrDefault(d SGDecision) string {
 func finalize(t Trace) Trace {
 	failing := decidingStep(t.Steps, t.Protocol)
 	t.Allowed = failing == nil
-	port := fmt.Sprintf("%d/%s", t.Port, t.Protocol)
+	at := func(id string) string {
+		if t.Port == 0 && portBased(t.Protocol) { // nobody stated one, and every one gets through
+			return id + " on every " + strings.ToUpper(t.Protocol) + " port"
+		}
+		return fmt.Sprintf("%s:%d/%s", id, t.Port, t.Protocol)
+	}
 	switch {
 	case failing != nil:
 		t.Concise = stoppedAt(failing.Component, hopStatus(t), failing.Reason)
 	case t.Destination == JourneyInternetSentinel:
-		t.Concise = fmt.Sprintf("Allowed: %s -> internet:%s leaves the design.", t.Source, port)
+		t.Concise = fmt.Sprintf("Allowed: %s -> %s leaves the design.", t.Source, at("internet"))
 	case t.opener == OpenerServiceSide:
 		t.Concise = fmt.Sprintf("Allowed: %s -> %s reaches its destination, delivered by the provider.", t.Source, t.Destination)
 	case t.NetworkStep == stepServiceAddress && t.opener == OpenerTarget:
 		t.Concise = fmt.Sprintf("Allowed: %s -> %s reaches its destination. %s opens the connection, to the address of %s.", t.Source, t.Destination, t.Destination, t.Source)
+	case t.NetworkStep == stepServiceAddress && t.ServiceWay != nil:
+		t.Concise = fmt.Sprintf("Allowed: %s -> %s reaches its destination through %s, at the address the provider runs.", t.Source, t.Destination, t.ServiceWay.words)
 	case t.NetworkStep == stepServiceAddress:
 		t.Concise = fmt.Sprintf("Allowed: %s -> %s reaches its destination, at the address the provider runs.", labelOr(t.Source, "internet"), t.Destination)
 	case t.opener == OpenerTarget:
-		t.Concise = fmt.Sprintf("Allowed: %s -> %s reaches its destination. %s opens the connection, to %s:%s.", t.Source, t.Destination, t.Destination, t.Source, port)
+		t.Concise = fmt.Sprintf("Allowed: %s -> %s reaches its destination. %s opens the connection, to %s.", t.Source, t.Destination, t.Destination, at(t.Source))
 	default:
-		t.Concise = fmt.Sprintf("Allowed: %s -> %s:%s reaches its destination.", labelOr(t.Source, "internet"), t.Destination, port)
+		t.Concise = fmt.Sprintf("Allowed: %s -> %s reaches its destination.", labelOr(t.Source, "internet"), at(t.Destination))
 	}
 	return t
 }

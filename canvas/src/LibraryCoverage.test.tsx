@@ -17,7 +17,7 @@ describe("the library's line of counts", () => {
 
 describe("looking for the internet in the library", () => {
   it("says where the internet is stated, and only then", () => {
-    for (const query of ["internet", "the internet", "clients", "users"]) expect(renderToStaticMarkup(<LibraryHint query={query} />)).toContain("add a traffic path in Workload");
+    for (const query of ["internet", "the internet", "clients", "users"]) expect(renderToStaticMarkup(<LibraryHint query={query} />)).toContain("add a traffic path in Traffic and limits");
     for (const query of ["", "gateway", "sqs"]) expect(renderToStaticMarkup(<LibraryHint query={query} />)).toBe("");
   });
 });

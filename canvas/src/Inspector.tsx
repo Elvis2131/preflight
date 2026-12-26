@@ -10,8 +10,11 @@ import { AppLinkPanel } from "./AppLinkPanel";
 import { WiringPanel } from "./WiringPanel";
 import { isLinkable } from "./appLink";
 import { ServiceSettings } from "./ServiceSettings";
+import { AddressSettings } from "./AddressSettings";
+import { PartProblems } from "./PartProblems";
 import type { StatedSettings } from "./statedSettings";
 import { useServiceCatalog } from "./useServiceCatalog";
+import { EndpointsOfBox, VPCEndpointSettings, type EndpointActions } from "./VPCEndpointSettings";
 import { AvailabilityNote } from "./ServiceAvailabilityNote";
 import { NODE_TYPE_LABELS } from "./goldenVocabulary";
 import { attachedResources, outsideIn, settableSpecs, type ConfigurationSpec, type ServiceNode, type ServiceEdge } from "./serviceConfiguration";
@@ -348,16 +351,18 @@ interface ConfigurationEditorProps {
 const SUBNET_WORDS: Record<NonNullable<CanvasNodeData["subnetFact"]>["visibility"], string> = {
   public: "This is a public subnet: its routes lead to an internet gateway.",
   private: "This is a private subnet: its routes do not lead to an internet gateway.",
-  not_assessable: "Public or private is not known yet: this subnet has no routes.",
+  isolated: "This is an isolated subnet: nothing in it reaches the internet, and nothing from there reaches it.",
+  not_assessable: "Public or private is not known yet: this subnet has no route table.",
 };
 
 const CONFIGURATION_GUIDES: Record<string, string> = {
   security_groups: "Rules that control traffic to and from this service.",
   iam_role: "The identity this service uses to access other AWS services.",
   subnets: "Choose the network locations where this service runs.",
-  vpc: "The private network this is in.",
+  vpc: "The private network it is in.",
   db_subnet_group: "A collection of subnets available to this database.",
   cache_subnet_group: "A collection of subnets available to this cache.",
+  route_tables: "The subnets that use these route tables reach the service through this endpoint.",
   route_table: "Destinations and gateways for traffic leaving this subnet.",
   network_acl: "Traffic rules applied at the subnet boundary.",
   internet_gateway: "The gateway connecting this VPC to the internet.",
@@ -371,20 +376,14 @@ function ResourceSettings({ node, ...props }: ConfigurationEditorProps & { node:
         Name
         <input value={node.data.label} onChange={(e) => props.onRename(node.id, e.target.value)} />
       </label>
+      <PartProblems id={node.id} at="top" />
       <ServiceSettings node={node} onChange={props.onSettingsChange} />
       {node.data.serviceID === "aws_security_group" && (
         <SecurityGroupRulesEditor rules={node.data.securityGroupRules ?? []} groups={props.nodes.filter((n) => n.data.serviceID === "aws_security_group").map((n) => ({ id: n.id, label: n.data.label }))} onChange={(rules) => props.onSecurityGroupRulesChange(node.id, rules)} />
       )}
       {(node.data.serviceID === "aws_vpc" || node.data.serviceID === "aws_subnet") && (
         <>
-          <label className="setting-label">CIDR block
-            <input placeholder="e.g. 10.0.1.0/24" value={node.data.cidrBlock ?? ""} onChange={(e) => props.onPlacementChange(node.id, { cidrBlock: e.target.value })} />
-          </label>
-          {node.data.serviceID === "aws_subnet" && (
-            <label className="setting-label">Availability Zone
-              <input placeholder="e.g. eu-west-1a" value={node.data.availabilityZone ?? ""} onChange={(e) => props.onPlacementChange(node.id, { availabilityZone: e.target.value })} />
-            </label>
-          )}
+          <AddressSettings node={node} nodes={props.nodes} edges={props.edges} onChange={props.onPlacementChange} />
           {node.data.subnetFact && <p className="setting-help">{SUBNET_WORDS[node.data.subnetFact.visibility]}</p>}
         </>
       )}
@@ -474,6 +473,7 @@ export function Inspector({
   node,
   onClose,
   onDelete,
+  onDuplicate,
   onChange,
   onServiceChange,
   onSecurityGroupRulesChange,
@@ -493,16 +493,19 @@ export function Inspector({
   connectable = [],
   canEdit = true,
   capacity,
+  endpoints,
 }: ConfigurationEditorProps & {
   // Drawing a connection without a mouse: the services it could go to.
   onConnectTo?: (targetID: string) => void;
   connectable?: { id: string; label: string }[];
   capacity?: React.ReactNode; // what this service can handle, from the workload
+  endpoints?: EndpointActions;
   onAppLinkChange?: (nodeID: string, link: CanvasNodeData["appLink"]) => void;
   canEdit?: boolean;
   node: Node<CanvasNodeData>;
   onClose: () => void;
   onDelete: () => void;
+  onDuplicate: () => void;
   onChange: (nodeID: string, sizing: Record<string, string>) => void;
   onServiceChange: (nodeID: string, serviceID: string) => void;
   onSecurityGroupRulesChange: (nodeID: string, rules: CanvasSecurityGroupRule[]) => void;
@@ -512,6 +515,7 @@ export function Inspector({
   onNACLRulesChange: (nodeID: string, rules: CanvasNACLRule[]) => void;
   workloadRegions: string[];
 }) {
+  const isEndpoint = !!endpoints && node.data.serviceID === "aws_vpc_endpoint";
   const { snapshot, loading } = usePricingSnapshot();
   const { entries: serviceEntries, status: catalogStatus } = useServiceCatalog();
   // A setting that is offered as a choice is not also asked for as free text.
@@ -547,28 +551,38 @@ export function Inspector({
   };
 
   return (
-    <aside className="workspace-panel inspector-panel" style={{ width: 310, borderLeft: "1px solid var(--line)", padding: 16, overflowY: "auto" }}>
+    <aside className="workspace-panel inspector-panel" onKeyDown={(e) => {
+      // Back to the card on the drawing, whose settings stay open.
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      document.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(node.id)}"]`)?.focus();
+    }} style={{ width: 310, borderLeft: "1px solid var(--line)", padding: 16, overflowY: "auto" }}>
       <div className="inspector-heading"><h2 id="service-settings-title" tabIndex={-1} style={{ fontSize: 14, margin: "0 0 4px" }}>Service settings</h2><button className="icon-action quiet-action" aria-label="Close service settings" onClick={onClose}>×</button></div>
       <p style={{ fontSize: 11, color: "var(--muted)", margin: "0 0 8px" }}>
         {node.data.label} <span style={{ color: "var(--subtle)" }}>({NODE_TYPE_LABELS[node.data.nodeType]})</span>
       </p>
 
+      <PartProblems id={node.id} at="top" />
       <label className="setting-label">Name<input value={node.data.label} onChange={(e) => onRename(node.id, e.target.value)} /></label>
 
-      <label className="setting-label">Service
+      {!isEndpoint && <label className="setting-label">Service
         <select value={node.data.serviceID ?? ""} onChange={(e) => onServiceChange(node.id, e.target.value)}>
           <option value="">Not chosen</option>
           {servicesForNodeType.map((s) => <option key={s.resource_type} value={s.resource_type}>{labelForService(s.resource_type)}</option>)}
           {node.data.serviceID && !servicesForNodeType.some((s) => s.resource_type === node.data.serviceID) && <option value={node.data.serviceID}>{labelForService(node.data.serviceID)}</option>}
         </select>
-      </label>
+      </label>}
       {!node.data.serviceID && catalogStatus !== "loading" && <p className="setting-help">Choose the AWS service this stands for. Without one, its connections can&apos;t be checked.</p>}
 
       <AvailabilityNote availability={serviceEntries.find((s) => s.resource_type === node.data.serviceID)?.availability} />
 
-      <ServiceSettings node={node} onChange={onSettingsChange} />
+      {(node.data.serviceID === "aws_vpc" || node.data.serviceID === "aws_subnet") && (
+        <AddressSettings node={node} nodes={nodes} edges={edges} onChange={onPlacementChange} />
+      )}
 
-      {onConnectTo && connectable.length > 0 && (
+      {isEndpoint ? <VPCEndpointSettings node={node} endpoints={endpoints} onChange={onSettingsChange} /> : <ServiceSettings node={node} onChange={onSettingsChange} />}
+
+      {/* No arrow is drawn to an endpoint: it goes to the service, and the endpoint is on the way. */}
+      {onConnectTo && !isEndpoint && connectable.length > 0 && (
         <label className="setting-label">Connect to
           <select value="" onChange={(e) => { if (e.target.value) onConnectTo(e.target.value); }}>
             <option value="">Choose a service…</option>
@@ -603,18 +617,7 @@ export function Inspector({
         </>
       )}
 
-      {(node.data.serviceID === "aws_vpc" || node.data.serviceID === "aws_subnet") && (
-        <div data-testid="placement-editor">
-          <label className="setting-label">CIDR block
-            <input placeholder="e.g. 10.0.1.0/24" value={node.data.cidrBlock ?? ""} onChange={(e) => onPlacementChange(node.id, { cidrBlock: e.target.value })} />
-          </label>
-          {node.data.serviceID === "aws_subnet" && (
-            <label className="setting-label">Availability Zone
-              <input placeholder="e.g. eu-west-1a" value={node.data.availabilityZone ?? ""} onChange={(e) => onPlacementChange(node.id, { availabilityZone: e.target.value })} />
-            </label>
-          )}
-        </div>
-      )}
+      {endpoints && (node.data.serviceID === "aws_vpc" || node.data.serviceID === "aws_subnet") && <EndpointsOfBox box={node} nodes={nodes} edges={edges} endpoints={endpoints} />}
 
       {node.data.serviceID === "aws_route_table" && (
         <RoutesEditor routes={node.data.routes ?? []} targets={routeTargets} onChange={(r) => onRoutesChange(node.id, r)} />
@@ -652,7 +655,7 @@ export function Inspector({
               <label className="setting-label">Region
                 <input
                   list="workload-regions"
-                  placeholder={workloadRegions.length === 1 ? `${workloadRegions[0]}, from Workload` : "e.g. eu-west-1"}
+                  placeholder={workloadRegions.length === 1 ? `${workloadRegions[0]}, the region of the project` : "e.g. eu-west-1"}
                   value={sizing["region"] ?? ""}
                   onChange={(e) => setField("region", e.target.value.trim())}
                 />
@@ -663,7 +666,7 @@ export function Inspector({
                 ))}
               </datalist>
               {!regionResolution.resolved && <p className="setting-help" style={{ color: "var(--warning-ink)" }} data-testid="region-resolution">
-                {workloadRegions.length > 1 ? "Workload has more than one region. Say which one this runs in to get a price." : "Say here or in Workload which region this runs in to get a price."}
+                {workloadRegions.length > 1 ? "The project has more than one region. Say which one this runs in to get a price." : "Say here or in the project details which region this runs in to get a price."}
               </p>}
             </div>
           )}
@@ -701,7 +704,10 @@ export function Inspector({
           </section>
         );
       })()}
-      {canEdit && <button className="delete-service danger-action" onClick={onDelete}>Delete this service</button>}
+      {canEdit && <div className="button-row settings-actions">
+        <button onClick={onDuplicate}>Duplicate</button>
+        <button className="danger-action" onClick={onDelete}>Delete this service</button>
+      </div>}
     </aside>
   );
 }

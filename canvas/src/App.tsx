@@ -16,6 +16,8 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import "./placement.css";
+import "./networkHelp.css";
+import "./vpcEndpoints.css";
 
 import {
   NODE_TYPES,
@@ -28,6 +30,17 @@ import { flushSync } from "react-dom";
 import { TemplateConfirmation } from "./TemplateConfirmation";
 import { OpenDesignDialog } from "./OpenDesignDialog";
 import { readSavedDesign, savedDesignText } from "./savedDesign";
+import { contentOf, openContent, withParts, type OpenDesign } from "./projectContent";
+import { ProjectBar } from "./ProjectBar";
+import { ProjectDetails, type ProjectField } from "./ProjectDetails";
+import { detailsOf, projectFormOf } from "./projectForm";
+import { ProjectNotices } from "./ProjectNotices";
+import { ProjectRouter } from "./ProjectRouter";
+import { createProject, getProject, type ProjectContent } from "./projects";
+import { dropCopy } from "./projectSaver";
+import { movedTo, whyNot } from "./projectStart";
+import { go } from "./route";
+import { browserStorage, useProjectSaving, type OpenedProject } from "./useProjectSaving";
 import { ConnectionPicker, type CardAnchor } from "./ConnectionPicker";
 import { ConnectionCounts } from "./ConnectionCounts";
 import { arrowMark, countMarks } from "./connectionAnswers";
@@ -37,8 +50,11 @@ import { ArrowPreview, DotSize } from "./ArrowHandles";
 import { arrowLabel, saysMore, type ArrowMeaning } from "./connectionChoices";
 import { NotTested, type WarningToAccept } from "./warningAcceptance";
 import { useConnectionAnswers } from "./useConnectionAnswers";
+import { VPCEndpointDialog, type EndpointAsk } from "./VPCEndpointDialog";
+import { PrivateWayOffer } from "./PrivateWayOffer";
+import type { EndpointPlan } from "./vpcEndpointsApi";
 import { useServiceCatalog } from "./useServiceCatalog";
-import { ThemeToggle } from "./ThemeToggle";
+import { useTheme } from "./ThemeToggle";
 import { SettingsPanel } from "./SettingsPanel";
 import { LocalRunPanel } from "./LocalRunPanel";
 import { CodeAnalysisPanel } from "./CodeAnalysisPanel";
@@ -51,28 +67,33 @@ import { cancelLocalRun, getLocalView, stopLocalRun, streamLocalView, submitLoca
 import { finishedTransition } from "./localRun";
 import { GoldenNode } from "./GoldenNode";
 import { Inspector } from "./Inspector";
-import { CONTAINER_SIZE, containerRank, overlaps, rectOf } from "./containment";
-import { arrange, openView, saveNetworkChoice, savedNetworkChoice, switchView } from "./arrange";
-import { arrowWords, boxParts, dropsInWords, isRelation, placeInto, placeOf, relationShown, summaryOf, takes } from "./placement";
+import { boundsOf, boxesAt, CARD_WIDTH, CONTAINER_SIZE, containerRank, NAME_LINE, overlaps, rectOf } from "./containment";
+import { arrange, saveNetworkChoice, savedNetworkChoice, switchView } from "./arrange";
+import { arrowWords, boxParts, dropsInWords, isRelation, placeInto, placeOf, relationShown, summaryOf, takes, type Design } from "./placement";
 import { RelationEdge } from "./RelationEdge";
 import { PAD, TITLE } from "./boxRoom";
 import { usePlacing } from "./usePlacing";
-import { templateToCanvasState } from "./templateLoader";
-import { MODES, canvasHint, capabilities, type Mode } from "./modes";
+import { coveredBelow, KEY, useParts, type More } from "./useParts";
+import { PartsBar } from "./PartsBar";
+import { PartsMenu } from "./PartsMenu";
+import { SnapLines } from "./SnapLines";
+import { RulerLines, Rulers } from "./Rulers";
+import { useRulers } from "./useRulers";
+import { canvasHint, capabilities, type Mode } from "./modes";
+import { DRAW_AN_ARROW, nextStep } from "./nextStep";
 import { AnalyzeView } from "./analyze/AnalyzeView";
 import { CodePrivacyPanel } from "./CodePrivacyPanel";
 import { listTemplates, getTemplate, simulateFaults, evaluateScenarios, type TemplateMeta, type Fault, type ScenarioResult } from "./api";
 import { FailureLab } from "./FailureLab";
+import { nextName, unnamed } from "./copyParts";
 import { labelForService } from "./awsIcons";
 import { ServiceMark } from "./ServiceMark";
-import { LocalCoverageBadge } from "./LocalCoverageBadge";
 import { connectionsUnchecked, type AWSServiceCatalogEntry } from "./awsCatalog";
-import { bestFirst, fitOf, libraryOrder, matchesSearch } from "./serviceLibrary";
+import { searchOrder } from "./serviceLibrary";
 import { AvailabilityLine } from "./ServiceAvailabilityNote";
 import { LibraryCoverage, LibraryHint } from "./LibraryCoverage";
 import { killedTargets } from "./faultBuilder";
-import { APIError, deriveCanvas, type Template } from "./api";
-import { acceptRisk, withdrawRisk, assessCanvas, simulateNodeLoss, describeSimError, findFlowPaths, checkFlow, type FlowPath, type JourneyFlowResult, type CheckedConnection, type MissingSetting, type SimulateResponse } from "./api";
+import { APIError, acceptRisk, withdrawRisk, assessCanvas, describeSimError, findFlowPaths, checkFlow, type FlowPath, type JourneyFlowResult, type CheckedConnection, type DesignFix, type MissingSetting, type SimulateResponse } from "./api";
 import { stateValue, type StatedSettings } from "./statedSettings";
 import { ReportView } from "./ReportView";
 import { WorkloadForm, buildWorkload, emptyWorkloadFormValue, workloadToFormValue } from "./WorkloadForm";
@@ -83,26 +104,33 @@ import { JourneyPanel } from "./JourneyPanel";
 import { TestResults } from "./TestResults";
 import { TestedEdge, withAnswers } from "./TestedEdge";
 import { MoreMenu } from "./MoreMenu";
+import { PreflightMark } from "./PreflightMark";
 import { WorkspaceSteps } from "./WorkspaceSteps";
 import { useDesignTest } from "./useDesignTest";
+import { breaksRules } from "./refusedDrawing";
 import { useFocusAfter } from "./useFocusAfter";
-import { drawingRefusal } from "./refusedDrawing";
-import { withAccepted, worstFirst } from "./designTest";
+import { alongArrows, endsOf, withAccepted } from "./designTest";
+import { applyChange } from "./canvasChange";
+import { useFreshFix } from "./useFreshFix";
+import { NetworkHelpContext, marks } from "./networkHelp";
+import { useFilledIn } from "./useFilledIn";
 import { TrafficEdge } from "./TrafficEdge";
 import { TrafficPlayer } from "./TrafficPlayer";
 import { FlowTracePanel } from "./FlowTracePanel";
 import type { DeclaredJourney, Workload } from "./workloadTypes";
 import { FLOW_CHECK_JOURNEY_ID, flowNodeOptions, replayPath } from "./flowTrace";
-import { SimulationStatus } from "./SimulationStatus";
-import { DESIGN_CHANGED, drawingNames, faultHeadline, namesKept, loadNote } from "./simulationLabels";
+import { CapacityNote, SimulationStatus } from "./SimulationStatus";
+import { DESIGN_CHANGED, drawingNames, namesKept, loadNote } from "./simulationLabels";
 import { useTrafficPlayback } from "./useTrafficPlayback";
 import { dnsLookupForJourney, trafficHopKey } from "./trafficPlayback";
-import { attachedResources, isConfigurationNode, outsideIn, replaceAttachment, visibleServiceNodes, type ConfigurationSpec } from "./serviceConfiguration";
+import { SPECS, attachedResources, isConfigurationNode, outsideIn, replaceAttachment, visibleServiceNodes, type ConfigurationSpec } from "./serviceConfiguration";
 
 const nodeTypes = { golden: memo(GoldenNode) };
 const edgeTypes = { traffic: memo(TrafficEdge), tested: memo(TestedEdge), relation: memo(RelationEdge) };
 const sameCards = keeper<Node<CanvasNodeData>>(), sameArrows = keeper<Edge<CanvasEdgeData>>();
 const DELETE_KEYS = ["Backspace", "Delete"];
+const SEVERAL_KEYS = ["Shift", "Meta", "Control"];
+const SNAP = 6; // px on the screen
 
 let nextID = 1;
 // A design that was opened has ids of its own, and those are never given out again.
@@ -112,9 +140,20 @@ function freshID(prefix: string, taken: { id: string }[]): string {
   return id;
 }
 
-// The design as every result is keyed on it: the drawing and the workload that go to the server.
+// The design as every result is keyed on it: the drawing and the workload that go to the server. What the project is
+// called, what it is for and whose it is change no result.
+const inputKeyOf = (doc: ReturnType<typeof serialize>, { name: _n, description: _d, owner: _o, ...workload }: Workload) => JSON.stringify([doc, workload]);
+
+// The design with its names, for the offer to undo.
 const designKey = (nodes: Node<CanvasNodeData>[], edges: Edge<CanvasEdgeData>[], workload: WorkloadFormValue) =>
   JSON.stringify([serialize(nodes, edges), buildWorkload(onDrawing(workload, namesOf(drawnServices(nodes))))]);
+
+// A failure that could not be tried on the design with this key.
+const notTried = (err: unknown, inputKey: string) => ({ message: describeSimError(err), refused: err instanceof APIError && err.status === 422,
+  unbuildable: err instanceof APIError && breaksRules(err.message), inputKey });
+
+// Where everything lies, for an offer that is about the drawing only.
+const layOf = (nodes: Node<CanvasNodeData>[]) => JSON.stringify(nodes.map((n) => [n.id, n.position]));
 
 const inTextField = (target: EventTarget | null) => target instanceof Element && !!target.closest("input, select, textarea, [contenteditable]");
 
@@ -134,9 +173,11 @@ function saveDesign(name: string, text: string) {
 // Room for the hint above the drawing and the count line below it, so that neither lies over a service or an arrow, and
 // clear of the view buttons, also when that line takes two rows.
 const VIEW_PADDING = { left: 24, right: 24, top: 72, bottom: 118 };
-// An arrow or its words beside the last service are part of the drawing too, and get their room.
-const roomAround = (more = { left: 0, right: 0, top: 0, bottom: 0 }) => {
-  const at = (side: keyof typeof VIEW_PADDING) => `${VIEW_PADDING[side] + more[side]}px` as const;
+// An arrow or its words beside the last service are part of the drawing too, and get their room. The rulers take most of
+// theirs from the margin.
+const BESIDE_RULERS = { left: -14, right: 0, top: -14, bottom: 0 };
+const roomAround = (more = { left: 0, right: 0, top: 0, bottom: 0 }, rulers = false) => {
+  const at = (side: keyof typeof VIEW_PADDING) => `${VIEW_PADDING[side] + more[side] + (rulers ? BESIDE_RULERS[side] : 0)}px` as const;
   return { left: at("left"), right: at("right"), top: at("top"), bottom: at("bottom") };
 };
 
@@ -157,31 +198,33 @@ function Palette({ children, hidden, onPlace, onDrag }: { children: React.ReactN
     onDrag({ nodeType, serviceID });
   };
 
-  const sortedServices = libraryOrder(services);
   const normalizedQuery = query.trim().toLowerCase();
-  const componentGroups = NODE_TYPES.map((nt) => {
-    const coreMatches = NODE_TYPE_LABELS[nt].toLowerCase().includes(normalizedQuery);
-    const groupServices = sortedServices.filter((svc) => svc.node_type === nt);
-    const services = bestFirst(groupServices.filter((svc) => matchesSearch(svc, normalizedQuery)), normalizedQuery);
-    return { nodeType: nt, coreMatches, services, fit: services.length ? fitOf(services[0], normalizedQuery) : 9 };
-  }).filter((g) => !normalizedQuery || g.coreMatches || g.services.length > 0);
-  if (normalizedQuery) componentGroups.sort((a, b) => a.fit - b.fit);
+  const found = searchOrder(services, normalizedQuery);
+  // A search shows the group of the best match first. Without one, the groups keep their order.
+  const groupOrder = normalizedQuery ? [...new Set(found.map((s) => s.node_type as NodeType))] : NODE_TYPES;
+  const componentGroups = groupOrder.map((nt) => ({ nodeType: nt, services: found.filter((svc) => svc.node_type === nt) }));
+  const best = normalizedQuery ? found[0] : undefined;
+  const known = <LibraryCoverage coverage={coverage} status={status} onRetry={retry} />;
 
   return (
     <aside className="workspace-panel service-library" hidden={hidden} aria-label="AWS service library" onDragEnd={() => onDrag(null)}>
       <div className="library-title"><h2>Service library</h2></div>
-      {children}
-      <h3 className="library-provider"><span className="provider-dot" />AWS services</h3>
-      <LibraryCoverage coverage={coverage} status={status} onRetry={retry} />
-      <p className="library-drag-hint">Drag a service onto the canvas to add it, or press Enter on it.</p>
+      {status === "failed" && known}
       <input
         value={query}
         onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" || !best) return;
+          e.preventDefault();
+          e.currentTarget.select(); // the next word replaces this one
+          onPlace(best.node_type as NodeType, best.resource_type);
+        }}
         placeholder="Search AWS services…"
         aria-label="Search AWS services"
         data-testid="library-search"
-        style={{ width: "100%", boxSizing: "border-box", padding: "8px 10px", marginBottom: 16, border: "1px solid var(--line)", borderRadius: 8, background: "var(--surface-soft)" }}
+        style={{ width: "100%", boxSizing: "border-box", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, background: "var(--surface-soft)" }}
       />
+      <p className="library-drag-hint" role="status">{!normalizedQuery ? "Click a service to add it, or drag it to where you want it." : best ? `Press Enter to add ${labelForService(best.resource_type)}, or click the one you want.` : "No service matches."}</p>
       <LibraryHint query={normalizedQuery} />
       <div data-testid="service-palette">
         {componentGroups.map((group) => (
@@ -195,7 +238,8 @@ function Palette({ children, hidden, onPlace, onDrag }: { children: React.ReactN
           />
         ))}
       </div>
-      {componentGroups.length === 0 && <div style={{ color: "var(--subtle)", fontSize: 11, padding: "4px 0 12px" }}>No service matches.</div>}
+      {children}
+      {status !== "failed" && known}
     </aside>
   );
 }
@@ -223,11 +267,12 @@ function ComponentServiceGroup({
       role="button"
       aria-describedby={svc.availability && `availability-${svc.resource_type}`}
       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPlace(svc.node_type as NodeType, svc.resource_type); } }}
-      title={`${labelForService(svc.resource_type)} · Drag to place${svc.capability_level === "UNMODELED" ? " · Service-specific checks not available yet" : ""}`}
+      // Many people press twice what they want to open. That is one service, not two. A drag is never a click.
+      onClick={(e) => { if (e.detail < 2) onPlace(svc.node_type as NodeType, svc.resource_type); }}
+      title={`${labelForService(svc.resource_type)} · Click to add, or drag${svc.capability_level === "UNMODELED" ? " · Service-specific checks not available yet" : ""}`}
     >
       <ServiceMark serviceID={svc.resource_type} size={22} />
       <span>{labelForService(svc.resource_type)}</span>
-      <LocalCoverageBadge coverage={svc.local_coverage} compact />
       {connectionsUnchecked(svc) && <small className="library-unchecked">Connections not checked yet</small>}
     </div>
     {/* Under the card and not in it: a link cannot stand inside something that is pressed as a whole. */}
@@ -267,27 +312,27 @@ const READ_ONLY_LABELS = {
 };
 const DRAWING_LABELS = {
   ...READ_ONLY_LABELS,
-  "node.a11yDescription.keyboardDisabled": "Press Enter to open its settings. The arrow keys then move it, and Delete removes it.",
+  "node.a11yDescription.keyboardDisabled": "Press Enter to open its settings, and once more to go to them. Escape comes back. Shift and Enter picks several. The arrow keys move what is picked, and Delete removes it.",
   "edge.a11yDescription.default": "Press Enter to open this connection.",
 };
 
-function CanvasInner() {
-  const [nodes, setNodes] = useNodesState<Node<CanvasNodeData>>([]);
-  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge<CanvasEdgeData>>([]);
+function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (text: string) => Promise<void> }) {
+  const [nodes, setNodes] = useNodesState<Node<CanvasNodeData>>(opened.design.nodes);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge<CanvasEdgeData>>(opened.design.edges);
   const [connectionPicker, setConnectionPicker] = useState<{
     connection: Connection; edgeID?: string; newID?: string; anchor: CardAnchor;
   } | null>(null);
+  const [connected, setConnected] = useState(""); // the last arrow that was drawn, for a screen reader
   const [showJSON, setShowJSON] = useState(false);
   const [layoutVersion, setLayoutVersion] = useState(0);
   // Whether the VPCs and subnets are on the drawing. It is a view: the design is the same with and without.
-  const [network, setNetwork] = useState(() => savedNetworkChoice() ?? true);
+  const [network, setNetwork] = useState(opened.design.network);
   const wrapperRef = useRef<HTMLDivElement>(null);
-  const { screenToFlowPosition, fitView, getZoom, getViewport, setViewport } = useReactFlow();
+  const { screenToFlowPosition, flowToScreenPosition, fitView, getZoom, getViewport, setViewport } = useReactFlow();
 
-  // PC-88: click a node, kill it, see what /simulate says breaks. sessionID is
-  // generated once per page load — one canvas session per browser tab, good enough
-  // for this ticket's own scope (no persistence, no multi-tab story exists yet).
-  const sessionIDRef = useRef(crypto.randomUUID());
+  // The session of a project has the project's id, so its versions, reports, scenarios and accepted warnings are still
+  // there when it is opened again.
+  const sessionIDRef = useRef(opened.id);
   const [showLibrary, setShowLibrary] = useState(() => window.innerWidth > 640);
   // mode (PC-104): one workspace, five modes (Design / Simulate / Failure Lab / Analyze /
   // Report). Authoring is Design's alone (modes.ts encodes who may do what); the others
@@ -295,6 +340,7 @@ function CanvasInner() {
   // canvas, the workload form, the session id and latestVersion below — so switching
   // modes can never lose the design or which session/version is being looked at.
   const [mode, setMode] = useState<Mode>("design");
+  const [failing, setFailing] = useState<string | null>(null); // the service that was clicked in this step, for See what breaks
   const [showSettings, setShowSettings] = useState(false);
   // PC-173: the local environment. The view is the server's projection of the run; this holds
   // nothing but the latest copy of it and whether the panel is open.
@@ -304,7 +350,12 @@ function CanvasInner() {
   const [localToast, setLocalToast] = useState<string | null>(null);
   const localActive = localView?.active ?? false;
   const [showExport, setShowExport] = useState(false);
+  const [endpointAsk, setEndpointAsk] = useState<EndpointAsk | null>(null); // the question which service a VPC endpoint is for
   const [showOpen, setShowOpen] = useState(false);
+  const [details, setDetails] = useState<{ field?: ProjectField } | null>(null);
+  // On a drawing without a service, finding one comes first.
+  useEffect(() => { if (document.activeElement === document.body && !opened.design.nodes.some((n) => !containerRank(n.data.serviceID) && !isConfigurationNode(n))) librarySearch()?.focus({ preventScroll: true }); }, [opened]);
+  const theme = useTheme();
   const [liveReport, setLiveReport] = useState<{ inputKey: string; journeys: LiveJourney[] } | null>(null);
   const [liveBusy, setLiveBusy] = useState(false);
   const [liveError, setLiveError] = useState<string | null>(null);
@@ -312,10 +363,10 @@ function CanvasInner() {
   const localSubmittedKey = useRef<string | null>(null);
   const caps = capabilities(mode);
   const { workloadForm, setWorkloadForm, replaceWorkload, showWorkloadForm, setShowWorkloadForm, openWorkload: openWorkloadAt, services, pickingPath, pickStep, pickedSteps, formProps: workloadFormProps } =
-    useWorkloadPanel(nodes, caps.canEditDesign);
+    useWorkloadPanel(nodes, caps.canEditDesign, opened.design.form);
   // latestVersion is the newest version this session has stored (set whenever a mode
   // assesses the current design); null until something has been assessed.
-  const [latestVersion, setLatestVersion] = useState<number | null>(null);
+  const [latestVersion, setLatestVersion] = useState<number | null>(opened.latestVersion || null);
   // The design the latest version was made from. A warning is accepted for it, and one path is checked in it.
   const testedRef = useRef<{ key: string; version: number } | null>(null);
   const [selectedNodeID, setSelectedNodeID] = useState<string | null>(null);
@@ -325,8 +376,10 @@ function CanvasInner() {
   const smallWindow = useSmallWindow();
   const libraryShown = showLibrary && !(smallWindow && (inspectorOpen || showWorkloadForm));
   const [simBusy, setSimBusy] = useState(false);
-  const [simError, setSimError] = useState<string | null>(null);
+  // The design the last failure was tried on, when it could not be tried. refused: the design is the reason.
+  const [simError, setSimError] = useState<ReturnType<typeof notTried> | null>(null);
   const [simSummary, setSimSummary] = useState<SimulateResponse | null>(null);
+  const [simFaults, setSimFaults] = useState<Fault[]>([]);
   const [simInputKey, setSimInputKey] = useState<string | null>(null);
   // "Test design": the server's answers for every connection and path. simSummary is only what a fault did.
   const { test, failed: testFailed, busy: testBusy, run: runTest, drop: dropTest } = useDesignTest(sessionIDRef.current);
@@ -342,7 +395,6 @@ function CanvasInner() {
   // "Check one path": a path the user picked on the spot. UI state only; the path and the verdict come from the
   // server, and nothing here is saved to the workload. inputKey ties it to the design it was checked against.
   const [flowOpen, setFlowOpen] = useState(false);
-  const flowButtonRef = useRef<HTMLButtonElement>(null);
   const [flowCheck, setFlowCheck] = useState<{ inputKey: string; journey: DeclaredJourney; flow: JourneyFlowResult } | null>(null);
   // Counts replaced designs. The trace panel is keyed on it, so a new design starts with an empty panel. A test
   // reads the ref when it starts: an answer that arrives after its design was replaced is dropped.
@@ -352,22 +404,26 @@ function CanvasInner() {
   // highlight currently reflects — independent of selectedNodeID (killing a node and
   // inspecting a journey's flow are separate concerns).
   const [selectedJourneyID, setSelectedJourneyID] = useState<string | null>(null);
-  const simulationInputKey = JSON.stringify([serialize(nodes, edges), buildWorkload(workloadForm)]);
+  const drawnNow = serialize(nodes, edges), workloadNow = buildWorkload(workloadForm), simulationInputKey = inputKeyOf(drawnNow, workloadNow);
   // The last thing that removed or moved work, and the design before it. It is offered back until the design changes
   // again. Without a design before, there is only something to say. inView: what was undone is on the screen already.
-  const [removed, setRemoved] = useState<{ what: string; key: string; before: { nodes: typeof nodes; edges: typeof edges; workload: WorkloadFormValue; template: TemplateMeta | null; network: boolean } | null; inView?: boolean } | null>(null);
-  const undoOffer = removed?.key === simulationInputKey && caps.canEditDesign ? removed : null;
+  // repair: it was put right from the results of a test, so it can be undone there, and is tested again.
+  const [removed, setRemoved] = useState<{ what: string; key: string; before: { nodes: typeof nodes; edges: typeof edges; workload: WorkloadFormValue; template: TemplateMeta | null; network: boolean } | null; inView?: boolean; repair?: boolean; offer?: More["offer"]; lay?: string } | null>(null);
+  const undoOffer = removed && (caps.canEditDesign || removed.repair && mode === "simulate") && removed.key === JSON.stringify([drawnNow, workloadNow]) && (!removed.lay || removed.lay === layOf(nodes)) ? removed : null;
   // A result belongs to the design it was made on. For any other design it is out of date and is not shown.
   const currentTest = test?.inputKey === simulationInputKey ? test : null;
   const currentSimulation = simInputKey === simulationInputKey ? simSummary : null;
   const simulationStale = simSummary !== null && currentSimulation === null;
   const testStale = test !== null && currentTest === null || testFailed !== null && testFailed.inputKey !== simulationInputKey;
+  // In Draw, the answers there were are for an earlier version of the design.
+  const resultsOld = mode === "design" && (simulationStale || testStale && !currentSimulation) && !simBusy;
   // Traffic as the mode on screen shows it: after a fault in the Failure Lab, else as the design was tested.
   const inFailureLab = caps.canInjectFaults;
   const simulationShown = (inFailureLab ? currentSimulation : null) ?? currentTest?.simulation ?? null;
   const flowsShown = inFailureLab ? simulationShown?.flow_detail : currentTest?.result.journeys;
   const checkedFlow = selectedJourneyID === FLOW_CHECK_JOURNEY_ID && flowCheck?.inputKey === simulationInputKey ? flowCheck : null;
-  const selectedFlow = checkedFlow?.flow ?? flowsShown?.find((f) => f.JourneyID === selectedJourneyID) ?? null;
+  const pickedFlow = checkedFlow?.flow ?? flowsShown?.find((f) => f.JourneyID === selectedJourneyID) ?? null;
+  const selectedFlow = useMemo(() => pickedFlow && alongArrows(pickedFlow, currentTest?.result.connections ?? []), [pickedFlow, currentTest]);
   // The services of the path that is being played, or "" for the whole design.
   const playedServices = (() => {
     const hops = trafficEnabled && caps.showsJourneyPanel ? selectedFlow?.Hops : undefined;
@@ -394,20 +450,22 @@ function CanvasInner() {
 
   // Brings the service the settings are about in sight, by the shortest way, when a part of it is not. Somebody's own
   // view keeps its zoom. The view of the whole design goes on showing all of it.
-  const showSelected = useCallback(async () => {
+  const showSelected = useCallback(async (below = 44) => {
     const stage = wrapperRef.current?.getBoundingClientRect(), at = wrapperRef.current?.querySelector(".react-flow__node.selected")?.getBoundingClientRect();
     if (!stage || !at) return;
     const over = (room: typeof VIEW_PADDING) => ({ x: Math.max(stage.left + room.left - at.left, Math.min(0, stage.right - room.right - at.right)), y: Math.max(stage.top + room.top - at.top, Math.min(0, stage.bottom - room.bottom - at.bottom)) });
-    const cut = over({ left: 0, right: 0, top: 44, bottom: 44 });
+    const cut = over({ left: 0, right: 0, top: 44, bottom: below });
     if (!cut.x && !cut.y) return;
     if (!ownView.current) return fitCanvas();
-    const by = over(VIEW_PADDING), { x, y, zoom } = getViewport();
+    const by = over({ ...VIEW_PADDING, bottom: Math.max(VIEW_PADDING.bottom, below) }), { x, y, zoom } = getViewport();
     await setViewport({ x: x + by.x, y: y + by.y, zoom }, { duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 250 });
   }, [fitCanvas, getViewport, setViewport]);
 
   // A panel that opens or a window that changes size moves the drawing only when that shows more of it. A service
   // that was just dropped stays where it was put.
+  const severalRef = useRef(false);
   const fitIfCut = useCallback(async () => {
+    if (severalRef.current) return; // the view stays still while services are being picked
     if (ownView.current) return inspectorOpen ? showSelected() : undefined;
     const stage = wrapperRef.current?.getBoundingClientRect();
     const boxes = [...wrapperRef.current?.querySelectorAll(".react-flow__node, .react-flow__edge-path, .arrow-words > *") ?? []].map((n) => n.getBoundingClientRect());
@@ -415,9 +473,20 @@ function CanvasInner() {
     if (!whole) await fitCanvas();
   }, [fitCanvas, getZoom, inspectorOpen, showSelected]);
 
-  // Fit after measuring a changed layout. Selecting a different service or editing a field does not disturb the
+  // What was put on the drawing can have gone to another place than the one it was let go on, or lie under the line that
+  // says what was done. The view of the whole design goes on showing all of it, also when the boxes made room.
+  const showParts = useCallback((parts: typeof nodes, drawing?: { nodes: typeof nodes }) => {
+    const stage = wrapperRef.current?.getBoundingClientRect();
+    const hidden = (n: (typeof nodes)[number]) => {
+      const { x, y, w, h } = rectOf(n), from = flowToScreenPosition({ x, y }), to = flowToScreenPosition({ x: x + w, y: y + h });
+      return !!stage && (from.x < stage.left || to.x > stage.right || from.y < stage.top || to.y > stage.bottom - coveredBelow(stage));
+    };
+    if (visibleServiceNodes(!ownView.current && drawing ? drawing.nodes : parts, network).some(hidden)) requestAnimationFrame(() => requestAnimationFrame(() => void (ownView.current ? showSelected(coveredBelow(stage!)) : fitCanvas())));
+  }, [fitCanvas, flowToScreenPosition, network, showSelected]);
+
+  // Fit after measuring a changed layout, and once when a project with a drawing opens. Selecting a different service or editing a field does not disturb the
   // current viewport.
-  const fitted = useRef({ layoutVersion, mode, fitCanvas });
+  const fitted = useRef({ layoutVersion: nodes.length > 0 ? -1 : layoutVersion, mode, fitCanvas });
   useEffect(() => {
     let secondFrame = 0;
     const before = fitted.current, fit = before.layoutVersion !== layoutVersion || before.mode !== mode || before.fitCanvas !== fitCanvas ? fitCanvas : fitIfCut;
@@ -452,13 +521,20 @@ function CanvasInner() {
   }, [fitIfCut, mode]);
 
   const onNodeClick = useCallback<NodeMouseHandler>(
-    (_event, node) => {
+    (event, node) => {
       if (node.data.trafficExternal) return;
       if (pickStep(node.id)) return;
+      // With one of these keys a click adds to what is picked, and opens nothing.
+      if (caps.canEditDesign && (event.shiftKey || event.metaKey || event.ctrlKey)) {
+        if (node.selected) setSelectedNodeID(null);
+        (event.currentTarget as HTMLElement).focus({ preventScroll: true }); // React Flow keeps it away while Shift is held
+        return;
+      }
       setSelectedNodeID(node.id);
+      setFailing(node.id);
       if (caps.showsAuthoringPanels) setShowWorkloadForm(false);
     },
-    [pickStep, setShowWorkloadForm, caps.showsAuthoringPanels],
+    [pickStep, setShowWorkloadForm, caps.showsAuthoringPanels, caps.canEditDesign],
   );
 
   // STEP_DELAY_MS (PC-89) is a fixed UI pacing interval between reveal steps — purely
@@ -547,7 +623,7 @@ function CanvasInner() {
     const assessed = await assessCanvas(sessionIDRef.current, doc, workload, again);
     if (designRef.current === design) {
       setLatestVersion(assessed.version_number);
-      testedRef.current = { key: JSON.stringify([doc, workload]), version: assessed.version_number };
+      testedRef.current = { key: inputKeyOf(doc, workload), version: assessed.version_number };
     }
     return assessed;
   }, []);
@@ -555,53 +631,139 @@ function CanvasInner() {
   // Another design takes the place of the one on screen, which can be brought back.
   const typedWorkload = workloadFormProps.value;
   // What a drop did to the place of something, in one line that can be undone.
-  const sayPlaced = (what: string, after: { nodes: typeof nodes; edges: typeof edges }, before?: { nodes: typeof nodes; edges: typeof edges }) =>
-    setRemoved({ what, key: designKey(after.nodes, after.edges, typedWorkload), inView: true,
-      before: before ? { ...before, workload: typedWorkload, template: loadedTemplate, network } : null });
-  const placing = usePlacing({ nodes, edges, setNodes, setEdges, network, outside, onPlaced: sayPlaced });
+  const sayPlaced = (what: string, after: Design, before?: Design, { offer, lay }: More = {}) =>
+    setRemoved({ what, key: designKey(after.nodes, after.edges, typedWorkload), inView: true, offer, lay: lay ? layOf(after.nodes) : undefined,
+      before: before ? { ...before, ...before.hidden, workload: typedWorkload, template: loadedTemplate, network: network && !before.hidden } : null });
+  const takeOffer = () => {
+    const { offer, before } = undoOffer!, after = { nodes, edges: [...edges, ...offer!.edges] };
+    setEdges(after.edges);
+    sayPlaced(offer!.done, after, before ? { ...before, hidden: before.network ? undefined : before } : undefined);
+    requestAnimationFrame(() => wrapperRef.current?.focus());
+  };
+  const drawnNodes = visibleServiceNodes(nodes, network, edges), drawing = caps.canEditDesign && pickingPath === null;
+  const rulers = useRulers(network, designCount), rulersShown = rulers.shown && caps.canEditDesign;
+  const parts = useParts({ nodes, edges, drawn: drawnNodes, network, enabled: drawing, outside, setNodes, setEdges, selectedNodeID, newID: freshID, designCount, say: sayPlaced, saying: undoOffer?.what, stage: wrapperRef,
+    openSettings: (id) => { setSelectedNodeID(id); if (id) setShowWorkloadForm(false); },
+    place: (next, ids, shown, neat) => { setNetwork(shown); return placing.set(next, { ids, neat, shown }); },
+    fillCopies: (...copies) => fillCopies(...copies), move: (changes) => placing.onNodesChange(changes), onDelete: (ids) => deleteServices(ids), showAll: () => void fitCanvas() });
+  const placing = usePlacing({ nodes, edges, setNodes, setEdges, network, outside, onPlaced: sayPlaced, copy: parts.copy, onCopied: parts.copied, near: () => {
+    const { x, y, zoom } = getViewport(), view = wrapperRef.current!.querySelector(".react-flow")!;
+    return { within: SNAP / zoom, area: { x: -x / zoom, y: -y / zoom, w: view.clientWidth / zoom, h: view.clientHeight / zoom }, lines: rulersShown ? rulers.lines : [] };
+  } });
+  useEffect(() => { severalRef.current = parts.chosen.length > 1; });
+  // What is new on the drawing gets its range, its zone, its subnets and its security group from the server.
+  const { fillIn, fillCopies, addZone } = useFilledIn({ drawing: { nodes, edges }, workload: workloadNow, put: (next, neat) => placing.set(next, { neat }), say: sayPlaced, show: showParts });
+
+  // A VPC endpoint the server worked out goes into the design in one step, and one line says what came with it. In the
+  // results the design is tested again. opens: its settings open, as those of anything else that was just added do.
+  const addEndpoint = (plan: EndpointPlan, { at, opens }: { at?: { x: number; y: number }; opens?: boolean } = {}) => {
+    const from = network ? nodes : switchView(nodes, edges, true, outside);
+    const next = applyChange({ nodes: from, edges }, plan.change, at ?? besideDrawing(from)), after = placing.set(next, { shown: true });
+    if (!network) setNetwork(true);
+    if (mode === "simulate") repairDesign(plan.says, after);
+    else setRemoved({ what: plan.says, key: designKey(after.nodes, after.edges, typedWorkload), inView: network,
+      before: { nodes, edges, workload: typedWorkload, template: loadedTemplate, network } });
+    setLayoutVersion((v) => v + 1);
+    setEndpointAsk(null);
+    setConnectionPicker(null);
+    const added = plan.change.add_nodes.find((n) => n.service_id === "aws_vpc_endpoint");
+    if (opens && added) { selectPart(added.id); setSelectedNodeID(added.id); setShowWorkloadForm(false); }
+    // What was pressed can go with the settings it stood in. Then the settings that are open now have the focus.
+    requestAnimationFrame(() => { if (document.activeElement === document.body) document.getElementById("service-settings-title")?.focus({ preventScroll: true }); });
+  };
+  // To the right of everything that is drawn.
+  const besideDrawing = (now: typeof nodes) => {
+    const last = visibleServiceNodes(now, true).map(rectOf).reduce<ReturnType<typeof rectOf> | undefined>((most, r) => !most || r.x + r.w > most.x + most.w ? r : most, undefined);
+    return last ? { x: last.x + last.w + 100, y: last.y } : { x: 0, y: 0 };
+  };
   const { cancel: cancelDrag } = placing;
 
   const rememberDesign = useCallback((what: string, key: string) => {
     if (nodes.length + edges.length > 0) setRemoved({ what, key, before: { nodes, edges, workload: typedWorkload, template: loadedTemplate, network } });
   }, [nodes, edges, typedWorkload, loadedTemplate, network]);
-  const replaceDesign = useCallback((t: Pick<Template, "canvas" | "layout"> & { workload?: Workload }, meta: TemplateMeta | null, what: string) => {
-    const { nodes: tn, edges: te } = templateToCanvasState(t);
-    const { nodes: drawn, network: shown } = openView(tn, te, savedNetworkChoice(), outside);
-    const workload = t.workload ? workloadToFormValue(t.workload) : emptyWorkloadFormValue();
-    rememberDesign(what, designKey(drawn, te, workload));
+  const replaceDesign = useCallback((next: OpenDesign, meta: TemplateMeta | null, what: string) => {
+    rememberDesign(what, designKey(next.nodes, next.edges, next.form));
     cancelDrag();
     dropResults();
     setSelectedNodeID(null);
     setSelectedJourneyID(null);
-    setNodes(drawn);
-    setEdges(te);
-    setNetwork(shown);
+    setNodes(next.nodes);
+    setEdges(next.edges);
+    setNetwork(next.network);
     setLoadedTemplate(meta);
     setLayoutVersion((v) => v + 1);
-    replaceWorkload(workload);
-  }, [rememberDesign, cancelDrag, dropResults, setNodes, setEdges, replaceWorkload, outside]);
+    replaceWorkload(next.form);
+  }, [rememberDesign, cancelDrag, dropResults, setNodes, setEdges, replaceWorkload]);
 
-  // A saved design is read here and judged by the server: what it refuses is not opened.
+  // What stays the project's own when another design comes into it.
+  const own = projectFormOf(typedWorkload);
+  const inThisProject = useCallback((workload: WorkloadFormValue): WorkloadFormValue =>
+    ({ ...workload, ...detailsOf(projectFormOf(typedWorkload), typedWorkload.networkRanges), criticality: typedWorkload.criticality || workload.criticality }), [typedWorkload]);
+
+  // A file with a drawing is a project of its own. One with traffic and limits only is for this drawing.
   const openSavedDesign = async (text: string) => {
     const saved = readSavedDesign(text);
-    if (!saved.canvas) {
-      const workload = workloadToFormValue(saved.workload!);
-      rememberDesign("Workload opened.", designKey(nodes, edges, workload));
-      replaceWorkload(workload);
-      setDesignCount((designRef.current += 1));
-      return;
+    if (saved.canvas) return openFile(text);
+    const workload = inThisProject(workloadToFormValue(saved.workload!));
+    rememberDesign("Traffic and limits opened.", designKey(nodes, edges, workload));
+    replaceWorkload(workload);
+    setDesignCount((designRef.current += 1));
+  };
+
+  // ---- The project saves by itself --------------------------------------------------------------------------------
+  const [kept, setKept] = useState(opened.design.kept);
+  const [found, setFound] = useState(opened.found);
+  const design: OpenDesign = { nodes, edges, form: typedWorkload, network, kept };
+  const { state: saveState, saver } = useProjectSaving(opened, design);
+  useEffect(() => { document.title = `${typedWorkload.name || "Project"} — Preflight`; }, [typedWorkload.name]);
+
+  const showContent = (content: ProjectContent, what: string) => {
+    const next = openContent(content, outside);
+    replaceDesign(next, null, what);
+    setKept(next.kept);
+    return next;
+  };
+  // Another window saved a newer version. It comes in place of this one, which can be brought back.
+  const loadNewer = async () => {
+    const project = saver.current?.newer ?? await getProject(opened.id);
+    const next = showContent(project.content, "The version of the other window is open.");
+    saver.current?.take(project.revision, contentOf(next));
+    setLatestVersion(project.latest_version || null);
+  };
+  // The copy they come from stays until they are kept as the work of now, a moment later.
+  const openFound = () => {
+    if (!found) return;
+    showContent(found.content, "The changes that were never saved are open.");
+    setTimeout(() => dropCopy(browserStorage(), found), 2000);
+    setFound(undefined);
+  };
+  const asNewProject = async (name: string) => {
+    const content = contentOf(design);
+    return createProject({ ...content, workload: { ...content.workload, name: name.slice(0, 120) } });
+  };
+  const keepMine = async () => {
+    const project = await asNewProject(saveState.is === "gone" ? typedWorkload.name : `${typedWorkload.name.slice(0, 108)} (my version)`);
+    saver.current?.abandon();
+    go({ page: "project", id: project.id });
+  };
+  const [projectError, setProjectError] = useState<string | null>(null);
+  const duplicateProject = () => {
+    setProjectError(null);
+    asNewProject(`${typedWorkload.name.slice(0, 115)} copy`).then((p) => go({ page: "project", id: p.id }), (e) => setProjectError(`The project was not copied. ${whyNot(e)}`));
+  };
+  const saveDetails = (next: ReturnType<typeof detailsOf>, moved: ReturnType<typeof serialize>["nodes"]) => {
+    const form = { ...typedWorkload, ...next }, region = projectFormOf(form).regions[0].region;
+    if (region !== own.regions[0].region) {
+      const drawn = withParts(nodes, moved);
+      rememberDesign(`The region is ${region} now.${moved.length === 0 ? "" : moved.length === 1 ? " 1 part moved to it." : ` ${moved.length} parts moved to it.`}`, designKey(drawn, edges, form));
+      setNodes(drawn);
     }
-    try {
-      await deriveCanvas(saved.canvas);
-    } catch (e) {
-      throw new Error(e instanceof APIError ? `Preflight can't open this design. ${drawingRefusal(e.message, drawingNames(saved.canvas.nodes.map((n) => ({ id: n.id, data: n })), []))}` : "The server did not answer, so the design was not opened. Try again.", { cause: e });
-    }
-    replaceDesign({ canvas: saved.canvas, workload: saved.workload, layout: {} }, null, "Saved design opened.");
+    replaceWorkload(form);
   };
 
   const undoRemoval = () => {
     if (!undoOffer?.before) return;
-    const { before, inView } = undoOffer;
+    const { before, inView, repair } = undoOffer;
     cancelDrag();
     setRemoved(null);
     setNodes(before.nodes);
@@ -613,6 +775,10 @@ function CanvasInner() {
       replaceWorkload(before.workload);
       setDesignCount((designRef.current += 1));
       setLayoutVersion((v) => v + 1);
+    }
+    if (repair) {
+      setWorkloadForm(before.workload);
+      if (mode === "simulate") void testNow(before.workload, before);
     }
     requestAnimationFrame(() => wrapperRef.current?.focus());
   };
@@ -628,23 +794,15 @@ function CanvasInner() {
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  // The design is only in this page, so leaving with one asks first.
-  const hasDesign = nodes.length > 0;
-  useEffect(() => {
-    if (!hasDesign) return;
-    const onLeave = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", onLeave);
-    return () => window.removeEventListener("beforeunload", onLeave);
-  }, [hasDesign]);
-
   const loadTemplate = useCallback(
     async (id: string) => {
       if (!id) return;
       setTemplateLoading(true);
       setTemplateError(null);
       try {
-        const t = await getTemplate(id);
-        replaceDesign(t, t.meta, `${t.meta.name} opened.`);
+        const t = await getTemplate(id), workload = buildWorkload(inThisProject(workloadToFormValue(t.workload)));
+        const canvas = await movedTo(t.canvas, t.workload.regions[0], workload.regions[0]);
+        replaceDesign(openContent({ ...t, canvas, workload }, outside, true), t.meta, `${t.meta.name} opened.`);
         setTemplateError(null);
       } catch (err) {
         setTemplateError(err instanceof Error ? err.message : String(err));
@@ -652,7 +810,7 @@ function CanvasInner() {
         setTemplateLoading(false);
       }
     },
-    [replaceDesign],
+    [replaceDesign, inThisProject, outside],
   );
 
   const requestTemplate = (id: string) => {
@@ -664,7 +822,8 @@ function CanvasInner() {
   };
 
   const clearArchitecture = () => {
-    rememberDesign("Design cleared.", designKey([], [], emptyWorkloadFormValue()));
+    const workload = inThisProject(emptyWorkloadFormValue());
+    rememberDesign("Design cleared.", designKey([], [], workload));
     dropResults();
     setNodes([]);
     setEdges([]);
@@ -673,7 +832,7 @@ function CanvasInner() {
     setLoadedTemplate(null);
     setTemplateError(null);
     setNetwork(savedNetworkChoice() ?? true);
-    replaceWorkload(emptyWorkloadFormValue());
+    replaceWorkload(workload);
   };
 
   // applySimResult paints the /simulate response onto the current graph — presentation
@@ -687,12 +846,13 @@ function CanvasInner() {
   // DISTINCT states, not merged into one "affected" look, so the exact set PC-88's own
   // acceptance criterion checks (severed_paths) stays a legible, separate signal.
   const applySimResult = useCallback(
-    (sim: SimulateResponse, killedIDs: string | string[], inputKey: string) => {
-      const killed = new Set(Array.isArray(killedIDs) ? killedIDs : [killedIDs]);
+    (sim: SimulateResponse, faults: Fault[], inputKey: string) => {
+      const killed = new Set(killedTargets(faults));
       stopAnimation();
       const severed = new Set(sim.severed_paths ?? []);
       const order = sim.cascade ?? [];
       setSimSummary(sim);
+      setSimFaults(faults);
       setSimInputKey(inputKey);
 
       // Clean slate before animating — a second kill must not inherit stale
@@ -732,58 +892,60 @@ function CanvasInner() {
     [setNodes, setEdges, stopAnimation],
   );
 
-  const killSelectedNode = useCallback(async () => {
-    if (!selectedNodeID) return;
-    const design = designRef.current;
-    setSimBusy(true);
-    setSimError(null);
-    try {
-      // Send the CURRENT canvas state on every kill, deliberately — this always
-      // simulates against what's on screen right now rather than risking a stale
-      // version_number from an earlier edit. The server keeps the version it has when
-      // nothing changed (no client-side fault logic either way: assessCanvas/
-      // simulateNodeLoss are both thin wrappers, see api.ts).
-      const doc = serialize(nodes, edges);
-      const workload = buildWorkload(workloadForm);
-      const assessed = await assessDesign(doc, workload);
-      const sim = await simulateNodeLoss(
-        sessionIDRef.current,
-        assessed.version_number,
-        selectedNodeID,
-      );
-      if (designRef.current !== design) return;
-      applySimResult(sim, selectedNodeID, JSON.stringify([doc, workload]));
-    } catch (err) {
-      if (designRef.current === design) setSimError(describeSimError(err));
-    } finally {
-      setSimBusy(false);
-    }
-  }, [selectedNodeID, nodes, edges, workloadForm, assessDesign, applySimResult]);
+  // The keys for the button Test design. From a card or a field it is a long way there with Tab.
+  const canTest = (caps.canEditDesign || mode === "simulate") && !simBusy;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || e.repeat || !canTest || document.querySelector("dialog[open], [role=dialog]")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const button = document.querySelector<HTMLButtonElement>(".toolbar-test-action");
+      button?.focus(); // the settings, where the keys may be, go away
+      button?.click();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [canTest]);
 
   // Test design: one click checks every connection and path of the drawing on screen, and then the load of the traffic
-  // it describes. The server answers all of it, for one version. typed: the workload when it has only just changed.
-  const testNow = async (typed = workloadForm, drawn = nodes) => {
-    const canvas = serialize(drawn, edges), workload = buildWorkload(typed), key = JSON.stringify([canvas, workload]);
+  // it describes. The server answers all of it, for one version. typed and drawn: the design when it has only just changed.
+  const testNow = async (typed = workloadForm, drawn: { nodes: typeof nodes; edges: typeof edges } = { nodes, edges }) => {
     goTo("simulate");
-    setFlowOpen(false);
     setResultPicked(false);
+    if (drawn.nodes.length === 0) return; // the panel says what to draw first
+    const canvas = serialize(drawn.nodes, drawn.edges), workload = buildWorkload(typed), key = inputKeyOf(canvas, workload);
     const done = await runTest(canvas, workload, key, { inWords: (message) => inFormWords(message, typed, namesOf(services)), names: nameOrArrow });
     if (!done) return;
     const { version_number: version, connections } = done.result;
     if (version > 0) { setLatestVersion(version); testedRef.current = { key, version }; }
-    // Open the worst answer, unless the one that is open still has one.
-    const worst = worstFirst(connections)[0];
-    setResultEdgeID((id) => id && connections.some((c) => c.edge_id === id) ? id : worst && worst.status !== "works" ? worst.edge_id : null);
+    setResultEdgeID((id) => connections.some((c) => c.edge_id === id) ? id : null);
   };
 
-  // A port the design does not say: it becomes a traffic path of one step in the workload, and the design is tested again.
-  const statePort = (c: CheckedConnection, port: number) => {
-    const state = withStatedPort(workloadForm, c, port);
+  // Something the results offered: it goes into the design, can be undone, and the design is tested again.
+  const repairDesign = (what: string, drawn: { nodes: typeof nodes; edges: typeof edges }, typed = workloadForm) => {
+    setRemoved({ what, key: designKey(drawn.nodes, drawn.edges, typed), before: { nodes, edges, workload: workloadForm, template: loadedTemplate, network }, inView: true, repair: true });
+    void testNow(typed, drawn);
+  };
+  // The drawing with a repair in it. The view follows when a part that moved is out of sight.
+  const repaired = (fix: DesignFix) => {
+    const after = placing.set(applyChange({ nodes, edges }, fix.change), { neat: { nodes, edges } }), was = new Map(nodes.map((n) => [n.id, JSON.stringify(rectOf(n))]));
+    showParts(after.nodes.filter((n) => was.get(n.id) !== JSON.stringify(rectOf(n))));
+    return after;
+  };
+  const applyFix = (fix: DesignFix) => {
+    const all = currentTest?.result.fix_all === fix;
+    repairDesign(all ? `${currentTest.result.problems?.filter((p) => p.level === "must_fix").length} things are put right.` : fix.says, repaired(fix));
+  };
+
+  // A port the design does not say: it becomes a traffic path of one step in the workload.
+  const statePort = (connections: CheckedConnection[], port: number) => {
+    // The paths are made once, with their ids: the form and the test have to get the same ones.
+    const made = connections.map((c) => withStatedPort(workloadForm, endsOf(c), port)), state = (v: WorkloadFormValue) => made.reduce((now, add) => add(now), v);
     setWorkloadForm(state);
-    void testNow(onDrawing(state(workloadForm), namesOf(services)));
+    repairDesign(`Port ${port} is stated.`, { nodes, edges }, onDrawing(state(workloadForm), namesOf(services)));
   };
 
-  // A setting the design does not say, stated in the results. It goes where the catalogue keeps it.
+  // A setting the design does not say. It goes where the catalogue keeps it.
   const stateSetting = (nodeID: string, setting: MissingSetting, value: string) => {
     const drawn = nodes.map((n) => {
       if (n.id !== nodeID) return n;
@@ -791,7 +953,7 @@ function CanvasInner() {
       return { ...n, data: { ...n.data, ...stateValue(n.data, option, value) } };
     });
     setNodes(drawn);
-    void testNow(workloadForm, drawn);
+    repairDesign(`${labelForNode(nodeID)}: ${setting.label} is ${setting.values.find((v) => v.value === value)?.label ?? value}.`, { nodes: drawn, edges });
   };
 
   // The answer is opened in the results. The canvas only moves when the arrow cannot be seen or read where it is.
@@ -816,17 +978,16 @@ function CanvasInner() {
   const runFaults = useCallback(
     async (faults: Fault[]) => {
       const design = designRef.current;
+      const doc = serialize(nodes, edges), workload = buildWorkload(workloadForm), key = inputKeyOf(doc, workload);
       setSimBusy(true);
       setSimError(null);
       try {
-        const doc = serialize(nodes, edges);
-        const workload = buildWorkload(workloadForm);
         const assessed = await assessDesign(doc, workload);
         const sim = await simulateFaults(sessionIDRef.current, assessed.version_number, faults);
         if (designRef.current !== design) return;
-        applySimResult(sim, killedTargets(faults), JSON.stringify([doc, workload]));
+        applySimResult(sim, faults, key);
       } catch (err) {
-        if (designRef.current === design) setSimError(describeSimError(err));
+        if (designRef.current === design) setSimError(notTried(err, key));
       } finally {
         setSimBusy(false);
       }
@@ -839,17 +1000,16 @@ function CanvasInner() {
   // definition against that version. Nothing here replays an earlier result.
   const rerunAllScenarios = useCallback(async () => {
     const design = designRef.current;
+    const doc = serialize(nodes, edges), workload = buildWorkload(workloadForm), key = inputKeyOf(doc, workload);
     setSimBusy(true);
     setSimError(null);
     try {
-      const doc = serialize(nodes, edges);
-      const workload = buildWorkload(workloadForm);
       const assessed = await assessDesign(doc, workload);
       const results = await evaluateScenarios(sessionIDRef.current, assessed.version_number);
       if (designRef.current !== design) return;
-      setScenarioResults({ inputKey: JSON.stringify([doc, workload]), version: assessed.version_number, results });
+      setScenarioResults({ inputKey: key, version: assessed.version_number, results });
     } catch (err) {
-      if (designRef.current === design) setSimError(describeSimError(err));
+      if (designRef.current === design) setSimError(notTried(err, key));
     } finally {
       setSimBusy(false);
     }
@@ -916,8 +1076,17 @@ function CanvasInner() {
     };
     const nextNodes = [...nodes, resource];
     const assigned = attachedResources(nodeID, spec, nodes, edges).map((n) => n.id);
-    placing.set({ nodes: nextNodes, edges: replaceAttachment(nodeID, spec, spec.multiple ? [...assigned, id] : [id], nextNodes, edges) });
+    const next = { nodes: nextNodes, edges: replaceAttachment(nodeID, spec, spec.multiple ? [...assigned, id] : [id], nextNodes, edges) };
+    fillIn(placing.set(next), { nodes, edges }, { ids: [id] });
     return id;
+  };
+
+  const addSubnet = (vpcID: string) => {
+    const vpc = nodes.find((n) => n.id === vpcID)!, id = freshID("subnet", nodes);
+    const part = newService("network_boundary", SPECS.subnets.serviceID, { x: vpc.position.x + 20, y: vpc.position.y + 60 });
+    const withPart = [...nodes, { ...part, id }];
+    const next = { nodes: withPart, edges: replaceAttachment(id, SPECS.vpc, [vpcID], withPart, edges) };
+    fillIn(placing.set(next), { nodes, edges }, { ids: [id] });
   };
 
   const arrangeCanvas = useCallback(() => {
@@ -962,8 +1131,8 @@ function CanvasInner() {
             // The settings describe the service they were entered for.
             serviceSettings: serviceID === n.data.serviceID ? n.data.serviceSettings : undefined,
             placedOnCanvas: true,
-            label: serviceID && n.data.label === (n.data.serviceID ? labelForService(n.data.serviceID) : NODE_TYPE_LABELS[n.data.nodeType])
-              ? labelForService(serviceID) : n.data.label,
+            label: serviceID && unnamed(n.data.label, n.data.serviceID ? labelForService(n.data.serviceID) : NODE_TYPE_LABELS[n.data.nodeType])
+              ? nextName(labelForService(serviceID), nodes.filter((other) => other.id !== nodeID).map((other) => other.data.label)) : n.data.label,
           },
         };
       });
@@ -1051,7 +1220,10 @@ function CanvasInner() {
     }
     // Which dot it was drawn from says nothing about the connection, so the same two services are the same arrow.
     const existing = edges.find((edge) => edge.source === connection.source && edge.target === connection.target);
-    setConnectionPicker({ connection: { ...connection, sourceHandle: null, targetHandle: null }, edgeID: existing?.id, newID: freshID("connection", edges), anchor: besideArrow(connection) });
+    // The server is still being asked about the arrow before this one. That one is drawn, so that it is not lost.
+    const waiting = connectionPicker && !connectionPicker.edgeID ? connectionPicker.newID : undefined;
+    if (waiting) chooseConnection({ edge_type: "routes_to" });
+    setConnectionPicker({ connection: { ...connection, sourceHandle: null, targetHandle: null }, edgeID: existing?.id, newID: freshID("connection", waiting ? [...edges, { id: waiting }] : edges), anchor: besideArrow(connection) });
   };
 
   // What an arrow means is its type and its purpose together: choosing one meaning replaces both.
@@ -1062,10 +1234,15 @@ function CanvasInner() {
       setEdges((current) => current.map((edge) => edge.id === edgeID ? { ...edge, label: arrowLabel(edgeType, purpose), data: { ...edge.data!, edgeType, purpose } } : edge));
       return;
     }
-    setEdges((current) => addEdge({ ...connection, id: newID!, label: arrowLabel(edgeType, purpose), data: { edgeType, purpose } }, current));
+    // Either end can be deleted while the server is asked.
+    if ([connection.source, connection.target].every((id) => nodes.some((n) => n.id === id))) {
+      setEdges((current) => addEdge({ ...connection, id: newID!, label: arrowLabel(edgeType, purpose), data: { edgeType, purpose } }, current));
+      setConnected(`${labelForNode(connection.source)} is connected to ${labelForNode(connection.target)}.`);
+    }
     setConnectionPicker(null);
   };
 
+  const selectPart = (nodeID: string) => setNodes((current) => current.map((item) => ({ ...item, selected: item.id === nodeID })));
   const selectArrow = (edgeID: string) => setEdges((current) => current.map((item) => ({ ...item, selected: item.id === edgeID })));
 
   const editConnection = (edge: Edge<CanvasEdgeData>, anchor: { x: number; y: number }) => {
@@ -1084,10 +1261,10 @@ function CanvasInner() {
     rememberDesign(ids.size > 1 ? `${ids.size} services deleted.` : first ? `${first.data.label || "Service"} deleted.${boxOnly ? " What was in it stays." : ""}` : arrows.size > 1 ? `${arrows.size} connections deleted.` : "Connection deleted.",
       designKey(nodes.filter((n) => !ids.has(n.id)), edges.filter((e) => !arrows.has(e.id) && !ids.has(e.source) && !ids.has(e.target)), forgetServices(typedWorkload, ids)));
   };
-  const deleteService = (id: string) => {
-    const gone = nodes.filter((n) => n.id === id);
+  const deleteServices = (ids: string[]) => {
+    const gone = nodes.filter((n) => ids.includes(n.id));
     rememberRemoval(gone, []);
-    placing.onNodesChange([{ type: "remove", id }]);
+    placing.onNodesChange(ids.map((id) => ({ type: "remove", id })));
     onNodesDelete(gone);
     requestAnimationFrame(() => wrapperRef.current?.focus());
   };
@@ -1126,8 +1303,10 @@ function CanvasInner() {
     event.dataTransfer.dropEffect = "move";
     if (!dragged.current) return;
     const point = screenToFlowPosition({ x: event.clientX, y: event.clientY });
-    placing.over(newService(dragged.current.nodeType, dragged.current.serviceID, point), point);
+    placing.over(newService(dragged.current.nodeType, dragged.current.serviceID, letGoAt(dragged.current.serviceID, point)), point);
   };
+  // A card lies with the middle of its first line under the mouse, and a box with its corner.
+  const letGoAt = (serviceID: string, { x, y }: { x: number; y: number }) => containerRank(serviceID) > 0 ? { x, y } : { x: x - CARD_WIDTH / 2, y: y - NAME_LINE / 2 };
 
   const newService = (nodeType: NodeType, serviceID: string, position: { x: number; y: number }): Node<CanvasNodeData> => {
     const rank = containerRank(serviceID);
@@ -1139,7 +1318,7 @@ function CanvasInner() {
       // A VPC / subnet dropped from the palette becomes a drawn container straight away,
       // exactly as choosing that service in the Inspector does.
       ...(rank > 0 && containerSize ? { style: { width: containerSize.width, height: containerSize.height }, zIndex: -(4 - rank) } : {}),
-      data: { nodeType, label: labelForService(serviceID), capability: {}, placedOnCanvas: true, serviceID },
+      data: { nodeType, label: nextName(labelForService(serviceID), nodes.map((n) => n.data.label)), capability: {}, placedOnCanvas: true, serviceID },
     };
   };
   // Without a mouse, a part goes into the box that is selected, and a subnet into the VPC of what is selected.
@@ -1152,12 +1331,20 @@ function CanvasInner() {
   const putInto = (part: Node<CanvasNodeData>, box: Node<CanvasNodeData>, all: Node<CanvasNodeData>[]) => {
     const dropped = placeInto(part, box, { nodes: all, edges }, outside), after = { nodes: all, edges: dropped.edges };
     const what = dropsInWords([{ node: part, dropped }], (id) => all.find((n) => n.id === id)?.data.label ?? id);
-    return { what, dropped, place: () => sayPlaced(what!, placing.set(after), { nodes, edges }) };
+    return { what, dropped, place: () => { const laid = placing.set(after); sayPlaced(what!, laid, { nodes, edges }); return laid; } };
   };
 
   // at is where the mouse let it go. Without a mouse and a box, a service goes to the right of what is drawn already, and
   // the drawing moves to show it. What was added is selected, because the settings are about it.
   const placeService = (nodeType: NodeType, serviceID: string, at?: { x: number; y: number }) => {
+    if (serviceID === "aws_vpc_endpoint") { // it is for one service, so that is asked first
+      // Without a mouse it goes where the part is that is selected.
+      const under = at && network ? boxesAt(at, visibleServiceNodes(nodes, true)) : undefined;
+      const chosen = at ? undefined : nodes.find((n) => n.id === selectedNodeID), home = chosen && (containerRank(chosen.data.serviceID) > 0 ? chosen.id : placeOf(chosen.id, { nodes, edges }).vpc);
+      placing.clearHints();
+      setEndpointAsk({ in: under?.subnets[0] ?? under?.vpc ?? home ?? undefined, at });
+      return;
+    }
     const id = freshID(nodeType, nodes);
     // A box from the library is there to be seen. When the network was hidden, the mouse pointed at another drawing.
     const opens = containerRank(serviceID) > 0 && !network, now = opens ? switchView(nodes, edges, true, outside) : nodes;
@@ -1165,12 +1352,14 @@ function CanvasInner() {
     if (opens) { setNetwork(true); setNodes(now); }
     setNodes((current) => current.some((n) => n.selected) ? current.map((n) => n.selected ? { ...n, selected: false } : n) : current);
     const last = drawn.map(rectOf).reduce<ReturnType<typeof rectOf> | undefined>((most, r) => !most || r.x + r.w > most.x + most.w ? r : most, undefined);
-    const part = { ...newService(nodeType, serviceID, pointed ?? (last ? { x: last.x + last.w + 100, y: last.y } : { x: 0, y: 0 })), id, selected: true };
-    const box = at || opens ? undefined : boxFor(part, drawn);
-    if (box) {
-      const corner = { x: box.position.x + PAD, y: box.position.y + TITLE };
-      putInto(part, box, [...nodes.map((n) => n.selected ? { ...n, selected: false } : n), { ...part, position: corner }]).place();
-    } else placing.add(part, now, pointed);
+    const part = { ...newService(nodeType, serviceID, pointed ? letGoAt(serviceID, pointed) : (last ? { x: last.x + last.w + 100, y: last.y } : { x: 0, y: 0 })), id, selected: true };
+    const box = at || opens ? undefined : boxFor(part, drawn), corner = box && { x: box.position.x + PAD, y: box.position.y + TITLE };
+    const before = { nodes: now, edges, hidden: opens ? { nodes, edges } : undefined };
+    const drop = box ? undefined : placing.add(part, before, pointed);
+    const added = drop ?? putInto(part, box!, [...nodes.map((n) => n.selected ? { ...n, selected: false } : n), { ...part, position: corner! }]).place();
+    // Where nobody pointed and no box is selected, the server chooses the place as well.
+    const where = pointed || box ? { vpc_id: (drop ? drop.at.vpc : placeOf(id, added).vpc) ?? undefined } : { anywhere: true };
+    fillIn(added, before, { ids: [id], ...where }, containerRank(serviceID) > 0);
     if (pointed || box) setAdded((n) => n + 1);
     else setLayoutVersion((v) => v + 1);
     setSelectedNodeID(id);
@@ -1242,6 +1431,7 @@ function CanvasInner() {
   const goTo = (next: Mode) => {
     traffic.pause();
     if (next !== mode) {
+      setFailing(null);
       if (next === "design") outline(selectedNodeID);
       workloadFormProps.onPick(null);
       setTrafficEnabled(false);
@@ -1249,6 +1439,8 @@ function CanvasInner() {
     }
     setMode(next);
   };
+  // The step Test tests: nobody has to press a second button for an answer.
+  const goToStep = (next: Mode) => { if (next === "simulate" && !currentTest && !testBusy) void testNow(); else goTo(next); };
   const follow = (flow: JourneyFlowResult) => {
     setSelectedJourneyID(flow.JourneyID);
     setTrafficEnabled(true);
@@ -1260,7 +1452,15 @@ function CanvasInner() {
     if (id === FLOW_CHECK_JOURNEY_ID) setFlowCheck({ inputKey: simulationInputKey, flow, journey: { id, name, path, protocol: "tcp", port: 0, criticality: "" } });
     follow(flow);
   };
+  // A line for the rulers without a mouse: in the middle of what is in view, where the arrow keys then move it. It has the
+  // keys at once, or a Delete that comes quickly would delete the services that are selected.
+  const addLine = (axis: "x" | "y") => {
+    const r = wrapperRef.current!.getBoundingClientRect(), at = Math.round(screenToFlowPosition({ x: r.x + r.width / 2, y: r.y + r.height / 2 })[axis]);
+    const id = flushSync(() => rulers.add(axis, at));
+    wrapperRef.current!.querySelector<HTMLElement>(`[data-line="${id}"]`)!.focus({ preventScroll: true });
+  };
   const openWorkload = (field: WorkloadField) => {
+    if (field === "name" || field === "region") { setDetails({ field }); return; }
     goTo("design");
     setSelectedNodeID(null);
     outline(null);
@@ -1313,8 +1513,8 @@ function CanvasInner() {
     if (!path.hops.at(-1)?.name_lookup) follow(res.flow);
     return res;
   };
-  // The test colours arrows by their answers, so one path only stands out there while it is being played.
-  const highlightedFlow = inFailureLab || trafficVisible ? selectedFlow : null;
+  // The arrows have the colours of the answers, so one path only stands out while it is being played.
+  const highlightedFlow = trafficVisible ? selectedFlow : null;
   const journeyNodeIDs = useMemo(() => {
     const ids = new Set<string>();
     for (const hop of highlightedFlow?.Hops ?? []) {
@@ -1345,15 +1545,17 @@ function CanvasInner() {
   // draws exactly what comes back; no mode derives any of it in the browser.
   // The same answer says, for each arrow, whether the provider documents it.
   const docKey = JSON.stringify(doc);
-  const connections = useConnectionAnswers(doc, sessionIDRef.current);
+  const connections = useConnectionAnswers(doc, sessionIDRef.current, { regions: workloadNow.regions, network_ranges: workloadNow.network_ranges });
+  // A test of the drawing as it is now has the same list, and has it first: no mark contradicts the results beside it.
+  const problems = currentTest?.result.problems ?? connections.problems;
+  const problemMarks = useMemo(() => marks(problems), [problems]);
+  const fixPart = useFreshFix(problems, currentTest ? "ready" : connections.state, (fix) => sayPlaced(fix.says, repaired(fix), { nodes, edges }));
   const factByNode = useMemo(() => new Map(connections.subnets.map((f) => [f.node_id, f])), [connections.subnets]);
 
   // displayNodes overlays journey highlight + utilization presentation at render
   // time only, same "never written back into node state" discipline displayEdges
   // below already applies to severed.
-  const authoredVisibleNodes = visibleServiceNodes(nodes, network);
-  // A card on its way goes on saying what it said before. What the drop will do is said by the boxes.
-  const still = placing.dragFrom && visibleServiceNodes(placing.dragFrom, network);
+  const authoredVisibleNodes = [...drawnNodes, ...placing.ghosts ? visibleServiceNodes(placing.ghosts.nodes, network) : []];
   const internetHop = trafficVisible ? selectedFlow?.Hops?.find((h) => h.From === "internet") : undefined;
   const internetTarget = authoredVisibleNodes.find((n) => n.id === internetHop?.To);
   const dnsTarget = authoredVisibleNodes.find((n) => n.id === architectureDns?.To);
@@ -1380,13 +1582,19 @@ function CanvasInner() {
     selectable: false, draggable: false, connectable: false, deletable: false, style: { pointerEvents: "none" },
   }] : authoredVisibleNodes;
   const visibleIDs = new Set(visibleNodes.map((n) => n.id));
+  // The rulers show how far what is picked reaches, and the copies while they are dragged.
+  const pickedNodes = placing.ghosts ? authoredVisibleNodes.filter((n) => placing.ghosts!.of.has(n.id)) : drawnNodes.filter((n) => parts.chosen.includes(n.id));
+  const pickedArea = pickedNodes.length ? boundsOf(pickedNodes.map(rectOf)) : null;
   const displayID = (id: string) => id === "internet" ? internetDisplayID : id;
   const activeEndpoints = traffic.active?.dns ? [traffic.active.dns.From, traffic.active.dns.To] : traffic.active?.hops.flatMap((h) => [h.From, h.To]) ?? [];
   const activeNodeIDs = new Set(activeEndpoints.map(displayID));
+  // While something is dragged, the cards say what they said before.
+  const lies = placing.dragFrom ? visibleServiceNodes(placing.dragFrom, network, edges) : authoredVisibleNodes, layAt = new Map(lies.map((n) => [n.id, n]));
   const displayNodes = sameCards([
     ...visibleNodes.map((n) => {
       // While drawing, a box says what is drawn. The load belongs to the results.
       const load = caps.canEditDesign ? undefined : loadByNodeID.get(n.id);
+      const own = placing.ghosts?.of.get(n.id) ?? n.id; // a copy on its way says what the original says
       return {
         ...n,
         // After Draw, the service with the outline is the one the buttons are about.
@@ -1402,10 +1610,12 @@ function CanvasInner() {
           trafficDimmed: trafficVisible && !!selectedFlow && !journeyNodeIDs.has(n.data.trafficExternal ? "internet" : n.id),
           utilization: load ? load.Utilization : undefined,
           loadNote: loadNote(load),
-          subnetFact: factByNode.get(n.id),
-          summary: summaryOf(still?.find((s) => s.id === n.id) ?? n, { nodes, edges }, still ?? authoredVisibleNodes, network, outside),
-          boxParts: boxParts(n, { nodes, edges }, authoredVisibleNodes),
-          boxAround: containerRank(n.data.serviceID) === 2 ? nodes.find((v) => v.id === placeOf(n.id, { nodes, edges }).vpc)?.data.label : undefined,
+          subnetFact: factByNode.get(own),
+          problem: inFailureLab ? undefined : problemMarks.get(n.id),
+          endpoint: connections.endpoints.find((e) => e.node_id === n.id),
+          summary: summaryOf(layAt.get(own) ?? n, { nodes, edges }, lies, network, outside),
+          boxParts: boxParts(layAt.get(own) ?? n, { nodes, edges }, authoredVisibleNodes),
+          boxAround: containerRank(n.data.serviceID) === 2 ? nodes.find((v) => v.id === placeOf(own, { nodes, edges }).vpc)?.data.label : undefined,
           dropHint: placing.hints.get(n.id),
           compact: boxesDrawn,
           availability: catalogEntries.find((e) => e.resource_type === n.data.serviceID)?.availability,
@@ -1422,6 +1632,9 @@ function CanvasInner() {
   // no arrow: the card says it, and a thin line shows it while one of the two is looked at.
   const joined = edges.filter((e) => visibleIDs.has(e.source) && visibleIDs.has(e.target));
   const visibleEdges = joined.filter((e) => !isRelation(e, nodes));
+  const partsDrawn = authoredVisibleNodes.map((n) => ({ name: labelForNode(n.id), box: n.data.serviceID === "aws_vpc" ? "vpc" : n.data.serviceID === "aws_subnet" ? "subnet" : null, setting: isConfigurationNode(n), visibility: factByNode.get(n.id)?.visibility }));
+  const next = nextStep({ vpcs: partsDrawn.filter((n) => n.box === "vpc").map((n) => n.name), subnets: partsDrawn.filter((n) => n.box === "subnet"),
+    services: partsDrawn.filter((n) => !n.box && !n.setting).map((n) => n.name), arrows: visibleEdges.length, tested: !!currentTest });
   const looked = new Set([selectedNodeID, focusedID, ...displayNodes.filter((n) => n.selected).map((n) => n.id)].filter((id) => id !== null));
   const relations: Edge<CanvasEdgeData>[] = joined.filter((e) => isRelation(e, nodes) && relationShown(e, nodes, looked))
     .map((e) => ({ ...e, id: `relation:${e.id}`, type: "relation", label: undefined, selectable: false, focusable: false, deletable: false, reconnectable: false }));
@@ -1468,11 +1681,12 @@ function CanvasInner() {
       data: { ...edge.data!, mark, says: number && says ? `${number}. ${says}` : number || says || undefined, traffic: activeHop || activeDns ? { active: true, allowed: activeHop?.Allowed, unchecked: activeHop?.NotAssessable, kind: activeDns ? "dns" as const : undefined, playing: traffic.playing,
         reducedMotion: traffic.reducedMotion, duration: traffic.duration, packetKey: traffic.packetKey } : undefined } };
   });
-  const simulationStatus = !simError && simulationShown && <SimulationStatus result={simulationShown} runKind={currentSimulation ? "fault" : "baseline"} labelForNode={labelForNode} animationStep={animStep} journeyLabel={journeyLabel}
-    onSetCapacity={() => openWorkload("capacity")} />;
-  // The answer for a fault stands at the top of the panel, so a new one is brought into view.
-  const labRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (currentSimulation) labRef.current?.scrollTo(0, 0); }, [currentSimulation]);
+  const notTriedHere = simError?.inputKey === simulationInputKey ? { ...simError, message: refusalInWords(simError.message),
+    field: refusalInWords(simError.message) !== simError.message ? refusedField(simError.message) : undefined } : null;
+  const privateWay = (edgeID?: string) => {
+    const way = connections.privateWays.find((w) => w.edge_id === edgeID);
+    return way && <PrivateWayOffer key={way.edge_id} way={way} doc={doc} onAdd={(plan) => addEndpoint(plan)} onChoose={() => { setConnectionPicker(null); setEndpointAsk({ service: way.service, arrow: way.edge_id }); }} />;
+  };
   // A warning can be accepted after the test. The answers about the drawing say what is accepted now.
   const testShown = currentTest && connections.state === "ready" ? { ...currentTest, result: withAccepted(currentTest.result, connections.byEdge) } : currentTest;
   // In Test every arrow shows the server's answer for it, unless traffic is being played over the arrows.
@@ -1480,11 +1694,11 @@ function CanvasInner() {
   const answeredEdges = answersShown ? withAnswers(displayEdges, answersShown.result, resultEdgeID, labelForNode, (id) => edges.some((e) => e.id === id)) : displayEdges;
   // The arrow that is being added shows where it will run.
   const shownEdges = withRoutes(connectionPicker && !connectionPicker.edgeID ? [...answeredEdges, {
-    ...connectionPicker.connection, id: "connection-preview", type: "traffic", label: "New connection", data: { edgeType: "routes_to", says: "New connection" },
+    ...connectionPicker.connection, id: "connection-preview", type: "traffic", data: { edgeType: "routes_to" },
     selectable: false, deletable: false, style: { stroke: "var(--accent)", strokeWidth: 2, strokeDasharray: "5 4" },
   }] : answeredEdges, displayNodes, placing.walking || undefined);
   const drawnEdges = sameArrows([...relations, ...shownEdges]);
-  const room = roomAround(sticksOut(shownEdges, displayNodes));
+  const room = roomAround(sticksOut(shownEdges, displayNodes), rulersShown);
   useEffect(() => { roomRef.current = room; });
 
   // ---- PC-173: following and feeding the local run ----------------------------------------
@@ -1552,35 +1766,31 @@ function CanvasInner() {
 
   return (
     <div className="app-shell">
-      <a href="#main-content" className="skip-link button-link">Skip to workspace</a>
-      <aside className="app-navigation" aria-label="Workspace navigation">
-        <button className="workspace-brand icon-action" aria-label="Preflight home" title="Preflight home" onClick={() => goTo("design")}>
-          <svg aria-hidden width="23" height="23" viewBox="0 0 24 24" fill="none"><path d="M5 18V6h7a4 4 0 010 8H9" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/><path d="M15 16l3 3 4-5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"/></svg>
-        </button>
-        <div className="navigation-label">Architect workspace</div>
-        <nav data-testid="mode-bar" aria-label="Workspace modes">
-          {MODES.map((m) => (
-            <button key={m.id} data-mode={m.id} aria-label={m.label} title={m.label} onClick={() => goTo(m.id)}
-              aria-current={mode === m.id ? "page" : undefined}
-              className={`mode-button icon-action quiet-action${mode === m.id ? " active" : ""}`}>
-              <WorkspaceIcon mode={m.id} /><span className="navigation-tooltip" aria-hidden>{m.label}</span>
-            </button>
-          ))}
-        </nav>
-        <div className="navigation-footer">
-          <button className="icon-action quiet-action" data-testid="open-settings" aria-label="Settings" title="Settings" onClick={() => setShowSettings(true)}>
-            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 00.3 1.9l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.9-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.9.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.9 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.9l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.9.3h0a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5h0a1.7 1.7 0 001.9-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.9v0a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z" /></svg>
-          </button>
-          <ThemeToggle />
-        </div>
-      </aside>
+      <a href="#main-content" className="skip-link button-link" onClick={(e) => { e.preventDefault(); document.getElementById("main-content")?.focus(); }}>Skip to workspace</a>
       <main className="workspace-main" id="main-content" tabIndex={-1}>
         <header className="workspace-header">
-          <div className="workspace-breadcrumb"><span className="header-product">Preflight</span><span aria-hidden>/</span><strong>Architecture workspace</strong></div><span className="header-mode">{MODES.find((m) => m.id === mode)?.label}</span>
-          <span className="session-pill" data-testid="session-label" title="A test or a fault keeps the design as a version. Analyze and Report show them.">{latestVersion === null ? "No version yet" : `Version ${latestVersion}`}</span>
+          <a className="button-link icon-action quiet-action" href="#/" aria-label="Preflight, all projects" title="All projects"><PreflightMark /></a>
+          <ProjectBar name={typedWorkload.name || "Project"} state={saveState} actions={[
+            { testID: "project-details", label: "Project details", onSelect: () => setDetails({}) },
+            { testID: "all-projects", label: "All projects", onSelect: () => go({ page: "projects" }) },
+            { testID: "duplicate-project", label: "Duplicate project", onSelect: duplicateProject },
+            { testID: "save-design", label: "Save as file", apart: true, onSelect: () => saveDesign(typedWorkload.name, savedDesignText(contentOf(design))) },
+            { testID: "open-design", label: "Open a file", onSelect: () => setShowOpen(true) },
+            { testID: "open-export", label: "Export as code", disabled: nodes.length === 0, onSelect: () => setShowExport(true) },
+            { testID: "open-settings", label: "Settings", apart: true, onSelect: () => setShowSettings(true) },
+            { testID: "theme", label: theme.dark ? "Switch to light mode" : "Switch to dark mode", onSelect: theme.toggle },
+          ]} />
+          <WorkspaceSteps mode={mode} onGo={goToStep} />
+          <span className="session-pill" data-testid="session-label" title="A test or a fault keeps the design as a version. The steps after it show them.">{latestVersion !== null && `Version ${latestVersion}`}</span>
         </header>
       {showSettings && <SettingsPanel onClose={() => setShowSettings(false)} />}
-      {showOpen && <OpenDesignDialog replaces={nodes.length > 0} onOpen={openSavedDesign} onClose={() => setShowOpen(false)} />}
+      <ProjectNotices state={saveState} unsaved={() => saver.current?.unsaved ?? false} found={found} onLoad={loadNewer} onKeep={keepMine}
+        onOpenFound={openFound}
+        onDropFound={() => { if (found) dropCopy(browserStorage(), found); setFound(undefined); }} />
+      {projectError && <div className="project-notice" role="alert"><p>{projectError}</p><button className="icon-action quiet-action" aria-label="Dismiss" onClick={() => setProjectError(null)}>×</button></div>}
+      {details && <ProjectDetails id={opened.id} value={typedWorkload} drawing={() => serialize(nodes, edges)} field={details.field} onSave={saveDetails} onClose={() => setDetails(null)}
+        onDeleted={() => { saver.current?.abandon(); go({ page: "projects" }); }} />}
+      {showOpen && <OpenDesignDialog onOpen={openSavedDesign} onClose={() => setShowOpen(false)} />}
       {showExport && <ExportRepoDialog sessionID={sessionIDRef.current} canvas={serialize(nodes, edges)} name={workloadForm.name || "Preflight design"} version={latestVersion} onClose={() => setShowExport(false)} />}
       {localToast && <div className="local-toast" role="status" data-testid="local-toast"><span>{localToast}</span><button className="icon-action quiet-action" onClick={() => setLocalToast(null)} aria-label="Dismiss">×</button></div>}
       {localOpen && (
@@ -1610,7 +1820,7 @@ function CanvasInner() {
         </LocalRunPanel>
       )}
       {mode === "report" ? (
-        <ReportView sessionID={sessionIDRef.current} onReprice={repriceCurrentDesign} nameOf={nameInAnyVersion} journeyName={(id) => journeys.find((j) => j.id === id)?.name || namesSeen[`"${id}"`] || id} />
+        <ReportView sessionID={sessionIDRef.current} saved={saveState.is === "saved"} onReprice={repriceCurrentDesign} nameOf={nameInAnyVersion} journeyName={(id) => journeys.find((j) => j.id === id)?.name || namesSeen[`"${id}"`] || id} />
       ) : mode === "analyze" ? (
         <div className="analyze-page">
           <AnalyzeView sessionID={sessionIDRef.current} latestVersion={latestVersion} nameOf={nameInAnyVersion} />
@@ -1621,40 +1831,26 @@ function CanvasInner() {
     <>
       <div className="canvas-toolbar" role="toolbar" aria-label="Architecture tools">
         <div className="toolbar-main-row">
-          <WorkspaceSteps mode={mode} onGo={goTo} />
           {caps.canEditDesign && <>
             <button className="library-toggle" onClick={() => {
               if (showLibrary && !libraryShown) { setSelectedNodeID(null); setShowWorkloadForm(false); } else setShowLibrary(!showLibrary);
             }} aria-pressed={libraryShown} title="Show or hide the service library">Library</button>
-            <button
-              id="open-workload"
-              onClick={() => { if (!showWorkloadForm) setSelectedNodeID(null); setShowWorkloadForm((v) => !v); }}
-              aria-pressed={showWorkloadForm}
-              title="Set traffic, capacity and requirements for your design"
-            >Workload</button>
-            <MoreMenu actions={[
-              { testID: "save-design", label: "Save design", disabled: nodes.length === 0, onSelect: () => saveDesign(workloadForm.name, savedDesignText(serialize(nodes, edges), buildWorkload(workloadForm))) },
-              { testID: "open-design", label: "Open a saved design", onSelect: () => setShowOpen(true) },
-              { testID: "canvas-json-toggle", label: "View JSON", on: showJSON, onSelect: () => setShowJSON((v) => !v) },
-              { testID: "open-export", label: "Export as code", disabled: nodes.length === 0, onSelect: () => setShowExport(true) },
-              { testID: "open-local-run", label: "Local environment", onSelect: () => { setLocalOpen(true); setSelectedNodeID(null); setShowWorkloadForm(false); } },
-              { testID: "arrange-canvas", label: "Arrange", disabled: nodes.length === 0, onSelect: arrangeCanvas },
-              { testID: "clear-architecture", label: "Clear design", disabled: templateLoading || simBusy || nodes.length === 0, onSelect: clearArchitecture },
-            ]} />
           </>}
           <button onClick={() => showNetwork(!network)} aria-pressed={network} data-testid="show-network" title="Show or hide the VPCs and subnets. The design stays the same.">Show network</button>
-          {selectedNodeID && <span className={inFailureLab ? "toolbar-selection" : "visually-hidden"} role="status">Selected: <strong>{selectedNodeLabel ?? selectedNodeID}</strong></span>}
-          {caps.canInjectFaults && <>
-            <button onClick={killSelectedNode} disabled={!selectedNodeID || simBusy} className="danger-action">
-              {simBusy ? "Simulating..." : "Kill selected service"}
-            </button>
-            {simSummary && <button onClick={clearSimulation} disabled={simBusy} data-testid="clear-result">Clear result</button>}
-          </>}
-          {mode === "simulate" && <button ref={flowButtonRef} onClick={() => setFlowOpen((v) => !v)} disabled={nodes.length === 0} aria-pressed={flowOpen} data-testid="open-flow-trace" title="Pick where traffic starts and ends, and check that one path">Check one path</button>}
+          {caps.canEditDesign && <button onClick={rulers.toggle} aria-pressed={rulers.shown} data-testid="show-rulers" title="Show or hide the rulers and the lines you placed. Drag a line out of a ruler to line services up with it.">Rulers</button>}
+          {caps.canEditDesign && <MoreMenu actions={[
+              { testID: "open-workload", label: "Traffic and limits", on: showWorkloadForm, onSelect: () => { if (!showWorkloadForm) setSelectedNodeID(null); setShowWorkloadForm((v) => !v); } },
+              { testID: "canvas-json-toggle", label: "View JSON", on: showJSON, onSelect: () => setShowJSON((v) => !v) },
+              { testID: "open-local-run", label: "Local environment", onSelect: () => { setLocalOpen(true); setSelectedNodeID(null); setShowWorkloadForm(false); } },
+              ...rulers.shown ? [{ testID: "line-across", label: "Add a line across", onSelect: () => addLine("y") }, { testID: "line-down", label: "Add a line down", onSelect: () => addLine("x") }] : [],
+              { testID: "arrange-canvas", label: "Arrange", disabled: nodes.length === 0, onSelect: arrangeCanvas },
+              { testID: "clear-architecture", label: "Clear design", disabled: templateLoading || simBusy || nodes.length === 0, onSelect: clearArchitecture },
+            ]} />}
+          <span className="visually-hidden" role="status" data-testid="connected">{connected}</span>
+          {selectedNodeID && <span className="visually-hidden" role="status">Selected: <strong>{selectedNodeLabel ?? selectedNodeID}</strong></span>}
           {(caps.canEditDesign || mode === "simulate") && <>
-            {nodes.length === 0 && <span className="toolbar-why" id="test-why">Draw something to test</span>}
-            <button className="primary-action toolbar-test-action" disabled={testBusy || simBusy || nodes.length === 0} aria-describedby={nodes.length === 0 ? "test-why" : undefined}
-              data-testid={mode === "simulate" ? "run-baseline" : "test-design"} onClick={() => void testNow()}>
+            <button className={`toolbar-test-action${caps.canEditDesign || !currentTest ? " primary-action" : ""}`} disabled={testBusy || simBusy} title={`${KEY.command}Enter does the same`} aria-keyshortcuts="Meta+Enter Control+Enter"
+              data-testid={mode === "simulate" ? "run-baseline" : "test-design"} onClick={() => { setFlowOpen(false); void testNow(); }}>
               {testBusy ? "Testing…" : mode === "simulate" && (test || testFailed) ? "Test again" : "Test design"}
             </button>
           </>}
@@ -1687,18 +1883,16 @@ function CanvasInner() {
         {loadedTemplate && <div className="template-context" data-testid="loaded-template"><strong>{loadedTemplate.name}</strong><details><summary>About this template</summary><p>{loadedTemplate.description}</p>{loadedTemplate.note && <p data-testid="template-note">{loadedTemplate.note}</p>}</details></div>}
       </Palette>}
       <div className="canvas-column">
-        {inFailureLab && simError ? <div className="status-strip mode-error" role="alert">
-          <span>Couldn't run this failure. {refusalInWords(simError)}</span>
-          {refusalInWords(simError) !== simError && <button onClick={() => openWorkload(refusedField(simError))}>Open Workload</button>}
-        </div>
-          : mode !== "simulate" && (simulationStale || testStale && !currentSimulation) && !simBusy ? <div className="status-strip results-stale" role="status" data-testid="results-stale">{DESIGN_CHANGED}</div>
-          : null}
-        <div className="canvas-stage" data-editable={caps.canEditDesign}
+        <div className="canvas-stage" data-editable={caps.canEditDesign} data-rulers={rulersShown} data-next={next === DRAW_AN_ARROW ? "arrow" : undefined} data-copying={!!placing.ghosts}
           onKeyDownCapture={(event) => {
+            parts.onKeyDown(event);
             if (event.key !== "Enter" || !(caps.canEditDesign || answersShown) || !(event.target instanceof Element)) return;
             const service = caps.canEditDesign ? event.target.closest(".react-flow__node")?.getAttribute("data-id") : null;
             if (service && pickStep(service)) { event.preventDefault(); event.stopPropagation(); return; }
             const focused = caps.canEditDesign && event.target.classList.contains("react-flow__node") ? event.target.getAttribute("data-id") : null;
+            if (focused && event.shiftKey) return; // React Flow picks it together with the others
+            const itsSettings = focused && focused === selectedNodeID ? document.querySelector<HTMLElement>(".inspector-panel input") : null;
+            if (itsSettings) { event.preventDefault(); event.stopPropagation(); itsSettings.focus(); return; }
             if (focused && nodes.some((n) => n.id === focused)) { setSelectedNodeID(focused); setShowWorkloadForm(false); return; }
             const element = event.target.closest(".react-flow__edge");
             const edge = edges.find((item) => item.id === element?.getAttribute("data-id"));
@@ -1716,7 +1910,11 @@ function CanvasInner() {
             edges={drawnEdges}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
-            onNodesChange={placing.onNodesChange}
+            onNodesChange={(changes) => { parts.onPicked(changes); placing.onNodesChange(changes); }}
+            onNodeDragStart={placing.onNodeDragStart}
+            onNodeContextMenu={drawing ? (event, node) => { event.preventDefault(); if (!node.data.trafficExternal) parts.openMenu(node.id, { x: event.clientX, y: event.clientY }); } : undefined}
+            onSelectionContextMenu={drawing ? (event) => { event.preventDefault(); parts.openMenu(null, { x: event.clientX, y: event.clientY }); } : undefined}
+            multiSelectionKeyCode={SEVERAL_KEYS}
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}
             // An arrow can be let go anywhere on a box, not only on its dots.
@@ -1734,8 +1932,8 @@ function CanvasInner() {
             }}
             onNodeClick={onNodeClick}
             onNodesDelete={onNodesDelete}
-            onDelete={({ nodes: gone, edges: lines }) => rememberRemoval(gone, lines)}
-            onPaneClick={() => setSelectedNodeID(null)}
+            onDelete={({ nodes: gone, edges: lines }) => { rememberRemoval(gone, lines); requestAnimationFrame(() => wrapperRef.current?.focus({ preventScroll: true })); }}
+            onPaneClick={() => { setSelectedNodeID(null); setFailing(null); }}
             // A selected container must stay BEHIND the resources drawn inside it (PC-105):
             // React Flow's default raises a selected node, which would cover its own
             // children and make them unclickable.
@@ -1754,29 +1952,33 @@ function CanvasInner() {
             <DotSize />
             <Background gap={12} size={1} color="var(--line-strong)" />
             <Controls fitViewOptions={{ padding: room, maxZoom: 1 }} onZoomIn={() => { ownView.current = true; }} onZoomOut={() => { ownView.current = true; }} onFitView={() => { ownView.current = false; }} />
+            {rulersShown && <RulerLines rulers={rulers} onGone={() => wrapperRef.current?.focus()} />}
+            {placing.marks && <SnapLines marks={placing.marks} />}
           </ReactFlow>
+          {rulersShown && <Rulers rulers={rulers} extent={pickedArea} />}
           {nodes.length === 0 && caps.canEditDesign && <div className="canvas-empty">
             <div className="empty-diagram" aria-hidden><span /><i /><span /><i /><span /></div>
             <h1>Draw your design</h1>
-            <p>Drag services here from the library, join them with arrows, then press Test design.</p>
+            <p>Start with what lets people in, such as a load balancer. Drag it here from the library.</p>
             <button onClick={() => { flushSync(() => setShowLibrary(true)); librarySearch()?.focus(); }}>Find a service</button>
-            <small>Or start from a template in the library.</small>
+            <small>Or start from a template, at the end of the library.</small>
           </div>}
-          {nodes.length > 0 && caps.canEditDesign && (
-            <div className="canvas-view-hint">{pickingPath !== null ? "Click services in the order traffic reaches them." : "Click a service to see its settings, or an arrow to change it."}</div>
+          {parts.chosen.length > 1 ? <PartsBar count={parts.chosen.length} onLine={parts.line} onDuplicate={() => parts.duplicate()} onDelete={parts.remove} /> : nodes.length > 0 && caps.canEditDesign && (
+            <div className="canvas-view-hint" data-testid="next-step" data-next={(pickingPath === null && !currentTest) || undefined}>{pickingPath !== null ? "Click services in the order traffic reaches them."
+              : resultsOld ? <span role="status" data-testid="results-stale">{DESIGN_CHANGED}</span> : next}</div>
           )}
         {/* Always in the page, so that a screen reader hears the offer. */}
         <div className="undo-offer" role="status" data-testid="undo-offer" data-shown={!!undoOffer}>
-          {undoOffer && <><span>{undoOffer.what}</span>{undoOffer.before && <button onClick={undoRemoval}>Undo</button>}<button className="icon-action quiet-action" aria-label="Dismiss" onClick={() => setRemoved(null)}>×</button></>}
+          {undoOffer && <><span>{undoOffer.what}</span>{undoOffer.offer && <button onClick={takeOffer}>{undoOffer.offer.label}</button>}{undoOffer.before && <button onClick={undoRemoval}>Undo</button>}<button className="icon-action quiet-action" aria-label="Dismiss" onClick={() => setRemoved(null)}>×</button></>}
         </div>
         <div className="toolbar-context-row">
           {caps.canEditDesign ? (
             <span id="connection-guide">
               <span className="connection-guide-arrow" aria-hidden>↗</span>
-              Drag from a dot on one service to another to draw an arrow. Arrows show where data flows.
+              {next === DRAW_AN_ARROW && !resultsOld && nodes.length > 0 ? "" : `${DRAW_AN_ARROW} `}Arrows show where data flows.
             </span>
           ) : (
-            <span data-testid="canvas-hint">{canvasHint(mode, journeys.length > 0, journeyNodeIDs.size > 0)}</span>
+            <span data-testid="canvas-hint">{canvasHint(mode)}</span>
           )}
           <ConnectionCounts services={authoredVisibleNodes.filter((n) => !isConfigurationNode(n)).length} connections={caps.canEditDesign ? visibleEdges.length : null} state={caps.canEditDesign ? connections.state : "empty"}
             marks={countMarks(visibleEdges.map((edge) => ({ id: edge.id, mark: markOf(edge.id) })))} nameOf={arrowName}
@@ -1806,17 +2008,18 @@ function CanvasInner() {
         </div>
       </div>
       {caps.showsAuthoringPanels && showWorkloadForm && (
-        <aside className="workspace-panel workload-drawer" aria-label="Workload">
-          <div className="drawer-heading"><h2>Workload</h2><button className="icon-action quiet-action" onClick={() => { setShowWorkloadForm(false); document.getElementById("open-workload")?.focus(); }} aria-label="Close workload">×</button></div>
-          <WorkloadForm key={designCount} {...workloadFormProps} />
+        <aside className="workspace-panel workload-drawer" aria-label="Traffic and limits">
+          <div className="drawer-heading"><h2>Traffic and limits</h2><button className="icon-action quiet-action" onClick={() => { setShowWorkloadForm(false); document.querySelector<HTMLElement>('[data-testid="more-tools"]')?.focus(); }} aria-label="Close traffic and limits">×</button></div>
+          <WorkloadForm key={designCount} {...workloadFormProps} onProjectDetails={() => setDetails({})} />
         </aside>
       )}
       {selectedNode && caps.showsAuthoringPanels && !showWorkloadForm && (
-        <Inspector
+        <NetworkHelpContext value={{ problems, ranges: connections.ranges, regions: workloadNow.regions ?? [], onFix: fixPart, onAddSubnet: addSubnet, onAddZone: addZone }}><Inspector
           key={selectedNode.id}
           node={selectedNode}
           onClose={() => setSelectedNodeID(null)}
-          onDelete={() => deleteService(selectedNode.id)}
+          onDelete={() => deleteServices([selectedNode.id])}
+          onDuplicate={() => parts.duplicate([selectedNode.id])}
           nodes={nodes.map((n) => ({ ...n, data: { ...n.data, subnetFact: factByNode.get(n.id) } }))}
           edges={edges}
           onRename={renameNode}
@@ -1835,46 +2038,25 @@ function CanvasInner() {
           onRoutesChange={updateNodeRoutes}
           onNACLRulesChange={updateNodeNACLRules}
           workloadRegions={buildWorkload(workloadForm).regions ?? []}
+          endpoints={{ doc, answers: connections.endpoints, onPlan: (plan) => addEndpoint(plan), onAdd: (inside) => setEndpointAsk({ in: inside }), onOpen: (id) => { selectPart(id); openSettings(id); } }}
           capacity={<InspectorCapacity service={services.find((s) => s.id === selectedNode.id)} value={workloadFormProps.value} onChange={workloadFormProps.onChange} />}
-        />
+        /></NetworkHelpContext>
       )}
-      {flowOpen && <aside className="test-results" aria-label="Check one path" hidden={mode !== "simulate"}><FlowTracePanel key={designCount} options={flowNodeOptions(doc.nodes)} busy={simBusy} designKey={simulationInputKey} onFindPaths={findPathsForFlow} onCheck={checkChosenFlow} inWords={refusalInWords} onClose={() => { setFlowOpen(false); flowButtonRef.current?.focus(); }} /></aside>}
-      {mode === "simulate" && !flowOpen && <TestResults test={testShown ?? test} failed={testFailed} stale={testStale} busy={testBusy} empty={nodes.length === 0} journeys={journeys}
+      {flowOpen && <aside className="test-results" aria-label="Check one path" hidden={mode !== "simulate"}><FlowTracePanel key={designCount} options={flowNodeOptions(doc.nodes)} names={labelForNode} busy={simBusy} designKey={simulationInputKey} onFindPaths={findPathsForFlow} onCheck={checkChosenFlow} inWords={refusalInWords} onClose={() => { setFlowOpen(false); requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-testid="open-flow-trace"]')?.focus()); }} /></aside>}
+      {mode === "simulate" && <TestResults hidden={flowOpen} test={testShown ?? test} failed={testFailed} stale={testStale} busy={testBusy} empty={nodes.length === 0} journeys={journeys}
         names={labelForNode} typeName={(id) => { const drawn = edges.find((e) => e.id === id)?.data; return drawn && arrowLabel(drawn.edgeType, drawn.purpose); }}
         shownEdges={new Set(visibleEdges.map((e) => e.id))} selectedEdge={resultEdgeID} picked={resultPicked} onSelectEdge={openAnswer} onTest={() => void testNow()} onOpenConnection={openConnection}
-        drawnAnswer={(id) => connections.byEdge.get(id)} onAccept={acceptWarning} onWithdraw={withdrawAcceptance} onStatePort={statePort} onStateSetting={stateSetting} onOpenWorkload={openWorkload} onDraw={() => goTo("design")} onOpenSettings={openSettings} onBreak={() => goTo("failure_lab")} onFollow={followResult} />}
-      {inFailureLab && (
-        <div className="failure-lab-column" ref={labRef}>
-          <span className="visually-hidden" role="status">{currentSimulation ? faultHeadline(currentSimulation).text : ""}</span>
-          {currentSimulation && simulationStatus}
-          <FailureLab
-            sessionID={sessionIDRef.current}
-            nodes={nodes}
-            edges={edges}
-            regions={buildWorkload(workloadForm).regions ?? []}
-            busy={simBusy}
-            onRun={(f) => void runFaults(f)}
-            onRerunAll={() => void rerunAllScenarios()}
-            results={scenarioResults?.results ?? null}
-            resultsVersion={scenarioResults?.version ?? null}
-            resultsStale={!!scenarioResults && scenarioResults.inputKey !== simulationInputKey}
-            labelForNode={labelForNode}
-            journeyLabel={journeyLabel}
-          />
-          {!currentSimulation && simulationStatus}
-          <JourneyPanel
-            journeys={journeys}
-            flowDetail={simulationShown ? simulationShown.flow_detail ?? [] : null}
-            stale={simulationStale || testStale}
-            latency={simulationShown?.latency}
-            load={simulationShown?.load ?? null}
-            labelForNode={labelForNode}
-            selectedJourneyID={selectedJourneyID}
-            onSelectJourney={selectTrafficJourney}
-            onFollow={follow}
-          />
-        </div>
-      )}
+        privateWay={(id) => connections.privateWays.some((w) => w.edge_id === id && w.state === "instead_of_gateway") ? privateWay(id) : undefined} drawnAnswer={(id) => connections.byEdge.get(id)} onAccept={acceptWarning} onWithdraw={withdrawAcceptance} onFix={applyFix} onStatePort={statePort} onStateSetting={stateSetting} onOpenWorkload={openWorkload} onOpenTraffic={() => openWorkload("paths")} onCheckPath={() => setFlowOpen(true)} onDraw={() => goTo("design")} onOpenSettings={openSettings} onBreak={() => goTo("failure_lab")} onFollow={followResult} />}
+      {inFailureLab && <FailureLab sessionID={sessionIDRef.current} nodes={nodes} edges={edges} regions={buildWorkload(workloadForm).regions ?? []} busy={simBusy} picked={failing}
+        tried={currentSimulation && !notTriedHere ? { faults: simFaults, result: currentSimulation } : null} stale={simulationStale} failed={notTriedHere} onRun={(faults) => void runFaults(faults)} onClear={clearSimulation} onDraw={() => goTo("design")} onTest={() => goToStep("simulate")} onOpenWorkload={openWorkload} onOpenSettings={openSettings} onRerunAll={() => void rerunAllScenarios()}
+        results={scenarioResults?.results ?? null} resultsVersion={scenarioResults?.version ?? null} resultsStale={!!scenarioResults && scenarioResults.inputKey !== simulationInputKey}
+        labelForNode={labelForNode} journeyLabel={journeyLabel}
+        traffic={currentSimulation && <>
+          <JourneyPanel journeys={journeys} flowDetail={currentSimulation.flow_detail ?? []} latency={currentSimulation.latency} load={currentSimulation.load ?? null}
+            labelForNode={labelForNode} selectedJourneyID={selectedJourneyID} onSelectJourney={selectTrafficJourney} onFollow={follow} />
+          <CapacityNote capacity={currentSimulation.capacity} noFault={false} labelForNode={labelForNode} onSetCapacity={() => openWorkload("capacity")} />
+        </>}
+        more={currentSimulation && <SimulationStatus result={currentSimulation} labelForNode={labelForNode} animationStep={animStep} journeyLabel={journeyLabel} />} />}
     </div>
     </>
       )}
@@ -1882,33 +2064,21 @@ function CanvasInner() {
       {pendingTemplate && <TemplateConfirmation name={pendingTemplate.name}
         onCancel={() => setPendingTemplate(null)}
         onProceed={() => { const id = pendingTemplate.id; setPendingTemplate(null); void loadTemplate(id); }} />}
-      {connectionPicker && caps.canEditDesign && (!connectionPicker.edgeID || pickedEdge) && <ConnectionPicker
+      {connectionPicker && caps.canEditDesign && (!connectionPicker.edgeID || pickedEdge) && <ConnectionPicker key={connectionPicker.edgeID ?? connectionPicker.newID}
         doc={doc} sessionID={sessionIDRef.current} nodes={nodes} labelForNode={labelForNode} anchor={connectionPicker.anchor}
         edge={{ id: connectionPicker.edgeID ?? connectionPicker.newID!, from: connectionPicker.connection.source, to: connectionPicker.connection.target,
           meaning: pickedEdge && { edge_type: pickedEdge.data!.edgeType, purpose: pickedEdge.data!.purpose } }}
         onChoose={chooseConnection} onSettings={updateNodeSettings} onAccept={acceptWarning}
         onWithdraw={withdrawAcceptance} onOpenWorkload={openWorkload}
-        onDelete={deletePickedConnection} onClose={() => setConnectionPicker(null)} />}
-
+        privateWay={privateWay(connectionPicker.edgeID)} onDelete={deletePickedConnection} onClose={() => setConnectionPicker(null)} />}
+      {endpointAsk && <VPCEndpointDialog ask={endpointAsk} doc={doc} nodes={nodes} ways={connections.privateWays}
+        onAdd={(plan) => addEndpoint(plan, { at: endpointAsk.at, opens: !endpointAsk.arrow })} onClose={() => setEndpointAsk(null)} />}
+      {parts.menu && parts.chosen.length > 0 && <PartsMenu at={parts.menu} count={parts.chosen.length} name={parts.chosen.length > 1 ? `${parts.chosen.length} parts` : nodes.find((n) => n.id === parts.chosen[0])?.data.label ?? ""}
+        onDuplicate={() => parts.duplicate()} onSettings={() => openSettings(parts.chosen[0])} onDelete={parts.remove} onLine={parts.line} onClose={parts.closeMenu} />}
     </div>
   );
 }
 
 export default function App() {
-  return (
-    <ReactFlowProvider>
-      <CanvasInner />
-    </ReactFlowProvider>
-  );
-}
-
-function WorkspaceIcon({ mode }: { mode: Mode }) {
-  const paths: Record<Mode, string> = {
-    design: "M3 3h6v6H3z M15 3h6v6h-6z M3 15h6v6H3z M15 15h6v6h-6z M9 6h6 M6 9v6 M18 9v6 M9 18h6",
-    simulate: "M8 4l12 8-12 8z",
-    failure_lab: "M9 3h6 M10 3v6L4 19a1 1 0 001 2h14a1 1 0 001-2L14 9V3 M7 15h10",
-    analyze: "M4 20V12 M10 20V4 M16 20V9 M22 20H2",
-    report: "M14 3H5v18h14V8z M14 3v5h5 M8 12h8 M8 16h6",
-  };
-  return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[mode]} /></svg>;
+  return <ProjectRouter workspace={(opened, openFile) => <ReactFlowProvider><CanvasInner opened={opened} openFile={openFile} /></ReactFlowProvider>} />;
 }

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -201,6 +202,13 @@ type Workload struct {
 	Regions            []string `json:"regions" yaml:"regions" validate:"required,min=1,dive,required" jsonschema:"required,minItems=1"`
 	ComplianceProfiles []string `json:"compliance_profiles,omitzero" yaml:"compliance_profiles,omitempty" jsonschema:"description=e.g. PCI — may be empty or absent; not every workload has a stated compliance profile."`
 
+	// Description and Owner say what the project is and whose it is. The report shows them and nothing is worked out from them.
+	Description string `json:"description,omitempty" yaml:"description,omitempty" jsonschema:"description=What the project is for in the words of its people. Shown in the report. No check reads it."`
+	Owner       string `json:"owner,omitempty" yaml:"owner,omitempty" jsonschema:"description=The team or person the project belongs to. Shown in the report. No check reads it."`
+
+	// NetworkRanges are the ranges of addresses the project takes its networks from, one for each region.
+	NetworkRanges []NetworkRange `json:"network_ranges,omitempty" yaml:"network_ranges,omitempty" validate:"omitempty,dive" jsonschema:"description=The range of addresses the project takes its networks from in each region. A new network gets the next free part of it. Leave it out if it is not decided."`
+
 	Requirements []Requirement `json:"requirements,omitzero" yaml:"requirements,omitempty" validate:"dive"`
 
 	// Capacity: per-node-type declared capacity in requests per second, each greater than 0.
@@ -228,6 +236,15 @@ type Workload struct {
 	// engine yet — PC-128's own job — added now so that ticket doesn't also need a
 	// contract version bump.
 	ServiceTimeMS map[string]float64 `json:"service_time_ms,omitempty" yaml:"service_time_ms,omitempty"`
+}
+
+// AsksTheSameAs reports whether two workloads ask for the same results: the name, the description and the owner say what a
+// project is and decide nothing.
+func (w Workload) AsksTheSameAs(other Workload) bool {
+	w.Name, w.Description, w.Owner = other.Name, other.Description, other.Owner
+	a, errA := json.Marshal(w)
+	b, errB := json.Marshal(other)
+	return errA == nil && errB == nil && bytes.Equal(a, b)
 }
 
 // Validate checks this Workload against the same struct tags

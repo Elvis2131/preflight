@@ -212,6 +212,7 @@ func TestValidate_ServiceEndpoint(t *testing.T) {
 		e.Kind.Attribute, e.Kind.Values, e.Kind.Default = "kind", map[string]string{"Table": core.EndpointKindRoute}, "Table"
 		e.UsualName.Attribute = "names"
 		e.Service.Label, e.Kind.Label, e.UsualName.Label = "service", "kind", "names"
+		e.MadeWith.SecurityGroup, e.MadeWith.RouteTable = "x_group", "x_table"
 		matter := func(attribute string) UnresolvedMatter {
 			return UnresolvedMatter{Attribute: attribute, Affects: core.AffectsServiceEndpoint, Value: true}
 		}
@@ -229,6 +230,7 @@ func TestValidate_ServiceEndpoint(t *testing.T) {
 		"no label":                     func(m *ResourceMapping) { m.ServiceEndpoint.Kind.Label = "" },
 		"no citation":                  func(m *ResourceMapping) { m.ServiceEndpoint.Citation = "" },
 		"no policy resource":           func(m *ResourceMapping) { m.ServiceEndpoint.PolicyResource.Type = "" },
+		"nothing to make it with":      func(m *ResourceMapping) { m.ServiceEndpoint.MadeWith.RouteTable = "" },
 		"unknown kind":                 func(m *ResourceMapping) { m.ServiceEndpoint.Kind.Values["Other"] = "tunnel" },
 		"default that is no kind":      func(m *ResourceMapping) { m.ServiceEndpoint.Kind.Default = "Other" },
 		"unreadable would look unset":  func(m *ResourceMapping) { m.UnresolvedMatters = m.UnresolvedMatters[:1] },
@@ -302,7 +304,8 @@ func TestValidate_ZoneSpread(t *testing.T) {
 	}{
 		"always":             {ZoneSpreadMapping{Always: true, Citation: "docs"}, true},
 		"single":             {ZoneSpreadMapping{Single: true, Citation: "docs"}, true},
-		"when attribute":     {ZoneSpreadMapping{WhenAttribute: "ha", Citation: "docs"}, true},
+		"when attribute":     {ZoneSpreadMapping{WhenAttribute: "ha", Label: "Standby", Citation: "docs"}, true},
+		"when, unnamed":      {ZoneSpreadMapping{WhenAttribute: "ha", Citation: "docs"}, false},
 		"no source":          {ZoneSpreadMapping{Always: true}, false},
 		"says nothing":       {ZoneSpreadMapping{Citation: "docs"}, false},
 		"says two":           {ZoneSpreadMapping{Always: true, WhenAttribute: "ha", Citation: "docs"}, false},

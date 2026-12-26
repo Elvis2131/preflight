@@ -79,6 +79,7 @@ type ConnectionWay struct {
 	OnlyIf     string               `json:"only_if,omitempty"`
 	Evidence   []ConnectionEvidence `json:"evidence"`
 	onlyLookup bool
+	example    *DocumentedPort
 }
 
 // SuggestedPort is a documented default port of the side being called.
@@ -113,8 +114,18 @@ const unknownSetting = "\x00"
 
 // CheckConnection answers one connection question. It is a pure function of its arguments.
 func CheckConnection(cat ServiceCatalogue, q ConnectionQuestion) ConnectionCheck {
+	key := ""
+	if cat.asked != nil {
+		key = fmt.Sprintf("%#v", q) // fmt prints a map in key order
+		if known, ok := cat.asked[key]; ok {
+			return known
+		}
+	}
 	out := checkConnection(cat, q)
 	out.Provenance = NewProvenance(KindDerived, fmt.Sprintf("connection_check:%s->%s", q.Source.ServiceID, q.Target.ServiceID))
+	if cat.asked != nil {
+		cat.asked[key] = out
+	}
 	return out
 }
 
@@ -562,7 +573,7 @@ func (e connectionEvaluation) judge(w connectionWorld) connectionResult {
 	var ways []ConnectionWay
 	for _, c := range x.documented(asked) {
 		ways = append(ways, ConnectionWay{Mechanism: c.Mechanism, Summary: c.Summary, Purposes: sortedUnique(c.Purposes),
-			Opener: c.Opener, Sender: c.Sender, Conditions: c.Conditions, Evidence: c.Evidence, onlyLookup: c.OnlyLookup})
+			Opener: c.Opener, Sender: c.Sender, Conditions: c.Conditions, Evidence: c.Evidence, onlyLookup: c.OnlyLookup, example: c.ExamplePort})
 	}
 	unreviewed := e.unreviewedReason()
 	if e.specificOnly {

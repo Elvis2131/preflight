@@ -75,6 +75,9 @@ func (c ReviewedConnection) finding() Finding {
 	f := connectionFinding(ConnectionFindingPrefix+c.ID, title, c.Check.Provenance)
 	f.Dimensions.Trigger = trigger
 	f.Dimensions.AffectedComponents = []string{c.From, c.To}
+	if c.Call != nil {
+		f.Dimensions.AffectedComponents = []string{c.Call.From, c.Call.Through, c.Call.To}
+	}
 	f.Dimensions.Gap = c.Check.Reason
 	f.Dimensions.Recommendation = strings.TrimSpace(c.Check.Fix + " " + c.Check.Hint)
 	f.Evidence = evidence

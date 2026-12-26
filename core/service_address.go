@@ -26,8 +26,14 @@ type ServiceAddress struct {
 	// for one may be the way this design uses.
 	OtherNames []string
 	Rules      ServiceAddressRules
+	Endpoint   ServiceEndpointWords
 	// Unconfirmed says why nobody can rely on this at the moment, or "". So do the two below, for one name and one place.
 	Unconfirmed string
+}
+
+// hasEndpoint reports whether a private endpoint that states this name is one for the service.
+func (a ServiceAddress) hasEndpoint(name string) bool {
+	return name != "" && slices.ContainsFunc(a.Names, func(n ServiceAddressName) bool { return n.Name == name })
 }
 
 // ServiceAddressName is one name the API answers to. A service with several uses each for a part of its calls.
@@ -40,15 +46,63 @@ type ServiceAddressName struct {
 	RouteEndpoint, AddressEndpoint bool
 	// OwnNameOnly: the endpoint in a subnet never takes calls to the usual name, only calls to its own.
 	OwnNameOnly bool
-	// NotEnough says what else a call needs besides an endpoint for this name.
-	NotEnough   string
-	Evidence    []ConnectionEvidence
-	Unconfirmed string
+	// NotEnough says what else a call needs besides an endpoint for this name. Needs is the ID of the service it also
+	// calls, and NeedsKind the kind of endpoint the provider asks for there; both are empty when nobody worked that out.
+	NotEnough        string
+	Needs, NeedsKind string
+	Evidence         []ConnectionEvidence
+	Unconfirmed      string
 }
+
+// ServiceEndpointWords is what people read about the private endpoints of a provider. No answer rests on it.
+type ServiceEndpointWords struct {
+	Called         string // such as "VPC endpoint"; empty reads as "private endpoint"
+	Route, Address ServiceEndpointKind
+}
+
+// ServiceEndpointKind is one kind of them: what it is and costs, and what it cannot do.
+type ServiceEndpointKind struct {
+	Called, Says, But string
+	Evidence          []ConnectionEvidence
+}
+
+func (a ServiceAddress) endpointWord() string { return cmp.Or(a.Endpoint.Called, "private endpoint") }
+
+func (a ServiceAddress) kindCalled(kind string) string {
+	words := map[string]string{EndpointKindRoute: a.Endpoint.Route.Called, EndpointKindAddress: a.Endpoint.Address.Called}
+	return cmp.Or(words[kind], a.endpointWord())
+}
+
+// ServiceWay is how code in the design's own subnets gets to a service that is called at an address the provider runs.
+type ServiceWay struct {
+	Caller  string `json:"caller"`
+	Service string `json:"service"`
+	// Subnets are those the call may start in.
+	Subnets []string `json:"subnets"`
+	// Through are the private endpoints and gateways the call goes through. Empty when it finds no way, or none that is
+	// known.
+	Through []string `json:"through,omitempty"`
+	// Answer and Step say how this call fares by itself, and which check decided it. A connection that can also work in
+	// another way has an answer of its own.
+	Answer NetworkAnswer `json:"answer" jsonschema:"enum=open,enum=blocked,enum=could_not_check"`
+	Step   string        `json:"step,omitempty"`
+
+	// At is the component that check was about. It is for the parts of Preflight that put this into words.
+	At string `json:"-"`
+
+	words string // what it goes through, for a sentence
+	// maybe are the endpoints it may go through instead, each with what is not known. It gets there either way.
+	maybe map[string]string
+}
+
+// MayGoThrough reports whether the call may go through this endpoint although Through does not have it.
+func (w ServiceWay) MayGoThrough(endpoint string) bool { return w.maybe[endpoint] != "" }
 
 // ServiceAddressRules are the provider's own words for each way to the address.
 type ServiceAddressRules struct {
 	Public, WayOut, RouteEndpoint, AddressEndpoint, OwnName, NameLookup, Policy []ConnectionEvidence
+	// OnePerTable and OnePerZone say how many endpoints for a service, and how many subnets of one, the provider takes.
+	OnePerTable, OnePerZone []ConnectionEvidence
 }
 
 // CallerPlace says where a service's own code runs, for one combination of its settings.
@@ -104,12 +158,15 @@ type addressCall struct {
 	permission      *JourneyIAMCheck
 	prov            Provenance
 	sg              SGProfile
+	cat             ServiceCatalogue
 }
 
 // wayOut is one checked way to the address: its steps up to the first that stopped it, and what it goes through.
 type wayOut struct {
-	steps []TraceStep
-	via   string
+	steps   []TraceStep
+	via     []string
+	through []string // the IDs in via
+	maybe   map[string]string
 }
 
 func (w wayOut) decision() TraceDecision { return w.steps[len(w.steps)-1].Decision }
@@ -178,7 +235,7 @@ func (r hopRun) callService(l *stepList, opener ConnectionOpener, caller, callee
 	}
 
 	call := addressCall{ir: r.ir, caller: caller, service: service.Name, address: *address, permission: r.hop.Permission, prov: l.prov,
-		sg: SecurityGroupProfile(r.ir.Nodes, r.ir.Edges, caller.ID)}
+		sg: SecurityGroupProfile(r.ir.Nodes, r.ir.Edges, caller.ID), cat: r.cat}
 	if place.NoPublicAddress {
 		call.noPublicAddress = place.Evidence
 	}
@@ -187,18 +244,19 @@ func (r hopRun) callService(l *stepList, opener ConnectionOpener, caller, callee
 		l.add("route_selection", caller.ID, "find the subnets the caller uses", TraceNotAssessable, unknown, "")
 		return
 	}
-	steps, via := call.everyName(subnets, names)
+	l.way = &ServiceWay{Caller: caller.ID, Service: callee.ID, Subnets: subnets}
+	steps, via, through, maybe := call.everyName(subnets, names)
 	l.steps = append(l.steps, steps...)
 	if l.refused() && r.madeByService(opener) {
 		last := &l.steps[len(l.steps)-1]
 		last.Decision = TraceNotAssessable
 		last.Reason = "code in " + caller.ID + " cannot reach it: " + last.Reason + ". But the provider also makes calls to " + service.Name + " for " + caller.ID + " by itself, and Preflight has no record of where it makes them from"
 	}
-	l.checkRanges(r.ir, caller.ID)
 	if l.stopped() {
 		return
 	}
-	add(TraceAllow, fmt.Sprintf("%s reaches the address of %s through %s, on port %d%s", caller.ID, service.Name, joinWith(via, "and"), address.Port.Number, r.permissionNote(caller.ID)), address.Rules.Public)
+	l.way.Through, l.way.words, l.way.maybe = through, joinWith(via, "and"), maybe
+	add(TraceAllow, fmt.Sprintf("%s reaches the address of %s through %s, on port %d%s", caller.ID, service.Name, l.way.words, address.Port.Number, r.permissionNote(caller.ID)), address.Rules.Public)
 	readInFull(l, callee)
 }
 
@@ -214,6 +272,10 @@ func (r hopRun) throughEndpoint(l *stepList, opener ConnectionOpener, endpoint N
 	caller, callee := r.pair.from, r.pair.to
 	if opener == OpenerTarget {
 		caller, callee = callee, caller
+	}
+	if arrow, _ := arrowOf(r.ir, r.cat, r.hop); arrow.question != "" {
+		l.add(stepEndpoint, endpoint.ID, operation, TraceNotAssessable, arrow.question, "")
+		return
 	}
 	if caller.ID == "" || caller.ID == endpoint.ID || callee.ID == endpoint.ID || !r.callsProvider(callee) {
 		l.add(stepEndpoint, endpoint.ID, operation, TraceNotAssessable,
@@ -358,14 +420,16 @@ func (r hopRun) statedPlace(caller Node, s CatalogueService, placed []string, un
 }
 
 // everyName checks the way to each name the call may go to, from each subnet it may start in.
-func (c addressCall) everyName(subnets []string, names []ServiceAddressName) (steps []TraceStep, via []string) {
+func (c addressCall) everyName(subnets []string, names []ServiceAddressName) (steps []TraceStep, via, through []string, maybe map[string]string) {
+	maybe = map[string]string{}
 	byDecision := map[TraceDecision][]string{}
 	stopped := map[TraceDecision][]TraceStep{}
 	for _, name := range names {
 		var placements []hopPlacement
 		for _, s := range subnets {
 			w := c.from(s, name)
-			via = append(via, w.via)
+			via, through = append(via, w.via...), append(through, w.through...)
+			maps.Copy(maybe, w.maybe)
 			placements = append(placements, hopPlacement{source: s, steps: w.steps})
 		}
 		merged := agreeOnPlacements(placements, c.caller.ID, "")
@@ -383,23 +447,23 @@ func (c addressCall) everyName(subnets []string, names []ServiceAddressName) (st
 			}
 		}
 	}
-	via = sortedUnique(slices.DeleteFunc(via, func(v string) bool { return v == "" }))
+	via = sortedUnique(via)
 	switch {
 	case len(byDecision[TraceAllow]) == len(names):
-		return steps, via
+		return steps, via, sortedUnique(through), maybe
 	case len(byDecision[TraceDeny]) == len(names):
-		return stopped[TraceDeny], nil
+		return stopped[TraceDeny], nil, nil, nil
 	}
 	for _, d := range []TraceDecision{TraceNotAssessable, TraceDeny} {
 		if bad := stopped[d]; bad != nil {
 			if len(names) == 1 || (d == TraceNotAssessable && len(byDecision[d]) == len(names)) {
-				return bad, nil
+				return bad, nil, nil, nil
 			}
 			p := hopPlacement{steps: bad}
-			return p.undecided(fmt.Sprintf("%s has several addresses, and which of them this call uses is not stated. For %s: %s", c.service, joinWith(byDecision[d], "and"), p.last().Reason)), nil
+			return p.undecided(fmt.Sprintf("%s has several addresses, and which of them this call uses is not stated. For %s: %s", c.service, joinWith(byDecision[d], "and"), p.last().Reason)), nil, nil, nil
 		}
 	}
-	return steps, via
+	return steps, via, sortedUnique(through), maybe
 }
 
 const endpointLost = "it is lost"
@@ -412,6 +476,9 @@ type serviceEndpoint struct {
 	doubt string
 	// unusable is why it takes none of these calls.
 	unusable string
+	// refused is why the provider does not make it as it is drawn, so that no call can go through it.
+	refused         string
+	refusedEvidence []ConnectionEvidence
 	// lost: a simulated fault took it away.
 	lost bool
 }
@@ -474,6 +541,10 @@ func (c addressCall) endpoints(subnetID, tableID string, name ServiceAddressName
 			if !inTable && len(unread) == 0 {
 				continue
 			}
+			if own, known := endpointVPC(c.ir, n.ID); known && vpcKnown && own != vpc && len(unread) == 0 {
+				ep.refused = "it is in another VPC than the route table " + tableID + ". Put it in " + vpc
+				ep.refusedEvidence = c.address.Rules.RouteEndpoint
+			}
 		default:
 			own, known := endpointVPC(c.ir, n.ID)
 			switch {
@@ -482,21 +553,25 @@ func (c addressCall) endpoints(subnetID, tableID string, name ServiceAddressName
 			case !known || !vpcKnown:
 				doubts = append(doubts, "whether it is in the VPC of "+subnetID+" is not known")
 			}
+			if twice := subnetsInOneZone(c.ir, n.ID); twice != nil && kind == EndpointKindAddress {
+				ep.refused = twice[0] + " and " + twice[1] + " are both in " + zoneOf(c.ir, twice[0]) + ", and it can have only one subnet in each zone. Take one of them off"
+				ep.refusedEvidence = c.address.Rules.OnePerZone
+			}
 		}
 
 		// Is it for this service, and does it take calls to the usual name?
 		offered := kind == "" || (kind == EndpointKindRoute && name.RouteEndpoint) || (kind == EndpointKindAddress && name.AddressEndpoint)
 		switch {
 		case slices.Contains(c.address.OtherNames, service):
-			ep.unusable = n.ID + " is a private endpoint for another address of " + c.service + " (" + service + "), and whether this call uses that one is not known"
+			ep.unusable = n.ID + " is a " + c.address.endpointWord() + " for another address of " + c.service + " (" + service + "), and whether this call uses that one is not known"
 		case service != "" && service != name.Name:
 			continue
 		case service == "" && len(unread) == 0:
 			doubts = append(doubts, "it does not say which service it is for")
 		case !offered:
-			ep.unusable = n.ID + " is a private endpoint of a kind that " + c.service + " does not offer, as far as Preflight knows"
+			ep.unusable = n.ID + " is a " + c.address.endpointWord() + " of a kind that " + c.service + " does not offer, as far as Preflight knows"
 		case kind == EndpointKindAddress && (name.OwnNameOnly || (facts["usual_name"] != "yes" && len(unread) == 0)):
-			ep.unusable = n.ID + " is a private endpoint for " + c.service + ". Calls to the usual name of the service do not go to it, only calls to the endpoint's own name"
+			ep.unusable = n.ID + " is a " + c.address.endpointWord() + " for " + c.service + ". Calls to the usual name of the service do not go to it, only calls to the endpoint's own name"
 		}
 		if trouble := cmp.Or(names.trouble, names.unstated); trouble != "" && ep.unusable == "" { // AWS asks for both settings with either kind
 			doubts = append(doubts, "calls go to it only with DNS hostnames and DNS resolution on in the VPC, and "+trouble)
@@ -511,9 +586,29 @@ func (c addressCall) endpoints(subnetID, tableID string, name ServiceAddressName
 		out = append(out, ep)
 	}
 	slices.SortStableFunc(out, func(a, b serviceEndpoint) int {
-		return cmp.Or(cmp.Compare(boolInt(a.kind == EndpointKindRoute), boolInt(b.kind == EndpointKindRoute)), cmp.Compare(a.node.ID, b.node.ID))
+		return cmp.Or(cmp.Compare(boolInt(a.kind == EndpointKindRoute), boolInt(b.kind == EndpointKindRoute)), cmp.Compare(boolInt(a.doubt == ""), boolInt(b.doubt == "")), cmp.Compare(a.node.ID, b.node.ID))
 	})
-	return out
+	return c.onlyOneCanBeThere(out)
+}
+
+// onlyOneCanBeThere puts a doubt on all but the last of the endpoints that take the same calls. The provider makes the
+// first one it is asked for and refuses the others, and a design does not say which is first: so the call gets through
+// only if it does so with each of them. A route table takes one per service (OnePerTable), and one VPC has each usual
+// name once: "creating a second interface VPC endpoint for the same service with PrivateDNS turned on causes the
+// conflicting DNS domain error" (repost.aws/knowledge-center/vpc-interface-endpoint-domain-conflict, fetched 2026-12-26).
+func (c addressCall) onlyOneCanBeThere(endpoints []serviceEndpoint) []serviceEndpoint {
+	last := map[string]string{} // by kind
+	for i := len(endpoints) - 1; i >= 0; i-- {
+		ep := &endpoints[i]
+		if ep.unusable != "" || ep.refused != "" || ep.kind == "" {
+			continue
+		}
+		if other := last[ep.kind]; other != "" && ep.doubt == "" {
+			ep.doubt = other + " takes the same calls, and only one of them can be there"
+		}
+		last[ep.kind] = cmp.Or(last[ep.kind], ep.node.ID)
+	}
+	return endpoints
 }
 
 func boolInt(b bool) int {
@@ -527,7 +622,7 @@ func boolInt(b bool) int {
 func (c addressCall) from(subnetID string, name ServiceAddressName) wayOut {
 	tableID, unknown := subnetRouteTable(c.ir, subnetID)
 	all := c.endpoints(subnetID, tableID, name)
-	usable := slices.DeleteFunc(slices.Clone(all), func(e serviceEndpoint) bool { return e.unusable != "" })
+	usable := slices.DeleteFunc(slices.Clone(all), func(e serviceEndpoint) bool { return e.unusable != "" || e.refused != "" })
 	if unknown != "" && !slices.ContainsFunc(usable, func(e serviceEndpoint) bool { return e.kind == EndpointKindAddress && e.doubt == "" }) {
 		return c.stop("route_selection", subnetID, TraceNotAssessable, unknown, nil)
 	}
@@ -544,9 +639,17 @@ type vpcNames struct{ vpc, trouble, none, unstated string }
 
 func (c addressCall) names(subnetID string) vpcNames {
 	vpc, known := containingVPC(c.ir, subnetID)
+	out := namesIn(c.ir, vpc, known)
+	if !known {
+		out.unstated = "which VPC " + subnetID + " is in is not known"
+	}
+	return out
+}
+
+func namesIn(ir *IR, vpc string, known bool) vpcNames {
 	out := vpcNames{vpc: vpc}
 	var unstated []string
-	n, _ := findNode(c.ir, vpc)
+	n, _ := findNode(ir, vpc)
 	facts, _ := n.RawAttributes[NameLookupAttr].(map[string]any)
 	for _, f := range []struct{ key, words, are string }{{NameLookupHostnames, "DNS hostnames", " are"}, {NameLookupResolution, "DNS resolution", " is"}} {
 		says := ""
@@ -571,7 +674,6 @@ func (c addressCall) names(subnetID string) vpcNames {
 	}
 	switch {
 	case !known:
-		out.unstated = "which VPC " + subnetID + " is in is not known"
 	case len(unstated) == 1 && unstated[0] == "DNS resolution":
 		out.unstated = "the design does not say whether DNS resolution is on in " + vpc
 	case len(unstated) > 0:
@@ -596,17 +698,27 @@ func (c addressCall) first(endpoints []serviceEndpoint, subnetID, tableID string
 		if ep.lost || with.decision() == TraceDeny { // what is wrong with the endpoint says more than that nothing else is there
 			return with
 		}
+		if with.decision() == TraceAllow {
+			maybe := map[string]string{ep.node.ID: ep.doubt}
+			maps.Copy(maybe, without.maybe)
+			without.maybe = maybe
+		}
 		return without
 	}
 	says := map[TraceDecision]string{TraceAllow: "the call gets through", TraceDeny: "it does not"}
 	if ep.doubt == endpointLost {
-		return c.stop(stepEndpoint, ep.node.ID, TraceNotAssessable, "calls to "+c.service+" go to the private endpoint "+ep.node.ID+", and it is lost. Whether they then go another way is not known", nil)
+		return c.stop(stepEndpoint, ep.node.ID, TraceNotAssessable, "calls to "+c.service+" go to the "+c.endpoint(ep.node.ID)+", and it is lost. Whether they then go another way is not known", nil)
 	}
 	reason := ep.node.ID + " may take the calls to " + c.service + ", but " + ep.doubt
 	if a, b := says[with.decision()], says[without.decision()]; a != "" && b != "" {
 		reason += ". With it " + a + ", and without it " + b
 	}
 	return c.stop(stepEndpoint, ep.node.ID, TraceNotAssessable, reason, nil)
+}
+
+// endpoint names one private endpoint in a sentence, after "the".
+func (c addressCall) endpoint(id string) string {
+	return c.address.endpointWord() + " (" + id + ")"
 }
 
 func (c addressCall) stop(step, component string, decision TraceDecision, reason string, evidence []ConnectionEvidence) wayOut {
@@ -625,10 +737,10 @@ func (c addressCall) through(ep serviceEndpoint, subnetID, tableID string, name 
 	}
 	switch ep.kind {
 	case EndpointKindRoute:
-		l.add(stepEndpoint, id, operation, TraceAllow, tableID+", the route table of "+subnetID+", sends calls to "+c.service+" to the private endpoint "+id, firstURL(c.address.Rules.RouteEndpoint))
+		l.add(stepEndpoint, id, operation, TraceAllow, tableID+", the route table of "+subnetID+", sends calls to "+c.service+" to the "+c.endpoint(id), firstURL(c.address.Rules.RouteEndpoint))
 		leaveSubnet(&l, c.ir, c.caller.ID, subnetID, c.sg, "tcp", c.address.Port.Number)
 	case EndpointKindAddress:
-		l.add(stepEndpoint, id, operation, TraceAllow, "in the VPC of "+subnetID+", calls to "+c.service+" go to the private endpoint "+id, firstURL(c.address.Rules.AddressEndpoint))
+		l.add(stepEndpoint, id, operation, TraceAllow, "in the VPC of "+subnetID+", calls to "+c.service+" go to the "+c.endpoint(id), firstURL(c.address.Rules.AddressEndpoint))
 		subnets, unknown := trafficSubnets(c.ir, id)
 		if unknown != "" {
 			l.add("route_selection", id, "find the subnets the endpoint uses", TraceNotAssessable, unknown, "")
@@ -640,17 +752,52 @@ func (c addressCall) through(ep serviceEndpoint, subnetID, tableID string, name 
 			placements = append(placements, hopPlacement{source: subnetID, dest: s, steps: h.steps(subnetID, s)})
 		}
 		l.steps = append(l.steps, agreeOnPlacements(placements, c.caller.ID, id)...)
-		l.checkRanges(c.ir, id)
 	default:
 		return c.stop(stepEndpoint, id, TraceNotAssessable, id+" may take the calls to "+c.service+", but "+cmp.Or(ep.doubt, "what kind of endpoint it is, is not known"), nil)
 	}
 	if !l.stopped() {
 		c.endpointPolicy(&l, ep.node)
 	}
+	w := wayOut{via: []string{"the " + c.endpoint(id)}, through: []string{id}}
 	if !l.stopped() && name.NotEnough != "" {
-		l.add(stepEndpoint, id, operation, TraceNotAssessable, id+" is not enough by itself: "+name.NotEnough, firstURL(name.Evidence))
+		rest, there, why := c.rest(subnetID, name)
+		if !there {
+			l.add(stepEndpoint, id, operation, TraceNotAssessable, id+" is not enough by itself: "+name.NotEnough+why, firstURL(name.Evidence))
+		} else {
+			l.steps = append(l.steps, rest.steps...)
+			w.via, w.through = append(w.via, rest.via...), append(w.through, rest.through...)
+		}
 	}
-	return wayOut{steps: l.steps, via: "the private endpoint " + id}
+	w.steps = l.steps
+	return w
+}
+
+// rest checks the way to the service a call to this name also needs. there is false when it finds none, and why goes on
+// from what NotEnough says when more is known than that.
+func (c addressCall) rest(subnetID string, name ServiceAddressName) (w wayOut, there bool, why string) {
+	s, ok := c.cat.Service(name.Needs)
+	if !ok || s.Record == nil || s.Record.Address == nil || s.Record.Address.Unconfirmed != "" {
+		return w, false, ""
+	}
+	// The permission of this call says nothing about the other service.
+	c.service, c.address, c.permission = s.Name, *s.Record.Address, nil
+	for _, n := range c.address.namesFor(nil) {
+		if n.Unconfirmed != "" || n.NotEnough != "" {
+			return w, false, ""
+		}
+		way := c.from(subnetID, n)
+		if way.decision() != TraceAllow {
+			return w, false, ": " + way.reason()
+		}
+		for _, id := range way.through {
+			ep, _ := findNode(c.ir, id)
+			if facts, ok := ep.RawAttributes[ServiceEndpointAttr].(map[string]any); ok && facts["kind"] != name.NeedsKind {
+				return w, false, ": the provider asks for a " + c.address.kindCalled(name.NeedsKind) + " for " + c.service + ", and the calls go through the " + c.endpoint(id) + ", which is another kind"
+			}
+		}
+		w.steps, w.via, w.through = append(w.steps, way.steps...), append(w.via, way.via...), append(w.through, way.through...)
+	}
+	return w, true, ""
 }
 
 // endpointPolicy checks what an endpoint's own policy lets through. An endpoint without one lets everything through.
@@ -667,6 +814,10 @@ func (c addressCall) endpointPolicy(l *stepList, endpoint Node) {
 	}
 	if PolicyLetsEverythingThrough(*policy) {
 		l.add(stepEndpointPolicy, endpoint.ID, operation, TraceAllow, "the policy of "+endpoint.ID+" lets everything through", cite)
+		return
+	}
+	if PolicyLetsNothingThrough(*policy) {
+		l.add(stepEndpointPolicy, endpoint.ID, operation, TraceDeny, "the policy of "+endpoint.ID+" lets nothing through", cite)
 		return
 	}
 	if c.permission == nil {
@@ -695,14 +846,14 @@ func (c addressCall) byDefaultRoute(subnetID, tableID string, name ServiceAddres
 		if whole != nil {
 			why = "the internet route in " + tableID + " points at " + whole.target + ", which no longer exists"
 		}
-		w = c.stop("route_selection", subnetID, TraceDeny, why+", and the design has no private endpoint for "+c.service+" there. Calls to it go to a public address, so add a route to a NAT gateway or a private endpoint", c.address.Rules.WayOut)
+		w = c.stop("route_selection", subnetID, TraceDeny, why+", and the design has no "+c.address.endpointWord()+" for "+c.service+" there. Calls to it go to a public address, so add a route to a NAT gateway or a "+c.address.endpointWord(), c.address.Rules.WayOut)
 	case whole.kind == "internet_gateway" && c.noPublicAddress != nil:
 		why = tableID + " leads to " + whole.target + ", but " + c.caller.ID + " never gets a public address, which an internet gateway needs"
-		w = c.stop("public_address", c.caller.ID, TraceDeny, why+". Send it to a NAT gateway instead, or add a private endpoint for "+c.service, c.noPublicAddress)
+		w = c.stop("public_address", c.caller.ID, TraceDeny, why+". Send it to a NAT gateway instead, or add a "+c.address.endpointWord()+" for "+c.service, c.noPublicAddress)
 	default:
-		w = wayOut{steps: outboundSteps(c.ir, c.caller.ID, subnetID, c.sg, "tcp", c.address.Port.Number, c.prov), via: whole.target}
+		w = wayOut{steps: outboundSteps(c.ir, c.caller.ID, subnetID, c.sg, "tcp", c.address.Port.Number, c.prov), via: []string{whole.target}, through: []string{whole.target}}
 		if whole.kind == "nat_gateway" {
-			w.via = "NAT gateway " + whole.target
+			w.via = []string{"NAT gateway " + whole.target}
 			subnets, _ := placedSubnets(c.ir, whole.target) // outboundSteps has read them
 			for _, s := range subnets {
 				if table, unknown := subnetRouteTable(c.ir, s); part == nil && unknown == "" {
@@ -725,12 +876,16 @@ func (c addressCall) byDefaultRoute(subnetID, tableID string, name ServiceAddres
 	}
 	// It is a refusal only when nothing the design leaves open could still be a way.
 	open, evidence := "", []ConnectionEvidence(nil)
-	if i := slices.IndexFunc(endpoints, func(e serviceEndpoint) bool { return e.unusable != "" }); i >= 0 {
+	if i := slices.IndexFunc(endpoints, func(e serviceEndpoint) bool { return e.unusable != "" && e.refused == "" }); i >= 0 {
 		open, evidence = endpoints[i].unusable, c.address.Rules.OwnName
 	} else if noRoute {
 		open = c.unseenWay(subnetID, tableID, name)
 	}
 	if open == "" {
+		if i := slices.IndexFunc(endpoints, func(e serviceEndpoint) bool { return e.refused != "" }); i >= 0 && noRoute {
+			last.Reason, last.RuleCited = why+", and the provider does not make the "+c.endpoint(endpoints[i].node.ID)+" as it is drawn: "+endpoints[i].refused, firstURL(endpoints[i].refusedEvidence)
+			w.steps = append(slices.Clone(w.steps[:len(w.steps)-1]), last)
+		}
 		return w
 	}
 	last.Decision, last.Reason, last.RuleCited = TraceNotAssessable, why+". But "+open, firstURL(evidence)
@@ -743,15 +898,15 @@ func (c addressCall) byDefaultRoute(subnetID, tableID string, name ServiceAddres
 func (c addressCall) unseenWay(subnetID, tableID string, name ServiceAddressName) string {
 	vpc, known := containingVPC(c.ir, subnetID)
 	if !known {
-		return "which VPC " + subnetID + " is in is not known, so it may have a private endpoint for " + c.service + " that the design does not show"
+		return "which VPC " + subnetID + " is in is not known, so it may have a " + c.address.endpointWord() + " for " + c.service + " that the design does not show"
 	}
 	if module := unreadModuleIn(c.ir, vpc); module != "" {
-		return module + " is given " + vpc + " and may add a private endpoint for " + c.service + ", and what it contains is not read"
+		return module + " is given " + vpc + " and may add a " + c.address.endpointWord() + " for " + c.service + ", and what it contains is not read"
 	}
 	if name.AddressEndpoint {
 		for _, r := range tableRoutes(c.ir, tableID) {
 			if r.private() && r.kind != "internet_gateway" && !r.gone {
-				return tableID + " has a route to " + kindWords(r.kind) + ", and the network behind it may have a private endpoint for " + c.service
+				return tableID + " has a route to " + kindWords(r.kind) + ", and the network behind it may have a " + c.address.endpointWord() + " for " + c.service
 			}
 		}
 	}

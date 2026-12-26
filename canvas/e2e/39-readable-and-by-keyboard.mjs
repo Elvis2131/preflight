@@ -1,6 +1,6 @@
 // Can everybody use it: text is readable in both themes on every step (WCAG AA, measured), every control has a name in
 // plain words, nothing lies over a service at the usual window sizes, and a design is drawn and tested without a mouse.
-import { open, check, done, mode, loadTemplate, openWorkload, select, testDesign, tool } from "./lib.mjs";
+import { open, breakIt, breakTogether, check, checkOnePath, done, mode, loadTemplate, moreAboutIt, openWorkload, select, testDesign, tool, trafficAndLoad } from "./lib.mjs";
 
 // ---- measuring ---------------------------------------------------------------------------------------------------
 // The contrast of all visible text with what is behind it. Gives back the texts that are too faint.
@@ -65,21 +65,38 @@ await openWorkload(page, "targets");
 await look(page, "the targets");
 await openWorkload(page, "traffic");
 await look(page, "the traffic paths");
-await page.getByLabel("Close workload").click();
+await page.getByLabel("Close traffic and limits").click();
 await page.getByTestId("more-tools").click();
 await look(page, "the More menu");
+await page.keyboard.press("Escape");
+// The load balancer is still selected.
+await page.locator('.react-flow__node[data-id="aws_eks_cluster.app"]').focus();
+await page.keyboard.press("Shift+Enter");
+await look(page, "several services selected");
+await page.keyboard.press("Shift+F10");
+await look(page, "the menu of several services");
+await page.keyboard.press("Escape");
+await page.getByTestId("parts-bar").getByRole("button", { name: "Duplicate" }).click();
+await look(page, "two copies, and the offer of their connections");
+await page.getByTestId("undo-offer").getByRole("button", { name: "Undo" }).click();
+await page.getByTestId("project-menu").click();
+await look(page, "the menu of the project");
 await page.keyboard.press("Escape");
 await tool(page, "open-design");
 await look(page, "opening a saved design");
 await page.keyboard.press("Escape");
 await testDesign(page);
 await look(page, "the test results");
-await page.getByTestId("open-flow-trace").click();
+await trafficAndLoad(page);
+await look(page, "traffic and load");
+await checkOnePath(page);
 await look(page, "one path");
 await mode(page, "failure_lab");
-await page.locator('.react-flow__node[data-id="aws_lb.web"]').click();
-await page.getByRole("button", { name: "Kill selected service" }).click();
+await look(page, "what can fail");
+await breakTogether(page, []);
+await breakIt(page, "Application Load Balancer stops");
 await page.locator(".node-sim-state", { hasText: "Cut off" }).first().waitFor({ timeout: 20000 });
+await moreAboutIt(page);
 await look(page, "what breaks");
 
 // ---- the usual window sizes ------------------------------------------------------------------------------------------
@@ -136,8 +153,8 @@ const addService = async (words, service) => {
   await keys.getByLabel("Search AWS services").focus();
   await keys.keyboard.press("ControlOrMeta+a");
   await keys.keyboard.type(words);
-  await tabTo(service, (at) => at.service === service);
   await keys.keyboard.press("Enter");
+  await keys.locator(`.react-flow__node:has([data-service-id="${service}"])`).waitFor();
   await keys.waitForTimeout(400);
 };
 await addService("load balancer", "aws_lb");
@@ -147,19 +164,14 @@ check("two services are on the drawing, side by side and clear of its edges", ad
 await tabTo("the connect list", (at) => at.name.startsWith("Connect to"));
 const connectTo = keys.locator(".inspector-panel select:focus");
 await connectTo.selectOption({ index: 1 });
-const dialog = keys.getByRole("dialog");
-const choice = dialog.locator("[data-connection-type]:focus");
-await choice.waitFor();
-check("the keyboard is on the first choice of the card that opens", (await choice.count()) === 1);
-await keys.keyboard.press("Enter");
-await dialog.waitFor({ state: "detached" });
-check("a connection is drawn", await keys.locator(".react-flow__edge").count() === 1);
+await keys.locator(".react-flow__edge:not([data-id=connection-preview])").waitFor({ state: "attached" });
+check("an arrow that works is drawn without a question, and the keyboard stays on the list", await keys.getByRole("dialog").count() === 0 && (await focus()).name.startsWith("Connect to"), JSON.stringify(await focus()));
 await tabTo("Test design", (at) => at.name === "Test design", "Shift+Tab");
 await keys.keyboard.press("Enter");
 await keys.locator(".toolbar-test-action", { hasText: "Test again" }).waitFor();
 await keys.waitForTimeout(300);
 check("after the test the keyboard is still on the button", (await focus()).name === "Test again", JSON.stringify(await focus()));
-check("and the answer is read out", (await keys.locator('[role="status"]').allInnerTexts()).some((t) => /connection/.test(t)));
+check("and the answer is read out", (await keys.locator('[role="status"]').allInnerTexts()).some((t) => /things? to fix|Everything works/.test(t)), (await keys.locator('[role="status"]').allInnerTexts()).join(" | "));
 await tabTo("a service on the drawing", (at) => !!at.id && at.ring);
 check("a service with the keyboard on it is marked", (await focus()).ring);
 check("everything the keyboard stopped at was marked", unmarked.length === 0, [...new Set(unmarked)].join(", "));

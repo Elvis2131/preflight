@@ -54,6 +54,7 @@ unresolved_matters:
 # Zones in this configuration." (same page)
 zone_spread:
   when_attribute: multi_az_enabled
+  label: replicas in another zone (Multi-AZ)
   citation: >-
     Amazon ElastiCache User Guide, "Minimizing downtime in ElastiCache by using Multi-AZ with Valkey and Redis
     OSS": "When you enable Multi-AZ, ElastiCache distributes your replicas across different Availability Zones

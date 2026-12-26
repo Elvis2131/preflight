@@ -10,6 +10,9 @@ export function drawingProblems(message: string, names: (id: string) => string):
     .map(([, id, why]) => ({ id, text: `${names(id)}: ${goingOn(why, serverText(why, names))}` }));
 }
 
+// Whether the server refused the drawing itself, for rules it breaks.
+export const breaksRules = (message: string) => drawingProblems(message, (id) => id).length > 0;
+
 // The reason follows a name and a colon, so it starts as small as the server wrote it.
 const goingOn = (written: string, said: string) => /^[a-z]/.test(written) ? said.charAt(0).toLowerCase() + said.slice(1) : said;
 

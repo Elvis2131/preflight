@@ -21,15 +21,22 @@ type SimulateRequest struct {
 	Faults        []core.Fault `json:"faults"`
 }
 
+// SimulateResponse is core.Simulate's answer, and what the fault does to each connection the design draws. That one needs
+// no declared journey, so a design has an answer about its traffic before anybody describes any.
+type SimulateResponse struct {
+	core.SimulateResponse
+	Connections []core.ConnectionUnderFault `json:"connections"`
+}
+
 // Simulate loads a previously-assessed version and applies the declared fault set
 // against it via core.Simulate — the same fault-injection engine /assess's own
 // findings already use internally (PC-14), not a duplicate.
-func Simulate(store *Store, req SimulateRequest) (core.SimulateResponse, error) {
+func Simulate(store *Store, req SimulateRequest) (SimulateResponse, error) {
 	if req.SessionID == "" {
-		return core.SimulateResponse{}, newAPIError(http.StatusBadRequest, "invalid_request_body", "server: session_id is required")
+		return SimulateResponse{}, newAPIError(http.StatusBadRequest, "invalid_request_body", "server: session_id is required")
 	}
 	if req.VersionNumber < 1 {
-		return core.SimulateResponse{}, newAPIError(http.StatusBadRequest, "invalid_request_body", "server: version_number must be >= 1")
+		return SimulateResponse{}, newAPIError(http.StatusBadRequest, "invalid_request_body", "server: version_number must be >= 1")
 	}
 
 	// PC-95: session-not-found and version-not-found are distinguished explicitly
@@ -39,26 +46,27 @@ func Simulate(store *Store, req SimulateRequest) (core.SimulateResponse, error) 
 	// (retry with the right one).
 	exists, err := store.SessionExists(req.SessionID)
 	if err != nil {
-		return core.SimulateResponse{}, err
+		return SimulateResponse{}, err
 	}
 	if !exists {
-		return core.SimulateResponse{}, newAPIError(http.StatusNotFound, "session_not_found",
+		return SimulateResponse{}, newAPIError(http.StatusNotFound, "session_not_found",
 			"server: no session %s found — run /assess or POST /sessions/%s/canvas first", req.SessionID, req.SessionID)
 	}
 
 	stored, ok, err := store.GetVersion(req.SessionID, req.VersionNumber)
 	if err != nil {
-		return core.SimulateResponse{}, err
+		return SimulateResponse{}, err
 	}
 	if !ok {
-		return core.SimulateResponse{}, newAPIError(http.StatusNotFound, "version_not_found",
+		return SimulateResponse{}, newAPIError(http.StatusNotFound, "version_not_found",
 			"server: no version %d found for session %s — run /assess first", req.VersionNumber, req.SessionID)
 	}
 
 	cat, err := serviceCatalogue()
 	if err != nil {
-		return core.SimulateResponse{}, err
+		return SimulateResponse{}, err
 	}
 	prov := core.NewProvenance(core.KindDerived, "server:simulate")
-	return core.Simulate(stored.IR, cat, stored.Workload, req.Faults, prov), nil
+	return SimulateResponse{SimulateResponse: core.Simulate(stored.IR, cat, stored.Workload, req.Faults, prov),
+		Connections: core.ConnectionsUnderFault(stored.IR, cat, stored.Workload, req.Faults)}, nil
 }

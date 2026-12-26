@@ -29,17 +29,13 @@ export function partOf(n: Node<CanvasNodeData>): Part | undefined {
 function wordsOf(edge: Edge<CanvasEdgeData>): Omit<LabelledArrow, "id" | "points"> {
   const { tested, mark, says, traffic } = (edge.data ?? {}) as CanvasEdgeData & { tested?: { words: ConnectionWords } };
   if (tested) {
-    const lines = answerLines(tested.words.text);
-    return { width: Math.max(...lines.map((l) => wordsWide(l))) + 38, height: lines.length > 1 ? 36 : 23 };
+    return { width: wordsWide(tested.words.text) + 38, height: 23 };
   }
   const beside = !!traffic?.active;
   const label = says ? wordsWide(says) + 20 : 0, badge = !mark ? 0 : mark.text.length < 3 ? 20 : wordsWide(mark.text, 6.6) + 32;
   if (!says && !mark) return { width: wordsWide(String(edge.label ?? "")) + 20, height: 24, onDemand: true, beside };
   return { width: Math.max(label, badge), height: (label ? 24 : 0) + (badge ? 22 : 0) + (label && badge ? 4 : 0), beside };
 }
-
-// "Makes sense. Network not checked" and an accepted warning take two lines.
-export const answerLines = (text: string) => text.split(/(?<=\.) | (?=\()/);
 
 type Asked = Arrow & Omit<LabelledArrow, "points">;
 interface Known { key: string; routes: Map<string, DrawnRoute>; points: Map<string, Point[]>; parts: Map<string, Part>; work: number }

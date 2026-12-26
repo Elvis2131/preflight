@@ -1788,6 +1788,28 @@
         "evaluated"
       ]
     },
+    "ReportProject": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "owner": {
+          "type": "string"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name",
+        "provenance"
+      ]
+    },
     "ReportTrafficSection": {
       "properties": {
         "available": {
@@ -2012,6 +2034,9 @@
       "type": "integer",
       "minimum": 1
     },
+    "project": {
+      "$ref": "#/$defs/ReportProject"
+    },
     "graph": {
       "type": "string",
       "minLength": 1
@@ -2093,5 +2118,5 @@
     "provenance"
   ],
   "x-changelog": "contracts/CHANGELOG.md",
-  "x-schema-version": "1.15.0"
+  "x-schema-version": "1.16.0"
 }

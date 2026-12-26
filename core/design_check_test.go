@@ -139,7 +139,7 @@ func TestCheckDesign_OneAnswerPerConnection(t *testing.T) {
 		{"app", "table", HopNetworkNotChecked, NetworkCouldNotCheck, "an address the provider runs"},
 		{"open", "table", HopNoDocumentedWay, NetworkNotReached, "We found no documented way"},
 		{"raw", "app", HopNotSupported, NetworkNotReached, "cannot call a function"},
-		{"new", "page", HopCouldNotCheck, NetworkCouldNotCheck, "has not reviewed"},
+		{"new", "page", HopCouldNotCheck, NetworkOpen, "has not reviewed"},
 	} {
 		h := got.between(t, c.from, c.to)
 		if h.Status != c.status || h.Network.Answer != c.network || h.Network.Reason == "" || !strings.Contains(h.Reason, c.says) {
@@ -148,6 +148,9 @@ func TestCheckDesign_OneAnswerPerConnection(t *testing.T) {
 		if h.Check == nil || h.EdgeID == "" || h.Provenance.Kind != KindDerived {
 			t.Errorf("%s -> %s: not a complete answer: %+v", c.from, c.to, h)
 		}
+	}
+	if open, closed := got.between(t, "app", "open").Network.At, got.between(t, "app", "closed").Network.At; open != "" || closed != "closed" {
+		t.Errorf("decided at %q and %q, want nowhere for what is open and the part that lets nothing in", open, closed)
 	}
 	if want := (HopCounts{Works: 1, NetworkNotChecked: 1, Blocked: 1, NoDocumentedWay: 1, NotSupported: 1, CouldNotCheck: 1}); got.Counts != want || len(got.Connections) != 6 {
 		t.Errorf("counts = %+v of %d, want one of each", got.Counts, len(got.Connections))
@@ -223,7 +226,8 @@ func TestCheckDesign_NeverWorksWhileSomethingIsWrongOrUnchecked(t *testing.T) {
 func TestCheckDesign_WhereThePortComesFrom(t *testing.T) {
 	design := func() *drawing {
 		return newDrawing().part("app", "fn").part("job", "fn").part("other", "fn").part("db", "db", "engine", "alpha").part("page", "site").part("table", "store").
-			part("unnamed", "db").arrow("app>db", "job>db", "app>page", "app>table", "other>page", "app>unnamed")
+			part("unnamed", "db").arrow("app>db", "job>db", "app>page", "app>table", "other>page", "app>unnamed").
+			only("db", 5001).only("page", 80).only("unnamed", 5001) // so that the answers depend on the port
 	}
 	cases := []struct {
 		name     string
@@ -311,13 +315,12 @@ func TestCheckDesign_APortIsAskedForOnlyWhenItWouldSettleTheAnswer(t *testing.T)
 		asks     bool
 		says, no string // in the network reason
 	}{
-		{"it is all that is missing", base("db"), true, "Which port? The provider uses", ""},
-		{"no default is documented", base("site"), true, "no default port is documented for x", ""},
-		{"the rules let in one port, so the port decides", base("db").only("x", 5002), true, "Which port?", ""},
+		{"it is all that is missing", base("db").only("x", 5002), true, "Which port? The provider uses", ""},
+		{"no default is documented", base("site").only("x", 5001), true, "no default port is documented for x", ""},
 		{"nobody knows where one end runs", loose(base("db"), "x"), false, "x", "port"},
 		{"nobody knows what lets the traffic in", bare(base("db"), "x"), false, "the design shows no security group with rules for x", "port"},
 		{"whether the caller is let in is not known on any port", halfOpen(base("db"), "x"), false, "only part of", "port"},
-		{"nobody knows whether the two connect", base("nobody_reviewed_this"), false, "Stating one would not settle whether this works", "Which port?"},
+		{"nobody knows whether the two connect", base("nobody_reviewed_this").only("x", 80), false, "Stating one would not settle whether this works", "Which port?"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -407,6 +410,23 @@ func TestCheckDesign_APortBelongsToTheEndBeingCalled(t *testing.T) {
 	}
 }
 
+// Rules that treat every port alike have an answer without one, so nobody is asked.
+func TestCheckDesign_WhenEveryPortGetsTheSameAnswerNoneIsAskedFor(t *testing.T) {
+	design := func() *drawing { return newDrawing().part("app", "fn").part("page", "site").arrow("app>page") }
+	for name, c := range map[string]struct {
+		d      *drawing
+		status HopStatus
+		says   string
+	}{
+		"every one gets through": {design(), HopWorks, "app -> page on every TCP port reaches its destination"},
+		"none does":              {design().shut("page"), HopBlocked, "no inbound security group rule"},
+	} {
+		if got := c.d.check().between(t, "app", "page"); got.Status != c.status || got.Port != nil || !strings.Contains(got.Reason, c.says) {
+			t.Errorf("%s: %s on %+v: %q", name, got.Status, got.Port, got.Reason)
+		}
+	}
+}
+
 // Two journeys can use one connection differently. It works only when it works for both.
 func TestCheckDesign_EveryDeclaredUseOfAConnectionCounts(t *testing.T) {
 	d := newDrawing().part("app", "fn").part("db", "db", "engine", "alpha").arrow("app>db")
@@ -434,7 +454,7 @@ func TestCheckDesign_AnUnstatedProtocolIsNeverRefused(t *testing.T) {
 		{ID: "game", Name: "Game", Provider: "cloud", Record: &ServiceRecord{ID: "game", Accepts: []AcceptedTraffic{{Kind: TrafficUDP, Evidence: cite("takes udp")}}}},
 	})
 	d := newDrawing().part("a", "code").part("b", "game").arrow("a>b")
-	if got := CheckDesign(d.ir, cat, Workload{}).between(t, "a", "b"); got.Status != HopNetworkNotChecked || got.Port.Source != PortUnknown {
+	if got := CheckDesign(d.ir, cat, Workload{}).between(t, "a", "b"); got.Status != HopWorks || !strings.Contains(got.Reason, "UDP") {
 		t.Errorf("%s: %s", got.Status, got.Reason)
 	}
 	stated := Workload{Journeys: []DeclaredJourney{journeyOver("j", "tcp", 9, "a", "b")}}

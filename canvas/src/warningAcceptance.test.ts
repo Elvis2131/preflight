@@ -12,12 +12,12 @@ describe("accepting a warning", () => {
 
   it("names what the workload is missing instead of the server's schema message", () => {
     const problem = acceptProblem(new APIError(422, "invalid_workload", "Key: 'Workload.Name' Error:Field validation"));
-    expect(problem).toEqual({ kind: "workload", field: "name", text: "To accept a warning, the workload needs a name and a region first." });
+    expect(problem).toEqual({ kind: "workload", field: "name", text: "To accept a warning, the project needs a name and a region first." });
   });
 
   it("does not ask for a name when it is a value that is wrong", () => {
     const problem = acceptProblem(new APIError(422, "invalid_workload", 'capacity "app_node_rps" must be a number greater than 0 (got -1)'));
-    expect(problem).toMatchObject({ kind: "workload", field: "capacity", text: expect.stringContaining("A value in the workload can't be used") });
+    expect(problem).toMatchObject({ kind: "workload", field: "capacity", text: expect.stringContaining("A value in Traffic and limits can't be used") });
     expect(JSON.stringify(problem)).not.toContain("app_node_rps");
   });
 

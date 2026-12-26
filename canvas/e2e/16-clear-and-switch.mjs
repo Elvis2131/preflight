@@ -44,7 +44,7 @@ check("an empty design loads a sample directly", await popup.count() === 0 && JS
 await mode(page, "simulate");
 check("clear is unavailable in simulation", await page.getByTestId("more-tools").count() === 0 && await page.getByTestId("clear-architecture").count() === 0);
 await mode(page, "design");
-await page.getByRole("button", { name: /dark mode/i }).click();
+await tool(page, "theme");
 await page.getByTestId("template-picker").selectOption(options[1].id);
 await popup.waitFor();
 await page.screenshot({ path: "/tmp/preflight-template-confirmation-dark.png" });

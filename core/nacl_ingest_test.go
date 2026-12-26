@@ -150,7 +150,7 @@ resource "aws_network_acl_association" "a" {
 }
 
 // An address the rules only partly cover (here: a source subnet whose CIDR could not be read, against a rule for
-// 10.0.0.0/16) cannot be decided. The evaluators said so only inside a reason string, and the trace turned
+// 10.0.0.0/17) cannot be decided. The evaluators said so only inside a reason string, and the trace turned
 // Allowed=false into a DENIAL; it is not_assessable (PC-158).
 func TestTrace_AmbiguousSourceAddress_IsNotAssessableNeverADenial(t *testing.T) {
 	bundle := func(srcCIDR string) *core.IR {
@@ -179,7 +179,7 @@ resource "aws_security_group" "b" {
     from_port   = 8080
     to_port     = 8080
     protocol    = "tcp"
-    cidr_blocks = ["10.0.0.0/16"]
+    cidr_blocks = ["10.0.0.0/17"]
   }
 }
 resource "aws_instance" "a" {
@@ -196,7 +196,7 @@ resource "aws_instance" "b" {
 		want core.TraceDecision
 	}{
 		"source inside the rule's range":  {`"10.0.1.0/24"`, core.TraceAllow},
-		"source outside the rule's range": {`"192.168.0.0/24"`, core.TraceDeny},
+		"source outside the rule's range": {`"10.0.200.0/24"`, core.TraceDeny},
 		"source CIDR could not be read":   {`var.cidr`, core.TraceNotAssessable},
 	}
 	for name, c := range cases {

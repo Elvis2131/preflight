@@ -1,9 +1,8 @@
 import { useState } from "react";
-import { AWS_REGIONS } from "./awsRegions";
-import { Field, TierSelect, type ControlProps } from "./workloadFields";
+import { Field, type ControlProps } from "./workloadFields";
 import type { RequirementPriority } from "./workloadTypes";
 import {
-  amountProblem, AVAILABILITY, BUDGET, COMPLIANCE_FRAMEWORK_OPTIONS, DURATION_UNITS, durationParts, listIn, otherRequirements, percentProblem, RPO, RTO, secondsIn, target, TARGET_LABELS,
+  amountProblem, AVAILABILITY, BUDGET, COMPLIANCE_FRAMEWORK_OPTIONS, DURATION_UNITS, durationParts, otherRequirements, percentProblem, RPO, RTO, secondsIn, target, TARGET_LABELS,
   withTarget, type DurationUnit, type FrameworkOption, type WorkloadFormValue,
 } from "./workloadModel";
 
@@ -12,22 +11,12 @@ interface Props {
   onChange: (v: WorkloadFormValue) => void;
 }
 
-export function WorkloadTargets({ value, onChange }: Props) {
+export function WorkloadTargets({ value, onChange, onProjectDetails }: Props & { onProjectDetails?: () => void }) {
   const update = (patch: Partial<WorkloadFormValue>) => onChange({ ...value, ...patch });
   const others = otherRequirements(value);
-  const regions = listIn(value.regionsText);
   return (
     <>
-      <section>
-        <h3>Basics</h3>
-        <Field label="Name" id="workload-name">
-          {(control) => <input {...control} value={value.name} placeholder="For example, payments API" onChange={(e) => update({ name: e.target.value })} />}
-        </Field>
-        <RegionField regions={regions} onChange={(next) => update({ regionsText: next.join(", ") })} />
-        <Field label="Business importance" hint="Used to rate how bad a failure is.">
-          {(control) => <TierSelect control={control} value={value.criticality} onChange={(criticality) => update({ criticality })} />}
-        </Field>
-      </section>
+      <div className="workload-elsewhere"><span>Name, region and importance are set for the whole project.</span><button className="quiet-action" onClick={onProjectDetails}>Project details</button></div>
 
       <section id="workload-limits" tabIndex={-1}>
         <h3>Checked by the test</h3>
@@ -128,54 +117,6 @@ function DurationInput({ control, seconds, onChange }: { control: ControlProps; 
         {DURATION_UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
       </select>
     </div>
-  );
-}
-
-// ---- Regions ---------------------------------------------------------------------------------------------------
-
-const OTHER = "other";
-const LISTED = new Set(AWS_REGIONS.flatMap((g) => g.regions.map((r) => r.code)));
-
-function RegionField({ regions, onChange }: { regions: string[]; onChange: (regions: string[]) => void }) {
-  const [adding, setAdding] = useState(false);
-  const [typing, setTyping] = useState<{ at: number; text: string } | null>(null);
-  const rows = regions.length === 0 || adding ? [...regions, ""] : regions;
-  const set = (at: number, region: string) => {
-    setAdding(false);
-    const next = regions.slice();
-    next[at] = region;
-    onChange([...new Set(next.filter((r) => r !== ""))]);
-  };
-  const finishTyping = () => {
-    if (typing && typing.text.trim() !== "") set(typing.at, typing.text.replaceAll(",", " ").trim());
-    setTyping(null);
-  };
-  return (
-    <Field label="Region" id="workload-region" hint={regions.length > 1
-      ? "With several, the region-loss test can't run and each service needs its own region for prices."
-      : "Used for prices and the region-loss test."}>
-      {(control) => <>
-        {rows.map((region, i) => {
-          const own = i === 0 ? control : { "aria-label": `Region ${i + 1}` };
-          return <div className="workload-row" key={i}>
-            {typing?.at === i
-              ? <input {...own} autoFocus value={typing.text} placeholder="For example, us-gov-west-1" onBlur={finishTyping}
-                  onChange={(e) => setTyping({ at: i, text: e.target.value })}
-                  onKeyDown={(e) => { if (e.key === "Enter") finishTyping(); if (e.key === "Escape") { e.stopPropagation(); setTyping(null); } }} />
-              : <select {...own} value={region} onChange={(e) => (e.target.value === OTHER ? setTyping({ at: i, text: LISTED.has(region) ? "" : region }) : set(i, e.target.value))}>
-                  <option value="">{i === 0 ? "Choose a region" : "Choose another region"}</option>
-                  {region !== "" && !LISTED.has(region) && <option value={region}>{region}</option>}
-                  {AWS_REGIONS.map((g) => <optgroup key={g.group} label={g.group}>
-                    {g.regions.map((r) => <option key={r.code} value={r.code} disabled={r.code !== region && regions.includes(r.code)}>{r.code} · {r.name}</option>)}
-                  </optgroup>)}
-                  <option value={OTHER}>Type another region…</option>
-                </select>}
-            {rows.length > 1 && <button className="icon-action quiet-action" aria-label={region ? `Remove region ${region}` : "Cancel adding a region"} onClick={() => (region ? set(i, "") : setAdding(false))}>×</button>}
-          </div>;
-        })}
-        {regions.length > 0 && !adding && <button className="quiet-action" onClick={() => setAdding(true)}>+ Another region</button>}
-      </>}
-    </Field>
   );
 }
 

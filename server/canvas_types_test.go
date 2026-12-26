@@ -14,9 +14,13 @@ import (
 
 // The canvas repeats these shapes by hand. A field one side lacks fails silently there: it is just undefined.
 func TestCanvasTypes_MirrorTheDeriveAndCatalogueAnswers(t *testing.T) {
-	src, err := os.ReadFile("../canvas/src/api.ts")
-	if err != nil {
-		t.Fatal(err)
+	var src []byte
+	for _, file := range []string{"api.ts", "vpcEndpointsApi.ts"} {
+		text, err := os.ReadFile("../canvas/src/" + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		src = append(src, text...)
 	}
 	for name, v := range map[string]any{
 		"DeriveResult": server.DeriveResponse{}, "DerivedConnection": server.DerivedConnection{}, "ConnectionOption": server.ConnectionOption{},
@@ -24,10 +28,16 @@ func TestCanvasTypes_MirrorTheDeriveAndCatalogueAnswers(t *testing.T) {
 		"SuggestedPort": core.SuggestedPort{}, "MissingSetting": core.MissingSetting{}, "MissingSettingChoice": core.MissingSettingChoice{},
 		"AcceptedRisk": core.Waiver{}, "ServedCatalogEntry": server.ServiceCatalogEntry{}, "ServiceSettingOption": server.ServiceSettingOption{},
 		"ServiceSettingValue": server.ServiceSettingValue{}, "CloudCoverage": server.CloudCoverage{}, "ServiceAvailability": server.ServiceAvailability{},
+		"CheckedConnection": core.CheckedConnection{}, "CheckedPort": core.CheckedPort{}, "ConnectionGap": core.ConnectionGap{},
+		"ConnectionUnderFault": core.ConnectionUnderFault{},
+		"DesignProblem":        core.DesignProblem{}, "DesignFix": core.DesignFix{}, "CanvasChange": core.CanvasChange{},
+		"Region": core.Region{}, "RangeWords": core.RangeWords{}, "DesignChange": server.Change{},
+		"EndpointService": server.EndpointService{}, "EndpointKindOption": server.EndpointKindOption{}, "PrivateWay": server.PrivateWay{}, "DrawnEndpoint": server.DrawnEndpoint{},
+		"EndpointPlanRequest": server.EndpointPlanRequest{}, "EndpointPlan": server.EndpointPlan{},
 	} {
 		body := regexp.MustCompile(`(?s)export interface ` + name + ` \{\n(.*?)\n\}`).FindSubmatch(src)
 		if body == nil {
-			t.Errorf("api.ts has no interface %s", name)
+			t.Errorf("the canvas has no interface %s", name)
 			continue
 		}
 		var got, want []string
@@ -47,7 +57,7 @@ func TestCanvasTypes_MirrorTheDeriveAndCatalogueAnswers(t *testing.T) {
 		slices.Sort(got)
 		slices.Sort(want)
 		if !slices.Equal(got, want) {
-			t.Errorf("%s: api.ts has %v, the server sends %v", name, got, want)
+			t.Errorf("%s: the canvas has %v, the server sends %v", name, got, want)
 		}
 	}
 }

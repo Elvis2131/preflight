@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -25,6 +26,8 @@ func TestListings_SayWhatTheProviderSays(t *testing.T) {
 	}
 	if l := data.Listings["example_store"]; l.Availability != nil || len(l.AlsoCalled) != 1 || l.AlsoCalled[0] != "object storage" {
 		t.Errorf("example_store: %+v", l)
+	} else if !slices.Equal(l.SearchedAs, []string{"bucket"}) {
+		t.Errorf("the words people search with: %q", l.SearchedAs)
 	}
 	cited := 0
 	for _, c := range data.Citations {

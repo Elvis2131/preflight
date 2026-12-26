@@ -1,3 +1,5 @@
+// The card of one arrow. An arrow that works is drawn without it, so the card is looked at on one that Preflight can't
+// check: a database that sends data to EKS. The other way round works.
 import { open, check, done, mode, tool, onArrow } from "./lib.mjs";
 
 const { page, close } = await open();
@@ -20,16 +22,17 @@ await page.waitForTimeout(500);
 await tool(page, "canvas-json-toggle");
 const read = async () => JSON.parse(await page.locator("pre").innerText());
 const initial = await read();
-const source = initial.nodes.find((node) => node.service_id === "aws_eks_cluster").id;
-const target = initial.nodes.find((node) => node.service_id === "aws_db_instance").id;
-async function connect(from, to) {
+const source = initial.nodes.find((node) => node.service_id === "aws_db_instance").id;
+const target = initial.nodes.find((node) => node.service_id === "aws_eks_cluster").id;
+const card = () => page.getByRole("dialog").waitFor({ timeout: 3000 });
+async function connect(from, to, then = card) {
   const a = await page.locator(`.react-flow__node[data-id="${from}"] .react-flow__handle.source`).first().boundingBox();
   const b = await page.locator(`.react-flow__node[data-id="${to}"] .react-flow__handle.target`).boundingBox();
   await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
   await page.mouse.down();
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 15 });
   await page.mouse.up();
-  try { await page.getByRole("dialog").waitFor({ timeout: 3000 }); }
+  try { await then(); }
   catch (error) { await page.screenshot({ path: "/tmp/preflight-connection-debug.png" }); console.log("Handle positions", a, b); throw error; }
 }
 const choose = (type) => page.getByRole("dialog").locator(`[data-connection-type="${type}"]:not([data-purpose])`).click();
@@ -37,8 +40,8 @@ const choose = (type) => page.getByRole("dialog").locator(`[data-connection-type
 const meaning = page.getByTestId("connection-meaning");
 const change = async (type) => { await meaning.selectOption(type); await page.keyboard.press("Escape"); };
 await connect(source, target);
-check("finishing a drag opens the connection picker", await page.getByRole("heading", { name: "What goes from Amazon EKS to Amazon RDS?" }).waitFor({ timeout: 3000 }).then(() => true, () => false));
-check("the picker names both endpoints", /Amazon EKS\s*→\s*(to\s+)?Amazon RDS/.test(await page.getByRole("dialog").getByRole("heading", { level: 2 }).innerText()));
+check("an arrow that can't be checked opens the connection picker", await page.getByRole("heading", { name: "What goes from Amazon RDS to Amazon EKS?" }).waitFor({ timeout: 3000 }).then(() => true, () => false));
+check("the picker names both endpoints", /Amazon RDS\s*→\s*(to\s+)?Amazon EKS/.test(await page.getByRole("dialog").getByRole("heading", { level: 2 }).innerText()));
 check("an unconfirmed connection never enters the saved document", (await read()).edges.length === 0);
 // The dialog grows when the server's answers arrive, and moves up for them: read it once it has stopped moving.
 let pickerBox = await page.getByRole("dialog").boundingBox();
@@ -73,9 +76,20 @@ check("editing updates the existing connection without changing its ID or endpoi
 await connect(source, target);
 await change("depends_on");
 check("drawing the same connection edits rather than duplicates it", (await read()).edges.length === 1 && (await read()).edges[0].id === original.id);
-await connect(target, source);
-await page.getByRole("button", { name: "Cancel connection" }).click();
-check("cancelling a new connection preserves existing connections", (await read()).edges.length === 1);
+await connect(source, target);
+await page.getByRole("button", { name: "Close connection" }).click();
+check("closing the card changes nothing", (await read()).edges.length === 1);
+// The other way round works, so nobody is asked.
+await connect(target, source, async () => { await page.waitForFunction(() => document.querySelectorAll(".react-flow__edge:not([data-id=connection-preview])").length === 2, null, { timeout: 3000 }); });
+doc = await read();
+check("an arrow that works is drawn without a question", await page.getByRole("dialog").count() === 0 && doc.edges.length === 2 && doc.edges[1].type === "routes_to" && doc.edges[1].purpose === undefined && doc.edges[1].from === target && doc.edges[1].to === source);
+check("and that is said to a screen reader", (await page.getByTestId("connected").textContent()) === "Amazon EKS is connected to Amazon RDS.");
+const works = await onArrow(page, doc.edges[1].id);
+await page.mouse.click(works.x, works.y);
+await card();
+check("its card says what it means, and offers the rest", await meaning.inputValue() === "routes_to" && await meaning.locator('optgroup[label="Documented"] option[value="routes_to:request"]').waitFor({ state: "attached", timeout: 3000 }).then(() => true, () => false), await meaning.innerHTML());
+await page.getByRole("button", { name: "Delete connection" }).click();
+check("and it can be deleted there", (await read()).edges.length === 1 && (await read()).edges[0].id === original.id);
 await page.locator(`.react-flow__edge[data-id="${original.id}"]`).focus();
 await page.keyboard.press("Enter");
 await page.getByRole("dialog").waitFor();
@@ -86,7 +100,7 @@ await mode(page, "simulate");
 await page.locator(`.react-flow__edge[data-id="${original.id}"]`).dispatchEvent("click");
 check("simulation cannot change connection types", await page.getByRole("dialog").count() === 0);
 await mode(page, "design");
-await page.getByRole("button", { name: "Switch to dark mode" }).click();
+await tool(page, "theme");
 await page.locator(`.react-flow__edge[data-id="${original.id}"]`).dispatchEvent("click");
 await page.getByRole("dialog").waitFor();
 await page.screenshot({ path: "/tmp/preflight-connection-picker-dark.png" });

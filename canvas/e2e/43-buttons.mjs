@@ -132,7 +132,8 @@ const wrong = new Map(Object.keys(RULES).map((rule) => [rule, new Map()]));
 // Kinds of buttons, and the screens where they are tried by pointer and keyboard.
 const KINDS = {
   "a template": { "zoom control": ".react-flow__controls-button", "group of the library": ".service-library [data-group] > summary", "credit": ".react-flow__attribution a", "one that is on": ".toolbar-main-row button[aria-pressed=true]" },
-  "the test results": { regular: ".toolbar-main-row button:not(.primary-action)", main: ".toolbar-test-action", small: ".test-results button:not(.row-action, .icon-action, [aria-pressed])", fold: ".test-results summary", link: ".test-results a.button-link", row: ".test-results .row-action", sign: ".theme-toggle" },
+  "the test results": { regular: ".toolbar-main-row button:not(.primary-action)", main: ".toolbar-test-action", small: ".test-results button:not(.row-action, .icon-action, [aria-pressed])", fold: ".test-results summary", link: ".test-results a.button-link", row: ".test-results .row-action" },
+  "your projects": { sign: ".theme-toggle", bin: ".project-list .icon-action", card: ".project-card", "main link": ".projects-head .primary-action" },
   "what breaks": { danger: ".danger-action" },
 };
 const feels = [];

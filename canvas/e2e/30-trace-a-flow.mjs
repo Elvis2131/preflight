@@ -1,9 +1,11 @@
-import { open, check, done, loadTemplate, mode, select } from "./lib.mjs";
+import { open, check, checkOnePath, done, loadTemplate, mode, select, trafficAndLoad } from "./lib.mjs";
 
 // "Check one path": pick a start and an end with NO declared journey, against the real server.
 // The server finds the connections the design draws and gives the verdict; the browser only names the ends.
-const { page, close } = await open({ initScript: () => { crypto.randomUUID = () => "e2e-trace-a-flow"; } });
+const { page, close } = await open({ id: "e2e-trace-a-flow" });
 const text = async (id) => (await page.getByTestId(id).innerText()).trim();
+// Both ways the design goes to the server: the step Test tests it by itself, and a path is looked for in that version.
+const DESIGN = /\/sessions\/[^/]+\/(canvas|test)$/;
 
 // ---- a design with no journey at all ---------------------------------------------------------
 // Every sample declares its journeys and has a load balancer in front of its function. This is the design people draw
@@ -21,9 +23,10 @@ await page.route("**/templates/serverless-api", async (route) => {
 await loadTemplate(page, "serverless-api");
 check("Check one path belongs to testing, not to drawing", await page.getByTestId("open-flow-trace").count() === 0);
 await mode(page, "simulate");
+await trafficAndLoad(page);
 check("this design describes no traffic, so no Follow is offered", await page.getByTestId("follow-traffic").count() === 0);
 check("but Check one path is", await page.getByTestId("open-flow-trace").isEnabled());
-await page.getByTestId("open-flow-trace").click();
+await checkOnePath(page);
 await page.getByTestId("flow-start").selectOption("internet");
 await page.getByTestId("flow-end").selectOption("aws_dynamodb_table.items");
 await page.getByTestId("flow-find").click();
@@ -40,7 +43,7 @@ await page.getByTestId("flow-verdict").waitFor();
 const verdict = await text("flow-verdict");
 check("nobody said whether the function runs in a VPC, so the answer is 'could not check' and names that fact, never 'does not flow'", verdict.startsWith("Couldn't check") && /does not state the VPC attachment/.test(verdict) && !/does not flow|blocked/i.test(verdict), verdict);
 check("and it is shown as unknown, not as a failure", (await page.getByTestId("flow-verdict").getAttribute("data-tone")) === "unknown");
-const steps = page.getByTestId("step-answers").locator("li");
+const steps = page.getByTestId("flow-trace-panel").getByTestId("step-answers").locator("li"); // the results behind it have steps of their own
 const twoAnswers = (t) => t.includes("Does it make sense?") && t.includes("Is the network open?");
 check("the step it stopped at has both answers", (await steps.count()) === 2 && twoAnswers(await steps.nth(1).innerText()), (await steps.allInnerTexts()).join(" | "));
 await page.getByRole("button", { name: "Next step", exact: true }).click();
@@ -53,7 +56,7 @@ await mode(page, "design");
 await loadTemplate(page, "three-tier-vpc");
 await mode(page, "simulate");
 check("loading a template removes the previous design's path and verdict", (await page.getByTestId("flow-verdict").count()) === 0 && (await page.getByTestId("flow-route").count()) === 0 && (await page.getByTestId("flow-stale").count()) === 0);
-if ((await page.getByTestId("flow-trace-panel").count()) === 0) await page.getByTestId("open-flow-trace").click();
+await checkOnePath(page);
 await page.getByTestId("flow-start").selectOption("internet");
 await page.getByTestId("flow-end").selectOption("aws_db_instance.db");
 await page.getByTestId("flow-find").click();
@@ -80,7 +83,7 @@ check("a real deny is shown as a failure", (await page.getByTestId("flow-verdict
 // ---- a documented default port, and more paths than are listed ------------------------------------
 // The inspector has no field for a database engine yet, so the request is given one here, with six more functions
 // between the load balancer and the database. The answers are the server's own.
-await page.route("**/sessions/*/canvas", async (route) => {
+await page.route(DESIGN, async (route) => {
   const body = route.request().postDataJSON();
   body.canvas.nodes.find((n) => n.id === "aws_db_instance.db").service_settings = { engine: "postgres" };
   for (const i of [1, 2, 3, 4, 5, 6]) {
@@ -94,7 +97,7 @@ await mode(page, "design");
 await loadTemplate(page, "serverless-api");
 await loadTemplate(page, "three-tier-vpc");
 await mode(page, "simulate");
-if ((await page.getByTestId("flow-trace-panel").count()) === 0) await page.getByTestId("open-flow-trace").click();
+await checkOnePath(page);
 await page.getByTestId("flow-start").selectOption("aws_lb.web");
 await page.getByTestId("flow-end").selectOption("aws_db_instance.db");
 await page.getByTestId("flow-find").click();
@@ -115,7 +118,7 @@ await protocol.selectOption("tcp");
 check("and it comes back with TCP", (await defaultPort.inputValue()) === "5432" && (await defaultNote.count()) === 1);
 await defaultPort.fill("6000");
 check("a port you change is yours, not a default", (await defaultNote.count()) === 0);
-await page.unroute("**/sessions/*/canvas");
+await page.unroute(DESIGN);
 
 // ---- editing the design after a check -----------------------------------------------------------
 await mode(page, "design");
@@ -125,7 +128,7 @@ await page.waitForTimeout(400);
 await mode(page, "simulate");
 check("editing the design marks the check as out of date", (await text("flow-stale")) === "Design changed. Test again.");
 check("and the old verdict is no longer shown", (await page.getByTestId("flow-verdict").count()) === 0);
-check("and its replay is gone", (await page.getByTestId("traffic-player").count()) === 0 && (await page.getByTestId("step-answers").count()) === 0);
+check("and its replay is gone", (await page.getByTestId("traffic-player").count()) === 0 && (await steps.count()) === 0);
 await mode(page, "design");
 await loadTemplate(page, "three-tier-vpc");
 await mode(page, "simulate");
@@ -146,7 +149,7 @@ check("with no connection drawn it says so, and offers nothing to check", (await
 // ---- a call to a service at AWS's own address ----------------------------------------------------
 // The request states where the function runs. The answer is the server's own.
 let attached;
-await page.route("**/sessions/*/canvas", async (route) => {
+await page.route(DESIGN, async (route) => {
   const body = route.request().postDataJSON();
   body.canvas.nodes.find((n) => n.id === "aws_lambda_function.handler").service_settings = { vpc_attached: attached };
   await route.continue({ postData: JSON.stringify(body) });
@@ -157,7 +160,7 @@ const functionToTable = async (value) => {
   await loadTemplate(page, "three-tier-vpc");
   await loadTemplate(page, "serverless-api");
   await mode(page, "simulate");
-  if ((await page.getByTestId("flow-trace-panel").count()) === 0) await page.getByTestId("open-flow-trace").click();
+  await checkOnePath(page);
   await page.getByTestId("flow-start").selectOption("aws_lambda_function.handler");
   await page.getByTestId("flow-end").selectOption("aws_dynamodb_table.items");
   await page.getByTestId("flow-find").click();
@@ -172,7 +175,7 @@ const inside = await functionToTable("true");
 check("a function in a VPC that is drawn in no subnet could not be checked", inside.startsWith("Couldn't check") && /subnet/.test(inside), inside);
 
 // ---- steps after the one that could not be checked ---------------------------------------------------
-await page.unroute("**/sessions/*/canvas");
+await page.unroute(DESIGN);
 await mode(page, "design");
 await page.route("**/templates/event-driven", async (route) => {
   const response = await route.fetch(), t = await response.json();
@@ -181,7 +184,7 @@ await page.route("**/templates/event-driven", async (route) => {
 });
 await loadTemplate(page, "event-driven");
 await mode(page, "simulate");
-if ((await page.getByTestId("flow-trace-panel").count()) === 0) await page.getByTestId("open-flow-trace").click();
+await checkOnePath(page);
 await page.getByTestId("flow-start").selectOption("aws_lambda_function.producer");
 await page.getByTestId("flow-end").selectOption("aws_lambda_function.consumer");
 await page.getByTestId("flow-find").click();

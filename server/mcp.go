@@ -66,7 +66,7 @@ func NewMCPServer(store *Store) *mcp.Server {
 		// entirely, rather than rewording the field's own honest documentation to
 		// dodge an unrelated library's parsing quirk.
 		InputSchema:  reflectSchema(SimulateRequest{}),
-		OutputSchema: reflectSchema(core.SimulateResponse{}),
+		OutputSchema: reflectSchema(SimulateResponse{}),
 	}, simulateTool(store))
 	mcp.AddTool(s, &mcp.Tool{
 		Name:         "assess_canvas",
@@ -113,16 +113,16 @@ func assessTool(store *Store) mcp.ToolHandlerFor[AssessRequest, AssessResponse] 
 
 // simulateTool is /simulate's MCP counterpart (PC-82) — same thin-wrapper discipline
 // as assessTool, for the same reason (see NewMCPServer's own doc comment).
-func simulateTool(store *Store) mcp.ToolHandlerFor[SimulateRequest, core.SimulateResponse] {
-	return func(_ context.Context, _ *mcp.CallToolRequest, input SimulateRequest) (*mcp.CallToolResult, core.SimulateResponse, error) {
+func simulateTool(store *Store) mcp.ToolHandlerFor[SimulateRequest, SimulateResponse] {
+	return func(_ context.Context, _ *mcp.CallToolRequest, input SimulateRequest) (*mcp.CallToolResult, SimulateResponse, error) {
 		resp, err := Simulate(store, input)
 		if err != nil {
-			return nil, core.SimulateResponse{}, forCaller(err)
+			return nil, SimulateResponse{}, forCaller(err)
 		}
 
 		buf, err := json.Marshal(resp)
 		if err != nil {
-			return nil, core.SimulateResponse{}, forCaller(err)
+			return nil, SimulateResponse{}, forCaller(err)
 		}
 		return &mcp.CallToolResult{
 			Content:           []mcp.Content{&mcp.TextContent{Text: string(buf)}},

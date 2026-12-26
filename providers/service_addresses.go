@@ -25,6 +25,7 @@ func (b *serviceBuilder) addresses(raw rawServices, records []*core.ServiceRecor
 		return
 	}
 	rules, port, prefix := b.addressRules(f)
+	words := b.endpointWords(f)
 
 	reviewed := map[string]bool{}
 	for _, s := range f.Services {
@@ -40,7 +41,7 @@ func (b *serviceBuilder) addresses(raw rawServices, records []*core.ServiceRecor
 		if !slices.ContainsFunc(r.Accepts, func(a core.AcceptedTraffic) bool { return a.Kind == core.TrafficDataAPI }) {
 			b.problem("its record takes no data_api traffic, so nothing is called there")
 		}
-		r.Address = &core.ServiceAddress{Port: port, Rules: rules, Names: b.addressNames(f, file, s, prefix)}
+		r.Address = &core.ServiceAddress{Port: port, Rules: rules, Endpoint: words, Names: b.addressNames(f, file, s, prefix)}
 		others := s.OtherNamesOn
 		if f.EndpointNames != nil {
 			others = append([]namesOnPage{{f.EndpointNames.URL, s.OtherNames, f.EndpointNames.Checked, s.Unconfirmed}}, others...)
@@ -169,7 +170,8 @@ func (b *serviceBuilder) addressRules(f *addressesFile) (rules core.ServiceAddre
 		into *[]core.ConnectionEvidence
 	}{{"public", f.Public, &rules.Public}, {"way_out", f.WayOut, &rules.WayOut}, {"route_endpoint", f.RouteEndpoint, &rules.RouteEndpoint},
 		{"address_endpoint", f.AddressEndpoint, &rules.AddressEndpoint}, {"own_name", f.OwnName, &rules.OwnName},
-		{"name_lookup", f.NameLookup, &rules.NameLookup}, {"policy", f.Policy, &rules.Policy}} {
+		{"name_lookup", f.NameLookup, &rules.NameLookup}, {"one_per_table", f.OnePerTable, &rules.OnePerTable},
+		{"one_per_zone", f.OnePerZone, &rules.OnePerZone}, {"policy", f.Policy, &rules.Policy}} {
 		b.fact = r.name
 		*r.into = b.sources(r.from)
 	}
@@ -179,9 +181,43 @@ func (b *serviceBuilder) addressRules(f *addressesFile) (rules core.ServiceAddre
 	} else {
 		names := b.listed(n.URL, n.Prefix, n.Checked, n.Unconfirmed)
 		prefix = n.Prefix
-		b.addressesLost = b.gone(slices.Concat(names, port.Evidence, rules.Public, rules.WayOut, rules.RouteEndpoint, rules.AddressEndpoint, rules.OwnName, rules.NameLookup, rules.Policy))
+		b.addressesLost = b.gone(slices.Concat(names, port.Evidence, rules.Public, rules.WayOut, rules.RouteEndpoint, rules.AddressEndpoint, rules.OwnName, rules.NameLookup, rules.OnePerTable, rules.OnePerZone, rules.Policy))
 	}
 	return rules, port, prefix
+}
+
+// endpointWords is what people read about the private endpoints. What a page no longer says is not told to anybody.
+func (b *serviceBuilder) endpointWords(f *addressesFile) (out core.ServiceEndpointWords) {
+	b.fact = "endpoint_words"
+	w := f.EndpointWords
+	if w == nil {
+		return out
+	}
+	if out.Called = w.Called; w.Called == "" {
+		b.problem("called is required")
+	}
+	for _, k := range []struct {
+		name string
+		from *endpointKindWords
+		into *core.ServiceEndpointKind
+	}{{"route", w.Route, &out.Route}, {"address", w.Address, &out.Address}} {
+		if k.from == nil {
+			continue
+		}
+		b.fact = "endpoint_words " + k.name
+		if k.from.Called == "" {
+			b.problem("called is required")
+		}
+		b.sentence("says", k.from.Says)
+		if k.from.But != "" {
+			b.sentence("but", k.from.But)
+		}
+		*k.into = core.ServiceEndpointKind{Called: k.from.Called, Says: k.from.Says, But: k.from.But, Evidence: b.sources(k.from.Sources)}
+		if b.gone(k.into.Evidence) {
+			*k.into = core.ServiceEndpointKind{Called: k.from.Called}
+		}
+	}
+	return out
 }
 
 func (b *serviceBuilder) addressNames(f *addressesFile, file *serviceFile, s addressedService, prefix string) []core.ServiceAddressName {
@@ -225,7 +261,8 @@ func (b *serviceBuilder) addressNames(f *addressesFile, file *serviceFile, s add
 			if text := n.NotEnough.Because; text == "" || strings.HasSuffix(text, ".") {
 				b.problem("not_enough because is quoted inside a sentence, so it needs words and no full stop")
 			}
-			name.NotEnough = n.NotEnough.Because
+			name.NotEnough, name.Needs, name.NeedsKind = n.NotEnough.Because, n.NotEnough.Service, n.NotEnough.Endpoint
+			b.alsoNeeds(f, n.NotEnough)
 			name.Evidence = append(b.sources(n.NotEnough.Sources), name.Evidence...)
 		}
 		for _, m := range n.OnlyFor {
@@ -240,6 +277,27 @@ func (b *serviceBuilder) addressNames(f *addressesFile, file *serviceFile, s add
 		b.problem("every name is only_for something, so no other call goes anywhere")
 	}
 	return out
+}
+
+// alsoNeeds checks the other service a call needs is one a way can be checked to.
+func (b *serviceBuilder) alsoNeeds(f *addressesFile, n *notEnough) {
+	if n.Service == "" && n.Endpoint == "" {
+		return
+	}
+	i := slices.IndexFunc(f.Services, func(s addressedService) bool { return s.ID == n.Service })
+	if i < 0 {
+		b.problem("not_enough names the service %q, which is not in services", n.Service)
+		return
+	}
+	for _, other := range f.Services[i].Names {
+		switch {
+		case len(other.OnlyFor) > 0: // the call goes to the usual names
+		case other.NotEnough != nil:
+			b.problem("not_enough names the service %q, which needs another one itself", n.Service)
+		case !slices.Contains(other.Endpoints, n.Endpoint):
+			b.problem("not_enough asks for an endpoint of kind %q, which %s does not have", n.Endpoint, n.Service)
+		}
+	}
 }
 
 // listed is the citation of one entry in a table: the page, and the entry as it is written there.

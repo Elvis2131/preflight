@@ -26,6 +26,7 @@ import (
 type stepList struct {
 	steps []TraceStep
 	prov  Provenance
+	way   *ServiceWay // set by a call to an address the provider runs, from the design's own subnets
 }
 
 func (l *stepList) add(name, component, operation string, decision TraceDecision, reason, rule string) {
@@ -66,9 +67,13 @@ func trafficSubnets(ir *IR, id string) (subnets []string, unknown string) {
 		slices.Sort(subnets)
 	}
 	if len(subnets) == 0 {
-		return nil, id + " is not placed in a subnet, so the routes and network ACLs its traffic crosses are not known"
+		return nil, inNoSubnet(id)
 	}
 	return subnets, unreadableRange(ir, subnets)
+}
+
+func inNoSubnet(id string) string {
+	return id + " is not placed in a subnet, so the routes and network ACLs its traffic crosses are not known"
 }
 
 // MoreRangesAttr is the RawAttributes key ingest writes on a network that may have more address ranges than the one it
@@ -83,7 +88,7 @@ func unreadableRange(ir *IR, subnets []string) string {
 		for _, id := range []string{s, vpc} {
 			if cidr, ok := subnetCIDR(ir, id); ok {
 				if problem := addressRangeProblem(cidr); problem != "" {
-					return "the addresses of " + id + " are not known: " + problem
+					return "fix the address range of " + id + " first: " + problem
 				}
 			}
 		}
@@ -91,22 +96,24 @@ func unreadableRange(ir *IR, subnets []string) string {
 	return ""
 }
 
-// checkRanges stops a request that got through when a subnet one of these components uses is outside its VPC's range.
-// It comes last: a refusal, or a reason already found, holds whatever the range should have been.
-func (l *stepList) checkRanges(ir *IR, ids ...string) {
-	for _, id := range ids {
-		if id == "" || l.stopped() {
-			continue
-		}
-		subnets, _ := trafficSubnets(ir, id)
+// checkRanges stops a request in front of the rules when a subnet it crosses has a range its VPC has no room for. Which
+// rules hold is not known until the range is right, so none of them may be blamed. "" is a place outside the design.
+func (l *stepList) checkRanges(ir *IR, subnets ...string) {
+	for _, problem := range []func(ir *IR, subnet, vpc string) string{outsideItsNetwork, overlapsANeighbour} {
 		for _, s := range subnets {
 			vpc, _ := containingVPC(ir, s)
-			if problem := outsideItsNetwork(ir, s, vpc); problem != "" {
-				l.add("route_selection", s, "check the subnet's range is inside its VPC's", TraceNotAssessable, problem, "")
-				break
+			if why := problem(ir, s, vpc); why != "" && !l.stopped() {
+				l.add("route_selection", s, "check the subnet's range is a part of its VPC's that no other subnet has", TraceNotAssessable, "fix the address range of "+s+" first: "+why, "")
 			}
 		}
 	}
+}
+
+// ipv4RangeOf is the range a network or subnet states, when it is one of IPv4.
+func ipv4RangeOf(ir *IR, id string) (netip.Prefix, bool) {
+	cidr, _ := subnetCIDR(ir, id)
+	p, err := netip.ParsePrefix(cidr)
+	return p.Masked(), err == nil && p.Addr().Is4()
 }
 
 // outsideItsNetwork says that a subnet's range is not inside its VPC's. That is not certainly wrong: a VPC can have more
@@ -114,17 +121,34 @@ func (l *stepList) checkRanges(ir *IR, ids ...string) {
 // 2026-12-25), and a design states one. Two IPv4 ranges are compared, and nothing is said about any other pair.
 func outsideItsNetwork(ir *IR, subnet, vpc string) string {
 	network, ok := findNode(ir, vpc)
-	if !ok || network.RawAttributes[MoreRangesAttr] != nil {
+	in, okIn := ipv4RangeOf(ir, subnet)
+	out, okOut := ipv4RangeOf(ir, vpc)
+	if !ok || network.RawAttributes[MoreRangesAttr] != nil || !okIn || !okOut || analyse.Within(in, out) {
 		return ""
 	}
 	inner, _ := subnetCIDR(ir, subnet)
 	outer, _ := subnetCIDR(ir, vpc)
-	in, errIn := netip.ParsePrefix(inner)
-	out, errOut := netip.ParsePrefix(outer)
-	if errIn != nil || errOut != nil || !in.Addr().Is4() || !out.Addr().Is4() || (in.Bits() >= out.Bits() && out.Contains(in.Addr())) {
+	return fmt.Sprintf("%s is outside the range of %s, %s. If %s has a second range, this design does not say so", inner, vpc, outer, vpc)
+}
+
+// overlapsANeighbour says that a subnet shares addresses with another one of its VPC. "If you create more than one subnet in
+// a VPC, the CIDR blocks of the subnets cannot overlap" (VPC User Guide, "Subnet CIDR blocks", fetched 2026-12-26).
+func overlapsANeighbour(ir *IR, subnet, vpc string) string {
+	own, ok := ipv4RangeOf(ir, subnet)
+	if !ok || vpc == "" {
 		return ""
 	}
-	return fmt.Sprintf("the range of %s, %s, is outside the range of %s, %s. If %s has a second range, this design does not say so", subnet, inner, vpc, outer, vpc)
+	for _, n := range ir.Nodes {
+		if n.ID == subnet || n.RawAttributes["network_role"] != "subnet" {
+			continue
+		}
+		if other, ok := ipv4RangeOf(ir, n.ID); ok && own.Overlaps(other) {
+			if at, _ := containingVPC(ir, n.ID); at == vpc {
+				return fmt.Sprintf("%s overlaps %s, which has %s", own, n.ID, other)
+			}
+		}
+	}
+	return ""
 }
 
 // hopPlacement is one way a hop may run: the subnet each end uses, "" for an end outside the design.
@@ -251,6 +275,7 @@ func (h hopCheck) steps(sourceSubnet, destSubnet string) []TraceStep {
 	if sourceSubnet != "" {
 		h.routes(&l, sourceSubnet, destSubnet)
 	}
+	l.checkRanges(h.ir, sourceSubnet, destSubnet)
 	copies := sourceSubnet == destSubnet && declaredInCopies(h.ir, sourceSubnet)
 	if !l.stopped() && (sourceSubnet != destSubnet || copies) {
 		h.networkACLs(&l, sourceSubnet, destSubnet)

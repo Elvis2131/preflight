@@ -44,6 +44,8 @@ type ServiceCatalogEntry struct {
 	Settings []ServiceSettingOption `json:"settings"`
 	// AlsoCalled are other names of the service, so that a search finds it under an old one.
 	AlsoCalled []string `json:"also_called,omitempty"`
+	// SearchedAs are words people look for the service with, such as "bucket". They are not names of it.
+	SearchedAs []string `json:"searched_as,omitempty"`
 	// Availability is what the provider says about a service that it has ended, will end or has closed to new customers.
 	// It is information: no answer about a design changes with it.
 	Availability *ServiceAvailability `json:"availability,omitempty"`
@@ -71,6 +73,9 @@ type ServiceSettingOption struct {
 	// CapabilityField is set when older designs state this among the component's capabilities, which still counts. Read
 	// it there too, and move it to service_settings when it is changed: a design that says two things is not checked.
 	CapabilityField string `json:"capability_field,omitempty"`
+	// InCapability is set when the design states this among the component's capabilities, under capability_field, and
+	// nowhere else.
+	InCapability bool `json:"in_capability,omitempty"`
 }
 
 // ServiceSettingValue is one choice.
@@ -97,6 +102,11 @@ func ListServiceCatalog(registry providers.Registry, catalogue core.ServiceCatal
 		e := ServiceCatalogEntry{ResourceType: id, Coverage: CoverageListed, ConnectionsReviewed: service.Record != nil, Settings: settingOptions(service, mapping)}
 		if m := mapping.ServiceEndpoint; m != nil && !mapping.IngestOnly {
 			e.Settings = endpointSettings(catalogue, *m)
+		}
+		if m := mapping.ZoneSpread; m != nil && m.WhenAttribute != "" && !mapping.IngestOnly {
+			option := onOrOff(m.WhenAttribute, m.Label)
+			option.CapabilityField, option.InCapability = m.WhenAttribute, true
+			e.Settings = append(e.Settings, option)
 		}
 		if m := mapping.NameLookup; m != nil && !mapping.IngestOnly {
 			for _, s := range m.Settings() {
@@ -187,7 +197,7 @@ func ListServiceCatalogHandler() http.HandlerFunc {
 			entries := ListServiceCatalog(registry, catalogue)
 			for i := range entries {
 				e, listing := &entries[i], listings[entries[i].ResourceType]
-				e.AlsoCalled, e.OutsideNetwork = listing.AlsoCalled, listing.OutsideNetwork
+				e.AlsoCalled, e.SearchedAs, e.OutsideNetwork = listing.AlsoCalled, listing.SearchedAs, listing.OutsideNetwork
 				if a := listing.Availability; a != nil {
 					e.Availability = &ServiceAvailability{EndedOn: a.EndedOn, Summary: a.Summary, Note: a.Note, Sources: a.Sources}
 				}
@@ -257,7 +267,7 @@ func catalogServicesAPI() map[string]any {
 	return map[string]any{"get": map[string]any{
 		"summary": "Every service a design can name, and how much Preflight knows about it",
 		"description": "coverage is listed (only the name), reviewed (what it can connect to is written down, with sources) or simulated (faults can be applied to it). A simulated service is not always a reviewed one: connections_reviewed says whether questions about its connections can be answered. " +
-			"settings are the design choices that change those answers, to be stated in a component's service_settings, or in its sizing when sizing_field is set. " +
+			"settings are the design choices that change those answers, to be stated in a component's service_settings, in its sizing when sizing_field is set, or among its capabilities when in_capability is set. " +
 			"availability is there for a service that the provider has ended, will end or has closed to new customers, with the pages that say so. It changes no other answer. " +
 			"outside_network is there for a service that the provider runs outside the design's network, so that it is in no subnet, with the pages that show it. Without it nothing is claimed.",
 		"responses": map[string]any{"200": jsonAnswer("The services, sorted by resource_type", map[string]any{"type": "array", "items": reflectSchema(ServiceCatalogEntry{})})},

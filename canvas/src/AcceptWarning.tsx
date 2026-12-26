@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { AcceptedRisk, DerivedConnection } from "./api";
 import { plainDate } from "./simulationLabels";
 import { acceptProblem, endOfDay, type AcceptProblem, type WarningToAccept } from "./warningAcceptance";
-import type { WorkloadField } from "./workloadModel";
+import { placeOf, type WorkloadField } from "./workloadModel";
 
 export interface AcceptingActions {
   onAccept: (warning: WarningToAccept, testFirst: boolean) => Promise<void>;
@@ -53,7 +53,7 @@ function AcceptWarning({ findingID, onAccept, onOpenWorkload }: Omit<AcceptingAc
     <label>Accept until (optional)<input type="date" value={until} onChange={(e) => setUntil(e.target.value)} /></label>
     {problem && <div className="connection-accept-problem" role="alert" ref={(element) => element?.scrollIntoView({ block: "center" })}>
       {problem.kind === "test_first" ? <><strong>Test the design first.</strong> A warning is accepted for a tested design, so that it is clear what was accepted.</> : problem.text}
-      {problem.kind === "workload" && <div className="button-row"><button type="button" onClick={() => onOpenWorkload(problem.field)}>Open Workload</button></div>}
+      {problem.kind === "workload" && <div className="button-row"><button type="button" onClick={() => onOpenWorkload(problem.field)}>Open {placeOf(problem.field)}</button></div>}
     </div>}
     <div className="button-row">
       <button type="submit" className="primary-action" disabled={!ready || busy}>{busy ? "Saving…" : problem?.kind === "test_first" ? "Test the design and accept" : "Accept warning"}</button>

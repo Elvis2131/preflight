@@ -13,7 +13,15 @@ describe("readSavedDesign", () => {
     expect(readSavedDesign(JSON.stringify(canvas))).toEqual({ canvas });
     const workload = { ...emptyWorkload(), name: "Orders", regions: ["eu-west-1"] };
     expect(readSavedDesign(JSON.stringify(workload))).toEqual({ workload });
-    expect(readSavedDesign(savedDesignText(canvas as never, workload))).toEqual({ canvas, workload });
+    expect(readSavedDesign(savedDesignText({ canvas: canvas as never, workload }))).toEqual({ canvas, workload });
+  });
+
+  // A file has the places too, and what a newer version wrote. What is typed and not finished is not for a file.
+  it("keeps where everything stands, and drops only what cannot be a place", () => {
+    const workload = { ...emptyWorkload(), name: "Orders", regions: ["eu-west-1"] };
+    const file = { canvas: canvas as never, workload, layout: { a: { x: 3, y: 4, placed: true } }, view: { network: false }, comments: ["hi"] };
+    expect(readSavedDesign(savedDesignText({ ...file, draft: { workload: {} } } as never))).toEqual(file);
+    expect(readSavedDesign(JSON.stringify({ ...file, layout: { a: { x: 3, y: 4 }, b: null, c: { x: "3" } }, view: 1 }))).toMatchObject({ canvas, layout: { a: { x: 3, y: 4 } } });
   });
 
   it("says in plain words why it can't read something, and names the service", () => {

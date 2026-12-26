@@ -60,7 +60,7 @@ func realCanvas() core.CanvasDocument {
 // subnet and let everything in, so the port is all that is missing.
 func withOpenPorts(canvas core.CanvasDocument) core.CanvasDocument {
 	open := core.CanvasNode{ID: "open", Type: core.NodeTypeNetworkBoundary, Label: "open", Capability: map[string]string{}, ServiceID: "aws_security_group"}
-	open.SecurityGroupRules = []core.CanvasSecurityGroupRule{{Direction: "egress", Protocol: "-1", CIDRBlocks: []string{"0.0.0.0/0"}}, {Direction: "ingress", Protocol: "-1", CIDRBlocks: []string{"0.0.0.0/0"}}}
+	open.SecurityGroupRules = []core.CanvasSecurityGroupRule{{Direction: "egress", Protocol: "-1", CIDRBlocks: []string{"0.0.0.0/0"}}, {Direction: "ingress", Protocol: "tcp", FromPort: 1521, ToPort: 6379, CIDRBlocks: []string{"0.0.0.0/0"}}}
 	canvas.Nodes = append(canvas.Nodes, open)
 	edge := func(from, to string, kind core.EdgeType) {
 		canvas.Edges = append(canvas.Edges, core.CanvasEdge{ID: from + "-" + to, Type: kind, From: from, To: to})

@@ -9,7 +9,7 @@ import { open, check, done, loadTemplate, tool } from "./lib.mjs";
 // applied to a fresh Floci in Docker, before it is handed over. Needs Docker, tofu, terraform and
 // network (the first run downloads the AWS provider for each tool).
 const API = process.env.API_URL ?? "http://localhost:8099";
-const { page, close } = await open({ initScript: () => { crypto.randomUUID = () => "e2e-export-repo"; } });
+const { page, close } = await open({ id: "e2e-export-repo" });
 await loadTemplate(page, "local-orders-api");
 
 await tool(page, "open-export");

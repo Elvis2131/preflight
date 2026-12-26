@@ -10,17 +10,21 @@ export type ServiceEdge = Edge<CanvasEdgeData>;
 const CONFIGURATION_SERVICES = new Set([
   "aws_vpc", "aws_subnet", "aws_security_group", "aws_iam_role",
   "aws_route_table", "aws_network_acl", "aws_db_subnet_group",
-  "aws_elasticache_subnet_group", "aws_internet_gateway", "aws_nat_gateway",
+  "aws_elasticache_subnet_group", "aws_internet_gateway", "aws_nat_gateway", "aws_vpc_endpoint",
 ]);
 
 export function isConfigurationNode(node: ServiceNode): boolean {
   return CONFIGURATION_SERVICES.has(node.data.serviceID ?? "");
 }
 
-// What is on the drawing: the services, the VPCs and subnets while the network is shown, and of the other parts a
-// service uses (security groups, roles, route tables) the ones somebody put there.
-export function visibleServiceNodes(nodes: ServiceNode[], network: boolean): ServiceNode[] {
-  return nodes.filter((n) => containerRank(n.data.serviceID) > 0 ? network : !isConfigurationNode(n) || n.data.placedOnCanvas);
+export const isVPCEndpoint = (node: ServiceNode) => node.data.serviceID === "aws_vpc_endpoint";
+
+// What is on the drawing: the services, the VPCs, subnets and VPC endpoints while the network is shown, and of the other
+// parts a service uses (security groups, roles, route tables) the ones somebody put there. An endpoint with an arrow of
+// its own is there as long as the arrow.
+export function visibleServiceNodes(nodes: ServiceNode[], network: boolean, edges: ServiceEdge[] = []): ServiceNode[] {
+  const hasArrow = (id: string) => edges.some((e) => (e.source === id || e.target === id) && !["contained_in", "depends_on", "authenticates_via"].includes(e.data?.edgeType ?? ""));
+  return nodes.filter((n) => containerRank(n.data.serviceID) > 0 ? network : isVPCEndpoint(n) ? network || hasArrow(n.id) : !isConfigurationNode(n) || n.data.placedOnCanvas);
 }
 
 export interface ConfigurationSpec {
@@ -80,10 +84,12 @@ export function outsideIn(catalogue: ServiceCatalogEntry[]): Outside {
 }
 
 // What the settings of a part ask for. A place that the design gives in another way is there as well, so that the
-// settings never say less than the drawing: a database that was dropped into a subnet, a security group of a VPC.
+// settings never say less than the drawing: a database that was dropped into a subnet, a security group of a VPC. Such a
+// database needs no subnet group, so nobody is asked for one.
 export function settableSpecs(node: ServiceNode, nodes: ServiceNode[], edges: ServiceEdge[], outside: Outside): ConfigurationSpec[] {
   const given = (spec: ConfigurationSpec) => attachedResources(node.id, spec, nodes, edges).length > 0;
-  const specs = configurationSpecs(node);
+  const all = configurationSpecs(node), groups: ConfigurationSpec[] = [SPECS.db_subnet_group, SPECS.cache_subnet_group];
+  const specs = given(SPECS.subnets) ? all.filter((spec) => !groups.includes(spec) || given(spec)) : all;
   const places = [SPECS.subnets, SPECS.vpc].filter((spec) => !specs.some((s) => s.id === spec.id) && given(spec));
   return [...(outside(node) ? specs.filter(given) : specs), ...places];
 }

@@ -3,6 +3,7 @@
 #
 # The ids are the ones designs use: the palette's service ids and Terraform resource types. also_called lists the
 # other names AWS pages use, so the loader can tell whether a quote names the service.
+# searched_as lists the words people look for a service with, such as "bucket". They are not names, so no quote rests on them.
 # role: network_part and role: identity are judged by the routing and permission engines instead.
 #
 # availability says what AWS says about a service that it has ended, will end or has closed to new customers. People read
@@ -13,12 +14,14 @@ docs_host: docs.aws.amazon.com
 identities:
   - id: aws_acm_certificate
     name: AWS Certificate Manager
+    searched_as: [TLS, SSL, HTTPS]
   - id: aws_acmpca_certificate_authority
     name: AWS Private Certificate Authority
   - id: aws_amplify_app
     name: AWS Amplify
   - id: aws_api_gateway_rest_api
     name: Amazon API Gateway
+    searched_as: [REST API, HTTP API, WebSocket]
   - id: aws_appmesh_mesh
     name: AWS App Mesh
     availability:
@@ -44,6 +47,7 @@ identities:
   - id: aws_autoscaling_group
     name: Amazon EC2 Auto Scaling
     also_called: [Auto Scaling group]
+    searched_as: [ASG]
   - id: aws_batch_job_definition
     name: AWS Batch
   - id: aws_cloud_directory_directory
@@ -57,6 +61,7 @@ identities:
           checked: 2026-12-25
   - id: aws_cloudfront_distribution
     name: Amazon CloudFront
+    searched_as: [CDN, content delivery network]
   - id: aws_cloudhsm_v2_cluster
     name: AWS CloudHSM
   - id: aws_cloudsearch_domain
@@ -69,11 +74,14 @@ identities:
           checked: 2026-12-25
   - id: aws_cloudwatch_event_bus
     name: Amazon EventBridge
+    searched_as: [event bus, cron, schedule, scheduler]
   - id: aws_cognito_user_pool
     name: Amazon Cognito
+    searched_as: [login, sign-in, user pool]
   - id: aws_db_instance
     name: Amazon RDS
     also_called: [Amazon Relational Database Service, RDS for]
+    searched_as: [Postgres, PostgreSQL, MySQL, MariaDB, Oracle, SQL Server, SQL, relational database]
   - id: aws_db_subnet_group
     name: Database subnet group
     role: network_part
@@ -89,29 +97,37 @@ identities:
     name: AWS Directory Service
   - id: aws_docdb_cluster
     name: Amazon DocumentDB
+    searched_as: [MongoDB]
   - id: aws_dsql_cluster
     name: Amazon Aurora DSQL
   - id: aws_dx_connection
     name: AWS Direct Connect
+    searched_as: [office network, on-premises, leased line]
     role: network_part
   - id: aws_dynamodb_global_table
     name: Amazon DynamoDB global table
     also_called: [DynamoDB global table]
   - id: aws_dynamodb_table
     name: Amazon DynamoDB
+    searched_as: [NoSQL, key-value]
   - id: aws_ec2_transit_gateway
     name: Transit Gateway
+    searched_as: [TGW]
     role: network_part
   - id: aws_ecr_repository
-    name: Amazon Elastic Container Registry
+    name: Amazon ECR
+    also_called: [Elastic Container Registry]
+    searched_as: [container registry, Docker registry, image registry]
   - id: aws_ecs_service
     name: Amazon ECS
     also_called: [Elastic Container Service]
+    searched_as: [container, Docker]
   - id: aws_ecs_task_definition
     name: Amazon ECS task
     also_called: [ECS task]
   - id: aws_egress_only_internet_gateway
     name: Egress-only internet gateway
+    searched_as: [EIGW, IPv6]
     role: network_part
   - id: aws_eip
     name: Elastic IP address
@@ -119,6 +135,7 @@ identities:
   - id: aws_eks_cluster
     name: Amazon EKS
     also_called: [Elastic Kubernetes Service]
+    searched_as: [container, Docker, Kubernetes, K8s]
   - id: aws_eks_fargate_profile
     name: Amazon EKS Fargate profile
   - id: aws_eks_node_group
@@ -127,8 +144,10 @@ identities:
     name: AWS Elastic Beanstalk
   - id: aws_elasticache_replication_group
     name: Amazon ElastiCache
+    searched_as: [Redis, Valkey, Memcached]
   - id: aws_elasticache_serverless_cache
     name: Amazon ElastiCache Serverless
+    searched_as: [Redis, Valkey, Memcached]
   - id: aws_elasticache_subnet_group
     name: Cache subnet group
     role: network_part
@@ -152,17 +171,21 @@ identities:
     name: AWS Global Accelerator
   - id: aws_glue_job
     name: AWS Glue
+    searched_as: [ETL]
   - id: aws_iam_role
     name: AWS IAM role
     role: identity
   - id: aws_instance
     name: Amazon EC2
     also_called: [EC2 instance, instance IDs]
+    searched_as: [server, virtual machine, VM, bastion]
   - id: aws_internet_gateway
     name: Internet gateway
+    searched_as: [IGW]
     role: network_part
   - id: aws_keyspaces_table
     name: Amazon Keyspaces (for Apache Cassandra)
+    searched_as: [Cassandra]
   - id: aws_kinesis_firehose_delivery_stream
     name: Amazon Data Firehose
     also_called: [Kinesis Data Firehose, Firehose]
@@ -177,32 +200,42 @@ identities:
   - id: aws_kms_key
     name: AWS KMS
     also_called: [Key Management Service]
+    searched_as: [encryption key]
   - id: aws_lambda_function
     name: AWS Lambda
+    searched_as: [function, serverless]
   - id: aws_lb
     name: Elastic Load Balancing
     also_called: [Load Balancer, load balancers]
+    searched_as: [ALB, NLB, GWLB, ELB, Application Load Balancer, Network Load Balancer, Gateway Load Balancer]
   - id: aws_lightsail_instance
     name: Amazon Lightsail
+    searched_as: [server, virtual machine, VM]
   - id: aws_memorydb_cluster
     name: Amazon MemoryDB
+    searched_as: [Redis, Valkey]
   - id: aws_mq_broker
     name: Amazon MQ
+    searched_as: [RabbitMQ, ActiveMQ, message broker]
   - id: aws_msk_cluster
     name: Amazon MSK
     also_called: [Managed Streaming for Apache Kafka]
+    searched_as: [Kafka]
   - id: aws_mwaa_environment
     name: Amazon MWAA
   - id: aws_nat_gateway
     name: NAT gateway
+    searched_as: [NAT, network address translation, egress, elastic IP, static IP]
     role: network_part
   - id: aws_neptune_cluster
     name: Amazon Neptune
   - id: aws_network_acl
     name: Network ACL
+    searched_as: [firewall, NACL]
     role: network_part
   - id: aws_networkfirewall_firewall
     name: AWS Network Firewall
+    searched_as: [firewall]
     role: network_part
   - id: aws_networkmanager_core_network
     name: AWS Cloud WAN
@@ -210,18 +243,24 @@ identities:
   - id: aws_opensearch_domain
     name: Amazon OpenSearch Service
     also_called: [OpenSearch]
+    searched_as: [Elasticsearch, full text search]
   - id: aws_pcs_cluster
     name: AWS Parallel Computing Service
   - id: aws_ram_resource_share
     name: AWS Resource Access Manager
   - id: aws_rds_cluster
     name: Amazon Aurora
+    searched_as: [Postgres, PostgreSQL, MySQL, SQL, relational database]
   - id: aws_redshift_cluster
     name: Amazon Redshift
+    searched_as: [data warehouse]
   - id: aws_route53_record
     name: Amazon Route 53
+    searched_as: [DNS, domain name]
   - id: aws_route53_resolver_endpoint
-    name: Route 53 Resolver
+    name: Route 53 Resolver endpoint
+    also_called: [Route 53 Resolver]
+    searched_as: [inbound endpoint, outbound endpoint]
   - id: aws_route53_zone
     name: Route 53 hosted zone
   - id: aws_route_table
@@ -230,10 +269,13 @@ identities:
   - id: aws_s3_bucket
     name: Amazon S3
     also_called: [Simple Storage Service]
+    searched_as: [bucket, object storage, file storage]
   - id: aws_secretsmanager_secret
     name: AWS Secrets Manager
+    searched_as: [password, API key]
   - id: aws_security_group
     name: Security group
+    searched_as: [firewall, SG]
     role: network_part
   - id: aws_service:a2i
     name: Amazon A2I
@@ -269,6 +311,7 @@ identities:
     name: Amazon Application Recovery Controller (ARC)
   - id: aws_service:appsync
     name: AWS AppSync
+    searched_as: [GraphQL]
   - id: aws_service:artifact
     name: AWS Artifact
   - id: aws_service:athena
@@ -332,6 +375,7 @@ identities:
     name: AWS CloudTrail
   - id: aws_service:cloudwatch
     name: Amazon CloudWatch
+    searched_as: [logs, metrics, alarm, monitoring]
   - id: aws_service:codeartifact
     name: AWS CodeArtifact
   - id: aws_service:codebuild
@@ -425,11 +469,13 @@ identities:
   - id: aws_service:elastic-block-store
     name: Amazon EBS
     also_called: [Elastic Block Store]
+    searched_as: [EBS, disk, volume]
   - id: aws_service:elastic-disaster-recovery
     name: AWS Elastic Disaster Recovery
   - id: aws_service:elastic-file-system
     name: Amazon EFS
     also_called: [Elastic File System]
+    searched_as: [EFS, NFS, shared files, file storage]
   - id: aws_service:elastic-vmware-service
     name: Amazon Elastic VMware Service
   - id: aws_service:elemental-inference
@@ -458,6 +504,7 @@ identities:
     name: AWS Events API
   - id: aws_service:fargate
     name: AWS Fargate
+    searched_as: [container, Docker, serverless]
   - id: aws_service:fault-injection-service
     name: AWS Fault Injection Service
   - id: aws_service:finspace
@@ -489,6 +536,7 @@ identities:
     name: FreeRTOS
   - id: aws_service:fsx
     name: Amazon FSx
+    searched_as: [file storage, Lustre, Windows files, SMB]
   - id: aws_service:gamelift-streams
     name: Amazon GameLift Streams
   - id: aws_service:ground-station
@@ -725,6 +773,7 @@ identities:
   - id: aws_service:simple-email-service
     name: Amazon SES
     also_called: [Simple Email Service]
+    searched_as: [SES, email]
   - id: aws_service:simple-workflow-service
     name: Amazon Simple Workflow Service
   - id: aws_service:snowball-edge
@@ -818,11 +867,13 @@ identities:
     name: AWS Cloud Map
   - id: aws_sfn_state_machine
     name: AWS Step Functions
+    searched_as: [workflow, state machine]
   - id: aws_shield_protection
     name: AWS Shield
   - id: aws_sns_topic
     name: Amazon SNS
     also_called: [Simple Notification Service]
+    searched_as: [pub/sub, pubsub]
   - id: aws_sqs_queue
     name: Amazon SQS
     also_called: [Simple Queue Service]
@@ -843,7 +894,8 @@ identities:
     role: network_part
   - id: aws_vpc_endpoint
     name: VPC endpoint
-    also_called: [AWS PrivateLink]
+    also_called: [AWS PrivateLink, gateway endpoint, interface endpoint]
+    searched_as: [endpoint, private endpoint, private link, VPCE, private access to S3, private access to DynamoDB]
     role: network_part
   - id: aws_vpc_peering_connection
     name: VPC peering
@@ -852,9 +904,11 @@ identities:
     name: Amazon VPC Lattice
   - id: aws_vpn_connection
     name: AWS Virtual Private Network
+    searched_as: [office network, on-premises]
     role: network_part
   - id: aws_wafv2_web_acl
     name: AWS WAF
     also_called: [web ACL]
+    searched_as: [firewall, web application firewall]
   - id: aws_workspaces_workspace
     name: Amazon WorkSpaces

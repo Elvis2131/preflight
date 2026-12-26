@@ -25,12 +25,12 @@ export function localCoverageOf(value: string | undefined): LocalCoverage | unde
   return value === "real_backend" || value === "api_only" || value === "not_emulated" ? value : undefined;
 }
 
-export function LocalCoverageBadge({ coverage, compact = false }: { coverage: string | undefined; compact?: boolean }) {
+export function LocalCoverageBadge({ coverage }: { coverage: string | undefined }) {
   const level = localCoverageOf(coverage);
   if (!level) return null;
   const copy = LOCAL_COVERAGE_COPY[level];
   return (
-    <span className={`local-coverage-badge ${compact ? "compact" : ""}`} data-testid="local-coverage-badge" data-coverage={level} title={copy.help}>
+    <span className="local-coverage-badge" data-testid="local-coverage-badge" data-coverage={level} title={copy.help}>
       {copy.label}
     </span>
   );

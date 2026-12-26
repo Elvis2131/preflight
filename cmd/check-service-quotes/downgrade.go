@@ -16,6 +16,9 @@ import (
 	"preflight/providers"
 )
 
+// networkFolder is how a citation of LoadNetwork begins the name of its file.
+const networkFolder = "network/"
+
 // downgrade marks every finding as unconfirmed in its file under root, and returns the files it changed. It changes
 // all of them or, if anything is wrong, none.
 func (r report) downgrade(root, day string) ([]string, error) {
@@ -40,6 +43,9 @@ func (r report) downgrade(root, day string) ([]string, error) {
 	for _, f := range r.gone {
 		cloud, name, _ := strings.Cut(f.File, "/")
 		path := filepath.Join(root, "providers", cloud, "services", name)
+		if strings.HasPrefix(name, networkFolder) {
+			path = filepath.Join(root, "providers", cloud, name)
+		}
 		if f.File == pricingFacts {
 			path = filepath.Join(root, filepath.FromSlash(pricingFacts))
 		}
@@ -75,7 +81,11 @@ func (r report) downgrade(root, day string) ([]string, error) {
 		_, err = pricing.ParseNoCharge(facts)
 	}
 	for folder := range folders {
-		if err == nil {
+		switch {
+		case err != nil:
+		case filepath.Base(folder)+"/" == networkFolder:
+			_, err = providers.LoadNetwork(os.DirFS(folder))
+		default:
 			_, err = providers.LoadServices(os.DirFS(folder))
 		}
 	}

@@ -84,6 +84,7 @@ unresolved_matters:
 # randomly" (Concepts.RegionsAndAvailabilityZones.html, fetched 2026-12-25).
 zone_spread:
   when_attribute: multi_az
+  label: standby in another zone (Multi-AZ)
   citation: >-
     Amazon RDS User Guide, "Multi-AZ DB instance deployments for Amazon RDS": "Amazon RDS automatically provisions and
     maintains a synchronous standby replica in a different Availability Zone."

@@ -32,7 +32,7 @@ describe("the replay of a journey", () => {
   it("says why there is nothing to replay", () => {
     const m = show(flow({ Flows: false, BlockedAt: "lb", BlockedReason: "Blocked at lb: it is lost in this fault", Hops: null }));
     expect(m).toContain("The server returned no steps for it.");
-    expect(m).toContain("Blocked at Load balancer: it is lost in this fault");
+    expect(m).toContain("Blocked at Load balancer: it is lost in this failure");
     expect(show(flow({ Flows: false, NotAssessable: true, BlockedReason: "unknown zone", Hops: null }))).toContain("Couldn&#x27;t check: unknown zone");
   });
   it("calls a step undecided when one branch was and the rest were denied, and still shows the deny", () => {

@@ -7,7 +7,7 @@ import { open, check, done, tool } from "./lib.mjs";
 // exactly what the server projected. Needs Docker; pulls Floci on the first run.
 const API = process.env.API_URL ?? "http://localhost:8099";
 const SESSION = "e2e-apply-error";
-const { page, close } = await open({ initScript: () => { crypto.randomUUID = () => "e2e-apply-error"; } });
+const { page, close } = await open({ id: "e2e-apply-error" });
 
 const node = (id, label, service, extra = {}) => ({ id, type: "network_boundary", label, capability: {}, service_id: service, ...extra });
 const edge = (from, to) => ({ id: `contained_in:${from}:${to}`, type: "contained_in", from, to });

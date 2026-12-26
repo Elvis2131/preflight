@@ -15,5 +15,5 @@ export function LibraryCoverage({ coverage, status, onRetry }: { coverage?: Clou
 // People look for the internet in the library. It is not a service of AWS, so say where it is stated.
 export function LibraryHint({ query }: { query: string }) {
   if (!/^(the )?(internet|client|user|browser|visitor|customer)/.test(query)) return null;
-  return <p className="library-hint" role="note">You do not draw the internet itself. To say what it calls in your design, add a traffic path in Workload.</p>;
+  return <p className="library-hint" role="note">You do not draw the internet itself. To say what it calls in your design, add a traffic path in Traffic and limits.</p>;
 }

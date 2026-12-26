@@ -1,0 +1,370 @@
+{
+ "canvas": {
+  "nodes": [
+   {
+    "id": "network_boundary-3",
+    "type": "network_boundary",
+    "label": "VPC",
+    "capability": {},
+    "service_id": "aws_vpc",
+    "service_settings": {
+     "enable_dns_hostnames": "true",
+     "enable_dns_support": "true"
+    },
+    "cidr_block": "10.0.1.0/24"
+   },
+   {
+    "id": "network_boundary-4",
+    "type": "network_boundary",
+    "label": "Public Subnet A",
+    "capability": {},
+    "service_id": "aws_subnet",
+    "availability_zone": "us-east-1a",
+    "cidr_block": "10.0.2.0/16"
+   },
+   {
+    "id": "config-5",
+    "type": "network_boundary",
+    "label": "Public",
+    "capability": {},
+    "service_id": "aws_route_table",
+    "routes": [
+     {
+      "destination_cidr": "0.0.0.0/0",
+      "target": "config-9"
+     }
+    ]
+   },
+   {
+    "id": "config-6",
+    "type": "network_boundary",
+    "label": "Public",
+    "capability": {},
+    "service_id": "aws_network_acl",
+    "nacl_rules": [
+     {
+      "direction": "ingress",
+      "number": 10,
+      "protocol": "tcp",
+      "cidr_block": "0.0.0.0/0",
+      "action": "allow",
+      "to_port": 65000
+     },
+     {
+      "direction": "egress",
+      "number": 20,
+      "protocol": "tcp",
+      "cidr_block": "0.0.0.0/0",
+      "action": "allow",
+      "to_port": 65000
+     }
+    ]
+   },
+   {
+    "id": "config-7",
+    "type": "network_boundary",
+    "label": "Internet Access",
+    "capability": {},
+    "service_id": "aws_nat_gateway"
+   },
+   {
+    "id": "network_boundary-8",
+    "type": "network_boundary",
+    "label": "Public Subnet B",
+    "capability": {},
+    "service_id": "aws_subnet",
+    "availability_zone": "us-east-1b",
+    "cidr_block": "10.0.2.10/16"
+   },
+   {
+    "id": "config-9",
+    "type": "network_boundary",
+    "label": "Internet",
+    "capability": {},
+    "service_id": "aws_internet_gateway"
+   },
+   {
+    "id": "network_boundary-10",
+    "type": "network_boundary",
+    "label": "Private Subnet A",
+    "capability": {},
+    "service_id": "aws_subnet",
+    "availability_zone": "us-east-1a",
+    "cidr_block": "10.0.2.0/16"
+   },
+   {
+    "id": "config-11",
+    "type": "network_boundary",
+    "label": "Private",
+    "capability": {},
+    "service_id": "aws_route_table",
+    "routes": [
+     {
+      "destination_cidr": "0.0.0.0/0",
+      "target": "config-7"
+     }
+    ]
+   },
+   {
+    "id": "config-12",
+    "type": "network_boundary",
+    "label": "Private",
+    "capability": {},
+    "service_id": "aws_network_acl",
+    "nacl_rules": [
+     {
+      "direction": "ingress",
+      "number": 10,
+      "protocol": "tcp",
+      "cidr_block": "10.0.1.0/24",
+      "action": "allow",
+      "to_port": 65000
+     },
+     {
+      "direction": "egress",
+      "number": 20,
+      "protocol": "tcp",
+      "cidr_block": "10.0.1.0/24",
+      "action": "allow",
+      "to_port": 65000
+     }
+    ]
+   },
+   {
+    "id": "network_boundary-13",
+    "type": "network_boundary",
+    "label": "Private Subnet B",
+    "capability": {},
+    "service_id": "aws_subnet",
+    "availability_zone": "us-east-1b",
+    "cidr_block": "10.0.2.10/16"
+   },
+   {
+    "id": "load_balancer-14",
+    "type": "load_balancer",
+    "label": "Elastic Load Balancing",
+    "capability": {},
+    "service_id": "aws_lb",
+    "service_settings": {
+     "load_balancer_type": "application"
+    },
+    "sizing": {
+     "load_balancer_type": "application"
+    }
+   },
+   {
+    "id": "config-15",
+    "type": "network_boundary",
+    "label": "ELB",
+    "capability": {},
+    "service_id": "aws_security_group",
+    "security_group_rules": [
+     {
+      "cidr_blocks": [
+       "0.0.0.0/0"
+      ],
+      "direction": "ingress",
+      "from_port": 443,
+      "protocol": "tcp",
+      "to_port": 443
+     }
+    ]
+   },
+   {
+    "id": "compute-16",
+    "type": "compute",
+    "label": "Amazon EC2",
+    "capability": {},
+    "service_id": "aws_instance"
+   },
+   {
+    "id": "managed_database-18",
+    "type": "managed_database",
+    "label": "Amazon Aurora",
+    "capability": {},
+    "service_id": "aws_rds_cluster",
+    "service_settings": {
+     "engine": "aurora-postgresql"
+    },
+    "sizing": {
+     "instance_class": "db.r6g.xlarge",
+     "allocated_storage_gb": "50",
+     "region": "us-east-1"
+    }
+   },
+   {
+    "id": "config-20",
+    "type": "network_boundary",
+    "label": "DB",
+    "capability": {},
+    "service_id": "aws_security_group",
+    "security_group_rules": [
+     {
+      "cidr_blocks": [
+       "10.0.2.0/16"
+      ],
+      "direction": "ingress",
+      "protocol": "tcp",
+      "to_port": 5432
+     }
+    ]
+   }
+  ],
+  "edges": [
+   {
+    "id": "setting:vpc:network_boundary-4:network_boundary-3",
+    "type": "contained_in",
+    "from": "network_boundary-4",
+    "to": "network_boundary-3"
+   },
+   {
+    "id": "setting:route_table:network_boundary-4:config-5",
+    "type": "depends_on",
+    "from": "network_boundary-4",
+    "to": "config-5"
+   },
+   {
+    "id": "setting:network_acl:network_boundary-4:config-6",
+    "type": "depends_on",
+    "from": "network_boundary-4",
+    "to": "config-6"
+   },
+   {
+    "id": "setting:vpc:network_boundary-8:network_boundary-3",
+    "type": "contained_in",
+    "from": "network_boundary-8",
+    "to": "network_boundary-3"
+   },
+   {
+    "id": "setting:route_table:network_boundary-8:config-5",
+    "type": "depends_on",
+    "from": "network_boundary-8",
+    "to": "config-5"
+   },
+   {
+    "id": "setting:internet_gateway:config-9:network_boundary-3",
+    "type": "contained_in",
+    "from": "config-9",
+    "to": "network_boundary-3"
+   },
+   {
+    "id": "setting:network_acl:network_boundary-8:config-6",
+    "type": "depends_on",
+    "from": "network_boundary-8",
+    "to": "config-6"
+   },
+   {
+    "id": "setting:vpc:network_boundary-10:network_boundary-3",
+    "type": "contained_in",
+    "from": "network_boundary-10",
+    "to": "network_boundary-3"
+   },
+   {
+    "id": "setting:route_table:network_boundary-10:config-11",
+    "type": "depends_on",
+    "from": "network_boundary-10",
+    "to": "config-11"
+   },
+   {
+    "id": "setting:network_acl:network_boundary-10:config-12",
+    "type": "depends_on",
+    "from": "network_boundary-10",
+    "to": "config-12"
+   },
+   {
+    "id": "setting:vpc:network_boundary-13:network_boundary-3",
+    "type": "contained_in",
+    "from": "network_boundary-13",
+    "to": "network_boundary-3"
+   },
+   {
+    "id": "setting:route_table:network_boundary-13:config-11",
+    "type": "depends_on",
+    "from": "network_boundary-13",
+    "to": "config-11"
+   },
+   {
+    "id": "setting:network_acl:network_boundary-13:config-12",
+    "type": "depends_on",
+    "from": "network_boundary-13",
+    "to": "config-12"
+   },
+   {
+    "id": "setting:subnets:load_balancer-14:network_boundary-4",
+    "type": "contained_in",
+    "from": "load_balancer-14",
+    "to": "network_boundary-4"
+   },
+   {
+    "id": "setting:subnets:load_balancer-14:network_boundary-8",
+    "type": "contained_in",
+    "from": "load_balancer-14",
+    "to": "network_boundary-8"
+   },
+   {
+    "id": "setting:security_groups:load_balancer-14:config-15",
+    "type": "depends_on",
+    "from": "load_balancer-14",
+    "to": "config-15"
+   },
+   {
+    "id": "setting:subnets:compute-16:network_boundary-10",
+    "type": "contained_in",
+    "from": "compute-16",
+    "to": "network_boundary-10"
+   },
+   {
+    "id": "connection-17",
+    "type": "routes_to",
+    "from": "load_balancer-14",
+    "to": "compute-16",
+    "purpose": "request"
+   },
+   {
+    "id": "setting:subnets:config-7:network_boundary-10",
+    "type": "contained_in",
+    "from": "config-7",
+    "to": "network_boundary-10"
+   },
+   {
+    "id": "setting:subnets:managed_database-18:network_boundary-13",
+    "type": "contained_in",
+    "from": "managed_database-18",
+    "to": "network_boundary-13"
+   },
+   {
+    "id": "connection-19",
+    "type": "reads/writes",
+    "from": "compute-16",
+    "to": "managed_database-18"
+   },
+   {
+    "id": "setting:security_groups:managed_database-18:config-20",
+    "type": "depends_on",
+    "from": "managed_database-18",
+    "to": "config-20"
+   }
+  ]
+ },
+ "workload": {
+  "schema_version": "1.0.0",
+  "name": "Test",
+  "regions": [
+   "us-east-1"
+  ],
+  "compliance_profiles": [],
+  "requirements": [],
+  "journeys": [
+   {
+    "id": "path-1",
+    "name": "Elastic Load Balancing to Amazon EC2",
+    "path": [
+     "load_balancer-14",
+     "compute-16"
+    ],
+    "protocol": "tcp",
+    "port": 443
+   }
+  ]
+ }
+}

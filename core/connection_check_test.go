@@ -56,7 +56,7 @@ func inventedCatalogue() ServiceCatalogue {
 			{Mechanism: "web_forward", Summary: "The balancer calls the function.", To: []ServiceRef{{ID: "fn"}}, MaybeAlso: []ServiceRef{{Accepts: TrafficHTTP}},
 				When: SettingMatch{"kind": {"web"}}, Purposes: []string{useRequest}, Opener: OpenerSource, Sender: SenderService, Evidence: cite("web targets")},
 			{Mechanism: "raw_forward", Summary: "The balancer passes connections on.", To: []ServiceRef{{Accepts: TrafficTCP}},
-				When: SettingMatch{"kind": {"raw"}}, Purposes: []string{useRequest}, Opener: OpenerSource, Sender: SenderService, Evidence: cite("raw targets")},
+				When: SettingMatch{"kind": {"raw"}}, Purposes: []string{useRequest}, Opener: OpenerSource, Sender: SenderService, ExamplePort: &DocumentedPort{Number: 90, Evidence: cite("raw traffic on port 90")}, Evidence: cite("raw targets")},
 			{Mechanism: "sign_in", Summary: "The balancer signs users in.", To: []ServiceRef{{ID: "people"}}, SignsIn: true,
 				When: SettingMatch{"kind": {"web"}}, Purposes: []string{useRequest}, Opener: OpenerSource, Sender: SenderService, Evidence: cite("authenticate users")}},
 		NotSupported: []UnsupportedConnection{{Mechanism: "raw_to_fn", Statement: "A Raw balancer cannot call a function.", To: []ServiceRef{{ID: "fn"}},

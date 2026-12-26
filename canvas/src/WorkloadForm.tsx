@@ -9,7 +9,7 @@ export { buildWorkload, workloadToFormValue, emptyWorkloadFormValue, type Worklo
 
 const TABS: Array<{ id: WorkloadTab; label: string }> = [{ id: "targets", label: "Targets" }, { id: "traffic", label: "Traffic and capacity" }];
 
-export function WorkloadForm({ value, onChange, services = [], tab = "targets", onTab, focus = null, picking = null, onPick, notAStep = null }: {
+export function WorkloadForm({ value, onChange, services = [], tab = "targets", onTab, focus = null, picking = null, onPick, notAStep = null, onProjectDetails }: {
   value: WorkloadFormValue;
   onChange: (v: WorkloadFormValue) => void;
   services?: DrawnService[];
@@ -19,6 +19,7 @@ export function WorkloadForm({ value, onChange, services = [], tab = "targets", 
   picking?: number | null;
   onPick?: (index: number | null) => void;
   notAStep?: string | null; // the last thing clicked while picking, when traffic does not go through it
+  onProjectDetails?: () => void;
 }) {
   const buttons = useRef(new Map<WorkloadTab, HTMLButtonElement | null>());
   useEffect(() => {
@@ -38,15 +39,15 @@ export function WorkloadForm({ value, onChange, services = [], tab = "targets", 
   };
   return (
     <div className="workload-panel">
-      <p className="workload-intro">Only a name and a region are needed. Leave the rest blank if you don't know it: Preflight then says so instead of guessing.</p>
-      <div className="workload-tabs" role="tablist" aria-label="Workload" onKeyDown={move}>
+      <p className="workload-intro">Leave blank what you don't know. Preflight then says so instead of guessing.</p>
+      <div className="workload-tabs" role="tablist" aria-label="Traffic and limits" onKeyDown={move}>
         {TABS.map((t) => <button key={t.id} role="tab" id={`workload-tab-${t.id}`} data-testid={`workload-tab-${t.id}`} aria-selected={tab === t.id} aria-controls="workload-tabpanel"
           tabIndex={tab === t.id ? 0 : -1} ref={(el) => { buttons.current.set(t.id, el); }} onClick={() => onTab?.(t.id)}>
           {t.label}{t.id === "traffic" && unfinished > 0 && <span className="workload-tab-note">{unfinished} to finish</span>}
         </button>)}
       </div>
       <div role="tabpanel" id="workload-tabpanel" aria-labelledby={`workload-tab-${tab}`}>
-        {tab === "targets" ? <WorkloadTargets value={value} onChange={onChange} />
+        {tab === "targets" ? <WorkloadTargets value={value} onChange={onChange} onProjectDetails={onProjectDetails} />
           : <WorkloadTraffic value={value} onChange={onChange} services={services} picking={picking} onPick={onPick} notAStep={notAStep} />}
       </div>
     </div>

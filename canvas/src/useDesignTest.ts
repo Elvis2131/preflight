@@ -43,7 +43,7 @@ export function failure(inputKey: string, err: unknown, { inWords, names }: Refu
   if (err.code === "invalid_workload") {
     const reason = inWords(err.message).replace(/^.*?frozen workload schema: /, ""), field = refusedField(err.message);
     // This one is about the fields of a file, which the page has no names for.
-    if (/^Key: /.test(reason)) return { inputKey, refused: "workload", field, message: "Something is missing in Workload, or has a value that can't be used.", details: err.message };
+    if (/^Key: /.test(reason)) return { inputKey, refused: "workload", field, message: "Something is missing in Traffic and limits, or has a value that can't be used.", details: err.message };
     return { inputKey, refused: "workload", field, message: serverText(reason, (id) => id) };
   }
   const problems = drawingProblems(err.message, names);

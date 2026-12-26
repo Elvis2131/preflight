@@ -225,6 +225,25 @@ func containingVPC(ir *IR, subnetID string) (string, bool) {
 	return vpc, vpc != ""
 }
 
+// routeTableVPC is the VPC a route table belongs to: the one it is drawn in, or else the one of every subnet that uses it.
+func routeTableVPC(ir *IR, tableID string) (string, bool) {
+	if vpc, known := containingVPC(ir, tableID); known {
+		return vpc, true
+	}
+	vpc := ""
+	for _, e := range ir.Edges {
+		if e.Type != EdgeTypeDependsOn || e.To != tableID || !isSubnet(ir, e.From) {
+			continue
+		}
+		own, known := containingVPC(ir, e.From)
+		if !known || (vpc != "" && own != vpc) {
+			return "", false
+		}
+		vpc = own
+	}
+	return vpc, vpc != ""
+}
+
 // hasExplicitRouteTableAssociation reports whether the subnet has ANY association that
 // could be an explicit route table one: a depends_on edge to a node with the route_table
 // role (even one with no routes yet), or one that is unresolved/dangling — an explicit

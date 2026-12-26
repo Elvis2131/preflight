@@ -8,12 +8,12 @@
 
 export type Mode = "design" | "simulate" | "failure_lab" | "analyze" | "report";
 
-// The three steps of the work have one name each, here and in the toolbar.
+// The steps of the work, by the names they have everywhere.
 export const MODES: ReadonlyArray<{ id: Mode; label: string }> = [
   { id: "design", label: "Draw" },
   { id: "simulate", label: "Test" },
   { id: "failure_lab", label: "See what breaks" },
-  { id: "analyze", label: "Analyze" },
+  { id: "analyze", label: "Cost and compliance" },
   { id: "report", label: "Report" },
 ];
 
@@ -55,13 +55,5 @@ export function capabilities(mode: Mode): ModeCapabilities {
   }
 }
 
-// The line under the canvas in the two test modes: what the architect can do next, in this mode, and
-// what the purple outline on the drawing means. Short, and without a typed name: two lines have to do.
-export function canvasHint(mode: Mode, hasPaths: boolean, pathOutlined = false): string {
-  if (capabilities(mode).canInjectFaults) {
-    const next = "Select a service and kill it, or combine faults in the panel.";
-    if (pathOutlined) return `${next} Purple outline: the traffic path selected there.`;
-    return hasPaths ? next : `${next} With no traffic path described, only connections are checked, not traffic.`;
-  }
-  return "Select an arrow to see its answer. To see what a failure does, go to See what breaks.";
-}
+// The line under the canvas where it is not edited: what can be done with it there.
+export const canvasHint = (mode: Mode) => capabilities(mode).canInjectFaults ? "Select a service to have its failure first in the list." : "Select an arrow to see its answer.";

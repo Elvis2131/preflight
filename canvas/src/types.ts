@@ -1,5 +1,6 @@
 import type { NodeType, EdgeType } from "./goldenVocabulary";
 import type { ServiceAvailability, SubnetFact } from "./api";
+import type { DrawnEndpoint } from "./vpcEndpointsApi";
 import type { ArrowMark } from "./connectionAnswers";
 import type { DrawnRoute } from "./drawnArrows";
 import type { AppLink, AppBuild, WireAppLink } from "./appLink";
@@ -156,6 +157,8 @@ export interface CanvasNodeData extends Record<string, unknown> {
   // Where it stands without the network on the drawing, and with it. place: the boxes it was in then.
   servicePosition?: { x: number; y: number };
   networkPosition?: { x: number; y: number; place: string };
+  // What the document says about this part that this version does not know. It goes back into the document as it was.
+  kept?: Record<string, unknown>;
   // The rest is added when it is drawn, never stored or sent: what the card says about its place and the parts it uses,
   // what the title of a box says about its own parts, and what a drop here would do.
   summary?: { place?: string; parts?: string; all: string };
@@ -175,6 +178,10 @@ export interface CanvasNodeData extends Record<string, unknown> {
   // subnetFact is UI-only presentation state: the server-derived public/private classification
   // for a subnet node (PC-105), attached at render time and never serialized.
   subnetFact?: SubnetFact;
+  // What has to be fixed about it, in the server's words.
+  problem?: string;
+  // endpoint is the same for a VPC endpoint: what the server says it is for.
+  endpoint?: DrawnEndpoint;
   // appLink/appBuild (PC-168): UI-side only until the canvas contract carries the link;
   // serialize.ts does not emit them yet. appBuild is server-reported, never set locally.
   appLink?: AppLink;
@@ -194,6 +201,7 @@ export interface CanvasNodeData extends Record<string, unknown> {
 export interface CanvasEdgeData extends Record<string, unknown> {
   edgeType: EdgeType;
   purpose?: ConnectionPurpose;
+  kept?: Record<string, unknown>; // as in CanvasNodeData
   severed?: boolean;
   journeyOnPath?: boolean;
   // What the arrow shows about the server's answer. Added when it is drawn, never stored or sent.

@@ -56,6 +56,7 @@ import (
 //     produces a nil CapabilityModel field, and every compliance/failover check
 //     already treats that as not_assessable, never a fabricated default.
 func buildCanvasNodesAndEdges(doc core.CanvasDocument, registry providers.Registry) ([]core.Node, []core.Edge) {
+	doc = doc.Trimmed()
 	nodeExists := make(map[string]bool, len(doc.Nodes))
 	for _, n := range doc.Nodes {
 		nodeExists[n.ID] = true

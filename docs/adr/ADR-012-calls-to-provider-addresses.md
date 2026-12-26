@@ -45,7 +45,19 @@ among the VPC's capabilities, and that still counts. A design that says on in on
 decided for the user: the answer is "could not be checked" with that reason, the settings editor asks which one it is,
 and an export leaves the argument out and says so.
 
-If an endpoint has a policy of its own, it has to let the call through. AWS gives full access when there is none.
+If an endpoint has a policy of its own, it has to let the call through. AWS gives full access when there is none. A
+policy that allows nothing, or denies everything to everybody, blocks the call whatever permission it needs.
+
+An endpoint that AWS does not make as it is drawn is no way at all, and the answer says why:
+
+- Its route table is in another VPC than the endpoint.
+- It names two subnets of one zone: "You can't select multiple subnets from the same Availability Zone."
+- Another endpoint has the same calls already: "You can't have multiple endpoint routes to the same service (Amazon S3 or
+  DynamoDB) in a single route table." Two interface endpoints with private DNS for one service in one VPC conflict in the
+  same way. Nobody knows which of the two is there, so the call works only if it would through each of them.
+
+A few services need a way to a second one. Pulling an image from ECR reads its layers from S3, through a gateway
+endpoint. The call works only when that way is there too.
 
 ### 2. The called service is never asked for a security group
 
@@ -107,7 +119,9 @@ was added to `ir.schema.json`; the facts are in the node's raw attributes, like 
 - IPv6 routes (an egress-only internet gateway) are not followed. One keeps a refusal at "could not be checked".
 - Two routes that each cover half of the internet are read as two partial routes, so they give "could not be checked".
 - A bucket policy or key policy that only allows one endpoint (`aws:sourceVpce`) is not compared with the endpoint.
-- The local lab was never probed for endpoints, and the Terraform export does not write them.
+- The conflict between two interface endpoints is in AWS's Knowledge Center (repost.aws), not in its user guides. So it is
+  quoted beside the rule in `core/service_address.go`, and `cmd/check-service-quotes` does not read that page again.
+- The local lab was never probed for endpoints.
 - A missing exception in the data (a name that needs its own endpoint name, or another address of the service) gives an
   answer that is too confident, and no check can find it. A second reader has to.
 

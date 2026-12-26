@@ -1,10 +1,10 @@
-import { open, check, done, loadTemplate, mode, testDesign, openWorkload, API } from "./lib.mjs";
+import { open, breakIt, breakTogether, check, done, loadTemplate, mode, moreAboutIt, testDesign, trafficAndLoad, openWorkload, API } from "./lib.mjs";
 
 // The page and the server have to mean the same thing by each answer. Every case here once read as a pass, or as
 // nothing at all: a store nobody connected, a fault that stops all traffic, a zone that is lost, a capacity of 0,
 // a target typed into the form.
 const SESSION = `e2e-answers-agree-${Date.now()}`;
-const { page, close } = await open({ initScript: `crypto.randomUUID = () => "${SESSION}"` });
+const { page, close } = await open({ id: SESSION });
 const lab = page.getByTestId("failure-lab");
 const status = page.getByTestId("simulation-status");
 const text = async (id) => (await page.getByTestId(id).innerText()).trim();
@@ -12,12 +12,14 @@ const wire = async (path, method = "GET", body) => {
   const res = await fetch(`${API}${path}`, { method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) });
   return { status: res.status, body: await res.text() };
 };
-// Runs the scenario in the lab and waits for the page to show the server's answer to exactly that request.
+const HEADLINE = "failure-headline", STILL = "failure-still-works";
+// Tries a failure and waits for the page to show the server's answer to exactly that request.
 const answered = async (act) => {
   const response = page.waitForResponse((r) => r.url().endsWith("/simulate") && r.request().method() === "POST");
   await act();
   const sim = await (await response).json();
-  await status.waitFor();
+  await page.getByTestId(HEADLINE).waitFor();
+  await moreAboutIt(page);
   await page.waitForTimeout(300);
   return sim;
 };
@@ -44,11 +46,7 @@ await page.locator(".canvas-stage").evaluate((stage) => {
 });
 await page.waitForTimeout(400);
 const table = await page.locator('.react-flow__node:has([data-service-id="aws_dynamodb_table"])').first().getAttribute("data-id");
-await mode(page, "failure_lab");
-await lab.getByTestId("fault-kind").selectOption("node_loss");
-await lab.getByTestId("fault-target").selectOption("aws_elasticache_replication_group.cache");
-await lab.getByTestId("add-fault").click();
-let sim = await answered(() => lab.getByTestId("run-scenario").click());
+let sim = await answered(() => breakIt(page, "Cache stops"));
 const pairs = sim.journeys.filter((j) => j.target === table);
 check("the server says the unconnected table was never connected, not that it survives", pairs.length > 0 && pairs.every((j) => j.status === "never_connected" && !j.survives), JSON.stringify(pairs));
 const stores = await status.innerText();
@@ -61,8 +59,9 @@ await loadTemplate(page, "three-tier-vpc");
 const rule = (direction) => ({ type: "nacl_rule_change", target: "aws_network_acl.default", nacl_rule_add: { Number: 1, Direction: direction, Protocol: "-1", CIDR: "0.0.0.0/0", Allow: false } });
 const saved = await wire(`/sessions/${SESSION}/scenarios/deny-all`, "PUT", { faults: [rule("ingress"), rule("egress")] });
 check("the deny-all scenario is saved", saved.status < 300, saved.body);
-await mode(page, "failure_lab");
-sim = await answered(() => lab.getByTestId("saved-scenarios").getByRole("button", { name: "Run deny-all", exact: true }).click());
+await breakTogether(page, []);
+sim = await answered(() => lab.getByTestId("saved-scenarios").getByRole("button", { name: "Try deny-all", exact: true }).click());
+check("the sentence at the top does not say that all is well", (await page.getByTestId(HEADLINE).getAttribute("data-tone")) !== "ok" && !/^All/.test(await text(STILL).catch(() => "")), await text(HEADLINE));
 check("the drawn connections are all still there", sim.verdict.value === "unaffected", JSON.stringify(sim.verdict));
 check("but the headline is that traffic is broken", (await text("traffic-result")) === "The fault breaks every traffic path." && (await page.getByTestId("traffic-result").getAttribute("data-tone")) === "bad", await text("traffic-result"));
 for (const id of ["web", "api", "data"]) check(`journey ${id} is broken by the fault`, (await page.getByTestId(`baseline-journey-${id}`).getAttribute("data-status")) === "broken_by_fault");
@@ -72,19 +71,18 @@ await page.getByTestId("scenario-results").waitFor();
 check("the saved scenario's result leads with the same answer", (await text("scenario-traffic")).startsWith("The fault breaks every traffic path."), await text("scenario-traffic"));
 
 // ---- one availability zone ------------------------------------------------------------------------
-await lab.getByTestId("fault-kind").selectOption("zone_loss");
-check("the zones offered are the ones the subnets are in", JSON.stringify(await lab.getByTestId("fault-target").locator("option").allInnerTexts()) === JSON.stringify(["eu-west-1a", "eu-west-1b"]));
-await lab.getByTestId("fault-target").selectOption("eu-west-1a");
-await lab.getByTestId("add-fault").click();
-check("the scenario says which zone is lost", (await text("scenario-faults")).startsWith("lose availability zone eu-west-1a"));
-sim = await answered(() => lab.getByTestId("run-scenario").click());
+const zones = (await lab.getByTestId("add-failure").locator("option").allInnerTexts()).filter((label) => /zone/.test(label));
+check("the zones offered are the ones the subnets are in", JSON.stringify(zones) === JSON.stringify(["Lose zone eu-west-1a", "Lose zone eu-west-1b"]), zones.join());
+sim = await answered(() => breakIt(page, "Lose zone eu-west-1a"));
+check("the answer says which zone is lost", (await text("failure-tried")) === "Lose zone eu-west-1a");
+check("and that everything still works, but not that it can carry the load", (await text(HEADLINE)) === "Everything still works" && (await text(STILL)).endsWith("Whether what is left can carry the load is not known."), await text(STILL));
 check("the zone takes its subnets and NAT gateway with it", ["aws_subnet.private_a", "aws_nat_gateway.nat_a"].every((id) => sim.cascade.includes(id)) && !sim.cascade.includes("aws_subnet.private_b"), JSON.stringify(sim.cascade));
 check("traffic goes through the other zone", (await text("traffic-result")) === "Every traffic path still gets through.", await status.innerText());
 check("how much capacity is left is not claimed", sim.capacity.state === "not_assessable" && !/capacity: \d/.test(await status.innerText()), JSON.stringify(sim.capacity));
-await lab.getByTestId("fault-target").selectOption("eu-west-1b");
-await lab.getByTestId("add-fault").click();
+await breakTogether(page, zones);
 await answered(() => lab.getByTestId("run-scenario").click());
-check("losing both zones breaks every journey", (await text("traffic-result")) === "The fault breaks every traffic path.", await status.innerText());
+check("losing both zones stops everything", (await text(HEADLINE)) === "Everything stops" && (await text(STILL)) === "No connection is left.", await text(HEADLINE));
+check("and breaks every journey", (await text("traffic-result")) === "The fault breaks every traffic path.", await status.innerText());
 
 // ---- a target typed into the form -------------------------------------------------------------------
 await mode(page, "design");
@@ -117,7 +115,7 @@ await mode(page, "simulate");
 const refused = page.waitForResponse((r) => r.url().endsWith("/test"));
 await page.getByTestId("run-baseline").click();
 check("the server refuses it", (await refused).status() === 422);
-const error = page.getByRole("alert").filter({ hasText: "This design could not be tested" });
+const error = page.getByTestId("test-failure");
 await error.waitFor();
 check("and the page says which field and why", /How much Database \(Multi-AZ\) can handle/.test(await error.innerText()) && /greater than 0/.test(await error.innerText()), await error.innerText());
 
@@ -130,6 +128,7 @@ await mode(page, "simulate");
 sim = await tested();
 const db = (load) => load.find((l) => l.NodeID === "aws_db_instance.db");
 check("800 requests per second against 100 is 800%", db(sim.load).Utilization === 8, JSON.stringify(db(sim.load)));
+await trafficAndLoad(page);
 check("the panel shows the server's figure", (await text("load-aws_db_instance.db")).includes("800%"), await text("load-aws_db_instance.db"));
 check("a component with no declared capacity is listed with what arrives", /req\/s arriving, capacity not known/.test(await text("load-aws_eks_cluster.app")), await text("load-aws_eks_cluster.app"));
 const overload = (await latestFindings()).find((f) => f.id === "finding.load.bottleneck.aws_db_instance.db");

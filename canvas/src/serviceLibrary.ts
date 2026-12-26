@@ -10,22 +10,30 @@ export function libraryOrder<T extends LibraryEntry>(services: T[]): T[] {
   return [...services].sort((a, b) => ended(a) - ended(b) || labelForService(a.resource_type).localeCompare(labelForService(b.resource_type)));
 }
 
-// A service is found by what it is called now or was called before, by its kind and by its Terraform name.
-export function matchesSearch(service: LibraryEntry, query: string): boolean {
+// How well a service fits the words of a search, best first: they are what it is called or searched as, they are words of
+// a name, a word of a name starts with them, or they only stand somewhere in its texts. -1 is no match.
+function searchRank(service: LibraryEntry, query: string): number {
+  // Nobody has to type whose service it is.
+  const names = [labelForService(service.resource_type), service.display_name, ...service.also_called ?? [], ...service.searched_as ?? []].flatMap((n) => n ? [n.toLowerCase(), n.toLowerCase().replace(/^(amazon|aws) /, "")] : []);
   const kind = NODE_TYPE_LABELS[service.node_type as keyof typeof NODE_TYPE_LABELS];
-  return [labelForService(service.resource_type), service.display_name, service.category, service.resource_type, kind, ...service.also_called ?? []]
-    .some((text) => text?.toLowerCase().includes(query));
+  if (names.includes(query)) return 0;
+  if (names.some((n) => ` ${n} `.includes(` ${query} `))) return 1;
+  if (names.some((n) => ` ${n}`.includes(` ${query}`))) return 2;
+  return [...names, service.category, service.resource_type, kind].some((text) => text?.toLowerCase().includes(query)) ? 3 : -1;
 }
 
-// How well a service fits what was typed, the best first: it is called that, its name begins with it or has it, or only
-// its kind or its Terraform name does.
-export function fitOf(service: LibraryEntry, query: string): number {
-  if (!query) return 0;
-  const names = [labelForService(service.resource_type), service.display_name, ...service.also_called ?? []].flatMap((n) => n ? [n.toLowerCase().replace(/^(amazon|aws) /, "")] : []);
-  const typed = query.replace(/^(amazon|aws) /, "");
-  return names.includes(typed) ? 0 : names.some((n) => n.startsWith(typed)) ? 1 : names.some((n) => n.includes(typed)) ? 2 : 3;
+// What a search finds, best first: by what a service is called now or was called before, by the words people use for it,
+// by its kind and by its Terraform name. Without words it is the whole library by name.
+export function searchOrder<T extends LibraryEntry>(services: T[], query: string): T[] {
+  const words = query.trim().toLowerCase();
+  if (!words) return libraryOrder(services);
+  const ranked = libraryOrder(services).map((s) => ({ s, rank: searchRank(s, words) })).filter((r) => r.rank >= 0);
+  return ranked.length || !words.includes(" ") ? ranked.sort((a, b) => a.rank - b.rank).map((r) => r.s) : byWord(services, words.split(/\s+/));
 }
 
-export function bestFirst<T extends LibraryEntry>(services: T[], query: string): T[] {
-  return [...services].sort((a, b) => fitOf(a, query) - fitOf(b, query));
+// Nothing is called all of it, such as "sqs endpoint": then it is what the most of the words are about, best first.
+function byWord<T extends LibraryEntry>(services: T[], words: string[]): T[] {
+  const ranked = libraryOrder(services).map((s) => ({ s, ranks: words.map((w) => searchRank(s, w)).filter((rank) => rank >= 0 && rank < 3) }));
+  const most = Math.max(1, ...ranked.map((r) => r.ranks.length)), sum = (ranks: number[]) => ranks.reduce((a, b) => a + b, 0);
+  return ranked.filter((r) => r.ranks.length === most).sort((a, b) => sum(a.ranks) - sum(b.ranks)).map((r) => r.s);
 }

@@ -1,0 +1,95 @@
+# What AWS says about each thing the check of a network looks for. A problem shows these words beside its own. The keys
+# are core's (NetworkRules in core/design_problems.go), and every one of them has to be here.
+rules:
+  network_size:
+    url: https://docs.aws.amazon.com/vpc/latest/userguide/vpc-cidr-blocks.html
+    quote: The allowed block size is between a /16 netmask (65,536 IP addresses) and /28 netmask (16 IP addresses).
+    checked: 2026-12-26
+  network_refused:
+    url: https://docs.aws.amazon.com/vpc/latest/userguide/vpc-cidr-blocks.html
+    quote: "You can't specify the following CIDR blocks for your VPCs:"
+    checked: 2026-12-26
+  network_boundary:
+    url: https://docs.aws.amazon.com/vpc/latest/userguide/vpc-cidr-blocks.html
+    quote: If you create a VPC using a command line tool or the Amazon EC2 API, the CIDR block is automatically modified to its canonical form.
+    checked: 2026-12-26
+  networks_overlap:
+    url: https://docs.aws.amazon.com/vpc/latest/peering/vpc-peering-basics.html
+    quote: You cannot create a VPC peering connection between VPCs that have matching or overlapping IPv4 or IPv6 CIDR blocks.
+    checked: 2026-12-26
+  networks_overlap_hub:
+    url: https://docs.aws.amazon.com/vpc/latest/tgw/tgw-vpc-attachments.html
+    quote: A transit gateway doesn't support routing between VPCs with identical CIDRs, or if a CIDR in a range overlaps a CIDR in an attached VPC.
+    checked: 2026-12-26
+  subnet_network:
+    url: https://docs.aws.amazon.com/vpc/latest/userguide/configure-subnets.html
+    quote: A subnet is a range of IP addresses in your VPC.
+    checked: 2026-12-26
+  subnet_size:
+    url: https://docs.aws.amazon.com/vpc/latest/userguide/subnet-sizing.html
+    quote: The allowed IPv4 CIDR block size for a subnet is between a /28 netmask and /16 netmask.
+    checked: 2026-12-26
+  subnet_outside:
+    url: https://docs.aws.amazon.com/vpc/latest/userguide/create-subnets.html
+    quote: You must specify an IPv4 CIDR block for the subnet from the range of your VPC.
+    checked: 2026-12-26
+  subnet_overlap:
+    url: https://docs.aws.amazon.com/vpc/latest/userguide/subnet-sizing.html
+    quote: If you create more than one subnet in a VPC, the CIDR blocks of the subnets cannot overlap.
+    checked: 2026-12-26
+  subnet_boundary:
+    url: https://docs.aws.amazon.com/vpc/latest/userguide/subnet-sizing.html
+    quote: If you create a subnet using a command line tool or the Amazon EC2 API, the CIDR block is automatically modified to its canonical form.
+    checked: 2026-12-26
+  subnet_zone:
+    url: https://docs.aws.amazon.com/vpc/latest/userguide/configure-subnets.html
+    quote: Each subnet must reside entirely within one Availability Zone and cannot span zones.
+    checked: 2026-12-26
+  zone_region:
+    url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/using-regions-availability-zones.html
+    quote: Availability Zones are multiple, isolated locations within each Region.
+    checked: 2026-12-26
+  gateway_place:
+    url: https://docs.aws.amazon.com/vpc/latest/userguide/nat-gateway-troubleshooting.html
+    quote: The NAT gateway must be in a public subnet with a route table that routes internet traffic to an internet gateway.
+    checked: 2026-12-26
+  no_way_out:
+    url: https://docs.aws.amazon.com/vpc/latest/userguide/vpc-nat-gateway.html
+    quote: Instances in private subnets can connect to the internet through a public NAT gateway
+    checked: 2026-12-26
+  route_target:
+    url: https://docs.aws.amazon.com/vpc/latest/userguide/subnet-route-tables.html
+    quote: Each route in a table specifies a destination and a target.
+    checked: 2026-12-26
+  acl_number:
+    url: https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_CreateNetworkAclEntry.html
+    quote: Positive integer from 1 to 32766.
+    checked: 2026-12-26
+  acl_default:
+    url: https://docs.aws.amazon.com/vpc/latest/userguide/vpc-network-acls.html
+    quote: If you don't explicitly associate a subnet with a network ACL, the subnet is automatically associated with the default network ACL.
+    checked: 2026-12-26
+  acl_answers:
+    url: https://docs.aws.amazon.com/vpc/latest/userguide/custom-network-acl.html
+    quote: In practice, to cover the different types of clients that might initiate traffic to public-facing instances in your VPC, you can open ephemeral ports 1024-65535.
+    checked: 2026-12-26
+  acl_order:
+    url: https://docs.aws.amazon.com/vpc/latest/userguide/nacl-rules.html
+    quote: As soon as a rule matches traffic, it's applied regardless of any higher-numbered rule that might contradict it.
+    checked: 2026-12-26
+  group_needed:
+    url: https://docs.aws.amazon.com/vpc/latest/userguide/vpc-security-groups.html
+    quote: A security group controls the traffic that is allowed to reach and leave the resources that it is associated with.
+    checked: 2026-12-26
+  group_in:
+    url: https://docs.aws.amazon.com/vpc/latest/userguide/security-group-rules.html
+    quote: Therefore, no inbound traffic is allowed until you add inbound rules to the security group.
+    checked: 2026-12-26
+  group_out:
+    url: https://docs.aws.amazon.com/vpc/latest/userguide/security-group-rules.html
+    quote: You can remove the rule and add outbound rules that allow specific outbound traffic only.
+    checked: 2026-12-26
+  group_out_none:
+    url: https://docs.aws.amazon.com/vpc/latest/userguide/security-group-rules.html
+    quote: If your security group has no outbound rules, no outbound traffic is allowed.
+    checked: 2026-12-26

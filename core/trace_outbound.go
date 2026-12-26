@@ -45,7 +45,6 @@ func outboundNetwork(l *stepList, ir *IR, caller Node, protocol string, port int
 		placements = append(placements, hopPlacement{source: s, steps: outboundSteps(ir, caller.ID, s, srcSG, protocol, port, l.prov)})
 	}
 	l.steps = append(l.steps, agreeOnPlacements(placements, caller.ID, "")...)
-	l.checkRanges(ir, caller.ID)
 	if l.stopped() {
 		return
 	}
@@ -129,6 +128,9 @@ func crossNATSubnets(l *stepList, ir *IR, gatewayID, callerSubnet, protocol stri
 	const step, operation = "nacl_nat_subnet", "evaluate the network ACL of the NAT gateway's own subnet, in and out"
 	subnets, _ := placedSubnets(ir, gatewayID) // natLeadsOut has read it
 	for _, s := range subnets {
+		if l.checkRanges(ir, s); l.stopped() {
+			return
+		}
 		acl, ok := ResolveSubnetNACL(ir.Nodes, ir.Edges, s)
 		if !ok {
 			l.add(step, s, operation, TraceNotAssessable, acl.unknownNACL(s)+", and "+gatewayID+" is there", natACLRule)
@@ -160,12 +162,14 @@ func crossNATSubnets(l *stepList, ir *IR, gatewayID, callerSubnet, protocol stri
 		}
 		l.add(step, acl.Profile.NACLID, operation, TraceAllow, "the network ACL of "+s+", where "+gatewayID+" is, lets the request and its answer through"+assumed, natACLRule)
 	}
-	l.checkRanges(ir, gatewayID)
 }
 
 // leaveSubnet checks what every request to an address outside the design's subnets crosses on the way out: the network
 // ACL of the subnet it leaves, and the source's security groups. It stops at the first that does not let it through.
 func leaveSubnet(l *stepList, ir *IR, sourceID, subnetID string, srcSG SGProfile, protocol string, port int) {
+	if l.checkRanges(ir, subnetID); l.stopped() {
+		return
+	}
 	// NACL: the outbound rule on the source subnet, and the stateless return leg.
 	srcRes, hasNACL := ResolveSubnetNACL(ir.Nodes, ir.Edges, subnetID)
 	if !hasNACL {

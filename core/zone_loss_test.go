@@ -731,6 +731,7 @@ func TestZoneLoss_JourneyThroughWhatIsLeft(t *testing.T) {
 		ir := buildFlowTestIR(true, true)
 		setSubnetAZ(ir, "subnetA", zoneA)
 		setSubnetAZ(ir, "subnetB", zoneB)
+		setAttr(ir, "subnetA", "cidr_block", "10.0.1.0/25") // subnet d has the other half of what the database lets in
 		markSettings(ir)
 		for _, s := range others {
 			n := rt(s.id, core.NodeTypeNetworkBoundary)
@@ -782,6 +783,7 @@ func TestZoneLoss_ParallelMembersAndFallbackInAnotherZone(t *testing.T) {
 	ir := buildFlowTestIR(true, true)
 	setSubnetAZ(ir, "subnetA", zoneA)
 	setSubnetAZ(ir, "subnetB", zoneB) // the database
+	setAttr(ir, "subnetA", "cidr_block", "10.0.1.0/25")
 	c := rt("subnetC", core.NodeTypeNetworkBoundary)
 	c.RawAttributes = map[string]any{"cidr_block": "10.0.1.128/25", "network_role": "subnet", "availability_zone": zoneC}
 	ir.Nodes = append(ir.Nodes, c, rtCapable("app2", core.NodeTypeCompute, core.CapabilityRequestSimulation))

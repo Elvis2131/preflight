@@ -2,6 +2,8 @@ package generate
 
 import (
 	"cmp"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/hashicorp/hcl/v2/hclwrite"
@@ -35,6 +37,14 @@ var serviceStructure = map[string]structure{
 		// RDS references its subnet group by name (golden/aws/rds.tf), not by ID.
 		if to := c.sole(n, core.EdgeTypeContainedIn, "aws_db_subnet_group"); to != "" {
 			c.refAttr(res, c.addrs[n.ID], "db_subnet_group_name", to, "name")
+		} else if subnets := c.outgoing(n, core.EdgeTypeContainedIn, "aws_subnet"); len(subnets) > 0 {
+			// A database that lies in subnets on the drawing. AWS takes them through a group, so it gets one.
+			group := name + "_subnets"
+			for slices.Contains(slices.Collect(maps.Values(c.addrs)), "aws_db_subnet_group."+group) {
+				group += "_2"
+			}
+			res.SetAttributeTraversal("db_subnet_group_name", attrRef("aws_db_subnet_group."+group, "name"))
+			c.refList(c.companion("aws_db_subnet_group", group), "aws_db_subnet_group."+group, "subnet_ids", subnets, true)
 		}
 		c.refList(res, c.addrs[n.ID], "vpc_security_group_ids", c.outgoing(n, core.EdgeTypeDependsOn, "aws_security_group"), false)
 	},

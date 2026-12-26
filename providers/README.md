@@ -6,9 +6,10 @@ Everything Preflight knows about a cloud is data in this folder, not code.
 |---|---|
 | `<cloud>/*.yaml` | How a Terraform resource maps onto the model: its type, its attributes, how it fails |
 | `<cloud>/services/*.yaml` | What a service can connect to and how calls reach it, with a citation for every fact |
+| `<cloud>/network/*.yaml` | The rules of the network itself: regions and zones, sizes of ranges, where each service stands, and the words behind every problem |
 | `aws/candidates/*.yaml` | Ideas for service records, written by a program. Nothing reads them but people |
 
-This page is about the second kind. It is for the person writing a service record. The decisions behind it are
+This page is about the second kind, and "The network itself" about the third. It is for the person writing a service record. The decisions behind it are
 [ADR-009](../docs/adr/ADR-009-connection-policy-and-evidence.md) (what counts as evidence),
 [ADR-010](../docs/adr/ADR-010-service-catalogue.md) (the catalogue) and
 [ADR-012](../docs/adr/ADR-012-calls-to-provider-addresses.md) (services called at an address the cloud runs).
@@ -101,6 +102,7 @@ identities:
   - id: example_store
     name: Example Store
     also_called: [object storage]       # other or older names: a quote may use them, and people may search for them
+    searched_as: [bucket]               # words people search with that are not its names: no quote rests on them
   - id: example_metrics
     name: Example Metrics
   - id: example_directory
@@ -267,6 +269,10 @@ connections:
     opened_by: source
     sent_by: customer_code
     conditions: []
+    example_port:                       # optional; the port in the page's own example, offered to a person who is asked for one
+      number: 8000
+      sources:
+        - {url: https://docs.example.test/database/sql, quote: This example calls a web service on port 8000., checked: 2026-01-15}
     sources:
       - {url: https://docs.example.test/database/sql, quote: The function can call web services such as HTTPS endpoints., checked: 2026-01-15}
 
@@ -505,8 +511,25 @@ own_name:                               # which calls an address endpoint takes
   - {url: https://docs.example.test/network/private, quote: With private names on the usual name leads to the endpoint., checked: 2026-01-15}
 name_lookup:                            # what a network needs before names in it lead to a private endpoint
   - {url: https://docs.example.test/network/private, quote: Turn on host names in your network to use private names., checked: 2026-01-15}
+one_per_table:                          # a route table takes one route endpoint for a service
+  - {url: https://docs.example.test/network/private, quote: A route table takes one endpoint for each service., checked: 2026-01-15}
+one_per_zone:                           # an address endpoint takes one subnet in a zone
+  - {url: https://docs.example.test/network/private, quote: Choose one subnet in each zone., checked: 2026-01-15}
 policy:                                 # what an endpoint without a policy of its own lets through
   - {url: https://docs.example.test/network/private, quote: An endpoint without a policy gives full access., checked: 2026-01-15}
+endpoint_words:                         # what people read when they add a private endpoint; no answer rests on it but the name
+  called: private endpoint              # what the cloud calls it, for sentences such as "through the private endpoint"
+  route:                                # leave a kind out if the cloud does not have it
+    called: route endpoint
+    says: It is a route in a route table. Example does not charge for it.
+    but: Calls from outside the network cannot use it.          # what it cannot do; optional
+    sources:
+      - {url: https://docs.example.test/network/private, quote: There is no charge for a route endpoint., checked: 2026-01-15}
+  address:
+    called: address endpoint
+    says: It is an address in one subnet per zone. Example charges for every hour.
+    sources:
+      - {url: https://docs.example.test/network/private, quote: You pay for every hour of an address endpoint., checked: 2026-01-15}
 endpoint_names:                         # the page that lists every endpoint name, and what stands before a name there
   url: https://docs.example.test/network/private-names
   prefix: test.example.
@@ -528,9 +551,11 @@ services:
         endpoint_page: https://docs.example.test/worker/private     # lists the endpoint name; leave out if endpoint_names does
         only_for: [store_reader]        # mechanisms of this service whose calls go here, and no others
         not_enough:                     # what else a call needs; shown to users after "is not enough by itself:"
-          because: the files themselves come from Example Store, which needs a way of its own
+          because: the list of files comes from Example Worker, which needs a way of its own
+          service: example_worker       # the service that names, when it is in services: Preflight then checks the way there too
+          endpoint: route               # and the kind of endpoint the page asks for there. Leave both out if nobody knows
           sources:
-            - {url: https://docs.example.test/worker/private, quote: Workers also need a way to Example Store., checked: 2026-01-15}
+            - {url: https://docs.example.test/worker/private, quote: Files also need a route endpoint for the worker., checked: 2026-01-15}
         checked: 2026-01-15
     other_names: [worker-admin]         # names of parts nobody worked out: an endpoint for one gives "could not check"
     other_names_on:                     # more of them, on pages other than endpoint_names
@@ -562,6 +587,23 @@ outside_network:                        # services the cloud runs outside your n
 `outside_network` is for the drawing: a service in it that is dropped on a subnet comes to lie beside the network, with
 the reason. No answer about a design rests on it. A service that is in subnets with one setting and not with another
 does not belong here, and about a service that is not here nothing is claimed: it can be placed in a subnet.
+
+## The network itself
+
+`<cloud>/network/` holds what `core/design_problems.go` needs to find what is wrong with a network and to offer a repair.
+The rules are in core and name no cloud. The numbers, the names and the words are here.
+
+| File | What it says |
+|---|---|
+| `regions.yaml` | Every region with its zones. `zones_note` is shown to people and says what the page leaves open: AWS gives letters to each account by itself |
+| `parts.yaml` | Which services are the VPC, the subnet, the route table and so on, the sizes a range can have, how many addresses the cloud keeps, the ranges it takes no network in (`refused`), and those that are only offered when nothing else is free (`avoided`) |
+| `places.yaml` | Which subnets a service is put into when it is dropped, in how many zones it has to be, and whether it can be outside a subnet. The first entry that fits counts |
+| `one_network.yaml` | Which services have all their subnets in one VPC. What may stand in several, and what the pages say nothing about, is not in it |
+| `rules.yaml` | One quote for every kind of problem. The keys are core's, and the loader refuses a missing or an unknown one |
+
+`tier` and `everywhere` in `places.yaml` are advice of ours about where people put such things. Whatever a problem rests
+on (`zones`, `needed`) has a source. A quote that is marked `unconfirmed` takes its fact out: a problem without a
+confirmed page is advice and never "has to be fixed", and a repair that rested on it is not offered.
 
 ## When a page changes
 

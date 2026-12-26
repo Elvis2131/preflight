@@ -38,6 +38,12 @@ func TestDeriveSubnetFacts_FromTheTemplateShapedIR(t *testing.T) {
 	if f := got["orphan"]; f.Visibility != core.SubnetVisibilityUnknown || f.Reason == "" {
 		t.Errorf("orphan (no route table) = %+v, want not_assessable with a reason — never defaulted to private", f)
 	}
+	if f := got["closed"]; f.Visibility != core.SubnetIsolated || f.Reason == "" {
+		t.Errorf("closed (its route table has no route) = %+v, want isolated", f)
+	}
+	if f := got["unread"]; f.Visibility != core.SubnetVisibilityUnknown {
+		t.Errorf("unread (its route table has a route nobody could read) = %+v, want not_assessable", f)
+	}
 	if _, isSubnet := got["vpc"]; isSubnet {
 		t.Errorf("a VPC is not a subnet: %+v", got["vpc"])
 	}
@@ -47,7 +53,8 @@ func TestDeriveSubnetFacts_FromTheTemplateShapedIR(t *testing.T) {
 }
 
 // buildRouteIR: a VPC; subnet "pub" (route table with a route to an IGW), subnet "priv"
-// (route table with a route to a NAT), subnet "orphan" (no route table).
+// (route table with a route to a NAT), subnet "orphan" (no route table), subnet "closed" (route table without a route)
+// and subnet "unread" (route table with a route that could not be read).
 func buildRouteIR() *core.IR {
 	prov := syntheticProv()
 	node := func(id string, attrs map[string]any) core.Node {
@@ -60,6 +67,10 @@ func buildRouteIR() *core.IR {
 		node("pub", map[string]any{"cidr_block": "10.0.1.0/24", "availability_zone": "eu-west-1a"}),
 		node("priv", map[string]any{"cidr_block": "10.0.2.0/24", "availability_zone": "eu-west-1b"}),
 		node("orphan", map[string]any{"cidr_block": "10.0.3.0/24", "availability_zone": "eu-west-1c"}),
+		node("closed", map[string]any{"cidr_block": "10.0.4.0/24", "availability_zone": "eu-west-1a"}),
+		node("unread", map[string]any{"cidr_block": "10.0.5.0/24", "availability_zone": "eu-west-1b"}),
+		node("rt-closed", map[string]any{"network_role": "route_table"}),
+		node("rt-unread", map[string]any{"network_role": "route_table", core.UnresolvedInputsAttr: []string{core.AffectsRoutes + ": route[0].gateway_id"}}),
 		node("rt-pub", nil), node("rt-priv", nil), node("igw", nil), node("nat", nil),
 	}
 	e := func(id string, t core.EdgeType, from, to string, raw map[string]any) core.Edge {
@@ -68,6 +79,8 @@ func buildRouteIR() *core.IR {
 	return &core.IR{SchemaVersion: "1.4.0", VersionNumber: 1, VersionHash: "h", Nodes: nodes, Edges: []core.Edge{
 		e("c1", core.EdgeTypeContainedIn, "pub", "vpc", nil), e("c2", core.EdgeTypeContainedIn, "priv", "vpc", nil), e("c3", core.EdgeTypeContainedIn, "orphan", "vpc", nil),
 		e("a1", core.EdgeTypeDependsOn, "pub", "rt-pub", nil), e("a2", core.EdgeTypeDependsOn, "priv", "rt-priv", nil),
+		e("c4", core.EdgeTypeContainedIn, "closed", "vpc", nil), e("c5", core.EdgeTypeContainedIn, "unread", "vpc", nil),
+		e("a3", core.EdgeTypeDependsOn, "closed", "rt-closed", nil), e("a4", core.EdgeTypeDependsOn, "unread", "rt-unread", nil),
 		e("r1", core.EdgeTypeRoutesTo, "rt-pub", "igw", map[string]any{"destination_cidr": "0.0.0.0/0", "target_kind": "internet_gateway"}),
 		e("r2", core.EdgeTypeRoutesTo, "rt-priv", "nat", map[string]any{"destination_cidr": "0.0.0.0/0", "target_kind": "nat_gateway"}),
 	}}

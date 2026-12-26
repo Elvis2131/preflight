@@ -82,7 +82,7 @@ await answer.locator("summary").click();
 check("the pages behind the answer are quoted", await answer.locator(".connection-pages li").count() > 1 && (await answer.locator(".connection-pages li").first().innerText()).startsWith("“"));
 await choose("routes_to", "replication");
 check("the arrow is drawn", await edges().count() === 1 && (await saved()).edges[0].purpose === "replication");
-check("with the warning on it", await says(mark("warning"), "No documented way"));
+check("with the warning on it", await says(mark("warning"), "Undocumented"));
 check("an icon and words, not the colour alone", await mark("warning").locator("svg").count() === 1);
 check("the arrow is named for a screen reader", /Amazon RDS to Amazon DynamoDB.*No documented way/.test(await edges().first().getAttribute("aria-label")));
 const counts = page.getByTestId("canvas-count");
@@ -101,7 +101,7 @@ check("a setting that matters can be stated right there", await says(answer, "Co
 check("the arrow follows: not a warning, not clean", await mark("unchecked").getAttribute("aria-label") === "Couldn't check" && await mark("warning").count() === 0);
 check("the keyboard stays on the setting while the answer changes", await engine.evaluate((e) => e === document.activeElement));
 await engine.selectOption("mysql");
-check("and back", await says(mark("warning"), "No documented way"));
+check("and back", await says(mark("warning"), "Undocumented"));
 await meaning.selectOption("depends_on");
 check("changing the type does not keep a purpose that no longer fits", (await saved()).edges[0].purpose === undefined && (await saved()).edges[0].type === "depends_on");
 await page.waitForFunction(() => document.querySelectorAll(".arrow-mark").length === 0);
@@ -119,10 +119,9 @@ await accept.getByLabel("Why is it fine?").fill("A nightly copy job is planned."
 await accept.getByRole("button", { name: "Accept warning" }).click();
 check("a design that was never tested has to be tested first", await says(accept.getByRole("alert"), "Test the design first"));
 await accept.getByRole("button", { name: "Test the design and accept" }).click();
-check("what the test needs is said plainly", await says(accept.getByRole("alert"), "To accept a warning, the workload needs a name and a region first.") && !INTERNAL.test(await accept.innerText()), await accept.innerText());
+check("what the test needs is said plainly", await says(accept.getByRole("alert"), "A warning can be accepted once the design is more complete.") && !INTERNAL.test(await accept.innerText()), await accept.innerText());
 check("nothing was accepted meanwhile", await mark("accepted").count() === 0);
-await accept.getByRole("button", { name: "Open Workload" }).click();
-check("and the workload opens from there", await dialog.count() === 0 && await page.locator(".workload-drawer").count() === 1);
+await page.keyboard.press("Escape");
 
 // --- The same arrow in a design that can be tested: accept, see who and why, withdraw.
 await loadTemplate(page, "three-tier-vpc");
@@ -163,7 +162,7 @@ await mark("accepted").click();
 await accepted.getByRole("button", { name: "Withdraw" }).click();
 check("withdrawing brings the warning back", await dialog.getByRole("button", { name: "Accept this warning…" }).waitFor({ timeout: 3000 }).then(() => true, () => false));
 await page.keyboard.press("Escape");
-check("on the arrow as well", await says(mark("warning"), "No documented way") && await mark("accepted").count() === 0);
+check("on the arrow as well", await says(mark("warning"), "Undocumented") && await mark("accepted").count() === 0);
 
 // --- Not supported: red, and nothing to accept.
 page.once("dialog", (d) => d.accept());
@@ -202,13 +201,38 @@ await page.getByLabel("Search AWS services").fill("sqs");
 await page.locator('[data-service="aws_sqs_queue"]').focus();
 await page.keyboard.press("Enter");
 const queue = await nodeOf("aws_sqs_queue");
-await page.locator(".inspector-panel").getByLabel("Connect to").selectOption(fn);
+const connectTo = page.locator(".inspector-panel").getByLabel("Connect to");
+await connectTo.focus();
+await connectTo.selectOption(fn);
+await page.getByTestId("connected").filter({ hasText: "Amazon SQS is connected to AWS Lambda." }).waitFor({ state: "attached" });
+check("an arrow from the settings leaves the keyboard where it was", await page.evaluate(() => document.activeElement?.closest("label")?.textContent.startsWith("Connect to")));
+const drawn = (await saved()).edges.find((e) => e.from === queue && e.to === fn);
+check("an arrow that works is drawn without a question", !!drawn && await dialog.count() === 0);
+await page.locator(`.react-flow__edge[data-id="${drawn.id}"]`).focus();
+await page.keyboard.press("Enter");
+await dialog.waitFor();
+check("who asks is said, not that the arrow is the wrong way round", await meaning.locator("option", { hasText: "Requests: AWS Lambda asks Amazon SQS" }).waitFor({ state: "attached", timeout: 3000 }).then(() => true, () => false), await meaning.innerText());
+await page.keyboard.press("Escape");
+await page.getByLabel("Close service settings").click();
+
+// --- Two databases of a kind: it may as well be a copy, and that is another connection. So this one is asked.
+await drop("managed_database", "aws_db_instance", 250, 520);
+await drop("managed_database", "aws_db_instance", 640, 640);
+const [main, copy] = await page.locator('.react-flow__node:has([data-service-id="aws_db_instance"])').evaluateAll((all) => all.map((n) => n.dataset.id));
+await page.locator(`.react-flow__node[data-id="${main}"]`).focus();
+await page.keyboard.press("Enter");
+check("the second one of a kind has a name of its own", (await page.locator(`.react-flow__node[data-id="${copy}"]`).innerText()).includes("Amazon RDS 2") && !(await page.locator(`.react-flow__node[data-id="${main}"]`).innerText()).includes("Amazon RDS 2"));
+await page.locator(".inspector-panel").getByLabel("Connect to").selectOption({ label: "Amazon RDS 2" });
 await dialog.waitFor();
 check("the first suggestion has the keyboard", await page.waitForFunction(() => document.activeElement?.getAttribute("data-connection-type")).then(() => true, () => false));
-check("who asks is said, not that the arrow is the wrong way round", (await dialog.innerText()).includes("Requests: AWS Lambda asks Amazon SQS"));
 await page.keyboard.press("Enter");
-check("Enter draws it", (await saved()).edges.some((e) => e.from === queue && e.to === fn));
-await page.getByLabel("Close service settings").click();
+check("Enter draws it", await page.waitForFunction(() => !document.querySelector("dialog[open]")).then(() => true, () => false) && (await saved()).edges.some((e) => e.from === main && e.to === copy));
+for (const id of [main, copy]) {
+  await page.locator(`.react-flow__node[data-id="${id}"]`).focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Delete");
+  await page.waitForTimeout(300);
+}
 
 // --- No server: never a clean arrow, and still nothing refused.
 await page.route("**/canvas/derive", (route) => route.abort());

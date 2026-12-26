@@ -1,6 +1,6 @@
 // Where a service lies on the drawing is where it runs. Real drags with the mouse: into a subnet, across two, out again,
 // with a word before the drop and one line with Undo after it. Being inside something is never a line, on any step.
-import { open, check, done, mode, drop, select, connect, tool, fit, loadTemplate, testDesign } from "./lib.mjs";
+import { UI, open, openAsProject, breakIt, project, check, done, mode, drop, select, connect, tool, fit, loadTemplate, testDesign } from "./lib.mjs";
 
 const { page, close } = await open();
 const card = (id) => page.locator(`.react-flow__node[data-id="${id}"]`);
@@ -45,7 +45,8 @@ const add = async (type, service, x, y, name) => {
 
 const vpc = await add("network_boundary", "aws_vpc", 80, 60, "Shop network");
 const zoneA = await add("network_boundary", "aws_subnet", 110, 130, "App zone A");
-check("a subnet dropped on a VPC belongs to it, and one line says so", / is now in Shop network\.$/.test(fresh) && placesOf(await read(), zoneA)[0] === vpc, fresh);
+// The server fills in what a drop needs, so the line says what it got (47-network-help has more of that).
+check("a subnet dropped on a VPC belongs to it, and one line says what it got", fresh === "Subnet gets 10.0.0.0/24 in eu-west-1a." && placesOf(await read(), zoneA)[0] === vpc, fresh);
 const zoneB = await add("network_boundary", "aws_subnet", 400, 130, "App zone B");
 const app = await add("compute", "aws_instance", 900, 200, "Shop app");
 check("a service beside the boxes is in none", placesOf(await read(), app).length === 0);
@@ -91,10 +92,11 @@ check("Undo in the line puts it back", placesOf(await read(), app).join() === zo
 await select(page, app);
 await closeSettings();
 await card(app).focus();
-for (let i = 0; i < 40 && await said() !== "Shop app is no longer in App zone A."; i++) { await page.keyboard.press("Shift+ArrowDown"); await page.waitForTimeout(30); }
+// Ten to a press with Shift, so twice as many presses as when it was twenty.
+for (let i = 0; i < 80 && await said() !== "Shop app is no longer in App zone A."; i++) { await page.keyboard.press("Shift+ArrowDown"); await page.waitForTimeout(30); }
 check("the arrow keys take it out as well", placesOf(await read(), app).length === 0, await said());
 await card(app).focus();
-for (let i = 0; i < 40 && await said() !== "Shop app is now in App zone A."; i++) { await page.keyboard.press("Shift+ArrowUp"); await page.waitForTimeout(30); }
+for (let i = 0; i < 80 && await said() !== "Shop app is now in App zone A."; i++) { await page.keyboard.press("Shift+ArrowUp"); await page.waitForTimeout(30); }
 check("and back in", placesOf(await read(), app).join() === zoneA, await said());
 await page.waitForTimeout(700);
 [a, at] = [await box(zoneA), await box(app)];
@@ -149,7 +151,8 @@ await page.waitForTimeout(150);
 hints = await page.locator(".drop-hint").allInnerTexts();
 await page.mouse.up();
 await page.waitForTimeout(400);
-check("a service from the library is announced and placed the same way", hints.join() === "Into App zone B" && / is now in App zone B\.$/.test(await said()), `${hints} / ${await said()}`);
+// A cache runs in a subnet of every zone: it stays where it was dropped, and the server adds the other one.
+check("a service from the library is announced and placed the same way", hints.join() === "Into App zone B" && await said() === "Amazon ElastiCache is in App zone A and App zone B.", `${hints} / ${await said()}`);
 await page.getByPlaceholder("Search AWS services").fill("");
 await offer.getByRole("button", { name: "Undo" }).click();
 await page.waitForTimeout(300);
@@ -235,12 +238,9 @@ await testDesign(page);
 check("nor has Test", !await inside() && !/placed inside|contained_in/i.test(await page.locator("body").innerText()));
 await mode(page, "failure_lab");
 check("nor has See what breaks", !await inside());
-const lab = page.getByTestId("failure-lab"), subnets = () => page.locator('.network-box[data-container="aws_subnet"]').evaluateAll((all) => all.map((b) => [b.offsetWidth, b.offsetHeight]).join("|"));
+const subnets = () => page.locator('.network-box[data-container="aws_subnet"]').evaluateAll((all) => all.map((b) => [b.offsetWidth, b.offsetHeight]).join("|"));
 const sizes = await subnets();
-await lab.getByTestId("fault-kind").selectOption("zone_loss");
-await lab.getByTestId("fault-target").selectOption({ label: "eu-west-1b" });
-await lab.getByTestId("add-fault").click();
-await lab.getByTestId("run-scenario").click();
+await breakIt(page, "Lose zone eu-west-1b");
 await page.locator(".network-box .node-sim-state").nth(2).waitFor({ timeout: 5000 }).catch(() => {});
 check("a subnet of a lost zone says so and stays the box it was", await page.locator(".network-box .node-sim-state").count() === 3 && await subnets() === sizes, `${await page.locator(".network-box .node-sim-state").count()} of them, ${sizes} -> ${await subnets()}`);
 await mode(page, "design");
@@ -250,7 +250,11 @@ check("the choice holds for the next design", await show.getAttribute("aria-pres
 await page.reload();
 await page.waitForTimeout(900);
 check("and after a reload", await show.getAttribute("aria-pressed") === "false");
-
+// The design is still there after a reload, and the next part begins with an empty one.
+await page.goto(`${UI}/#/project/${await project()}`);
+await page.getByTestId("canvas-count").getByText("0 services").waitFor();
+await page.waitForTimeout(600);
+check("and in the next project", await show.getAttribute("aria-pressed") === "false");
 
 // ---- a box that comes while the network is hidden -----------------------------------------------------------------------------------
 const first = await drop(page, "network_boundary", "aws_vpc", 300, 260);
@@ -273,6 +277,48 @@ for (const n of drawnNow.nodes.filter((n) => n.type !== "network_boundary" && n.
 check("a VPC that is added shows the network with every service in its subnets", await show.getAttribute("aria-pressed") === "true" && lies.filter(([, , says]) => says).length >= 2 && lies.every(([, is, says]) => !says || is === says), JSON.stringify(lies));
 check("and stands beside it, with nothing else changed in the design", JSON.stringify(drawnNow.nodes.filter((n) => n.id !== second)) === JSON.stringify(doc.nodes) && JSON.stringify(drawnNow.edges) === JSON.stringify(doc.edges)
   && (await Promise.all((await page.locator(".react-flow__node:not([data-id^='traffic-display'])").evaluateAll((all) => all.map((e) => e.dataset.id))).filter((id) => id !== second).map(box))).every((o) => { return o.x + o.width <= lastBox.x || o.x >= lastBox.x + lastBox.width || o.y + o.height <= lastBox.y || o.y >= lastBox.y + lastBox.height; }));
+
+// ---- a click in the library adds a service, as Enter does --------------------------------------------------------------------------
+{
+const node = (id, type, service_id, label, capability = {}) => ({ id, type, service_id, label, capability });
+await openAsProject(page, { nodes: [node("net", "network_boundary", "aws_vpc", "Click network", { cidr_block: "10.0.0.0/16" }),
+  node("one", "network_boundary", "aws_subnet", "Click A", { cidr_block: "10.0.0.0/24", availability_zone: "eu-west-1a" }),
+  node("two", "network_boundary", "aws_subnet", "Click B", { cidr_block: "10.0.1.0/24", availability_zone: "eu-west-1b" })],
+edges: [{ id: "one-net", from: "one", to: "net", type: "contained_in" }, { id: "two-net", from: "two", to: "net", type: "contained_in" }] });
+if (await show.getAttribute("aria-pressed") === "false") { await show.click(); await page.waitForTimeout(500); }
+const search = page.getByTestId("library-search"), inLibrary = page.locator('[data-service="aws_instance"]');
+const servers = () => page.locator('.react-flow__node-golden:has([data-service-id="aws_instance"])').evaluateAll((all) => all.map((e) => e.dataset.id));
+await search.fill("ec2");
+check("the line under the search says that a click adds it too", (await page.locator(".library-drag-hint").innerText()) === "Press Enter to add Amazon EC2, or click the one you want.", await page.locator(".library-drag-hint").innerText());
+await select(page, "two");
+await inLibrary.click();
+await page.waitForTimeout(500);
+let placed = await servers();
+check("a click adds the service to the subnet that is selected", placed.length === 1 && placesOf(await read(), placed[0]).join() === "two", JSON.stringify([placed, await said()]));
+check("with the line that says so, and its settings", /^Amazon EC2 is .*Click B/.test(await said()) && await settings.isVisible(), await said());
+await offer.getByRole("button", { name: "Undo" }).click();
+await page.waitForTimeout(400);
+check("which takes it back", (await servers()).length === 0);
+await page.locator(".react-flow__pane").click({ position: { x: 40, y: 40 } });
+await inLibrary.dblclick();
+await page.waitForTimeout(600);
+placed = await servers();
+const seen = placed.length === 1 && await box(placed[0]), sight = await page.locator(".react-flow").boundingBox();
+check("a double click adds one, in a subnet the server chooses and in sight", placed.length === 1 && ["one", "two"].includes(placesOf(await read(), placed[0]).join())
+  && seen.x >= sight.x && seen.y >= sight.y && seen.x + seen.width <= sight.x + sight.width && seen.y + seen.height <= sight.y + sight.height, JSON.stringify([placed, seen, sight]));
+await inLibrary.click();
+await page.waitForTimeout(600);
+check("the next click adds another", (await servers()).length === 2, (await servers()).join());
+const from = await inLibrary.boundingBox();
+await page.mouse.move(from.x + 60, from.y + 15);
+await page.mouse.down();
+await page.mouse.move(from.x + 75, from.y + 17, { steps: 4 });
+await page.mouse.up();
+await page.waitForTimeout(400);
+check("a drag that is let go over the library adds nothing", (await servers()).length === 2, (await servers()).join());
+await search.fill("");
+check("without a search the line says both ways", (await page.locator(".library-drag-hint").innerText()) === "Click a service to add it, or drag it to where you want it.", await page.locator(".library-drag-hint").innerText());
+}
 
 await close();
 done("42-placing");

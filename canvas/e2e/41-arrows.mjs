@@ -1,6 +1,6 @@
 // The arrows of a drawing: where they start and end, what they go around, when their words show, and how one is
 // drawn. Everything is measured on the page, for a design made by hand and for every template in each step.
-import { open, check, done, drop, connect, fit, loadTemplate, mode, onArrow, select, testDesign, tool } from "./lib.mjs";
+import { open, check, done, drop, connect, fit, loadTemplate, mode, onArrow, select, testDesign, tool, trafficAndLoad } from "./lib.mjs";
 
 const { page, close } = await open();
 const saved = async () => {
@@ -77,7 +77,7 @@ const dots = (id) => node(id).locator(".arrow-dot");
 const seen = (id) => dots(id).evaluateAll((all) => all.map((d) => Number(getComputedStyle(d).opacity)));
 await away();
 await page.waitForTimeout(250);
-check("a service at rest shows no dots", (await seen(app)).every((o) => o === 0), String(await seen(app)));
+check("before the first arrow a service at rest shows one dot, the one the line on the drawing speaks of", (await seen(app)).filter((o) => o === 1).length === 1 && (await seen(app)).filter((o) => o === 0).length === 3, String(await seen(app)));
 await node(app).hover();
 await page.waitForTimeout(250);
 check("under the mouse it shows a dot on each side", (await seen(app)).length === 4 && (await seen(app)).every((o) => o === 1), String(await seen(app)));
@@ -112,9 +112,12 @@ const where = { "its middle": { x: target.midX, y: target.midY }, "a corner": { 
 for (const [i, side] of ["top", "right", "bottom", "left"].entries()) {
   const [words, to] = Object.entries(where)[i];
   await drag(app, side, to);
-  const asked = await dialog.count() === 1 && (await dialog.getByRole("heading", { level: 2 }).innerText()).includes("Amazon SQS");
-  check(`an arrow starts at the ${side} dot and can be let go at ${words}`, asked);
-  if (asked) await page.keyboard.press("Escape");
+  // It works, so it is drawn without a question. It goes again before the next one.
+  const [arrow, ...more] = (await saved()).edges;
+  check(`an arrow starts at the ${side} dot and can be let go at ${words}`, arrow?.from === app && arrow.to === queue && more.length === 0);
+  await page.locator(`.react-flow__edge[data-id="${arrow.id}"]`).focus();
+  await page.keyboard.press("Enter");
+  await dialog.getByRole("button", { name: "Delete connection" }).click();
 }
 check("the line can be seen while it is drawn", drawnIn);
 const self = await box(app), place = ({ x, y }) => `${x} ${y}`;
@@ -125,6 +128,9 @@ check("letting go on the same service makes nothing", await dialog.count() === 0
 // ---- the sides, and the words ------------------------------------------------------------------------------------
 await connect(page, lb, app);
 await connect(page, app, queue);
+await away();
+await page.waitForTimeout(250);
+check("with an arrow on the drawing, a service at rest shows no dots", (await seen(app)).every((o) => o === 0), String(await seen(app)));
 let doc = await saved();
 const [first, second] = [doc.edges.find((e) => e.from === lb).id, doc.edges.find((e) => e.from === app).id];
 const ends = async (id) => { const { points } = (await picture()).lines.find((l) => l.id === id); return { from: { x: points[0][0], y: points[0][1] }, to: { x: points.at(-1)[0], y: points.at(-1)[1] } }; };
@@ -219,6 +225,15 @@ for (const id of templates) for (const shown of [true, false]) {
   await testDesign(page);
   await away();
   await tidy("after a test");
+  const subnet = page.locator('.react-flow__node:has([data-testid="subnet-badge"])').first();
+  if (await subnet.count()) {
+    await subnet.click({ position: { x: 24, y: 12 } });
+    await away();
+    await page.waitForTimeout(250);
+    const drawFrom = await subnet.locator(".react-flow__handle").evaluateAll((all) => all.filter((d) => getComputedStyle(d).opacity !== "0" && !d.classList.contains("arrow-target")).length);
+    check(`${id}: a chosen subnet shows no dots in a step that draws no arrows`, drawFrom === 0, String(drawFrom));
+  }
+  await trafficAndLoad(page);
   const follow = page.getByTestId("follow-traffic").first();
   if (await follow.count()) {
     await follow.click();
@@ -229,7 +244,7 @@ for (const id of templates) for (const shown of [true, false]) {
   await mode(page, "failure_lab");
   await select(page, await page.locator(".react-flow__node:has(.service-node)").nth(1).getAttribute("data-id"));
   const answered = page.waitForResponse((r) => r.url().endsWith("/simulate"));
-  await page.getByRole("button", { name: "Kill selected service" }).click();
+  await page.getByTestId("failures").locator("button").first().click();
   await answered;
   await page.waitForTimeout(3000);
   await tidy("after a fault");

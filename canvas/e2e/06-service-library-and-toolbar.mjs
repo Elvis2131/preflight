@@ -37,6 +37,21 @@ check("a service that AWS has ended is still found, and says so with the page", 
 check("a screen reader hears it with the service", await mesh.evaluate((el) => document.getElementById(el.getAttribute("aria-describedby"))?.textContent) === "AWS ended this service on September 30, 2026.");
 await search.fill("no-such-aws-service");
 check("search explains an empty result", await page.getByText("No service matches.").isVisible());
+await search.press("Enter");
+check("and Enter adds nothing then", await page.locator(".react-flow__node-golden").count() === 0);
+await search.fill("");
+await search.press("Enter");
+check("nor without a word", await page.locator(".react-flow__node-golden").count() === 0);
+const tops = await page.locator(".service-library").evaluate((el) => [["search", '[data-testid="library-search"]'], ["groups", '[data-testid="service-palette"]'], ["templates", '[data-testid="template-picker"]'], ["counts", '[data-testid="library-coverage"]']].map(([what, at]) => [what, el.querySelector(at).getBoundingClientRect().top]).sort((a, b) => a[1] - b[1]).map(([what]) => what).join());
+check("what is used most stands first: the search, the services, then the templates and the numbers", tops === "search,groups,templates,counts", tops);
+await search.fill("load balancer");
+check("the line under the search says what Enter adds", (await page.locator(".library-drag-hint").innerText()) === "Press Enter to add Elastic Load Balancing, or click the one you want.", await page.locator(".library-drag-hint").innerText());
+await search.press("Enter");
+await page.locator('.react-flow__node-golden:has([data-service-id="aws_lb"])').waitFor();
+check("Enter adds it, and the next word can be typed at once", await search.evaluate((el) => el === document.activeElement && el.selectionStart === 0 && el.selectionEnd === el.value.length));
+await page.locator(".react-flow__node-golden").first().focus(); // it is chosen, and Enter would go to its settings
+await page.keyboard.press("Delete");
+await page.locator(".react-flow__node-golden").waitFor({ state: "detached" });
 await search.fill("");
 
 check("what AWS has ended stands after the services that go on", await library.locator('[data-ended="true"]').evaluateAll((notes) => notes.length >= 6 && notes.every((n) => {
@@ -78,14 +93,15 @@ check("real provider identities are preserved", document.nodes.some((n) => n.ser
 check("a service Preflight only names still says which service it is", document.nodes.some((n) => n.label === "Amazon Bedrock" && n.type === "external_dependency" && n.service_id === "aws_service:bedrock"));
 await tool(page, "canvas-json-toggle");
 
-check("connection type is chosen after drawing, without a global preset", await page.getByTestId("connection-type").count() === 0 && (await page.locator("#connection-guide").innerText()).includes("Drag from a dot on one service to another to draw an arrow."));
+// The hint above the drawing says it while it is the next thing to do, and the line below it otherwise.
+const guides = `${await page.getByTestId("next-step").innerText()} ${await page.locator("#connection-guide").innerText()}`;
+check("connection type is chosen after drawing, without a global preset", await page.getByTestId("connection-type").count() === 0 && guides.split("Drag from a dot on one service to another to draw an arrow.").length === 2, guides);
 const toolbar = page.getByRole("toolbar", { name: "Architecture tools" });
 check("the expanded Infrastructure view is removed", await page.getByTestId("infrastructure-toggle").count() === 0);
-if (await toolbar.getByRole("button", { name: "Workload", exact: true }).getAttribute("aria-pressed") === "false") await toolbar.getByRole("button", { name: "Workload", exact: true }).click();
-await toolbar.getByRole("button", { name: "Workload", exact: true }).click();
-check("Workload toggles the requirements panel", await page.locator(".workload-panel").count() === 0);
-await toolbar.getByRole("button", { name: "Workload", exact: true }).click();
-check("Workload can be reopened", await page.locator(".workload-panel").count() === 1);
+await tool(page, "open-workload");
+check("Traffic and limits opens from More", await page.locator(".workload-panel").count() === 1);
+await page.getByLabel("Close traffic and limits").click();
+check("and closes", await page.locator(".workload-panel").count() === 0);
 
 await loadTemplate(page, "three-tier-vpc");
 check("the template picker loads the main services in a clean architecture view", await page.locator('.react-flow__node-golden').count() === 5 && await page.locator('.react-flow__node[data-id="aws_lb.web"]').count() === 1, JSON.stringify(await page.locator('.react-flow__node-golden').evaluateAll((els) => els.map((el) => el.getAttribute("data-id")))));
@@ -93,7 +109,7 @@ await page.setViewportSize({ width: 1024, height: 800 });
 check("the toolbar fits the smallest supported desktop width", await toolbar.evaluate((el) => el.scrollWidth <= el.clientWidth));
 await toolbar.getByRole("button", { name: "Test design" }).click();
 await page.getByTestId("test-headline").waitFor();
-check("Test design opens Simulate with the results and the design preserved", await page.locator('[data-mode="simulate"]').evaluate((e) => e.classList.contains("active")) && await page.locator('.react-flow__node-golden').count() === 5);
+check("Test design opens the step Test with the results and the design preserved", await page.locator('[data-mode="simulate"]').getAttribute("aria-current") === "step" && await page.locator('.react-flow__node-golden').count() === 5);
 check("authoring controls are hidden during simulation", await page.getByTestId("connection-type").count() === 0);
 
 await close();

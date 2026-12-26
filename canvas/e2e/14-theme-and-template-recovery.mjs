@@ -4,15 +4,18 @@ const { page, close } = await open();
 
 await page.evaluate(() => localStorage.removeItem("preflight-theme"));
 await page.emulateMedia({ colorScheme: "dark" });
+// The switch is an entry of the project's menu, which says what it would do.
+const theme = async (to) => {
+  await page.getByTestId("project-menu").click();
+  await page.getByRole("menuitem", { name: `Switch to ${to} mode` }).click();
+};
 await page.reload();
-await page.getByRole("button", { name: "Switch to light mode" }).waitFor();
+await page.getByTestId("project-menu").waitFor();
 check("first visit respects the system dark theme", await page.locator("html").getAttribute("data-theme") === "dark");
-await page.getByRole("button", { name: "Switch to light mode" }).click();
-await page.getByRole("button", { name: "Switch to dark mode" }).waitFor();
+await theme("light");
 await page.reload();
 check("explicit light choice survives reload and overrides system dark", await page.locator("html").getAttribute("data-theme") === "light");
-await page.getByRole("button", { name: "Switch to dark mode" }).click();
-await page.getByRole("button", { name: "Switch to light mode" }).waitFor();
+await theme("dark");
 await page.reload();
 check("explicit dark choice survives reload", await page.locator("html").getAttribute("data-theme") === "dark");
 
@@ -49,9 +52,9 @@ const textContrast = async (selector) => page.locator(selector).evaluateAll((ele
 const contrastFailures = await textContrast(".library-title h2, .canvas-title, .service-node-body, .inspector-heading h2, .setting-help");
 check("dark canvas and settings text meet 4.5:1 contrast", contrastFailures.length === 0, contrastFailures.join(", "));
 await page.locator(".inspector-panel").getByRole("button", { name: "Close service settings" }).click();
-await page.getByRole("toolbar").getByRole("button", { name: "Workload", exact: true }).click();
-const workloadName = page.locator(".workload-panel").getByLabel("Name", { exact: true });
-await workloadName.fill("theme-persistence-check");
+await openWorkload(page, "targets");
+const typed = page.locator(".workload-panel").getByLabel("Data classification", { exact: true });
+await typed.fill("theme-persistence-check");
 const workloadText = ".workload-panel :is(label, legend, h3, p, button, summary, span, strong)";
 const workloadContrast = await textContrast(workloadText);
 check("dark workload labels including compliance options are readable", workloadContrast.length === 0, workloadContrast.join(", "));
@@ -59,13 +62,13 @@ await openWorkload(page, "traffic");
 const trafficContrast = await textContrast(workloadText);
 check("and so is the traffic and capacity tab", trafficContrast.length === 0, trafficContrast.join(", "));
 await openWorkload(page, "targets");
-await page.getByRole("button", { name: "Switch to light mode" }).click();
-check("theme changes retain edited workload inputs", await workloadName.inputValue() === "theme-persistence-check");
-await page.getByRole("button", { name: "Switch to dark mode" }).click();
+await theme("light");
+check("theme changes retain edited workload inputs", await typed.inputValue() === "theme-persistence-check");
+await theme("dark");
 await mode(page, "simulate");
 await baseline(page);
 check("dark mode preserves real baseline simulations", await page.getByTestId("test-headline").count() === 1);
-await page.getByRole("button", { name: "Switch to light mode" }).click();
+await theme("light");
 check("switching theme preserves simulation results", await page.getByTestId("test-headline").count() === 1);
 
 await close();

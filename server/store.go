@@ -161,6 +161,9 @@ CREATE TABLE IF NOT EXISTS accepted_risks (
 	if err := s.migrateSettings(); err != nil {
 		return err
 	}
+	if err := s.migrateProjects(); err != nil {
+		return err
+	}
 	return s.migrateLocalRuns()
 }
 
@@ -262,14 +265,18 @@ func (s *Store) StoreVersion(v StoredVersion) error {
 	return nil
 }
 
-// Rename gives a stored version the names its drawing has now. Nothing else of a version ever changes: a name decides
-// nothing, so a drawing whose parts were only renamed is the same design.
-func (s *Store) Rename(sessionID string, versionNumber int, labels map[string]string) error {
+// Rename gives a stored version the names its drawing and its project have now. Nothing else of a version ever changes: a
+// name decides nothing, so a drawing whose parts were only renamed is the same design.
+func (s *Store) Rename(sessionID string, versionNumber int, labels map[string]string, workload core.Workload) error {
 	labelsJSON, err := json.Marshal(labels)
 	if err != nil {
 		return fmt.Errorf("server: marshal labels: %w", err)
 	}
-	if _, err := s.db.Exec(`UPDATE versions SET labels_json = ? WHERE session_id = ? AND version_number = ?`, string(labelsJSON), sessionID, versionNumber); err != nil {
+	workloadJSON, err := json.Marshal(workload)
+	if err != nil {
+		return fmt.Errorf("server: marshal workload: %w", err)
+	}
+	if _, err := s.db.Exec(`UPDATE versions SET labels_json = ?, workload_json = ? WHERE session_id = ? AND version_number = ?`, string(labelsJSON), string(workloadJSON), sessionID, versionNumber); err != nil {
 		return fmt.Errorf("server: rename the parts of version %d for session %s: %w", versionNumber, sessionID, err)
 	}
 	return nil

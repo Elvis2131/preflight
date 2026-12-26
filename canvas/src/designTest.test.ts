@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CheckedConnection, CheckedPath, DerivedConnection, DesignTestResponse, HopStatus, JourneyFlowResult } from "./api";
-import { connectionReason, headline, journeyReason, journeyWords, networkWords, pathReason, pathReplay, portIsMissing, portText, withAccepted, worstFirst } from "./designTest";
+import { alongArrows, connectionReason, journeyReason, journeyWords, networkWords, pathReason, pathReplay, portIsMissing, portText, withAccepted, worstFirst } from "./designTest";
 import { plainWords } from "./simulationLabels";
 
 const provenance = { kind: "derived", source: "core/design_check" } as CheckedConnection["provenance"];
@@ -14,51 +14,15 @@ const answer = (status: DesignTestResponse["status"], connections: CheckedConnec
   for (const c of connections) counts[c.status]++;
   return { session_id: "s", version_number: 1, reused_version: false, status, counts, connections, paths: [], not_checked_as_traffic: [], unconnected: [], journeys: [], provenance, ...over };
 };
-const many = (counts: Partial<Record<HopStatus, number>>) => Object.entries(counts).flatMap(([s, n]) => Array.from({ length: n }, () => connection(s as HopStatus)));
 const journey = (over: Partial<JourneyFlowResult>): JourneyFlowResult => ({ JourneyID: "j", Flows: false, Hops: [], ReachedByGroup: [], BlockedAt: "", BlockedReason: "", ...over });
 
-describe("the headline", () => {
-  it("counts in words, problems first", () => {
-    expect(headline(answer("problems_found", many({ no_documented_way: 1, works: 3, could_not_check: 1 }))))
-      .toEqual({ text: "1 connection has no documented way. 3 work. 1 couldn't be checked.", tone: "warn" });
-    expect(headline(answer("problems_found", many({ blocked: 2, not_supported: 1, makes_sense_network_not_checked: 2 }))))
-      .toEqual({ text: "1 connection is not supported. 2 are blocked. 2 make sense, but their network was not checked.", tone: "bad" });
-  });
-  it("is green only when the server says that everything works", () => {
-    expect(headline(answer("all_connections_work", many({ works: 3 })))).toEqual({ text: "All 3 connections work.", tone: "ok" });
-    const everyWorks = many({ works: 3 });
-    for (const [r, words] of [
-      [answer("could_not_check_everything", everyWorks), "Not everything could be checked."],
-      [answer("could_not_check_everything", everyWorks, { journeys: [journey({ NotAssessable: true })] }), "1 traffic path you described couldn't be checked."],
-      [answer("could_not_check_everything", everyWorks, { paths: [{ nodes: ["site", "lb"], status: "makes_sense_network_not_checked", stopped_at: "lb" }] }), "1 path couldn't be checked from start to end."],
-      [answer("could_not_check_everything", everyWorks, { not_checked_as_traffic: [{ edge_id: "e", from: "app", to: "table", type: "depends_on", reason: "" }] }), "1 arrow was not checked as traffic."],
-      [answer("problems_found", everyWorks, { journeys: [journey({})] }), "1 traffic path you described doesn't get through."],
-      [answer("problems_found", everyWorks, { journeys: [journey({ Flows: true })], journey_fallbacks: [journey({})] }), "1 traffic path you described doesn't get through."],
-    ] as const) {
-      expect(headline(r).text).toBe(`3 connections work. ${words}`);
-      expect(headline(r).tone).not.toBe("ok");
-    }
-  });
-  it("an accepted warning is still counted as a warning", () => {
-    const accepted = { accepted_by: "Ada", finding_id: "f", accepted_at: "2026-12-25", reason: "ours", against_version: 1 };
-    expect(headline(answer("problems_found", [connection("no_documented_way", { accepted })]))).toEqual({ text: "1 connection has no documented way (accepted).", tone: "warn" });
-    expect(headline(answer("problems_found", [connection("no_documented_way", { accepted }), connection("no_documented_way")])).text).toBe("2 connections have no documented way (1 accepted).");
-  });
-  it("follows what is accepted after the test, both ways", () => {
+describe("what is accepted after the test", () => {
+  it("goes with the arrow and changes no answer, both ways", () => {
     const accepted = { accepted_by: "Ada", finding_id: "f", accepted_at: "2026-12-25", reason: "ours", against_version: 1 };
     const drawn = (over: Partial<DerivedConnection>) => new Map([["no_documented_way-1", { edge_id: "no_documented_way-1", finding_id: "f", ...over } as DerivedConnection]]);
     const before = answer("problems_found", [connection("no_documented_way"), connection("works")]), after = withAccepted(before, drawn({ accepted }));
-    expect(headline(after)).toEqual({ text: "1 connection has no documented way (accepted). 1 works.", tone: "warn" });
-    expect(after.connections.map((c) => c.status)).toEqual(before.connections.map((c) => c.status));
-    expect(headline(withAccepted(after, drawn({}))).text).toBe("1 connection has no documented way. 1 works.");
-  });
-  it("counts an answer this page does not know as not checked", () => {
-    const newer = answer("could_not_check_everything", [connection("works"), connection("new" as HopStatus)]);
-    newer.counts = { ...answer("could_not_check_everything", [connection("works")]).counts, ["new" as HopStatus]: 1 };
-    expect(headline(newer)).toEqual({ text: "1 connection works. 1 couldn't be checked.", tone: "unknown" });
-  });
-  it("a design with no arrows is not a pass", () => {
-    expect(headline(answer("could_not_check_everything", []))).toEqual({ text: "No connection to test.", tone: "unknown" });
+    expect(after.connections.map((c) => [c.status, c.accepted?.accepted_by])).toEqual([["no_documented_way", "Ada"], ["works", undefined]]);
+    expect(withAccepted(after, drawn({})).connections[0].accepted).toBeUndefined();
   });
 });
 
@@ -81,7 +45,7 @@ describe("a described traffic path", () => {
   });
   it("is red only when the network or AWS refuses it", () => {
     const reason = "No documented way to table: we found none";
-    expect(headline(answer("problems_found", many({ works: 1 }), { journeys: [journey({ BlockedAt: "table", BlockedReason: reason, Hops: [hop(reason, "no_documented_path")] })] })).tone).toBe("warn");
+    expect(journeyWords(journey({ BlockedAt: "table", BlockedReason: reason, Hops: [hop(reason, "no_documented_path")] })).tone).toBe("warn");
   });
 });
 
@@ -154,6 +118,17 @@ describe("a path", () => {
     expect(flow.Flows).toBe(true);
     expect(flow.Hops!.map((h) => [h.From, h.To])).toEqual([["site", "lb2"]]);
   });
+  it("follows a call along the arrows it is drawn with, through its private endpoint", () => {
+    const call = { from: "app", to: "table", through: "ep" };
+    const drawn = [connection("works", { edge_id: "a", from: "app", to: "ep", call }), connection("works", { edge_id: "b", from: "ep", to: "table", call })];
+    const flow = pathReplay("p", { nodes: ["app", "table"], status: "works" }, drawn);
+    expect(flow.Hops?.map((h) => [h.From, h.To, h.GroupIndex, h.Allowed])).toEqual([["app", "table", 1, true]]);
+    expect(alongArrows(flow, drawn).Hops?.map((h) => [h.From, h.To, h.GroupIndex, h.Allowed])).toEqual([["app", "ep", 1, true], ["ep", "table", 1, true]]);
+    expect(alongArrows(flow, [...drawn, connection("works", { from: "app", to: "table" })])).toBe(flow); // it is drawn directly as well
+    const stopped = { nodes: ["app", "table"], status: "blocked" as const, stopped_at: "table", reason: "Blocked at table: no route leads there" };
+    expect(pathReason(stopped, drawn.map((c) => ({ ...c, status: "blocked" as const })), names)).toBe("Stops at Orders table.");
+  });
+
   it("says where it stops, in the drawing's names", () => {
     const stops = { nodes, status: "blocked", stopped_at: "aws_db_instance.db", reason: "Blocked at aws_db_instance.db: no rule lets app in" } as const;
     expect(pathReason(stops, [], names)).toBe("Stops at Orders database. No rule lets App in.");

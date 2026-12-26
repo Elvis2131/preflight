@@ -1,10 +1,8 @@
 import { MODES, type Mode } from "./modes";
 
-// The three steps of the work. Analyze and Report read what they leave behind.
-const STEPS = MODES.slice(0, 3);
-
+// The five steps of the work, in the bar at the top. They are the one way around a project.
 export function WorkspaceSteps({ mode, onGo }: { mode: Mode; onGo: (mode: Mode) => void }) {
-  return <nav className="workspace-steps" aria-label="Steps"><ol>
-    {STEPS.map((s, i) => <li key={s.id}><button aria-current={mode === s.id ? "step" : undefined} onClick={() => onGo(s.id)}><span>{i + 1}</span> {s.label}</button></li>)}
+  return <nav className="workspace-steps" data-testid="mode-bar" aria-label="Steps"><ol>
+    {MODES.map((s, i) => <li key={s.id}><button data-mode={s.id} aria-current={mode === s.id ? "step" : undefined} onClick={() => onGo(s.id)}><span>{i + 1}</span> {s.label}</button></li>)}
   </ol></nav>;
 }

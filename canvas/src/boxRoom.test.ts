@@ -177,6 +177,17 @@ describe("something that is let go almost where it belongs", () => {
     expect(["A", "B", "C", "D", "E", "F"].map((id) => [at(d, id).x, at(d, id).y])).toEqual([0, 1, 2].flatMap((row) => [0, 1].map((column) => [16 + column * (width + 24), 46 + row * (height + 24)])));
   });
 
+  it("also when the first one was dropped by hand, a little off the corner", () => {
+    let d: Design = { nodes: [part("Main", "aws_vpc", "network_boundary"), subnet("A", 40, 80)], edges: [inside("A", "Main")] };
+    for (const id of ["B", "C", "D"]) {
+      d = { nodes: [...d.nodes, subnet(id, 20, 60)], edges: [...d.edges, inside(id, "Main")] };
+      d = { ...d, nodes: withLaid(d.nodes, roomFor([id], d, d.nodes, { drop: false, outside: files })) };
+      expect(untidy(d)).toEqual([]);
+    }
+    const { width, height } = CONTAINER_SIZE.aws_subnet;
+    expect(["A", "B", "C", "D"].map((id) => [at(d, id).x, at(d, id).y])).toEqual([[40, 80], [40 + width + 24, 80], [40, 80 + height + 24], [40 + width + 24, 80 + height + 24]]);
+  });
+
   it("what the arrow keys move goes where they say", () => {
     expect(at(drop(one(), "B", 312, 74), "B")).toMatchObject({ x: 312, y: 74 });
     expect(at(drop(one(), "app", 70, 112), "app").x).toBe(70);
@@ -241,6 +252,13 @@ describe("a place given in the settings", () => {
     expect(placeOf("app", d)).toEqual({ subnets: ["C"], vpc: "Main" });
     expect(untidy(d)).toEqual([]);
   });
+
+  it("puts it under what is there when there is none, in line with where it was", () => {
+    const d = set({ ...start(), nodes: [...start().nodes, subnet("C", 304, 60)] }, "C", ["Main"]);
+    expect(at(d, "C").x).toBe(at(d, "B").x);
+    expect(at(d, "C").y).toBeGreaterThanOrEqual(at(d, "B").y + at(d, "B").h + 24);
+    expect(untidy(d)).toEqual([]);
+  });
 });
 
 describe("a card that says more than before", () => {
@@ -276,6 +294,31 @@ describe("a card that says more than before", () => {
     for (const id of ["D", "db"]) expect(at(after, id).y - at(d, id).y, id).toBe(down);
     expect(placeIsShown(get(after, "db"), after, after.nodes)).toBe(true);
     expect(untidy(after)).toEqual([]);
+  });
+});
+
+describe("a full subnet that gets one more part from its settings", () => {
+  // Rows of subnets under each other, and a service across every row, as in the template of a three-tier app.
+  const rows = (): Design => ({
+    nodes: [part("Main", "aws_vpc", "network_boundary", 0, 0, 598, 819), subnet("A1", 24, 252, 252, 187), subnet("B1", 322, 252, 252, 187), subnet("A2", 24, 463, 252, 340), subnet("B2", 322, 463, 252, 340),
+      app("app", 189, 298), app("cache", 189, 509), app("db", 189, 655), part("dns", "aws_route53_record", "dns", -304, 119)],
+    edges: [...["A1", "B1", "A2", "B2"].map((s) => inside(s, "Main")), inside("app", "A1"), inside("app", "B1"), ...["cache", "db"].flatMap((c) => [inside(c, "A2"), inside(c, "B2")])],
+  });
+  const put = (d: Design, card: ServiceNode, subnets: string[]): Design => {
+    const next = { nodes: [...d.nodes, card], edges: [...d.edges, ...subnets.map((s) => inside(card.id, s))] };
+    return { ...next, nodes: withLaid(next.nodes, roomFor([card.id], next, next.nodes, { drop: false, outside: files })) };
+  };
+
+  it.each([["both subnets of the row", ["A1", "B1"]], ["one of them", ["A1"]]])("grows down, and the rows below go down with what is in them: %s", (_, subnets) => {
+    let d = rows();
+    for (let i = 1; i <= 4; i++) {
+      d = put(d, app(`more${i}`, 700, 0), subnets);
+      expect(untidy(d), `part ${i}`).toEqual([]);
+      expect(placeIsShown(get(d, `more${i}`), d, d.nodes), `part ${i}`).toBe(true);
+      expect(at(d, "Main"), `part ${i}`).toMatchObject({ x: 0, y: 0, w: 598 });
+      expect([at(d, "cache").y - at(d, "A2").y, at(d, "db").y - at(d, "A2").y]).toEqual([46, 192]);
+    }
+    expect(at(d, "dns")).toEqual(at(rows(), "dns"));
   });
 });
 

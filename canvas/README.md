@@ -10,8 +10,8 @@ Restart Vite after changing its environment. Use the current backend source:
 older running binaries can answer `/healthz` while returning 404 for `/templates`
 and `/catalog/services`. Template failures now show an explanation and a retry.
 
-The moon/sun button at the bottom of the navigation rail switches appearance.
-The first visit follows the system theme; an explicit choice persists in local
+**Switch to dark mode** is in the menu under the project's name, and a moon/sun button
+on the pages without a drawing. The first visit follows the system theme; an explicit choice persists in local
 storage. Theme changes preserve the active canvas, form values and simulation.
 
 Drag-and-drop architecture authoring canvas — PC-84's epic, PC-85's own shell-only
@@ -20,12 +20,43 @@ per PC-85's own Card, validated earlier against the aws-resilience-simulator ref
 implementation — studied for design, never vendored, per ADR-004's own vendor-vs-port
 reasoning).
 
+## Projects
+
+A project is a design with a name that the server keeps. Its id is the id of its session, so tests, reports, scenarios
+and accepted warnings belong to it. The address says where you are (`src/route.ts`): `#/` lists the projects, `#/new`
+makes one, `#/project/<id>` is one, and a reload stays there.
+
+- **New project** asks for a name and a region. The range of addresses is filled in, and the server says at the field
+  how much room it has or what is wrong with it (`POST /projects/check`). It starts with a ready-made network (`POST
+  /canvas/starter-network`), nothing, a template, or a file. Name, region, range, description, importance and owner are
+  asked here only; later they are under **Project details**, in the menu under the project's name.
+- **Another region** in Project details says what is drawn in the old one, and moves it to the same letters unless you
+  leave it (`POST /canvas/move-region`). It can be undone.
+- **Everything saves by itself** (`src/projectSaver.ts`, `src/useProjectSaving.ts`), a second after the last change. What
+  is not on the server yet is also kept in this browser, so a reload, a crash or a server that is away loses nothing: the
+  bar says "Not saved, trying again" and goes on trying. The copy goes when the server has it. A link to an app that
+  looks as if it held a password is kept in neither place, and the project says so.
+- **A save says which revision it was made from.** Another window has saved one since: nothing is written over. This
+  window says so and offers to load that version, or to keep its own as a new project.
+- **A project that was deleted elsewhere** can be saved as a new one, also after a reload when this browser has work on it.
+- What is stored is in `src/projectContent.ts`: the drawing with every place and size in both views, the workload, and
+  what is typed but not finished. Fields this version does not know are stored back as they were.
+- **Save as file** and **Open a file** hold the same. A file becomes a project of its own. Files of earlier versions open
+  too; what they do not say is asked.
+- Clearing, deleting and replacing a design can be undone until the next edit. Deleting a project cannot.
+- Sessions of agents, and those from before there were projects, stay in the database and are not listed.
+
+Browser coverage: `e2e/46-projects.mjs`.
+
 ## Connections
 
 Point at a service, drag from the dot on any of its sides and let go anywhere on the
-other service, or choose it under **Connect to** in Service settings. A card names both
-services and asks what goes from one to the other. The server's suggestions come first, each with its
-reason; the rest is under **More types**. Choosing one draws the connection; Escape,
+other service, or choose it under **Connect to** in Service settings. A connection that
+works, as the server says, is drawn at once, as traffic in general; its card has the other
+meanings. A card asks first when the server has something to say: there is no documented way,
+it is not supported, it could not be checked, it carries no traffic, or both ends are the same
+kind of database and it may be a copy of the data. The server's suggestions come first there, each
+with its reason; the rest is under **More types**. Choosing one draws the connection; Escape,
 Cancel or clicking outside discards it. Pending connections never enter the saved
 design. Nothing is ever refused: a connection without a documented way can be drawn,
 and carries the warning.
@@ -84,8 +115,8 @@ across two and it is in both, drag it out and it is in none. A subnet dropped on
 belongs to it. During the drag the box that will take the service says so ("Into App
 zone A"); afterwards one line says what happened, with Undo, and Cmd or Ctrl and Z does
 the same. A drop that changes no place says nothing. A service is in a box when at least a
-third of its card lies on it. The arrow keys move a selected service, and **Subnets** and
-**VPC** in its settings say the same as the drawing and move the card.
+third of its card lies on it. The arrow keys move a selected service by 1, with Shift by 10,
+and **Subnets** and **VPC** in its settings say the same as the drawing and move the card.
 
 - A box takes along what is in it, grows around what is dropped near its edge, moves its
   neighbours aside when it needs the room, and cannot be made smaller than its contents.
@@ -111,14 +142,19 @@ third of its card lies on it. The arrow keys move a selected service, and **Subn
   when the keys have been still for a moment.
 - Undo, a setting, another design, **Arrange** or **Show network** in the middle of a drag ends
   that drag: the card stays where that puts it.
-- Enter on a service in the library puts it into the subnet that is selected, and Enter on
-  **Subnet** puts one into the VPC of what is selected, two in a row.
+- Enter in the search of the library adds the best match, which the line under it names, and
+  marks the word, so that the next one can be typed at once. A click on a service in the list, or
+  Enter on it, adds that one, and a double click adds one too. It goes into the subnet that is
+  selected, and a subnet into the VPC of what is selected, two in a row. With nothing selected the
+  server chooses: the zone that has the fewest of its kind, so that two servers are not lost
+  together.
 
 What was added last is selected, because the settings are about it, and it is in sight. The
 view belongs to the person who zooms or moves it: a click, a drop or closing the settings
 moves it no further than needed to show what is selected, until **Show the whole design**
-takes it back. The library lists first what is called like the search, then what begins
-like it, then what contains it.
+takes it back. The library starts with the search, which has the focus on a drawing without a
+service, and lists first what is called like the search, then what begins like it, then what
+contains it. The templates and how much is checked stand after the services.
 
 **Show network** hides and shows the VPCs and subnets. It is a view: the design stays the
 same, each view keeps its own places, and the browser remembers the choice. Without a
@@ -127,13 +163,79 @@ everything in view (9 pixels at 1440 by 900), and as services alone otherwise: t
 the enterprise and the local orders template do. Adding a VPC or a subnet shows the network, and it stands
 beside what is there already. **Arrange** lays out what is shown: the zones of a VPC as
 columns, the kinds of subnets as rows, traffic from top to bottom, and what AWS runs
-outside the network beside it. Two services that do the same work for the same neighbours,
+outside the network beside it. While no arrow says which of two comes first, the one that was put there first
+stands on top. Two services that do the same work for the same neighbours,
 such as a main line and its backup, stand side by side. The view has room for the arrows and
 their words too, not only for the cards.
 
 A subnet leaves out the name of its VPC in its own name ("data A", not "Production VPC ·
 data A"), and the mark "private" or "public" moves to the second line when the name needs
 the whole first one. The full name is in the tooltip and the settings.
+
+**Without a mouse**: the search has the focus in a new drawing, and Enter there adds a service. On a card, Enter opens its
+settings, Enter again goes to them, **Connect to** draws the arrow, and Escape goes back to the card. Cmd or Ctrl and Enter
+does what Test design does, from anywhere. Browser coverage: `e2e/50-keyboard-only.mjs`, which counts the keys.
+
+## Help with the network
+
+Nobody has to type a range, a zone or a rule, and nobody is stopped from typing one. The server decides all of it
+(`POST /canvas/place`, `/canvas/add-zone`); the canvas shows it.
+
+- **A drop is filled in.** A VPC gets the next free range of the project, a subnet the next free range of its VPC and the
+  next zone. A service gets the subnets it needs, a load balancer a public one in every zone, a database the database
+  subnets, and the ready-made security group for its kind. What a person has said is never changed. The drop and what
+  was filled in are one step: one line says it, and one Undo takes back both.
+- **What is wrong is said at its place.** The box or the card gets a small mark, and the settings show the problem in plain
+  words under the field it is about, with AWS's page and one button for each repair (`src/PartProblems.tsx`). The list is
+  the one Test shows (`problems` of `POST /canvas/derive`). A repair says what it will do, is one press and can be undone.
+  One that is pressed while the server still looks at a newer drawing waits for that answer (`src/useFreshFix.ts`), so it
+  never puts back what was typed since.
+- **Settings of a VPC and a subnet begin with the address range** (`src/AddressSettings.tsx`): how many addresses it has
+  and how many AWS keeps. The zone of a subnet is a list of the zones of the project's region, with the ones in use; any
+  other can be typed. A VPC has **+ Subnet** and **+ Subnets in another zone**, which repeats what the other zones have.
+- **A drawing nobody has moved stays arranged**: after a drop, a repair or a new zone it is laid out again. Once a box or
+  a card was moved by hand, things only get the room they need.
+- A subnet is marked **isolated** when its route table leads nowhere outside the VPC, "private" when it has a way out but
+  not through an internet gateway, and "public or private?" when it has no route table to read.
+
+`src/useFilledIn.ts` asks and draws, `src/networkHelp.ts` says which problem belongs to which part and field. No range is
+worked out in the browser. Browser coverage: `e2e/47-network-help.mjs`.
+
+## Copies, lines and rulers
+
+**Duplicate** is in the settings of a service, in the menu of the right mouse button (also
+Shift and F10, or the Menu key) and on Cmd or Ctrl and D. Cmd or Ctrl with C and V copies and
+pastes, and a drag with Alt held puts a copy down somewhere else. While a text field has the
+keys, D, C and V belong to the text.
+
+- A copy has the settings, security groups, role and place of the original and the next free
+  name. The link to an app, a measured capacity and an accepted warning stay with the
+  original. Arrows between copied services are copied; the others are offered in the line
+  after it ("Also copy its 2 connections"). Undo takes all of it back.
+- A VPC or a subnet comes with what is in it and nowhere else. Two cannot have the same
+  addresses, so the server gives the copy the next free range, and one copied subnet the zone
+  it fits best. Several copied together, or in a copied VPC, keep their zones. The
+  line after it names a gateway that came along, because gateways are not on the drawing. A box
+  that is copied while the network is hidden shows the network.
+- Pasted into another design, a part comes alone, to the right of everything, and keeps its
+  name when nothing there has it. What is pasted after its original was deleted takes the
+  place of the original.
+- While something is dragged, thin lines show what it is level with and where two gaps are the
+  same, and it goes there from 6 pixels away. Cmd or Ctrl held lets it go anywhere. This never
+  changes which box it falls into. Something new from the library has no such lines on its way,
+  so it is laid in line when it is let go almost there.
+- **Rulers** along the top and the left show the mouse and what is selected. Drag a line out
+  of one and services snap to it; drag it back or press Delete to remove it. **More** adds a
+  line without a mouse. Whether the rulers are shown is remembered in this browser. The lines
+  last until the page is loaded again. None of it is in the design.
+- Shift and a click, Shift and a frame, or Shift and Enter pick several services. A bar then
+  lines them up, gives them the same gaps, duplicates or deletes them. What would leave its box
+  or cover something stays where it is, and the line says so. It also says when there was
+  nothing to do.
+- In a large drawing, a drag works out only the arrows of what is dragged at every step, and
+  finds good lines instead of the best ones. All of them are worked out again at the drop. The
+  numbers are in `arrowRoutes.ts` and `drawnArrows.ts`. This is what keeps a drawing with 200
+  services moving.
 
 ## Templates and settings
 
@@ -144,12 +246,12 @@ how many.
 Select an EC2 or container service to assign an IAM role, security groups and subnets.
 Choose an existing resource or use **+ New** to create and assign one. Click an assigned
 resource's name to edit its details. Security group rules use named source groups;
-subnet settings expose VPC, route-table, ACL and gateway configuration. Database and
+subnet settings expose range, zone, VPC, route-table, ACL and gateway configuration. Database and
 cache services keep their subnet-group relationships. Shared-resource edits apply to
 every attached service; unassigning a resource retains it for other services.
 
-Selecting a service focuses its settings and closes the Workload panel. **Workload**
-reopens the targets, traffic paths and capacities without losing their values.
+Selecting a service focuses its settings and closes **Traffic and limits**. **More**
+opens it again, with the targets, traffic paths and capacities as they were typed.
 
 `serviceConfiguration.ts` authors ordinary resource nodes and graph edges; there is
 no second attribute store or new API contract. Assessment, simulation and JSON export
@@ -183,14 +285,27 @@ blocking and restoring a journey by changing a security group rule.
   **`src/usePlacing.ts`** joins that to the mouse and the keyboard. `src/moves.test.ts` makes
   random changes to random designs and checks after each that the drawing and the design agree.
   **`src/boxTitle.ts`** decides what the title of a box says and where it stands.
+- **`src/VPCEndpointDialog.tsx`** — the one question of a VPC endpoint: which service should be reached privately.
+  **`src/PrivateWayOffer.tsx`** is the same beside an arrow, and **`src/VPCEndpointSettings.tsx`** what an endpoint says
+  afterwards; **`src/EndpointMark.tsx`** is the word on its card when AWS refuses it or it is not finished. The server
+  works out the change (`POST /canvas/endpoint-plan`); `src/vpcEndpoints.ts` puts it into the design
+  in one step that can be undone. (`EndpointSettingsSections.tsx` is about other addresses: those of Floci and the language model.)
+- **`src/copyParts.ts`** (what a copy is), **`src/lineUp.ts`** (lining up, and where a copy
+  lies), **`src/snapping.ts`** (what a dragged service is level with) and
+  **`src/rulerTicks.ts`** are pure functions. `src/useParts.ts` joins the first two to the keys,
+  the menu and the bar; `src/useRulers.ts` keeps the lines; `src/Rulers.tsx`,
+  `src/SnapLines.tsx`, `src/PartsBar.tsx` and `src/PartsMenu.tsx` draw them.
 - **`src/arrowRoutes.ts`**, **`src/arrowLabels.ts`** — pure functions that work out the line of
   every arrow and the place of its words from where the services lie. `src/drawnArrows.ts` gives
   them the canvas; nothing they return is saved or sent. The work has a limit: in a design with
   hundreds of services the lines are simpler, and while something moves only its own arrows
   follow. **`src/steady.ts`** keeps the cards and arrows that look the same from being drawn again.
 - **`src/App.tsx`** — the palette (drag source), the canvas (drop target and arrows,
-  whose type is chosen on the connection card), the three steps, **More**, **View JSON**
-  (the live `CanvasDocument`), and (PC-88) click-a-node-to-select + "Kill selected service".
+  whose type is chosen on the connection card), the steps, **More**, and **View JSON**
+  (the live `CanvasDocument`).
+- **`src/toFix.ts`**, **`src/whatBreaks.ts`**, **`src/nextStep.ts`** — what there is to do after a test, what a
+  failure did in one sentence, and the next step while drawing. Each puts the server's answers in an order and into
+  words. None of them decides one.
 - **`src/api.ts`** — the ONLY place this app calls assessd's HTTP routes (PC-88): thin
   `fetch` wrappers around routes such as `POST /sessions/{id}/test`, `POST /canvas/derive`
   and `POST /simulate` — no fault logic of its own, matching this
@@ -209,12 +324,6 @@ UI-only fields). Screenshots taken and inspected, not just the JSON. The driver 
 itself was scratch-only and not committed — the unit tests in `serialize.test.ts` are
 what's kept.
 
-## Not there
-
-- **No storage of its own.** Refreshing the page loses the canvas, and the page asks first. **More** has **Save design**
-  (a file with the design and the workload) and **Open a saved design**, which also reads files of earlier versions. The
-  server keeps the versions of a session. Clearing, deleting and replacing a design can be undone until the next edit.
-
 ## Backend wiring (PC-86)
 
 PC-86 landed `POST /sessions/{id}/canvas` (`preflight/server/canvas.go`): the same
@@ -227,14 +336,15 @@ produced real findings honestly reflecting the canvas's entered/missing capabili
 data. **Test design** posts the same document to `POST /sessions/{id}/test`, which runs
 the same pipeline.
 
-## The Workload drawer (PC-87)
+## Traffic and limits (PC-87)
 
-A form over the exact `workload.schema.json` shape (`core.Workload`), not a new or looser schema. Only a name and a
-region are needed. Everything else may stay blank, and the server then says what it could not check.
+**More**, **Traffic and limits** opens a form over the exact `workload.schema.json` shape (`core.Workload`), not a new or looser schema. Everything
+may stay blank, and the server then says what it could not check. Name, region and importance are the project's and are
+changed in Project details.
 
 | Tab | What it holds |
 |---|---|
-| Targets | Name, regions, business importance. Checked by the test: data loss (RPO) and monthly budget, each with "If missed: Fail the design / Just tell me" (`hard` / `preference`). Recorded, not checked yet: recovery time and availability. Any other declared requirement is listed with Remove. Compliance frameworks and data classification change no result, and the form says so |
+| Targets | Checked by the test: data loss (RPO) and monthly budget, each with "If missed: Fail the design / Just tell me" (`hard` / `preference`). Recorded, not checked yet: recovery time and availability. Any other declared requirement is listed with Remove. Compliance frameworks and data classification change no result, and the form says so |
 | Traffic and capacity | Traffic paths (journeys), picked on the drawing or chosen from a list, and what each service can handle. The same capacity field is in the service's settings |
 
 - **A blank number is left out, never sent as 0.** `buildWorkload` (`workloadModel.ts`) is the only way from the form to
@@ -249,36 +359,58 @@ region are needed. Everything else may stay blank, and the server then says what
 - **A path's id is made once and never typed.** A path with no name of its own is named after its two ends.
 
 `WorkloadForm.tsx` holds the tabs, `WorkloadTargets.tsx` and `WorkloadTraffic.tsx` their content, and
-`useWorkloadPanel.ts` the state App uses. `awsRegions.ts` is copied from the AWS regions page; any other region can be
-typed. Browser coverage: `e2e/37-workload-form.mjs`.
+`useWorkloadPanel.ts` the state App uses. Browser coverage: `e2e/37-workload-form.mjs`.
 
 The server's own `AssessCanvasRequest` gained a `workload` field (an inline
 `core.Workload`, alongside the existing `workload_path`) since a browser form has no
 way to hand the server a server-filesystem path — validated with the identical
 `Workload.Validate()` call the file-based path already used (`server/canvas.go`).
 
-## Draw, Test, See what breaks
+## The steps
 
-The work has three steps, with the same names in the toolbar, the navigation and the buttons.
+Five steps stand at the top: **Draw, Test, See what breaks, Cost and compliance, Report**. They are the one way around a
+project. Each step has one main button and says in one sentence what to do next.
 
-**Test design** is one click. The server checks every connection, every path through the drawing and the traffic
-the workload describes (`POST /sessions/{id}/test`), and then works out the load of the same version
-(`POST /sessions/{id}/simulate` with no fault). The page opens **Test** with the answers beside the drawing. The button
-is then **Test again**. An empty canvas cannot be tested, and the button says why.
+**Draw.** One line on the drawing says the next step for what is on it (`src/nextStep.ts`): "Drop a load balancer on the
+public subnets, Public A and Public B.", "Drop the service that Amazon EC2 sends data to.", "Press Test design to see
+whether it works." While it says to drag from a dot, each service shows one. An empty canvas says what to begin with and has one button.
 
-The results read from top to bottom: a headline; how many connections have each answer (a click filters); the
-connections, worst first; the paths; the traffic the workload describes, with its load; arrows that are not traffic;
-services that nothing connects to. The server gives two answers for a connection, shown apart: "Does it make
-sense?" and "Is the network open?". A test opens the worst one, with what to do, the setting or the
-port that would settle it, and the AWS pages it rests on. A port you state is added to Workload as a traffic path, and
-the design is tested again. **Open connection** goes to the arrow's own card.
+**Test design** is one click, at any time, with no form before it. The server checks every connection, every path through
+the drawing and the traffic you described (`POST /sessions/{id}/test`), and then works out the load of the same version
+(`POST /simulate` with no fault). Going to the step Test does the same when there is no current answer. The
+panel answers three questions, in this order, and nothing else is open:
 
-The words are always the same, on the arrows and in the results (`connectionWords.ts`): Works, Blocked, No documented
-way, Not supported, Couldn't check, "Makes sense. Network not checked", Not traffic. An answer that is missing, that
-failed or that this page does not know reads as "Couldn't check". An arrow the server did not mention reads "Not part
-of the test". When the load cannot be worked out, the connections stay and the load says so.
+1. **Does it work?** One sentence: "Everything works", "3 things to fix" or "Works, as far as Preflight can check". It is
+   green only when the server says that every connection works.
+2. **What is there to fix?** One line for each problem, the most important first, each with one button. Where the server
+   has a repair, the button makes it, the design is tested again, and the next line has the focus. The same change can be
+   taken back with **Undo**. Where only a person knows the answer ("Which port does Amazon EC2 use?"), its field stands in
+   the line, with the documented value filled in when there is one. Otherwise the button opens the place where it is put
+   right. **Fix all** is there when the server has one change for all of it.
+3. **What about this arrow?** One line for each connection, with a mark and one word. A press says why, in one sentence,
+   and offers every way to put it right, the usual one first. **More about this** has the rest: both of the server's answers ("Does it make sense?", "Is the network open?"), the
+   port and where it comes from, other uses, the AWS pages, accepting a warning, and the arrow's own card.
 
-Editing the design hides the answers and says "Design changed. Test again." Testing the same design again keeps its
+**Traffic and load** is a fold: Check one path, the ways through the drawing, the traffic you described, what each service
+carries and how long an answer takes. What Preflight cannot check stands last, once for each reason, with the words "That
+is no fault in your design." An arrow that carries no traffic is under **Good to know**.
+
+The words on the arrows and in the list are the same (`connectionWords.ts`, `shortWords` in `toFix.ts`): Works, Blocked,
+Not supported, Undocumented, Accepted, To fix, Not checked, No traffic. "To fix" is an arrow that something is missing
+for, and what is missing is in the list. An answer that is missing, that failed or that this page does not know is never
+shown as fine. When the load cannot be worked out, the connections stay and the load says so.
+
+**See what breaks** lists what can fail in this design, the likely ones first: a zone, the databases, the services, the
+region. A service that is clicked in this step comes first. One press tries it, and the answer is one sentence with what still works, then
+what stops, each reason once. What could not be checked says why, with a button to the settings of the part that leaves
+it open, such as a database that does not say whether it has a standby in another zone. **More about this** has the paths and the server's full answer. **More that can fail** has
+the network parts and rules, **Several at once** puts failures together, keeps them under a name and tries them again on
+the design as it is then. Which zones there are is what the subnets of the design state.
+
+**Report** starts with what was checked in this version. What is the same for every design, how much of each standard can
+be checked from a drawing, is folded away. A total is given only when something has a price, since 0.00 reads as free.
+
+Editing the design hides every answer and says "Design changed. Test again." Testing the same design again keeps its
 version.
 
 ## Follow traffic
@@ -305,10 +437,10 @@ Draw, using the declared internet origin without adding a resource to the backen
 The following traffic checks use the declared per-hop ports and stop at the current
 backend's modelling limits.
 Existing single-hop checks remain individually selectable.
-**Steps and ports** in Workload preserves the template's per-hop ports and
+**Steps and ports** in Traffic and limits preserves the template's per-hop ports and
 lets you edit them, with a blank field using the journey's declared default port.
 
-**Check one path.** In Test, *Check one path* lets you pick where traffic starts (a service, or Internet
+**Check one path.** In Test, under **Traffic and load**, *Check one path* lets you pick where traffic starts (a service, or Internet
 clients) and where it should end, with no journey declared first. The server finds the connections the
 design draws between the two (`POST /sessions/{id}/flow/paths`: `routes_to` and `reads/writes` between
 services, in their direction, never subnets, security groups, identity or replication) and, for the path
@@ -317,7 +449,7 @@ you choose, gives the same per-hop verdict a declared journey gets (`POST /sessi
 has both answers; the steps after the one it stopped at are listed as not checked. Nothing is saved to the workload.
 Rules: the browser never searches or decides; a path the design does not draw is refused; with no
 connection it says so instead of inventing one, and when the drawing leads there only through parts of the network,
-such as a subnet, it names them; a port is yours to state. One that a declared
+such as a subnet, it names them (a call drawn through a VPC endpoint counts as a connection of its two services); a port is yours to state. One that a declared
 journey already uses for that destination is pre-filled and labelled with the journey; otherwise the provider's
 documented default is pre-filled when there is exactly one, labelled as a default with a link to its source, and
 the answer repeats that nobody stated it; without either you are asked for it. When the design draws more paths than
@@ -326,7 +458,7 @@ Internet can start a flow only through a DNS record or load balancer nothing els
 the path is a name lookup, not a hop, so it takes no port and no security group. A hop the
 provider delivers itself, or a call to a service's own API, needs no port either, and the panel says why.
 
-**Before the fault first (PC-161).** What a fault does opens with "Did traffic get through before the fault?", the
+**Before the fault first (PC-161).** The full answer for a failure opens with "Did traffic get through before the fault?", the
 server's own answer for each described traffic path: it got through before and after, never carried traffic even
 before the fault (with the step and the reason), broken by the fault, running on a fallback, or could not
 be checked. A path that was already blocked is never reported as having survived, and the headline
@@ -335,7 +467,7 @@ panel says traffic was not checked. In See what breaks and the report, a scenari
 separately from the ones the fault broke. "Couldn't check" (an unreadable or unmodelled input) is
 different from "blocked" (a real deny); the canvas shows what the server says and decides neither.
 
-After a fault, the headline is the server's `traffic` answer: what the fault did to the declared journeys.
+After it comes the server's `traffic` answer: what the fault did to the declared journeys.
 The structural `verdict` follows under the words "Connections only", because it says which services are
 still joined up and nothing about ports, security groups, network ACLs or routes. Data stores are listed by
 the server's `status`: still connected, disconnected, never connected in this design, or could not be
@@ -343,21 +475,20 @@ checked. A field an older server does not send reads as "not reported", never as
 list reads "None" only when the server could work the structure out ("Not known" otherwise). A journey the
 fault does break is still named when the answer for the design as a whole cannot be given.
 
-See what breaks can lose one availability zone (`zone_loss`). It offers the zones the design's subnets state;
-a design whose subnets state none has nothing to pick, and the form says so. How much capacity the other
-zones have left is never claimed.
+See what breaks can lose one availability zone (`zone_loss`). It lists the zones the design's subnets state. How much
+capacity the other zones have left is never claimed.
 
 The no-fault run is part of Test design. It has nothing to survive, so it gives no survival verdict, cascade or
 "before the fault" text.
 
-Missing capacity is shown as unset, with **Set capacity** opening Workload; instance counts never substitute
+Missing capacity is shown as unset, with **Set capacity** opening Traffic and limits; instance counts never substitute
 for tested throughput. The results also list components whose capacity is unknown, with the traffic
 arriving at them and the server's reason. When none of the arriving traffic is certain it shows no rate. When no
 load could be worked out at all, it says why for each path (no peak rate declared, or where its traffic stops).
 
 **Peak rates add up.** Where two journeys share a component, both peak rates are counted there. Give a journey a
 peak rate of 0 when its traffic is already counted in another journey (a sub-path declared only to check its own
-ports). The Workload form says so.
+ports). The form says so.
 
 Results name components as the drawing does. **Details** keeps the ids, the name of the check that decided
 (`Step` on a hop) and the server's own values and reasons.
@@ -405,22 +536,23 @@ that turns any caught error into display text; it branches on `error_code ===
 signal is actually read somewhere rather than only theoretically available.
 Unit-tested and negative-controlled (`api.test.ts`).
 
-## Kill-node simulation (PC-88)
+## Stopping one service (PC-88)
 
-Clicking a node selects it; "Kill selected service" sends the current canvas
+Pressing "Amazon RDS stops" in See what breaks sends the current canvas
 (`POST /sessions/{id}/canvas` with `reuse_unchanged`, so an unchanged design keeps the
 version it has), then calls `POST /simulate`
-with `{type: "node_loss", target: <clicked node's id>}` — a fault type added to
+with `{type: "node_loss", target: <the service's id>}` — a fault type added to
 `core.Simulate` specifically for this ticket (region_loss's whole-graph semantics
 couldn't answer "what if this ONE node dies"; see `core/simulate.go`'s own doc
 comment). The response's `severed_paths`/`cascade` are painted onto the graph exactly
-as returned — killed node in red, `severed_paths` nodes greyed with a dashed border,
+as returned — the stopped node in red, `severed_paths` nodes greyed with a dashed border,
 any other `cascade` member (unreachable but not itself a stateful target) in a lighter
 grey — never reinterpreted or summarised differently for the canvas.
 
 Requires assessd running locally (`go run ./cmd/assessd` from the repo root) on
 its default port 8080; `server.WithCORS` (added for this ticket) is what lets the
-Vite dev origin call it directly from the browser.
+Vite dev origin call it directly from the browser. The projects answer only a page that
+comes from the same host as assessd, on any port.
 
 **Verified, not just typechecked, twice**: once with a minimal two-node graph
 (load balancer -> database, killed the database, got back `severed_paths: [that
@@ -444,4 +576,4 @@ Requires a working Node.js — if your system `node`/`npm` are broken (a common 
 a Homebrew library version mismatch), point PATH at a working install explicitly
 rather than assuming the default resolves correctly.
 
-In Draw, **More**, **Clear design** clears all services and connections, resets the template workload, and removes assessment results. Selecting a sample over an existing design opens an in-app confirmation naming the sample and explaining what will be replaced. **Keep current design** or Escape cancels; **Switch sample** loads it. An empty canvas loads a sample directly.
+In Draw, **More**, **Clear design** clears all services and connections, resets the template's traffic and limits, and removes assessment results. Selecting a sample over an existing design opens an in-app confirmation naming the sample and explaining what will be replaced. **Keep current design** or Escape cancels; **Switch sample** loads it. An empty canvas loads a sample directly.

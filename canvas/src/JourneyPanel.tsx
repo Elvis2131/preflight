@@ -2,7 +2,7 @@ import type { DeclaredJourney } from "./workloadTypes";
 import type { AssessmentEnvelope, JourneyFlowResult, JourneyHopFlow, ComponentLoad, JourneyLatency, JourneyLatencyEstimate } from "./api";
 import { networkWords, serverText } from "./designTest";
 import { Details } from "./Details";
-import { DESIGN_CHANGED, loadNote, namesIn, plainNames, sentence, stopText } from "./simulationLabels";
+import { loadNote, namesIn, plainNames, sentence, stopText } from "./simulationLabels";
 
 // JourneyPanel (PC-127) shows, in the Failure Lab, what a fault does to one described traffic path. Test results show
 // the same load and response time for all of them. It is a thin, read-only view over /simulate's own
@@ -14,11 +14,8 @@ import { DESIGN_CHANGED, loadNote, namesIn, plainNames, sentence, stopText } fro
 // applied to the table below).
 export interface JourneyPanelProps {
   journeys: DeclaredJourney[];
-  // null: no simulation has been run for the design on screen.
-  flowDetail: JourneyFlowResult[] | null;
+  flowDetail: JourneyFlowResult[];
   load: ComponentLoad[] | null;
-  // A simulation was run, but for an earlier version of the design.
-  stale?: boolean;
   latency?: JourneyLatency[];
   selectedJourneyID: string | null;
   onSelectJourney: (id: string) => void;
@@ -52,21 +49,18 @@ function noLoadReasons(journeys: DeclaredJourney[], flows: JourneyFlowResult[]):
 
 const RATES_SHARED = "Where paths share a service, their peak rates add up. A peak rate of 0 means the traffic is already counted in another path.";
 
-export function JourneyPanel({ journeys, flowDetail, load, stale, latency, selectedJourneyID, onSelectJourney, onFollow, labelForNode }: JourneyPanelProps) {
+export function JourneyPanel({ journeys, flowDetail, load, latency, selectedJourneyID, onSelectJourney, onFollow, labelForNode }: JourneyPanelProps) {
   if (journeys.length === 0) {
     return (
-      <div className="result-panel" style={{ padding: 16, fontSize: 12, color: "var(--muted)" }}>
-        No traffic path is described yet. Add one in Workload to see what a fault does to it.
-      </div>
+      <p className="test-note">No traffic path is described yet. Add one in Traffic and limits to see what a failure does to it.</p>
     );
   }
 
-  const flow = flowDetail?.find((f) => f.JourneyID === selectedJourneyID) ?? null;
+  const flow = flowDetail.find((f) => f.JourneyID === selectedJourneyID) ?? null;
   const lat = latency?.find((l) => l.journey_id === selectedJourneyID)?.result ?? null;
 
   return (
-    <div className="result-panel" style={{ padding: 16, fontSize: 12, overflowY: "auto" }} data-testid="journey-panel">
-      <h3 style={{ fontSize: 13, margin: "0 0 8px" }}>Traffic and load</h3>
+    <div className="result-panel" data-testid="journey-panel">
       <div className="journey-choice">
         <label>
           Traffic path{" "}
@@ -86,9 +80,7 @@ export function JourneyPanel({ journeys, flowDetail, load, stale, latency, selec
 
       {!flow && (
         <p style={{ color: "var(--muted)" }} role="status">
-          {stale ? DESIGN_CHANGED
-            : flowDetail === null ? "Test the design or run a fault to see whether this traffic gets through, and the load on each service."
-              : "The server returned no result for this traffic path."}
+          The server returned no result for this traffic path.
         </p>
       )}
 
@@ -128,7 +120,7 @@ export function JourneyPanel({ journeys, flowDetail, load, stale, latency, selec
         </div>
       )}
       {flow && lat && <Latency result={lat} labelForNode={labelForNode} />}
-      {flowDetail && <ComponentLoads journeys={journeys} flowDetail={flowDetail} load={load} labelForNode={labelForNode} />}
+      <ComponentLoads journeys={journeys} flowDetail={flowDetail} load={load} labelForNode={labelForNode} />
     </div>
   );
 }

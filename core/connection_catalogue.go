@@ -9,6 +9,14 @@ import (
 // by the caller: core never loads it and never names a provider or a service itself.
 type ServiceCatalogue struct {
 	services map[string]CatalogueService
+	// asked has the answers given so far, for a caller that asks the same questions many times. nil: nothing is kept.
+	asked map[string]ConnectionCheck
+}
+
+// remembering is the same catalogue for one caller, which gets each answer worked out once.
+func (c ServiceCatalogue) remembering() ServiceCatalogue {
+	c.asked = map[string]ConnectionCheck{}
+	return c
 }
 
 // NewServiceCatalogue indexes services by id. A later entry with the same id replaces an earlier one; the loader
@@ -244,6 +252,8 @@ type DocumentedConnection struct {
 	// SignsIn marks the mechanisms an authenticates_via arrow can mean.
 	SignsIn  bool
 	Evidence []ConnectionEvidence
+	// ExamplePort is the port the provider's own example uses. It is offered to a person and never assumed.
+	ExamplePort *DocumentedPort
 	// FromProvider is the provider saying it makes this call from its own network, wherever the component is placed.
 	FromProvider []ConnectionEvidence
 }

@@ -39,7 +39,7 @@ interface Names { nameOf: (id: string) => string; journeyName: (id: string) => s
 // "No documented way: App to Mail" already gives the answer, so it is not said twice.
 const withAnswer = (name: string, answer: string) => name.startsWith(`${answer}:`) ? name : `${name}: ${answer}`;
 
-function ReportSummary({ report, onRepriced, nameOf, journeyName, earlier }: { report: Report; onRepriced?: () => void; earlier: (version: number) => NamedFinding[] } & Names) {
+export function ReportSummary({ report, onRepriced, nameOf, journeyName, earlier }: { report: Report; onRepriced?: () => void; earlier: (version: number) => NamedFinding[] } & Names) {
   const [snapshot, setSnapshot] = useState<PricingSnapshot | null>(null);
   // null, "making", or what the server said when it could not make one.
   const [pdf, setPDF] = useState<string | null>(null);
@@ -82,6 +82,9 @@ function ReportSummary({ report, onRepriced, nameOf, journeyName, earlier }: { r
   const costRows = report.cost.report?.Components.filter((c) => c.Decision === "priced" || c.Reason.includes("region")) ?? [];
   const free = report.cost.report?.Components.filter((c) => c.Decision === "no_charge") ?? [];
   const freePages = [...new Set(free.flatMap((c) => c.SourceURL ?? []))].sort();
+  const targets = report.executive_summary;
+  // A total of nothing is 0.00, which reads as free.
+  const noTotal = !!report.cost.report?.UnpricedCount && !report.cost.report.Components.some((c) => c.Decision === "priced");
   const changed = report.delta.filter((d) => d.kind !== "unchanged" && !nothingToSay(d));
   return (
     <div>
@@ -92,37 +95,14 @@ function ReportSummary({ report, onRepriced, nameOf, journeyName, earlier }: { r
       </div>
       {pdf && pdf !== "making" && <div className="mode-error" role="alert"><strong>Couldn't make the PDF.</strong> Export HTML instead and print it from your browser.<Details value={{ server: pdf }} /></div>}
 
-      <div className="report-card">
-        <strong>Summary</strong>
-        <div>
-          Targets you set: {report.executive_summary.nfr_evaluated_count} checked,{" "}
-          {report.executive_summary.nfr_not_evaluated_count} not checked
-        </div>
-        <div>How many rules of each standard can be checked from a drawing:</div>
-        <table>
-          <thead>
-            <tr>
-              <th>Standard</th>
-              <th>Can be checked</th>
-              <th>Only in part</th>
-              <th>Can't be checked</th>
-            </tr>
-          </thead>
-          <tbody>
-            {Object.entries(report.executive_summary.compliance_catalog_counts).map(([fw, c]) => (
-              <tr key={fw}>
-                <td>{COMPLIANCE_FRAMEWORK_OPTIONS.find((p) => p.id === fw)?.label ?? fw}</td>
-                <td>{c.Assessable}</td>
-                <td>{c.Partial}</td>
-                <td className={c.NotAssessable ? "report-unknown" : undefined}>{c.NotAssessable}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {report.project?.description && <p className="report-project">{report.project.description}</p>}
+      {report.project?.owner && <p className="report-project">Owner: {report.project.owner}</p>}
 
       <div className="report-card">
         <strong>What was checked</strong>
+        {targets.nfr_evaluated_count + targets.nfr_not_evaluated_count > 0 && <div>
+          Targets you set: {targets.nfr_evaluated_count} checked, {targets.nfr_not_evaluated_count} not checked
+        </div>}
         {report.failure_modes.available ? (
           <>
             <ul data-testid="report-findings">{(report.failure_modes.findings ?? []).map((f) => <li key={f.id}>
@@ -141,6 +121,30 @@ function ReportSummary({ report, onRepriced, nameOf, journeyName, earlier }: { r
             Not available: {said(report.failure_modes.unavailable_reason)}
           </div>
         )}
+        {/* The same for every design, so it is folded away. */}
+        <details className="report-standards">
+          <summary>How much of each standard can be checked from a drawing</summary>
+          <table>
+            <thead>
+              <tr>
+                <th>Standard</th>
+                <th>Rules that can be checked</th>
+                <th>Only in part</th>
+                <th>Can't be checked</th>
+              </tr>
+            </thead>
+            <tbody>
+              {Object.entries(targets.compliance_catalog_counts).map(([fw, c]) => (
+                <tr key={fw}>
+                  <td>{COMPLIANCE_FRAMEWORK_OPTIONS.find((p) => p.id === fw)?.label ?? fw}</td>
+                  <td>{c.Assessable}</td>
+                  <td>{c.Partial}</td>
+                  <td className={c.NotAssessable ? "report-unknown" : undefined}>{c.NotAssessable}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
       </div>
 
       <div className="report-card">
@@ -289,11 +293,13 @@ function ReportSummary({ report, onRepriced, nameOf, journeyName, earlier }: { r
         {report.cost.available && report.cost.report ? (
           <>
             <div>
-              Priced total: {report.cost.report.Currency} {report.cost.report.PricedTotal.toFixed(2)} a month
-              {snapshot && <>, with AWS prices of {plainDate(snapshot.fetched_at)}</>}
-              {report.cost.report.UnpricedCount > 0 && (
-                <span className="report-unknown">. {report.cost.report.UnpricedCount === 1 ? "1 part of the design has" : `${report.cost.report.UnpricedCount} parts of the design have`} no price and {report.cost.report.UnpricedCount === 1 ? "is" : "are"} not in this total</span>
-              )}
+              {noTotal ? <span className="report-unknown">There is no total: no part that costs something has a price here.</span> : <>
+                Priced total: {report.cost.report.Currency} {report.cost.report.PricedTotal.toFixed(2)} a month
+                {snapshot && <>, with AWS prices of {plainDate(snapshot.fetched_at)}</>}
+                {report.cost.report.UnpricedCount > 0 && (
+                  <span className="report-unknown">. {report.cost.report.UnpricedCount === 1 ? "1 part of the design has" : `${report.cost.report.UnpricedCount} parts of the design have`} no price and {report.cost.report.UnpricedCount === 1 ? "is" : "are"} not in this total</span>
+                )}
+              </>}
             </div>
             {free.length > 0 && (
               <div data-testid="cost-free">
@@ -317,7 +323,7 @@ function ReportSummary({ report, onRepriced, nameOf, journeyName, earlier }: { r
                     <td className={c.Decision === "priced" ? undefined : "report-unknown"}>
                       {c.Decision === "priced" ? `${c.Currency} ${c.MonthlyAmount.toFixed(2)}` : "No price"}
                     </td>
-                    <td>{c.Region ? `${c.Region} (${c.RegionSource === "component" ? "set on the service" : "from Workload"})` : ""}</td>
+                    <td>{c.Region ? `${c.Region} (${c.RegionSource === "component" ? "set on the service" : "the project's region"})` : ""}</td>
                     <td className={c.Decision === "priced" ? undefined : "report-unknown"}>{c.Decision === "priced" ? "" : said(c.Reason)}</td>
                   </tr>
                 ))}
@@ -335,7 +341,7 @@ function ReportSummary({ report, onRepriced, nameOf, journeyName, earlier }: { r
         )}
       </div>
 
-      <div className="report-card">
+      {(report.version_number > 1 || changed.length > 0) && <div className="report-card">
         <strong>Changes since the version before</strong>
         {changed.length > 0 ? (
           <table>
@@ -355,9 +361,9 @@ function ReportSummary({ report, onRepriced, nameOf, journeyName, earlier }: { r
             </tbody>
           </table>
         ) : (
-          <div className="report-note">Nothing changed, or there is no earlier version.</div>
+          <div className="report-note">Every check has the same answer as before.</div>
         )}
-      </div>
+      </div>}
 
       <div className="report-card">
         <strong>What this report takes for granted</strong>
@@ -383,10 +389,14 @@ function ReportSummary({ report, onRepriced, nameOf, journeyName, earlier }: { r
 
 export function ReportView({
   sessionID,
+  saved,
   onReprice,
   ...drawing
 }: {
   sessionID: string;
+  // Whether the server has the project as it is now. A report has the project's own words, so it is read again once they
+  // are there: somebody can be here before what they typed was saved.
+  saved: boolean;
   // onReprice re-runs assessCanvas against the CURRENT canvas/workload state (App.tsx
   // owns that state, not this component — Report mode only ever displays already-
   // computed results) and returns the new version number it created.
@@ -438,7 +448,7 @@ export function ReportView({
       })
       .finally(() => !gone && setBusy(false));
     return () => { gone = true; };
-  }, [sessionID, selectedA, other, attempt]);
+  }, [sessionID, selectedA, other, attempt, saved]);
 
   const reprice = async () => {
     setBusy(true);
@@ -486,6 +496,8 @@ export function ReportView({
       </div>
 
       {error && <div className="mode-error" role="alert"><strong>Couldn't get the report just now.</strong> {error} <button onClick={() => setAttempt((n) => n + 1)}>Retry</button></div>}
+
+      {stored?.length === 0 && !error && !reportA && <p className="page-wait" data-testid="no-report">There is no report yet. Test the design first, then come back.</p>}
 
       {reportA && !reportB && <ReportSummary report={reportA} onRepriced={reprice} {...names} />}
 

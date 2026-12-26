@@ -1,0 +1,30 @@
+# A serverless ElastiCache cache -> cache, for its network only. It is reached at a VPC endpoint in the subnets it names.
+# Amazon ElastiCache API Reference, CreateServerlessCache (fetched 2026-12-26): "A list of the identifiers of the subnets
+# where the VPC endpoint for the serverless cache will be deployed." "A list of the one or more VPC security groups to be
+# associated with the serverless cache."
+resource_type: aws_elasticache_serverless_cache
+node_type: cache
+capability_level: REQUEST_SIMULATION
+local_coverage_unprobed: no probe has asked the local lab for a serverless cache
+
+unresolved_matters:
+  - attribute: subnet_ids
+    affects: placement
+  - attribute: security_group_ids
+    affects: security_groups
+
+service_settings:
+  - key: deployment
+    always: serverless
+    citation: >-
+      Amazon ElastiCache User Guide: "Amazon ElastiCache has two deployment options: serverless and node-based clusters."
+      docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.deployment.html (fetched 2026-12-25). Terraform AWS provider
+      docs, aws_elasticache_serverless_cache: "Provides an ElastiCache Serverless Cache resource which manages memcached,
+      redis or valkey."
+  - key: engine
+    source_attribute: engine
+    citation: >-
+      Terraform AWS provider docs, aws_elasticache_serverless_cache: "engine - (Required) Name of the cache engine to be
+      used for this cache cluster. Valid values are memcached, redis or valkey."
+      raw.githubusercontent.com/hashicorp/terraform-provider-aws/main/website/docs/r/elasticache_serverless_cache.html.markdown
+      (fetched 2026-12-26).

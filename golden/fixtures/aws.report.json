@@ -1,6 +1,13 @@
 {
   "session_id": "golden",
   "version_number": 1,
+  "project": {
+    "name": "payments-api",
+    "provenance": {
+      "kind": "stated",
+      "source": "workload"
+    }
+  },
   "graph": "\u003csvg xmlns=\"http://www.w3.org/2000/svg\"\u003e\u003ctitle\u003egolden report diagram placeholder: the real diagram is checked in render/ (structure and determinism in any environment, bytes where the fixture applies)\u003c/title\u003e\u003c/svg\u003e",
   "executive_summary": {
     "scorecard_status_counts": {
@@ -3216,7 +3223,7 @@
             "From": "aws_eks_cluster.payments",
             "To": "aws_sqs_queue.settlement",
             "Allowed": true,
-            "Reason": "Allowed: aws_eks_cluster.payments -\u003e aws_sqs_queue.settlement reaches its destination, at the address the provider runs.",
+            "Reason": "Allowed: aws_eks_cluster.payments -\u003e aws_sqs_queue.settlement reaches its destination through NAT gateway aws_nat_gateway.nat_a, NAT gateway aws_nat_gateway.nat_b and NAT gateway aws_nat_gateway.nat_c, at the address the provider runs.",
             "GroupIndex": 1,
             "Connection": {
               "verdict": "possible",

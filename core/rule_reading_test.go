@@ -279,13 +279,16 @@ func TestTrace_ASubnetOutsideTheRangeOfItsVPC(t *testing.T) {
 	}
 	for name, cidr := range map[string]string{"another network": "10.9.1.0/24", "larger than the VPC": "10.0.0.0/8", "next to it": "10.1.0.0/24"} {
 		got, why := answer(func(ir *core.IR) { setAttr(ir, "subnet-b", "cidr_block", cidr) })
-		if got != "could not check" || !strings.Contains(why, "subnet-b, "+cidr) || !strings.Contains(why, "10.0.0.0/16") || !strings.Contains(why, "second range") {
+		if got != "could not check" || !strings.Contains(why, "fix the address range of subnet-b first: "+cidr) || !strings.Contains(why, "10.0.0.0/16") || !strings.Contains(why, "second range") {
 			t.Errorf("%s: %s (%s), want could not check, naming both ranges", name, got, why)
 		}
 	}
 	for name, edit := range map[string]func(*core.IR){
-		"the same range as the VPC": func(ir *core.IR) { setAttr(ir, "subnet-b", "cidr_block", "10.0.0.0/16") },
-		"a VPC with no range":       func(ir *core.IR) { setAttr(ir, "vpc", "cidr_block", nil) },
+		"the same range as the VPC": func(ir *core.IR) { // the other one states none: two of that size would overlap
+			setAttr(ir, "vpc", "cidr_block", "10.0.2.0/24")
+			setAttr(ir, "subnet-a", "cidr_block", nil)
+		},
+		"a VPC with no range": func(ir *core.IR) { setAttr(ir, "vpc", "cidr_block", nil) },
 		"a VPC that may have more ranges": func(ir *core.IR) {
 			setAttr(ir, "subnet-b", "cidr_block", "10.9.1.0/24")
 			setAttr(ir, "vpc", core.MoreRangesAttr, []string{"extra"})
@@ -297,8 +300,20 @@ func TestTrace_ASubnetOutsideTheRangeOfItsVPC(t *testing.T) {
 	}
 }
 
-// The same question for a call that leaves the subnet for an address outside the VPC. A call that is refused anyway stays
-// refused: no range would open it.
+// Two subnets of one VPC cannot share addresses, and until that is put right no rule is blamed for anything.
+func TestTrace_SubnetsThatOverlap(t *testing.T) {
+	for name, group := range map[string]map[string]any{"open": sgRule(nil), "closed": sgRule(map[string]any{"from_port": 1, "to_port": 1})} {
+		ir := rulesDesign(t, allowAll(), group)
+		setAttr(ir, "subnet-b", "cidr_block", "10.0.1.128/25")
+		got, why := answerOf(openservices.BuildTrace(ir, "app", "db", "", "tcp", 5432))
+		if got != "could not check" || !strings.Contains(why, "fix the address range of subnet-a first: 10.0.1.0/24 overlaps subnet-b, which has 10.0.1.128/25") {
+			t.Errorf("with the security group %s: %s (%s), want could not check, naming both ranges", name, got, why)
+		}
+	}
+}
+
+// The same question for a call that leaves the subnet for an address outside the VPC. The range comes before the rules, so
+// a closed security group is only blamed once the range is right.
 func TestTrace_ASubnetOutsideTheRangeOfItsVPC_OnTheWayOut(t *testing.T) {
 	cat := realCatalogue(t)
 	const app = "aws_instance.app"
@@ -311,9 +326,9 @@ func TestTrace_ASubnetOutsideTheRangeOfItsVPC_OnTheWayOut(t *testing.T) {
 		want  core.NetworkAnswer
 	}{
 		{"to a service of the provider", table, "open", core.NetworkCouldNotCheck},
-		{"to a service of the provider, with a closed security group", table, "closed", core.NetworkBlocked},
+		{"to a service of the provider, with a closed security group", table, "closed", core.NetworkCouldNotCheck},
 		{"to the internet", internet, "open", core.NetworkCouldNotCheck},
-		{"to the internet, with a closed security group", internet, "closed", core.NetworkBlocked},
+		{"to the internet, with a closed security group", internet, "closed", core.NetworkCouldNotCheck},
 	} {
 		ir := entryIR(t, entry{"ROUTE_A": routeToNAT, "APP_GROUP": c.group, "EXTRA": appTable + closedGroup})
 		setAttr(ir, "aws_subnet.a", "cidr_block", "10.9.1.0/24")

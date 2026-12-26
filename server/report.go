@@ -6,6 +6,9 @@
 package server
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -74,6 +77,19 @@ func GetReport(store *Store, sessionID string, versionNumber int) (core.Report, 
 		return core.Report{}, err
 	}
 	report := core.BuildReport(sessionID, versionNumber, graphSVG, stored.IR, cat, stored.Workload, stored.Findings, scorecard, stored.Cost, prices, delta).WithEarlierFindings(earlier).WithNames(names)
+
+	// A project may have got another name since this version was made.
+	project, err := store.GetProject(sessionID)
+	var refused *APIError
+	if err != nil && !(errors.As(err, &refused) && refused.Status == http.StatusNotFound) {
+		return core.Report{}, err
+	} else if err == nil {
+		var now ProjectContent
+		if err := json.Unmarshal(project.Content, &now); err != nil {
+			return core.Report{}, fmt.Errorf("server: read project %s: %w", sessionID, err)
+		}
+		report = report.OfProject(now.Workload)
+	}
 
 	// PC-131: saved Failure Lab scenarios, re-evaluated NOW against THIS version — the
 	// report must reflect the current design, never a stored earlier result.

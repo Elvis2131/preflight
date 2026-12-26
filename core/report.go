@@ -141,10 +141,20 @@ type ReportAssumption struct {
 	Reason string `json:"reason,omitempty"`
 }
 
+// ReportProject is what the project is called, what it is for and whose it is, as its people wrote it.
+type ReportProject struct {
+	Name        string     `json:"name"`
+	Description string     `json:"description,omitempty"`
+	Owner       string     `json:"owner,omitempty"`
+	Provenance  Provenance `json:"provenance" validate:"required" jsonschema:"required"`
+}
+
 // Report is PC-120's full contract type — report.schema.json's own root.
 type Report struct {
 	SessionID     string `json:"session_id" validate:"required" jsonschema:"required,minLength=1"`
 	VersionNumber int    `json:"version_number" validate:"gte=1" jsonschema:"required,minimum=1"`
+	// Project is left out when the workload has no name. Reports of before had no such field.
+	Project *ReportProject `json:"project,omitempty"`
 	// Graph is PC-122's own addition — the PC-81 SVG diagram, embedded so the HTML/
 	// PDF renderer never re-lays it out (the Card's own explicit instruction: "Embeds
 	// the PC-81 SVG diagram directly"). Always populated with either the real SVG or
@@ -187,8 +197,7 @@ type Report struct {
 	Assumptions []ReportAssumption `json:"assumptions"`
 	Provenance  Provenance         `json:"provenance" validate:"required" jsonschema:"required"`
 
-	// What the workload calls itself and its journeys, for the printed page. The JSON has the ids only.
-	workloadName string
+	// What the workload calls its journeys, for the printed page. The JSON has the ids only.
 	journeyNames map[string]string
 	partNames    map[string]string // by id, see WithNames
 	// The findings of the version before. A change can be about one that this version no longer has.
@@ -199,6 +208,15 @@ type Report struct {
 // report.schema.json is generated from.
 func (r Report) Validate() error {
 	return validate.Struct(r)
+}
+
+// OfProject returns r with the name, the description and the owner this workload states.
+func (r Report) OfProject(w Workload) Report {
+	r.Project = nil
+	if w.Name != "" {
+		r.Project = &ReportProject{Name: w.Name, Description: w.Description, Owner: w.Owner, Provenance: NewProvenance(KindStated, "workload")}
+	}
+	return r
 }
 
 // WithScenarios returns r with its saved scenarios evaluated against r's own version.
@@ -317,7 +335,8 @@ func BuildReport(sessionID string, versionNumber int, graphSVG string, ir *IR, c
 		Provenance: prov,
 	}
 	report.Assumptions = gatherReportAssumptions(report)
-	report.workloadName, report.journeyNames = workload.Name, map[string]string{}
+	report = report.OfProject(workload)
+	report.journeyNames = map[string]string{}
 	for _, j := range workload.Journeys {
 		report.journeyNames[j.ID] = j.Name
 	}

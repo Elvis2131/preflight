@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -37,8 +38,14 @@ func (d hopDesign) ir() *IR {
 	}
 	rules := func(in []string) map[string]any {
 		out := []map[string]any{{"direction": "egress", "protocol": "-1", "from_port": 0, "to_port": 0, "cidr_blocks": []any{"0.0.0.0/0"}}}
-		for _, p := range in {
-			out = append(out, map[string]any{"direction": "ingress", "protocol": p, "from_port": 0, "to_port": 65535, "cidr_blocks": []any{"0.0.0.0/0"}})
+		for _, p := range in { // "tcp" is every port of it, "tcp:80" one
+			from, to := 0, 65535
+			protocol, port, one := strings.Cut(p, ":")
+			if one {
+				from, _ = strconv.Atoi(port)
+				to = from
+			}
+			out = append(out, map[string]any{"direction": "ingress", "protocol": protocol, "from_port": from, "to_port": to, "cidr_blocks": []any{"0.0.0.0/0"}})
 		}
 		return map[string]any{"security_group_rules": out}
 	}
@@ -277,7 +284,7 @@ func TestCheckHop_WaysThatShareAPurpose(t *testing.T) {
 		check := func(intoB []string, port int) Trace {
 			return CheckHop(hopDesign{aService: "out", bService: "in", intoB: intoB}.ir(), cat, Hop{From: "a", To: "b", Purpose: purpose, Protocol: "tcp", Port: port})
 		}
-		if got := check(allIn, 0); got.Network != NetworkCouldNotCheck || got.NetworkStep != stepPort || strings.Contains(got.NetworkReason, "more than one way") {
+		if got := check([]string{"tcp:5001"}, 0); got.Network != NetworkCouldNotCheck || got.NetworkStep != stepPort || strings.Contains(got.NetworkReason, "more than one way") {
 			t.Errorf("purpose %q, one way open and one without a port: %s at %q (%s), want the port asked for", purpose, got.Network, got.NetworkStep, got.NetworkReason)
 		}
 		got := check(nil, 5001)
@@ -381,7 +388,7 @@ func TestCheckHop_AProtocolThatHasToBeTurnedOn(t *testing.T) {
 
 // A port nobody stated is not a port: no rule may be matched against it.
 func TestCheckHop_WithoutAPortTheNetworkCannotBeChecked(t *testing.T) {
-	ir := hopDesign{aService: "fn", bService: "site", intoB: allIn}.ir()
+	ir := hopDesign{aService: "fn", bService: "site", intoB: []string{"tcp:80"}}.ir()
 	got := CheckHop(ir, inventedCatalogue(), Hop{From: "a", To: "b", Protocol: "tcp"})
 	if got.Allowed || got.Network != NetworkCouldNotCheck || got.NetworkStep != "port" || got.Connection.Verdict != ConnectionPossible {
 		t.Errorf("no port: network = %s at %q, connection = %s", got.Network, got.NetworkStep, got.Connection.Verdict)

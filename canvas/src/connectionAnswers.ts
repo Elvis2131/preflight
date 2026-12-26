@@ -30,7 +30,7 @@ export function arrowMark(answer: DerivedConnection | undefined, state: AnswersS
     case "not_traffic":
       return undefined;
     case "no_documented_path":
-      return answer.accepted ? { kind: "accepted", text: "Accepted", name: words.text } : { kind: "warning", text: words.text, name: words.text };
+      return answer.accepted ? { kind: "accepted", text: "Accepted", name: words.text } : { kind: "warning", text: "Undocumented", name: words.text };
     case "not_supported":
       return { kind: "refused", text: words.text, name: words.text };
     default:

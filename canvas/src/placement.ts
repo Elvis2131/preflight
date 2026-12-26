@@ -1,5 +1,5 @@
 import { boxesUnder, containerRank, NOWHERE, rectOf, right, type Under } from "./containment";
-import { attachedResources, configurationSpecs, isConfigurationNode, replaceAttachment, SPECS, type Outside, type ServiceEdge, type ServiceNode } from "./serviceConfiguration";
+import { attachedResources, configurationSpecs, isConfigurationNode, isVPCEndpoint, replaceAttachment, SPECS, type Outside, type ServiceEdge, type ServiceNode } from "./serviceConfiguration";
 
 // placement.ts: being inside a box. A part that lies in a subnet on the drawing IS in that subnet: there is no line for
 // it, and nothing else to do. Dropping a part writes the same contained_in edges that the settings "Subnets" and "VPC"
@@ -8,7 +8,8 @@ import { attachedResources, configurationSpecs, isConfigurationNode, replaceAtta
 // A drop says something about the place of a part only when it lies in other boxes than before. So a database that is in
 // two far subnets through a subnet group lies in the VPC beside them, says so on its card, and can be moved around there.
 
-export interface Design { nodes: ServiceNode[]; edges: ServiceEdge[] }
+// hidden is the drawing as it was when the network was not shown and what happened brought it back. Undo goes there.
+export interface Design { nodes: ServiceNode[]; edges: ServiceEdge[]; hidden?: Design }
 
 type Takes = "subnets" | "subnet" | "vpc" | "either" | "nothing";
 
@@ -19,12 +20,15 @@ export function takes(node: ServiceNode): Takes {
   if (service === SPECS.vpc.serviceID) return "nothing";
   if (service === SPECS.subnets.serviceID || service === SPECS.internet_gateway.serviceID || service === "aws_default_network_acl") return "vpc";
   if (service === SPECS.nat_gateway.serviceID) return "subnet";
-  if (service === "aws_vpc_endpoint") {
+  if (isVPCEndpoint(node)) {
     const type = node.data.serviceSettings?.vpc_endpoint_type;
     return type === "Gateway" ? "vpc" : type === "Interface" ? "subnets" : "either";
   }
   return isConfigurationNode(node) ? "nothing" : "subnets";
 }
+
+// A gateway endpoint is a route of the VPC and in none of its subnets, so it sits on the edge.
+export const sitsOnEdge = (node: ServiceNode) => isVPCEndpoint(node) && takes(node) === "vpc";
 
 export interface Place {
   subnets: string[]; // also the ones that a subnet group gives it
@@ -178,7 +182,7 @@ export function dropAll(ids: string[], before: ServiceNode[], now: ServiceNode[]
   return { edges: followSubnets(design, { nodes: design.nodes, edges }), drops: drops.filter(({ dropped: d }) => d.staysOutside || d.into.length || d.outOf.length) };
 }
 
-const listed = (names: string[]) => names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+export const listed = (names: string[]) => names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 export type NameOf = (id: string) => string;
 
 // The one line after a drop, or null when the drop changed no place.

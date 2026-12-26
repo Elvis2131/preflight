@@ -1,9 +1,9 @@
 // The Workload drawer, walked the way an architect uses it: an RDS database with an arrow to a DynamoDB table, a
-// name and a region and nothing else; then a traffic path picked on the drawing, with one wrong click taken back; two
+// workload with nothing in it but the name and region of the project; then a traffic path picked on the drawing, with one wrong click taken back; two
 // databases with different capacities, one of them deleted. What the page really sends is compared each time, so a
 // number nobody typed, or a value that got lost on the way, is seen. Last, a workload that uses every field the form
 // has no control for is loaded, one thing is edited, and the rest must arrive unchanged.
-import { open, check, done, mode, loadTemplate, select, openWorkload, API } from "./lib.mjs";
+import { open, check, done, mode, loadTemplate, select, openWorkload, projectDetails, API } from "./lib.mjs";
 
 const { page, close } = await open();
 const shot = async (name) => { if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/37-${name}-${process.env.E2E_THEME ?? "light"}.png` }); };
@@ -21,7 +21,7 @@ const test = async () => {
   await mode(page, "failure_lab");
   await select(page, await page.locator(".react-flow__node").first().getAttribute("data-id"));
   const answered = page.waitForResponse((r) => r.url().endsWith("/simulate"));
-  await page.getByRole("button", { name: "Kill selected service" }).click();
+  await page.getByTestId("failures").locator("button").first().click();
   await answered;
   await page.waitForTimeout(2500); // the result is shown step by step
   await mode(page, "design");
@@ -57,13 +57,12 @@ await page.getByRole("dialog").getByText("More types", { exact: true }).click();
 await page.getByRole("dialog").locator('[data-connection-type="reads/writes"]:not([data-purpose])').click();
 
 const drawer = await openWorkload(page, "targets");
-check("the drawer starts by saying what is needed", (await drawer.locator("p").first().innerText()) === "Only a name and a region are needed. Leave the rest blank if you don't know it: Preflight then says so instead of guessing.");
-await drawer.getByLabel("Name", { exact: true }).fill("Orders");
-await drawer.getByLabel("Region", { exact: true }).selectOption("eu-west-1");
+check("the drawer starts by saying what a blank field means", (await drawer.locator("p").first().innerText()) === "Leave blank what you don't know. Preflight then says so instead of guessing.");
+check("it does not ask for what the project already says, and leads there", (await drawer.getByLabel(/^(Name|Region)$/).count()) === 0 && (await drawer.getByRole("button", { name: "Project details" }).count()) === 1);
 await shot("name-and-region");
 let workload = await test();
-check("a name and a region are enough to test", sent.canvas.edges.some((e) => e.from === rds && e.to === table) && (await assess(sent)).status === 200, JSON.stringify(await assess(sent)).slice(0, 300));
-check("and nothing else is made up", same(workload, { schema_version: workload.schema_version, name: "Orders", regions: ["eu-west-1"], compliance_profiles: [], requirements: [] }), JSON.stringify(workload));
+check("the name and region of the project are enough to test", sent.canvas.edges.some((e) => e.from === rds && e.to === table) && (await assess(sent)).status === 200, JSON.stringify(await assess(sent)).slice(0, 300));
+check("and nothing else is made up", same(workload, { schema_version: workload.schema_version, name: "Spec design", regions: ["eu-west-1"] }), JSON.stringify(workload));
 
 // ---- a traffic path, picked on the drawing -----------------------------------------------------------------------
 await openWorkload(page, "traffic");
@@ -182,8 +181,7 @@ await shot("loaded-capacity");
 const first = drawer.getByTestId("traffic-path").first();
 await first.getByTestId("path-more").locator("summary").click();
 check("and so is a declared fallback, with names", (await first.getByTestId("path-loaded").innerText()).includes("Orders wait in a queue: Internet → Application Load Balancer"), await first.getByTestId("path-loaded").innerText());
-await openWorkload(page, "targets");
-await drawer.getByLabel("Name", { exact: true }).fill("renamed");
+await projectDetails(page, { name: "renamed" });
 workload = await test();
 check("everything that was loaded arrives, with the one edit", same(workload, { ...full, name: "renamed" }), JSON.stringify(workload));
 

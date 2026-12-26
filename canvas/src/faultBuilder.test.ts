@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { Edge, Node } from "@xyflow/react";
 import type { CanvasEdgeData, CanvasNodeData } from "./types";
-import { targetsFor, registeredTargets, buildFault, sgRuleToFault, killedTargets, describeFault, ruleLabel, FAULT_KINDS } from "./faultBuilder";
+import { failures, registeredTargets, sgRuleToFault, killedTargets, describeFault, ruleLabel } from "./faultBuilder";
 
 function n(id: string, nodeType: CanvasNodeData["nodeType"], extra: Partial<CanvasNodeData> = {}): Node<CanvasNodeData> {
   return { id, type: "golden", position: { x: 0, y: 0 }, data: { nodeType, label: id.toUpperCase(), capability: {}, ...extra } };
@@ -16,67 +16,65 @@ const nodes = [
   n("db", "managed_database"),
 ];
 
-describe("faultBuilder (PC-131): names faults, never decides what they break", () => {
-  it("offers only what a kind can apply to, from the actual design", () => {
-    expect(targetsFor("external_dependency_outage", nodes, []).map((t) => t.value)).toEqual(["rail"]);
-    expect(targetsFor("nat_gateway_loss", nodes, []).map((t) => t.value)).toEqual(["nat1"]);
-    expect(targetsFor("sg_rule_removal", nodes, []).map((t) => t.value)).toEqual(["sg"]);
-    expect(targetsFor("region_loss", nodes, ["eu-west-1"]).map((t) => t.value)).toEqual(["eu-west-1"]);
-    // containers are not "lost" as a node; everything else is
-    expect(targetsFor("node_loss", nodes, []).map((t) => t.value)).toEqual(["rail", "nat1", "sg", "db"]);
-  });
+const said = (list: { label: string }[]) => list.map((f) => f.label);
 
-  it("offers each availability zone the subnets are in, once", () => {
+describe("the list of what can fail: names faults, never decides what they break", () => {
+  it("is one list from the actual design, with the likely ones first and the rest apart", () => {
     const sub = (id: string, availabilityZone?: string) => n(id, "network_boundary", { serviceID: "aws_subnet", availabilityZone });
-    const zoned = [...nodes, sub("s2", "eu-west-1b"), sub("s1", "eu-west-1a"), sub("s3", "eu-west-1b"), n("db2", "managed_database", { availabilityZone: "eu-west-1c" })];
-    expect(targetsFor("zone_loss", zoned, [])).toEqual([{ value: "eu-west-1a", label: "eu-west-1a" }, { value: "eu-west-1b", label: "eu-west-1b" }]);
-    // No subnet states a zone: the server could not work one out either, so there is nothing to pick.
-    expect(targetsFor("zone_loss", nodes, [])).toEqual([]);
-    const fault = buildFault("zone_loss", "eu-west-1a");
-    expect(fault).toEqual({ type: "zone_loss", target: "eu-west-1a" });
-    expect(describeFault(fault)).toBe("lose availability zone eu-west-1a");
-    expect(killedTargets([fault])).toEqual([]); // which components go with the zone is the server's answer
+    const drawn = [...nodes, sub("s2", "eu-west-1b"), sub("s1", "eu-west-1a"), sub("s3", "eu-west-1b"), n("lb", "load_balancer"), n("app", "compute"), n("rt", "network_boundary", { serviceID: "aws_route_table" })];
+    const { likely, more } = failures(drawn, [], ["eu-west-1"]);
+    expect(said(likely)).toEqual(["Lose zone eu-west-1a", "Lose zone eu-west-1b", "db stops", "app stops", "lb stops", "rail stops", "nat1 stops", "Lose region eu-west-1"]);
+    // A VPC and a subnet are places. They go with a zone or a region, and do not fail by themselves.
+    expect(said(more)).toEqual(["sg stops", "rt stops", "sg loses a rule: Inbound TCP, port 5432, from 10.0.1.0/24"]);
   });
 
-  it("an empty design offers nothing, so nothing can be added", () => {
-    for (const k of FAULT_KINDS) expect(targetsFor(k.id, [], [])).toEqual([]);
+  it("each is the exact fault the server expects", () => {
+    const { likely, more } = failures([...nodes, n("s1", "network_boundary", { serviceID: "aws_subnet", availabilityZone: "eu-west-1a" })], [], ["eu-west-1"]);
+    expect(likely.map((f) => f.fault)).toEqual([
+      { type: "zone_loss", target: "eu-west-1a" }, { type: "node_loss", target: "db" }, { type: "external_dependency_outage", target: "rail" },
+      { type: "nat_gateway_loss", target: "nat1" }, { type: "region_loss", target: "eu-west-1" },
+    ]);
+    // core.SGRule has no json tags, so its own field names go on the wire.
+    expect(more.at(-1)!.fault).toEqual({ type: "sg_rule_change", target: "sg", sg_rule_remove: { Direction: "ingress", Protocol: "tcp", FromPort: 5432, ToPort: 5432, CIDRs: ["10.0.1.0/24"] } });
   });
 
-  it("builds the exact declared fault the server expects", () => {
-    expect(buildFault("node_loss", "db")).toEqual({ type: "node_loss", target: "db" });
-    expect(buildFault("external_dependency_outage", "rail")).toEqual({ type: "external_dependency_outage", target: "rail" });
-    const rule = nodes[4].data.securityGroupRules![0];
-    expect(buildFault("sg_rule_removal", "sg", rule)).toEqual({
-      type: "sg_rule_change",
-      target: "sg",
-      // core.SGRule has no json tags, so its own field names go on the wire
-      sg_rule_remove: { Direction: "ingress", Protocol: "tcp", FromPort: 5432, ToPort: 5432, CIDRs: ["10.0.1.0/24"] },
-    });
+  it("no subnet states a zone: the server could not work one out either, so there is none to lose", () => {
+    expect(said(failures(nodes, [], []).likely)).toEqual(["db stops", "rail stops", "nat1 stops"]);
   });
 
-  it("an SG rule removal without the rule is refused, never guessed", () => {
-    expect(() => buildFault("sg_rule_removal", "sg")).toThrow();
+  it("an empty design offers nothing, so nothing can be picked", () => {
+    expect(failures([], [], [])).toEqual({ likely: [], more: [] });
+  });
+
+  it("two services with one name are told apart by where they are", () => {
+    const names = (id: string) => ({ a: "Amazon EC2", b: "Amazon EC2", s1: "Public A", s2: "Public B" })[id] ?? id;
+    const drawn = [n("s1", "network_boundary", { serviceID: "aws_subnet" }), n("s2", "network_boundary", { serviceID: "aws_subnet" }), n("a", "compute"), n("b", "compute")];
+    const inside = (source: string, target: string) => ({ id: source + target, source, target, data: { edgeType: "contained_in" } }) as Edge<CanvasEdgeData>;
+    expect(said(failures(drawn, [inside("a", "s1"), inside("b", "s2")], [], names).likely)).toEqual(["Amazon EC2 in Public A stops", "Amazon EC2 in Public B stops"]);
   });
 
   it("omits an empty CIDR/SG source rather than sending a blank one", () => {
     expect(sgRuleToFault({ direction: "egress", protocol: "-1" })).toEqual({ Direction: "egress", Protocol: "-1", FromPort: 0, ToPort: 0 });
   });
 
-  it("paints as 'killed' only the nodes a fault targets as lost", () => {
-    const faults = [buildFault("node_loss", "db"), buildFault("external_dependency_outage", "rail"), buildFault("region_loss", "eu-west-1"), buildFault("sg_rule_removal", "sg", nodes[4].data.securityGroupRules![0])];
-    expect(killedTargets(faults)).toEqual(["db", "rail"]);
+  it("paints as lost only the nodes a fault targets", () => {
+    const { likely, more } = failures(nodes, [], ["eu-west-1"]);
+    // Which services go with a zone or a region is the server's answer.
+    expect(killedTargets([...likely, ...more.filter((f) => f.fault.type === "sg_rule_change")].map((f) => f.fault))).toEqual(["db", "rail", "nat1"]);
+    expect(killedTargets([{ type: "zone_loss", target: "eu-west-1a" }])).toEqual([]);
   });
 
-  it("describes a fault in words", () => {
-    expect(describeFault({ type: "node_loss", target: "db" })).toBe("lose db");
-    expect(describeFault({ type: "mystery", target: "x" })).toBe("mystery x");
-    const name = (id: string) => ({ db: "Orders database", lb: "Web balancer", app: "Orders app", nat1: "NAT A", egress: "Way out", acl: "Public rules" })[id] ?? id;
-    expect(describeFault({ type: "nat_gateway_loss", target: "nat1" }, name)).toBe("lose NAT A");
-    expect(describeFault({ type: "nat_gateway_loss", target: "egress" }, name)).toBe("lose NAT gateway Way out");
-    expect(describeFault({ type: "nacl_rule_change", target: "acl" }, name)).toBe("nacl rule change Public rules"); // saved through the API
-    expect(describeFault({ type: "node_loss", target: "db" }, name)).toBe("lose Orders database");
-    expect(describeFault({ type: "target_deregistration", target: "lb", deregister_target: "app" }, name)).toBe("take Orders app out of Web balancer");
-    expect(describeFault({ type: "zone_loss", target: "db" }, name)).toBe("lose availability zone db"); // a zone is not a component
+  it("says a saved failure in the same words as the list", () => {
+    const name = (id: string) => ({ db: "Orders database", lb: "Web balancer", app: "Orders app", nat1: "NAT A", acl: "Public rules" })[id] ?? id;
+    expect(describeFault({ type: "nat_gateway_loss", target: "nat1" }, name)).toBe("NAT A stops");
+    expect(describeFault({ type: "node_loss", target: "db" }, name)).toBe("Orders database stops");
+    expect(describeFault({ type: "external_dependency_outage", target: "app" }, name)).toBe("Orders app stops");
+    expect(describeFault({ type: "target_deregistration", target: "lb", deregister_target: "app" }, name)).toBe("Take Orders app out of Web balancer");
+    expect(describeFault({ type: "zone_loss", target: "db" }, name)).toBe("Lose zone db"); // a zone is not a service
+    expect(describeFault({ type: "region_loss", target: "eu-west-1" }, name)).toBe("Lose region eu-west-1");
+    // Saved through the API: this page cannot build them.
+    expect(describeFault({ type: "nacl_rule_change", target: "acl" }, name)).toBe("Public rules: nacl rule change");
+    expect(describeFault({ type: "sg_rule_change", target: "acl" }, name)).toBe("Public rules: sg rule change");
   });
 });
 
@@ -85,23 +83,15 @@ describe("target deregistration (PC-130)", () => {
   const e = (id: string, source: string, target: string, edgeType: CanvasEdgeData["edgeType"]): Edge<CanvasEdgeData> => ({ id, source, target, data: { edgeType } as CanvasEdgeData });
   const edges = [e("1", "lb", "app", "routes_to"), e("2", "app", "db", "reads/writes")];
 
-  it("offers only a load balancer that has drawn targets", () => {
-    expect(targetsFor("target_deregistration", lbNodes, [], edges).map((t) => t.value)).toEqual(["lb"]);
-    expect(targetsFor("target_deregistration", lbNodes, [], [])).toEqual([]);
+  it("offers it only for a load balancer that has drawn targets, with the target by name", () => {
     const names = (id: string) => ({ lb: "Web balancer", app: "Orders app" })[id] ?? id;
-    expect(targetsFor("target_deregistration", lbNodes, [], edges, names)).toEqual([{ value: "lb", label: "Web balancer" }]);
-    expect(registeredTargets("lb", lbNodes, edges, names)).toContainEqual({ value: "app", label: "Orders app" });
+    expect(failures(lbNodes, edges, [], names).more).toEqual([{ label: "Take Orders app out of Web balancer", fault: { type: "target_deregistration", target: "lb", deregister_target: "app" } }]);
+    expect(failures(lbNodes, [], []).more).toEqual([]);
   });
 
   it("lists a load balancer's own routes_to targets, nothing else", () => {
-    expect(registeredTargets("lb", lbNodes, edges).map((t) => t.value)).toEqual(["app"]);
+    expect(registeredTargets("lb", lbNodes, edges)).toEqual(["app"]);
     expect(registeredTargets("lb2", lbNodes, edges)).toEqual([]);
-  });
-
-  it("builds the declared fault, refusing to guess the target", () => {
-    expect(buildFault("target_deregistration", "lb", undefined, "app")).toEqual({ type: "target_deregistration", target: "lb", deregister_target: "app" });
-    expect(() => buildFault("target_deregistration", "lb")).toThrow();
-    expect(describeFault({ type: "target_deregistration", target: "lb", deregister_target: "app" })).toBe("take app out of lb");
   });
 });
 

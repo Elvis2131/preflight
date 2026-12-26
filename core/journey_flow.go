@@ -226,6 +226,7 @@ func (j DeclaredJourney) permissionFor(ir *IR, path []string, i int) *JourneyIAM
 // computeJourneyPathFlow is ComputeJourneyFlow's own original body: one declared Path,
 // no fallback logic. followArrows holds each hop to the connections a drawn design shows.
 func computeJourneyPathFlow(ir *IR, cat ServiceCatalogue, j DeclaredJourney, killed map[string]bool, followArrows bool) JourneyFlowResult {
+	ir = WithDrawnCalls(ir, cat)
 	result := JourneyFlowResult{JourneyID: j.ID, Flows: true, Hops: []JourneyHopFlow{}} // a journey with no hop still has a list
 
 	groups := make([][]string, len(j.Path))

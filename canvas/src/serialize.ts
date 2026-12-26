@@ -9,7 +9,7 @@ import { toWire } from "./appLink";
 // EdgeBase type declarations, not assumed) — every one of those is deliberately left
 // out below. Only id/type/label/capability/sizing/service_id/service_settings/security_group_rules/
 // availability_zone/cidr_block/routes/nacl_rules/app_link (nodes) and id/type/from/to/purpose (edges) ever cross into
-// the serialized document.
+// the serialized document, and what a newer version wrote there (unknownFields).
 export function serialize(
   nodes: Node<CanvasNodeData>[],
   edges: Edge<CanvasEdgeData>[],
@@ -50,6 +50,7 @@ export function serialize(
       ...(n.data.naclRules && n.data.naclRules.length > 0 ? { nacl_rules: n.data.naclRules } : {}),
       // app_link (PC-168): the link, never the build result (appBuild is server-reported state).
       ...(n.data.appLink ? { app_link: toWire(n.data.appLink) } : {}),
+      ...n.data.kept,
     })),
     edges: edges.map((e) => ({
       id: e.id,
@@ -57,8 +58,19 @@ export function serialize(
       from: e.source,
       to: e.target,
       ...(e.data?.purpose ? { purpose: e.data.purpose } : {}),
+      ...e.data?.kept,
     })),
   };
+}
+
+const NODE_FIELDS = new Set(["id", "type", "label", "capability", "sizing", "service_id", "service_settings", "security_group_rules", "availability_zone", "cidr_block", "routes",
+  "nacl_rules", "app_link"]);
+const EDGE_FIELDS = new Set(["id", "type", "from", "to", "purpose"]);
+
+// unknownFields is what a document says about a part that serialize would not write, for data.kept.
+export function unknownFields(part: object, of: "node" | "edge"): { kept?: Record<string, unknown> } {
+  const known = of === "node" ? NODE_FIELDS : EDGE_FIELDS, kept = Object.entries(part).filter(([key]) => !known.has(key));
+  return kept.length > 0 ? { kept: Object.fromEntries(kept) } : {};
 }
 
 // statedSettings is the settings the architect filled in. They describe the chosen service, so without one there

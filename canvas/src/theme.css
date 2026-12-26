@@ -67,7 +67,7 @@
 body { background: var(--workspace-bg); color: var(--ink); }
 .workspace-main { background: var(--workspace-bg); }
 .canvas-stage, .react-flow__background { background: var(--canvas-bg); }
-.navigation-tooltip, .traffic-node-step { color: var(--on-accent); }
+.traffic-node-step { color: var(--on-accent); }
 .react-flow { --xy-edge-label-background-color: var(--canvas-bg); --xy-edge-label-color: var(--muted); --xy-minimap-background-color: var(--surface); --xy-minimap-mask-background-color: #00000015; }
 .react-flow__edge-textbg { fill: var(--canvas-bg); }
 .react-flow__edge-text { fill: var(--muted); }

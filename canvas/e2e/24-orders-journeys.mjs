@@ -13,7 +13,7 @@ const control = process.env.STUB_CONTROL;
 if (!control) throw new Error("STUB_CONTROL is not set — run this spec through e2e/run.mjs");
 writeFileSync(control, "ok");
 
-const { page, close } = await open({ initScript: () => { crypto.randomUUID = () => "e2e-orders-journeys"; } });
+const { page, close } = await open({ id: "e2e-orders-journeys" });
 await loadTemplate(page, "local-orders-api");
 await select(page, API_NODE);
 const link = page.getByTestId("app-link-panel");

@@ -372,8 +372,6 @@ func TestDesignTest_AnotherPriceListMakesAVersion(t *testing.T) {
 }
 
 func TestDesignTest_RefusesWhatAnAssessmentRefuses(t *testing.T) {
-	misplaced := realCanvas()
-	misplaced.Edges = misplaced.Edges[1:]
 	purpose := realCanvas()
 	purpose.Edges[4].Purpose = "gossip"
 	for _, c := range []struct {
@@ -383,7 +381,6 @@ func TestDesignTest_RefusesWhatAnAssessmentRefuses(t *testing.T) {
 	}{
 		{"no session", server.DesignTestRequest{Canvas: realCanvas(), Workload: workloadWith()}, "invalid_request_body"},
 		{"a journey that goes nowhere", server.DesignTestRequest{SessionID: "s", Canvas: realCanvas(), Workload: workloadWith(checkedJourney("j", "tcp", 443, "fn"))}, "invalid_workload"},
-		{"a subnet in no network", server.DesignTestRequest{SessionID: "s", Canvas: misplaced, Workload: workloadWith()}, "invalid_placement"},
 		{"a purpose that does not exist", server.DesignTestRequest{SessionID: "s", Canvas: purpose, Workload: workloadWith()}, "invalid_service_facts"},
 		{"nothing drawn", server.DesignTestRequest{SessionID: "s", Workload: workloadWith()}, "insufficient_model"},
 	} {
@@ -398,6 +395,47 @@ func TestDesignTest_RefusesWhatAnAssessmentRefuses(t *testing.T) {
 	tested(t, store, realCanvas(), workloadWith())
 	_, err := server.RunDesignTest(store, server.DesignTestRequest{SessionID: "s"})
 	wantCode(t, err, "insufficient_model")
+}
+
+// A network that cannot be built is what a test is there to find. It answers every connection and says what to fix, where
+// an assessment gives an error. Nothing is stored.
+func TestDesignTest_AnswersADesignWhoseNetworkCannotBeBuilt(t *testing.T) {
+	misplaced := realCanvas()
+	misplaced.Edges = misplaced.Edges[1:]
+	badRule := realCanvas()
+	badRule.Nodes = append(badRule.Nodes, core.CanvasNode{ID: "acl", Type: core.NodeTypeNetworkBoundary, Label: "acl", Capability: map[string]string{}, ServiceID: "aws_network_acl",
+		NACLRules: []core.CanvasNACLRule{{Direction: "ingress", Number: 40000, Protocol: "-1", CIDRBlock: "0.0.0.0/0", Action: "allow"}}})
+	for name, c := range map[string]struct {
+		canvas core.CanvasDocument
+		about  string
+	}{"a subnet in no network": {misplaced, misplacedSubnet(misplaced)}, "a rule with a number AWS does not take": {badRule, "acl"}} {
+		store := memoryStore(t)
+		got := tested(t, store, c.canvas, workloadWith())
+		if got.Status != core.DesignProblemsFound || got.VersionNumber != 0 || latestVersion(t, store) != 0 || len(got.Connections) == 0 {
+			t.Errorf("%s: %s, version %d, %d connections", name, got.Status, got.VersionNumber, len(got.Connections))
+		}
+		if a := got.Assessment; a.Status != server.AssessmentMustFixFirst || !slices.Contains(a.Missing, "network") || len(a.Guidance) == 0 || a.Reason == "" {
+			t.Errorf("%s: %+v", name, a)
+		}
+		if !slices.ContainsFunc(got.Problems, func(p core.DesignProblem) bool {
+			return p.Level == core.ProblemMustFix && slices.Contains(p.About, c.about)
+		}) {
+			t.Errorf("%s: nothing to fix about %s: %+v", name, c.about, got.Problems)
+		}
+		if _, err := server.AssessCanvas(store, server.AssessCanvasRequest{SessionID: "s", Canvas: c.canvas, Workload: workloadWith()}); err == nil {
+			t.Errorf("%s: an assessment takes it", name)
+		}
+	}
+}
+
+// misplacedSubnet is the subnet that is in no VPC.
+func misplacedSubnet(doc core.CanvasDocument) string {
+	for _, v := range core.ValidateCanvasPlacement(doc) {
+		if v.Rule == core.PlaceSubnetOneVPC {
+			return v.ResourceID
+		}
+	}
+	return ""
 }
 
 func TestDesignTest_SameOverHTTPAndMCP(t *testing.T) {

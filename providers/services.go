@@ -429,15 +429,7 @@ func (b *serviceBuilder) accepts(f *serviceFile) []core.AcceptedTraffic {
 				b.problem("two entries hold for the same settings")
 			}
 		}
-		if p := a.DefaultPort; p != nil {
-			if p.Number < 1 || p.Number > 65535 {
-				b.problem("default_port %d is not a port", p.Number)
-			}
-			entry.Port = &core.DocumentedPort{Number: p.Number, Evidence: b.sources(p.Sources)}
-			if !slices.ContainsFunc(p.Sources, func(s source) bool { return containsNumber(s.Quote, p.Number) }) {
-				b.problem("no quote for default_port contains the number %d", p.Number)
-			}
-		}
+		entry.Port = b.port("default_port", a.DefaultPort)
 		out = append(out, entry)
 	}
 	b.fact = "administration_only"
@@ -536,7 +528,21 @@ func (b *serviceBuilder) connection(f *serviceFile, c connectionFact) core.Docum
 	b.quoteCovers(append(slices.Clone(c.To), c.From...), c.CoversEnds, c.Sources)
 	return core.DocumentedConnection{Mechanism: c.Mechanism, Summary: c.Summary, To: b.ends(c.To), From: b.ends(c.From), MaybeAlso: b.ends(c.MaybeAlso),
 		Purposes: c.purposes(), OnlyWhenStated: len(c.OnlyStated) > 0, Opener: core.ConnectionOpener(c.OpenedBy), Sender: core.ConnectionSender(c.SentBy), When: b.when(f, c.When),
-		Conditions: c.Conditions, OnlyFor: b.conditionsFor(c), Except: c.Except, SignsIn: c.SignsIn, OnlyLookup: c.OnlyLookup, Evidence: b.sources(c.Sources)}
+		Conditions: c.Conditions, OnlyFor: b.conditionsFor(c), Except: c.Except, SignsIn: c.SignsIn, OnlyLookup: c.OnlyLookup, ExamplePort: b.port("example_port", c.ExamplePort), Evidence: b.sources(c.Sources)}
+}
+
+// port reads a port the provider's pages give. It is nil when none is given.
+func (b *serviceBuilder) port(key string, p *documentedPort) *core.DocumentedPort {
+	if p == nil {
+		return nil
+	}
+	if p.Number < 1 || p.Number > 65535 {
+		b.problem("%s %d is not a port", key, p.Number)
+	}
+	if !slices.ContainsFunc(p.Sources, func(s source) bool { return containsNumber(s.Quote, p.Number) }) {
+		b.problem("no quote for %s contains the number %d", key, p.Number)
+	}
+	return &core.DocumentedPort{Number: p.Number, Evidence: b.sources(p.Sources)}
 }
 
 // conditionsFor reads what only some of the other ends need. A condition that names one of several ends says nothing
@@ -1036,11 +1042,15 @@ func (b *serviceBuilder) quoteCovers(ends []otherEnd, because string, sources []
 	}
 }
 
+// ShortName is a service's name without the company in front, as people say it.
+func ShortName(name string) string {
+	return strings.TrimPrefix(strings.TrimPrefix(name, "Amazon "), "AWS ")
+}
+
 // mentionedIn looks for the service's name as the pages write it: whole words, with their capitals. "backups" is not
 // AWS Backup, and "RabbitMQ" is not Amazon MQ.
 func (i directoryIdentity) mentionedIn(quote string) bool {
-	short := strings.TrimPrefix(strings.TrimPrefix(i.Name, "Amazon "), "AWS ")
-	return hasWords(quote, short) || slices.ContainsFunc(i.AlsoCalled, func(n string) bool { return hasWords(quote, n) || hasWords(quote, n+"s") })
+	return hasWords(quote, ShortName(i.Name)) || slices.ContainsFunc(i.AlsoCalled, func(n string) bool { return hasWords(quote, n) || hasWords(quote, n+"s") })
 }
 
 func hasWords(text, words string) bool {

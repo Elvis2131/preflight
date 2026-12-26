@@ -16,6 +16,7 @@
 .part-card-kind { color: var(--muted); font-size: 11px; }
 .part-card > .react-flow__handle, .network-box > .react-flow__handle { width: 8px; height: 8px; border: 2px solid var(--surface); background: var(--line-strong); }
 .network-box > .react-flow__handle { opacity: 0; transition: opacity 0.12s; }
-.react-flow__node:hover > .network-box > .react-flow__handle, .react-flow__node:focus-visible > .network-box > .react-flow__handle, .react-flow__node.selected > .network-box > .react-flow__handle { opacity: 1; }
+/* Only where an arrow can be drawn from them. */
+.react-flow__node:is(:hover, :focus-visible, .selected) > .network-box > .react-flow__handle.connectionindicator { opacity: 1; }
 .node-state-pill { position: absolute; top: -7px; right: 10px; padding: 1px 8px; border: 1px solid currentColor; border-radius: 999px; background: var(--surface); font-size: 11px; line-height: 1.5; }
 .network-box > .node-state-pill { top: auto; bottom: -10px; } /* its name and its badge stand at the top */

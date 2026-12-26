@@ -17,8 +17,8 @@ export function acceptProblem(error: unknown): AcceptProblem {
   if (error instanceof APIError) {
     if (error.code === "session_not_found" || error.code === "version_not_found") return { kind: "test_first" };
     if (error.code === "invalid_workload") return { kind: "workload", field: refusedField(error.message), text: /Workload\.(Name|Regions)/.test(error.message)
-      ? "To accept a warning, the workload needs a name and a region first."
-      : "A value in the workload can't be used. Correct it there, then test the design." };
+      ? "To accept a warning, the project needs a name and a region first."
+      : "A value in Traffic and limits can't be used. Correct it there, then test the design." };
     if (error.code === "insufficient_model") return { kind: "other", text: `A warning can be accepted once the design is more complete. ${error.message}` };
     return { kind: "other", text: error.message };
   }

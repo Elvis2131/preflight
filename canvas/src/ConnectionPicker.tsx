@@ -1,10 +1,10 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { Node } from "@xyflow/react";
 import type { ConnectionCheck, ConnectionEvidence, DerivedConnection } from "./api";
 import type { CanvasDocument, CanvasNodeData } from "./types";
 import { labelForService } from "./awsIcons";
 import { Accepting, type AcceptingActions } from "./AcceptWarning";
-import { EVERY_MEANING, GENERAL_TRAFFIC, connectionChoices, explainOnce, inTwoSteps, meaningKey, requestOpener, type ArrowMeaning, type ConnectionChoice } from "./connectionChoices";
+import { EVERY_MEANING, GENERAL_TRAFFIC, connectionChoices, explainOnce, inTwoSteps, meaningKey, requestOpener, worksAsDrawn, type ArrowMeaning, type ConnectionChoice } from "./connectionChoices";
 import { NOT_CHECKED_NOW, connectionWords } from "./connectionWords";
 import { statedValues, stateValue, type StatedSettings } from "./statedSettings";
 import { SettingSelect } from "./SettingSelect";
@@ -26,20 +26,43 @@ interface Props extends AcceptingActions {
   edge: { id: string; from: string; to: string; meaning?: ArrowMeaning };
   labelForNode: (id: string) => string;
   anchor: CardAnchor;
+  privateWay?: React.ReactNode; // what the server says about reaching the service of this arrow without the internet
   onChoose: (meaning: ArrowMeaning) => void;
   onSettings: (nodeID: string, settings: StatedSettings) => void;
   onDelete: () => void;
   onClose: () => void;
 }
 
-// ConnectionPicker is the card for one arrow: what the server says about it, what it can mean, and what would settle
-// it. It shows the server's answers in the server's order and never refuses to draw.
+// Longer than this without an answer, and the card says that it is being checked.
+const PATIENCE_MS = 700;
+
+// ConnectionPicker asks the server about one arrow. A new one that works is drawn at once. The card opens for an arrow
+// that is there already, and for a new one when the server has something to say about it.
 export function ConnectionPicker(props: Props) {
+  const { edge, nodes, onChoose } = props;
+  const asked = useOneConnection(props.doc, edge, props.sessionID), { state, options } = asked;
+  // Once it is open it stays, also when a setting that is chosen in it makes the arrow work.
+  const [open, setOpen] = useState(!!edge.meaning);
+  const service = (id: string) => nodes.find((n) => n.id === id)?.data.serviceID;
+  const works = !open && state === "ready" && worksAsDrawn(options, service(edge.from) === service(edge.to));
+  if (!open && !works && state !== "checking") setOpen(true);
+  const draw = useEffectEvent(() => onChoose({ edge_type: "routes_to" }));
+  useEffect(() => { if (works) draw(); }, [works]);
+  useEffect(() => {
+    const timer = setTimeout(() => setOpen(true), PATIENCE_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return open ? <ConnectionCard {...props} asked={asked} /> : null;
+}
+
+// The card for one arrow: what the server says about it, what it can mean, and what would settle it. It shows the
+// server's answers in the server's order and never refuses to draw.
+function ConnectionCard(props: Props & { asked: ReturnType<typeof useOneConnection> }) {
   const { edge, nodes, labelForNode, onChoose, onClose } = props;
   const dialog = useDialogAt(props.anchor);
   const title = useRef<HTMLHeadingElement>(null);
 
-  const { state, answer, options, refresh, retry } = useOneConnection(props.doc, edge, props.sessionID);
+  const { state, answer, options, refresh, retry } = props.asked;
   const source = labelForNode(edge.from), target = labelForNode(edge.to);
   // The server's text can name a component by its id. People see the name on the drawing, or the service's.
   const words = (text: string) => namesIn(plainDates(text), (id) => labelForNode(id) === id && id.startsWith("aws_") ? labelForService(id) : labelForNode(id));
@@ -58,7 +81,7 @@ export function ConnectionPicker(props: Props) {
 
   const checking = state === "checking";
   const [touched, setTouched] = useState<string[]>([]);
-  const settings = <Settings touched={touched} onTouch={(id) => setTouched((t) => [...t, id])} nodes={nodes} edge={edge} check={check} labelForNode={labelForNode} onSettings={props.onSettings} />;
+  const settings = <Settings touched={touched} onTouch={(id) => setTouched((t) => [...t, id])} nodes={nodes} edge={answer?.call ?? edge} check={check} labelForNode={labelForNode} onSettings={props.onSettings} />;
   const failed = state === "failed" || settled && !answer;
   const tone = check && connectionWords(check.verdict).tone;
   return <dialog ref={dialog} className="connection-picker" aria-labelledby="connection-picker-title" onCancel={onClose}
@@ -71,6 +94,7 @@ export function ConnectionPicker(props: Props) {
       <h2 id="connection-picker-title" ref={title} tabIndex={-1}>{source} <span aria-hidden>→</span><span className="visually-hidden">to</span> {target}</h2></div>
       <button className="icon-action quiet-action" aria-label={drawn ? "Close connection" : "Cancel connection"} onClick={onClose}>×</button>
     </div>
+    {drawn && props.privateWay}
     <div className="connection-answer" role="status" aria-busy={checking} data-testid="connection-answer">
       {checking && !answer && <StatusPill text="Checking…" />}
       {failed && <><StatusPill text={NOT_CHECKED_NOW} />
@@ -167,8 +191,8 @@ export function Pages({ pages, checked }: { pages: ConnectionEvidence[]; checked
 
 // Settings that could change the answer: the ones the server asks for, and what the design states for an answer that
 // is not a yes. One that was touched here stays, so that it can be changed back.
-function Settings({ nodes, edge, check, touched, onTouch, labelForNode, onSettings }: Pick<Props, "nodes" | "edge" | "labelForNode" | "onSettings"> & {
-  check?: ConnectionCheck; touched: string[]; onTouch: (id: string) => void;
+function Settings({ nodes, edge, check, touched, onTouch, labelForNode, onSettings }: Pick<Props, "nodes" | "labelForNode" | "onSettings"> & {
+  edge: { from: string; to: string }; check?: ConnectionCheck; touched: string[]; onTouch: (id: string) => void;
 }) {
   const { entries } = useServiceCatalog();
   const missing = check?.missing_settings ?? [];
@@ -177,7 +201,7 @@ function Settings({ nodes, edge, check, touched, onTouch, labelForNode, onSettin
     const node = nodes.find((n) => n.id === id);
     if (!node) return [];
     const asked = missing.filter((m) => id === (m.end === "source" ? edge.from : edge.to));
-    const known = entries.find((e) => e.resource_type === node.data.serviceID)?.settings ?? [];
+    const known = entries.find((e) => e.resource_type === node.data.serviceID)?.settings?.filter((o) => !o.in_capability) ?? []; // those say nothing about a connection
     return [...known, ...asked.filter((m) => !known.some((o) => o.key === m.key)).map(({ key, label, values }) => ({ key, label, values, sizing_field: undefined }))]
       .map((option) => ({ option, node, asked: asked.find((m) => m.key === option.key), stated: statedValues(node.data, option), id: `${id}:${option.key}` }))
       .filter((s) => s.asked || touched.includes(s.id) || settle && s.stated.length > 0);

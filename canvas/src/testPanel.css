@@ -1,0 +1,87 @@
+/* The panel beside the drawing after a test, and the one for a failure. One thing at a time: a sentence at the top with
+   the button to go on, then plain rows. What is folded away looks like a line of text, not like a card. */
+.test-results { position: relative; padding: 18px; font-size: 12px; line-height: 1.5; color: var(--ink); }
+.test-results :is(h2, h3, p, ul) { margin: 0; }
+.test-results ul { padding: 0; list-style: none; }
+.test-results section { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.test-results h3 { margin-bottom: 8px; font-size: 13px; font-weight: 600; }
+.test-headline { display: flex; gap: 9px; font-size: 17px; font-weight: 600; line-height: 1.35; }
+.test-headline .answer-mark { margin-top: 2px; }
+.test-headline .status-icon { width: 20px; height: 20px; }
+.test-next-line { padding: 4px 0 0 29px; color: var(--ink-secondary); }
+.test-main { padding: 12px 0 0 29px; }
+.test-note, .test-results section > p { color: var(--ink-secondary); }
+.test-failure { display: grid; justify-items: start; gap: 8px; }
+.test-results .test-failure { padding: 12px; border: 1px solid var(--danger-line); border-radius: 9px; background: var(--danger-soft); }
+
+/* What there is to fix */
+.fix-rows { display: grid; }
+.fix-row { display: grid; justify-items: start; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.fix-row:first-child { padding-top: 4px; border-top: 0; }
+.fix-row > :not(.fix-title) { max-width: 100%; }
+[data-tone] > .fix-title { display: flex; gap: 8px; font-size: 13px; }
+.fix-row[data-tone="bad"] > .fix-title .answer-mark { color: var(--danger-ink); }
+.fix-row[data-tone="warn"] > .fix-title .answer-mark { color: var(--warning-ink); }
+.fix-title .answer-mark { margin-top: 2px; }
+.test-results .fix-title ~ * { margin-left: 24px; }
+.fix-row p, .fix-parts { color: var(--ink-secondary); }
+.fix-parts li { margin-top: 4px; }
+.fix-why > p { margin-top: 2px; }
+.fix-why > :is(.button-row, details) { margin-top: 8px; }
+.fix-row ul:not(.fix-parts) li { margin-top: 6px; }
+[data-picked] > button { border-color: var(--accent); }
+
+.repair-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.repair-form label { font-weight: 600; }
+.repair-form :is(input, select) { box-sizing: border-box; min-width: 0; max-width: 170px; height: var(--button-height); padding: 0 8px; border: 1px solid var(--line-strong); border-radius: var(--button-radius); background: var(--surface); color: var(--ink); font: inherit; }
+.repair-form p { flex-basis: 100%; color: var(--danger-ink) !important; }
+
+/* One line for each connection */
+.test-rows { display: grid; gap: 8px; }
+.test-row { scroll-margin: 10px; }
+.test-row[data-open="true"] { border-radius: var(--button-radius); background: var(--surface-soft); }
+.test-row-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; border-color: var(--line); font-weight: 400; }
+.test-row-head .answer { flex: none; }
+.test-row-name { overflow-wrap: anywhere; }
+.test-row[data-open="true"] .test-row-name { font-weight: 600; }
+.test-row-body { display: grid; justify-items: start; gap: 10px; padding: 10px 14px 12px; }
+.test-more, .test-more-body { width: 100%; }
+.test-more-body { display: grid; gap: 12px; }
+.test-block { display: grid; justify-items: start; gap: 3px; }
+.test-block ul { padding-left: 16px !important; list-style: disc !important; }
+.test-sources li { display: grid; gap: 4px; margin-top: 10px; }
+.test-sources q { color: var(--ink-secondary); }
+
+/* Folded away: a line to press, and one that says what is in it */
+.test-folds { display: grid; gap: 12px; }
+.test-fold > summary { font-weight: 600; }
+.test-fold[open] > .test-note { margin-bottom: 12px; }
+.test-fold section { margin-top: 14px; padding-top: 14px; }
+.test-cannot { color: var(--ink-secondary); }
+.test-cannot h3 { font-weight: 500; }
+.test-cannot > div { display: grid; gap: 6px; margin-top: 8px; }
+
+.test-plain { display: grid; gap: 14px; }
+.test-plain > li { display: grid; justify-items: start; gap: 3px; overflow-wrap: anywhere; }
+.test-plain p { color: var(--ink-secondary); }
+.test-results .test-plain + button, .test-results section > button, .test-results section > p + button { margin-top: 10px; }
+.test-plain .button-row { width: 100%; }
+.test-load { display: grid; justify-items: start; gap: 8px; margin-top: 16px; }
+.test-load h4, .test-load .simulation-capacity { margin: 0 !important; }
+.test-load .simulation-capacity { color: var(--ink-secondary); }
+.test-results section > p.test-note { margin-bottom: 10px; }
+
+/* What can fail: one press each */
+.failure-list { display: grid; gap: 8px; }
+.failure-reason + .failure-reason { margin-top: 12px; }
+.failure-reason p { color: var(--ink-secondary); }
+.test-results .failure-arrows { padding-left: 16px; list-style: disc; overflow-wrap: anywhere; }
+.failure-arrows li { margin-top: 4px; }
+.failure-add { box-sizing: border-box; width: 100%; height: var(--button-regular-height); margin-top: 8px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: var(--button-radius); background: var(--surface); color: var(--ink); font: inherit; }
+.test-results .lab-faults { margin: 8px 0; }
+.test-results .test-fold > h3 { margin-top: 16px; }
+.test-results .simulation-status { margin-top: 0; padding-top: 0; border-top: 0; }
+.test-fold > .lab-list ~ button { margin-top: 8px; }
+.test-results .lab-list [data-tone="warn"] { color: var(--warning-ink); }
+.test-results .lab-list [data-tone="bad"] { color: var(--danger-ink); }
+.test-results .lab-list [data-tone="ok"] { color: var(--success-ink); }

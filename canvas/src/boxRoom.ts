@@ -1,5 +1,5 @@
 import { bottom, boxesUnder, containerRank, holds, overlaps, rectOf, right, shareOn, type Rect, type Under } from "./containment";
-import { placeOf, takes, type Design } from "./placement";
+import { placeOf, sitsOnEdge, takes, type Design } from "./placement";
 import type { Outside, ServiceNode } from "./serviceConfiguration";
 
 // boxRoom.ts: what happens to the boxes around a change. A box takes along what is in it, grows around what is dropped
@@ -11,6 +11,7 @@ export const TITLE = 46; // the name and the address range at the top of a box
 export const BESIDE = 24; // between two subnets: a card that lies across them has a third of itself in each
 const APART = 14; // between two cards
 const STEP = 12;
+const NEAR = 8 * STEP; // how far a drop is put right: whole steps, so that what was level with something can stay so
 const ALMOST = 28; // this close to where it would lie in line, somebody meant that place
 const COMES_IN = 44; // a card is nearly as wide as a new subnet, so by hand it nearly always sticks out a little
 const LEVEL = 12; // this close to level with another card, or to right under it, a card comes to lie exactly so
@@ -118,12 +119,13 @@ class Drawing {
   }
 
   // makeRoom moves aside what a box lies on now, by the shortest way, and what that comes to lie on in turn. Only things
-  // in the same box can be in its way: the box around them grows, and moves its own neighbours. by is what pushed this
-  // one, and what pushed that: they stay, so nothing is ever pushed in a circle.
+  // in the same box can be in its way: the box around them grows, and moves its own neighbours. What sits on the edge of a
+  // box is in nobody's way. by is what pushed this one, and what pushed that: they stay, so nothing is ever pushed in a
+  // circle.
   makeRoom(id: string, by: string[] = []) {
     const homes = this.homes.get(id)!, stay = [id, ...by.filter((each) => same(homes, this.homes.get(each)!))];
     for (const other of this.drawn) {
-      if (stay.includes(other.id) || this.pushes > 300 || !same(homes, this.homes.get(other.id)!)) continue;
+      if (stay.includes(other.id) || sitsOnEdge(other) || this.pushes > 300 || !same(homes, this.homes.get(other.id)!)) continue;
       const a = this.at.get(id)!, b = this.at.get(other.id)!;
       const gap = isBox(other) || isBox(this.part(id)) ? BESIDE : APART;
       if (!overlaps(a, b, gap - 1)) continue;
@@ -150,10 +152,12 @@ class Drawing {
   }
 
   // lineUp puts a subnet that was let go almost in line with others in its VPC in line with them, with the usual room
-  // between them. So a row of subnets drawn by hand is a row, and what stood there already does not move.
-  lineUp(id: string) {
+  // between them. So a row of subnets drawn by hand is a row, and what stood there already does not move. One that was
+  // guided stays where it is as long as it lies on nothing.
+  lineUp(id: string, guided: boolean) {
     const r = this.at.get(id)!, homes = this.homes.get(id)!;
     const others = this.drawn.filter((n) => n.id !== id && isBox(n) && homes.length > 0 && same(homes, this.homes.get(n.id)!)).map((n) => this.at.get(n.id)!);
+    if (guided && others.every((o) => !overlaps(r, o, BESIDE - 1))) return;
     const close = (is: number, places: number[]) => [...places.filter((p) => Math.abs(p - is) <= ALMOST).sort((a, b) => Math.abs(a - is) - Math.abs(b - is) || a - b), is];
     const xs = close(r.x, others.flatMap((o) => [o.x, right(o) + BESIDE, o.x - BESIDE - r.w])), ys = close(r.y, others.flatMap((o) => [o.y, bottom(o) + BESIDE, o.y - BESIDE - r.h]));
     const to = xs.flatMap((x) => ys.map((y) => ({ ...r, x, y }))).find((spot) => others.every((o) => !overlaps(spot, o, BESIDE - 1)));
@@ -162,6 +166,13 @@ class Drawing {
 
   free(id: string, r: Rect, gap = APART): boolean {
     return this.drawn.every((n) => n.id === id || isBox(n) || !overlaps(r, this.at.get(n.id)!, gap));
+  }
+
+  // The same for a card whose boxes grow around it. What is only in other subnets moves aside with them, so it is not in
+  // the way: going past it would make the boxes grow over a whole row of others.
+  private freeIn(id: string, r: Rect, subnets: string[]): boolean {
+    const goes = (homes: string[]) => homes.some((h) => containerRank(this.part(h).data.serviceID) === 2) && !homes.some((h) => subnets.includes(h));
+    return this.drawn.every((n) => n.id === id || isBox(n) || goes(this.homes.get(n.id)!) || !overlaps(r, this.at.get(n.id)!, APART));
   }
 
   // The nearest place to where it is that is fine, or null.
@@ -196,20 +207,22 @@ class Drawing {
       this.put(n.id, { ...other, y: other.y + down });
       this.stretch(n.id, other.h - down);
     }
-    if (homes.length) this.growAround(homes, this.at.get(id)!);
+    if (homes.length && !sitsOnEdge(this.part(id))) this.growAround(homes, this.at.get(id)!);
   }
 
-  // bring moves a subnet into its VPC, to the first free place in line with the subnets there, two or more in a row, and
-  // leaves it alone when it lies in its VPC already.
+  // bring moves a subnet into its VPC, to the first free place in line with the subnets there, two or more in a row and as
+  // near to the column it was in as there is. It leaves it alone when it lies in its VPC already.
   bring(id: string, vpc: string) {
     const box = this.at.get(id)!, home = this.at.get(vpc)!;
     const area = { x: home.x + PAD, y: home.y + TITLE, w: home.w - 2 * PAD, h: home.h - TITLE - PAD };
     const clear = (r: Rect) => this.drawn.every((n) => n.id === id || !this.homes.get(n.id)!.includes(vpc) || !overlaps(r, this.at.get(n.id)!, BESIDE - 1));
     if (holds(home, box) && clear(box)) return;
-    const rows = { ...area, w: Math.max(area.w, 2 * box.w + BESIDE), h: 6000 };
     const others = this.drawn.filter((n) => n.id !== id && containerRank(n.data.serviceID) === 2 && this.homes.get(n.id)!.includes(vpc)).map((n) => this.at.get(n.id)!);
+    // Two in a row always fit, counted from where the row starts: a first one dropped by hand is a little off the corner.
+    const start = others.length ? Math.max(area.x, Math.min(...others.map((o) => o.x))) : area.x;
+    const rows = { ...area, w: Math.max(area.w, start - area.x + 2 * box.w + BESIDE), h: 6000 };
     const inLine = [area, ...others.flatMap((o) => [{ x: right(o) + BESIDE, y: o.y }, { x: o.x, y: bottom(o) + BESIDE }])].map(({ x, y }) => ({ ...box, x, y }));
-    const to = inLine.sort((a, b) => a.y - b.y || a.x - b.x).find((r) => holds(rows, r) && clear(r))
+    const to = inLine.sort((a, b) => a.y - b.y || Math.abs(a.x - box.x) - Math.abs(b.x - box.x)).find((r) => holds(rows, r) && clear(r))
       ?? this.nearest(box, area, (r) => holds(area, r) && clear(r))
       ?? this.nearest({ ...box, x: area.x, y: bottom(home) }, { x: area.x, y: area.y, w: Math.max(area.w, box.w), h: 6000 }, clear) ?? box;
     this.move([id], to.x - box.x, to.y - box.y);
@@ -218,18 +231,22 @@ class Drawing {
   // The VPC a card lies in, also when it is in no subnet of it yet.
   private homeVPC = (id: string) => this.homes.get(id)!.find((home) => containerRank(this.part(home).data.serviceID) === 1) ?? null;
 
+  isOn = (id: string) => same(this.under(id).subnets, this.subnetsOf(id));
+
   // True when a card lies where the design says, and on nothing else. One of several subnets can also lie beside them, in
   // their VPC, and name them.
   lies(id: string): boolean {
     const r = this.at.get(id)!, subnets = this.subnetsOf(id), under = this.under(id);
     const vpc = this.vpcOf(id) ?? (subnets.length > 0 ? null : this.homeVPC(id));
-    const there = same(under.subnets, subnets) || subnets.length > 1 && under.subnets.length === 0 && under.vpc === vpc;
+    if (sitsOnEdge(this.part(id)) && under.vpc !== vpc) return false;
+    const there = this.isOn(id) || subnets.length > 1 && under.subnets.length === 0 && under.vpc === vpc;
     return there && this.free(id, r, 0) && this.clear(id, r, subnets, vpc) && this.whole(id);
   }
 
-  // A card that is in no subnet yet lies in a VPC with all of itself, so that it is plain that it does.
+  // A card that is in no subnet yet lies in a VPC with all of itself, so that it is plain that it does. One that sits on
+  // the edge never does.
   private whole(id: string): boolean {
-    const vpc = this.subnetsOf(id).length > 0 ? null : this.homeVPC(id);
+    const vpc = this.subnetsOf(id).length > 0 || sitsOnEdge(this.part(id)) ? null : this.homeVPC(id);
     return !vpc || holds(this.at.get(vpc)!, this.at.get(id)!);
   }
 
@@ -248,8 +265,10 @@ class Drawing {
   }
 
   // settle is for a card: it lies clear of other cards and of boxes it is not in, and its own boxes grow around it.
-  settle(id: string, drop: boolean, byHand = false) {
-    const card = byHand ? this.level(id) : this.at.get(id)!, subnets = this.subnetsOf(id);
+  // byHand is a drop with the mouse. guided is one that the lines on the drawing led to its place, or that was let go
+  // without them on purpose, so it is not made level with anything here.
+  settle(id: string, drop: boolean, byHand = false, guided = false) {
+    const card = byHand && !guided ? this.level(id) : this.at.get(id)!, subnets = this.subnetsOf(id);
     const spot = subnets.length > 0 ? this.spotIn(id, card, subnets, drop, byHand) : null;
     if (spot) {
       this.homes.set(id, subnets);
@@ -268,14 +287,37 @@ class Drawing {
       if (r) this.put(id, r);
       return;
     }
+    if (sitsOnEdge(this.part(id))) {
+      this.seatOnEdge(id, vpc, drop);
+      return;
+    }
     const box = this.at.get(vpc)!, area = { x: box.x + PAD, y: box.y + TITLE, w: box.w - 2 * PAD, h: box.h - TITLE - PAD };
     const fine = (at: Rect) => this.free(id, at) && this.clear(id, at, [], vpc);
-    const r = (drop ? this.nearest(card, around(card, 90), (at) => this.under(id, at).vpc === vpc && fine(at)) : null)
+    const r = (drop ? this.nearest(card, around(card, NEAR), (at) => this.under(id, at).vpc === vpc && fine(at)) : null)
       ?? this.nearest(card, area, (at) => holds(area, at) && fine(at))
       ?? this.nearest({ ...card, x: Math.max(card.x, area.x), y: bottom(box) }, { x: area.x, y: bottom(box), w: Math.max(area.w, card.w), h: 4000 }, (at) => this.free(id, at));
     if (!r) return;
     this.put(id, r);
     this.grow(vpc, r);
+  }
+
+  // seatOnEdge puts a gateway endpoint on the upper edge of its VPC, from the right corner on. Half of it is in the VPC, so
+  // the box does not grow for it. Where somebody drops it in the VPC, it stays.
+  private seatOnEdge(id: string, vpc: string, drop: boolean) {
+    const card = this.at.get(id)!, box = this.at.get(vpc)!, fine = (at: Rect) => this.free(id, at) && this.clear(id, at, [], vpc) && this.under(id, at).vpc === vpc;
+    const first = { ...card, x: right(box) - PAD - card.w, y: Math.round(box.y - card.h / 2) };
+    const to = (drop ? this.nearest(card, around(card, NEAR), fine) : null) ?? this.nearest(first, { ...first, x: box.x + PAD, w: box.w - 2 * PAD, h: card.h }, fine) ?? first;
+    this.put(id, to);
+  }
+
+  // keepOnEdge moves the ones that sat on an edge before along with it.
+  keepOnEdge(before: Drawing) {
+    for (const n of this.drawn.filter(sitsOnEdge)) {
+      const [vpc] = this.homes.get(n.id)!, was = vpc ? before.at.get(vpc) : undefined, card = before.at.get(n.id), now = this.at.get(n.id)!;
+      if (!was || !card || !(card.y < was.y && bottom(card) > was.y)) continue;
+      const box = this.at.get(vpc)!, y = Math.round(box.y - now.h / 2);
+      if (y !== now.y || now.x < box.x || right(now) > right(box)) this.seatOnEdge(n.id, vpc, false);
+    }
   }
 
   // seat goes over the cards after the boxes have moved: a box can be gone from under a card that lies across it, or have
@@ -295,26 +337,30 @@ class Drawing {
       const near = { ...card, x: Math.max(area.x, Math.min(card.x, right(area) - card.w)), y: Math.max(area.y, Math.min(card.y, bottom(area) - card.h)) };
       // A card that sticks out a little comes in. One that sticks out more makes the box grow.
       if (byHand && holds(area, near) && Math.abs(near.x - card.x) <= COMES_IN && Math.abs(near.y - card.y) <= COMES_IN && inside(near)) return near;
-      return (drop ? this.nearest(card, around(card, 90), inside) : null)
+      return (drop ? this.nearest(card, around(card, NEAR), inside) : null)
         ?? this.nearest(near, area, (r) => holds(area, r) && inside(r))
         // No room left: under what is in it, and the box grows.
-        ?? this.nearest({ ...card, x: area.x, y: bottom(area) }, { x: area.x, y: area.y, w: Math.max(card.w, area.w), h: 4000 }, (r) => this.free(id, r));
+        ?? this.nearest({ ...card, x: area.x, y: bottom(area) }, { x: area.x, y: area.y, w: Math.max(card.w, area.w), h: 4000 }, (r) => this.freeIn(id, r, subnets));
     }
     const all = boxes.reduce(union);
-    if (drop) { const r = this.nearest(card, around(card, 90), inside); if (r) return r; }
+    if (drop) { const r = this.nearest(card, around(card, NEAR), inside); if (r) return r; }
     // Across the line between two boxes that lie side by side, or one above the other.
     const [a, b] = [...boxes].sort((p, q) => p.x - q.x || p.y - q.y);
     if (boxes.length !== 2) return null;
     const besides = b.x >= right(a);
-    const middle = besides ? { ...card, x: (right(a) + b.x - card.w) / 2, y: Math.max(card.y, Math.max(a.y, b.y) + TITLE) }
-      : { ...card, x: Math.max(card.x, Math.max(a.x, b.x) + PAD), y: (Math.min(bottom(a), bottom(b)) + Math.max(a.y, b.y) - card.h) / 2 };
+    // As near to where it is as the boxes reach. A card far below them would make them grow all the way down to it.
+    const within = (v: number, least: number, most: number) => Math.max(least, Math.min(v, most));
+    const middle = besides ? { ...card, x: (right(a) + b.x - card.w) / 2, y: within(card.y, Math.max(a.y, b.y) + TITLE, Math.min(bottom(a), bottom(b)) - PAD) }
+      : { ...card, x: within(card.x, Math.max(a.x, b.x) + PAD, Math.min(right(a), right(b)) - PAD), y: (Math.min(bottom(a), bottom(b)) + Math.max(a.y, b.y) - card.h) / 2 };
     const line = besides ? { x: middle.x, y: Math.max(a.y, b.y) + TITLE, w: card.w, h: all.h + 4000 } : { x: Math.max(a.x, b.x) + PAD, y: middle.y, w: all.w + 4000, h: card.h };
-    // No room left on that line: further along it, and both boxes grow. They have to lie close enough for that. Never past
-    // another box: that one would be pushed on by the box that grows, again and again.
+    // No room left on that line: further along it, and both boxes grow. They have to lie close enough for that. Two boxes
+    // that have a good stretch of that line between them push others on, together with what is in them. Two that only meet
+    // at a corner never go past another box: that one would be pushed on by the box that grows, again and again.
+    const facing = besides ? Math.min(bottom(a), bottom(b)) - Math.max(a.y, b.y) - card.h : Math.min(right(a), right(b)) - Math.max(a.x, b.x) - card.w;
     const others = this.drawn.filter((n) => isBox(n) && !subnets.includes(n.id) && n.id !== this.vpcOf(id)).map((n) => this.at.get(n.id)!);
-    const near = (r: Rect) => others.every((o) => !overlaps(union({ ...r, x: line.x, y: line.y }, r), o));
+    const short = (r: Rect) => others.every((o) => !overlaps(union({ ...r, x: line.x, y: line.y }, r), o)) && this.free(id, r) && this.clear(id, r, subnets, this.vpcOf(id));
     return this.nearest(middle, line, inside)
-      ?? (shareOn(middle, across(a, middle, besides)) >= 1 / 3 && shareOn(middle, across(b, middle, besides)) >= 1 / 3 ? this.nearest(middle, line, (r) => near(r) && this.free(id, r) && this.clear(id, r, subnets, this.vpcOf(id))) : null);
+      ?? (shareOn(middle, across(a, middle, besides)) >= 1 / 3 && shareOn(middle, across(b, middle, besides)) >= 1 / 3 ? this.nearest(middle, line, facing >= 0 ? (r) => this.freeIn(id, r, subnets) : short) : null);
   }
 
   private growAround(subnets: string[], card: Rect) {
@@ -349,8 +395,9 @@ export function withLaid(nodes: ServiceNode[], laid: Map<string, Laid>): Service
 export const takenAlong = (ids: string[], design: Design, drawn: ServiceNode[], outside: Outside): string[] => new Drawing(design, drawn, outside).along(...ids);
 
 // roomFor tidies the drawing around parts that were dropped (drop) or got another place in their settings. before is the
-// drawing before that, and was the design. byHand is a drop with the mouse, which is never exact.
-export function roomFor(ids: string[], design: Design, drawn: ServiceNode[], { drop, byHand = false, before = drawn, was = design, outside }: { drop: boolean; byHand?: boolean; before?: ServiceNode[]; was?: Design; outside: Outside }): Map<string, Laid> {
+// drawing before that, and was the design. byHand is a drop with the mouse, which is never exact, unless it was guided:
+// the lines on the drawing have shown on the way what it lies level with.
+export function roomFor(ids: string[], design: Design, drawn: ServiceNode[], { drop, byHand = false, guided = false, before = drawn, was = design, outside }: { drop: boolean; byHand?: boolean; guided?: boolean; before?: ServiceNode[]; was?: Design; outside: Outside }): Map<string, Laid> {
   const drawing = new Drawing(design, drawn, outside, before, ids);
   const cards = drawn.filter((n) => ids.includes(n.id) && !isBox(n) && takes(n) !== "nothing").map((n) => n.id);
   const known = ids.filter((id) => drawing.at.has(id)), rank = (id: string) => containerRank(drawing.part(id).data.serviceID);
@@ -358,12 +405,15 @@ export function roomFor(ids: string[], design: Design, drawn: ServiceNode[], { d
   for (const id of known.filter((i) => rank(i) > 0).sort((a, b) => rank(a) - rank(b))) {
     const vpc = rank(id) === 2 ? drawing.vpcOf(id) : null;
     if (vpc && !drop) drawing.bring(id, vpc);
-    if (vpc && byHand && known.length === 1) drawing.lineUp(id);
+    if (vpc && byHand && known.length === 1) drawing.lineUp(id, guided);
     drawing.makeRoom(id);
     if (vpc) drawing.grow(vpc, drawing.at.get(id)!);
   }
-  for (const id of cards.filter((i) => drop || !drawing.lies(i))) drawing.settle(id, drop, byHand && ids.length === 1);
-  drawing.seat(new Drawing(was, before, outside), ids);
+  // One that has just got several subnets lies across them when it can, and beside them only when it cannot.
+  for (const id of cards.filter((i) => drop || !drawing.lies(i) || !drawing.isOn(i))) drawing.settle(id, drop, byHand && ids.length === 1, guided);
+  const then = new Drawing(was, before, outside);
+  drawing.seat(then, ids);
+  drawing.keepOnEdge(then);
   return changesOf(drawing);
 }
 
@@ -372,7 +422,9 @@ export function roomForTaller(was: Map<string, number>, design: Design, drawn: S
   const before = drawn.map((n) => was.has(n.id) ? { ...n, measured: { width: rectOf(n).w, height: was.get(n.id)! } } : n);
   const drawing = new Drawing(design, drawn, outside, before);
   for (const n of [...drawn].filter((x) => was.has(x.id) && drawing.homes.get(x.id)!.length > 0).sort((a, b) => a.position.y - b.position.y)) drawing.stretch(n.id, was.get(n.id)!);
-  drawing.seat(new Drawing(design, before, outside));
+  const then = new Drawing(design, before, outside);
+  drawing.seat(then);
+  drawing.keepOnEdge(then);
   return changesOf(drawing);
 }
 

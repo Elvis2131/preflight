@@ -9,12 +9,15 @@ import (
 	"github.com/zclconf/go-cty/cty"
 
 	"preflight/core"
+	"preflight/providers"
 )
 
 // structCtx is what a structural emitter needs beyond its own node: the generated
 // address of every other node, the canvas edges, and the variables file for references
 // that cannot be resolved inside the bundle.
 type structCtx struct {
+	registry providers.Registry
+
 	addrs map[string]string // canvas node ID -> generated resource address
 	nodes map[string]core.CanvasNode
 	edges []core.CanvasEdge // sorted by ID

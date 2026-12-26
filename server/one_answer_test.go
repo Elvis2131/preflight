@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -155,7 +156,7 @@ func (d askedDesign) compare(name string) map[core.ConnectionVerdict]int {
 		c, listed := inFindings[core.ConnectionFindingPrefix+a.ID]
 		switch {
 		case listed:
-			if c.Status != statusFor(a.Check.Verdict) || c.Reason != a.Check.Reason || c.From != a.From || c.To != a.To {
+			if c.Status != statusFor(a.Check.Verdict) || c.Reason != a.Check.Reason || c.From != a.Status().From || c.To != a.Status().To {
 				t.Errorf("%s, %s: the findings say %s (%s), the arrow says %s (%s)", name, a.ID, c.Status, c.Reason, a.Check.Verdict, a.Check.Reason)
 			}
 		case a.Check.Verdict == core.ConnectionNotTraffic || len(a.Reaches) > 0: // nothing to judge, or a journey says who talks to whom
@@ -351,7 +352,17 @@ func (d askedDesign) reasonsFit(name string, tested server.DesignTestResponse) {
 		}
 	}
 	for _, c := range tested.Connections {
-		fits("the test of "+c.EdgeID, c.Reason, c.To, c.Status)
+		to := c.To
+		if c.Call != nil { // the answer is about the call, and names the service it goes to
+			to = c.Call.To
+		}
+		fits("the test of "+c.EdgeID, c.Reason, to, c.Status)
+	}
+	calledThrough := map[string]string{}
+	for _, a := range d.arrows {
+		if a.Call != nil {
+			calledThrough[a.From+">"+a.To] = a.Call.To
+		}
 	}
 	for i, p := range tested.Paths {
 		if p.Status != core.HopWorks {
@@ -367,7 +378,7 @@ func (d askedDesign) reasonsFit(name string, tested server.DesignTestResponse) {
 			for _, h := range f.Hops {
 				if !h.Allowed {
 					status := hopStatusOf(h.NotAssessable, h.Step, h.Connection)
-					fits(where, h.Reason, h.To, status)
+					fits(where, h.Reason, cmp.Or(calledThrough[h.From+">"+h.To], h.To), status)
 					said = said || f.BlockedReason == h.Reason && f.NotAssessable == h.NotAssessable
 				}
 			}
@@ -654,6 +665,36 @@ func TestOneAnswer_DrawnArrows(t *testing.T) {
 	}
 	if n := seen[possible] + seen[amber] + seen[red] + seen[unknown]; n < 20 {
 		t.Errorf("only %d judged arrows were compared", n)
+	}
+}
+
+// Calls that are drawn through a private endpoint: each of the two arrows has the answer of the call, wherever it is asked.
+func TestOneAnswer_CallsDrawnThroughAnEndpoint(t *testing.T) {
+	doc := smallNetwork()
+	for _, n := range []struct{ id, service, kind string }{{"s3", "s3", "Gateway"}, {"sqs", "sqs", "Interface"}, {"wrong", "sqs", "Interface"}, {"many", "s3", "Gateway"}, {"half", "s3", "Gateway"}, {"loop", "s3", "Gateway"}, {"unnamed", "", ""}, {"other", "com.amazonaws.vpce.eu-west-1.vpce-svc-0", "Interface"}} {
+		doc.Nodes = append(doc.Nodes, core.CanvasNode{ID: n.id, Type: core.NodeTypeNetworkBoundary, Label: n.id, ServiceID: "aws_vpc_endpoint", ServiceSettings: map[string]string{"service_name": n.service, "vpc_endpoint_type": n.kind}})
+	}
+	doc.Nodes = append(doc.Nodes, core.CanvasNode{ID: "balancer", Type: core.NodeTypeLoadBalancer, Label: "balancer", ServiceID: "aws_lb", Sizing: map[string]string{"load_balancer_type": "application"}},
+		core.CanvasNode{ID: "archive", Type: core.NodeTypeObjectStore, Label: "archive", ServiceID: "aws_s3_bucket"},
+		core.CanvasNode{ID: "pg", Type: core.NodeTypeManagedDatabase, Label: "pg", ServiceID: "aws_db_instance", ServiceSettings: map[string]string{"engine": "postgres"}})
+	for i := range doc.Nodes {
+		doc.Nodes[i].Capability = map[string]string{}
+	}
+	link(&doc, core.EdgeTypeContainedIn, "balancer", "public_a", "balancer", "public_b", "sqs", "private_a", "wrong", "private_a", "s3", "vpc")
+	link(&doc, core.EdgeTypeDependsOn, "s3", "rt_private")
+	link(&doc, core.EdgeTypeRoutesTo, "balancer", "orders", "orders", "s3", "s3", "bucket", "orders", "bucket", // drawn twice
+		"mail", "sqs", "sqs", "queue", "pg", "sqs", // one the provider documents nothing about
+		"mail", "wrong", "wrong", "archive", "orders", "many", "mail", "many", "many", "bucket", "many", "archive", "many", "queue", "mail", "half", "mail", "other", "other", "table",
+		"orders", "loop", "loop", "orders", "orders", "unnamed", "unnamed", "table")
+	w := baseInlineWorkload(nil)
+	for i, path := range [][]string{{"mail", "sqs", "queue"}, {"mail", "queue"}, {"orders", "s3", "bucket"}, {"mail", "wrong", "archive"}} {
+		w.Journeys = append(w.Journeys, core.DeclaredJourney{ID: fmt.Sprintf("j%02d", i), Name: strings.Join(path, " "), Criticality: "tier1", Path: path, Protocol: "tcp", Port: 443})
+	}
+	seen := compareDrawn(t, doc, w)
+	for _, v := range []core.ConnectionVerdict{core.ConnectionPossible, core.ConnectionNoDocumentedPath, core.ConnectionNotAssessable} {
+		if seen[v] == 0 {
+			t.Errorf("no arrow that is %s was compared: %v", v, seen)
+		}
 	}
 }
 

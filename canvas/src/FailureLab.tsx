@@ -1,283 +1,94 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import type { Edge, Node } from "@xyflow/react";
+import type { Fault, ScenarioResult, SimulateResponse } from "./api";
+import { AnswerMark } from "./AnswerMark";
+import { FailureAnswer } from "./FailureAnswer";
+import { describeFault, failures, type Failure } from "./faultBuilder";
+import { Fold } from "./Fold";
+import { SeveralFailures } from "./SeveralFailures";
 import type { CanvasEdgeData, CanvasNodeData } from "./types";
-import {
-  listScenarios,
-  saveScenario,
-  deleteScenario,
-  type Fault,
-  type SavedScenario,
-  type ScenarioResult,
-} from "./api";
-import { Details } from "./Details";
-import { serverText } from "./designTest";
-import { connectionLabel, DESIGN_CHANGED, SCENARIO_CHANGED, SCENARIO_DELETED, trafficLabel } from "./simulationLabels";
-import { FAULT_KINDS, targetsFor, registeredTargets, buildFault, describeFault, ruleLabel, type FaultKind } from "./faultBuilder";
+import { faultAnswer } from "./whatBreaks";
+import { placeOf, type WorkloadField } from "./workloadModel";
+import "./testPanel.css";
 
-// Why there is nothing to pick for a kind of fault.
-const NOTHING_TO_BREAK: Record<FaultKind, string> = {
-  node_loss: "Nothing is drawn yet.",
-  external_dependency_outage: "This design has no external service.",
-  nat_gateway_loss: "This design has no NAT gateway.",
-  zone_loss: "No subnet states its availability zone. Choose one in the subnet's settings.",
-  region_loss: "Workload names no region. Add one there.",
-  sg_rule_removal: "This design has no security group with rules.",
-  target_deregistration: "No load balancer has an arrow to a target.",
-};
-
-// FailureLab (PC-131) is the Failure Lab mode's scenario panel: pick faults from the
-// architecture, build a scenario of one or more, run it, save it by name, and re-run
-// every saved scenario against the CURRENT design. It names faults and displays what the
-// server returned — which journeys fail or degrade, the verdict, what is severed — and
-// computes none of it. Saved scenarios are definitions only; every result shown here was
-// just computed by the server against the current design, never stored or replayed.
-
-export function FailureLab({
-  sessionID,
-  nodes,
-  edges = [],
-  regions,
-  busy,
-  onRun,
-  onRerunAll,
-  results,
-  resultsVersion,
-  resultsStale = false,
-  labelForNode,
-  journeyLabel,
-}: {
+// "See what breaks" (PC-131): pick what fails, and read what still works. It names a failure and shows what the server
+// worked out for it. It works out none of it.
+export interface FailureLabProps {
   sessionID: string;
   nodes: Node<CanvasNodeData>[];
-  edges?: Edge<CanvasEdgeData>[];
+  edges: Edge<CanvasEdgeData>[];
   regions: string[];
   busy: boolean;
+  // The service that was clicked on the drawing in this step. One that was selected while drawing says nothing here.
+  picked: string | null;
+  // The last failure that was tried on the design as it is now, and the server's answer.
+  tried: { faults: Fault[]; result: SimulateResponse } | null;
+  // There is an answer, for an earlier version of the design. It is not shown.
+  stale: boolean;
+  // unbuildable: the server refused the drawing for rules it breaks. Test names them and has the repairs. field: it
+  // refused something that was typed, and that is where it is put right.
+  failed: { message: string; refused: boolean; unbuildable?: boolean; field?: WorkloadField } | null;
   onRun: (faults: Fault[]) => void;
+  onClear: () => void;
+  onDraw: () => void;
+  onTest: () => void;
+  onOpenWorkload: (field: WorkloadField) => void;
+  onOpenSettings: (nodeID: string) => void;
   onRerunAll: () => void;
   results: ScenarioResult[] | null;
   resultsVersion: number | null;
-  // The design has changed since the results were computed, so they are not shown.
   resultsStale?: boolean;
   labelForNode: (id: string) => string;
   journeyLabel: (id: string) => string;
-}) {
-  const [kind, setKind] = useState<FaultKind>("node_loss");
-  const [target, setTarget] = useState("");
-  const [ruleIndex, setRuleIndex] = useState(0);
-  const [deregister, setDeregister] = useState("");
-  const [faults, setFaults] = useState<Fault[]>([]);
-  const [name, setName] = useState("");
-  // null until the list has been read, and when it could not be.
-  const [savedList, setSaved] = useState<SavedScenario[] | null>(null);
-  const saved = savedList ?? [];
-  const [error, setError] = useState<string | null>(null);
+  // What stands under "Traffic and load" and "More about this".
+  traffic?: ReactNode;
+  more?: ReactNode;
+}
 
-  const targets = targetsFor(kind, nodes, regions, edges, labelForNode);
-  const lbTargets = kind === "target_deregistration" ? registeredTargets(target, nodes, edges, labelForNode) : [];
-  const targetNode = nodes.find((n) => n.id === target);
-  const rules = targetNode?.data.securityGroupRules ?? [];
+const FIRST = 6;
+const same = (a: Fault, b: Fault) => JSON.stringify(a) === JSON.stringify(b);
 
-  const refresh = useCallback(() => {
-    listScenarios(sessionID)
-      .then(setSaved)
-      .catch(() => setSaved(null)); // no backend yet, or an empty session
-  }, [sessionID]);
-  // Read again with every run, so a scenario another window has saved is not called changed for ever.
-  useEffect(refresh, [refresh, results]);
+export function FailureLab(p: FailureLabProps) {
+  const { nodes, tried, stale, busy, failed, picked, onRun, labelForNode: names } = p;
+  const { likely, more } = failures(nodes, p.edges, p.regions, names);
+  // What is selected on the drawing comes first. After it the likely ones, as many as can be read at once.
+  const all = [...likely, ...more], first = [...all.filter((f) => f.fault.target === picked).slice(0, 1), ...likely.filter((f) => f.fault.target !== picked)].slice(0, FIRST);
+  const rest = all.filter((f) => !first.includes(f));
+  const shown = (f: Failure) => tried?.faults.length === 1 && same(tried.faults[0], f.fault);
+  const next = first.find((f) => !shown(f));
 
-  // Keep the target valid when the kind (or the design) changes.
-  useEffect(() => {
-    if (!targets.some((t) => t.value === target)) setTarget(targets[0]?.value ?? "");
-    setRuleIndex(0);
-  }, [kind, targets.map((t) => t.value).join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The answer stands at the top, so a new one is brought into view.
+  const panel = useRef<HTMLElement>(null);
+  const result = tried?.result, problem = failed?.message;
+  useEffect(() => { if (result || problem) panel.current?.scrollTo(0, 0); }, [result, problem]);
 
-  // Keep the picked registered target valid for the chosen load balancer.
-  useEffect(() => {
-    if (!lbTargets.some((t) => t.value === deregister)) setDeregister(lbTargets[0]?.value ?? "");
-  }, [kind, target, nodes.length, edges.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const one = (f: Failure) => <li key={JSON.stringify(f.fault)}><button className={`row-action${f === next ? " primary-action" : ""}`} data-main={f === next || undefined} aria-pressed={shown(f)} disabled={busy} onClick={() => onRun([f.fault])}>{f.label}</button></li>;
+  const answer = tried && faultAnswer(tried.result, tried.faults, names, p.journeyLabel);
+  // The design is the reason that nothing could be tried, so there is only one thing to do.
+  const refused = !busy && !!failed?.refused, pickable = nodes.length > 0 && !refused;
+  const head = answer?.head ?? (failed && { text: failed.refused ? "Preflight can't try a failure on this design yet" : "Couldn't check just now", tone: "unknown" as const });
 
-  const addFault = () => {
-    setError(null);
-    if (!target) return;
-    try {
-      setFaults((fs) => [...fs, buildFault(kind, target, kind === "sg_rule_removal" ? rules[ruleIndex] : undefined, kind === "target_deregistration" ? deregister : undefined)]);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  };
-
-  const save = async () => {
-    setError(null);
-    try {
-      await saveScenario(sessionID, { name: name.trim(), faults });
-      setName("");
-      refresh();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  };
-
-  return (
-    <div className="result-panel failure-lab" data-testid="failure-lab">
-      <h3>What should break?</h3>
-
-      <div className="lab-card">
-        <p className="lab-note">Pick what fails, add it, then run. A scenario can combine several faults.</p>
-        <select value={kind} onChange={(e) => setKind(e.target.value as FaultKind)} aria-label="Kind of fault" data-testid="fault-kind">
-          {FAULT_KINDS.map((k) => (
-            <option key={k.id} value={k.id}>
-              {k.label}
-            </option>
-          ))}
-        </select>
-        {targets.length === 0 ? (
-          <p className="lab-note" data-tone="warn">{NOTHING_TO_BREAK[kind]}</p>
-        ) : (
-          <select value={target} onChange={(e) => setTarget(e.target.value)} aria-label="What fails" data-testid="fault-target">
-            {targets.map((t) => (
-              <option key={t.value} value={t.value}>
-                {t.label}
-              </option>
-            ))}
-          </select>
-        )}
-        {kind === "sg_rule_removal" && rules.length > 0 && (
-          <select value={ruleIndex} onChange={(e) => setRuleIndex(Number(e.target.value))} aria-label="Rule to remove" data-testid="fault-rule">
-            {rules.map((r, i) => (
-              <option key={i} value={i}>
-                {ruleLabel(r, labelForNode)}
-              </option>
-            ))}
-          </select>
-        )}
-        {kind === "target_deregistration" && lbTargets.length > 0 && (
-          <select value={deregister} onChange={(e) => setDeregister(e.target.value)} aria-label="Target to remove" data-testid="fault-deregister-target">
-            {lbTargets.map((t) => (
-              <option key={t.value} value={t.value}>
-                {t.label}
-              </option>
-            ))}
-          </select>
-        )}
-        <button onClick={addFault} disabled={!target || (kind === "target_deregistration" && !deregister)} data-testid="add-fault">
-          Add fault
-        </button>
-      </div>
-
-      <div className="lab-card">
-        <strong>Scenario ({faults.length} fault{faults.length === 1 ? "" : "s"})</strong>
-        {faults.length === 0 && <p className="lab-note">No faults yet.</p>}
-        <ul className="lab-list lab-faults" data-testid="scenario-faults">
-          {faults.map((f, i) => (
-            <li key={i}>
-              <span>{describeFault(f, labelForNode)}</span>
-              <button className="icon-action quiet-action" onClick={() => setFaults((fs) => fs.filter((_, j) => j !== i))} aria-label={`Remove: ${describeFault(f, labelForNode)}`}>
-                ×
-              </button>
-            </li>
-          ))}
-        </ul>
-        <button className="primary-action" onClick={() => onRun(faults)} disabled={busy || faults.length === 0} data-testid="run-scenario">
-          {busy ? "Running…" : "Run scenario"}
-        </button>
-        <div className="lab-save">
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name this scenario" aria-label="Scenario name" data-testid="scenario-name" />
-          <button onClick={save} disabled={!name.trim() || faults.length === 0} data-testid="save-scenario">
-            Save
-          </button>
-        </div>
-        {error && <p className="lab-note" role="alert" data-tone="bad">{error}</p>}
-      </div>
-
-      <div className="lab-card">
-        <strong>Saved scenarios ({saved.length})</strong>
-        {saved.length === 0 && <p className="lab-note">None yet. Name a scenario above to save it.</p>}
-        <ul className="lab-list" data-testid="saved-scenarios">
-          {saved.map((sc) => (
-            <li key={sc.name}>
-              <strong>{sc.name}</strong>
-              <div className="lab-note">{sc.faults.map((f) => describeFault(f, labelForNode)).join(" + ")}</div>
-              <div className="button-row">
-              <button className="quiet-action" aria-label={`Run ${sc.name}`} disabled={busy} onClick={() => onRun(sc.faults)}>
-                Run
-              </button>
-              <button className="quiet-action" aria-label={`Edit ${sc.name}`} onClick={() => setFaults(sc.faults)}>
-                Edit
-              </button>
-              <button className="quiet-action danger-action"
-                aria-label={`Delete ${sc.name}`}
-                onClick={() => {
-                  deleteScenario(sessionID, sc.name).then(refresh).catch((e) => setError(e instanceof Error ? e.message : String(e)));
-                }}
-              >
-                Delete
-              </button>
-              </div>
-            </li>
-          ))}
-        </ul>
-        <button onClick={onRerunAll} disabled={busy || saved.length === 0} data-testid="rerun-all">
-          Run all on the design as it is now
-        </button>
-      </div>
-
-      {results && resultsStale && (
-        <div className="lab-card result-card" data-testid="scenario-results-stale" role="status">
-          <strong>Results for version {resultsVersion}</strong>
-          <div>{DESIGN_CHANGED}</div>
-        </div>
-      )}
-      {results && !resultsStale && (
-        <div className="lab-card result-card" data-testid="scenario-results">
-          <strong>Results for version {resultsVersion}, the design as it is now</strong>
-          <ScenarioResults results={results} saved={savedList} labelForNode={labelForNode} journeyLabel={journeyLabel} />
-        </div>
-      )}
+  return <aside className="test-results" aria-label="See what breaks" data-testid="failure-lab" ref={panel}>
+    <div role="status" className="test-status" data-testid="failure-answer">
+      {busy ? <p className="test-note">Trying it…</p> : <>
+        {tried && <p className="test-note" data-testid="failure-tried">{tried.faults.map((f) => all.find((x) => same(x.fault, f))?.label ?? describeFault(f, names)).join(", and ")}</p>}
+        {head ? <h2 className="test-headline" data-tone={head.tone} data-testid="failure-headline"><AnswerMark tone={head.tone} /><span>{head.text}</span></h2>
+          : <h2 className="test-headline"><span>What if something fails?</span></h2>}
+        {answer ? answer.line && <p className="test-next-line" data-testid="failure-still-works">{answer.line}</p>
+          : failed ? <p className="test-next-line">{failed.unbuildable ? "Part of it can't be built the way it is drawn. Test shows what to fix." : failed.refused ? failed.message : `${failed.message} Press the failure again.`}</p>
+            : <p className="test-note">{nodes.length === 0 ? "There is nothing that can fail yet. Draw a service first." : stale ? "The design has changed. Press a failure again." : "Press one to see what still works. Your design stays as it is."}</p>}
+      </>}
     </div>
-  );
-}
-
-// One entry per scenario that was run. A result belongs to the faults it was run with: once the scenario is saved
-// again with others, or deleted, the entry says so instead of showing it. With no saved list to compare with
-// (null) nothing is called changed.
-export function ScenarioResults({ results, saved, labelForNode, journeyLabel }: {
-  results: ScenarioResult[]; saved: SavedScenario[] | null; labelForNode: (id: string) => string; journeyLabel: (id: string) => string;
-}) {
-  const outdated = (r: ScenarioResult) => {
-    if (!saved) return null;
-    const now = saved.find((s) => s.name === r.name);
-    if (!now) return SCENARIO_DELETED;
-    return JSON.stringify(now.faults) === JSON.stringify(r.faults) ? null : SCENARIO_CHANGED;
-  };
-  const names = (ids: string[]) => ids.map(journeyLabel).join(", ");
-  return <ul className="lab-list">
-    {results.map((r) => {
-      const old = outdated(r);
-      return <li key={r.name}>
-        <strong>{r.name}</strong>
-        {old ? <div data-tone="warn" role="status" data-testid="scenario-outdated">{old}</div> : <>
-          <div className="lab-note">{r.faults.map((f) => describeFault(f, labelForNode)).join(" + ")}</div>
-          <ScenarioOutcome result={r} labelForNode={labelForNode} />
-          {r.failed_journeys.length > 0 && <div data-tone="bad">Broken by the fault: {names(r.failed_journeys)}</div>}
-          {r.degraded_journeys.length > 0 && <div data-tone="warn">Now gets through only on its fallback path: {names(r.degraded_journeys)}</div>}
-          {(r.already_blocked_journeys?.length ?? 0) > 0 && <div data-tone="warn" data-testid="scenario-already-blocked">Did not get through even before the fault: {names(r.already_blocked_journeys!)}</div>}
-          {(r.unchecked_journeys?.length ?? 0) > 0 && <div>Couldn't check: {names(r.unchecked_journeys!)}</div>}
-          <Details value={r} />
-        </>}
-      </li>;
-    })}
-  </ul>;
-}
-
-// Traffic first, then the structural answer under its own name. Both are the server's words for this scenario.
-export function ScenarioOutcome({ result: r, labelForNode }: { result: ScenarioResult; labelForNode: (id: string) => string }) {
-  const connections = connectionLabel(r.verdict);
-  const traffic = trafficLabel(r.traffic);
-  // An older server sends no traffic answer but still lists what happened to each journey below.
-  const journeysListed = [r.failed_journeys, r.degraded_journeys, r.already_blocked_journeys, r.unchecked_journeys].some((l) => l?.length);
-  return <>
-    {(r.traffic || !journeysListed) && <div data-testid="scenario-traffic" data-tone={traffic.tone}>
-      {traffic.text}{traffic.reason && traffic.reason !== connections.reason ? ` ${serverText(traffic.reason, labelForNode)}` : ""}
-    </div>}
-    <div className="lab-note" data-testid="scenario-connections">Connections only: {connections.text}{connections.reason ? ` ${serverText(connections.reason, labelForNode)}` : ""}</div>
-  </>;
+    {!pickable && <div className="test-main">{failed?.unbuildable ? <button className="primary-action" onClick={p.onTest}>Show what to fix</button>
+      : failed?.field ? <button className="primary-action" onClick={() => p.onOpenWorkload(failed.field!)}>Open {placeOf(failed.field)}</button> : <button className="primary-action" onClick={p.onDraw}>Go to the drawing</button>}</div>}
+    {answer && !busy && <FailureAnswer answer={answer} traffic={p.traffic} more={p.more} names={names} onClear={p.onClear} onOpenSettings={p.onOpenSettings} />}
+    {pickable && <section aria-label="What can fail">
+      {answer && <h3>Try another</h3>}
+      <ul className="failure-list" data-testid="failures">{first.map(one)}</ul>
+    </section>}
+    {pickable && <section className="test-folds">
+      {rest.length > 0 && <Fold title={`More that can fail (${rest.length})`} testID="more-failures"><ul className="failure-list">{rest.map(one)}</ul></Fold>}
+      <SeveralFailures {...p} all={all} />
+    </section>}
+  </aside>;
 }

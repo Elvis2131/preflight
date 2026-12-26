@@ -1,13 +1,17 @@
 import type { CanvasDocument } from "./types";
+import type { PartPlace, ProjectContent } from "./projects";
 import type { Workload } from "./workloadTypes";
 import { EDGE_TYPE_LABELS, NODE_TYPE_LABELS } from "./goldenVocabulary";
 
 // A design kept as JSON: the drawing, the workload, or both in one file. This reads the text back and says in plain
 // words what it cannot read. Whether the design is a valid one is the server's answer, asked before it is opened.
 
-export interface SavedDesign { canvas?: CanvasDocument; workload?: Workload }
+export interface SavedDesign { canvas?: CanvasDocument; workload?: Workload; layout?: Record<string, PartPlace>; view?: { network: boolean } }
 
-export const savedDesignText = (canvas: CanvasDocument, workload: Workload) => JSON.stringify({ canvas, workload }, null, 2);
+// A file holds what a project holds, but for what is typed and not finished.
+export function savedDesignText({ canvas, workload, draft: _draft, ...rest }: ProjectContent): string {
+  return JSON.stringify({ canvas, workload, ...rest }, null, 2);
+}
 
 type Fields = Record<string, unknown>;
 const isFields = (v: unknown): v is Fields => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -23,9 +27,16 @@ export function readSavedDesign(text: string): SavedDesign {
   try { read = JSON.parse(text); } catch { throw new Error("This is not complete JSON. Copy the whole text and try again."); }
   if (!isFields(read)) throw new Error(NOT_A_DESIGN);
   if ("nodes" in read) return { canvas: drawingOf(read) };
-  if ("canvas" in read) return { canvas: drawingOf(read.canvas), ...(read.workload == null ? {} : { workload: workloadOf(read.workload) }) };
+  if ("canvas" in read) return { ...read, canvas: drawingOf(read.canvas), workload: read.workload == null ? undefined : workloadOf(read.workload), ...viewOf(read) };
   if (["regions", "requirements", "journeys", "criticality"].some((key) => key in read)) return { workload: workloadOf(read) };
   throw new Error(NOT_A_DESIGN);
+}
+
+// Where the parts stand is a help and never a reason to refuse a file.
+function viewOf(read: Fields): Pick<SavedDesign, "layout" | "view"> {
+  const layout = isFields(read.layout) ? Object.fromEntries(Object.entries(read.layout).filter(([, at]) => isFields(at) && Number.isFinite(at.x) && Number.isFinite(at.y))) : undefined;
+  const view = isFields(read.view) && typeof read.view.network === "boolean" ? { network: read.view.network } : undefined;
+  return { layout: layout as SavedDesign["layout"], view };
 }
 
 const NOT_A_DESIGN = "This is JSON, but not a Preflight design or workload.";

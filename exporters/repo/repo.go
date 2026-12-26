@@ -107,7 +107,7 @@ func concernOf(typ string) string {
 		return "data.tf"
 	case typ == "aws_sqs_queue" || typ == "aws_sns_topic":
 		return "messaging.tf"
-	case typ == "aws_vpc" || typ == "aws_subnet" || typ == "aws_internet_gateway" || typ == "aws_nat_gateway" || typ == "aws_eip" ||
+	case typ == "aws_vpc" || typ == "aws_subnet" || typ == "aws_internet_gateway" || typ == "aws_nat_gateway" || typ == "aws_eip" || strings.HasPrefix(typ, "aws_vpc_endpoint") ||
 		strings.HasPrefix(typ, "aws_route_table") || strings.HasPrefix(typ, "aws_security_group") || strings.HasPrefix(typ, "aws_network_acl") || strings.HasPrefix(typ, "aws_default_"):
 		return "network.tf"
 	}

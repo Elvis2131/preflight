@@ -15,7 +15,8 @@ const NOT_TRAFFIC: ConnectionWords = { text: "Not traffic", tone: "neutral" };
 
 const WORDS = new Map<string | undefined, ConnectionWords>([
   ["works", { text: "Works", tone: "ok" }],
-  ["makes_sense_network_not_checked", { text: "Makes sense. Network not checked", tone: "unknown" }],
+  // The two services go together. Whether traffic gets through is the question, so there is no answer.
+  ["makes_sense_network_not_checked", COULD_NOT_CHECK],
   ["blocked", { text: "Blocked", tone: "bad" }],
   ["no_documented_way", NO_DOCUMENTED_WAY],
   ["could_not_check", COULD_NOT_CHECK],

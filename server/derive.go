@@ -26,6 +26,8 @@ type DeriveRequest struct {
 	Canvas core.CanvasDocument `json:"canvas"`
 	// SessionID is only used to show which warnings somebody accepted. Leave it out when there is no session yet.
 	SessionID string `json:"session_id,omitempty" jsonschema:"description=Only used to show which warnings somebody accepted in this session."`
+	// Workload is only read for the project's regions and its range, so it may be incomplete.
+	Workload *core.Workload `json:"workload,omitempty" jsonschema:"description=Only read for the regions and the range of the project. It may be incomplete."`
 	// Candidate asks what an arrow between two components of the canvas could mean, before it is drawn.
 	Candidate *DeriveCandidate `json:"candidate,omitempty" jsonschema:"description=Two components of the canvas. The answer lists what an arrow between them could mean."`
 }
@@ -41,11 +43,21 @@ type DeriveResponse struct {
 	Subnets []core.SubnetFact `json:"subnets"`
 	// Connections has one answer per arrow of the canvas, sorted by edge id.
 	Connections []DerivedConnection `json:"connections"`
+	// Ranges says how many addresses each VPC and subnet has whose range is one the provider takes.
+	Ranges []core.RangeWords `json:"ranges"`
+	// Problems is what is wrong with the design, the worst first, each with the ways to put it right. A test gives the same list.
+	Problems []core.DesignProblem `json:"problems"`
+	// FixAll puts all of it right at once. It is null when a problem that must be fixed has no fix.
+	FixAll *core.DesignFix `json:"fix_all" jsonschema:"nullable"`
 	// Options answers the request's candidate: every arrow that could be drawn, the documented ones first.
 	Options []ConnectionOption `json:"options,omitempty"`
 	// OptionsNote is set when nothing an arrow between the two most likely means is documented, and says so in words. An
 	// option can still be documented for a purpose somebody has to state.
 	OptionsNote string `json:"options_note,omitempty"`
+	// PrivateWays has one entry per arrow whose call goes from the design's own subnets to a service that has a private
+	// endpoint, by edge id. Endpoints says what each private endpoint of the design is for.
+	PrivateWays []PrivateWay    `json:"private_ways"`
+	Endpoints   []DrawnEndpoint `json:"endpoints"`
 }
 
 // DerivedConnection is the answer for one arrow.
@@ -56,6 +68,9 @@ type DerivedConnection struct {
 	Check  core.ConnectionCheck `json:"check"`
 	// FindingID is what a warning about this arrow is accepted by. An assessment uses the same one.
 	FindingID string `json:"finding_id"`
+	// Call is there when the arrow leads into a private endpoint or out of one, and it is known which call it is a part of. The
+	// answer is about that call.
+	Call *core.DrawnCall `json:"call,omitempty"`
 	// Accepted says who accepted a no_documented_path answer, and why. The answer itself never changes.
 	Accepted *core.Waiver `json:"accepted,omitempty"`
 }
@@ -114,6 +129,15 @@ func DeriveCanvas(req DeriveRequest, accepted AcceptedRiskStore) (DeriveResponse
 		}
 	}
 	resp := DeriveResponse{Subnets: core.DeriveSubnetFacts(ir), Connections: drawnConnections(core.AnswerArrows(ir, catalogue)[:len(req.Canvas.Edges)], acceptance)}
+	facts, err := networkFacts()
+	if err != nil {
+		return DeriveResponse{}, err
+	}
+	resp.Ranges = facts.CountAddresses(req.Canvas)
+	if resp.Problems, resp.FixAll, err = designProblems(req.Canvas, req.Workload); err != nil {
+		return DeriveResponse{}, err
+	}
+	addEndpointFacts(&resp, req.Canvas, ir, catalogue, registry)
 	if req.Candidate != nil {
 		if err := req.Candidate.validate(nodes); err != nil {
 			return DeriveResponse{}, err
@@ -160,7 +184,7 @@ func (a arrowChecks) check(t core.EdgeType, purpose core.ConnectionPurpose, from
 func drawnConnections(arrows []core.ReviewedConnection, acceptance func(core.ReviewedConnection) *core.Waiver) []DerivedConnection {
 	out := make([]DerivedConnection, 0, len(arrows))
 	for _, a := range arrows {
-		c := DerivedConnection{EdgeID: a.EdgeID, From: a.From, To: a.To, Check: a.Check, FindingID: a.Status().FindingID}
+		c := DerivedConnection{EdgeID: a.EdgeID, From: a.From, To: a.To, Check: a.Check, FindingID: a.Status().FindingID, Call: a.Call}
 		if c.Check.Verdict == core.ConnectionNoDocumentedPath { // the only answer somebody can accept (ADR-009)
 			c.Accepted = acceptance(a)
 		}
@@ -205,10 +229,23 @@ func (a arrowChecks) options(from, to core.Node) (options []ConnectionOption, no
 	if len(exact) == 0 && !slices.ContainsFunc(options, func(o ConnectionOption) bool { return o.Recommended }) {
 		note = plain.Reason
 	}
-	slices.SortStableFunc(options, func(x, y ConnectionOption) int {
-		return cmp.Compare(optionRank(x, to, plain), optionRank(y, to, plain))
-	})
+	call := isPrivateEndpoint(from) && isServiceNode(to) || isServiceNode(from) && isPrivateEndpoint(to)
+	rank := func(o ConnectionOption) int {
+		if call && o.EdgeType == core.EdgeTypeRoutesTo && o.Purpose == "" {
+			return 0 // half of a call that is drawn through the endpoint
+		}
+		return optionRank(o, to, plain)
+	}
+	slices.SortStableFunc(options, func(x, y ConnectionOption) int { return cmp.Compare(rank(x), rank(y)) })
 	return append(exact, options...), note
+}
+
+func isPrivateEndpoint(n core.Node) bool {
+	return n.RawAttributes["network_role"] == core.NetworkRoleServiceEndpoint
+}
+
+func isServiceNode(n core.Node) bool {
+	return n.Type != core.NodeTypeNetworkBoundary && n.Type != core.NodeTypeIdentity
 }
 
 // usualPurpose reports whether p is one of the things people mean by an arrow without a purpose. The evaluator lists
@@ -282,7 +319,7 @@ func DeriveCanvasHandler(accepted AcceptedRiskStore) http.HandlerFunc {
 func deriveCanvasAPI() map[string]any {
 	return map[string]any{"post": map[string]any{
 		"summary": "Facts about a design while it is being drawn",
-		"description": "Works on a half-drawn design and stores nothing. Returns each subnet's zone, region and public or private classification, and one answer per arrow: is this a connection the provider documents, and who opens it (ADR-009). " +
+		"description": "Works on a half-drawn design and stores nothing. Returns each subnet's zone, region and public or private classification, and one answer per arrow: is this a connection the provider documents, and who opens it (ADR-009). problems is what the provider would refuse or what stops traffic, each with fixes that can be applied as they are. " +
 			"An answer is possible, no_documented_path (a warning), not_supported (the provider says no), not_assessable (Preflight does not know) or not_traffic. It is the same answer an assessment gives. " +
 			"Give a candidate, two components of the canvas, to ask what an arrow between them could mean before it is drawn: options lists every connection type and purpose, the likely ones first, and options_note says in words when none of those is documented. An option can still be documented for a purpose somebody has to state.",
 		"requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": reflectSchema(DeriveRequest{})}}},

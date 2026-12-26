@@ -14,6 +14,7 @@ import (
 // on it, so core is not handed any of it.
 type Listing struct {
 	AlsoCalled   []string
+	SearchedAs   []string
 	Availability *Availability // nil unless the provider has said something
 	// OutsideNetwork is why the service is in no subnet of a design, whatever its settings. Empty means that nothing is
 	// known, not that it is in one.
@@ -102,7 +103,7 @@ func (b *serviceBuilder) inWords(day string) string {
 func (b *serviceBuilder) listings() map[string]Listing {
 	out := make(map[string]Listing, len(b.directory))
 	for id, i := range b.directory {
-		l := Listing{AlsoCalled: i.AlsoCalled, Availability: b.available[id]}
+		l := Listing{AlsoCalled: i.AlsoCalled, SearchedAs: i.SearchedAs, Availability: b.available[id]}
 		if l.Availability != nil && b.gone(l.Availability.Sources) {
 			l.Availability = nil
 		}

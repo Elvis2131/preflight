@@ -120,7 +120,7 @@ func TestOpenAPISpec_DescribesDerivingAndTheCatalogue(t *testing.T) {
 			}
 		}
 	}
-	has("a service", body("/catalog/services", "get", "responses", "200"), "resource_type", "coverage", "connections_reviewed", "settings", "also_called", "availability")
+	has("a service", body("/catalog/services", "get", "responses", "200"), "resource_type", "coverage", "connections_reviewed", "settings", "also_called", "searched_as", "availability")
 	has("the counts", body("/catalog/coverage", "get", "responses", "200"), "cloud", "listed", "reviewed", "simulated")
 
 	// Real answers fit their description.

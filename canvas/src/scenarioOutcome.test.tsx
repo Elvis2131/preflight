@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ScenarioResult } from "./api";
-import { ScenarioOutcome, ScenarioResults } from "./FailureLab";
+import { ScenarioOutcome, ScenarioResults } from "./SeveralFailures";
 
 const result: ScenarioResult = { name: "lose db", faults: [], verdict: { state: "assessed", value: "unaffected" }, severed_paths: [], cascade: [], failed_journeys: [], degraded_journeys: [] };
 const show = (over: Partial<ScenarioResult>) => renderToStaticMarkup(<ScenarioOutcome result={{ ...result, ...over }} labelForNode={(id) => id} />);
@@ -60,7 +60,7 @@ describe("the results of the saved scenarios", () => {
   });
   it("names what was run, the journeys and the components as the drawing does, with ids under Details", () => {
     const m = list([{ name: "bad day", faults: loseDB }], { verdict: { state: "not_assessable", reason: "no drawn path leads from an entry point to aws_db_instance.main" } });
-    expect(main(m)).toContain("lose Orders database");
+    expect(main(m)).toContain("Orders database stops");
     expect(main(m)).toContain("Broken by the fault: Checkout");
     expect(main(m)).toContain("Couldn&#x27;t check. No drawn path leads from an entry point to Orders database.");
     expect(main(m)).not.toMatch(/aws_|not_assessable/);

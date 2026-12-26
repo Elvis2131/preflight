@@ -1,0 +1,49 @@
+# What each service is in a network, and the ranges AWS takes.
+provider_name: AWS
+parts:
+  aws_vpc: network
+  aws_subnet: subnet
+  aws_route_table: route_table
+  aws_internet_gateway: internet_gateway
+  aws_nat_gateway: address_gateway
+  aws_security_group: security_group
+  aws_network_acl: network_acl
+  aws_default_network_acl: network_acl
+  aws_ec2_transit_gateway: network_hub
+
+sizes:
+  network:
+    largest: 16
+    smallest: 28
+    sources:
+      - url: https://docs.aws.amazon.com/vpc/latest/userguide/vpc-cidr-blocks.html
+        quote: The allowed block size is between a /16 netmask (65,536 IP addresses) and /28 netmask (16 IP addresses).
+        checked: 2026-12-26
+  subnet:
+    largest: 16
+    smallest: 28
+    sources:
+      - url: https://docs.aws.amazon.com/vpc/latest/userguide/subnet-sizing.html
+        quote: The allowed IPv4 CIDR block size for a subnet is between a /28 netmask and /16 netmask.
+        checked: 2026-12-26
+  kept_addresses:
+    number: 5
+    sources:
+      - url: https://docs.aws.amazon.com/vpc/latest/userguide/subnet-sizing.html
+        quote: The first four IP addresses and the last IP address in each subnet CIDR block are not available for your use
+        checked: 2026-12-26
+
+# No VPC can have an address in the refused ranges, and AWS advises against the avoided ones.
+ranges:
+  refused:
+    cidrs: [0.0.0.0/8, 127.0.0.0/8, 169.254.0.0/16, 224.0.0.0/4]
+    sources:
+      - url: https://docs.aws.amazon.com/vpc/latest/userguide/vpc-cidr-blocks.html
+        quote: "0.0.0.0/8 127.0.0.0/8 (internal host loopback address range) 169.254.0.0/16 (link-local address range) 224.0.0.0/4 (multicast address range)"
+        checked: 2026-12-26
+  avoided:
+    cidrs: [172.17.0.0/16]
+    sources:
+      - url: https://docs.aws.amazon.com/vpc/latest/userguide/vpc-cidr-blocks.html
+        quote: For example, AWS Cloud9 and Amazon SageMaker AI use 172.17.0.0/16. To avoid conflicts, don't use this range when creating your VPC.
+        checked: 2026-12-26

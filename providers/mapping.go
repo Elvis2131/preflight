@@ -135,6 +135,8 @@ type ZoneSpreadMapping struct {
 	// WhenAttribute names the boolean attribute that puts it in more than one zone. False means one zone;
 	// absent or unreadable means unknown.
 	WhenAttribute string `yaml:"when_attribute,omitempty"`
+	// Label is what users see that attribute called. Required with it: whoever draws has to be able to say it.
+	Label string `yaml:"label,omitempty"`
 	// InClasses qualifies Always: it holds only for data in one of these storage classes.
 	InClasses *ZoneClasses `yaml:"in_classes,omitempty"`
 	// Citation is required: the documentation page and its words.
@@ -364,13 +366,20 @@ type ServiceEndpointMapping struct {
 		Default   bool   `yaml:"default"`
 		// OutsideOnly is a setting that keeps that to calls from outside the network the endpoint is in.
 		OutsideOnly string `yaml:"outside_only"`
+		// OutsideOnlyUnlessStated are the services for which the provider takes that to be on when a design does not say.
+		OutsideOnlyUnlessStated []string `yaml:"outside_only_unless_stated"`
 	} `yaml:"usual_name"`
 	// Policy is the attribute that holds the endpoint's own policy; PolicyResource can hold it instead.
 	Policy string `yaml:"policy"`
 	// OtherRegion is the attribute that makes the endpoint one for the service in a region of its choice.
 	OtherRegion    string                 `yaml:"other_region"`
 	PolicyResource EndpointPolicyResource `yaml:"policy_resource"`
-	Citation       string                 `yaml:"citation"`
+	// MadeWith are the resource types that come with an endpoint when it is added to a drawing.
+	MadeWith struct {
+		SecurityGroup string `yaml:"security_group"`
+		RouteTable    string `yaml:"route_table"`
+	} `yaml:"made_with"`
+	Citation string `yaml:"citation"`
 }
 
 // EndpointPolicyResource is a resource type that states the policy of an endpoint.
@@ -390,8 +399,9 @@ func (m ResourceMapping) validateServiceEndpoint() error {
 	}
 	if e.Service.Attribute == "" || e.Service.Prefix == "" || e.Kind.Attribute == "" || len(e.Kind.Values) == 0 || e.UsualName.Attribute == "" ||
 		e.Service.Label == "" || e.Kind.Label == "" || e.UsualName.Label == "" || e.OtherRegion == "" ||
-		e.Policy == "" || e.PolicyResource.Type == "" || e.PolicyResource.Endpoint == "" || e.PolicyResource.Policy == "" || e.Citation == "" {
-		return fmt.Errorf("mapping %s: service_endpoint requires service, kind, usual_name, other_region, policy, policy_resource and citation", m.ResourceType)
+		e.Policy == "" || e.PolicyResource.Type == "" || e.PolicyResource.Endpoint == "" || e.PolicyResource.Policy == "" ||
+		e.MadeWith.SecurityGroup == "" || e.MadeWith.RouteTable == "" || e.Citation == "" {
+		return fmt.Errorf("mapping %s: service_endpoint requires service, kind, usual_name, other_region, policy, policy_resource, made_with and citation", m.ResourceType)
 	}
 	for word, kind := range e.Kind.Values {
 		if kind != core.EndpointKindRoute && kind != core.EndpointKindAddress {
@@ -721,6 +731,9 @@ func (m ResourceMapping) validate() error {
 		}
 		if c := z.InClasses; c != nil && (!z.Always || c.Attribute == "" || len(c.SeveralZones) == 0 || (len(c.From) > 0) != (c.OwnerAttribute != "")) {
 			return fmt.Errorf("mapping %s: zone_spread.in_classes qualifies always, and needs an attribute, the classes kept in several zones and, with from, an owner_attribute", m.ResourceType)
+		}
+		if (z.WhenAttribute == "") != (z.Label == "") {
+			return fmt.Errorf("mapping %s: zone_spread.label names when_attribute for users, so the two go together", m.ResourceType)
 		}
 		if z.Citation == "" {
 			return fmt.Errorf("mapping %s: zone_spread requires a citation", m.ResourceType)

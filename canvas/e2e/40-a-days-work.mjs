@@ -1,7 +1,7 @@
 // What a day with the workspace brings: a design saved and opened again, also one from an earlier version, work taken
 // away and brought back, a drawing the server refuses, a server that goes away, and names that look like code.
 import { readFile } from "node:fs/promises";
-import { open, check, done, mode, drop, select, tool, testDesign, loadTemplate, openWorkload, API } from "./lib.mjs";
+import { open, breakIt, check, done, mode, moreAboutIt, drop, select, tool, testDesign, loadTemplate, openWorkload, API } from "./lib.mjs";
 
 const { page, close } = await open();
 const dialog = page.getByRole("dialog");
@@ -13,7 +13,7 @@ const paste = async (design) => {
   await mode(page, "design");
   await tool(page, "open-design");
   await dialog.getByLabel("Text").fill(typeof design === "string" ? design : JSON.stringify(design));
-  await dialog.getByRole("button", { name: "Open design" }).click();
+  await dialog.getByRole("button", { name: "Open", exact: true }).click();
 };
 const openDesign = async (design) => {
   await paste(design);
@@ -24,7 +24,7 @@ const openDesign = async (design) => {
 // ---- the first service stays where it is put ----------------------------------------------------------------------
 await drop(page, "compute", "aws_instance", 420, 300);
 const stage = await page.locator(".canvas-stage").boundingBox(), first = await services.first().boundingBox();
-check("the first service stays where it is dropped, at its own size", Math.abs(first.width - 220) < 4 && Math.abs(first.x - stage.x - 420) < 4 && Math.abs(first.y - stage.y - 300) < 4, JSON.stringify([stage, first]));
+check("the first service stays where it is dropped, under the mouse, at its own size", Math.abs(first.width - 220) < 4 && Math.abs(first.x + first.width / 2 - stage.x - 420) < 4 && Math.abs(first.y + 26 - stage.y - 300) < 4, JSON.stringify([stage, first]));
 
 // ---- a table lives outside the network --------------------------------------------------------------------------------
 const table = await drop(page, "managed_database", "aws_dynamodb_table", 420, 520);
@@ -88,27 +88,25 @@ await dialog.getByRole("alert").waitFor();
 check("a text that is no design is refused in the dialog, and the drawing stays", await services.count() === 2 && !/JSON\.parse|Unexpected token|SyntaxError/.test(await dialog.innerText()), await dialog.innerText());
 await page.keyboard.press("Escape");
 
-// ---- a drawing the server refuses ----------------------------------------------------------------------------------------
+// ---- a drawing AWS would refuse ----------------------------------------------------------------------------------------------
 await page.locator(".react-flow__pane").click({ position: { x: 12, y: 12 } });
 await testDesign(page);
-check("a word of the sentence is not taken for a service with that id", (await results.innerText()).includes("Orders database is not placed in a subnet"), await results.innerText());
+check("a word of the sentence is not taken for a service with that id", (await results.innerText()).includes("Orders database stands in no subnet"), await results.innerText());
 await mode(page, "design");
 const balancer = await drop(page, "load_balancer", "aws_lb", 700, 120);
 await select(page, balancer);
 await settings.getByRole("combobox", { name: "Assign Subnets", exact: true }).selectOption("subnet");
 await settings.getByLabel("Load balancer type").selectOption("application");
 await page.locator(".toolbar-test-action").click();
-const refused = page.getByTestId("test-failure");
-await refused.waitFor();
-const why = await refused.innerText();
-check("a refused drawing says what to change, by the names on it", why.includes("This design could not be tested") && /Elastic Load Balancing: [^\n]*(two|2)/.test(why) && !/PLACE-|load_balancer|violation|server:|422/.test(why), why);
-await refused.getByRole("button", { name: "Settings of Elastic Load Balancing" }).click();
-check("and leads to the settings of that service", await settings.getByLabel("Name", { exact: true }).first().inputValue() === "Elastic Load Balancing");
+await page.getByTestId("test-to-fix").waitFor();
+const why = await page.getByTestId("test-to-fix").innerText();
+check("a drawing AWS would refuse says what to change, by the names on it", /Elastic Load Balancing needs subnets in 2 zones/.test(why) && !/PLACE-|load_balancer|violation|server:|422/.test(why), why);
 await openDesign(old);
 
 // ---- the server goes away and comes back ----------------------------------------------------------------------------------
 await page.route(`${API}/**`, (route) => route.abort());
 await page.locator(".toolbar-test-action").click();
+const refused = page.getByTestId("test-failure");
 await refused.waitFor();
 const away = await refused.innerText();
 check("a server that is away is said in words", away.includes("The server did not answer. See that it is running, then try again.") && !/Failed to fetch|TypeError/.test(away.split("Details")[0]), away);
@@ -123,12 +121,12 @@ await mode(page, "design");
 await loadTemplate(page, "three-tier-vpc");
 await testDesign(page);
 await mode(page, "failure_lab");
-await page.locator('.react-flow__node[data-id="aws_lb.web"]').click();
 const before = await page.locator(".canvas-stage").boundingBox();
-await page.getByRole("button", { name: "Kill selected service" }).click();
-await page.locator(".node-sim-state", { hasText: "Killed" }).waitFor({ timeout: 20000 });
+const lab = await breakIt(page, "Application Load Balancer stops");
+await page.locator(".node-sim-state", { hasText: "Stopped" }).waitFor({ timeout: 20000 });
 await page.waitForTimeout(500);
-const after = await page.locator(".canvas-stage").boundingBox(), lab = page.locator(".failure-lab-column");
+const after = await page.locator(".canvas-stage").boundingBox();
+await moreAboutIt(page);
 check("the answer of a fault stands beside the drawing, which keeps its size", (await lab.innerText()).includes("broken by the fault") && Math.abs(before.height - after.height) < 2 && Math.abs(before.width - after.width) < 2, JSON.stringify([before, after]));
 await mode(page, "report");
 await page.getByTestId("report-findings").waitFor();
@@ -153,7 +151,7 @@ await hostile.getByRole("dialog").getByLabel("Text").fill(JSON.stringify({
   },
   workload: { name: evil, regions: ["eu-west-1"], journeys: [{ id: "look", name: `${evil} look`, path: ["internet", "dns"], protocol: "udp", port: 53 }, { id: "buy", name: `${evil} buy`, path: ["lb", "app", "db"], protocol: "tcp", port: 5432 }] },
 }));
-await hostile.getByRole("dialog").getByRole("button", { name: "Open design" }).click();
+await hostile.getByRole("dialog").getByRole("button", { name: "Open", exact: true }).click();
 await hostile.getByRole("dialog").waitFor({ state: "detached" });
 const asText = async (screen, least = 1) => {
   await hostile.locator("details").evaluateAll((all) => all.forEach((d) => { d.open = true; }));
@@ -163,19 +161,18 @@ const asText = async (screen, least = 1) => {
 };
 await asText("Draw", 4);
 await openWorkload(hostile, "traffic");
-await asText("Workload", 4);
+await asText("Traffic and limits", 4);
 await testDesign(hostile);
 await asText("Test", 4);
 // A path that ends where a name is only looked up was not checked as traffic, wherever its answer stands.
 const lookup = async (screen, text) => check(`${screen}: a name lookup never reads as working traffic`, /look[^\n]*[\s\S]{0,40}Couldn't check|look: [^\n]*(?:could not|couldn't) be checked/i.test(text) && !/look\s*\n\s*Works|look: (?:still )?gets through/.test(text), text.slice(0, 1500));
 await lookup("Test", await hostile.getByTestId("journey-look").innerText());
 await mode(hostile, "failure_lab");
-await hostile.locator('.react-flow__node[data-id="app"]').click();
-await hostile.getByRole("button", { name: "Kill selected service" }).click();
-await hostile.locator(".node-sim-state", { hasText: "Killed" }).waitFor({ timeout: 20000 });
+await breakIt(hostile, `${evil} App stops`);
+await hostile.locator(".node-sim-state", { hasText: "Stopped" }).waitFor({ timeout: 20000 });
 await hostile.waitForTimeout(500);
 await asText("See what breaks", 4);
-await lookup("See what breaks", await hostile.locator(".failure-lab-column").innerText());
+await lookup("See what breaks", await hostile.getByTestId("failure-lab").innerText());
 await mode(hostile, "analyze");
 await hostile.getByTestId("timeline").waitFor();
 await asText("Analyze");

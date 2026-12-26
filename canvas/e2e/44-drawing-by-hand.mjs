@@ -1,6 +1,6 @@
 // Drawing a design by hand, as somebody does it for the first time: the view stays where they put it, what they drop is
 // in sight and is what the settings are about, cards and subnets come to lie in line, and looking at a card changes nothing.
-import { open, check, done, drop, connect, fit, mode, openWorkload, testDesign } from "./lib.mjs";
+import { open, check, done, breakIt, drop, connect, fit, mode, openWorkload, testDesign } from "./lib.mjs";
 
 const { page, close } = await open();
 await page.setViewportSize({ width: 1440, height: 900 });
@@ -21,7 +21,9 @@ const inSight = async (id) => {
 const nameIt = async (name) => { await settings.getByLabel("Name", { exact: true }).first().fill(name); };
 
 // ---- cards that are let go almost level --------------------------------------------------------------------------------------
-const one = await drop(page, "queue/stream", "aws_sqs_queue", 60, 120), two = await drop(page, "queue/stream", "aws_sqs_queue", 340, 128), three = await drop(page, "queue/stream", "aws_sqs_queue", 67, 300);
+// The mouse holds a new card at the middle of its first line: this far from its corner.
+const HELD = [110, 26];
+const one = await drop(page, "queue/stream", "aws_sqs_queue", 60 + HELD[0], 120 + HELD[1]), two = await drop(page, "queue/stream", "aws_sqs_queue", 340 + HELD[0], 128 + HELD[1]), three = await drop(page, "queue/stream", "aws_sqs_queue", 67 + HELD[0], 300 + HELD[1]);
 const [p1, p2, p3] = [await box(one), await box(two), await box(three)];
 check("a card that is let go eight pixels off its neighbour lies level with it", near(p2.y, p1.y) && p2.x > p1.x + p1.width, JSON.stringify([p1, p2]));
 check("and one under it right under it", near(p3.x, p1.x) && p3.y > p1.y + p1.height, JSON.stringify([p1, p3]));
@@ -31,7 +33,7 @@ await page.waitForTimeout(500);
 // ---- subnets that are let go almost in line --------------------------------------------------------------------------------
 const vpc = await drop(page, "network_boundary", "aws_vpc", 50, 84);
 const title = async () => (await card(vpc).locator(".network-box-title").allInnerTexts()).join(" ").trim();
-check("the kind of a box is said once", await title() === "VPC", await title());
+check("the kind of a box is said once, with its range", await title() === "VPC 10.0.0.0/16", await title());
 const a = await drop(page, "network_boundary", "aws_subnet", 70, 144);
 await nameIt("Public A");
 const first = await box(a);
@@ -47,7 +49,7 @@ check("one under it as well", near(pc.x, pa.x) && near(pc.y - pa.y - pa.height, 
 
 // ---- what was dropped is what the settings are about -------------------------------------------------------------------------
 const at = await box(c);
-const app = await drop(page, "compute", "aws_instance", at.x - stage.x + 50, at.y - stage.y + 50); // its right edge sticks out a little
+const app = await drop(page, "compute", "aws_instance", at.x - stage.x + 50 + HELD[0], at.y - stage.y + 50 + HELD[1]); // its right edge sticks out a little
 check("what was dropped last has the outline", await marked() === app, `${await marked()} and not ${app}`);
 const [inC, lies] = [await box(c), await box(app)];
 check("a card that sticks out a little comes in, and the subnet keeps its size", near(inC.width, at.width) && lies.x + lies.width < inC.x + inC.width, JSON.stringify([at, inC, lies]));
@@ -125,57 +127,68 @@ const take = async (search, service) => {
   return marked();
 };
 const put = async () => (await page.getByTestId("undo-offer").innerText()).split("\n")[0].trim();
+const isIn = async (part, whole) => { const [p, w] = [await box(part), await box(whole)]; return p.x > w.x && p.y > w.y && p.x + p.width < w.x + w.width && p.y + p.height < w.y + w.height; };
 await card(vpc).focus();
 await page.keyboard.press("Enter");
 await page.waitForTimeout(400);
 const appB = await take("subnet", "aws_subnet");
-check("with a VPC selected, Enter puts a subnet in it", await put() === "Subnet is now in VPC.", await put());
+check("with a VPC selected, Enter puts a subnet in it", await put() === "Subnet gets 10.0.3.0/24 in eu-west-1b." && await isIn(appB, vpc), await put());
 await nameIt("App B");
 const second = await take("ec2", "aws_instance");
 check("with a subnet selected, Enter puts a service in it", await put() === "Amazon EC2 is now in App B." && await inSight(second), await put());
 const data = await take("subnet", "aws_subnet");
-check("a subnet after a service goes into the same VPC", await put() === "Subnet is now in VPC." && data !== appB, await put());
+check("a subnet after a service goes into the same VPC", await put() === "Subnet gets 10.0.4.0/24 in eu-west-1a." && data !== appB && await isIn(data, vpc), await put());
 const [fresh, subnets] = [await box(data), await Promise.all([a, b, c, appB].map(box))];
 check("and stands in line with the subnets there", subnets.some((o) => near(o.y, fresh.y)) || subnets.some((o) => near(o.x, fresh.x)), JSON.stringify([fresh, subnets]));
 
 // ---- the edges of buttons and messages ---------------------------------------------------------------------------------------------
 const remove = settings.getByRole("button", { name: "Delete this service" });
-const gap = await remove.evaluate((el) => { const top = el.getBoundingClientRect().top; const above = el.previousElementSibling?.getBoundingClientRect().bottom ?? 0; const line = getComputedStyle(el.parentElement).borderTopWidth; return { top, above, line, parentTop: el.parentElement.getBoundingClientRect().top }; });
-check("the button that deletes stands clear of the line above it", gap.top - Math.max(gap.above, gap.parentTop) >= 8, JSON.stringify(gap));
+const gap = await remove.evaluate((el) => {
+  const row = el.parentElement, at = el.getBoundingClientRect(), copy = row.querySelector("button").getBoundingClientRect();
+  return { above: at.top - row.previousElementSibling.getBoundingClientRect().bottom, beside: at.left - copy.right, level: at.top - copy.top };
+});
+check("the button that deletes stands clear of what is above it, and in line with Duplicate", gap.above >= 8 && gap.beside >= 8 && Math.abs(gap.level) < 1, JSON.stringify(gap));
 await closeSettings();
+await fit(page); // the view was somebody's own since the wheel
 await connect(page, app, second);
+const drawer = await openWorkload(page, "traffic"), capacity = drawer.getByTestId(`capacity-${app}`).getByRole("textbox");
+await capacity.fill("0");
 await mode(page, "failure_lab");
-await page.locator(`.react-flow__node[data-id="${app}"]`).dispatchEvent("click");
-const before = await box(app);
-await page.getByRole("button", { name: "Kill selected service" }).click();
-const problem = page.locator(".canvas-column [role=alert]");
-await problem.waitFor();
-const [strip, below] = [await problem.boundingBox(), await page.locator(".canvas-stage").boundingBox()];
-check("a message above the drawing stands clear of it", below.y - strip.y - strip.height >= 8, JSON.stringify([strip, below]));
-await problem.getByRole("button", { name: "Open Workload" }).click();
-await page.waitForTimeout(500);
-const drawer = await openWorkload(page, "targets");
-await drawer.getByLabel("Name", { exact: true }).fill("Shop");
-await drawer.getByLabel("Region", { exact: true }).selectOption("eu-west-1");
-await page.getByLabel("Close workload").click();
+const lab = page.getByTestId("failure-lab"), before = await box(app);
+await lab.getByRole("button", { name: "Shop app stops", exact: true }).click();
+const way = lab.getByRole("button", { name: "Open Traffic and limits", exact: true });
+await way.waitFor();
+const [panel, below] = [await lab.boundingBox(), await page.locator(".canvas-stage").boundingBox()];
+check("what the server refuses is said beside the drawing, which it does not cover", panel.x - below.x - below.width >= 8 && /Shop app/.test(await lab.innerText()) && /greater than 0/.test(await lab.innerText()), `${JSON.stringify([panel, below])} ${await lab.innerText()}`);
+await way.click();
+await capacity.waitFor();
+check("and the button leads to the field that was refused", await capacity.inputValue() === "0");
+await capacity.fill("");
+await page.getByLabel("Close traffic and limits").click();
 await mode(page, "failure_lab");
-await page.locator(`.react-flow__node[data-id="${app}"]`).dispatchEvent("click");
+await card(app).dispatchEvent("click");
 const alive = await box(app), scale = await zoomed();
-await page.getByRole("button", { name: "Kill selected service" }).click();
-await page.locator(".node-sim-state", { hasText: "Killed" }).waitFor({ timeout: 20000 });
+await breakIt(page, "Shop app stops");
+await card(app).locator(".node-sim-state").waitFor();
 await page.waitForTimeout(500);
-const killed = await box(app), scaleNow = await zoomed();
-check("a service that failed is as large as before", near(killed.height / scaleNow, alive.height / scale, 0.5), JSON.stringify([before, alive, killed]));
+const stopped = await box(app), scaleNow = await zoomed();
+check("a service that failed is as large as before", near(stopped.height / scaleNow, alive.height / scale, 0.5), JSON.stringify([before, alive, stopped]));
 
 // ---- back in Draw, one part has the outline, and Delete takes only that one ------------------------------------------------------
 await mode(page, "design");
 check("after a fault, only the service that failed has the outline", await marked() === app && await settings.count() === 1, await marked());
 await testDesign(page);
-await page.getByTestId("test-results").getByRole("button", { name: "Settings of Amazon EC2", exact: true }).first().click();
+const row = page.locator(".test-row").first();
+const more = async (button) => {
+  if (await row.getAttribute("data-open") !== "true") await row.locator(".test-row-head").click();
+  if (await row.getByTestId("more-about").getAttribute("open") === null) await row.getByText("More about this", { exact: true }).click();
+  await row.getByRole("button", { name: button, exact: true }).click();
+};
+await more("Settings of Amazon EC2");
 await page.waitForTimeout(400);
 check("the settings that a result opens are those of the service with the outline", await marked() === second && await settings.getByLabel("Name", { exact: true }).first().inputValue() === "Amazon EC2", await marked());
 await mode(page, "simulate");
-await page.getByTestId("test-results").getByRole("button", { name: "Open connection" }).first().click();
+await more("Change this arrow");
 await page.waitForTimeout(400);
 check("with the connection that a result opens, no service has the outline", await marked() === "" && await page.locator(".react-flow__edge.selected").count() === 1, await marked());
 await page.keyboard.press("Escape");

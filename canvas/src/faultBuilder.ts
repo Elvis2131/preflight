@@ -1,73 +1,60 @@
 import type { Edge, Node } from "@xyflow/react";
-import type { CanvasEdgeData, CanvasNodeData, CanvasSecurityGroupRule } from "./types";
 import type { Fault, FaultSGRule } from "./api";
+import { containerRank } from "./containment";
+import type { NodeType } from "./goldenVocabulary";
+import { isConfigurationNode } from "./serviceConfiguration";
+import type { CanvasEdgeData, CanvasNodeData, CanvasSecurityGroupRule } from "./types";
 
-// faultBuilder.ts (PC-131): turns the architect's picks in the Failure Lab ("this
-// component, this kind of fault") into the declared Fault the server simulates. It only
-// NAMES faults — which kinds apply to which components is a menu, not a verdict; whether
-// the fault breaks anything is the server's answer. Faults are always declared precisely
-// (the Card: no "random misconfiguration" generator), so results are reproducible.
-
-export type FaultKind = "node_loss" | "external_dependency_outage" | "nat_gateway_loss" | "zone_loss" | "region_loss" | "sg_rule_removal" | "target_deregistration";
-
-export const FAULT_KINDS: ReadonlyArray<{ id: FaultKind; label: string }> = [
-  { id: "node_loss", label: "Lose a service" },
-  { id: "external_dependency_outage", label: "Lose an external service" },
-  { id: "nat_gateway_loss", label: "Lose a NAT gateway" },
-  { id: "zone_loss", label: "Lose an availability zone" },
-  { id: "region_loss", label: "Lose a region" },
-  { id: "sg_rule_removal", label: "Remove a security group rule" },
-  { id: "target_deregistration", label: "Take a target out of a load balancer" },
-];
+// faultBuilder.ts (PC-131): what can fail in the design on the canvas, and the declared Fault the server simulates for
+// it. It only NAMES faults: which one applies to which service is a menu, and whether it breaks anything is the server's
+// answer. Faults are always declared exactly (the Card: no "random misconfiguration" generator), so results repeat.
 
 // The names on the drawing.
 type Names = (id: string) => string;
 
-export interface TargetOption {
-  value: string;
-  label: string;
-}
+export interface Failure { label: string; fault: Fault }
 
-// targetsFor lists what the architect may pick for a kind, from what is actually on the
-// canvas (or declared in the workload, for a region; a zone is one the subnets state). An empty list means the design has
-// nothing that kind of fault could apply to.
-export function targetsFor(kind: FaultKind, nodes: Node<CanvasNodeData>[], regions: string[], edges: Edge<CanvasEdgeData>[] = [], labelForNode: Names = (id) => id): TargetOption[] {
-  const opt = (n: Node<CanvasNodeData>) => ({ value: n.id, label: labelForNode(n.id) });
-  switch (kind) {
-    case "node_loss":
-      return nodes.filter((n) => n.data.serviceID !== "aws_vpc" && n.data.serviceID !== "aws_subnet").map(opt);
-    case "external_dependency_outage":
-      return nodes.filter((n) => n.data.nodeType === "external_dependency").map(opt);
-    case "nat_gateway_loss":
-      return nodes.filter((n) => n.data.serviceID === "aws_nat_gateway").map(opt);
-    case "zone_loss": {
-      // The zones the subnets are in: the only zones the server can work out a loss for.
-      const zones = nodes.filter((n) => n.data.serviceID === "aws_subnet").flatMap((n) => n.data.availabilityZone ? [n.data.availabilityZone] : []);
-      return [...new Set(zones)].sort().map((z) => ({ value: z, label: z }));
-    }
-    case "region_loss":
-      return regions.map((r) => ({ value: r, label: r }));
-    case "sg_rule_removal":
-      return nodes.filter((n) => (n.data.securityGroupRules ?? []).length > 0).map(opt);
-    case "target_deregistration":
-      // Only a load balancer that has drawn targets: with none, registration is simply
-      // unknown (the server refuses the fault rather than guess), so don't offer it.
-      return nodes.filter((n) => n.data.nodeType === "load_balancer" && registeredTargets(n.id, nodes, edges).length > 0).map(opt);
-  }
-}
+// The order in which somebody asks: a zone first, then what holds the data, runs the application and lets people in.
+const ORDER: NodeType[] = ["managed_database", "cache", "compute", "container_workload", "load_balancer", "queue/stream", "object_store", "dns", "external_dependency"];
 
-// registeredTargets are the targets the architect drew for a load balancer: its
-// outgoing routes_to edges. This only NAMES what is on the canvas — whether removing
-// one breaks a journey is the server's answer.
-export function registeredTargets(lbID: string, nodes: Node<CanvasNodeData>[], edges: Edge<CanvasEdgeData>[], labelForNode: Names = (id) => id): TargetOption[] {
-  const byID = new Map(nodes.map((n) => [n.id, n]));
-  const out: TargetOption[] = [];
-  for (const e of edges) {
-    if (e.source !== lbID || e.data?.edgeType !== "routes_to") continue;
-    const t = byID.get(e.target);
-    if (t) out.push({ value: t.id, label: labelForNode(t.id) });
-  }
-  return out;
+// Everything that can fail in this design, as one list: the likely ones first, and more, which is what few people look
+// for. It is empty when nothing is drawn.
+export function failures(nodes: Node<CanvasNodeData>[], edges: Edge<CanvasEdgeData>[], regions: string[], labelForNode: Names = (id) => id): { likely: Failure[]; more: Failure[] } {
+  if (nodes.length === 0) return { likely: [], more: [] };
+  const subnets = new Set(nodes.filter((n) => n.data.serviceID === "aws_subnet").map((n) => n.id));
+  const services = nodes.filter((n) => containerRank(n.data.serviceID) === 0);
+  // Two services with one name are told apart by where they are.
+  const names: Names = (id) => {
+    const name = labelForNode(id), twice = services.filter((n) => labelForNode(n.id) === name).length > 1;
+    const place = twice && edges.find((e) => e.source === id && e.data?.edgeType === "contained_in" && subnets.has(e.target))?.target;
+    return place ? `${name} in ${labelForNode(place)}` : name;
+  };
+  const failure = (fault: Fault): Failure => ({ label: describeFault(fault, names), fault });
+  const stops = (n: Node<CanvasNodeData>) => failure({ type: n.data.nodeType === "external_dependency" ? "external_dependency_outage" : n.data.serviceID === NAT ? "nat_gateway_loss" : "node_loss", target: n.id });
+
+  // The zones the subnets are in: the only zones the server can work out a loss for.
+  const zones = [...new Set(nodes.flatMap((n) => subnets.has(n.id) && n.data.availabilityZone ? [n.data.availabilityZone] : []))].sort();
+  const main = services.filter((n) => !isConfigurationNode(n) && ORDER.includes(n.data.nodeType)).sort((a, b) => ORDER.indexOf(a.data.nodeType) - ORDER.indexOf(b.data.nodeType));
+  const nat = services.filter((n) => n.data.serviceID === NAT);
+  return {
+    likely: [
+      ...zones.map((target) => failure({ type: "zone_loss", target })), ...main.map(stops), ...nat.map(stops),
+      ...regions.map((target) => failure({ type: "region_loss", target })),
+    ],
+    more: [
+      ...services.filter((n) => !main.includes(n) && !nat.includes(n)).map(stops),
+      ...nodes.flatMap((n) => (n.data.securityGroupRules ?? []).map((rule) => failure({ type: "sg_rule_change", target: n.id, sg_rule_remove: sgRuleToFault(rule) }))),
+      // Without a drawn target it is not known what is registered, and the server refuses the fault rather than guess.
+      ...nodes.filter((n) => n.data.nodeType === "load_balancer").flatMap((n) => registeredTargets(n.id, nodes, edges).map((target) => failure({ type: "target_deregistration", target: n.id, deregister_target: target }))),
+    ],
+  };
+}
+const NAT = "aws_nat_gateway";
+
+// The targets drawn for a load balancer: its outgoing routes_to edges.
+export function registeredTargets(lbID: string, nodes: Node<CanvasNodeData>[], edges: Edge<CanvasEdgeData>[]): string[] {
+  const drawn = new Set(nodes.map((n) => n.id));
+  return edges.filter((e) => e.source === lbID && e.data?.edgeType === "routes_to" && drawn.has(e.target)).map((e) => e.target);
 }
 
 export function ruleLabel(r: CanvasSecurityGroupRule, labelForNode: Names = (id) => id): string {
@@ -95,39 +82,26 @@ export function sgRuleToFault(r: CanvasSecurityGroupRule): FaultSGRule {
   };
 }
 
-export function buildFault(kind: FaultKind, target: string, rule?: CanvasSecurityGroupRule, deregisterTarget?: string): Fault {
-  if (kind === "target_deregistration") {
-    if (!deregisterTarget) throw new Error("a target deregistration needs the target to deregister");
-    return { type: "target_deregistration", target, deregister_target: deregisterTarget };
-  }
-  if (kind === "sg_rule_removal") {
-    if (!rule) throw new Error("a security group rule removal needs the rule to remove");
-    return { type: "sg_rule_change", target, sg_rule_remove: sgRuleToFault(rule) };
-  }
-  return { type: kind, target };
-}
+const ruleOf = (r: FaultSGRule): CanvasSecurityGroupRule => ({ direction: r.Direction as CanvasSecurityGroupRule["direction"], protocol: r.Protocol, from_port: r.FromPort, to_port: r.ToPort, cidr_blocks: r.CIDRs, source_security_group: r.SourceSG });
 
-// describeFault says what a fault does, naming components as the drawing does. A zone or region is its own name.
+// What a fault is, in the words of the list, also for a scenario that was saved. A zone or region is its own name.
 export function describeFault(f: Fault, labelForNode: Names = (id) => id): string {
   const name = labelForNode(f.target);
   switch (f.type) {
     case "node_loss":
-      return `lose ${name}`;
     case "external_dependency_outage":
-      return `lose external service ${name}`;
     case "nat_gateway_loss":
-      return /\bNAT\b/i.test(name) ? `lose ${name}` : `lose NAT gateway ${name}`;
+      return `${name} stops`;
     case "zone_loss":
-      return `lose availability zone ${f.target}`;
+      return `Lose zone ${f.target}`;
     case "region_loss":
-      return `lose region ${f.target}`;
-    case "sg_rule_change":
-      return `remove a security group rule on ${name}`;
+      return `Lose region ${f.target}`;
     case "target_deregistration":
-      return `take ${labelForNode(f.deregister_target ?? "")} out of ${name}`;
-    default:
-      return `${f.type.replaceAll("_", " ")} ${name}`; // one this page cannot build, saved through the API
+      return `Take ${labelForNode(f.deregister_target ?? "")} out of ${name}`;
+    case "sg_rule_change":
+      if (f.sg_rule_remove) return `${name} loses a rule: ${ruleLabel(ruleOf(f.sg_rule_remove), labelForNode)}`;
   }
+  return `${name}: ${f.type.replaceAll("_", " ")}`; // one this page cannot build, saved through the API
 }
 
 // killedTargets: which node IDs the canvas should paint as the ones the architect

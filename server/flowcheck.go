@@ -188,6 +188,8 @@ func (s *Store) FlowPaths(sessionID string, req FlowPathsRequest) (FlowPathsResp
 		return FlowPathsResponse{}, err
 	}
 
+	v.IR = core.WithDrawnCalls(v.IR, cat) // a call drawn through a private endpoint is a step from one service to the other
+
 	// Ports the declared journeys already use, first declared wins: over one hop, and of one component, whoever calls it.
 	type known struct {
 		port int
@@ -268,12 +270,13 @@ func (s *Store) FlowCheck(sessionID string, req FlowCheckRequest) (FlowCheckResp
 	if req.Protocol != "tcp" && req.Protocol != "udp" {
 		return FlowCheckResponse{}, newAPIError(http.StatusBadRequest, "invalid_request_body", "server: protocol must be tcp or udp")
 	}
-	if !core.IsFlowPath(v.IR, req.Path) {
-		return FlowCheckResponse{}, newAPIError(http.StatusUnprocessableEntity, "not_a_drawn_path", "server: that is not a path the design draws, so no verdict can be given for it")
-	}
 	cat, err := serviceCatalogue()
 	if err != nil {
 		return FlowCheckResponse{}, err
+	}
+	v.IR = core.WithDrawnCalls(v.IR, cat)
+	if !core.IsFlowPath(v.IR, req.Path) {
+		return FlowCheckResponse{}, newAPIError(http.StatusUnprocessableEntity, "not_a_drawn_path", "server: that is not a path the design draws, so no verdict can be given for it")
 	}
 	resp := FlowCheckResponse{Path: req.Path, Protocol: req.Protocol, Ports: map[string]int{}, PortSources: map[string]PortUsed{},
 		PortsProvenance: core.NewProvenance(core.KindStated, "server:flow-check:ports"),

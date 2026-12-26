@@ -24,6 +24,15 @@ describe("what a design states about a service", () => {
     expect(stateValue(old, dns, "").capability).toEqual({ design_account_role: "prod" });
   });
 
+  it("keeps a setting among the capabilities when the server reads it there and nowhere else", () => {
+    const standby = { key: "multi_az", capability_field: "multi_az", in_capability: true }, old = { capability: { design_account_role: "prod" }, serviceSettings: { engine: "mysql" } };
+    const on = stateValue(old, standby, "true");
+    expect(on).toEqual({ capability: { design_account_role: "prod", multi_az: "true" }, serviceSettings: { engine: "mysql" } });
+    expect(statedValue(on, standby)).toBe("true");
+    expect(stateValue(on, standby, "")).toEqual({ capability: { design_account_role: "prod" }, serviceSettings: { engine: "mysql" } });
+    expect(stateValue({}, standby, "false").capability).toEqual({ multi_az: "false" });
+  });
+
   it("finds a second place that states something else, and is quiet when both say the same", () => {
     const dns = { key: "enable_dns_hostnames", capability_field: "enable_dns_hostnames" };
     expect(statedValues({ serviceSettings: { enable_dns_hostnames: "true" }, capability: { enable_dns_hostnames: "false" } }, dns)).toEqual(["true", "false"]);

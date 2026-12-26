@@ -98,7 +98,7 @@ func TestRenderReportHTML_MainTextIsPlain(t *testing.T) {
 			t.Errorf("the appendix does not list %s", f.ID)
 		}
 	}
-	for _, want := range []string{"new risk | ", "met | ", "couldn&#39;t be checked", "a traffic path &#34;declared journey&#34; stopped", "no capacity is declared for app. State it in the settings of the service, or in Workload for all of its kind"} {
+	for _, want := range []string{"new risk | ", "met | ", "couldn&#39;t be checked", "a traffic path &#34;declared journey&#34; stopped", "no capacity is declared for app. State it in the settings of the service, or in Traffic and limits for all of its kind"} {
 		if !strings.Contains(main, want) {
 			t.Errorf("the page does not say %q", want)
 		}

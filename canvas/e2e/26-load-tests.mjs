@@ -15,7 +15,7 @@ const control = process.env.STUB_CONTROL;
 if (!control) throw new Error("STUB_CONTROL is not set — run this spec through e2e/run.mjs");
 writeFileSync(control, "ok");
 
-const { page, close } = await open({ initScript: () => { crypto.randomUUID = () => "e2e-load-tests"; } });
+const { page, close } = await open({ id: "e2e-load-tests" });
 await loadTemplate(page, "local-orders-api");
 const closePanel = async () => { if (await page.getByTestId("local-run-close").count()) await page.getByTestId("local-run-close").click(); };
 const linkTo = async (dir) => {

@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { ProjectFields } from "./ProjectFields";
+import { projectFormOf } from "./projectForm";
 import { renderToStaticMarkup } from "react-dom/server";
 import { WorkloadForm, workloadToFormValue, emptyWorkloadFormValue, type WorkloadFormValue } from "./WorkloadForm";
 import { InspectorCapacity } from "./ServiceCapacity";
@@ -25,16 +27,24 @@ const words = (html: string) => plain([html.replace(/<[^>]*>/g, "\n"), ...[...ht
 const values = (html: string) => [...html.matchAll(/<input[^>]* value="([^"]*)"/g), ...html.matchAll(/<option value="([^"]*)" selected=""/g)].map((m) => plain(m[1]));
 
 describe("the workload form", () => {
-  it("starts with what is needed, and what a blank field means", () => {
+  it("starts with what a blank field means", () => {
     for (const tab of ["targets", "traffic"] as const) {
       const first = /<p[^>]*>([^<]*)<\/p>/.exec(show(emptyWorkloadFormValue(), tab))![1];
-      expect(plain(first)).toBe("Only a name and a region are needed. Leave the rest blank if you don't know it: Preflight then says so instead of guessing.");
+      expect(plain(first)).toBe("Leave blank what you don't know. Preflight then says so instead of guessing.");
     }
+  });
+
+  // They belong to the project and are asked once, when it is made.
+  it("asks for no name, region or importance, and says where they are", () => {
+    const html = show(emptyWorkloadFormValue(), "targets");
+    expect(words(html)).toContain("Name, region and importance are set for the whole project.");
+    expect(html).toMatch(/<button[^>]*>Project details<\/button>/);
+    expect(words(html)).not.toMatch(/Choose a region|Business importance/);
   });
 
   it("says what each target is for, and which ones no test checks", () => {
     const text = words(show(emptyWorkloadFormValue(), "targets"));
-    for (const line of ["Used for prices and the region-loss test.", "Used to rate how bad a failure is.", "Checked by the test", "Recorded, not checked yet", "Data you can afford to lose (RPO)", "Monthly budget", "US dollars", "Time to recover (RTO)", "Availability"]) expect(text).toContain(line);
+    for (const line of ["Checked by the test", "Recorded, not checked yet", "Data you can afford to lose (RPO)", "Monthly budget", "US dollars", "Time to recover (RTO)", "Availability"]) expect(text).toContain(line);
     expect(text.indexOf("Checked by the test")).toBeLessThan(text.indexOf("Data you can afford"));
     expect(text.indexOf("Recorded, not checked yet")).toBeLessThan(text.indexOf("Time to recover"));
   });
@@ -55,11 +65,8 @@ describe("the workload form", () => {
     expect(values(html)).not.toContain("minimize");
   });
 
-  it("keeps a stored value it does not know visible: tier, region and framework", () => {
-    const html = show({ ...emptyWorkloadFormValue(), criticality: "gold", regionsText: "us-gov-west-1, eu-west-1", complianceProfiles: ["PCI"] }, "targets");
-    expect(values(html)).toEqual(expect.arrayContaining(["gold", "us-gov-west-1", "eu-west-1"]));
-    expect(words(html)).toContain("PCI (as stated)");
-    expect(words(html)).toContain("With several, the region-loss test can't run");
+  it("keeps a stored framework it does not know visible", () => {
+    expect(words(show({ ...emptyWorkloadFormValue(), complianceProfiles: ["PCI"] }, "targets"))).toContain("PCI (as stated)");
   });
 
   it("keeps an unfinished path and says what it needs", () => {
@@ -95,8 +102,11 @@ describe.each(cases)("%s on the form", (_name, workload, drawn) => {
   const traffic = show(form, "traffic", drawn);
   const names = namesOf(drawn);
 
-  it("shows everything the workload declares", () => {
-    expect(values(targets)).toEqual(expect.arrayContaining([workload.name, workload.criticality, workload.data_classification, ...workload.regions]));
+  it("shows everything the workload declares, the project's own part in Project details", () => {
+    const project = renderToStaticMarkup(<ProjectFields form={projectFormOf(form)} onChange={() => {}} answer={{ problems: new Map(), room: new Map() }} asked={false} more />);
+    expect(values(project)).toEqual(expect.arrayContaining([workload.name, workload.criticality]));
+    expect(projectFormOf(form).regions.map((r) => r.region)).toEqual(workload.regions);
+    expect(values(targets)).toContain(workload.data_classification);
     for (const r of workload.requirements ?? []) {
       const seconds = typeof r.value === "number" && r.value > 0 && r.value % 60 === 0 && r.id.endsWith("_seconds") ? r.value / 60 : r.value;
       expect(values(targets).includes(String(seconds)) || words(targets).includes(`${r.value} ·`)).toBe(true);
@@ -121,8 +131,8 @@ describe.each(cases)("%s on the form", (_name, workload, drawn) => {
     }
   });
 
-  it("has no paragraph longer than two short lines, and only one long sentence, the first", () => {
+  it("has no paragraph longer than two short lines", () => {
     const paragraphs = [...targets.matchAll(/<p[^>]*>(.*?)<\/p>/g), ...traffic.matchAll(/<p[^>]*>(.*?)<\/p>/g)].map((m) => plain(m[1].replace(/<[^>]*>/g, "")));
-    for (const p of paragraphs) expect(p.length, p).toBeLessThanOrEqual(p.startsWith("Only a name") ? 125 : 115);
+    for (const p of paragraphs) expect(p.length, p).toBeLessThanOrEqual(115);
   });
 });

@@ -642,6 +642,15 @@ func PolicyLetsEverythingThrough(policy PolicyDocument) bool {
 	return s.Effect == "Allow" && principalApplies(s.Principal, "*") && slices.Contains(s.Action, "*") && slices.Contains(s.Resource, "*") && len(s.Condition) == 0
 }
 
+// PolicyLetsNothingThrough recognises a policy that refuses every call, whoever makes it: it allows nothing at all, or it
+// denies everything to everybody without a condition.
+func PolicyLetsNothingThrough(policy PolicyDocument) bool {
+	return !slices.ContainsFunc(policy.Statements, func(s PolicyStatement) bool { return s.Effect != "Deny" }) ||
+		slices.ContainsFunc(policy.Statements, func(s PolicyStatement) bool {
+			return s.Effect == "Deny" && principalApplies(s.Principal, "*") && slices.Contains(s.Action, "*") && slices.Contains(s.Resource, "*") && len(s.Condition) == 0
+		})
+}
+
 // EvaluateEndpointPolicy asks a private endpoint's own policy about one permission. A statement that names who may use
 // it, or resources the permission does not name, may or may not be about this call.
 func EvaluateEndpointPolicy(policy PolicyDocument, p JourneyIAMCheck, prov Provenance) IAMEvaluationResult {

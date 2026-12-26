@@ -7,7 +7,7 @@ import type { CanvasNodeData } from "./types";
 export const NOT_STATED = "Not stated";
 
 export type StatedSettings = Pick<CanvasNodeData, "sizing" | "serviceSettings"> & Partial<Pick<CanvasNodeData, "capability">>;
-type Option = Pick<ServiceSettingOption, "key" | "sizing_field" | "capability_field">;
+type Option = Pick<ServiceSettingOption, "key" | "sizing_field" | "capability_field" | "in_capability">;
 
 // statedValues is every different answer the design gives, the first one from the place that counts most. A design from
 // before service settings existed can state one among its capabilities.
@@ -29,12 +29,13 @@ export function offeredValue(stated: string, values: { value: string }[]): strin
 }
 
 // stateValue writes one setting, in the place it belongs, and removes every other copy. "" takes it out.
-export function stateValue({ sizing, serviceSettings, capability }: StatedSettings, { key, sizing_field, capability_field }: Option, value: string): StatedSettings {
+export function stateValue({ sizing, serviceSettings, capability }: StatedSettings, { key, sizing_field, capability_field, in_capability }: Option, value: string): StatedSettings {
   const without = (map: Record<string, string> | undefined, name: string) => {
     const next = { ...map };
     delete next[name];
     return next;
   };
+  if (in_capability && capability_field) return { sizing, serviceSettings, capability: { ...without(capability, capability_field), ...(value ? { [capability_field]: value } : {}) } };
   const kept = without(serviceSettings, key);
   return {
     sizing: sizing_field ? { ...without(sizing, sizing_field), ...(value ? { [sizing_field]: value } : {}) } : sizing,

@@ -1,4 +1,4 @@
-import { open, check, done, loadTemplate, mode, select, sessionLabel } from "./lib.mjs";
+import { open, breakIt, check, done, loadTemplate, mode, moreAboutIt, sessionLabel, testDesign, trafficAndLoad } from "./lib.mjs";
 
 // Two ways a result can surprise the workspace: a journey with no hops at all, because the component it starts
 // at is gone, and an answer that arrives after the design it was asked about has been replaced.
@@ -7,17 +7,15 @@ const panel = page.getByTestId("journey-panel");
 
 // ---- the first component of a journey is lost ---------------------------------------------------
 await loadTemplate(page, "three-tier-vpc");
-await mode(page, "failure_lab");
+await breakIt(page, "Application Load Balancer stops");
+await moreAboutIt(page);
 await panel.locator("select").selectOption("api"); // load balancer -> app
-await select(page, "aws_lb.web");
-await page.getByRole("button", { name: "Kill selected service" }).click();
-await page.getByTestId("simulation-status").waitFor();
 check("the workspace is still there", (await page.getByTestId("failure-lab").count()) === 1);
 check("the journey panel says where the journey stopped", (await panel.innerText()).includes("Blocked at Application Load Balancer"), await panel.innerText());
 await page.getByTestId("follow-traffic").click();
 await page.getByTestId("traffic-player").waitFor();
 const replay = await page.getByTestId("traffic-player").innerText();
-check("the replay says there are no steps, and why", replay.includes("The server returned no steps for it.") && replay.includes("Blocked at Application Load Balancer: it is lost in this fault"), replay);
+check("the replay says there are no steps, and why", replay.includes("The server returned no steps for it.") && replay.includes("Blocked at Application Load Balancer: it is lost in this failure"), replay);
 
 // ---- an answer for a design that has been replaced ----------------------------------------------
 // Holds the next answer from one endpoint until release() is called.
@@ -30,30 +28,30 @@ const hold = async (path) => {
 };
 const untouched = async (what) => {
   check(`${what}: no result and no "out of date" notice on the new design`, (await page.getByTestId("simulation-status").count()) === 0 && (await page.getByTestId("results-stale").count()) === 0 && (await page.getByTestId("test-headline").count()) === 0);
-  check(`${what}: the new design is not said to be assessed`, (await sessionLabel(page)).includes("No version yet"), await sessionLabel(page));
+  check(`${what}: the new design is not said to be assessed`, (await sessionLabel(page)) === "", await sessionLabel(page));
 };
 
 // A test of the design asks two questions, one after the other. Either answer can be the late one.
 for (const [path, what] of [["/test", "the connections of the old design"], ["/simulate", "the load of the old design"]]) {
   await mode(page, "design");
   await loadTemplate(page, "three-tier-vpc"); // describes traffic, so both questions are asked
-  await mode(page, "simulate");
   const late = await hold(path);
-  await page.getByTestId("run-baseline").click();
+  await mode(page, "simulate"); // the step tests by itself
   await late.reached;
   check(`${what}: the button says it is testing, and cannot be pressed twice`, (await page.getByTestId("run-baseline").innerText()) === "Testing…" && await page.getByTestId("run-baseline").isDisabled());
   await mode(page, "design");
   await loadTemplate(page, "event-driven");
   await late.release();
   await untouched(what);
-  await mode(page, "simulate");
-  check(`${what}: Simulate says the new design is not tested yet`, (await page.getByTestId("test-results").innerText()).startsWith("Not tested yet.") && await page.getByTestId("run-baseline").isEnabled(), await page.getByTestId("test-results").innerText());
+  await testDesign(page);
+  const now = await page.getByTestId("test-connections").innerText();
+  check(`${what}: Test answers for the new design and for nothing of the old one`, now.includes("Producer (Lambda)") && !now.includes("App cluster"), now);
   await mode(page, "design");
 }
 
 await loadTemplate(page, "three-tier-vpc");
 await mode(page, "simulate");
-if ((await page.getByTestId("flow-trace-panel").count()) === 0) await page.getByTestId("open-flow-trace").click();
+await (await trafficAndLoad(page)).getByTestId("open-flow-trace").click();
 await page.getByTestId("flow-start").selectOption("aws_eks_cluster.app");
 await page.getByTestId("flow-end").selectOption("aws_db_instance.db");
 await page.getByTestId("flow-find").click();
@@ -66,7 +64,7 @@ await mode(page, "design");
 await loadTemplate(page, "event-driven");
 await check1.release();
 await untouched("a checked path for the old design");
-check("and it does not take the new design into Simulate or start a replay", (await page.locator('[data-mode="design"]').getAttribute("class")).includes("active") && (await page.getByTestId("traffic-player").count()) === 0);
+check("and it does not take the new design into Simulate or start a replay", (await page.locator('[data-mode="design"]').getAttribute("aria-current")) === "step" && (await page.getByTestId("traffic-player").count()) === 0);
 
 await close();
 done("31-late-and-cut-short-results");

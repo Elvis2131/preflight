@@ -261,6 +261,13 @@ func TestListServiceCatalog_OffersTheSettingsThatChangeAnAnswer(t *testing.T) {
 	if got := setting("aws_lb", "load_balancer_type"); got.SizingField != "load_balancer_type" {
 		t.Errorf("load_balancer_type = %+v, want the sizing field that states it", got)
 	}
+	// Whether a database keeps a standby decides what losing its zone does, so it can be said on the canvas. It is stated
+	// where the engine, the cost and the export read it.
+	for id, want := range map[string]string{"aws_db_instance": "multi_az", "aws_elasticache_replication_group": "multi_az_enabled"} {
+		if got := setting(id, want); len(got.Values) != 2 || got.CapabilityField != want || !got.InCapability || !strings.Contains(got.Label, "another zone") {
+			t.Errorf("%s = %+v, want a choice that is kept among the capabilities", id, got)
+		}
+	}
 	if got := entries["aws_sqs_queue"].Settings; got == nil || len(got) != 0 {
 		t.Errorf("a queue has no settings that matter, and says so with an empty list: %v", got)
 	}
@@ -292,7 +299,7 @@ func TestListServiceCatalog_OffersWhatAPrivateEndpointIsFor(t *testing.T) {
 		t.Fatalf("got %+v", settings)
 	}
 	services := settings[0].Values
-	for _, want := range []server.ServiceSettingValue{{Value: "dynamodb", Label: "Amazon DynamoDB (dynamodb)"}, {Value: "ecr.api", Label: "Amazon Elastic Container Registry (ecr.api)"}} {
+	for _, want := range []server.ServiceSettingValue{{Value: "dynamodb", Label: "Amazon DynamoDB (dynamodb)"}, {Value: "ecr.api", Label: "Amazon ECR (ecr.api)"}} {
 		if !slices.Contains(services, want) {
 			t.Errorf("%+v is not offered: %+v", want, services)
 		}
@@ -447,6 +454,48 @@ func TestCatalogHandlers_SayWhichServicesAreEnding(t *testing.T) {
 	}
 	if e := got["aws_service:devops-agent"]; !slices.Contains(e.AlsoCalled, "AWS DevOps Agent") {
 		t.Errorf("the old name does not find the renamed service: %+v", e)
+	}
+}
+
+func servedCatalog(t *testing.T) map[string]server.ServiceCatalogEntry {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	server.ListServiceCatalogHandler()(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	var entries []server.ServiceCatalogEntry
+	if err := json.Unmarshal(rec.Body.Bytes(), &entries); err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]server.ServiceCatalogEntry{}
+	for _, e := range entries {
+		out[e.ResourceType] = e
+	}
+	return out
+}
+
+// People search with the words they use at work. Each finds the service AWS has for it.
+func TestCatalogHandlers_SayWhatPeopleSearchFor(t *testing.T) {
+	entries := servedCatalog(t)
+	for word, ids := range map[string][]string{
+		"endpoint": {"aws_vpc_endpoint"}, "private access to S3": {"aws_vpc_endpoint"}, "NAT": {"aws_nat_gateway"}, "IGW": {"aws_internet_gateway"},
+		"ALB": {"aws_lb"}, "NLB": {"aws_lb"}, "Postgres": {"aws_db_instance", "aws_rds_cluster"}, "Redis": {"aws_elasticache_replication_group"}, "Kafka": {"aws_msk_cluster"},
+		"firewall": {"aws_networkfirewall_firewall", "aws_wafv2_web_acl", "aws_security_group", "aws_network_acl"}, "bucket": {"aws_s3_bucket"},
+		"container": {"aws_ecs_service", "aws_eks_cluster"}, "function": {"aws_lambda_function"},
+		"private link": {"aws_vpc_endpoint"}, "scheduler": {"aws_cloudwatch_event_bus"}, "pub/sub": {"aws_sns_topic"}, "pubsub": {"aws_sns_topic"}, "bastion": {"aws_instance"},
+		"logs": {"aws_service:cloudwatch"}, "monitoring": {"aws_service:cloudwatch"}, "metrics": {"aws_service:cloudwatch"}, "alarm": {"aws_service:cloudwatch"},
+		"encryption key": {"aws_kms_key"}, "user pool": {"aws_cognito_user_pool"}, "REST API": {"aws_api_gateway_rest_api"}, "WebSocket": {"aws_api_gateway_rest_api"}, "GraphQL": {"aws_service:appsync"},
+		"workflow": {"aws_sfn_state_machine"}, "ETL": {"aws_glue_job"}, "data warehouse": {"aws_redshift_cluster"},
+		"elastic IP": {"aws_nat_gateway"}, "static IP": {"aws_nat_gateway"}, "file storage": {"aws_service:elastic-file-system", "aws_service:fsx", "aws_s3_bucket"},
+	} {
+		for _, id := range ids {
+			if !slices.Contains(entries[id].SearchedAs, word) {
+				t.Errorf("%q does not find %s: %q", word, id, entries[id].SearchedAs)
+			}
+		}
+	}
+	for _, name := range []string{"AWS PrivateLink", "gateway endpoint", "interface endpoint"} {
+		if e := entries["aws_vpc_endpoint"]; !slices.Contains(e.AlsoCalled, name) {
+			t.Errorf("a VPC endpoint is not known as %q: %q", name, e.AlsoCalled)
+		}
 	}
 }
 

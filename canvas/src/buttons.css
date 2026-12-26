@@ -10,13 +10,13 @@
      button-link      an <a> that looks like a button (PageLink.tsx for a page that opens in a new tab)
    A <summary> is a small quiet button with a chevron. button-row puts buttons next to each other. */
 
-:root, .configuration-actions, .lab-save, .journey-choice, .ask-port, .flow-trace-ends, .workload-row {
+:root, .configuration-actions, .lab-save, .journey-choice, .ask-port, .flow-trace-ends {
   --button-height: var(--button-regular-height); --button-padding: var(--button-regular-padding); --button-text: var(--button-regular-text);
 }
 /* Panels, cards, lists, and what lies on the drawing. The rows named above have a field in them, which is as high as a
    regular button. */
-.service-library, .inspector-panel, .workload-drawer, .test-results, .failure-lab-column, .analyze-page, .report-view, .connection-picker,
-.local-run-panel, .local-toast, .status-strip, .settings-dialog section, .traffic-player, .canvas-stage > :not(.canvas-empty), summary {
+.service-library, .inspector-panel, .workload-drawer, .test-results, .analyze-page, .report-view, .connection-picker,
+.local-run-panel, .local-toast, .settings-dialog section, .endpoint-dialog-body, .traffic-player, .canvas-stage > :not(.canvas-empty), summary {
   --button-height: var(--button-small-height); --button-padding: var(--button-small-padding); --button-text: var(--button-small-text);
 }
 
@@ -36,6 +36,9 @@
 .quiet-action, summary { border-color: transparent; background: var(--button-quiet); }
 .icon-action { display: inline-grid; place-items: center; flex: none; width: var(--button-height); height: var(--button-height); padding: 0; font-size: 16px; }
 .row-action { display: block; width: 100%; padding: var(--button-regular-padding); overflow: visible; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+
+/* The browser draws this one itself. */
+input[type="file"]::file-selector-button { margin: 0 8px 0 0; padding: var(--button-regular-padding); border: 1px solid var(--line-strong); border-radius: var(--button-radius); background: var(--surface); color: var(--ink); font: inherit; font-weight: 500; cursor: pointer; }
 
 /* What is on, chosen, or here now. */
 button:is([aria-pressed="true"], [aria-selected="true"], [aria-current]) { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }

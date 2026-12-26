@@ -1,5 +1,5 @@
-// Command check-service-quotes fetches every page the service catalogue cites (providers/<cloud>/services), and every
-// page that says a part costs nothing (pricing/no_charge.yaml), and checks that each quote is still on it, word for word, and that a list recorded as complete has the same items as
+// Command check-service-quotes fetches every page the service catalogue cites (providers/<cloud>/services), every page
+// about the network that is cited (providers/<cloud>/network), and every page that says a part costs nothing (pricing/no_charge.yaml), and checks that each quote is still on it, word for word, and that a list recorded as complete has the same items as
 // the page. Only cited pages are fetched, each once, with a pause in between: this checks citations, it does not
 // crawl the documentation (ADR-010).
 //
@@ -13,6 +13,7 @@
 //	go run ./cmd/check-service-quotes sqs.yaml   only the files named, while writing them
 //	go run ./cmd/check-service-quotes azure      every record of one cloud
 //	go run ./cmd/check-service-quotes azure/dns.yaml
+//	go run ./cmd/check-service-quotes aws/network/rules.yaml
 //	go run ./cmd/check-service-quotes pricing    what the provider does not charge for
 //	go run ./cmd/check-service-quotes -downgrade      from the top folder of the repository
 //
@@ -62,6 +63,14 @@ func main() {
 			c.File = cloud.name + "/" + c.File
 			citations = append(citations, c)
 		}
+	}
+	network, err := awsprovider.LoadNetwork()
+	if err != nil {
+		fail(err)
+	}
+	for _, c := range network.Citations {
+		c.File = "aws/" + c.File
+		citations = append(citations, c)
 	}
 	noCharge, err := pricing.LoadNoCharge()
 	if err != nil {

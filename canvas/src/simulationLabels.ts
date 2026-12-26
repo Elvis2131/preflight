@@ -92,10 +92,10 @@ export function splitReason(reason = ""): { start?: string; place?: string; why:
 // `at`. An undecided request was not blocked: only the check stopped there, or its reason stands alone.
 export function stopText(reason: string | undefined, at: string | undefined, unchecked: boolean | undefined, labelForNode: (id: string) => string): string {
   const { start, place, why } = splitReason(reason);
-  if (unchecked && why && !place) return namesIn(why, labelForNode);
+  if (unchecked && why && !place) return plainNames(why, labelForNode);
   const name = labelForNode(place ?? at ?? "");
   const stopped = unchecked ? `the check stopped at ${name}` : start === "No documented way to" ? `no documented way to ${name}` : start === "Not supported" ? "not supported" : `blocked at ${name}`;
-  return `${stopped}${why ? `: ${namesIn(why, labelForNode)}` : ""}`;
+  return `${stopped}${why ? `: ${plainNames(why, labelForNode)}` : ""}`;
 }
 
 // stopText at the start of a sentence. A reason that starts with a component's name is left as it is.
@@ -164,10 +164,10 @@ export function plainDate(date: string): string {
 // only the server's own data or its authors use is left out: a code in brackets, the number of a ticket or a decision. What
 // it calls a component is a service on the screen, but not inside an id.
 const EVERY_OF_ITS_KIND = /: declare one for this component, or "\w+"(?: or "\w+")* for every component of its kind/g;
-export const plainWords = (text: string) => plainDates(text).replace(EVERY_OF_ITS_KIND, ". State it in the settings of the service, or in Workload for all of its kind").split(/("[^"]*")/).map((part) => part.startsWith('"') ? part
+export const plainWords = (text: string) => plainDates(text).replace(EVERY_OF_ITS_KIND, ". State it in the settings of the service, or in Traffic and limits for all of its kind").split(/("[^"]*")/).map((part) => part.startsWith('"') ? part
   : part.replace(/\bjourney's path\b/g, "traffic path").replace(/(?<![\w./-])(?:declared )?journey/g, "traffic path").replace(/(?<![\w./-])Journey/g, "Traffic path")
     .replace(/ \((?:[a-z]+(?:_[a-z]+)+|(?:PC|ADR)-\d+[^)]*)\)/g, "").replace(/ — cost_unknown(?:, never a default)?/g, "").replace(/\bcapacity_unknown: /g, "")
-    .replace(/\brpo_seconds\b/g, "RPO").replace(/\brto_seconds\b/g, "RTO").replace(/\bworkload\.yaml\b/g, "Workload").replace(/\bNACLs\b/g, "network ACLs").replace(/ -> /g, " → ")
+    .replace(/\brpo_seconds\b/g, "RPO").replace(/\brto_seconds\b/g, "RTO").replace(/\bworkload\.yaml\b/g, "Traffic and limits").replace(/\bNACLs\b/g, "network ACLs").replace(/ -> /g, " → ").replace(/\bin this fault\b/g, "in this failure")
     .replace(/(?<![\w./-]|system )([Cc])omponent(?=s?(?![\w/-]|\.\w))/g, (_, c: string) => (c === "C" ? "Service" : "service"))
     .replace(/\b(?:cache_node|load_balancer|instance)_(?:type|class)\b/g, (field) => field.replaceAll("_", " "))
     .replace(/\b(\d+) (\w+)\(s\)/g, (_, n: string, what: string) => `${n} ${what}${n === "1" ? "" : "s"}`)).join("");

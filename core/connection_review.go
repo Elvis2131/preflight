@@ -62,6 +62,9 @@ type ReviewedConnection struct {
 	From, To string
 	// Reaches is set when To is a part of the network: the services the traffic goes on to from there.
 	Reaches []string
+	// Call is set when the arrow leads into a private endpoint, or out of one, and it is known which call it is a part of.
+	// The answer is about that call.
+	Call *DrawnCall
 	// FromService and ToService are the services' names, or "" when the design names none Preflight knows.
 	FromService, ToService string
 	Type                   EdgeType
@@ -103,7 +106,7 @@ func AnswerArrows(ir *IR, cat ServiceCatalogue) []ReviewedConnection {
 }
 
 func reviewConnections(ir *IR, cat ServiceCatalogue, workload Workload, stated []StatedConnection) *connectionReviewer {
-	r := &connectionReviewer{ir: ir, cat: cat, nodes: map[string]Node{}, twice: map[string]bool{}, judged: map[[2]string]bool{}, asked: map[string]ConnectionCheck{}}
+	r := &connectionReviewer{ir: ir, cat: cat, calls: callsThroughEndpoints(ir, cat), nodes: map[string]Node{}, twice: map[string]bool{}, judged: map[[2]string]bool{}, asked: map[string]ConnectionCheck{}}
 	for _, n := range ir.Nodes {
 		if _, taken := r.nodes[n.ID]; taken {
 			r.twice[n.ID] = true
@@ -126,11 +129,12 @@ func reviewConnections(ir *IR, cat ServiceCatalogue, workload Workload, stated [
 		r.stated(s)
 	}
 	r.throughNetwork()
+	r.throughEndpoints()
 	// A pair somebody declared as traffic has been judged, so a second arrow between the two hides nothing.
 	r.out.NotCheckedAsTraffic = slices.DeleteFunc(r.out.NotCheckedAsTraffic, func(c ReviewedConnection) bool { return r.judged[[2]string{c.From, c.To}] })
 	r.nameApart()
 	if drawsIt {
-		r.out.Facts = designFacts(ir, r.out.Connections)
+		r.out.Facts = designFacts(r.calls.instead(ir), r.out.Connections)
 	}
 	return r
 }
@@ -167,6 +171,7 @@ func (r *connectionReviewer) nameApart() {
 type connectionReviewer struct {
 	ir     *IR
 	cat    ServiceCatalogue
+	calls  drawnCalls // those drawn through a private endpoint
 	nodes  map[string]Node
 	twice  map[string]bool // IDs more than one component has
 	judged map[[2]string]bool
@@ -243,7 +248,7 @@ func (r *connectionReviewer) hops(journeys []DeclaredJourney) {
 		}
 		c := r.review(Edge{Type: EdgeTypeRoutesTo}, src, dst)
 		if srcOK && dstOK {
-			pair := judgePair(r.ir, r.cat, lookups, src, dst, r.shared(from, to))
+			pair := judgePair(WithDrawnCalls(r.ir, r.cat), r.cat, lookups, src, dst, r.shared(from, to))
 			c.Type, c.Question, c.Check = pair.hop.edge().Type, pair.hop.question(src, dst), pair.check
 		}
 		if c.Check.Verdict == ConnectionNotTraffic {
@@ -309,8 +314,9 @@ func (r *connectionReviewer) throughNetwork() {
 		if r.judged[[2]string{e.From, e.To}] {
 			continue
 		}
+		inDoubt := len(r.calls.arrows[keyOf(e)].calls) == 0 // then a call it may be, drawn through another endpoint, is told already
 		reaches := slices.DeleteFunc(slices.Clone(ways.beyond(e.To)), func(to string) bool {
-			return to == e.From || r.byArrow[[2]string{e.From, to}]
+			return to == e.From || r.byArrow[[2]string{e.From, to}] || (inDoubt && r.calls.draws(e.From, to))
 		})
 		if !slices.ContainsFunc(reaches, func(to string) bool { return !r.judged[[2]string{e.From, to}] }) {
 			continue // the journeys say who talks to whom for all of it
@@ -319,6 +325,39 @@ func (r *connectionReviewer) throughNetwork() {
 		c.Reaches, c.Check = reaches, goesOnTo(e.From, reaches)
 		r.out.DeclaresTraffic = r.out.DeclaresTraffic || r.out.Drawn
 		r.out.Connections = append(r.out.Connections, c)
+	}
+}
+
+// throughEndpoints gives each arrow to or from a private endpoint the answer of the call it is a part of, the worst one
+// when there are several. The call has a line of its own already, at the arrow into the endpoint or where it is drawn
+// directly. The other arrows share its ID, so that a warning about the call is accepted once.
+func (r *connectionReviewer) throughEndpoints() {
+	for i, e := range r.ir.Edges {
+		arrow := r.calls.arrows[keyOf(e)]
+		if len(arrow.calls) == 0 && len(arrow.notFor) == 0 {
+			continue
+		}
+		c := r.arrowAnswers[i]
+		if len(arrow.notFor) > 0 {
+			c.Check = arrow.wrongService()
+		}
+		for n, call := range arrow.calls {
+			if a := r.review(call, r.nodes[call.From], r.nodes[call.To]); n == 0 || verdictRank(a.Check.Verdict) < verdictRank(c.Check.Verdict) {
+				c.ID, c.Check, c.Question, c.FromService, c.ToService, c.Unread = call.ID, a.Check, a.Question, a.FromService, a.ToService, a.Unread
+				c.Call = &DrawnCall{From: call.From, To: call.To, Through: arrow.endpoint}
+			}
+			if e.To == arrow.endpoint {
+				c.Reaches = append(c.Reaches, call.To)
+			}
+		}
+		r.arrowAnswers[i] = c
+		for _, list := range [][]ReviewedConnection{r.out.Connections, r.out.PartOfNetwork} {
+			if n := slices.IndexFunc(list, func(l ReviewedConnection) bool { return l.arrow == i+1 }); n >= 0 {
+				reaches := list[n].Reaches
+				list[n] = c
+				list[n].Reaches = reaches
+			}
+		}
 	}
 }
 
@@ -402,7 +441,11 @@ func (r ConnectionReview) Statuses() []ConnectionStatus {
 
 // Status is this connection's line in the scorecard.
 func (c ReviewedConnection) Status() ConnectionStatus {
-	return ConnectionStatus{FindingID: ConnectionFindingPrefix + c.ID, EdgeID: c.EdgeID, From: c.From, To: c.To, Reaches: c.Reaches,
+	from, to := c.From, c.To
+	if c.Call != nil {
+		from, to = c.Call.From, c.Call.To
+	}
+	return ConnectionStatus{FindingID: ConnectionFindingPrefix + c.ID, EdgeID: c.EdgeID, From: from, To: to, Reaches: c.Reaches,
 		Status: statusOfVerdict(c.Check.Verdict), Reason: c.Check.Reason, Basis: basisOf(c), Provenance: c.Check.Provenance}
 }
 
@@ -434,4 +477,9 @@ func sentence(s string) string {
 	return s + "."
 }
 
-func (c ReviewedConnection) pair() string { return fmt.Sprintf("%s to %s", c.From, c.To) }
+func (c ReviewedConnection) pair() string {
+	if c.Call != nil {
+		return fmt.Sprintf("%s to %s through %s", c.Call.From, c.Call.To, c.Call.Through)
+	}
+	return fmt.Sprintf("%s to %s", c.From, c.To)
+}

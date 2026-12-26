@@ -1761,7 +1761,7 @@ export const AWS_DIRECTORY_SERVICES: AWSDirectoryService[] = [
   {
     "resource_type": "aws_route53_resolver_endpoint",
     "node_type": "dns",
-    "display_name": "Route 53 Resolver",
+    "display_name": "Route 53 Resolver endpoint",
     "category": "Infrastructure",
     "documentation_url": "https://docs.aws.amazon.com/"
   },

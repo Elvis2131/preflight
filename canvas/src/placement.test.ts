@@ -179,7 +179,9 @@ describe("the settings say what the drawing says", () => {
   it("show the subnet of a database that has no subnet group, and the VPC of a part that was put in one", () => {
     const { edges } = drop("Orders", null, IN_A, network);
     expect(configurationSpecs(get("Orders")).map((s) => s.id)).not.toContain("subnets");
-    expect(settableSpecs(get("Orders"), nodes, edges, never).map((s) => s.id)).toEqual(["security_groups", "db_subnet_group", "subnets"]);
+    expect(settableSpecs(get("Orders"), nodes, edges, never).map((s) => s.id)).toEqual(["security_groups", "subnets"]);
+    // Without a subnet it can get either.
+    expect(settableSpecs(get("Orders"), nodes, network, never).map((s) => s.id)).toEqual(["security_groups", "db_subnet_group"]);
     expect(settableSpecs(get("Internet"), nodes, [inside("Internet", "Main")], never).map((s) => s.id)).toEqual(["vpc"]);
   });
 });

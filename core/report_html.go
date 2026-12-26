@@ -35,7 +35,7 @@ const reportHTMLTemplate = `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Architecture Assurance Report — {{.Name}} v{{.VersionNumber}}{{if .LocalRun}} (includes local-run results: measured on your machine, not AWS performance figures){{end}}</title>
+<title>Architecture Assurance Report — {{.Project.Name}} v{{.VersionNumber}}{{if .LocalRun}} (includes local-run results: measured on your machine, not AWS performance figures){{end}}</title>
 <style>
 body{font-family:Georgia,serif;max-width:960px;margin:2rem auto;padding:0 1rem;color:#0f172a}
 h1,h2,h3{font-family:Arial,sans-serif}
@@ -55,8 +55,10 @@ code{background:#f1f5f9;padding:0 .2rem}
 </head>
 <body>
 <h1>Architecture Assurance Report</h1>
-<p>{{.Name}}, version {{.VersionNumber}}</p>
-
+<p>{{.Project.Name}}, version {{.VersionNumber}}</p>
+{{with .Project.Description}}<p>{{.}}</p>
+{{end}}{{with .Project.Owner}}<p>Owner: {{.}}</p>
+{{end}}
 <h2>Diagram</h2>
 <div class="diagram">{{.Graph}}</div>
 
@@ -225,14 +227,13 @@ var reportHTMLTmpl = template.Must(template.New("report").Funcs(template.FuncMap
 // map ranges don't break that guarantee). Everything a design says comes out as text:
 // html/template escapes every field, and drawingHTML the drawing, which is markup itself.
 func RenderReportHTML(r Report) (string, error) {
+	if r.Project == nil {
+		r.Project = &ReportProject{Name: "Session " + r.SessionID}
+	}
 	data := struct {
 		Report
-		Name  string
 		Graph template.HTML
-	}{Report: r, Name: r.workloadName, Graph: drawingHTML(r.Graph)}
-	if data.Name == "" {
-		data.Name = "Session " + r.SessionID
-	}
+	}{Report: r, Graph: drawingHTML(r.Graph)}
 	var buf bytes.Buffer
 	if err := reportHTMLTmpl.Execute(&buf, data); err != nil {
 		return "", err

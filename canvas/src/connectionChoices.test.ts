@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ConnectionCheck, ConnectionOption } from "./api";
-import { type ArrowMeaning, EVERY_MEANING, arrowLabel, connectionChoices, explainOnce, inTwoSteps, meaningKey, requestOpener, saysMore } from "./connectionChoices";
+import { type ArrowMeaning, EVERY_MEANING, arrowLabel, connectionChoices, explainOnce, inTwoSteps, meaningKey, requestOpener, saysMore, worksAsDrawn } from "./connectionChoices";
 
 const option = (edge_type: ConnectionOption["edge_type"], purpose?: ConnectionOption["purpose"], more: Partial<ConnectionOption> = {}): ConnectionOption =>
   ({ edge_type, purpose, verdict: "possible", reason: "It calls it.", recommended: false, provenance: { kind: "derived", source: "t" }, ...more });
@@ -47,6 +47,19 @@ describe("the choices of the connection card", () => {
     expect(c.others).toHaveLength(8);
     expect(c.others.map((x) => x.key)).not.toContain("contained_in");
     expect(c.others.every((x) => x.option.verdict === undefined)).toBe(true);
+  });
+
+  it("draws an arrow without a question only when the server says that it works as traffic in general", () => {
+    expect(worksAsDrawn(offered, false)).toBe(true);
+    for (const verdict of ["no_documented_path", "not_supported", "not_assessable", "not_traffic"] as const)
+      expect(worksAsDrawn([option("routes_to", undefined, { verdict, recommended: true }), ...offered.slice(1)], false), verdict).toBe(false);
+    // The server would not suggest it, or there is no answer.
+    expect(worksAsDrawn([option("routes_to"), option("authenticates_via", undefined, { recommended: true })], false)).toBe(false);
+    expect(worksAsDrawn([], false)).toBe(false);
+    expect(worksAsDrawn(undefined, false)).toBe(false);
+    // Between two databases of a kind it may as well be a copy, and that is another connection.
+    const copies = [...offered.slice(0, 2), option("routes_to", "replication", { recommended: true })];
+    expect([worksAsDrawn(copies, true), worksAsDrawn(copies, false), worksAsDrawn(offered, true)]).toEqual([false, true, true]);
   });
 
   it("offers signing in one step away, unless the server puts it first", () => {

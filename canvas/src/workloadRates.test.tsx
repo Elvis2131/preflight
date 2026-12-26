@@ -9,7 +9,7 @@ describe("the peak-rate inputs", () => {
     const m = show(workloadToFormValue({ schema_version: "1.7.0", name: "w", regions: ["eu-west-1"], journeys: [{ id: "a", name: "A", path: ["internet", "lb"], protocol: "tcp", port: 443, criticality: "tier1", peak_rps: 0 }] }));
     expect(m).toContain("Where paths share a service, their peak rates add up.");
     expect(m).toContain("Enter 0 if a path&#x27;s traffic is already counted in another.");
-    expect(m).toContain("Leave the rest blank if you don&#x27;t know it");
+    expect(m).toContain("Leave blank what you don&#x27;t know");
     const peak = /<label for="([^"]+)">Requests per second at peak<\/label>/.exec(m)![1];
     const input = m.match(/<input[^>]*>/g)!.find((tag) => tag.includes(`id="${peak}"`))!;
     expect(input).toContain('aria-describedby="rates-help"');

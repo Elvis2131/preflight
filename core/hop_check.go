@@ -57,6 +57,8 @@ type Hop struct {
 	// Between is set when From or To is a part of the network: the pairs of services whose traffic a journey sends
 	// through it here. The connection is then judged between them.
 	Between [][2]string
+	// Through is the private endpoint the design draws this call through. The answer says so when the call goes another way.
+	Through string
 	// SourceCIDR is the address range a request from the internet comes from.
 	SourceCIDR string
 	Protocol   string
@@ -81,6 +83,9 @@ func (h Hop) edge() Edge {
 // CheckHop checks one connection. cat is what is known about each service; an empty one leaves every connection
 // "could not be checked".
 func CheckHop(ir *IR, cat ServiceCatalogue, hop Hop) Trace {
+	if t, ok := checkDrawnCall(ir, cat, hop); ok {
+		return t
+	}
 	hop.Protocol = strings.ToLower(strings.TrimSpace(hop.Protocol))
 	if hop.From == JourneyInternetSentinel {
 		hop.From = ""
@@ -93,7 +98,7 @@ func CheckHop(ir *IR, cat ServiceCatalogue, hop Hop) Trace {
 	steps := stepList{prov: NewProvenance(KindDerived, fmt.Sprintf("core/trace:%s->%s:%s/%d", hop.From, hop.To, hop.Protocol, hop.Port))}
 	done := func() Trace {
 		trace.Steps = steps.steps
-		return finalize(trace)
+		return finalize(trace).drawnThrough(ir, hop.Through)
 	}
 
 	if inbound && outbound {
@@ -200,7 +205,7 @@ func CheckHop(ir *IR, cat ServiceCatalogue, hop Hop) Trace {
 	if chosen.opener != "" { // with no single opener, the reason already lists what the pair is documented for
 		trace.NetworkReason += note
 	}
-	trace.opener = chosen.opener
+	trace.opener, trace.ServiceWay = chosen.opener, chosen.way
 	if trace.Connection != nil && !possible {
 		trace.NetworkReason = "if " + hop.From + " opens the connection: " + trace.NetworkReason
 	}
@@ -224,6 +229,10 @@ func throughNetwork(ir *IR, cat ServiceCatalogue, direct judgedPair) judgedPair 
 	}
 	if best != nil {
 		return *best
+	}
+	if arrow, ok := arrowOf(ir, cat, direct.hop); ok && len(arrow.notFor) > 0 {
+		direct.check = arrow.wrongService()
+		return direct
 	}
 	drawsIt, judged := false, false
 	for _, e := range ir.Edges {
@@ -372,6 +381,7 @@ func (r hopRun) leavingOutDeliveries(documented []ConnectionWay) (chosen hopWay,
 type hopWay struct {
 	opener ConnectionOpener
 	steps  []TraceStep
+	way    *ServiceWay
 }
 
 // answer is what the network steps found, why, and which step decided it.
@@ -418,12 +428,12 @@ func (r hopRun) way(opener ConnectionOpener) hopWay {
 		if slices.ContainsFunc(r.deliveries(), func(w ConnectionWay) bool { return slices.Contains(w.Purposes, useRequest) }) {
 			r.registration(&l) // a load balancer's own logs and events do not go to its targets
 		}
-		return hopWay{opener, l.steps}
+		return hopWay{opener: opener, steps: l.steps, way: l.way}
 	}
 	if resolvesNamesOnly(r.dest) {
 		l.add(stepNameLookup, r.dest.ID, "find where the name leads", TraceNotAssessable,
 			"a DNS record is only looked up, and no traffic is sent to it. Check the traffic to what the name leads to", "")
-		return hopWay{opener, l.steps}
+		return hopWay{opener: opener, steps: l.steps, way: l.way}
 	}
 	caller, callee := r.source, r.dest
 	if opener == OpenerTarget {
@@ -435,7 +445,12 @@ func (r hopRun) way(opener ConnectionOpener) hopWay {
 	if !l.refused() {
 		r.network(&l, opener, caller, callee)
 	}
-	return hopWay{opener, l.steps}
+	w := hopWay{opener: opener, steps: l.steps, way: l.way}
+	if w.way != nil {
+		w.way.Answer, _, w.way.Step = w.answer()
+		w.way.At = w.steps[len(w.steps)-1].Component
+	}
+	return w
 }
 
 // onlyALookup reports whether what joins the two ends is that a DNS name leads there. The logs of a name, or the key it
@@ -455,7 +470,7 @@ func nameLeadsTo(n Node) string {
 func (r hopRun) nameLeads() hopWay {
 	l := stepList{prov: r.prov}
 	l.add(stepNameLookup, r.hop.To, "find where the name leads", TraceNotAssessable, nameLeadsTo(r.pair.to), r.deliveryRule())
-	return hopWay{OpenerServiceSide, l.steps}
+	return hopWay{opener: OpenerServiceSide, steps: l.steps}
 }
 
 // passesOn turns the answer of a DNS name into a step that a journey goes on from: the name leads there, and nothing was
@@ -513,17 +528,19 @@ func (r hopRun) network(l *stepList, opener ConnectionOpener, caller, callee Nod
 	r.onPort(l, caller, callee, r.hop.Port)
 }
 
-// onAnyPort is the network check when nobody states the port. settles reports whether a port would get an answer, so that
-// it is worth asking for. When none would, steps says what stands in the way whatever the port is.
+// onAnyPort is the network check when nobody states the port. settles reports whether a port would get an answer the
+// design does not give yet, so that it is worth asking for. When every port gets the same one, steps has that answer.
 func (r hopRun) onAnyPort(caller, callee Node) (steps []TraceStep, settles bool) {
+	var tried []hopPlacement
 	var stop TraceStep
 	for i, port := range r.portsToTry(caller, callee) {
 		l := stepList{prov: r.prov}
 		r.onPort(&l, caller, callee, port)
 		last := len(l.steps) - 1
-		if last < 0 || l.steps[last].Decision != TraceNotAssessable {
+		if last < 0 || (i > 0 && l.steps[last].Decision != stop.Decision) {
 			return nil, true
 		}
+		tried = append(tried, hopPlacement{steps: l.steps})
 		if i == 0 {
 			steps, stop = l.steps[:last], l.steps[last]
 			continue
@@ -533,6 +550,9 @@ func (r hopRun) onAnyPort(caller, callee Node) (steps []TraceStep, settles bool)
 			same++
 		}
 		steps = steps[:same] // a rule that is about some ports only says nothing here
+	}
+	if stop.Decision == TraceAllow {
+		return everyStep(tried), false
 	}
 	return append(steps, stop), false
 }
@@ -665,6 +685,9 @@ func (r hopRun) agree(documented []ConnectionWay) hopWay {
 	way := r.undecided("this connection can work in more than one way, and the network answer differs: " + strings.Join(parts, "; ") + ". " + advice)
 	if !settles {
 		way.steps[0].Step = stepWays
+	}
+	if i := slices.IndexFunc(ways, func(w hopWay) bool { return w.way != nil }); i >= 0 {
+		way.way = ways[i].way
 	}
 	return way
 }

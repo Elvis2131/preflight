@@ -74,6 +74,18 @@ name_lookup:
     quote: If you're using the Amazon DNS servers, you must enable both DNS hostnames and DNS resolution for your VPC.
     checked: 2026-12-25
 
+# What AWS does not make. Two interface endpoints that both take the usual name are the third such case. No page on this
+# site says so; core/service_address.go quotes AWS re:Post.
+one_per_table:
+  - url: https://docs.aws.amazon.com/vpc/latest/privatelink/gateway-endpoints.html
+    quote: You can't have multiple endpoint routes to the same service (Amazon S3 or DynamoDB) in a single route table.
+    checked: 2026-12-26
+
+one_per_zone:
+  - url: https://docs.aws.amazon.com/vpc/latest/privatelink/create-interface-endpoint.html
+    quote: You can't select multiple subnets from the same Availability Zone.
+    checked: 2026-12-26
+
 policy:
   - url: https://docs.aws.amazon.com/vpc/latest/privatelink/vpc-endpoints-access.html
     quote: If you don't attach an endpoint policy, we attach the default endpoint policy.
@@ -84,6 +96,31 @@ policy:
   - url: https://docs.aws.amazon.com/vpc/latest/privatelink/vpc-endpoints-access.html
     quote: An endpoint policy does not override or replace identity-based policies or resource-based policies.
     checked: 2026-12-25
+
+# What people read when they add one. It changes no answer.
+endpoint_words:
+  called: VPC endpoint
+  route:
+    called: gateway endpoint
+    says: It is a route in the route tables of your subnets. AWS does not charge for it.
+    but: Calls from your offices, from a VPC in another Region or through a transit gateway cannot use it.
+    sources:
+      - url: https://docs.aws.amazon.com/vpc/latest/privatelink/gateway-endpoints.html
+        quote: There is no additional charge for using gateway endpoints.
+        checked: 2026-12-26
+      - url: https://docs.aws.amazon.com/vpc/latest/privatelink/vpc-endpoints-s3.html
+        quote: gateway endpoints do not allow access from on-premises networks, from peered VPCs in other AWS Regions, or through a transit gateway.
+        checked: 2026-12-26
+  address:
+    called: interface endpoint
+    says: It is an address in one subnet per zone, with a security group. AWS charges by the hour for each zone, and for the data.
+    sources:
+      - url: https://docs.aws.amazon.com/vpc/latest/privatelink/privatelink-access-aws-services.html
+        quote: You are billed for each hour that your interface VPC endpoint is provisioned in each Availability Zone. You are also billed per GB of data processed.
+        checked: 2026-12-26
+      - url: https://docs.aws.amazon.com/vpc/latest/privatelink/privatelink-access-aws-services.html
+        quote: You can configure your VPC endpoint with one subnet per Availability Zone.
+        checked: 2026-12-26
 
 endpoint_names:
   url: https://docs.aws.amazon.com/vpc/latest/privatelink/aws-services-privatelink-support.html
@@ -238,7 +275,9 @@ services:
         page: https://docs.aws.amazon.com/general/latest/gr/ecr.html
         endpoints: [address]
         not_enough:
-          because: pulling an image also reads its layers from object storage, which needs a way of its own
+          because: pulling an image also reads its layers from Amazon S3, which needs a way of its own
+          service: aws_s3_bucket
+          endpoint: route
           sources:
             - url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/vpc-endpoints.html
               quote: The gateway endpoint is required because Amazon ECR uses Amazon S3 to store your image layers.
@@ -249,7 +288,9 @@ services:
         page: https://docs.aws.amazon.com/general/latest/gr/ecr.html
         endpoints: [address]
         not_enough:
-          because: pulling an image also reads its layers from object storage, which needs a way of its own
+          because: pulling an image also reads its layers from Amazon S3, which needs a way of its own
+          service: aws_s3_bucket
+          endpoint: route
           sources:
             - url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/vpc-endpoints.html
               quote: The gateway endpoint is required because Amazon ECR uses Amazon S3 to store your image layers.
@@ -670,7 +711,9 @@ services:
         page: https://docs.aws.amazon.com/codeartifact/latest/ug/npm-auth.html
         endpoints: [address]
         not_enough:
-          because: most kinds of package are downloaded from object storage, which needs a way of its own
+          because: most kinds of package are downloaded from Amazon S3, which needs a way of its own
+          service: aws_s3_bucket
+          endpoint: route
           sources:
             - url: https://docs.aws.amazon.com/codeartifact/latest/ug/create-s3-gateway-endpoint.html
               quote: To pull packages from CodeArtifact, you must create a gateway endpoint for Amazon S3.

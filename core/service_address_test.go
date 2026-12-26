@@ -63,7 +63,7 @@ type addressCase struct {
 	name     string
 	over     entry
 	from, to string
-	between  [2]string // the services, when from or to is a private endpoint between them
+	between  [2]string // the services, when from or to is a VPC endpoint between them
 	edge     core.EdgeType
 	allowed  *core.JourneyIAMCheck
 	want     core.NetworkAnswer
@@ -120,7 +120,7 @@ func TestServiceAddress_TheWayOut(t *testing.T) {
 	checkAddressCases(t, []addressCase{
 		{name: "through a NAT gateway", from: app, to: table, over: private(appTable), want: open, reason: "aws_nat_gateway.nat"},
 		{name: "a queue is never judged by a security group", from: app, to: queue, edge: core.EdgeTypeRoutesTo, over: private(appQueue), want: open, reason: "aws_nat_gateway.nat"},
-		{name: "no route out", from: app, to: table, over: entry{"ROUTE_A": "", "EXTRA": appTable}, want: blocked, step: "route_selection", reason: "add a route to a NAT gateway or a private endpoint"},
+		{name: "no route out", from: app, to: table, over: entry{"ROUTE_A": "", "EXTRA": appTable}, want: blocked, step: "route_selection", reason: "add a route to a NAT gateway or a VPC endpoint"},
 		{name: "a private NAT gateway is no way out", from: app, to: table, over: entry{"ROUTE_A": routeToNAT, "NAT": `connectivity_type = "private"`, "EXTRA": appTable}, want: blocked},
 		{name: "a NAT gateway that may not exist", from: app, to: table, over: entry{"ROUTE_A": routeToNAT, "NAT": `count = var.nat ? 1 : 0`, "EXTRA": appTable}, want: unknown},
 		{name: "an internet gateway and a public address", from: app, to: table, over: entry{"INSTANCE": publicAddress, "EXTRA": appTable}, want: open, reason: "aws_internet_gateway.igw"},
@@ -273,7 +273,7 @@ func TestServiceAddress_PrivateEndpoints(t *testing.T) {
 		{name: "a function uses it too", from: fn, to: table, over: noRoute(appTable + privateFunction + routeEndpoint()), want: open, reason: "aws_vpc_endpoint.table"},
 		{name: "added to the table by a resource of its own", from: app, to: table, want: open, reason: "aws_vpc_endpoint.table",
 			over: noRoute(appTable + routeEndpoint("  route_table_ids = [aws_route_table.a.id]\n", "") + lateRoute)},
-		{name: "gateway endpoint in another route table", from: app, to: table, over: noRoute(appTable + routeEndpoint("aws_route_table.a.", "aws_route_table.b.")), want: blocked, step: "route_selection", reason: "no private endpoint for Amazon DynamoDB there"},
+		{name: "gateway endpoint in another route table", from: app, to: table, over: noRoute(appTable + routeEndpoint("aws_route_table.a.", "aws_route_table.b.")), want: blocked, step: "route_selection", reason: "no VPC endpoint for Amazon DynamoDB there"},
 		{name: "gateway endpoint in no route table", from: app, to: table, over: noRoute(appTable + routeEndpoint("  route_table_ids = [aws_route_table.a.id]\n", "")), want: blocked},
 		{name: "gateway endpoint for another service", from: app, to: table, over: noRoute(appTable + routeEndpoint(".dynamodb", ".s3")), want: blocked},
 		{name: "gateway endpoint in route tables that cannot be read", from: app, to: table, over: noRoute(appTable + routeEndpoint("[aws_route_table.a.id]", "var.tables")), want: unknown, reason: "aws_vpc_endpoint.table"},
@@ -390,7 +390,7 @@ resource "aws_instance" "far" {
 		{name: "nor does a part of it when nothing may leave", from: app, to: table, want: blocked, reason: "no outbound security group rule",
 			over: entry{"ROUTE_A": routeToNAT + "\n  " + to(awsRange, tgw), "APP_GROUP": "closed", "EXTRA": appTable + closedGroup}},
 
-		{name: "another network may share its endpoint", from: app, to: queue, edge: core.EdgeTypeRoutesTo, over: queue1(to(ownRange, tgw), ""), want: unknown, step: "route_selection", reason: "a transit gateway, and the network behind it may have a private endpoint"},
+		{name: "another network may share its endpoint", from: app, to: queue, edge: core.EdgeTypeRoutesTo, over: queue1(to(ownRange, tgw), ""), want: unknown, step: "route_selection", reason: "a transit gateway, and the network behind it may have a VPC endpoint"},
 		{name: "routes learned from a VPN gateway", from: app, to: table, over: table1(`propagating_vgws = ["vgw-1"]`, ""), want: unknown, reason: "a VPN gateway, which adds them by itself"},
 		{name: "a private NAT gateway that leads to a transit gateway", from: app, to: table, over: entry{"ROUTE_A": routeToNAT, "ROUTE_EDGE": routeToTGW, "NAT": privateNAT, "EXTRA": appTable}, want: unknown, reason: "is private"},
 		{name: "a private NAT gateway that leads nowhere else", from: app, to: table, over: entry{"ROUTE_A": routeToNAT, "ROUTE_EDGE": routeToIGW, "NAT": privateNAT, "EXTRA": appTable}, want: blocked, reason: "is private"},
@@ -560,7 +560,7 @@ func TestServiceAddress_LosingTheWayOut(t *testing.T) {
 		{"the NAT gateway, beside a gateway endpoint", table, withNAT(appTable + routeEndpoint()), core.Fault{Type: "nat_gateway_loss", Target: "aws_nat_gateway.nat"}, "flows", ""},
 		{"the gateway endpoint, the only way", table, noRoute(appTable + routeEndpoint()), core.Fault{Type: "node_loss", Target: "aws_vpc_endpoint.table"}, "blocked", "aws_vpc_endpoint.table is lost"},
 		{"the interface endpoint, the only way", queue, noRoute(appQueue + addressEndpoint()), core.Fault{Type: "node_loss", Target: "aws_vpc_endpoint.queue"}, "blocked", "aws_vpc_endpoint.queue is lost"},
-		{"the endpoint, beside a NAT gateway", table, withNAT(appTable + routeEndpoint()), core.Fault{Type: "node_loss", Target: "aws_vpc_endpoint.table"}, "unknown", "calls to Amazon DynamoDB go to the private endpoint aws_vpc_endpoint.table, and it is lost"},
+		{"the endpoint, beside a NAT gateway", table, withNAT(appTable + routeEndpoint()), core.Fault{Type: "node_loss", Target: "aws_vpc_endpoint.table"}, "unknown", "calls to Amazon DynamoDB go to the VPC endpoint (aws_vpc_endpoint.table), and it is lost"},
 		{"the internet gateway behind the NAT gateway", table, withNAT(appTable), core.Fault{Type: "node_loss", Target: "aws_internet_gateway.igw"}, "blocked", "no route to an internet gateway"},
 		{"the internet gateway, beside a gateway endpoint", table, withNAT(appTable + routeEndpoint()), core.Fault{Type: "node_loss", Target: "aws_internet_gateway.igw"}, "flows", ""},
 		{"an endpoint this call does not use", table, noRoute(appTable + appQueue + routeEndpoint() + addressEndpoint()), core.Fault{Type: "node_loss", Target: "aws_vpc_endpoint.queue"}, "flows", ""},
@@ -603,7 +603,7 @@ func TestServiceAddress_NamesForAPartOfAService(t *testing.T) {
 		want     core.NetworkAnswer
 		reason   string
 	}{
-		{"aws_secretsmanager_secret", []string{"secretsmanager"}, core.NetworkOpen, "the private endpoint aws_vpc_endpoint.queue"},
+		{"aws_secretsmanager_secret", []string{"secretsmanager"}, core.NetworkOpen, "the VPC endpoint (aws_vpc_endpoint.queue)"},
 		{"aws_secretsmanager_secret", []string{"secretsmanager-fips"}, core.NetworkCouldNotCheck, "another address of AWS Secrets Manager (secretsmanager-fips)"},
 		{"aws_ecr_repository", []string{"ecr-fips.api"}, core.NetworkCouldNotCheck, "(ecr-fips.api)"},
 		{"aws_glue_job", []string{"glue.sessions"}, core.NetworkCouldNotCheck, "(glue.sessions)"},
@@ -613,8 +613,8 @@ func TestServiceAddress_NamesForAPartOfAService(t *testing.T) {
 		{"aws_cloudwatch_event_bus", []string{"events"}, core.NetworkCouldNotCheck, "several addresses"},
 		{"aws_cloudwatch_event_bus", []string{"eventsv2"}, core.NetworkCouldNotCheck, "several addresses"},
 		{"aws_cloudwatch_event_bus", []string{"events", "eventsv2"}, core.NetworkOpen, "aws_vpc_endpoint.second"},
-		{"aws_cloudwatch_event_bus", nil, core.NetworkBlocked, "no private endpoint for Amazon EventBridge there"},
-		{"aws_secretsmanager_secret", []string{"events-fips"}, core.NetworkBlocked, "no private endpoint for AWS Secrets Manager there"},
+		{"aws_cloudwatch_event_bus", nil, core.NetworkBlocked, "no VPC endpoint for Amazon EventBridge there"},
+		{"aws_secretsmanager_secret", []string{"events-fips"}, core.NetworkBlocked, "no VPC endpoint for AWS Secrets Manager there"},
 	} {
 		t.Run(c.service+" "+strings.Join(c.endpoint, " and "), func(t *testing.T) {
 			extra := appQueue
@@ -644,9 +644,9 @@ func TestServiceAddress_SeveralAddresses(t *testing.T) {
 		want            core.NetworkAnswer
 		reason          string
 	}{
-		{"both", metrics + logs, core.NetworkOpen, "aws_vpc_endpoint.logs and the private endpoint aws_vpc_endpoint.queue"},
+		{"both", metrics + logs, core.NetworkOpen, "the VPC endpoint (aws_vpc_endpoint.logs) and the VPC endpoint (aws_vpc_endpoint.queue)"},
 		{"one of them", metrics, core.NetworkCouldNotCheck, "several addresses"},
-		{"neither", "", core.NetworkBlocked, "no private endpoint for Amazon CloudWatch there"},
+		{"neither", "", core.NetworkBlocked, "no VPC endpoint for Amazon CloudWatch there"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			ir := entryIR(t, entry{"ROUTE_A": "", "EXTRA": appQueue + c.endpoints})
@@ -688,7 +688,7 @@ func TestServiceAddress_DrawnDesign(t *testing.T) {
 		{"private app, no way out", "app", "", nil, core.NetworkBlocked, "no route to the internet", nil},
 		{"private app, gateway endpoint", "app", "", endpoint("dynamodb"), core.NetworkOpen, "endpoint", named},
 		{"private app, gateway endpoint, a VPC that says nothing about names", "app", "", endpoint("dynamodb"), core.NetworkCouldNotCheck, "does not say whether DNS hostnames and DNS resolution are on in vpc", nil},
-		{"private app, endpoint for another service", "app", "", endpoint("s3"), core.NetworkBlocked, "no private endpoint for Amazon DynamoDB there", nil},
+		{"private app, endpoint for another service", "app", "", endpoint("s3"), core.NetworkBlocked, "no VPC endpoint for Amazon DynamoDB there", nil},
 		{"private app, endpoint nobody described", "app", "", endpoint(""), core.NetworkCouldNotCheck, "the design does not say which service it is for", nil},
 		{"function outside a VPC", "fn", "false", nil, core.NetworkOpen, "in the provider's own network", nil},
 		{"function in a private subnet", "fn", "true", nil, core.NetworkBlocked, "no route to the internet", nil},

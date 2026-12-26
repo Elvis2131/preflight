@@ -1,7 +1,7 @@
 // The drawing and the design say the same, also when a drag does not end as planned: a second finger, Undo, typing or
 // Delete in the middle of one. And after a box, a group or the kind of a part changed, a row of key presses, two boxes
 // that are dragged together, and in a design with 200 services.
-import { open, check, done, drop, select, tool, UI } from "./lib.mjs";
+import { open, openAsProject, check, done, drop, select, tool } from "./lib.mjs";
 
 const n = (id, type, service_id, label, more = {}) => ({ id, type, label, capability: {}, service_id, ...more });
 const inside = (from, to) => ({ id: `in:${from}:${to}`, type: "contained_in", from, to }), arrow = (from, to) => ({ id: `to:${from}:${to}`, type: "routes_to", from, to });
@@ -22,10 +22,7 @@ const on = (page) => {
     return doc;
   };
   const start = async (doc) => {
-    await tool(page, "open-design");
-    await page.locator("#open-design-text").fill(JSON.stringify(doc));
-    await page.getByRole("button", { name: "Open design", exact: true }).click();
-    await page.waitForTimeout(900);
+    await openAsProject(page, doc);
     if (await page.getByTestId("show-network").getAttribute("aria-pressed") === "false") { await page.getByTestId("show-network").click(); await page.waitForTimeout(500); }
   };
   const drawn = () => page.locator(".react-flow__node").evaluateAll((all) => all.map((el) => {
@@ -126,7 +123,7 @@ check("one Undo brings back the whole way", same(await read(), before) && back.x
 
 // ---- a box, a group or a kind that changes ------------------------------------------------------------------------------------
 await start({ nodes: [...SHOP.nodes, n("db", "managed_database", "aws_db_instance", "Orders")], edges: SHOP.edges });
-const group = await drop(page, "network_boundary", "aws_db_subnet_group", 900, 560);
+const group = await drop(page, "network_boundary", "aws_db_subnet_group", 900 + 110, 560 + 26); // beside the VPC: a card is held by the middle of its first line
 await select(page, group);
 for (const id of ["a", "b"]) await settings.getByRole("combobox", { name: "Assign Subnets", exact: true }).selectOption(id);
 await select(page, "db");
@@ -214,8 +211,6 @@ await close();
   const phone = await open().then(async ({ browser: other }) => ({ other, context: await other.newContext({ viewport: { width: 1600, height: 1000 }, hasTouch: true }) }));
   const touched = await phone.context.newPage(), t = on(touched);
   touched.on("pageerror", (e) => check("no uncaught page error", false, e.message));
-  await touched.goto(UI);
-  await touched.waitForTimeout(900);
   await t.start(SHOP);
   const session = await phone.context.newCDPSession(touched), touch = (type, points) => session.send("Input.dispatchTouchEvent", { type, touchPoints: points.map((q, id) => ({ ...q, id })) });
   const from = await t.box("app"), to = await t.box("b"), first = { x: from.x + 14, y: from.y + 10 }, last = { x: to.x + 40, y: to.y + to.height - 30 };

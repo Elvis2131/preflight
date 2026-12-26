@@ -32,9 +32,16 @@ service_endpoint:
     label: private DNS names
     default: false
     outside_only: dns_options.private_dns_only_for_inbound_resolver_endpoint
+    # What Terraform leaves out it does not send, and then AWS decides. Its page on S3 says: "If you don't specify a
+    # value for PrivateDnsOnlyForInboundResolverEndpoint, it will default to true. However, before your VPC applies your
+    # settings, it performs a check to make sure that you have a gateway endpoint present in the VPC." (docs.aws.amazon.com/
+    # AmazonS3/latest/userguide/privatelink-interface-endpoints.html, fetched 2026-12-26). The provider sends the setting
+    # as false when the block is there and leaves it out (internal/service/ec2/vpc_endpoint.go, read 2026-12-26).
+    outside_only_unless_stated: [s3]
   other_region: service_region
   policy: policy
   policy_resource: {type: aws_vpc_endpoint_policy, endpoint: vpc_endpoint_id, policy: policy}
+  made_with: {security_group: aws_security_group, route_table: aws_route_table}
   citation: >-
     AWS PrivateLink Guide, "Access AWS services through AWS PrivateLink": "With private DNS, you can continue to make
     requests to a service using the DNS name for its public endpoint, while leveraging private connectivity through the

@@ -254,7 +254,7 @@ func TestDesignTest_SmallOverHTTPAndMCP(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("%d: %s", rec.Code, rec.Body)
 	}
-	if strings.Contains(rec.Body.String(), "null") {
+	if strings.Contains(strings.Replace(rec.Body.String(), `"fix_all":null`, "", 1), "null") { // fix_all is no list: there is one or none
 		t.Errorf("a list with nothing in it must be [], not null: %s", rec.Body)
 	}
 	var overHTTP, overMCP map[string]any

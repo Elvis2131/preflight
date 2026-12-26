@@ -31,14 +31,8 @@ describe("workspace modes (PC-104)", () => {
   });
 
   it("the hint only suggests what the mode can do", () => {
-    // Simulate cannot inject a fault, so it must not tell the architect to pick a service to break.
-    for (const hasPaths of [true, false]) expect(canvasHint("simulate", hasPaths)).toBe("Select an arrow to see its answer. To see what a failure does, go to See what breaks.");
-    expect(canvasHint("failure_lab", true)).toBe("Select a service and kill it, or combine faults in the panel.");
-    expect(canvasHint("failure_lab", false)).toContain("With no traffic path described, only connections are checked, not traffic.");
-  });
-
-  it("says what the purple outline is: the selected traffic path, not a part of the fault", () => {
-    expect(canvasHint("failure_lab", true, true)).toMatch(/ Purple outline: the traffic path selected there\.$/);
-    expect(canvasHint("failure_lab", true)).not.toContain("Purple");
+    // Test cannot make anything fail, so it must not say to pick a service for that.
+    expect(canvasHint("simulate")).toBe("Select an arrow to see its answer.");
+    expect(canvasHint("failure_lab")).toBe("Select a service to have its failure first in the list.");
   });
 });

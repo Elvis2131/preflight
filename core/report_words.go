@@ -90,7 +90,7 @@ var (
 func plainReason(text string) string {
 	plain := func(s string) string {
 		s = strings.NewReplacer("journey's path", "traffic path", "capacity_unknown: ", "", " — cost_unknown, never a default", "", " — cost_unknown", "", " -> ", " → ",
-			"rpo_seconds", "RPO", "rto_seconds", "RTO", "workload.yaml", "Workload",
+			"rpo_seconds", "RPO", "rto_seconds", "RTO", "workload.yaml", "Traffic and limits",
 			"has no declared steady_rps", "is missing its requests per second on average", "has no declared avg_request_bytes", "is missing its request size",
 			"has no declared avg_response_bytes", "is missing its response size", " — usage-based cost requires it", ", which this cost needs").Replace(s)
 		s = notCovered.ReplaceAllString(s, "not part of this check")
@@ -113,7 +113,7 @@ func plainReason(text string) string {
 		})
 		return s
 	}
-	text = everyOfItsKind.ReplaceAllString(text, ". State it in the settings of the service, or in Workload for all of its kind")
+	text = everyOfItsKind.ReplaceAllString(text, ". State it in the settings of the service, or in Traffic and limits for all of its kind")
 	var b strings.Builder
 	at := 0
 	for _, span := range quoted.FindAllStringIndex(text, -1) {

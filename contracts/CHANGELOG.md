@@ -10,6 +10,38 @@ Each generated `contracts/*.schema.json` carries its own version in `x-schema-ve
 stamped by `cmd/gen-contracts` — check that field against this file, not the other way
 around, since a schema file is regenerated output, not hand-edited.
 
+## No schema change — 2026-12-26 (what the problems of a network say)
+
+`problems` in the answers of `POST /canvas/derive` and `POST /sessions/{id}/test` is not one of the frozen schemas. There is one
+more code, `zone_unlisted`: a zone that belongs to the region and is not on AWS's list of its zones. It is advice, because AWS may
+have added one. A range that AWS takes no network in is a `network_range` problem. In a very large design with hundreds of
+problems the last ones may have empty `fixes`.
+
+**`/projects` answers fewer pages.** A request with an `Origin` of another host gets 403 `other_origin`. A program that sends no
+`Origin`, a page on the same host and one on the same computer are answered as before.
+
+**`GET /catalog/services`**: a setting may have `in_capability` (true). The design states it only among the node's `capability`,
+in the field that `capability_field` names, such as whether a database has a standby in another zone.
+
+**Migration**: none for a stored document. A project that was stored with a range AWS refuses can still be opened and saved.
+
+## No schema change — 2026-12-26 (a call drawn through a VPC endpoint; a service in two VPCs)
+
+**Results change** for two kinds of design. The document the canvas sends is the same, and a design with neither reads as before.
+
+- A call drawn as service → VPC endpoint → service was `not_assessable` on both arrows, because no traffic ends at an endpoint.
+  When the arrows leave no doubt which service sends to which, both get the answer of the call between the two services, as if
+  it were drawn directly. If the call works and takes another way, or may do so, the reason says which. The call is also in
+  the paths, the journeys, the traces and the simulations, and in the findings and counts it is one. In doubt the arrows stay
+  `not_assessable`, and the reason says which arrow to draw.
+- A service in the subnets of two VPCs, where AWS takes those of one, is the problem `two_networks`, with a repair for each VPC.
+
+These answers are not frozen schemas, and each only gained fields. A connection in the answer of `POST /sessions/{id}/test` or
+`POST /canvas/derive` can have `call`: the services `from` and `to`, and the endpoint it is drawn `through`. A problem can have
+`choose`: nothing in the design says which of its `fixes` is meant, so a person chooses, and `fix_all` is absent until then.
+
+**Migration**: none. A reader that adds up the connections of a test should count those with the same `call` once, or read `counts`.
+
 ## No schema change — 2026-12-26 (what is inside a box is drawn inside it; which services are in no subnet)
 
 The document the canvas sends is the same. Being inside a VPC or a subnet still travels as `contained_in` edges; the canvas makes
@@ -26,6 +58,71 @@ which is now in its `also_called`, because a gateway endpoint does not use Priva
 
 **Migration**: a reader that took `contained_in` out of the picture should read it from the edges of the design.
 
+
+## canvas.schema.json 1.13.0 — 2026-12-26 (a drawn VPC endpoint states its policy)
+
+**The shape does not change: one existing field accepts one more key.** On a VPC endpoint (`service_id` `aws_vpc_endpoint`),
+`CanvasNode.service_settings` may state `policy`, its endpoint policy as JSON text. It is read like the policy of an endpoint in
+Terraform. Text that is no policy document gives `could_not_check` at step `endpoint_policy`. Absent means AWS's default, which
+lets everything through. The Terraform export writes VPC endpoints now; they used to be reported as not written.
+
+**Reasons read differently.** A VPC endpoint is called that, with its name behind it: "the VPC endpoint (S3, private)". It was
+"the private endpoint" or "the endpoint". The one-line reason of a call that gets through also names what it goes through.
+
+These answers are not frozen schemas, and each only gained fields: `GET /catalog/services` (`searched_as`), a trace
+(`service_way`), and `POST /canvas/derive` (`private_ways` for the calls that could go through a VPC endpoint or do, `endpoints`
+for what each one is for, with `refused` when the provider does not make it as drawn and `fix` for the press that puts it
+right). `GET /catalog/endpoints` and `POST /canvas/endpoint-plan` are new.
+
+**Results change.** These read `open` before and were wrong, or gave no answer:
+
+- An endpoint AWS would refuse is no way: a route table of another VPC, two subnets of one zone. Of two that take the same
+  calls only one can be there, so the call is `open` only if it would be through each of them.
+- An endpoint policy that lets nothing through blocks the call, also when no permission is declared for it.
+- ECR and the repositories of CodeArtifact need a way to S3 as well. With one the call is `open`; it was `could_not_check`.
+- An S3 interface endpoint in Terraform with private DNS and no `dns_options` takes no calls from the VPC, because AWS then
+  answers its name only for your offices. The export writes the setting.
+- A security group rule that covers a part of the range no longer decides when a later rule covers all of it.
+
+**Migration**: none. A 1.12.0 document needs no change. No reason text is part of the contract.
+
+## No schema change — 2026-12-26 (what is wrong with a network, and how it is put right)
+
+**Results change**, in answers that are not one of the frozen schemas and in what the checks of a network say:
+
+- `POST /canvas/derive` and `POST /sessions/{id}/test` have `problems` (what AWS would refuse or what stops traffic, each with
+  `fixes`), `fix_all` and the size of every range. A test with a problem of the level `must_fix` has the status
+  `problems_found`. `derive` takes an optional `workload`, for the region and the ranges of the project.
+- `POST /sessions/{id}/test` no longer refuses a design whose network cannot be built as drawn with 422. It answers with
+  `assessment.status` `must_fix_first`, answers the connections all the same and stores no version. `/assess` and
+  `/sessions/{id}/canvas` refuse it as before.
+- A connection in a subnet whose range cannot be read, lies outside its VPC or overlaps another one was judged by its rules. It
+  is now `not_assessable`, and the reason says which range to put right first.
+- When every port gets the same answer from the rules, that answer is given without a port being stated. It was `not_assessable`.
+- A security group rule that covers all of the traffic counts even if a rule that covers only some of it stands before it.
+- Aurora, Amazon DocumentDB, Amazon Neptune, Amazon Redshift, Amazon MemoryDB and ElastiCache Serverless are followed through
+  their subnets and security groups, like Amazon RDS. How they fail is not claimed.
+- `subnets[].visibility` in the answer of `derive` can be `isolated`: the route table of the subnet is in the design and has no route. It was
+  `not_assessable`.
+
+**Migration**: a reader of `visibility` that knows three values has to expect a fourth. A caller that took 422 from the test for
+"cannot be built" reads `assessment.status` instead.
+
+## workload.schema.json 1.10.0 and report.schema.json 1.16.0 — 2026-12-26 (what a project is for and whose it is)
+
+Additive. A workload may have `description` and `owner`. A report has `project`: `name`, `description` and `owner`, tagged
+`stated`. The printed report shows them at the top. No check reads any of them, so a design whose name,
+description or owner alone changed is not a new version; the latest version takes the new words when it is reused. A report of a
+project shows the words of now, also for an earlier version.
+
+**Migration**: none. `project` is absent when the workload has no name, and a workload without the new fields is read as before.
+
+## workload.schema.json 1.9.0 — 2026-12-26 (the project's range of addresses)
+
+Additive: `network_ranges`, a list of `{region, cidr}`. It is the range a project takes its networks from in a region. A new
+VPC gets the next free part of it, and a VPC outside it is mentioned as advice. No assessment result reads it.
+
+**Migration**: none. A workload without it is read as before.
 
 ## No schema change — 2026-12-25 (where a name leads is not traffic; a rule about your own code stays in its cloud)
 

@@ -71,6 +71,12 @@ connections:
     conditions: &target_group
       - Register it in a target group.
       - Its security group must allow the load balancer in.
+    example_port:
+      number: 80
+      sources:
+        - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/APIReference/API_CreateTargetGroup.html
+          quote: This example creates a target group for an Application Load Balancer that you can use to route traffic to instances using HTTP on port 80.
+          checked: 2026-12-26
     sources:
       - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html
         quote: "The following are the possible target types: instance The targets are specified by instance ID. ip The targets are IP addresses. lambda The target is a Lambda function."

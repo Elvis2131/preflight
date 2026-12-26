@@ -86,6 +86,19 @@ resource "aws_vpc_endpoint_security_group_association" "g" {
     private_dns_only_for_inbound_resolver_endpoint = true
   }
 }`, "s3 address no"},
+		"S3, which AWS leaves to calls from outside when nobody says": {`resource "aws_vpc_endpoint" "e" {
+  service_name        = "com.amazonaws.eu-west-1.s3"
+  vpc_endpoint_type   = "Interface"
+  private_dns_enabled = true
+}`, "s3 address no"},
+		"S3 for the calls of the VPC as well": {`resource "aws_vpc_endpoint" "e" {
+  service_name        = "com.amazonaws.eu-west-1.s3"
+  vpc_endpoint_type   = "Interface"
+  private_dns_enabled = true
+  dns_options {
+    private_dns_only_for_inbound_resolver_endpoint = false
+  }
+}`, "s3 address yes"},
 		"somebody else's service": {`resource "aws_vpc_endpoint" "e" {
   service_name      = "com.amazonaws.vpce.eu-west-1.vpce-svc-0123"
   vpc_endpoint_type = "GatewayLoadBalancer"
@@ -174,6 +187,10 @@ func TestServiceEndpoints_Canvas(t *testing.T) {
 			"<nil> route no\n? service_endpoint: cn.com.amazonaws.cn-north-1.sqs is not in the form of a name of the provider's own services, so which service it is for is not known\ndepends_on rt"},
 		"interface to another region": {map[string]string{"service_name": "sqs", "vpc_endpoint_type": "Interface", "private_dns_enabled": "true", "service_region": "us-east-1"}, nil,
 			"sqs address yes\n? service_endpoint: service_region: it is for the service in a region of its own, and whether these calls go to that region is not known"},
+		"with a policy": {map[string]string{"service_name": "dynamodb", "vpc_endpoint_type": "Gateway", "policy": `{"Statement":[{"Effect":"Allow","Principal":"*","Action":"dynamodb:GetItem","Resource":"*"}]}`},
+			[]core.CanvasEdge{{ID: "e1", Type: core.EdgeTypeDependsOn, From: "e", To: "rt"}}, "dynamodb route no\ndepends_on rt\npolicy of 1"},
+		"with a policy nobody can read": {map[string]string{"service_name": "dynamodb", "vpc_endpoint_type": "Gateway", "policy": "only reads"},
+			[]core.CanvasEdge{{ID: "e1", Type: core.EdgeTypeDependsOn, From: "e", To: "rt"}}, "dynamodb route no\n? resource_policy: it is not a policy document in JSON\ndepends_on rt"},
 		"interface, names not stated": {map[string]string{"service_name": "sqs", "vpc_endpoint_type": "Interface"}, nil,
 			"sqs address no\n? service_endpoint: the design does not say whether calls to the usual name of the service go to it"},
 	} {

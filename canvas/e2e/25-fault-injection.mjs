@@ -14,7 +14,7 @@ const control = process.env.STUB_CONTROL;
 if (!control) throw new Error("STUB_CONTROL is not set — run this spec through e2e/run.mjs");
 writeFileSync(control, "ok");
 
-const { page, close } = await open({ initScript: () => { crypto.randomUUID = () => "e2e-fault-injection"; } });
+const { page, close } = await open({ id: "e2e-fault-injection" });
 await loadTemplate(page, "local-orders-api");
 
 const linkTo = async (dir) => {

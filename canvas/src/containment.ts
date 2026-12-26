@@ -24,8 +24,10 @@ export const CONTAINER_SIZE: Record<string, { width: number; height: number }> =
 };
 
 export const CARD_WIDTH = 220;
+export const NAME_LINE = 52; // the height of the line with the name
+const ENDPOINT_WIDTH = 180; // a VPC endpoint is a small card
 // Until a card has been measured. One that an app can be linked to has a line more, and so has one with a long name.
-const cardHeight = ({ data }: Part) => (data.nodeType === "compute" || data.nodeType === "container_workload" ? 128 : 104) + (data.label.length > 24 ? 18 : 0);
+const cardHeight = ({ data }: Part) => data.serviceID === "aws_vpc_endpoint" ? 33 + 16 * Math.ceil(data.label.length / 18) : (data.nodeType === "compute" || data.nodeType === "container_workload" ? 128 : 104) + (data.label.length > 24 ? 18 : 0);
 
 export function containerRank(serviceID: string | undefined): number {
   return serviceID ? (RANK[serviceID] ?? 0) : 0;
@@ -34,7 +36,7 @@ export function containerRank(serviceID: string | undefined): number {
 export function rectOf(n: Part): Rect {
   const style = (n.style ?? {}) as { width?: number; height?: number };
   // The size a box was drawn with wins over the size React Flow measured, which comes later.
-  return { ...n.position, w: style.width ?? n.measured?.width ?? n.width ?? CARD_WIDTH, h: style.height ?? n.measured?.height ?? n.height ?? cardHeight(n) };
+  return { ...n.position, w: style.width ?? n.measured?.width ?? n.width ?? (n.data.serviceID === "aws_vpc_endpoint" ? ENDPOINT_WIDTH : CARD_WIDTH), h: style.height ?? n.measured?.height ?? n.height ?? cardHeight(n) };
 }
 
 export const right = (r: Rect) => r.x + r.w;
@@ -42,6 +44,11 @@ export const bottom = (r: Rect) => r.y + r.h;
 export const overlaps = (a: Rect, b: Rect, margin = 0) =>
   a.x < right(b) + margin && b.x < right(a) + margin && a.y < bottom(b) + margin && b.y < bottom(a) + margin;
 export const holds = (box: Rect, r: Rect) => r.x >= box.x && r.y >= box.y && right(r) <= right(box) && bottom(r) <= bottom(box);
+
+export const boundsOf = (rects: Rect[]): Rect => {
+  const x = Math.min(...rects.map((r) => r.x)), y = Math.min(...rects.map((r) => r.y));
+  return { x, y, w: Math.max(...rects.map(right)) - x, h: Math.max(...rects.map(bottom)) - y };
+};
 
 // How much of a part lies on a box, from 0 to 1.
 export function shareOn(part: Rect, box: Rect): number {

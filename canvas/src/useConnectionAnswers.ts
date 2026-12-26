@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { deriveCanvas, type DeriveQuestion, type DeriveResult, type DerivedConnection, type SubnetFact } from "./api";
+import { deriveCanvas, type DeriveQuestion, type DeriveResult, type DerivedConnection, type DesignProblem, type SubnetFact } from "./api";
+import type { DrawnEndpoint, PrivateWay } from "./vpcEndpointsApi";
 import type { CanvasDocument } from "./types";
 import { answersKey, hasAnswers, type AnswersState } from "./connectionAnswers";
 
@@ -7,6 +8,7 @@ import { answersKey, hasAnswers, type AnswersState } from "./connectionAnswers";
 // not come is a failure the canvas shows, never a connection that looks fine.
 const PAUSE_MS = 250;
 const GIVE_UP_MS = 5000;
+const NONE: DesignProblem[] = [], NO_ENDPOINTS: DrawnEndpoint[] = [];
 
 function ask(doc: CanvasDocument, question: DeriveQuestion): Promise<DeriveResult> {
   return new Promise((resolve, reject) => {
@@ -45,16 +47,25 @@ export interface ConnectionAnswers {
   state: AnswersState;
   byEdge: Map<string, DerivedConnection>;
   subnets: SubnetFact[];
+  problems: DesignProblem[]; // of the network, the worst first
+  ranges: Map<string, string>; // how many addresses a VPC or subnet has, by id
+  privateWays: PrivateWay[]; // the calls that could go through a VPC endpoint, or do
+  endpoints: DrawnEndpoint[];
   refresh: () => void; // the drawing is the same, but what is accepted has changed
   retry: () => void;
 }
 
-export function useConnectionAnswers(doc: CanvasDocument, sessionID: string): ConnectionAnswers {
-  const { state, result, latest, refresh, retry } = useDrawingAnswer(doc.nodes.length ? doc : null, answersKey(doc), { sessionID }, PAUSE_MS);
+// project is the regions and the range of the project, which say where a zone and a range belong.
+export function useConnectionAnswers(doc: CanvasDocument, sessionID: string, project: DeriveQuestion["workload"]): ConnectionAnswers {
+  const { state, result, latest, refresh, retry } = useDrawingAnswer(doc.nodes.length ? doc : null, answersKey(doc) + JSON.stringify(project), { sessionID, workload: project }, PAUSE_MS);
   const byEdge = useMemo(() => new Map((result?.connections ?? []).map((c) => [c.edge_id, c])), [result]);
   // The subnet labels stay up while the next answer is on its way, so they do not blink with every key pressed.
   const subnets = useMemo(() => (doc.nodes.length && state !== "failed" ? latest?.subnets : undefined) ?? [], [doc.nodes.length, state, latest]);
-  return { state, byEdge, subnets, refresh, retry };
+  // So does what is wrong: its line goes when the server says that it is put right.
+  const shown = doc.nodes.length && state !== "failed" ? latest : undefined;
+  const ranges = useMemo(() => new Map((shown?.ranges ?? []).map((r) => [r.id, r.says])), [shown]);
+  const privateWays = useMemo(() => result?.private_ways ?? [], [result]);
+  return { state, byEdge, subnets, problems: shown?.problems ?? NONE, ranges, privateWays, endpoints: shown?.endpoints ?? NO_ENDPOINTS, refresh, retry };
 }
 
 // useOneConnection asks about the arrow a card is open for: what it is now, and what else it could be. A new arrow is

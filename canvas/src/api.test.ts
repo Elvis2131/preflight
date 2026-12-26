@@ -6,7 +6,7 @@ import { buildWorkload, emptyWorkloadFormValue } from "./workloadModel";
 // structured signal for at least one case (e.g. session-not-found), as proof it's
 // actually usable and not just theoretically available." describeSimError is that
 // branch, extracted into a pure function so it's actually testable — App.tsx's own
-// real flow (assessCanvas always runs before simulateNodeLoss) never triggers
+// real flow (assessCanvas always runs before simulateFaults) never triggers
 // session_not_found through normal clicking, since assessCanvas creates the session
 // first; this test exercises the branch directly rather than requiring a contrived
 // live scenario just to reach it.

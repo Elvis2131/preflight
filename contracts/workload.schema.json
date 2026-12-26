@@ -111,6 +111,25 @@
         "action"
       ]
     },
+    "NetworkRange": {
+      "properties": {
+        "region": {
+          "type": "string",
+          "minLength": 1
+        },
+        "cidr": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The range its networks are taken from"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "region",
+        "cidr"
+      ]
+    },
     "Requirement": {
       "properties": {
         "id": {
@@ -169,6 +188,21 @@
       "type": "array",
       "description": "e.g. PCI — may be empty or absent; not every workload has a stated compliance profile."
     },
+    "description": {
+      "type": "string",
+      "description": "What the project is for in the words of its people. Shown in the report. No check reads it."
+    },
+    "owner": {
+      "type": "string",
+      "description": "The team or person the project belongs to. Shown in the report. No check reads it."
+    },
+    "network_ranges": {
+      "items": {
+        "$ref": "#/$defs/NetworkRange"
+      },
+      "type": "array",
+      "description": "The range of addresses the project takes its networks from in each region. A new network gets the next free part of it. Leave it out if it is not decided."
+    },
     "requirements": {
       "items": {
         "$ref": "#/$defs/Requirement"
@@ -219,5 +253,5 @@
     "regions"
   ],
   "x-changelog": "contracts/CHANGELOG.md",
-  "x-schema-version": "1.8.0"
+  "x-schema-version": "1.10.0"
 }

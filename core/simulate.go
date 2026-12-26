@@ -174,6 +174,7 @@ type SimulateResponse struct {
 // not_assessable with a stated reason rather than guessing — never a fabricated
 // partial result.
 func Simulate(ir *IR, cat ServiceCatalogue, workload Workload, faults []Fault, prov Provenance) SimulateResponse {
+	ir = WithDrawnCalls(ir, cat)
 	baselineIR := ir // the design as drawn, before any fault (resolveFaults may return a mutated copy)
 	effect, ok, reason := resolveFaults(ir, workload, faults)
 	if !ok {

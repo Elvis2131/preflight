@@ -14,6 +14,8 @@ import { pageWords } from "./sourcePages";
 // collects the two ends and the ports, and shows what comes back. A documented default port is offered as such.
 interface Props {
   options: FlowNodeOption[];
+  // The name of any part. An answer also speaks of parts traffic cannot start or end at, such as a VPC endpoint.
+  names: (id: string) => string;
   busy: boolean;
   // Identifies the design on screen. A path or verdict found for a different one is out of date.
   designKey: string;
@@ -24,7 +26,7 @@ interface Props {
   inWords: (message: string) => string;
 }
 
-export function FlowTracePanel({ options, busy, designKey, onFindPaths, onCheck, onClose, inWords }: Props) {
+export function FlowTracePanel({ options, names, busy, designKey, onFindPaths, onCheck, onClose, inWords }: Props) {
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
   const [result, setResult] = useState<{ designKey: string; found: FlowPathsResponse } | null>(null);
@@ -35,7 +37,7 @@ export function FlowTracePanel({ options, busy, designKey, onFindPaths, onCheck,
   const [error, setError] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
 
-  const label = (id: string) => (id === INTERNET_ID ? "Internet clients" : options.find((o) => o.id === id)?.label ?? id);
+  const label = (id: string) => (id === INTERNET_ID ? "Internet clients" : options.find((o) => o.id === id)?.label ?? names(id));
   const stale = result !== null && result.designKey !== designKey;
   const found = result && !stale ? result.found : null;
   const path = found?.paths[pathIndex] ?? null;

@@ -1,7 +1,7 @@
 import type { NodeType } from "./goldenVocabulary";
 import type { CanvasNodeData } from "./types";
 import { isConfigurationNode, type ServiceNode } from "./serviceConfiguration";
-import type { DeclaredJourney, Requirement, RequirementPriority, Workload } from "./workloadTypes";
+import type { DeclaredJourney, NetworkRange, Requirement, RequirementPriority, Workload } from "./workloadTypes";
 import { NUMERIC_REQUIREMENT_IDS, WORKLOAD_SCHEMA_VERSION } from "./workloadTypes";
 
 // What the workload drawer holds while it is being edited, and the only way to and from a core.Workload. Every
@@ -40,10 +40,14 @@ export interface JourneyRow {
 }
 
 export interface WorkloadFormValue {
+  // Name to networkRanges are set in the project's details (ProjectDetails.tsx) and not in the drawer.
   name: string;
+  description: string;
+  owner: string;
   criticality: string;
-  dataClassification: string;
   regionsText: string; // comma-separated
+  networkRanges: NetworkRange[];
+  dataClassification: string;
   complianceProfiles: string[];
   capacityRows: CapacityRow[]; // for every component of a type
   nodeCapacity: Record<string, string>; // for one component, by its id
@@ -55,9 +59,12 @@ export interface WorkloadFormValue {
 export function emptyWorkloadFormValue(): WorkloadFormValue {
   return {
     name: "",
+    description: "",
+    owner: "",
     criticality: "",
-    dataClassification: "",
     regionsText: "",
+    networkRanges: [],
+    dataClassification: "",
     complianceProfiles: [],
     capacityRows: [],
     nodeCapacity: {},
@@ -69,6 +76,8 @@ export function emptyWorkloadFormValue(): WorkloadFormValue {
 // The two tabs of the form, and the fields another screen can open it at.
 export type WorkloadTab = "targets" | "traffic";
 export type WorkloadField = "name" | "region" | "limits" | "paths" | "capacity";
+// The name and the region are the project's, the rest is in the drawer Traffic and limits.
+export const placeOf = (field: WorkloadField) => field === "name" || field === "region" ? "Project details" : "Traffic and limits";
 export const TAB_OF: Record<WorkloadField, WorkloadTab> = { name: "targets", region: "targets", limits: "targets", paths: "traffic", capacity: "traffic" };
 
 // ---- Numbers ---------------------------------------------------------------------------------------------------
@@ -382,7 +391,7 @@ export function carriesTraffic(s: DrawnService, v: WorkloadFormValue): boolean {
 
 // ---- What a loaded workload holds that no field shows -------------------------------------------------------------
 
-const SHOWN_FIELDS = new Set(["schema_version", "name", "criticality", "data_classification", "regions", "compliance_profiles", "requirements",
+const SHOWN_FIELDS = new Set(["schema_version", "name", "description", "owner", "criticality", "data_classification", "regions", "network_ranges", "compliance_profiles", "requirements",
   "capacity", "node_capacity_rps", "journeys"]);
 const FIELD_WORDS: Record<string, string> = { service_time_ms: "Service time, in milliseconds", service_time_scv: "How much the service time varies" };
 
@@ -404,9 +413,12 @@ export function unshownFields(w: Workload | undefined): Array<{ label: string; v
 export function workloadToFormValue(w: Workload): WorkloadFormValue {
   return {
     name: w.name,
+    description: w.description ?? "",
+    owner: w.owner ?? "",
     criticality: w.criticality ?? "",
-    dataClassification: w.data_classification ?? "",
     regionsText: (w.regions ?? []).join(", "),
+    networkRanges: w.network_ranges ?? [],
+    dataClassification: w.data_classification ?? "",
     complianceProfiles: w.compliance_profiles ?? [],
     capacityRows: Object.entries(w.capacity ?? {}).map(([key, v]) => ({ key, valueText: String(v) })),
     nodeCapacity: Object.fromEntries(Object.entries(w.node_capacity_rps ?? {}).map(([id, v]) => [id, String(v)])),
@@ -486,9 +498,12 @@ export function buildWorkload(v: WorkloadFormValue): Workload {
     schema_version: WORKLOAD_SCHEMA_VERSION,
     ...v.loaded,
     name: v.name.trim(),
+    description: v.description.trim() || undefined,
+    owner: v.owner.trim() || undefined,
     criticality: v.criticality.trim() || undefined,
     data_classification: v.dataClassification.trim() || undefined,
     regions: listIn(v.regionsText),
+    network_ranges: v.networkRanges.length > 0 ? v.networkRanges : undefined,
     compliance_profiles: list(v.complianceProfiles, "compliance_profiles"),
     requirements: list(requirements, "requirements"),
     capacity: declared(capacity, "capacity"),
@@ -513,7 +528,7 @@ export function refusedField(message: string): WorkloadField {
   if (/^(node_)?capacity/.test(about)) return "capacity";
   if (about.startsWith("journey ")) return "paths";
   if (about.startsWith("requirement ")) return "limits";
-  return about.includes("'Workload.Regions'") && !about.includes("'Workload.Name'") ? "region" : "name";
+  return about.includes("'Workload.Name'") ? "name" : about.includes("'Workload.Regions'") ? "region" : "limits";
 }
 
 // inFormWords says which field of this form the server refused, by its label. The reason stays the server's, and so
@@ -521,7 +536,7 @@ export function refusedField(message: string): WorkloadField {
 export function inFormWords(message: string, v: WorkloadFormValue, names: StepNames): string {
   if (!REFUSED.test(message)) return message;
   const needs = [["Workload.Name", "a name"], ["Workload.Regions", "a region"]].filter(([key]) => message.includes(`'${key}'`)).map(([, word]) => word);
-  if (needs.length > 0) return `The workload needs ${needs.join(" and ")}.`;
+  if (needs.length > 0) return `The project needs ${needs.join(" and ")}.`;
   return message.replace(REFUSED, "")
     .replace(/^node_capacity_rps "(.+?)"/, (_, id: string) => `How much ${names(id) ?? id} can handle`)
     .replace(/^capacity "(.+?)"/, (_, key: string) => `What you entered ${(typeCapacityLabel(key) ?? `for ${key}`).replace(/^For/, "for")}`)

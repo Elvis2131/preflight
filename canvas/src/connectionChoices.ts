@@ -58,6 +58,13 @@ function sameWords({ edge_type, purpose }: ArrowMeaning): string {
   return edge_type === "replicates_to" && !purpose ? "traffic:replication" : meaningKey({ edge_type, purpose });
 }
 
+// A new arrow is drawn without a question when the server says that it works as traffic in general: that covers every
+// use of it, and the arrow can say more later. alike: both ends are the same service, so that it may as well be a copy.
+export function worksAsDrawn(options: ConnectionOption[] | undefined, alike: boolean): boolean {
+  const offered = (options ?? []).filter((o) => o.recommended);
+  return offered.some((o) => o.edge_type === "routes_to" && !o.purpose && o.verdict === "possible") && !(alike && offered.some((o) => o.purpose === "replication"));
+}
+
 // Who opens the connection for a request, when every documented way agrees. An arrow shows where the data flows, so a
 // function that reads a queue is the one that asks.
 export function requestOpener(check: ConnectionCheck | undefined): ConnectionOpener | undefined {

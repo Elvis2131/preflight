@@ -1,12 +1,12 @@
 import { useCallback, useMemo, useState, type SetStateAction } from "react";
 import type { Node } from "@xyflow/react";
 import type { CanvasNodeData } from "./types";
-import { addStep, drawnServices, emptyWorkloadFormValue, namesOf, stepsOf, TAB_OF, onDrawing, type WorkloadField, type WorkloadFormValue, type WorkloadTab } from "./workloadModel";
+import { addStep, drawnServices, namesOf, stepsOf, TAB_OF, onDrawing, type WorkloadField, type WorkloadFormValue, type WorkloadTab } from "./workloadModel";
 
 // useWorkloadPanel holds the Workload drawer's state: what is typed, whether it is open and where, and the path
 // that clicks on the drawing add steps to.
-export function useWorkloadPanel(nodes: Node<CanvasNodeData>[], canEdit: boolean) {
-  const [typed, setWorkloadForm] = useState<WorkloadFormValue>(emptyWorkloadFormValue);
+export function useWorkloadPanel(nodes: Node<CanvasNodeData>[], canEdit: boolean, opened: WorkloadFormValue) {
+  const [typed, setWorkloadForm] = useState<WorkloadFormValue>(opened);
   const [showWorkloadForm, setShow] = useState(false);
   const [tab, setTab] = useState<WorkloadTab>("targets");
   const [focus, setFocus] = useState<{ field: WorkloadField } | null>(null);

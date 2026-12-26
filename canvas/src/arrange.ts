@@ -19,12 +19,12 @@ export function arrangeServices(nodes: ServiceNode[], edges: ServiceEdge[]): Ser
   [...new Set(steps.values())].sort((a, b) => a - b).forEach((step, y) => services.filter((n) => steps.get(n.id) === step).sort(byID)
     .forEach((n, i, row) => at.set(n.id, { x: (i - (row.length - 1) / 2) * COLUMN, y: y * ROW })));
   const x = services.length ? Math.max(...[...at.values()].map((p) => p.x)) + CARD_WIDTH + 120 : 0;
-  visibleServiceNodes(nodes, false).filter(isConfigurationNode).sort(byID).forEach((n, i) => at.set(n.id, { x: x + (i % 3) * 250, y: Math.floor(i / 3) * 110 }));
+  visibleServiceNodes(nodes, false, edges).filter(isConfigurationNode).sort(byID).forEach((n, i) => at.set(n.id, { x: x + (i % 3) * 250, y: Math.floor(i / 3) * 110 }));
   return withLaid(nodes, at);
 }
 
 export function arrange(nodes: ServiceNode[], edges: ServiceEdge[], network: boolean, outside: Outside): ServiceNode[] {
-  const drawn = visibleServiceNodes(nodes, network);
+  const drawn = visibleServiceNodes(nodes, network, edges);
   return drawn.some((n) => containerRank(n.data.serviceID) > 0) ? arrangeNetwork(nodes, edges, drawn, outside) : arrangeServices(nodes, edges);
 }
 
@@ -35,6 +35,15 @@ function arrangeUnseen(nodes: ServiceNode[], edges: ServiceEdge[], outside: Outs
   const guessed = nodes.map((n) => containerRank(n.data.serviceID) > 0 || isConfigurationNode(n) ? n
     : { ...n, measured: { width: CARD_WIDTH, height: 66 + (uses(n) ? 36 : 0) + (isLinkable(n.data.nodeType) ? 23 : 0) + (n.data.label.length > 24 ? 18 : 0) } });
   return arrange(guessed, edges, true, outside).map((n, i) => ({ ...n, measured: nodes[i].measured }));
+}
+
+// arrangedWith lays out a drawing that got something new, when it was as Arrange leaves it before that: its rows and
+// columns stay in line. When somebody moved a part by hand, it is null and everything stays where it was put.
+export function arrangedWith(next: { nodes: ServiceNode[]; edges: ServiceEdge[] }, before: { nodes: ServiceNode[]; edges: ServiceEdge[] }, outside: Outside): ServiceNode[] | null {
+  const drawn = visibleServiceNodes(before.nodes, true), laid = new Map(arrangeUnseen(before.nodes, before.edges, outside).map((n) => [n.id, rectOf(n)]));
+  const near = (a: number, b: number) => Math.abs(a - b) < 1;
+  const there = (n: ServiceNode) => { const is = rectOf(n), to = laid.get(n.id)!; return near(is.x, to.x) && near(is.y, to.y) && (containerRank(n.data.serviceID) === 0 || near(is.w, to.w) && near(is.h, to.h)); };
+  return drawn.some((n) => containerRank(n.data.serviceID) > 0) && drawn.every(there) ? arrangeUnseen(next.nodes, next.edges, outside) : null;
 }
 
 // openView lays out a design that is opened. Without a choice of the person, its network is shown when the whole drawing
@@ -51,7 +60,7 @@ export function openView(nodes: ServiceNode[], edges: ServiceEdge[], choice: boo
 export function switchView(nodes: ServiceNode[], edges: ServiceEdge[], network: boolean, outside: Outside): ServiceNode[] {
   const placeNow = (n: ServiceNode) => { const { subnets, vpc } = placeOf(n.id, { nodes, edges }); return [vpc, ...subnets].join(" "); };
   const kept = nodes.map((n) => ({ ...n, data: { ...n.data, ...(network ? { servicePosition: n.position } : { networkPosition: { ...n.position, place: placeNow(n) } }) } }));
-  const drawn = visibleServiceNodes(kept, network), seen = (n: ServiceNode) => network ? n.data.networkPosition : n.data.servicePosition;
+  const drawn = visibleServiceNodes(kept, network, edges), seen = (n: ServiceNode) => network ? n.data.networkPosition : n.data.servicePosition;
   if (!drawn.some(seen)) return network && drawn.some((n) => containerRank(n.data.serviceID) > 0) ? arrangeUnseen(kept, edges, outside) : kept;
   const rightmost = Math.max(...drawn.flatMap((n) => { const at = seen(n); return at ? [at.x + rectOf(n).w] : []; }));
   let fresh = 0;

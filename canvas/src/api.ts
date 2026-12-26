@@ -3,10 +3,11 @@
 // mirrors a real Go response shape by field name, not guessed — cross-checked against
 // server/canvas.go's AssessResponse and core/simulate.go's SimulateResponse/
 // AssessmentEnvelope before being typed here.
-import type { CanvasDocument, ConnectionPurpose } from "./types";
+import type { CanvasDocument, CanvasEdge, CanvasNode, ConnectionPurpose } from "./types";
 import type { EdgeType } from "./goldenVocabulary";
 import type { Provenance } from "./analyze/api";
 import type { Workload } from "./workloadTypes";
+import type { DrawnEndpoint, PrivateWay } from "./vpcEndpointsApi";
 
 // Overridable for a dev machine where 8080 is taken (VITE_ASSESSD_URL=http://localhost:8099).
 export const ASSESSD_BASE_URL: string = import.meta.env.VITE_ASSESSD_URL ?? "http://localhost:8080";
@@ -197,6 +198,19 @@ export interface SimulateResponse {
   // baseline (PC-161): did traffic flow BEFORE the fault, per declared journey. Shown verbatim, never
   // recomputed here. Optional so an older server's response still parses.
   baseline?: BaselineValidity;
+  // What the fault does to each connection that is drawn, whether or not the workload describes traffic over it.
+  // Optional so an older server's response still parses.
+  connections?: ConnectionUnderFault[];
+}
+
+export interface ConnectionUnderFault {
+  edge_id: string;
+  from: string;
+  to: string;
+  status: JourneyBaselineStatus;
+  // Why it stops, or why nobody can tell.
+  reason?: string;
+  provenance: Provenance;
 }
 
 export type JourneyBaselineStatus =
@@ -254,8 +268,8 @@ export class APIError extends Error {
   }
 }
 
-// describeSimError (PC-95) is the ONE function that turns anything killSelectedNode's
-// try/catch might throw into display text — the same "one function, unit-tested,
+// describeSimError (PC-95) is the ONE function that turns anything a failure that
+// was tried might throw into display text — the same "one function, unit-tested,
 // negative-controlled" discipline serialize.ts/buildWorkload already established,
 // rather than inlining this branch directly in App.tsx where only a live browser
 // click could ever exercise it. session_not_found gets a distinct, actionable
@@ -295,7 +309,7 @@ export interface PricingSnapshot {
 export const NO_ANSWER = "The server did not answer. See that it is running, then try again.";
 const request = (url: string, init?: RequestInit) => fetch(url, init).catch((cause) => { throw new Error(NO_ANSWER, { cause }); });
 
-async function getJSON<T>(url: string): Promise<T> {
+export async function getJSON<T>(url: string): Promise<T> {
   const res = await request(url);
   if (!res.ok) {
     const text = await res.text();
@@ -342,6 +356,8 @@ export interface ServedCatalogEntry {
   settings: ServiceSettingOption[];
   // Other names of the service, so that a search finds it under an old one.
   also_called?: string[];
+  // Words people look for it with, such as "bucket". They are not names of it.
+  searched_as?: string[];
   availability?: ServiceAvailability;
   // The pages that show AWS runs this service outside the design's network, so that it is in no subnet. Absent when
   // nothing is known about that.
@@ -359,13 +375,14 @@ export interface ServiceAvailability {
 
 // ServiceSettingOption is a design choice that changes what the service can connect to. It is stated in the node's
 // service_settings, or in its sizing under sizing_field when that is set. Older designs state one with a
-// capability_field among the node's capabilities, which counts as well.
+// capability_field among the node's capabilities, which counts as well. With in_capability that is its only place.
 export interface ServiceSettingOption {
   key: string;
   label: string;
   values: ServiceSettingValue[];
   sizing_field?: string;
   capability_field?: string;
+  in_capability?: boolean;
 }
 
 export interface ServiceSettingValue {
@@ -538,6 +555,8 @@ export interface ReportAssumption {
 export interface Report {
   session_id: string;
   version_number: number;
+  // project is what the project is called now, what it is for and whose it is. Left out when it has no name.
+  project?: { name: string; description?: string; owner?: string };
   graph: string;
   executive_summary: ReportExecutiveSummary;
   inventory: Array<{ node_id: string; type: string; resolution: string }>;
@@ -568,7 +587,7 @@ export function reportExportURL(sessionID: string, versionNumber: number, format
   return `${baseURL}/sessions/${sessionID}/versions/${versionNumber}/report?format=${format}`;
 }
 
-async function postJSON<T>(url: string, body: unknown): Promise<T> {
+export async function postJSON<T>(url: string, body: unknown): Promise<T> {
   return (await sendJSON("POST", url, body)).json() as Promise<T>;
 }
 
@@ -619,23 +638,6 @@ export function assessCanvas(
     canvas,
     workload,
     ...(again ? {} : { reuse_unchanged: true }),
-  });
-}
-
-// simulateNodeLoss posts {session_id, version_number, faults: [{type: "node_loss",
-// target}]} to POST /simulate (core.Simulate's node_loss fault type, added for this
-// ticket — see core/simulate.go). No client-side fault logic: the canvas only ever
-// names WHICH node, never decides what breaks.
-export function simulateNodeLoss(
-  sessionID: string,
-  versionNumber: number,
-  targetNodeID: string,
-  baseURL: string = ASSESSD_BASE_URL,
-): Promise<SimulateResponse> {
-  return postJSON(`${baseURL}/simulate`, {
-    session_id: sessionID,
-    version_number: versionNumber,
-    faults: [{ type: "node_loss", target: targetNodeID }],
   });
 }
 
@@ -771,7 +773,7 @@ export interface SubnetFact {
   node_id: string;
   availability_zone?: string;
   region?: string;
-  visibility: "public" | "private" | "not_assessable";
+  visibility: "public" | "private" | "isolated" | "not_assessable";
   reason?: string;
 }
 
@@ -785,6 +787,14 @@ export interface AcceptedRisk {
   expires_at?: string;
 }
 
+// DrawnCall is a call that is drawn through a private endpoint. An arrow that is a part of one has the answer of the
+// call, and several arrows may be about the same one.
+export interface DrawnCall {
+  from: string;
+  to: string;
+  through: string;
+}
+
 export interface DerivedConnection {
   edge_id: string;
   from: string;
@@ -792,6 +802,7 @@ export interface DerivedConnection {
   check: ConnectionCheck;
   // What a warning about this arrow is accepted by.
   finding_id: string;
+  call?: DrawnCall;
   accepted?: AcceptedRisk;
 }
 
@@ -814,18 +825,117 @@ export interface ConnectionOption {
 export interface DeriveResult {
   subnets: SubnetFact[];
   connections: DerivedConnection[];
+  // How many addresses each VPC and subnet has, in the server's words.
+  ranges: RangeWords[];
+  // What is wrong with the design, the worst first, and one change that puts all of it right.
+  problems: DesignProblem[];
+  fix_all: DesignFix | null;
   options?: ConnectionOption[];
   // Set when none of the options is documented: the server's own sentence about it.
   options_note?: string;
+  // One per arrow to a service that can be reached privately, and one per private endpoint of the design.
+  private_ways: PrivateWay[];
+  endpoints: DrawnEndpoint[];
+}
+
+export interface RangeWords {
+  id: string;
+  says: string;
 }
 
 export interface DeriveQuestion {
   sessionID?: string;
+  // Only read for the regions and the range of the project, so it may be incomplete.
+  workload?: Partial<Workload>;
   candidate?: { from: string; to: string };
 }
 
 export async function deriveCanvas(doc: CanvasDocument, ask: DeriveQuestion = {}, baseURL: string = ASSESSD_BASE_URL): Promise<DeriveResult> {
-  return postJSON(`${baseURL}/canvas/derive`, { canvas: doc, session_id: ask.sessionID, candidate: ask.candidate });
+  return postJSON(`${baseURL}/canvas/derive`, { canvas: doc, session_id: ask.sessionID, workload: ask.workload, candidate: ask.candidate });
+}
+
+// ---- Addresses, zones and repairs -------------------------------------------------------------
+// These mirror core/design_problem.go, core/network_facts.go, core/address_plan.go and server/network.go. The server
+// finds what is wrong and works out every range and zone; the page shows them and applies the fix somebody presses.
+export interface DesignProblem {
+  id: string;
+  code: string;
+  level: "must_fix" | "advice";
+  // The parts it is about, the one to look at first in front, and the connections it stops.
+  about: string[];
+  arrows: string[];
+  title: string;
+  why: string;
+  // What is wrong with each part, for the place where it is set, when the problem is about more than one.
+  parts?: { id: string; says: string }[];
+  source: ConnectionEvidence | null;
+  // The best one first. Empty when only a person can decide.
+  fixes: DesignFix[];
+  // Nothing in the design says which of the fixes is meant, so each is offered like the others.
+  choose?: boolean;
+  provenance: Provenance;
+}
+
+export interface DesignFix {
+  label: string;
+  says: string;
+  change: CanvasChange;
+}
+
+// A replaced node keeps its id and its arrows.
+export interface CanvasChange {
+  replace_nodes: CanvasNode[];
+  add_nodes: CanvasNode[];
+  add_edges: CanvasEdge[];
+  remove_edges: string[];
+}
+
+export interface Region {
+  id: string;
+  name: string;
+  zones: string[];
+  // What the provider does not say about these zones. Empty when it names them.
+  zones_note: string;
+}
+
+export function listRegions(baseURL: string = ASSESSD_BASE_URL): Promise<{ regions: Region[]; source: ConnectionEvidence }> {
+  return getJSON(`${baseURL}/catalog/regions`);
+}
+
+export interface StarterNetwork {
+  region: string;
+  range: string;
+  zones: 2 | 3;
+  database_subnets: boolean;
+}
+
+export function starterNetwork(ask: StarterNetwork, baseURL: string = ASSESSD_BASE_URL): Promise<{ canvas: CanvasDocument }> {
+  return postJSON(`${baseURL}/canvas/starter-network`, ask);
+}
+
+// A change the server worked out, and one line that says what it does. The line comes without a change when something
+// could not be worked out.
+export interface DesignChange {
+  says: string;
+  change: CanvasChange;
+}
+
+export interface PlaceQuestion {
+  ids: string[];
+  // The VPC a service was let go on, beside its subnets.
+  vpc_id?: string;
+  // Nobody pointed at a place.
+  anywhere?: boolean;
+}
+
+// placeParts asks what new parts of a drawing need: a range, a zone, their subnets and their security group.
+export function placeParts(canvas: CanvasDocument, workload: Partial<Workload> | undefined, ask: PlaceQuestion, baseURL: string = ASSESSD_BASE_URL): Promise<DesignChange> {
+  return postJSON(`${baseURL}/canvas/place`, { canvas, workload, ...ask });
+}
+
+// addZone asks for the subnets of a VPC once more, in the next zone.
+export function addZone(canvas: CanvasDocument, workload: Partial<Workload> | undefined, vpcID: string, baseURL: string = ASSESSD_BASE_URL): Promise<DesignChange> {
+  return postJSON(`${baseURL}/canvas/add-zone`, { canvas, workload, vpc_id: vpcID });
 }
 
 // AcceptRiskRequest: a person lives with the warning that a connection has no documented way (ADR-009). The server
@@ -1507,7 +1617,21 @@ export interface CheckedPort {
   evidence?: ConnectionEvidence[];
   // The settings that decide which default port an unknown one is.
   missing_settings?: MissingSetting[];
+  // Ports to offer when nobody says which one it is, the most likely first.
+  suggestions?: SuggestedPort[];
   provenance: Provenance;
+}
+
+// What is missing for an answer, and who can do something about it: port, purpose, setting, place and design can be put
+// right in the design; for preflight nothing in the design would change the answer.
+export type GapKind = "port" | "purpose" | "setting" | "place" | "design" | "preflight";
+
+export interface ConnectionGap {
+  kind: GapKind;
+  // The parts it is about.
+  about: string[];
+  // The same text for every connection with the same gap.
+  reason: string;
 }
 
 export interface CheckedConnection {
@@ -1517,11 +1641,15 @@ export interface CheckedConnection {
   purpose?: ConnectionPurpose;
   status: HopStatus;
   reason: string;
+  call?: DrawnCall;
   // Absent when the design does not have one of the two components.
   check?: ConnectionCheck;
-  network: { answer: NetworkAnswer; step?: string; reason: string };
+  // at: the part where it is blocked, or could not be checked.
+  network: { answer: NetworkAnswer; step?: string; at?: string; reason: string };
   // Absent when no port plays a part.
   port?: CheckedPort;
+  // Only for a connection without an answer. An older server leaves it out.
+  gap?: ConnectionGap;
   accepted?: AcceptedRisk;
   provenance: Provenance;
 }
@@ -1545,7 +1673,7 @@ export interface UncheckedArrow {
 // DesignAssessment says whether the design was also stored and assessed. When it was not, version_number is 0 and the
 // connection answers are still there. An older server leaves it out, which means it was stored.
 export interface DesignAssessment {
-  status: "stored" | "too_small" | "workload_incomplete";
+  status: "stored" | "too_small" | "workload_incomplete" | "must_fix_first";
   reason?: string;
   missing: string[];
   guidance: string[];
@@ -1564,6 +1692,10 @@ export interface DesignTestResponse {
   version_number: number;
   reused_version: boolean;
   assessment?: DesignAssessment;
+  // What is wrong with the design, the worst first: the same list as while drawing. An older server leaves it out.
+  problems?: DesignProblem[];
+  // One change that puts all of it right, when every problem that must be fixed has a fix.
+  fix_all?: DesignFix | null;
   status: DesignStatus;
   counts: Record<HopStatus, number>;
   connections: CheckedConnection[];

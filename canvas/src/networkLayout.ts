@@ -1,7 +1,7 @@
 import { CARD_WIDTH, containerRank, rectOf, type Rect } from "./containment";
 import { BESIDE, PAD, TITLE, withLaid, type Laid } from "./boxRoom";
-import { placeOf, takes } from "./placement";
-import type { Outside, ServiceEdge, ServiceNode } from "./serviceConfiguration";
+import { placeOf, sitsOnEdge, takes } from "./placement";
+import { isVPCEndpoint, type Outside, type ServiceEdge, type ServiceNode } from "./serviceConfiguration";
 
 // networkLayout.ts: Arrange for a drawing with its network on it, the way a reference drawing of AWS has it. The zones of
 // a VPC are its columns and the kinds of subnets its rows, so that a load balancer or a database of two zones lies across
@@ -16,6 +16,9 @@ const SIDE = 24; // between a VPC and the subnets at its left and right, for an 
 const AROUND = 84; // between a VPC and what stands beside it
 const TWINS = 60; // between two that stand side by side: an arrow from above comes down beside its own service
 const MOST_IN_A_COLUMN = 3;
+// The step of what has no arrow yet, which says nothing about the order, and of a VPC endpoint: no traffic starts at it, so
+// it stands under the services.
+const UNKNOWN = 1e6, LAST = 2e6;
 
 interface Block { w: number; h: number; at: Map<string, Laid> }
 
@@ -55,6 +58,7 @@ export function arrangeNetwork(nodes: ServiceNode[], edges: ServiceEdge[], drawn
   const isCard = new Set(cards.map((n) => n.id));
   const flow = edges.filter((e) => isCard.has(e.source) && isCard.has(e.target) && e.source !== e.target && e.data?.edgeType !== "contained_in" && e.data?.edgeType !== "authenticates_via");
   const step = stepsOf(cards.map((n) => n.id), flow);
+  for (const n of cards) if (!flow.some((e) => e.source === n.id || e.target === n.id)) step.set(n.id, isVPCEndpoint(n) ? LAST : UNKNOWN);
   const byStep = (a: ServiceNode, b: ServiceNode) => step.get(a.id)! - step.get(b.id)! || byName(a, b);
 
   // One VPC with everything in it. Subnets that are in no VPC are laid out the same way, without a box around them.
@@ -75,8 +79,10 @@ export function arrangeNetwork(nodes: ServiceNode[], edges: ServiceEdge[], drawn
     });
     // Subnets that stand alone and say nothing about their zone fill up a row two by two.
     const alone = lined.filter((l) => l.length === 1 && !zoneOf(l[0])), full = lined.filter((l) => !alone.includes(l));
-    const stepIn = (list: ServiceNode[]) => Math.min(...cards.filter((n) => across(n).some((s) => list.some((x) => x.id === s))).map((n) => step.get(n.id)!), Infinity);
-    const inFlow = (a: ServiceNode[], b: ServiceNode[]) => (stepIn(a) === stepIn(b) ? 0 : stepIn(a) - stepIn(b)) || byName(a[0], b[0]);
+    const stepIn = (list: ServiceNode[]) => Math.min(...cards.filter((n) => across(n).some((s) => list.some((x) => x.id === s))).map((n) => step.get(n.id)!), UNKNOWN);
+    // Rows that are as far down the traffic keep the order in which they were drawn.
+    const drawnAt = (list: ServiceNode[]) => Math.min(...list.map((s) => subnets.indexOf(s)));
+    const inFlow = (a: ServiceNode[], b: ServiceNode[]) => stepIn(a) !== stepIn(b) ? stepIn(a) - stepIn(b) : drawnAt(a) - drawnAt(b);
     alone.sort(inFlow);
     for (let i = 0; i < alone.length; i += 2) full.push(alone.slice(i, i + 2).flat());
 
@@ -95,9 +101,15 @@ export function arrangeNetwork(nodes: ServiceNode[], edges: ServiceEdge[], drawn
     type Row = { list: ServiceNode[]; step: number; free: ServiceNode[] };
     const subnetRows: Row[] = full.map((list) => ({ list, step: stepIn(list), free: [] }));
     // A service of subnets that are not side by side lies in the VPC beside them, in a row of its own.
-    const besides = cards.filter((n) => place.get(n.id)!.vpc === (vpc?.id ?? null) && (vpc || across(n).some((s) => isOwn.has(s))) && !full.some((list) => across(n).length > 0 && shown(n, list)));
+    const onEdge = cards.filter((n) => vpc && sitsOnEdge(n) && place.get(n.id)!.vpc === vpc.id).sort(byName);
+    const besides = cards.filter((n) => !onEdge.includes(n) && place.get(n.id)!.vpc === (vpc?.id ?? null) && (vpc || across(n).some((s) => isOwn.has(s))) && !full.some((list) => across(n).length > 0 && shown(n, list)));
     const freeRows: Row[] = [...new Set(besides.map((n) => step.get(n.id)!))].map((s) => ({ list: [], step: s, free: besides.filter((n) => step.get(n.id) === s).sort(byName) }));
-    const all = [...freeRows, ...subnetRows].sort((a, b) => (a.step === b.step ? 0 : a.step - b.step) || (a.list.length && b.list.length ? inFlow(a.list, b.list) : a.list.length - b.list.length));
+    const all = [...freeRows, ...subnetRows.filter((r) => r.step < UNKNOWN)].sort((a, b) => (a.step === b.step ? 0 : a.step - b.step) || (a.list.length && b.list.length ? inFlow(a.list, b.list) : a.list.length - b.list.length));
+    // Subnets with nothing on the way of the traffic stay before the ones that were drawn after them.
+    for (const empty of subnetRows.filter((r) => r.step === UNKNOWN).sort((a, b) => drawnAt(a.list) - drawnAt(b.list))) {
+      const next = all.findIndex((r) => r.list.length > 0 && drawnAt(r.list) > drawnAt(empty.list));
+      all.splice(next < 0 ? all.length : next, 0, empty);
+    }
 
     const loners = (s: ServiceNode) => cards.filter((n) => across(n).length === 1 && across(n)[0] === s.id).sort(byStep);
     const columns = Math.max(1, ...full.map((list) => Math.max(...column(list)) + 1));
@@ -124,39 +136,51 @@ export function arrangeNetwork(nodes: ServiceNode[], edges: ServiceEdge[], drawn
       }
       const cols = column(list);
       let down = y + TITLE;
-      // First what lies across two subnets, then what is in one.
+      // What lies across two subnets and what is in one stand under each other, the first of the traffic on top.
       const shared = list.slice(1).map((s, i) => cards.filter((n) => across(n).length === 2 && across(n).includes(s.id) && across(n).includes(list[i].id)).sort(byStep));
-      for (let i = 0; i < Math.max(0, ...shared.map((l) => l.length)); i++) {
-        const line = shared.flatMap((l, k) => l[i] ? [{ n: l[i], x: x0 + left[cols[k + 1]] - GUTTER / 2 - CARD_WIDTH / 2 }] : []);
-        for (const { n, x } of line) at.set(n.id, { x, y: down });
-        down += height(line.map((l) => l.n)) + LINE;
-      }
-      let end = down;
-      for (const [i, s] of list.entries()) {
-        const mine = loners(s), many = wide[cols[i]];
-        let under = down;
-        for (let k = 0; k < mine.length; k += many) {
-          const line = mine.slice(k, k + many);
-          line.forEach((n, j) => at.set(n.id, { x: x0 + left[cols[i]] + PAD + j * (CARD_WIDTH + LINE), y: under }));
-          under += height(line) + LINE;
+      const lieAcross = () => {
+        for (let i = 0; i < Math.max(0, ...shared.map((l) => l.length)); i++) {
+          const line = shared.flatMap((l, k) => l[i] ? [{ n: l[i], x: x0 + left[cols[k + 1]] - GUTTER / 2 - size.get(l[i].id)!.w / 2 }] : []);
+          for (const { n, x } of line) at.set(n.id, { x, y: down });
+          down += height(line.map((l) => l.n)) + LINE;
         }
-        end = Math.max(end, under);
-      }
-      const h = Math.max(end - LINE + PAD, y + TITLE + 40) - y;
+      };
+      const lieInOne = () => {
+        let end = down;
+        for (const [i, s] of list.entries()) {
+          const mine = loners(s), many = wide[cols[i]];
+          let under = down;
+          for (let k = 0; k < mine.length; k += many) {
+            const line = mine.slice(k, k + many);
+            line.forEach((n, j) => at.set(n.id, { x: x0 + left[cols[i]] + PAD + j * (CARD_WIDTH + LINE), y: under }));
+            under += height(line) + LINE;
+          }
+          end = Math.max(end, under);
+        }
+        down = end;
+      };
+      // While no arrow says who calls whom, what was put there first stays on top.
+      const inOne = list.flatMap(loners), inTwo = shared.flat();
+      const first = (some: ServiceNode[]) => Math.min(...some.map((n) => step.get(n.id)!)), one = first(inOne), two = first(inTwo), put = (some: ServiceNode[]) => Math.min(...some.map((n) => cards.indexOf(n)));
+      const oneFirst = one < two || one === two && one === UNKNOWN && put(inOne) < put(inTwo);
+      for (const lie of oneFirst ? [lieInOne, lieAcross] : [lieAcross, lieInOne]) lie();
+      const h = Math.max(down - LINE + PAD, y + TITLE + 40) - y;
       for (const [i, s] of list.entries()) at.set(s.id, { x: x0 + left[cols[i]], y, w: widths[cols[i]], h });
       w = Math.max(w, left[cols.at(-1)!] + widths[cols.at(-1)!]);
       y += h + BESIDE;
     }
     if (all.length > 0) y -= BESIDE;
     if (!vpc) return { w, h: Math.max(0, y), at };
+    w = Math.max(w, onEdge.reduce((sum, n) => sum + size.get(n.id)!.w + LINE, onEdge.length ? 120 : 0)); // the name of the VPC stands beside them
     const block = { w: Math.max(w, all.length ? 0 : 260) + 2 * SIDE, h: Math.max(y + PAD, all.length ? 0 : TITLE + 60), at };
     at.set(vpc.id, { x: 0, y: 0, w: block.w, h: block.h });
+    onEdge.reduce((end, n) => { const { w: wide, h } = size.get(n.id)!; at.set(n.id, { x: end - wide, y: Math.round(-h / 2) }); return end - wide - LINE; }, block.w - PAD);
     return block;
   };
 
   const loose = subnets.some((s) => !place.get(s.id)!.vpc);
   const placed = [...vpcs, ...(loose ? [null] : [])].map((vpc) => ({ vpc, block: blockOf(vpc) }));
-  const first = ({ block }: { block: Block }) => Math.min(...[...block.at.keys()].flatMap((id) => step.get(id) ?? []), Infinity);
+  const first = ({ block }: { block: Block }) => Math.min(...[...block.at.keys()].flatMap((id) => step.get(id) ?? []), UNKNOWN);
   placed.sort((a, b) => (first(a) === first(b) ? 0 : first(a) - first(b)) || (a.vpc?.id ?? "") .localeCompare(b.vpc?.id ?? ""));
 
   // Several VPCs stand in rows of two.
@@ -238,8 +262,8 @@ export function around(drawn: ServiceNode[]): Rect {
   return { x, y, w: Math.max(...all.map((r) => r.x + r.w)) - x, h: Math.max(...all.map((r) => r.y + r.h)) - y };
 }
 
-// The drawing beside the library in a window of 1440 by 900, less the hint above it and the line below it.
-const STAGE = { w: 1004, h: 552 };
+// The drawing beside the library in a window of 1440 by 900, less the rulers, the hint above it and the line below it.
+const STAGE = { w: 998, h: 546 };
 const SMALLEST_TEXT = 11, READABLE = 9;
 
 // readable says whether the small text of a card can still be read when the whole drawing is in view.

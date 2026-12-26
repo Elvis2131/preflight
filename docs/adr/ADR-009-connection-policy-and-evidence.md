@@ -109,6 +109,8 @@ settings or the answer of that connection change, or on a date the person sets. 
 A connection cannot drop out of the answer. One drawn as "depends on", one drawn through a part of the network, and a
 journey's step to a component the design does not have are all named as not checked, and none lets the design pass. A
 journey that names the parts of the network on the way does say who talks to whom, so there the two services are judged.
+Arrows into a private endpoint and out of it say it too, when they leave no doubt which service sends to which. Both then
+get the answer of that call (added 2026-12-26).
 
 ### 6. Suggested ports
 

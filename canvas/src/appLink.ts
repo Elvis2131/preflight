@@ -46,7 +46,7 @@ export const APP_LINK_STATE_LABELS: Record<AppLinkState, string> = {
   failed: "Build failed",
 };
 
-const SECRET_SHAPES = [/ghp_[A-Za-z0-9]{10,}/, /github_pat_[A-Za-z0-9_]{10,}/, /gh[ousr]_[A-Za-z0-9]{10,}/, /\/\/[^/\s@]+:[^/\s@]+@/, /\/\/[^/\s@]{20,}@/];
+const SECRET_SHAPES = [/ghp_[A-Za-z0-9]{10,}/, /github_pat_[A-Za-z0-9_]{10,}/, /gh[ousr]_[A-Za-z0-9]{10,}/, /\/\/[^/\s@]+:[^/\s@]+@/, /\/\/[^/\s@]{20,}@/, /AKIA[A-Z0-9]{16}/, /bearer\s+[A-Za-z0-9._~+/=-]{10,}/i];
 const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
 
 export interface AppLinkErrors {
@@ -57,7 +57,7 @@ export interface AppLinkErrors {
   context?: string;
 }
 
-function looksLikeSecret(value: string): boolean {
+export function looksLikeSecret(value: string): boolean {
   return SECRET_SHAPES.some((re) => re.test(value));
 }
 

@@ -1,10 +1,14 @@
 // A walk past everything the app can show: each screen, panel, dialog, menu, empty state and error. It calls
 // look(name) at every stop. What needs Docker, a language model or a failing server is answered here instead: a
 // walk is about what stands on the page, not about what the server decides.
-import { UI, connect, drop, loadTemplate, mode, openWorkload, placeIn, select, testDesign, tool } from "./lib.mjs";
+import { openAsProject, API, UI, breakIt, breakTogether, checkOnePath, connect, drop, loadTemplate, mode, moreAboutIt, openWorkload, placeIn, project, select, testDesign, tool, trafficAndLoad, workloadDrawer } from "./lib.mjs";
 
 const json = (body, status = 200) => (route) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 const fails = (route) => route.abort();
+const workspaceOf = async (page, id) => {
+  await page.goto("about:blank"); // an address that only differs after the # is not loaded again
+  await page.goto(`${UI}/#/project/${id}`);
+};
 const during = async (page, answers, act) => {
   for (const [url, answer] of Object.entries(answers)) await page.route(url, answer);
   await act();
@@ -37,11 +41,13 @@ const PATHS = { paths: [{ nodes: [HOP.from, HOP.to], hops: [HOP] }, { nodes: [HO
 
 export async function everyScreen(page, look) {
   const dialog = page.getByRole("dialog"), settings = page.locator(".inspector-panel"), library = page.locator(".service-library");
-  const results = page.getByTestId("test-results"), drawer = page.getByRole("complementary", { name: "Workload" });
+  const results = page.getByTestId("test-results"), drawer = workloadDrawer(page);
+
+  await projects(page, look);
 
   // ---- Draw, with nothing on it, and a server that does not answer
   await during(page, { "**/templates": json({}, 500), "**/catalog/coverage": fails, "**/catalog/services": fails }, async () => {
-    await page.goto(UI);
+    await workspaceOf(page, await project());
     await page.getByRole("button", { name: "Retry templates" }).waitFor();
     await drop(page, "compute", "aws_instance", 200, 160);
     await settings.getByRole("button", { name: "Retry" }).waitFor();
@@ -49,7 +55,7 @@ export async function everyScreen(page, look) {
     await page.getByLabel("Close service settings").click();
     await look("the library, when the server does not answer");
   });
-  await page.goto(UI);
+  await workspaceOf(page, await project());
   await page.getByTestId("library-coverage").waitFor();
   await look("the empty drawing");
   await page.locator(".skip-link").focus();
@@ -97,8 +103,8 @@ export async function everyScreen(page, look) {
   await dialog.locator(".connection-accept-problem").waitFor();
   await look("accepting a warning before the test");
   await dialog.getByRole("button", { name: "Test the design and accept" }).click();
-  await dialog.getByRole("button", { name: "Open Workload" }).waitFor();
-  await look("accepting a warning in a design without a name");
+  await dialog.getByText("once the design is more complete").waitFor();
+  await look("accepting a warning in a design that is too small");
   await page.keyboard.press("Escape");
   await page.getByTestId("canvas-count").getByRole("button", { name: "1 warning" }).click();
   await look("the count that goes to an arrow");
@@ -117,41 +123,40 @@ export async function everyScreen(page, look) {
   await dialog.getByTestId("connection-meaning").selectOption("routes_to");
   await page.keyboard.press("Escape");
 
-  // ---- Test, before and without an answer, and one that needs more
-  await mode(page, "simulate");
-  await look("Test, not tested yet");
+  // ---- Test, without an answer, and one that needs more. Going to the step tests by itself.
   await during(page, { "**/test": fails }, async () => {
-    await page.locator(".toolbar-test-action").click();
+    await mode(page, "simulate");
     await page.getByTestId("test-failure").waitFor();
     await look("a test the server did not answer");
   });
-  await during(page, { "**/test": json({ error_code: "invalid_workload", message: "Give the workload a name." }, 422) }, async () => {
+  await during(page, { "**/test": json({ error_code: "invalid_workload", message: "The budget must be a number." }, 422) }, async () => {
     await page.locator(".toolbar-test-action").click();
-    await results.getByRole("button", { name: "Open Workload" }).waitFor();
+    await results.getByRole("button", { name: "Open Traffic and limits" }).waitFor();
     await look("a workload the server refuses");
   });
   await testDesign(page);
   await look("a test that needs more of the design");
-  await results.getByRole("button", { name: "Open Workload" }).click();
-  await drawer.getByLabel("Name", { exact: true }).fill("Orders");
-  await drawer.getByLabel("Region", { exact: true }).selectOption("eu-west-1");
+  await mode(page, "design");
+  await openWorkload(page, "targets");
   await look("the targets");
-  await page.getByLabel("Close workload").click();
+  await page.getByLabel("Close traffic and limits").click();
   // A warning is accepted in a design that can be checked, so traffic needs a way in.
   await mode(page, "design");
   await drop(page, "dns", "aws_route53_record", 700, 120);
   await testDesign(page);
-  await results.getByRole("button", { name: "Accept this warning…" }).first().click();
+  await results.locator(".test-row-head").filter({ hasText: "Undocumented" }).click();
+  await results.getByTestId("more-about").locator("> summary").click();
+  await results.getByRole("button", { name: "Accept this warning…" }).click();
   await results.getByLabel("Your name").fill("Ada");
   await results.getByLabel("Why is it fine?").fill("Our own job copies the rows.");
   await results.getByRole("button", { name: "Accept warning" }).click();
-  await results.getByText("accepted by Ada").first().waitFor();
-  await results.getByRole("button", { name: "Open connection" }).click();
+  await results.getByText("Ada accepted this warning").waitFor();
+  await results.getByRole("button", { name: "Change this arrow" }).click();
   await dialog.getByRole("button", { name: "Withdraw" }).waitFor();
   await look("a warning that was accepted");
   await page.keyboard.press("Escape");
 
-  // ---- a template: the settings of its parts, Workload, and the menus
+  // ---- a template: the settings of its parts, Traffic and limits, and the menus
   await mode(page, "design");
   await page.getByTestId("template-picker").selectOption("three-tier-vpc");
   await dialog.waitFor();
@@ -178,6 +183,18 @@ export async function everyScreen(page, look) {
   await settings.getByLabel("Repository").fill("owner/name");
   await settings.getByRole("button", { name: "Link app", exact: true }).click();
   await look("an app that is linked");
+  if (await page.getByTestId("show-network").getAttribute("aria-pressed") === "false") await page.getByTestId("show-network").click();
+  await select(page, "aws_vpc.main");
+  await look("the settings of a VPC");
+  await select(page, "aws_subnet.public_a");
+  const range = settings.getByLabel("Address range"), zone = settings.getByLabel("Availability Zone"), was = [await range.inputValue(), await zone.inputValue()];
+  await range.fill("10.99.0.0/8");
+  await zone.selectOption({ label: "Another zone…" });
+  await settings.getByLabel("Zone code").fill("mars-1a");
+  await settings.getByTestId("part-problem").nth(1).waitFor();
+  await look("the settings of a subnet with a range and a zone that can't be");
+  await range.fill(was[0]);
+  await zone.selectOption(was[1]);
   const parts = [];
   for (const [id, name] of [["aws_network_acl", "a network ACL"], ["aws_route_table", "a route table"], ["aws_security_group", "a security group"]]) {
     parts.push(await drop(page, "network_boundary", id, 40, 40));
@@ -185,15 +202,18 @@ export async function everyScreen(page, look) {
     await settings.getByRole("button", { name: /^Add a (rule|route)$/ }).first().click();
     await look(`the settings of ${name}`);
   }
-  // A rule and a route without addresses are refused.
-  await page.locator(".toolbar-test-action").click();
-  await page.getByTestId("test-failure").waitFor();
-  await look("a design the server refuses");
+  // A rule and a route without addresses are something to fix.
+  await testDesign(page);
+  await openAll(results);
+  await look("things to fix, one of them in the settings");
+  await during(page, { "**/test": json({ error_code: "invalid_placement", message: "invalid placement (1 violation(s)): [PLACE-SUBNET-ONE-VPC] aws_subnet.private_a: a subnet belongs to one VPC, and this one is in none" }, 422) }, async () => {
+    await page.locator(".toolbar-test-action").click();
+    await page.getByTestId("test-failure").waitFor();
+    await openAll(results);
+    await look("a design the server refuses");
+  });
   await mode(page, "design");
   for (const part of parts) { await select(page, part); await settings.getByRole("button", { name: "Delete this service" }).click(); }
-  await openWorkload(page, "targets");
-  await drawer.getByRole("button", { name: "+ Another region" }).click();
-  await look("the targets with one more region");
   await openWorkload(page, "traffic");
   await drawer.getByRole("button", { name: "+ Add a traffic path" }).click();
   await openAll(drawer);
@@ -204,16 +224,35 @@ export async function everyScreen(page, look) {
   await look("a traffic path with its first step");
   await drawer.getByRole("button", { name: "Done", exact: true }).click();
   await drawer.getByRole("button", { name: /^Remove traffic path/ }).last().click();
-  await page.getByLabel("Close workload").click();
+  await page.getByLabel("Close traffic and limits").click();
   await page.getByTestId("more-tools").click();
   await look("the More menu");
   await page.keyboard.press("Escape");
+  // The tools for one service and for several, with the keys.
+  const onDrawing = (id) => page.locator(`.react-flow__node[data-id="${id}"]`);
+  await onDrawing("aws_lb.web").focus();
+  await page.keyboard.press("Shift+F10");
+  await look("the menu of a service");
+  await page.keyboard.press("Escape");
+  await onDrawing("aws_eks_cluster.app").focus();
+  await page.keyboard.press("Shift+Enter");
+  await look("several services selected");
+  await page.keyboard.press("Shift+F10");
+  await look("the menu of several services");
+  await page.keyboard.press("Escape");
+  await page.getByTestId("parts-bar").getByRole("button", { name: "Duplicate" }).click();
+  await look("two copies, and the offer of their connections");
+  await page.getByTestId("undo-offer").getByRole("button", { name: "Undo" }).click();
+  await tool(page, "line-across");
+  await look("a line for the services to snap to");
+  await page.keyboard.press("Delete");
+  await projectOnTheDrawing(page, look);
   await tool(page, "canvas-json-toggle");
   await look("the design as JSON");
   await page.getByRole("button", { name: "Close JSON" }).click();
   await tool(page, "open-design");
   await dialog.getByLabel("Text").fill("not a design");
-  await dialog.getByRole("button", { name: "Open design" }).click();
+  await dialog.getByRole("button", { name: "Open", exact: true }).click();
   await dialog.getByRole("alert").waitFor();
   await look("opening a saved design");
   await page.keyboard.press("Escape");
@@ -231,26 +270,27 @@ export async function everyScreen(page, look) {
   await testDesign(page);
   await openAll(results);
   await look("the test results");
-  for (const answer of ["works", "could_not_check", "not_traffic", "blocked"]) {
+  for (const answer of ["works", "could_not_check", "blocked"]) {
     const row = results.locator(`.test-row[data-status="${answer}"]:not([data-open="true"]) .test-row-head`).first();
     if (!await row.count()) continue;
     await row.click();
     await openAll(results);
     await look(`a connection that reads ${answer}`);
   }
-  const other = results.locator(".test-row").filter({ has: page.locator(".other-uses") }).first();
-  for (const head of await results.locator(".test-row-head").all()) { if (await other.count()) break; await head.click(); }
-  await other.getByRole("button", { name: "Open connection" }).click();
+  const other = results.getByTestId("more-about").filter({ hasText: "Other uses of this arrow" });
+  for (const head of await results.locator('.test-row-head[aria-expanded="false"]').all()) { if (await other.count()) break; await head.click(); }
+  await openAll(results);
+  await other.getByRole("button", { name: "Change this arrow" }).click();
   await dialog.locator(".connection-explained[data-verdict]").waitFor();
   await openAll(dialog);
   await look("the card of a connection that works");
   await page.keyboard.press("Escape");
   await mode(page, "simulate");
-  await results.getByRole("button", { name: /^Follow / }).first().click();
+  await (await trafficAndLoad(page)).getByRole("button", { name: /^Follow / }).first().click();
   await page.getByTestId("traffic-player").waitFor();
   await look("following traffic");
   await page.getByLabel("Close traffic playback").click();
-  await page.getByTestId("open-flow-trace").click();
+  await checkOnePath(page);
   await page.getByTestId("flow-start").selectOption("internet");
   await page.getByTestId("flow-end").selectOption(server);
   await page.getByTestId("flow-find").click();
@@ -275,18 +315,27 @@ export async function everyScreen(page, look) {
   });
   await testDesign(page);
   await mode(page, "failure_lab");
-  const lab = page.getByTestId("failure-lab");
-  await lab.getByTestId("add-fault").click();
-  await lab.getByTestId("scenario-name").fill("Lose one");
-  await lab.getByTestId("save-scenario").click();
-  await page.getByRole("button", { name: "Edit Lose one" }).waitFor();
-  await page.locator('.react-flow__node[data-id="aws_lb.web"]').click();
-  await page.getByRole("button", { name: "Kill selected service" }).click();
-  await page.getByTestId("clear-result").waitFor({ timeout: 20000 });
-  await lab.getByTestId("rerun-all").click();
+  await look("See what breaks, before anything is tried");
+  await during(page, { "**/simulate": json({ error_code: "internal", message: "broken pipe" }, 500) }, async () => {
+    await page.getByTestId("failures").getByRole("button").first().click();
+    await page.getByText("Press the failure again.").waitFor();
+    await look("a failure that could not be tried");
+  });
+  const several = await breakTogether(page, ["Application Load Balancer stops"]);
+  await several.getByTestId("scenario-name").fill("Lose one");
+  await several.getByTestId("save-scenario").click();
+  await several.getByRole("button", { name: "Change Lose one" }).waitFor();
+  await several.getByTestId("rerun-all").click();
   await page.getByTestId("scenario-results").waitFor({ timeout: 20000 });
-  await openAll(page.locator(".failure-lab-column"));
+  const lab = await breakIt(page, "Application Load Balancer stops");
+  await moreAboutIt(page);
+  await openAll(lab);
   await look("what breaks");
+  await during(page, { "**/simulate": json({ error_code: "invalid_placement", message: "invalid placement (1 violation(s)): [PLACE-SUBNET-ONE-VPC] aws_subnet.private_a: a subnet belongs to one VPC, and this one is in none" }, 422) }, async () => {
+    await page.getByTestId("failures").getByRole("button").first().click();
+    await page.getByRole("button", { name: "Show what to fix" }).waitFor();
+    await look("a failure in a drawing that can't be built");
+  });
 
   // ---- Analyze and Report
   await during(page, {
@@ -336,18 +385,177 @@ export async function everyScreen(page, look) {
     await route.fulfill({ response, json: answer });
   } }, async () => {
     await testDesign(page);
-    await results.getByRole("button", { name: /^Show all / }).waitFor();
+    await (await trafficAndLoad(page)).getByRole("button", { name: /^Show all / }).waitFor();
     await look("the test of a large design");
   });
   await mode(page, "design");
   await tool(page, "open-design");
   await dialog.getByLabel("Text").fill(JSON.stringify({ schema_version: "1.0.0", name: "Orders", criticality: "tier2", regions: ["eu-west-1"], requirements: [{ id: "cost_optimisation", value: "minimize", priority: "preference", rank: 1 }] }));
-  await dialog.getByRole("button", { name: "Open design" }).click();
+  await dialog.getByRole("button", { name: "Open", exact: true }).click();
   await dialog.waitFor({ state: "detached" });
   await openWorkload(page, "targets");
   await drawer.getByTestId("other-requirements").waitFor();
   await look("a workload with other requirements");
+  await page.getByLabel("Close traffic and limits").click();
+  await vpcEndpoints(page, look);
 }
+
+// A VPC endpoint: the question, its settings with everything in them, and the offers beside an arrow.
+async function vpcEndpoints(page, look) {
+  const question = page.getByTestId("endpoint-dialog"), settings = page.locator(".inspector-panel"), endpoint = page.getByTestId("endpoint-settings"), dialog = page.getByRole("dialog");
+  await loadTemplate(page, "three-tier-vpc");
+  if (await page.getByTestId("show-network").getAttribute("aria-pressed") === "false") await page.getByTestId("show-network").click();
+  await select(page, "aws_vpc.main");
+  await openAll(settings);
+  await look("the settings of a VPC");
+  await during(page, { "**/canvas/endpoint-plan": fails }, async () => {
+    await page.getByTestId("box-endpoints").getByRole("button", { name: "+ VPC endpoint" }).click();
+    await question.getByRole("radio", { name: "S3", exact: true }).check();
+    await question.getByRole("button", { name: "Retry" }).waitFor();
+    await look("a VPC endpoint that could not be worked out");
+  });
+  await question.getByRole("button", { name: "Retry" }).click();
+  await question.locator(".primary-action:enabled").waitFor();
+  await look("which service should be reached privately");
+  await question.getByLabel("Search services").fill("zookeeper");
+  await question.getByText("Preflight knows no VPC endpoint for this.").waitFor();
+  await look("a service without a VPC endpoint");
+  await question.getByLabel("Search services").fill("s3");
+  await question.locator(".primary-action:enabled").waitFor();
+  await question.locator(".primary-action").click();
+  await endpoint.waitFor();
+  await endpoint.getByLabel("What it lets through").selectOption("own");
+  await endpoint.getByLabel("Policy, in JSON").fill("only reads");
+  await endpoint.getByText("This is not a policy in JSON").waitFor();
+  await openAll(settings);
+  await look("the settings of a gateway endpoint");
+  await settings.getByRole("button", { name: /^Unassign/ }).last().click();
+  await endpoint.getByRole("button", { name: "Fill in the rest" }).waitFor();
+  await look("a VPC endpoint that is not finished");
+  const files = await drop(page, "object_store", "aws_s3_bucket", 700, 40), app = await drop(page, "compute", "aws_instance", 200, 200);
+  if (await settings.getByTestId("configuration-subnets").locator(".resource-name").count() === 0) await settings.getByLabel("Assign Subnets").selectOption("aws_subnet.private_a"); // else it fell into one
+  await settings.getByLabel("Assign Security groups").selectOption("aws_security_group.app");
+  await page.getByLabel("Close service settings").click();
+  await tool(page, "arrange-canvas");
+  await page.waitForTimeout(600);
+  await connect(page, app, files);
+  await page.locator(`.react-flow__edge[data-id="${await page.locator(".react-flow__edge").last().getAttribute("data-id")}"]`).focus();
+  await page.keyboard.press("Enter");
+  await page.getByTestId("private-way").waitFor();
+  await openAll(dialog);
+  await look("an arrow whose call could be private");
+  await page.keyboard.press("Escape");
+  await openAsProject(page, REFUSED);
+  const network = page.getByTestId("show-network");
+  if (await network.getAttribute("aria-pressed") === "false") await network.click();
+  await select(page, "door");
+  await endpoint.getByRole("button", { name: "Put it right" }).waitFor();
+  await openAll(settings);
+  await look("a VPC endpoint that AWS refuses");
+}
+
+// The pages before a drawing: the list, the page that makes a project, and what stands there when that does not work.
+async function projects(page, look) {
+  const dialog = page.getByRole("dialog"), create = page.getByRole("button", { name: "Create project" });
+  await during(page, { "**/projects": json([]) }, async () => {
+    await page.goto(UI);
+    await create.waitFor();
+    await look("the first page, before any project");
+    await create.click();
+    await page.getByText("Choose a region.", { exact: true }).waitFor();
+    await openAll(page.locator(".new-project"));
+    await page.getByRole("button", { name: "Add another region" }).click();
+    await page.getByLabel("Region 2").selectOption("eu-west-2");
+    await page.getByLabel("Address range").last().fill("10.0.0.0/99");
+    await create.click();
+    await page.getByLabel("A template").check();
+    await page.getByLabel("Template", { exact: true }).selectOption("three-tier-vpc");
+    await look("a new project with everything to fill in, and what is wrong with it");
+    await page.getByRole("button", { name: "Open a file instead" }).click();
+    await look("opening a file as a new project");
+    await dialog.getByLabel("Text").fill(JSON.stringify({ canvas: { nodes: [], edges: [] } }));
+    await dialog.getByRole("button", { name: "Open", exact: true }).click();
+    await page.getByText("Your file does not say all of this.", { exact: false }).waitFor();
+    await look("a file that does not say its name");
+  });
+  await during(page, { "**/projects": fails }, async () => {
+    await page.goto(`${UI}/#/`);
+    await page.getByRole("button", { name: "Try again" }).waitFor();
+    await look("the projects, when the server does not answer");
+  });
+  const id = await project({ name: "A project with a rather long name, so that it takes more than a single line in the list", description: "For the walk" });
+  await page.getByRole("button", { name: "Try again" }).click();
+  await page.locator(`.project-card[href$="${id}"]`).waitFor();
+  await look("your projects");
+  await page.locator(".project-list > li").filter({ has: page.locator(`a[href$="${id}"]`) }).getByRole("button", { name: /^Delete / }).click();
+  await look("deleting a project");
+  await dialog.getByRole("button", { name: "Keep it" }).click();
+  await during(page, { "**/projects/*": fails }, async () => {
+    await workspaceOf(page, id);
+    await page.getByRole("button", { name: "Try again" }).waitFor();
+    await look("a project, when the server does not answer");
+  });
+  await workspaceOf(page, "not-there");
+  await page.getByRole("heading", { name: "This project is not there" }).waitFor();
+  await look("a project that is not there");
+  await savingGoesWrong(page, id, look);
+}
+
+// Every line about saving that a person has to answer.
+async function savingGoesWrong(page, id, look) {
+  const at = `${API}/projects/${id}`, notice = page.locator(".project-notice");
+  // Somebody else saves the project, or takes it away.
+  const elsewhere = async () => {
+    const { revision, content } = await (await fetch(at)).json();
+    await fetch(at, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ revision, content: { ...content, workload: { ...content.workload, description: `Changed at revision ${revision}` } } }) });
+  };
+  const back = () => page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await workspaceOf(page, id);
+  await page.getByTestId("project-menu").waitFor();
+  await page.route(`**/projects/${id}`, (route) => route.request().method() === "PUT" ? route.abort() : route.continue());
+  await drop(page, "compute", "aws_instance", 200, 160);
+  await page.locator('[data-testid="save-state"][data-state="waiting"]').waitFor();
+  await look("a project that is not saved yet");
+  await elsewhere();
+  await workspaceOf(page, id);
+  await page.getByTestId("notice-found").waitFor();
+  await look("changes that were never saved");
+  await notice.getByRole("button", { name: "Throw them away" }).click();
+  await drop(page, "compute", "aws_instance", 200, 160);
+  await elsewhere();
+  await page.unroute(`**/projects/${id}`); // only an answer to a save tells that the newer one is not its own
+  await back();
+  await page.getByTestId("notice-elsewhere").waitFor();
+  await look("a project that was changed in another window");
+  await notice.getByRole("button", { name: "Load that version" }).click();
+  await notice.waitFor({ state: "detached" });
+  await fetch(at, { method: "DELETE" });
+  await back();
+  await page.getByTestId("notice-gone").waitFor();
+  await look("a project that was deleted in another window");
+}
+
+// The menu under the name, and the details with another region.
+async function projectOnTheDrawing(page, look) {
+  const dialog = page.getByRole("dialog", { name: "Project details" });
+  await page.getByTestId("project-menu").click();
+  await look("the menu of the project");
+  await page.keyboard.press("Escape");
+  await tool(page, "project-details");
+  await look("the details of a project");
+  await dialog.getByLabel("Region", { exact: true }).selectOption("eu-west-3");
+  await dialog.getByTestId("region-move").waitFor();
+  await openAll(dialog);
+  await dialog.getByRole("button", { name: "Add another region" }).click();
+  await look("another region for a project");
+  await page.keyboard.press("Escape");
+}
+
+// The route table is in another VPC than the endpoint that names it.
+const box = (id, service_id, label, more) => ({ id, type: "network_boundary", service_id, label, capability: {}, ...more });
+const REFUSED = { nodes: [box("shop", "aws_vpc", "Shop network", { cidr_block: "10.0.0.0/16" }), box("other", "aws_vpc", "Other network", { cidr_block: "10.9.0.0/16" }), box("inside", "aws_subnet", "Private A", { cidr_block: "10.0.1.0/24" }),
+  box("routes", "aws_route_table", "Private routes"), box("door", "aws_vpc_endpoint", "S3, private", { service_settings: { service_name: "s3", vpc_endpoint_type: "Gateway" } })],
+edges: [["inside", "shop"], ["door", "other"], ["inside", "routes"], ["door", "routes"]].map(([from, to]) => ({ id: `${from}-${to}`, type: to === "routes" ? "depends_on" : "contained_in", from, to })) };
 
 // A new arrow, with the card still open.
 async function connectAndLook(page, from, to, look) {
@@ -391,7 +599,7 @@ async function preferences(page, look) {
     "**/settings/k6": json({ image: "mine/k6:1", defaultImage: "grafana/k6:2", isDefault: false, notes: [] }),
     "**/settings/llm": json({ settings: { baseUrl: "http://localhost:1/v1" }, kind: "local", destination: "This machine", defaultBaseUrl: "https://x/v1", keyEnvPrefix: "P_" }),
   }, async () => {
-    await page.getByTestId("open-settings").click();
+    await tool(page, "open-settings");
     await page.getByTestId("floci-mode-external").check();
     await page.getByTestId("floci-endpoint").fill("http://10.0.0.5:4566");
     await page.getByTestId("floci-test").click();

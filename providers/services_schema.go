@@ -22,6 +22,7 @@ type directoryIdentity struct {
 	ID         string   `yaml:"id"`
 	Name       string   `yaml:"name"`
 	AlsoCalled []string `yaml:"also_called"`
+	SearchedAs []string `yaml:"searched_as"` // words people look for it with, which are not its names: no quote rests on them
 	Role       string   `yaml:"role"`
 	// Availability is there when the provider has ended the service, will end it or has closed it to new customers.
 	Availability *availabilityFact `yaml:"availability"`
@@ -50,15 +51,22 @@ type serviceGroup struct {
 // addressesFile says which services are called at an address the provider runs, and every way there from a design. It is
 // one file because the ways are the same for every service.
 type addressesFile struct {
-	Port   *defaultPort `yaml:"port"`
-	Public []source     `yaml:"public"`
-	WayOut []source     `yaml:"way_out"`
+	Port   *documentedPort `yaml:"port"`
+	Public []source        `yaml:"public"`
+	WayOut []source        `yaml:"way_out"`
 	// The two kinds of private endpoint, calls that only an endpoint's own name reaches, and an endpoint's policy.
 	RouteEndpoint   []source `yaml:"route_endpoint"`
 	AddressEndpoint []source `yaml:"address_endpoint"`
 	OwnName         []source `yaml:"own_name"`
-	NameLookup      []source `yaml:"name_lookup"` // what names need in a network before they lead to an endpoint
+	NameLookup      []source `yaml:"name_lookup"`   // what names need in a network before they lead to an endpoint
+	OnePerTable     []source `yaml:"one_per_table"` // a route table takes one endpoint for a service
+	OnePerZone      []source `yaml:"one_per_zone"`  // an endpoint takes one subnet in a zone
 	Policy          []source `yaml:"policy"`
+	EndpointWords   *struct {
+		Called  string             `yaml:"called"`
+		Route   *endpointKindWords `yaml:"route"`
+		Address *endpointKindWords `yaml:"address"`
+	} `yaml:"endpoint_words"`
 	// EndpointNames is the page that lists every endpoint name, and what stands in front of a name there.
 	EndpointNames *endpointNames     `yaml:"endpoint_names"`
 	Services      []addressedService `yaml:"services"`
@@ -66,6 +74,13 @@ type addressesFile struct {
 	CallsFrom     []callsFrom        `yaml:"calls_from"`
 	MadeByCloud   []madeByCloud      `yaml:"made_by_provider"`
 	Outside       []outsideNetwork   `yaml:"outside_network"`
+}
+
+type endpointKindWords struct {
+	Called  string   `yaml:"called"`
+	Says    string   `yaml:"says"`
+	But     string   `yaml:"but"`
+	Sources []source `yaml:"sources"`
 }
 
 type endpointNames struct {
@@ -94,16 +109,25 @@ type namesOnPage struct {
 }
 
 type addressName struct {
-	Name          string   `yaml:"name"`
-	PublicAddress string   `yaml:"public_address"`
-	Page          string   `yaml:"page"` // lists the public address
-	Endpoints     []string `yaml:"endpoints"`
-	EndpointPage  string   `yaml:"endpoint_page"` // lists the endpoint name, when EndpointNames does not
-	OnlyFor       []string `yaml:"only_for"`
-	OwnNameOnly   []source `yaml:"own_name_only"`
-	NotEnough     *because `yaml:"not_enough"`
-	Checked       string   `yaml:"checked"`
-	Unconfirmed   string   `yaml:"unconfirmed"`
+	Name          string     `yaml:"name"`
+	PublicAddress string     `yaml:"public_address"`
+	Page          string     `yaml:"page"` // lists the public address
+	Endpoints     []string   `yaml:"endpoints"`
+	EndpointPage  string     `yaml:"endpoint_page"` // lists the endpoint name, when EndpointNames does not
+	OnlyFor       []string   `yaml:"only_for"`
+	OwnNameOnly   []source   `yaml:"own_name_only"`
+	NotEnough     *notEnough `yaml:"not_enough"`
+	Checked       string     `yaml:"checked"`
+	Unconfirmed   string     `yaml:"unconfirmed"`
+}
+
+// notEnough says what else a call needs. Service and Endpoint are that other service and the kind of endpoint the page
+// asks for there, when Preflight can check it.
+type notEnough struct {
+	Because  string   `yaml:"because"`
+	Service  string   `yaml:"service"`
+	Endpoint string   `yaml:"endpoint"`
+	Sources  []source `yaml:"sources"`
 }
 
 type because struct {
@@ -193,13 +217,13 @@ type settingValue struct {
 }
 
 type acceptRecord struct {
-	Traffic     string       `yaml:"traffic"`
-	When        *when        `yaml:"when"`
-	Conditions  []string     `yaml:"conditions"`
-	DefaultPort *defaultPort `yaml:"default_port"`
-	Except      []string     `yaml:"except"`
-	Because     string       `yaml:"because"` // only in accepts_from_named_callers
-	Sources     []source     `yaml:"sources"`
+	Traffic     string          `yaml:"traffic"`
+	When        *when           `yaml:"when"`
+	Conditions  []string        `yaml:"conditions"`
+	DefaultPort *documentedPort `yaml:"default_port"`
+	Except      []string        `yaml:"except"`
+	Because     string          `yaml:"because"` // only in accepts_from_named_callers
+	Sources     []source        `yaml:"sources"`
 }
 
 type optionalRecord struct {
@@ -210,7 +234,7 @@ type optionalRecord struct {
 	Sources []source `yaml:"sources"`
 }
 
-type defaultPort struct {
+type documentedPort struct {
 	Number  int      `yaml:"number"`
 	Sources []source `yaml:"sources"`
 }
@@ -233,7 +257,9 @@ type connectionFact struct {
 	// ConditionsFor are more conditions, for some of the other ends only.
 	ConditionsFor []endConditions `yaml:"conditions_for"`
 	Except        []string        `yaml:"except"`
-	Sources       []source        `yaml:"sources"`
+	// ExamplePort is the port the provider's own example uses. It is offered to a person and never assumed.
+	ExamplePort *documentedPort `yaml:"example_port"`
+	Sources     []source        `yaml:"sources"`
 }
 
 type endConditions struct {

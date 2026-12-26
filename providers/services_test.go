@@ -49,6 +49,8 @@ func TestReadmeExample(t *testing.T) {
 	worker, _ := cat.Service("example_worker")
 	if a := worker.Record.Address; a == nil || a.Port.Number != 443 || len(a.Names) != 2 || len(worker.Record.CallsFrom) != 2 || worker.Record.Connections[0].FromProvider == nil {
 		t.Errorf("example_worker: address %+v, calls from %+v", a, worker.Record.CallsFrom)
+	} else if e := a.Endpoint; e.Called != "private endpoint" || e.Route.Called != "route endpoint" || e.Route.Says == "" || e.Route.But == "" || e.Address.Says == "" || len(e.Address.Evidence) == 0 {
+		t.Errorf("what people read about its private endpoints: %+v", e)
 	}
 	for _, c := range []struct {
 		from, fromDeployment, to, purpose string
@@ -176,6 +178,7 @@ func TestLoadServices_RefusesMistakes(t *testing.T) {
 		{"a quote that does not name the other end", db, "quote: You can load data into a table from object storage.", "quote: You can load data into a table from files.", "no quote names example_store"},
 		{"open wording without saying so", db, "    maybe_also: [\"accepts:http\"]        # never \"possible\", but never warned about either\n", "", "a quote has open wording"},
 		{"a default port the quote does not give", db, "number: 5000", "number: 5001", "no quote for default_port contains the number 5001"},
+		{"an example port the quote does not give", db, "number: 8000", "number: 8001", "no quote for example_port contains the number 8001"},
 		{"a port that is not one", db, "number: 5000", "number: 0", "is not a port"},
 
 		{"administration only, by oversight", fw, "administration_only: true               # required when accepts has no application traffic, so it is never an oversight\n", "", "accepts lists no application traffic"},
@@ -229,6 +232,8 @@ func TestLoadServices_RefusesMistakes(t *testing.T) {
 		{"an address without its page", adr, "        page: https://docs.example.test/network/addresses\n        endpoints: [route, address] ", "        endpoints: [route, address] ", `page "" is not on docs.example.test`},
 		{"an unknown kind of endpoint", adr, "endpoints: [route, address] ", "endpoints: [route, gateway] ", "endpoints must be route or address"},
 		{"an own name for an endpoint that is not there", adr, "endpoints: [route, address] ", "endpoints: [route] ", "own_name_only is about an address endpoint"},
+		{"another service a call needs that nobody can check", adr, "          service: example_worker ", "          service: example_store ", `not_enough names the service "example_store", which is not in services`},
+		{"an endpoint the other service does not have", adr, "endpoints: [route, address] ", "endpoints: [address] ", `not_enough asks for an endpoint of kind "route", which example_worker does not have`},
 		{"a name for calls nobody wrote", adr, "only_for: [store_reader] ", "only_for: [store_writer] ", `only_for names "store_writer"`},
 		{"an address port the quote does not give", adr, "number: 443", "number: 444", "no quote contains the number 444"},
 		{"another name that is a name", adr, "other_names: [worker-admin] ", "other_names: [worker-files] ", `other_names repeats "worker-files"`},

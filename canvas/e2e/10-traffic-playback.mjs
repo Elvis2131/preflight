@@ -1,6 +1,6 @@
 // Drive the actual backend, then verify direction, pacing, stop markers and that
 // display-only traffic cards/edges never enter the saved assessment input.
-import { open, check, done, loadTemplate, mode, select, tool, testDesign, openWorkload } from "./lib.mjs";
+import { open, check, done, loadTemplate, mode, select, tool, testDesign, trafficAndLoad, openWorkload } from "./lib.mjs";
 
 const { page, close } = await open();
 const assessments = [];
@@ -16,6 +16,7 @@ const follow = async (journey) => {
   const response = page.waitForResponse((r) => r.url().endsWith("/simulate") && r.request().method() === "POST");
   await testDesign(page);
   const result = await (await response).json();
+  await trafficAndLoad(page);
   await page.locator(`[data-testid="follow-traffic"]${journey ? `[data-journey="${journey}"]` : ""}`).first().click();
   await page.getByTestId("traffic-player").waitFor();
   return result;
@@ -26,7 +27,7 @@ await loadTemplate(page, "three-tier-vpc");
 const original = await document();
 const result = await follow();
 await page.getByTestId("traffic-packet").first().waitFor();
-check("Test design checks the design, and Follow plays the first traffic path", result.flow_detail.find((f) => f.JourneyID === "web").Flows && await page.locator('[data-mode="simulate"]').getAttribute("class").then((s) => s.includes("active")));
+check("Test design checks the design, and Follow plays the first traffic path", result.flow_detail.find((f) => f.JourneyID === "web").Flows && await page.locator('[data-mode="simulate"]').getAttribute("aria-current") === "step");
 check("internet ingress has a visible source and directional edge", await page.locator('.react-flow__node[data-id="traffic-display:internet"]').count() === 1 && await page.locator('.react-flow__edge path[marker-end]').count() > 0);
 await page.getByLabel("Playback speed").selectOption("0.5");
 const moving1 = await packetDistance();
@@ -100,11 +101,12 @@ await page.getByRole("button", { name: "Close traffic playback" }).click();
 check("closing the player clears packets and retains the template's DNS diagram", await page.getByTestId("traffic-player").count() === 0 && await page.getByTestId("traffic-packet").count() === 0 && await page.locator('.react-flow__edge[data-id="traffic-display:dns-lookup"]').count() === 1);
 await page.getByTestId("test-results").getByRole("button", { name: "Set capacity" }).click();
 const capacityOfServer = page.getByTestId("capacity-aws_instance.simple").getByRole("textbox");
-check("the capacity action opens the editable workload", (await page.locator('[data-mode="design"]').getAttribute("class")).includes("active") && await capacityOfServer.isVisible());
+check("the capacity action opens the editable workload", (await page.locator('[data-mode="design"]').getAttribute("aria-current")) === "step" && await capacityOfServer.isVisible());
 await capacityOfServer.fill("100");
 check("and says they are out of date", (await page.getByTestId("results-stale").innerText()).trim() === "Design changed. Test again.");
-await mode(page, "simulate");
-check("editing the workload hides results for the previous inputs", await page.getByTestId("test-headline").count() === 0 && await page.locator(".test-row").count() === 0 && await page.getByTestId("results-stale").count() === 1);
+await testDesign(page);
+await trafficAndLoad(page);
+check("testing again answers for the changed numbers, not for the previous ones", await page.getByTestId("results-stale").count() === 0 && !(await page.getByTestId("test-results").innerText()).includes("Application capacity is not set"), await page.getByTestId("test-load").innerText());
 
 await mode(page, "design");
 await loadTemplate(page, "enterprise-aws-network");

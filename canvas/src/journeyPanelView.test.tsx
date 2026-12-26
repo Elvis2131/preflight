@@ -29,7 +29,7 @@ describe("component load (M12)", () => {
     expect(t).toContain("Load balancer");
     expect(t).toContain("80%");
     expect(t).toContain("Database: 800 req/s arriving, capacity not known.");
-    expect(t).toContain("Reason: no capacity is declared for Database. State it in the settings of the service, or in Workload for all of its kind");
+    expect(t).toContain("Reason: no capacity is declared for Database. State it in the settings of the service, or in Traffic and limits for all of its kind");
     expect(t).not.toMatch(/not_assessable|aws_db_instance|_rps/);
   });
   it("keeps the server's order", () => {
@@ -66,11 +66,6 @@ describe("component load (M12)", () => {
       expect(t).not.toContain("No component currently carries");
       expect(t).toContain("The load couldn't be worked out.");
     }
-  });
-  it("says to test the design or run a fault when neither has been done, and to test again when the design changed", () => {
-    expect(text({ flowDetail: null, load: null })).toContain("Test the design or run a fault to see whether this traffic gets through, and the load on each service.");
-    expect(text({ flowDetail: null, load: null, stale: true })).toContain("Design changed. Test again.");
-    expect(text({ flowDetail: null, load: null })).not.toContain("The load couldn't be worked out");
   });
   it("says for each journey why there is no load to show", () => {
     const [web] = journeys;
@@ -130,7 +125,7 @@ describe("flow result (M3)", () => {
   });
   it("shows a journey that stopped before its first hop (the server sends null hops)", () => {
     const t = text({ flowDetail: [flow({ Flows: false, BlockedAt: "lb", BlockedReason: "Blocked at lb: it is lost in this fault", Hops: null })] });
-    expect(t).toContain("Blocked at Load balancer: it is lost in this fault");
+    expect(t).toContain("Blocked at Load balancer: it is lost in this failure");
   });
   it("still shows a real deny as blocked, including from a server that never sends NotAssessable", () => {
     const t = text({ flowDetail: [flow({ Flows: false, BlockedAt: "fn", BlockedReason: "no rule matched", Hops: [hop({ Reason: "no rule matched" })] })] });

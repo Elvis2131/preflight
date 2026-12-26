@@ -4,7 +4,7 @@ import { connectionWords } from "./connectionWords";
 describe("the words for the server's answer about a connection", () => {
   it.each([
     ["works", "Works", "ok"],
-    ["makes_sense_network_not_checked", "Makes sense. Network not checked", "unknown"],
+    ["makes_sense_network_not_checked", "Couldn't check", "unknown"],
     ["blocked", "Blocked", "bad"],
     ["no_documented_way", "No documented way", "warn"],
     ["no_documented_path", "No documented way", "warn"],

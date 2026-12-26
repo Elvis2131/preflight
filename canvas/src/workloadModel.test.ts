@@ -4,7 +4,6 @@ import {
   forgetServices, inFormWords, namesOf, newPath, onDrawing, otherRequirements, pathGaps, pathName, pathTitle, percentProblem, refusedField, removeStep, RPO, RTO, secondsIn, target, typeCapacity,
   typeCapacityLabel, typeKey, unshownFields, withPath, withServiceCapacity, withStatedPort, withTarget, workloadToFormValue, type JourneyRow, type WorkloadFormValue,
 } from "./workloadModel";
-import { AWS_REGIONS } from "./awsRegions";
 import { NODE_TYPES } from "./goldenVocabulary";
 import { NUMERIC_REQUIREMENT_IDS, type Workload } from "./workloadTypes";
 import requirementSource from "../../core/workload.go?raw";
@@ -195,6 +194,7 @@ describe("a workload survives the form unchanged", () => {
   // Everything the contract allows, including what the form does not show and a field it has never heard of.
   const full = {
     schema_version: "1.7.0", name: "shop", criticality: "tier1", data_classification: "internal", regions: ["eu-west-1"],
+    description: "Sells tea", owner: "Team Green", network_ranges: [{ region: "eu-west-1", cidr: "10.0.0.0/12" }],
     compliance_profiles: [],
     requirements: [
       { id: "rpo_seconds", value: 0, priority: "hard" },
@@ -362,15 +362,6 @@ describe("targets", () => {
   });
 });
 
-describe("the region list", () => {
-  it("has the 34 regions of the page it was copied from, each once", () => {
-    const codes = AWS_REGIONS.flatMap((g) => g.regions.map((r) => r.code));
-    expect(codes).toHaveLength(34);
-    expect(new Set(codes).size).toBe(34);
-    for (const code of codes) expect(code).toMatch(/^[a-z]{2}-[a-z]+-\d$/);
-  });
-});
-
 // ---- Traffic paths ---------------------------------------------------------------------------------------------
 
 const drawn = drawnServices([
@@ -519,8 +510,8 @@ describe("a value the server refuses", () => {
     expect(refused('capacity "managed_database_rps" must be a number greater than 0 (got 0)')).toBe("What you entered for every database must be a number greater than 0 (got 0)");
     expect(refused('requirement "rpo_seconds" must be 0 or more (got -1)')).toBe("Data you can afford to lose (RPO) must be 0 or more (got -1)");
     expect(refused('journey "p-1": peak_rps must be a number, 0 or more (got -1)')).toBe("Traffic path Orders database to Sessions table: requests per second at peak must be a number, 0 or more (got -1)");
-    expect(refused("Key: 'Workload.Name' Error:Field validation for 'Name' failed on the 'required' tag\nKey: 'Workload.Regions' Error:Field validation for 'Regions' failed on the 'min' tag")).toBe("The workload needs a name and a region.");
-    expect(refused("Key: 'Workload.Regions' Error:Field validation for 'Regions' failed on the 'min' tag")).toBe("The workload needs a region.");
+    expect(refused("Key: 'Workload.Name' Error:Field validation for 'Name' failed on the 'required' tag\nKey: 'Workload.Regions' Error:Field validation for 'Regions' failed on the 'min' tag")).toBe("The project needs a name and a region.");
+    expect(refused("Key: 'Workload.Regions' Error:Field validation for 'Regions' failed on the 'min' tag")).toBe("The project needs a region.");
   });
 
   it("says where the form can be put right", () => {
@@ -531,7 +522,7 @@ describe("a value the server refuses", () => {
     expect(at('journey "p-1": peak_rps must be a number, 0 or more (got -1)')).toBe("paths");
     expect(at("Key: 'Workload.Regions' Error:Field validation for 'Regions' failed on the 'min' tag")).toBe("region");
     expect(at("Key: 'Workload.Name' Error:Field validation\nKey: 'Workload.Regions' Error:Field validation")).toBe("name");
-    expect(at("something new")).toBe("name");
+    expect(at("something new")).toBe("limits"); // the drawer; the name is not in it
   });
 
   it("is left alone when it is about something else", () => {

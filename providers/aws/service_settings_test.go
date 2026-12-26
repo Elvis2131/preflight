@@ -19,6 +19,8 @@ func TestServiceSettings(t *testing.T) {
 		"aws_db_instance":                   {{Key: "engine", SourceAttribute: "engine"}},
 		"aws_lb":                            {{Key: "load_balancer_type", SourceAttribute: "load_balancer_type", Default: "application", CanvasSizing: "load_balancer_type"}},
 		"aws_elasticache_replication_group": {{Key: "deployment", Always: "node_based"}, {Key: "engine", SourceAttribute: "engine", Default: "redis"}},
+		"aws_elasticache_serverless_cache":  {{Key: "deployment", Always: "serverless"}, {Key: "engine", SourceAttribute: "engine"}},
+		"aws_rds_cluster":                   {{Key: "engine", SourceAttribute: "engine"}},
 		"aws_lambda_function":               {{Key: "vpc_attached", SourceAttribute: "vpc_config.subnet_ids", TrueWhenListed: true, Default: "false", DefaultUnless: "capacity_provider_config"}},
 	}
 	reg, err := aws.Load()

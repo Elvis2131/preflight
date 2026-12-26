@@ -5,7 +5,7 @@ import type { CanvasNodeData } from "./types";
 // boxTitle.ts: the two lines at the top of a VPC or a subnet, for the box itself and for the arrows, which stay off
 // them. The name comes first: what else is said takes the room that is left.
 
-export const MARK_WORDS = { public: "public", private: "private", not_assessable: "public or private?" } as const;
+export const MARK_WORDS = { public: "public", private: "private", isolated: "isolated", not_assessable: "public or private?" } as const;
 
 const SIDE = 10, ICON = 24, GAP = 8;
 // The width of words, a little generous, because it is not measured.

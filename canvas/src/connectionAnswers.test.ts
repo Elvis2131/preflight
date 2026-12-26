@@ -8,7 +8,7 @@ const answer = (verdict: ConnectionVerdict | string, accepted_by?: string) => ({
 
 describe("what an arrow shows while drawing", () => {
   it("shows a warning, a refusal and a missing answer, and nothing else", () => {
-    expect(arrowMark(answer("no_documented_path"), "ready")).toMatchObject({ kind: "warning", text: "No documented way" });
+    expect(arrowMark(answer("no_documented_path"), "ready")).toMatchObject({ kind: "warning", text: "Undocumented", name: "No documented way" });
     expect(arrowMark(answer("not_supported"), "ready")).toMatchObject({ kind: "refused", text: "Not supported" });
     expect(arrowMark(answer("not_assessable"), "ready")).toEqual({ kind: "unchecked", text: "?", name: "Couldn't check" });
     expect(arrowMark(answer("possible"), "ready")).toBeUndefined();

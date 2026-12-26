@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode"
 )
 
 // RenderDOT (PC-81) converts an IR into Graphviz DOT source — deterministic, pure,
@@ -125,8 +126,15 @@ func dotQuoteID(id string) string { return dotQuote(dotEscape(id)) }
 
 // dotEscape escapes the two characters DOT's quoted-string grammar treats specially
 // (backslash, double-quote) — verified against Graphviz's own documented string
-// literal escaping (only \" and \\ need escaping inside a quoted ID), not guessed.
+// literal escaping (only \" and \\ need escaping inside a quoted ID), not guessed. A character that cannot be drawn, such
+// as one that was pasted along, would end the text there or make a picture nothing can open, so it is shown as one.
 func dotEscape(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if r < ' ' && r != '\t' && r != '\n' && r != '\r' || r == 0xFFFE || r == 0xFFFF {
+			return unicode.ReplacementChar
+		}
+		return r
+	}, s)
 	s = strings.ReplaceAll(s, `\`, `\\`)
 	s = strings.ReplaceAll(s, `"`, `\"`)
 	return s

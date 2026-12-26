@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Journey, SimulateResponse } from "./api";
-import { SimulationStatus } from "./SimulationStatus";
+import { CapacityNote, SimulationStatus } from "./SimulationStatus";
 
 // The shape an older server sends: no traffic, no baseline and no status on journeys.
 const result: SimulateResponse = {
@@ -9,14 +9,16 @@ const result: SimulateResponse = {
   verdict: { state: "assessed", value: "unaffected" },
   capacity: { state: "not_assessable", reason: 'capacity_unknown: "app_node_rps" was not declared in workload.yaml — CLAUDE.md §9' },
 };
-const render = (r = result, runKind: "baseline" | "fault" = "baseline") => renderToStaticMarkup(<SimulationStatus result={r} runKind={runKind} labelForNode={(id) => ({ db: "Private database", app: "Application" })[id] ?? id} onSetCapacity={() => {}} animationStep={null} />);
+const names = (id: string) => ({ db: "Private database", app: "Application" })[id] ?? id;
+const render = (r = result) => renderToStaticMarkup(<SimulationStatus result={r} labelForNode={names} animationStep={null} />);
+const capacityNote = (capacity: SimulateResponse["capacity"], noFault = false) => renderToStaticMarkup(<CapacityNote capacity={capacity} noFault={noFault} labelForNode={names} onSetCapacity={() => {}} />);
 const visibleText = (markup: string) => markup.replace(/<details[\s\S]*?<\/details>/g, "");
 
 // PC-161: baseline validity comes first; every word is the server's answer, never a client verdict.
 const flow = { state: "assessed" as const, value: "all_declared_journeys_flow" };
 const blocked = { state: "assessed" as const, value: "some_declared_journeys_blocked" };
 describe("baseline validity (PC-161)", () => {
-  const text = (r: SimulateResponse) => visibleText(render(r, "fault"));
+  const text = (r: SimulateResponse) => visibleText(render(r));
   it("says traffic flows before the fault and labels a journey the fault breaks", () => {
     const t = text({ ...result, baseline: { summary: flow, journeys: [
       { journey_id: "web", status: "flows_before_and_after" },
@@ -46,12 +48,11 @@ describe("baseline validity (PC-161)", () => {
     const unsure: SimulateResponse = { ...result,
       traffic: { state: "not_assessable", reason: `the declared journeys cannot be judged as a whole: whether web flowed before the fault could not be decided (${why})` },
       baseline: { summary: { state: "not_assessable", reason: `whether every declared journey flows without a fault is not known: web (${why})` }, journeys: [{ journey_id: "web", status: "not_assessable", baseline_reason: why }] } };
-    for (const [t, summary] of [[visibleText(render(unsure, "baseline")), "Traffic"], [text(unsure), "Traffic before the fault"]] as const) {
-      expect(t).toContain(`${summary} was not fully checked. Each traffic path is listed below.`);
-      expect(t.split("not modelled")).toHaveLength(2);
-      expect(t).not.toContain("Blocked at");
-      expect(t).not.toContain('data-tone="ok"');
-    }
+    const t = text(unsure);
+    expect(t).toContain("Traffic before the fault was not fully checked. Each traffic path is listed below.");
+    expect(t.split("not modelled")).toHaveLength(2);
+    expect(t).not.toContain("Blocked at");
+    expect(t).not.toContain('data-tone="ok"');
     expect(text(unsure)).toContain("Couldn&#x27;t check whether traffic still gets through.");
     expect(text(unsure)).toContain("The traffic paths that couldn&#x27;t be checked are listed below.");
   });
@@ -70,52 +71,10 @@ describe("baseline validity (PC-161)", () => {
   });
 });
 
-// M4: with no fault there is nothing to survive, so a no-fault run only says whether traffic flows.
-describe("a run with no fault", () => {
-  const noFault: SimulateResponse = { ...result, traffic: { state: "assessed", value: "all_journeys_flow" }, baseline: { summary: flow, journeys: [{ journey_id: "web", status: "flows_before_and_after" }] } };
-  const everything = (r: SimulateResponse) => render(r, "baseline");
-  it("says whether traffic flows, with no survival verdict, cascade or 'before the fault' text", () => {
-    const markup = everything(noFault);
-    expect(markup).toContain("Does traffic get through?");
-    expect(markup).toContain("Every traffic path gets through.");
-    expect(markup).toContain("web: gets through.");
-    expect(markup).toContain("With nothing broken");
-    // The whole markup, technical details included.
-    expect(markup).not.toMatch(/before the fault|still gets through|survive|cascade|Cut off|Affected:|Connections only|unaffected|verdict/i);
-  });
-  it("says a journey is blocked or could not be checked without calling it a result of a fault", () => {
-    const markup = visibleText(everything({ ...noFault, baseline: { summary: blocked, journeys: [
-      { journey_id: "api", status: "already_blocked", baseline_blocked_at: "app", baseline_reason: "no rule matched" },
-      { journey_id: "data", status: "not_assessable", baseline_reason: "no route table" },
-    ] } }));
-    expect(markup).toContain("Some traffic paths do not get through.");
-    expect(markup).toContain("api: does not get through. Blocked at Application: no rule matched");
-    expect(markup).toContain("data: could not be checked. no route table");
-    expect(markup).not.toMatch(/fault(?! injected)/);
-  });
-  it("against an older server that sends no baseline, says it is unknown and never that it flows", () => {
-    const markup = visibleText(everything(result));
-    expect(markup).toContain("The server did not say whether traffic gets through.");
-    expect(markup).toContain('data-tone="unknown"');
-    expect(markup).not.toMatch(/: gets through|every traffic path|data-tone="ok"/i);
-    expect(visibleText(everything({ ...result, journeys: [{ entry_point: "lb", target: "db", survives: true }] }))).not.toContain("Private database");
-  });
-  it("still names a data store that nothing connects to", () => {
-    expect(visibleText(everything({ ...noFault, journeys: [{ entry_point: "lb", target: "db", survives: false, status: "never_connected" }] }))).toContain("No entry point leads to: Private database");
-  });
-  it("explains missing capacity without exposing internal text", () => {
-    const markup = render();
-    expect(visibleText(markup)).toContain("With nothing broken");
-    expect(visibleText(markup)).toContain("Application capacity is not set");
-    expect(visibleText(markup)).not.toMatch(/CLAUDE\.md|workload\.yaml|capacity_unknown|severed_paths/);
-    expect(markup).toContain("CLAUDE.md §9"); // Original evidence remains available.
-  });
-});
-
 // M1/M2: what happened to traffic is the headline; the structural answer is about connections only.
 describe("the result of a fault", () => {
   const journey = (target: string, status?: Journey["status"], survives = status === "survives"): Journey => ({ entry_point: "lb", target, survives, ...(status ? { status } : {}) });
-  const text = (r: SimulateResponse) => visibleText(render(r, "fault"));
+  const text = (r: SimulateResponse) => visibleText(render(r));
   const flowed: SimulateResponse = { ...result, baseline: { summary: flow, journeys: [{ journey_id: "web", status: "broken_by_fault", after_fault_blocked_at: "db" }] } };
 
   it("leads with the traffic answer even when no connection is lost", () => {
@@ -189,23 +148,32 @@ describe("the result of a fault", () => {
 
 describe("simulation result presentation", () => {
   it("retains unknown states rather than presenting a successful verdict", () => {
-    const markup = visibleText(render({ ...result, verdict: { state: "not_assessable", reason: "Unmapped service" }, capacity: { state: "not_assessable", reason: "Unsupported assessment" } }, "fault"));
-    expect(markup).toContain("Connections only: Couldn&#x27;t check. Unmapped service");
-    expect(markup).toContain("Capacity couldn&#x27;t be checked");
-    expect(markup).not.toContain("Set capacity");
+    expect(visibleText(render({ ...result, verdict: { state: "not_assessable", reason: "Unmapped service" } }))).toContain("Connections only: Couldn&#x27;t check. Unmapped service");
+    const note = capacityNote({ state: "not_assessable", reason: "Unsupported assessment" });
+    expect(note).toContain("Capacity couldn&#x27;t be checked");
+    expect(note).not.toContain("Set capacity");
+  });
+  it("explains missing capacity without exposing internal text", () => {
+    for (const noFault of [true, false]) {
+      expect(capacityNote(result.capacity, noFault)).toContain("Application capacity is not set");
+      expect(capacityNote(result.capacity, noFault)).not.toMatch(/CLAUDE\.md|workload\.yaml|capacity_unknown|severed_paths/);
+    }
+    expect(visibleText(render())).not.toMatch(/CLAUDE\.md|workload\.yaml|capacity_unknown|severed_paths/);
+    expect(render()).toContain("CLAUDE.md §9"); // Original evidence remains available.
   });
   it("says which component's capacity is missing when some are declared", () => {
-    const markup = visibleText(render({ ...result, capacity: { state: "not_assessable", reason: 'capacity_unknown: no capacity is declared for app' } }, "fault"));
-    expect(markup).toContain("Application capacity is not known: no capacity is declared for Application.");
-    expect(markup).toContain("Set capacity");
+    const note = capacityNote({ state: "not_assessable", reason: 'capacity_unknown: no capacity is declared for app' });
+    expect(note).toContain("Application capacity is not known: no capacity is declared for Application.");
+    expect(note).toContain("Set capacity");
   });
   it("labels affected resources by name and preserves explicit zero capacity", () => {
-    const markup = visibleText(render({ ...result, verdict: { state: "assessed", value: "degraded" }, capacity: { state: "assessed", value: 0 }, severed_paths: ["db"], cascade: ["app", "db"] }, "fault"));
+    const markup = visibleText(render({ ...result, verdict: { state: "assessed", value: "degraded" }, severed_paths: ["db"], cascade: ["app", "db"] }));
     expect(markup).toContain("Connections only: Some data stores lose their connection.");
     expect(markup).toContain("With the fault");
     expect(markup).toContain("Cut off: Private database");
     expect(markup).toContain("Affected: Application, Private database");
-    expect(markup).toContain("0 requests/second");
-    expect(markup).not.toContain("Application capacity is not set");
+    const zero = capacityNote({ state: "assessed", value: 0 });
+    expect(zero).toContain("Surviving application capacity: 0 requests/second");
+    expect(zero).not.toContain("Application capacity is not set");
   });
 });

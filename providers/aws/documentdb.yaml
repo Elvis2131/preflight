@@ -1,0 +1,17 @@
+# Amazon DocumentDB -> managed_database, for its network only: it stands in the subnets of its subnet group, behind the
+# security groups of the cluster. Developer Guide (fetched 2026-12-26), "Managing Amazon DocumentDB subnet groups": "A DB
+# subnet group is a collection of subnets that you create in a VPC that you then designate for your clusters." "Creating an
+# Amazon DocumentDB cluster": "To connect to Amazon DocumentDB, you must enable inbound connections on port 27017 (or the
+# port of your choice) for your cluster's security group."
+#
+# Whether it can have a public address is not said here, because no page read so far settles it.
+resource_type: aws_docdb_cluster
+node_type: managed_database
+capability_level: REQUEST_SIMULATION
+local_coverage_unprobed: no probe has asked the local lab for a DocumentDB cluster
+
+unresolved_matters:
+  - attribute: db_subnet_group_name
+    affects: placement
+  - attribute: vpc_security_group_ids
+    affects: security_groups
