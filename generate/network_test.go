@@ -197,8 +197,8 @@ func TestGenerate_FallbackVariablesDoNotCollide(t *testing.T) {
 }
 
 // TestGenerate_Route53Record_StatedArgs: a record's name and type are literals when the
-// design states them and deploy-time variables when it does not; zone_id, ttl and
-// records are never in the design, so they are always variables.
+// design states them. Both templates lead the name to a load balancer, so what it answers with and its type are in the drawing;
+// zone_id never is.
 func TestGenerate_Route53Record_StatedArgs(t *testing.T) {
 	registry, err := awsprovider.Load()
 	if err != nil {
@@ -209,8 +209,8 @@ func TestGenerate_Route53Record_StatedArgs(t *testing.T) {
 		literals       []string
 		vars           []string
 	}{
-		{"simple-aws-network", "simple", []string{`name    = "app.example.com"`, `type    = "A"`}, []string{"zone_id", "ttl", "records"}},
-		{"three-tier-vpc", "app", nil, []string{"zone_id", "name", "type", "ttl", "records"}},
+		{"simple-aws-network", "simple", []string{`name    = "app.example.com"`, `type    = "A"`, "aws_lb.simple.dns_name"}, []string{"zone_id", "evaluate_target_health"}},
+		{"three-tier-vpc", "app", []string{"aws_lb.web.dns_name"}, []string{"zone_id", "name", "evaluate_target_health"}},
 	} {
 		t.Run(tc.template, func(t *testing.T) {
 			tpl, err := templates.Load(tc.template)
@@ -227,7 +227,7 @@ func TestGenerate_Route53Record_StatedArgs(t *testing.T) {
 					t.Errorf("main.tf lacks %s", l)
 				}
 			}
-			for _, arg := range []string{"zone_id", "name", "type", "ttl", "records"} {
+			for _, arg := range []string{"zone_id", "name", "type", "ttl", "records", "evaluate_target_health"} {
 				v := "aws_route53_record_" + tc.name + "_" + arg
 				want := false
 				for _, a := range tc.vars {

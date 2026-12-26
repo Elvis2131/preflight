@@ -165,6 +165,9 @@ var networkStructure = map[string]structure{
 	"aws_subnet": func(c *structCtx, n core.CanvasNode, name string, res *hclwrite.Body) {
 		vpcID(c, n, res)
 		placement(c, n, res)
+		if tables := c.outgoing(n, core.EdgeTypeDependsOn, "aws_route_table"); len(tables) > 1 {
+			c.stillNeeds(n, "one route table. The drawing gives it "+c.names(tables)+", and a subnet uses one at a time")
+		}
 	},
 	"aws_internet_gateway": func(c *structCtx, n core.CanvasNode, name string, res *hclwrite.Body) {
 		vpcID(c, n, res)
@@ -178,6 +181,11 @@ var networkStructure = map[string]structure{
 			c.ref(blk, fmt.Sprintf("%s.route_%d", c.addrs[n.ID], i), routeTargetArg[c.nodes[r.Target].ServiceID], r.Target)
 		}
 		for _, subnet := range c.incoming(n, core.EdgeTypeDependsOn, "aws_subnet") {
+			// "A subnet can only be associated with one route table at a time" (Amazon VPC User Guide, subnet-route-tables.html,
+			// fetched 2026-12-26). Two are two answers, so neither is written.
+			if len(c.outgoing(c.nodes[subnet], core.EdgeTypeDependsOn, "aws_route_table")) > 1 {
+				continue
+			}
 			an := name + "_" + resourceName(subnet, "aws_subnet")
 			assoc := c.companion("aws_route_table_association", an)
 			c.ref(assoc, "aws_route_table_association."+an, "subnet_id", subnet)

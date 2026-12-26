@@ -46,7 +46,7 @@ func loadBalancer(c *structCtx, n core.CanvasNode, _ string, res *hclwrite.Body)
 		c.functionTarget(n, to.targets[0], group)
 		return
 	}
-	port := c.targetPort(n, to.targets)
+	port := c.targetPort(n, to)
 	c.portAndProtocol(g, owner, "target_port", "target_protocol", port, to.typ, "its targets listen on", "its targets speak")
 	if vpc := c.vpcOf(n); vpc != "" {
 		c.ref(g, owner, "vpc_id", vpc)
@@ -238,13 +238,22 @@ func (c *structCtx) listenerPort(n core.CanvasNode) portAnswer {
 	if only {
 		return portAnswer{port: in[0]}
 	}
-	return portAnswer{why: fmt.Sprintf("its security group %s lets in %s", c.names(groups), portList(in))}
+	why := fmt.Sprintf("its security group %s lets in %s", c.names(groups), portList(in))
+	if len(in) > 1 && !slices.Contains(in, anyPort) {
+		why += ". The code has one listener, so add one for each other port you use"
+	}
+	return portAnswer{why: why}
 }
+
+// signIn are the ports a person signs in to a server on: "TCP 6 22 (SSH)" and "TCP 6 3389 (RDP)" (Amazon EC2 User Guide,
+// security-group-rules-reference.html, fetched 2026-12-26). A load balancer that speaks HTTP sends nothing there, so such a port
+// is no answer.
+var signIn = map[int]string{22: "SSH", 3389: "Remote Desktop"}
 
 // targetPort is the port the targets listen on: what their security groups let in from the load balancer. A rule that
 // names the security group of the load balancer says it best. Rules by address count when there is none, and only those
 // that hold a subnet of the load balancer.
-func (c *structCtx) targetPort(n core.CanvasNode, targets []string) portAnswer {
+func (c *structCtx) targetPort(n core.CanvasNode, to passing) portAnswer {
 	from := c.outgoing(n, core.EdgeTypeDependsOn, "aws_security_group")
 	subnets := c.outgoing(n, core.EdgeTypeContainedIn, "aws_subnet")
 	byGroup := func(r core.CanvasSecurityGroupRule) bool { return slices.Contains(from, r.SourceSecurityGroup) }
@@ -256,7 +265,7 @@ func (c *structCtx) targetPort(n core.CanvasNode, targets []string) portAnswer {
 	var ports []int
 	var why []string
 	clear := true
-	for _, t := range targets {
+	for _, t := range to.targets {
 		groups := c.outgoing(c.nodes[t], core.EdgeTypeDependsOn, "aws_security_group")
 		rules := c.inbound(groups, byGroup)
 		if len(rules) == 0 {
@@ -269,7 +278,11 @@ func (c *structCtx) targetPort(n core.CanvasNode, targets []string) portAnswer {
 				ports = append(ports, p)
 			}
 		}
-		why = append(why, fmt.Sprintf("%s lets it in on %s", c.name(t), portList(in)))
+		says := fmt.Sprintf("%s lets it in on %s", c.name(t), portList(in))
+		if only && signIn[in[0]] != "" && !slices.Contains(to.typ.Protocols, "TCP") {
+			clear, says = false, says+", which is for signing in with "+signIn[in[0]]+", and on no other"
+		}
+		why = append(why, says)
 	}
 	if clear && len(ports) == 1 {
 		return portAnswer{port: ports[0]}

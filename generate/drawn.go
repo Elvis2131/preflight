@@ -56,7 +56,8 @@ var ofOneVPC = []string{"aws_security_group", "aws_network_acl", "aws_route_tabl
 //
 // A security group, a network ACL and a route table each belong to one VPC. "You can assign a security group to resources
 // created in the same VPC as the security group" (docs.aws.amazon.com/vpc/latest/userguide/vpc-security-groups.html). "You
-// can also create a custom network ACL for your VPC" (vpc-network-acls.html). "Custom route table—A route table that you
+// can use the default network ACL for your VPC, or you can create a custom network ACL for your VPC with rules similar to your
+// security group rules." (vpc-network-acls.html) "Custom route table—A route table that you
 // create for your VPC" (RouteTables.html). All fetched 2026-12-26. A rule may name a group of another VPC when the two are
 // joined, so a rule counts only for a group that has no place of its own.
 func (c *structCtx) vpcsOf(n core.CanvasNode) []string {
@@ -149,8 +150,10 @@ func (c *structCtx) tiedTo(id string) []string {
 	return out
 }
 
-// name is what the person called a part. names lists several, with the address range where two have the same name.
-func (c *structCtx) name(id string) string { return cmp.Or(strings.TrimSpace(c.nodes[id].Label), id) }
+// name is what the person called a part, on one line. names lists several, with the address range where two have the same name.
+func (c *structCtx) name(id string) string {
+	return cmp.Or(strings.Join(strings.Fields(c.nodes[id].Label), " "), id)
+}
 
 func (c *structCtx) names(ids []string) string {
 	count := map[string]int{}

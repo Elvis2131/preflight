@@ -3,13 +3,13 @@ package ingest
 import "preflight/core"
 
 // readForAnother are resource types with no mapping of their own because ingest reads them for what they say about
-// another resource: the targets of a load balancer, the size of a cluster, the role of an instance, what joins a VPC to
+// another resource, or that only let one through that is read from another: the targets of a load balancer, who may call a function, the size of a cluster, the role of an instance, what joins a VPC to
 // another network.
 var readForAnother = map[string]bool{
 	"aws_lb_target_group": true, "aws_lb_target_group_attachment": true, "aws_lb_listener": true, "aws_lb_listener_rule": true,
 	"aws_eks_node_group": true, "aws_eks_fargate_profile": true,
 	"aws_rds_cluster_instance": true, "aws_iam_instance_profile": true,
-	"aws_lambda_alias": true, "aws_kinesis_stream_consumer": true,
+	"aws_lambda_alias": true, "aws_kinesis_stream_consumer": true, "aws_lambda_permission": true,
 	"aws_vpn_gateway_route_propagation": true,
 }
 
@@ -36,7 +36,7 @@ func (r Result) NotChecked() []core.ResourceNotChecked {
 // introduction.html, fetched 2026-12-26). The instances of an Aurora cluster are not here: they do cost money.
 var partOfAnother = map[string]bool{
 	"aws_lb_target_group": true, "aws_lb_target_group_attachment": true, "aws_lb_listener": true, "aws_lb_listener_rule": true,
-	"aws_lambda_alias": true, "aws_vpn_gateway_route_propagation": true, "aws_iam_instance_profile": true,
+	"aws_lambda_alias": true, "aws_vpn_gateway_route_propagation": true, "aws_iam_instance_profile": true, "aws_lambda_permission": true,
 }
 
 // NotPriced lists every resource and module call of the bundle that has no counterpart in the IR and may cost money. It is

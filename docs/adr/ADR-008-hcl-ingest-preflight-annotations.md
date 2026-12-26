@@ -218,8 +218,7 @@ one resource for each box, so an ordinary web design came out as code that appli
 are written under the `# preflight:node` line of the box they belong to, and have no entry in `nodes`: they are not in the
 drawing.
 
-- **What the drawing says is written.** An arrow from a load balancer to an instance is one attachment. An Aurora cluster drawn
-  in subnets of two zones has one instance in each. A listener and a target group get their port from the inbound rules of the
+- **What the drawing says is written.** An arrow from a load balancer to an instance is one attachment. A listener and a target group get their port from the inbound rules of the
   security groups when those give exactly one, and are inputs when they do not. A load balancer and its targets in security
   groups that open two ports have two answers, so neither is written.
 - **What it does not say is an input, or is not written at all.** The image of an instance and the engine of a database are
@@ -244,3 +243,33 @@ the cluster, for any Terraform and not only for a bundle of its own. The other c
 that they came from is in `edges`. A size the design states and no argument can carry goes into the node's annotation as
 `sizing`, a list of `{key, value}` like `settings`. An argument wins over it.
 
+## Amendment 2026-12-26: what a check of the generated code found
+
+**Status:** Accepted. Extends §4 and §5, and changes one rule of the amendment above. `schema` stays `"preflight-bundle/1"`.
+
+**Why:** the generated code was read by someone who only had the drawing and AWS's pages. It applied, and in some places it did
+less than the drawing says without saying so, or it had a value nobody gave.
+
+**What changed:** the amendment above said that an Aurora cluster drawn in two zones has one instance in each. The drawing says in
+which zones the cluster may stand. It does not say how many instances it has, and each one costs money and decides what happens when
+a zone is lost. So the number is an input. The code spreads the instances over the drawn zones.
+
+**Decision:**
+
+- **An arrow from a queue to a function is the trigger**, an `aws_lambda_event_source_mapping`. For a table the trigger reads a
+  stream that the drawing does not have, so the export says that it is missing.
+- **A DNS name drawn to one load balancer is an alias to it.** Its type "A" is `derived`: the load balancer answers on IPv4 in every
+  drawing. A record of type CNAME gets the name of the load balancer instead. A name drawn to two load balancers leads to neither.
+- **What a role lacks is said.** The arrows of a function show which services it calls, and not what it may do there. That is no
+  policy, so none is written. The export names the services, and AWS's own managed policies where AWS has one for the job. The
+  names are cited data (`role_permissions` in `providers/aws/iam.yaml`).
+- **The last copy of a database is asked for.** Without a name for it, AWS refuses to delete the database, and Terraform stops
+  halfway through a destroy. An empty answer means that no copy is kept. Neither is a choice for Preflight.
+- **A port for signing in to a machine is not where a load balancer sends its visitors.** Port 22 and port 3389 are not taken
+  as the answer when the load balancer speaks HTTP.
+- **One place for one thing.** A subnet drawn with two route tables gets neither, and the export names both.
+- **What the provider refuses and the code cannot show is said.** A part with subnets in too few zones is valid code, and a local AWS
+  builds it. The export takes this from the design's own list of problems.
+
+**Reading it back:** a security group, a route table or an internet gateway that nothing uses may have no VPC. That makes answers about
+the network unknown (`affects: network`), and no longer answers about zones, which do not depend on it.

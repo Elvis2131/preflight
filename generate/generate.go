@@ -104,13 +104,14 @@ type emitter struct {
 }
 
 var emitters = map[string]emitter{
-	"aws_route53_record":  {inputs: []requiredInput{{Arg: "zone_id", Type: "string"}, {Arg: "name", Type: "string"}, {Arg: "type", Type: "string"}, {Arg: "ttl", Type: "number"}, {Arg: "records", Type: "list(string)"}}, rawArgs: []string{"name", "type"}},
+	"aws_route53_record":  {inputs: []requiredInput{{Arg: "zone_id", Type: "string"}, {Arg: "name", Type: "string"}}, rawArgs: []string{"name", "type"}, structure: dnsRecord},
 	"aws_lambda_function": {inputs: []requiredInput{{Arg: "function_name", Type: "string"}, {Arg: "filename", Type: "string"}, {Arg: "handler", Type: "string"}, {Arg: "runtime", Type: "string"}}, structure: serviceStructure["aws_lambda_function"]},
-	"aws_sqs_queue":       {inputs: []requiredInput{{Arg: "name", Type: "string"}}},
+	"aws_sqs_queue":       {inputs: []requiredInput{{Arg: "name", Type: "string"}}, structure: queueTriggers},
 	"aws_s3_bucket":       {lacks: bucketEvents},
 	"aws_dynamodb_table": {
 		inputs:      []requiredInput{{Arg: "name", Type: "string"}, {Arg: "hash_key", Type: "string"}, {Arg: "billing_mode", Type: "string"}},
 		blockInputs: map[string][]requiredInput{"attribute": {{Arg: "name", Shares: "hash_key"}, {Arg: "type", Type: "string"}}},
+		lacks:       tableEvents,
 	},
 
 	// Network primitives (network.go).
@@ -140,7 +141,7 @@ var emitters = map[string]emitter{
 	},
 	"aws_db_subnet_group":          {structure: serviceStructure["aws_db_subnet_group"]},
 	"aws_elasticache_subnet_group": {inputs: []requiredInput{{Arg: "name", Type: "string"}}, structure: serviceStructure["aws_elasticache_subnet_group"]},
-	"aws_iam_role":                 {rawArgs: []string{"assume_role_policy"}, structure: serviceStructure["aws_iam_role"], leaveOut: roleWithoutUsers},
+	"aws_iam_role":                 {rawArgs: []string{"assume_role_policy"}, structure: serviceStructure["aws_iam_role"], leaveOut: roleWithoutUsers, lacks: roleNeeds},
 }
 
 // Generate builds the bundle for doc. registry is the provider mapping registry the

@@ -19,35 +19,39 @@ func databaseCluster(c *structCtx, n core.CanvasNode, name string, res *hclwrite
 	grouped := c.databaseSubnets(n, name, res)
 	c.refList(res, owner, "vpc_security_group_ids", c.outgoing(n, core.EdgeTypeDependsOn, "aws_security_group"), false)
 
-	write := func(suffix string) *hclwrite.Body {
-		one := c.companionAt(c.freeAddress(typ + "." + name + suffix))
-		one.SetAttributeTraversal("cluster_identifier", idRef(owner))
-		one.SetAttributeTraversal("engine", attrRef(owner, "engine"))
-		if class := n.Sizing["instance_class"]; !blank(class) {
-			one.SetAttributeValue("instance_class", cty.StringVal(class))
-		} else {
-			one.SetAttributeTraversal("instance_class", varRef(varName(owner, "instance_class")))
-		}
-		if grouped { // "This must match the db_subnet_group_name of the attached aws_rds_cluster" (provider docs)
-			one.SetAttributeTraversal("db_subnet_group_name", attrRef(owner, "db_subnet_group_name"))
-		}
-		return one
+	lastCopy(c, n, res)
+	c.databaseRole(n)
+
+	// The drawing does not say how many instances there are, also when it has the cluster in two zones: "The DB subnet group that
+	// you choose for the DB cluster must cover at least two Availability Zones." (Aurora.CreateInstance.html, fetched 2026-12-26)
+	// So the number is asked for. Each instance is paid for.
+	count := varName(owner, "instance_count")
+	c.declare(count, "number", fmt.Sprintf("%s: how many instances the cluster has (not stated by the design — supplied at deploy time)", owner))
+	one := c.companionAt(c.freeAddress(typ + "." + name))
+	one.SetAttributeTraversal("count", varRef(count))
+	one.SetAttributeTraversal("cluster_identifier", idRef(owner))
+	one.SetAttributeTraversal("engine", attrRef(owner, "engine"))
+	if class := n.Sizing["instance_class"]; !blank(class) {
+		one.SetAttributeValue("instance_class", cty.StringVal(class))
+	} else {
+		class := varName(owner, "instance_class")
+		one.SetAttributeTraversal("instance_class", varRef(class))
+		c.declare(class, "string", fmt.Sprintf("%s: instance_class of its instances (not stated by the design — supplied at deploy time)", owner))
 	}
-	if blank(n.Sizing["instance_class"]) {
-		c.declare(varName(owner, "instance_class"), "string", fmt.Sprintf("%s: instance_class of its instances (not stated by the design — supplied at deploy time)", owner))
+	if grouped { // "This must match the db_subnet_group_name of the attached aws_rds_cluster" (provider docs)
+		one.SetAttributeTraversal("db_subnet_group_name", attrRef(owner, "db_subnet_group_name"))
 	}
-	places := c.zonesOf(n)
-	if len(places) == 0 {
-		// The drawing does not say how many. A number is not made up for it.
-		count := varName(owner, "instance_count")
-		c.declare(count, "number", fmt.Sprintf("%s: how many instances the cluster has (not stated by the design — supplied at deploy time)", owner))
-		write("").SetAttributeTraversal("count", varRef(count))
-		return
+	// They go to the zones the cluster is drawn in, one after the other, so that a second one is not beside the first.
+	var zones []hclwrite.Tokens
+	for _, subnet := range c.zonesOf(n) {
+		zones = append(zones, hclwrite.TokensForTraversal(attrRef(c.addrs[subnet], "availability_zone")))
 	}
-	// The drawing puts the cluster in these zones: one instance in each. The first is the writer, and a reader in another
-	// zone takes over from it.
-	for i, subnet := range places {
-		write(fmt.Sprintf("_%d", i+1)).SetAttributeTraversal("availability_zone", attrRef(c.addrs[subnet], "availability_zone"))
+	switch len(zones) {
+	case 0:
+	case 1:
+		one.SetAttributeRaw("availability_zone", zones[0])
+	default:
+		one.SetAttributeRaw("availability_zone", hclwrite.TokensForFunctionCall("element", hclwrite.TokensForTuple(zones), hclwrite.TokensForIdentifier("count.index")))
 	}
 }
 

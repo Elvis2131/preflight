@@ -1,0 +1,107 @@
+package generate
+
+import (
+	"slices"
+	"strings"
+
+	"preflight/core"
+)
+
+// What a role has to allow. The code writes who may use a role. What the role may do is not in a drawing, only what it is for:
+// the arrows of the services that use it. So no policy is written, and the export says what one is needed for.
+
+// work is what a service that uses a role does with it, by the drawing.
+type work struct {
+	calls    []string    // the parts it calls that let it in by the permissions of its role
+	policies [][2]string // what it does besides, and the policy AWS keeps for that
+}
+
+func (c *structCtx) workOf(user core.CanvasNode) work {
+	var w work
+	needs := c.registry[roleService].RolePermissions
+	if needs == nil {
+		return w
+	}
+	guarded := func(id string) bool {
+		for _, s := range needs.CallsTo {
+			if s.Service == c.nodes[id].ServiceID {
+				return true
+			}
+		}
+		return false
+	}
+	call := func(id string) {
+		if name := c.name(id); guarded(id) && !contains(w.calls, name) {
+			w.calls = append(w.calls, name)
+		}
+	}
+	policy := func(what, name string) {
+		if p := [2]string{what, name}; !slices.Contains(w.policies, p) {
+			w.policies = append(w.policies, p)
+		}
+	}
+	for _, p := range needs.Policies {
+		if p.Service == user.ServiceID && p.InNetwork && user.ServiceSettings["vpc_attached"] == "true" {
+			policy("stands in a network", p.Policy)
+		}
+	}
+	for _, e := range c.edges {
+		switch {
+		case !carriesData(e.Type):
+		case e.From == user.ID:
+			call(e.To)
+		case e.To == user.ID:
+			from, started := c.nodes[e.From], false
+			for _, p := range needs.Policies {
+				if p.Service == user.ServiceID && p.Reads == from.ServiceID && p.Reads != "" && c.startsFunction(from, e) {
+					policy("reads "+c.name(from.ID), p.Policy)
+					started = true
+				}
+			}
+			// An arrow shows where data goes. What stands in a queue, a table or a bucket goes to who asks for it.
+			if !started && (e.Purpose != core.PurposeEvent || from.Type == core.NodeTypeQueueStream) {
+				call(from.ID)
+			}
+		}
+	}
+	return w
+}
+
+// roleNeeds is what the role in the code still lacks. "By default, users and roles have no permissions." (Amazon S3 User Guide,
+// security-iam.html, fetched 2026-12-26)
+func roleNeeds(c *structCtx, n core.CanvasNode) string {
+	var says []string
+	for _, e := range c.edges {
+		if e.To != n.ID || e.Type != core.EdgeTypeAuthenticatesVia {
+			continue
+		}
+		name, w := c.name(e.From), c.workOf(c.nodes[e.From])
+		if len(w.calls) > 0 {
+			says = append(says, name+" uses "+listOf(w.calls, "and"))
+		}
+		for _, p := range w.policies {
+			says = append(says, name+" "+p[0]+", which the AWS policy "+p[1]+" allows")
+		}
+	}
+	if len(says) == 0 {
+		return ""
+	}
+	return "permissions. The code says who may use this role, and not yet what they may do. " + strings.Join(slices.Compact(says), ". ")
+}
+
+// forTheRole is a sentence for the person who gives a function a role of their own, or "".
+func (c *structCtx) forTheRole(user core.CanvasNode) string {
+	w := c.workOf(user)
+	var allow []string
+	if len(w.calls) > 0 {
+		allow = append(allow, "use "+listOf(w.calls, "and"))
+	}
+	for _, p := range w.policies {
+		what := strings.Replace(strings.Replace(p[0], "reads ", "read ", 1), "stands ", "stand ", 1)
+		allow = append(allow, what+", as the AWS policy "+p[1]+" does")
+	}
+	if len(allow) == 0 {
+		return ""
+	}
+	return " It has to let the function " + strings.Join(allow, ", and ") + "."
+}

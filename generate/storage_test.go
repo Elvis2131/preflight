@@ -9,7 +9,7 @@ import (
 	awsprovider "preflight/providers/aws"
 )
 
-// A bucket is one resource with nothing to fill in. What it tells other services about its files is a resource of its own that
+// A bucket is one resource with nothing to fill in. The role that uses it needs a permission, and that is said of the role. What it tells other services about its files is a resource of its own that
 // the drawing has no events for, so the export names it.
 func TestGenerate_ABucketIsWritten_AndItsEventsAreNamed(t *testing.T) {
 	registry, err := awsprovider.Load()
@@ -28,7 +28,7 @@ func TestGenerate_ABucketIsWritten_AndItsEventsAreNamed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if main := string(b.Files["main.tf"]); !strings.Contains(main, `resource "aws_s3_bucket" "files" {`) || len(b.Unsupported)+len(b.Incomplete) != 0 {
+	if main := string(b.Files["main.tf"]); !strings.Contains(main, `resource "aws_s3_bucket" "files" {`) || len(b.Unsupported) != 0 || len(b.Incomplete) != 1 || !strings.Contains(reasons(b.Incomplete)["role"], "Orders uses Invoices") {
 		t.Fatalf("left out %+v, incomplete %+v:\n%s", b.Unsupported, b.Incomplete, main)
 	}
 	if v := string(b.Files["variables.tf"]); strings.Contains(v, "aws_s3_bucket") {
@@ -50,7 +50,7 @@ func TestGenerate_ABucketIsWritten_AndItsEventsAreNamed(t *testing.T) {
 			t.Fatal(err)
 		}
 		to := map[string]string{"fn": "Orders", "jobs": "Jobs"}[e.To]
-		if len(b.Incomplete) != 1 || b.Incomplete[0].NodeID != "files" || !strings.Contains(b.Incomplete[0].Reason, "tells "+to) {
+		if len(b.Incomplete) != 2 || !strings.Contains(reasons(b.Incomplete)["files"], "tells "+to) {
 			t.Errorf("%s: incomplete = %+v; want the bucket, and that nothing tells %s", what, b.Incomplete, to)
 		}
 	}

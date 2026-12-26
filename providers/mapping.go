@@ -521,7 +521,9 @@ type ResourceMapping struct {
 	AlwaysEncrypted *AlwaysEncryptedMapping `yaml:"always_encrypted,omitempty"`
 	// TrustedBy lists the services that can use a role of this type.
 	TrustedBy []TrustedService `yaml:"trusted_by,omitempty"`
-	Edge      *EdgeMapping     `yaml:"edge,omitempty"`
+	// RolePermissions is for the generator (role_permissions.go).
+	RolePermissions *RolePermissions `yaml:"role_permissions,omitempty"`
+	Edge            *EdgeMapping     `yaml:"edge,omitempty"`
 
 	// StatesConnections is for a resource whose whole job is to join two services, such as a subscription. It produces
 	// neither a node nor an edge: the connection is checked, and nothing is simulated from it.
@@ -716,6 +718,9 @@ func (m ResourceMapping) validate() error {
 	if err := m.validateTrustedBy(); err != nil {
 		return err
 	}
+	if err := m.validateRolePermissions(); err != nil {
+		return err
+	}
 	if m.ReferenceEdgeType != "" {
 		switch m.ReferenceEdgeType {
 		case core.EdgeTypeDependsOn, core.EdgeTypeRoutesTo, core.EdgeTypeReadsWrites,
@@ -891,7 +896,7 @@ func (r Registry) Lookup(resourceType string) (ResourceMapping, bool) {
 
 func validAffects(a string) bool {
 	switch a {
-	case core.AffectsPlacement, core.AffectsZone, core.AffectsSecurityGroups, core.AffectsSGRules, core.AffectsRouting,
+	case core.AffectsPlacement, core.AffectsNetwork, core.AffectsZone, core.AffectsSecurityGroups, core.AffectsSGRules, core.AffectsRouting,
 		core.AffectsRoutes, core.AffectsNACL, core.AffectsTierLabel, core.AffectsExposure, core.AffectsCost, core.AffectsResourcePolicy,
 		core.AffectsInternetAccess, core.AffectsServiceEndpoint:
 		return true

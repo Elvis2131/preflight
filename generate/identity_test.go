@@ -347,6 +347,11 @@ func TestGenerate_AServiceItCannotWriteIsNamed(t *testing.T) {
 // reingest generates doc's bundle, applies edit to its main.tf, and reads it back as Terraform.
 func reingest(t *testing.T, doc core.CanvasDocument, registry providers.Registry, edit func(string) string) *core.IR {
 	t.Helper()
+	return reingested(t, doc, registry, edit).IR
+}
+
+func reingested(t *testing.T, doc core.CanvasDocument, registry providers.Registry, edit func(string) string) ingest.Result {
+	t.Helper()
 	b, err := generate.Generate(doc, registry)
 	if err != nil {
 		t.Fatal(err)
@@ -367,7 +372,7 @@ func reingest(t *testing.T, doc core.CanvasDocument, registry providers.Registry
 	if err != nil || res.IR == nil {
 		t.Fatalf("Ingest = %+v, %v", res.Insufficient, err)
 	}
-	return res.IR
+	return res
 }
 
 // serviceFacts is each node's service and settings, and each connection's ends and purpose, as one line each.

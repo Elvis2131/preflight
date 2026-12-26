@@ -86,12 +86,11 @@ func TestGenerate_WebTiers(t *testing.T) {
 		"aws_lb.load_balancer_13":                                    `load_balancer_type = "application" subnets = [aws_subnet.network_boundary_2.id, aws_subnet.network_boundary_6.id] security_groups = [aws_security_group.network_boundary_14.id] depends_on = [aws_internet_gateway.network_boundary_4]`,
 		"aws_lb_listener.load_balancer_13":                           `load_balancer_arn = aws_lb.load_balancer_13.arn port = 443 protocol = "HTTPS" ssl_policy = var.aws_lb_load_balancer_13_ssl_policy certificate_arn = var.aws_lb_load_balancer_13_certificate_arn default_action { type = "forward" target_group_arn = aws_lb_target_group.load_balancer_13.arn }`,
 		"aws_lb_target_group.load_balancer_13":                       `target_type = "instance" port = var.aws_lb_load_balancer_13_target_port protocol = var.aws_lb_load_balancer_13_target_protocol vpc_id = aws_vpc.network_boundary_1.id # A new one is made before the old one goes: AWS deletes none that the listener still uses. lifecycle { create_before_destroy = true }`,
-		"aws_rds_cluster.managed_database_19":                        `master_username = var.aws_rds_cluster_managed_database_19_master_username master_password = var.aws_rds_cluster_managed_database_19_master_password engine = "aurora-postgresql" db_subnet_group_name = aws_db_subnet_group.managed_database_19_subnets.name vpc_security_group_ids = [aws_security_group.network_boundary_20.id]`,
+		"aws_rds_cluster.managed_database_19":                        `master_username = var.aws_rds_cluster_managed_database_19_master_username master_password = var.aws_rds_cluster_managed_database_19_master_password engine = "aurora-postgresql" db_subnet_group_name = aws_db_subnet_group.managed_database_19_subnets.name vpc_security_group_ids = [aws_security_group.network_boundary_20.id] skip_final_snapshot = var.aws_rds_cluster_managed_database_19_final_snapshot_identifier == "" final_snapshot_identifier = var.aws_rds_cluster_managed_database_19_final_snapshot_identifier == "" ? null : var.aws_rds_cluster_managed_database_19_final_snapshot_identifier`,
 		"aws_db_subnet_group.managed_database_19_subnets":            `subnet_ids = [aws_subnet.network_boundary_7.id, aws_subnet.network_boundary_11.id]`,
 		"aws_lb_target_group_attachment.load_balancer_13_compute_15": `target_group_arn = aws_lb_target_group.load_balancer_13.arn target_id = aws_instance.compute_15.id`,
 		"aws_lb_target_group_attachment.load_balancer_13_compute_18": `target_group_arn = aws_lb_target_group.load_balancer_13.arn target_id = aws_instance.compute_18.id`,
-		"aws_rds_cluster_instance.managed_database_19_1":             `cluster_identifier = aws_rds_cluster.managed_database_19.id engine = aws_rds_cluster.managed_database_19.engine instance_class = var.aws_rds_cluster_managed_database_19_instance_class db_subnet_group_name = aws_rds_cluster.managed_database_19.db_subnet_group_name availability_zone = aws_subnet.network_boundary_7.availability_zone`,
-		"aws_rds_cluster_instance.managed_database_19_2":             `cluster_identifier = aws_rds_cluster.managed_database_19.id engine = aws_rds_cluster.managed_database_19.engine instance_class = var.aws_rds_cluster_managed_database_19_instance_class db_subnet_group_name = aws_rds_cluster.managed_database_19.db_subnet_group_name availability_zone = aws_subnet.network_boundary_11.availability_zone`,
+		"aws_rds_cluster_instance.managed_database_19":               `count = var.aws_rds_cluster_managed_database_19_instance_count cluster_identifier = aws_rds_cluster.managed_database_19.id engine = aws_rds_cluster.managed_database_19.engine instance_class = var.aws_rds_cluster_managed_database_19_instance_class db_subnet_group_name = aws_rds_cluster.managed_database_19.db_subnet_group_name availability_zone = element([aws_subnet.network_boundary_7.availability_zone, aws_subnet.network_boundary_11.availability_zone], count.index)`,
 	} {
 		if got := resource(b, address); got != want {
 			t.Errorf("%s:\n got %s\nwant %s", address, got, want)
@@ -262,43 +261,46 @@ func TestGenerate_AnInstanceIsWrittenAsDrawn(t *testing.T) {
 	}
 }
 
+// Two subnets are what AWS asks of every cluster: "The DB subnet group that you choose for the DB cluster must cover at least
+// two Availability Zones." (Aurora User Guide, Aurora.CreateInstance.html) So they do not say how many instances there are, and
+// the number is asked for. The zones of the drawing say where they go.
 func TestGenerate_HowManyInstancesAClusterHas(t *testing.T) {
 	db := func(sizing map[string]string) core.CanvasNode {
 		return webPart("db", "aws_rds_cluster", core.NodeTypeManagedDatabase, sizing)
-	}
-	count := func(b generate.Bundle) int {
-		return strings.Count(string(b.Files["main.tf"]), `resource "aws_rds_cluster_instance"`)
 	}
 	noZone := newWebDoc(db(nil)).join(core.EdgeTypeContainedIn, "db", "priv-a", "priv-b")
 	noZone.Nodes[4].AvailabilityZone = ""
 	group := newWebDoc(db(nil), webPart("group", "aws_db_subnet_group", core.NodeTypeNetworkBoundary, nil)).
 		join(core.EdgeTypeContainedIn, "group", "priv-a", "priv-b").join(core.EdgeTypeContainedIn, "db", "group")
+	const both = "availability_zone = element([aws_subnet.priv_a.availability_zone, aws_subnet.priv_b.availability_zone], count.index)"
 	for _, tc := range []struct {
-		name string
-		doc  *webDoc
-		want int
-		asks bool
+		name  string
+		doc   *webDoc
+		zones string
 	}{
-		{"two zones", newWebDoc(db(nil)).join(core.EdgeTypeContainedIn, "db", "priv-a", "priv-b"), 2, false},
-		{"two subnets in one zone", newWebDoc(db(nil)).join(core.EdgeTypeContainedIn, "db", "priv-a", "pub-a"), 1, false},
-		{"through a subnet group", group, 2, false},
-		{"a subnet without a zone", noZone, 1, true},
-		{"in no subnet", newWebDoc(db(nil)), 1, true},
+		{"two zones", newWebDoc(db(nil)).join(core.EdgeTypeContainedIn, "db", "priv-a", "priv-b"), both},
+		{"two subnets in one zone", newWebDoc(db(nil)).join(core.EdgeTypeContainedIn, "db", "priv-a", "pub-a"), "availability_zone = aws_subnet.priv_a.availability_zone"},
+		{"through a subnet group", group, both},
+		{"a subnet without a zone", noZone, ""},
+		{"in no subnet", newWebDoc(db(nil)), ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := bundleFor(t, tc.doc.CanvasDocument)
-			if got := count(b); got != tc.want {
-				t.Errorf("%d instances written, want %d:\n%s", got, tc.want, b.Files["main.tf"])
+			got := resource(b, "aws_rds_cluster_instance.db")
+			if n := strings.Count(string(b.Files["main.tf"]), `resource "aws_rds_cluster_instance"`); n != 1 || !strings.Contains(got, "count = var.aws_rds_cluster_db_instance_count") {
+				t.Errorf("%d resources, want one with the number as a question: %s", n, got)
 			}
-			asked := strings.Contains(string(b.Files["variables.tf"]), `variable "aws_rds_cluster_db_instance_count"`)
-			if asked != tc.asks || strings.Contains(resource(b, "aws_rds_cluster_instance.db"), "count = var.aws_rds_cluster_db_instance_count") != tc.asks {
-				t.Errorf("asks how many = %v, want %v", asked, tc.asks)
+			if !strings.Contains(string(b.Files["variables.tf"]), `variable "aws_rds_cluster_db_instance_count"`) {
+				t.Error("the number of instances is not asked for")
+			}
+			if !strings.Contains(got, tc.zones) || strings.Contains(got, "availability_zone") != (tc.zones != "") {
+				t.Errorf("the instances go to %s, want %q", got, tc.zones)
 			}
 		})
 	}
 
 	b := bundleFor(t, newWebDoc(db(map[string]string{"instance_class": "db.r6g.large", "storage_type": "aurora-iopt1"})).join(core.EdgeTypeContainedIn, "db", "priv-a").CanvasDocument)
-	if got := resource(b, "aws_rds_cluster_instance.db_1"); !strings.Contains(got, `instance_class = "db.r6g.large"`) || strings.Contains(string(b.Files["variables.tf"]), "instance_class") {
+	if got := resource(b, "aws_rds_cluster_instance.db"); !strings.Contains(got, `instance_class = "db.r6g.large"`) || strings.Contains(string(b.Files["variables.tf"]), "instance_class") {
 		t.Errorf("the class is stated, and the code has %s", got)
 	}
 	if !strings.Contains(resource(b, "aws_rds_cluster.db"), `storage_type = "aurora-iopt1"`) || len(b.Incomplete) != 0 {

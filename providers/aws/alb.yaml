@@ -117,7 +117,7 @@ load_balancing:
       quote: The default is a listener that accepts HTTP traffic on port 80.
       checked: "2026-12-26"
     - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/create-https-listener.html
-      quote: "--protocol HTTPS --port 443"
+      quote: "--protocol HTTPS [...] --port 443"
       checked: "2026-12-26"
     - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-listeners.html
       quote: >-

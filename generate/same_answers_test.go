@@ -65,7 +65,17 @@ func sameAnswers(t *testing.T, doc core.CanvasDocument, registry providers.Regis
 	if err != nil || drawn.IR == nil {
 		t.Fatalf("IngestCanvas = %+v, %v", drawn.Insufficient, err)
 	}
-	want, got := answers(t, drawn.IR, doc, cat), answers(t, reingest(t, doc, registry, nil), doc, cat)
+	code := reingested(t, doc, registry, nil)
+	want, got := answers(t, drawn.IR, doc, cat), answers(t, code.IR, doc, cat)
+	// Preflight wrote every resource of this code, so none of them is one it does not know.
+	if unknown := code.NotChecked(); len(unknown) > 0 {
+		t.Errorf("Preflight does not check what it wrote itself: %+v", unknown)
+	}
+	for _, r := range code.NotPriced() {
+		if r.Kind != "aws_rds_cluster_instance" { // these cost money, and Preflight says that it has no price for them
+			t.Errorf("Preflight has no price for what it wrote itself: %+v", r)
+		}
+	}
 	for question := range want {
 		if want[question] != got[question] {
 			t.Errorf("%s: the drawing and its code give two answers:\n%s", question, firstDifference(want[question], got[question]))
