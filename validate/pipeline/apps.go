@@ -77,7 +77,7 @@ func (a *AppsStage) coverage(resourceType string) providers.LocalCoverage {
 	if err != nil {
 		return providers.LocalAPIOnly // unknown is never claimed to work
 	}
-	if m, ok := reg[resourceType]; ok {
+	if m, ok := reg[resourceType]; ok && m.LocalCoverage != "" { // "" means that no probe has seen it
 		return m.LocalCoverage
 	}
 	return providers.LocalAPIOnly

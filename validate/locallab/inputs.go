@@ -22,6 +22,7 @@ import (
 
 	"github.com/hashicorp/hcl/v2/hclparse"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
+	"github.com/zclconf/go-cty/cty"
 )
 
 // StubZipName is the placeholder Lambda package the lab writes next to the bundle. It is
@@ -30,6 +31,9 @@ const StubZipName = "preflight-local-stub.zip"
 
 // localRoleARN is a role ARN in Floci's account. Floci does not check that it exists.
 const localRoleARN = "arn:aws:iam::" + FlociAccount + ":role/preflight-local"
+
+// localCertificateARN has the form of a certificate in Floci's account. There is none behind it.
+const localCertificateARN = "arn:aws:acm:us-east-1:" + FlociAccount + ":certificate/00000000-0000-0000-0000-000000000000"
 
 // FilledInput is one input variable the lab supplied, for the Result and the report.
 type FilledInput struct {
@@ -66,6 +70,18 @@ var localInputs = []localInput{
 	{"aws_db_instance", "password", str("preflight-local-only"), true},
 	{"aws_db_instance", "instance_class", str("db.t3.micro"), false},
 	{"aws_db_instance", "allocated_storage", num(20), false},
+	{"aws_rds_cluster", "engine", str("aurora-postgresql"), false},
+	{"aws_rds_cluster", "master_username", str("preflight"), false},
+	{"aws_rds_cluster", "master_password", str("preflight-local-only"), true},
+	{"aws_rds_cluster", "instance_class", str("db.t3.medium"), false},
+	{"aws_rds_cluster", "instance_count", num(1), false},
+	{"aws_instance", "ami", str("ami-12345678"), false}, // the image the probe starts (validate/locallab/probe)
+	{"aws_instance", "instance_type", str("t3.micro"), false},
+	{"aws_lb", "certificate_arn", str(localCertificateARN), false},
+	{"aws_lb", "listener_port", num(80), false},
+	{"aws_lb", "target_port", num(80), false},
+	{"aws_lb", "listener_protocol", str("HTTP"), false}, // BuildInputs asks a Network Load Balancer for TCP
+	{"aws_lb", "target_protocol", str("HTTP"), false},
 	{"aws_nat_gateway", "allocation_id", str(fixtureEIPPrefix), false}, // BuildInputs substitutes the indexed token
 	{"aws_route53_record", "zone_id", str(fixtureZone), false},
 	{"aws_elasticache_subnet_group", "name", named("preflight-"), false},
@@ -199,12 +215,44 @@ func requiredInputs(dir string) ([]declaredInput, error) {
 	return out, nil
 }
 
+// networkLoadBalancers are the addresses of the load balancers that pass on TCP connections, and speak no HTTP.
+func networkLoadBalancers(dir string) (map[string]bool, error) {
+	files, err := filepath.Glob(filepath.Join(dir, "*.tf"))
+	if err != nil {
+		return nil, err
+	}
+	p := hclparse.NewParser()
+	out := map[string]bool{}
+	for _, f := range files {
+		file, diags := p.ParseHCLFile(f)
+		if diags.HasErrors() {
+			return nil, fmt.Errorf("%s does not parse", filepath.Base(f))
+		}
+		body, ok := file.Body.(*hclsyntax.Body)
+		if !ok {
+			continue
+		}
+		for _, blk := range body.Blocks {
+			if a := blk.Body.Attributes["load_balancer_type"]; a != nil && blk.Type == "resource" && len(blk.Labels) == 2 {
+				if v, diags := a.Expr.Value(nil); !diags.HasErrors() && v.RawEquals(cty.StringVal("network")) {
+					out[blk.Labels[0]+"."+blk.Labels[1]] = true
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
 // BuildInputs decides a value for every required input the bundle declares. addresses is
 // the generator's node ID -> resource address map; it links each variable back to its
 // canvas node. It returns the .auto.tfvars contents, what was filled, and the variables
 // it had no value for. Pure: no I/O beyond reading the bundle directory.
 func BuildInputs(dir, region string, addresses map[string]string) (tfvars []byte, filled []FilledInput, missing []FilledInput, fx Fixtures, err error) {
 	inputs, err := requiredInputs(dir)
+	if err != nil {
+		return nil, nil, nil, fx, err
+	}
+	network, err := networkLoadBalancers(dir)
 	if err != nil {
 		return nil, nil, nil, fx, err
 	}
@@ -264,6 +312,8 @@ func BuildInputs(dir, region string, addresses map[string]string) (tfvars []byte
 		case arg == "zone_id" && o.resType == "aws_route53_record":
 			lit = fmt.Sprintf("%q", fixtureZone)
 			fx.Zone = true
+		case strings.HasSuffix(arg, "_protocol") && network[o.addr]:
+			lit = `"TCP"`
 		default:
 			lit = rule.value(o.name)
 		}
@@ -327,6 +377,7 @@ const teardownOverrideFileName = "zz_preflight_locallab_teardown_override.tf"
 // deletion protection. Floci is thrown away, so the local run turns them off.
 var teardownSettings = map[string][][2]string{
 	"aws_db_instance":    {{"skip_final_snapshot", "true"}, {"deletion_protection", "false"}},
+	"aws_rds_cluster":    {{"skip_final_snapshot", "true"}, {"deletion_protection", "false"}},
 	"aws_lb":             {{"enable_deletion_protection", "false"}},
 	"aws_dynamodb_table": {{"deletion_protection_enabled", "false"}},
 }

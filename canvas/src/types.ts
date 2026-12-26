@@ -188,7 +188,7 @@ export interface CanvasNodeData extends Record<string, unknown> {
   appBuild?: AppBuild;
   simState?: SimState;
   // localRun (PC-173) is the server-reported state of this box in the local environment.
-  localRun?: { state: "waiting" | "building" | "ready" | "failed"; message?: string };
+  localRun?: { state: "waiting" | "building" | "ready" | "failed" | "left_out" | "partly"; message?: string };
   journeyOnPath?: boolean;
   trafficStep?: number;
   trafficDimmed?: boolean;

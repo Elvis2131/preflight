@@ -315,10 +315,13 @@ func labApply(ctx context.Context, files map[string][]byte, o Options) (string, 
 		}
 	})
 	lab.ExternalEndpoint = o.ExternalEndpoint
-	_, err := lab.Up(ctx, generate.Bundle{Files: root, Addresses: o.Addresses})
+	res, err := lab.Up(ctx, generate.Bundle{Files: root, Addresses: o.Addresses})
 	bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
 	defer cancel()
 	_ = lab.Down(bg) // Down is safe after a failed Up and removes the container either way
+	if err == nil && len(res.LeftOut) > 0 {
+		return locallab.CodeLeftOut, leftOut(res.LeftOut), nil
+	}
 	if err == nil {
 		return "", "", nil
 	}
@@ -338,6 +341,12 @@ func (g *Gate) applyToFloci(ctx context.Context, files map[string][]byte, o Opti
 		apply = labApply
 	}
 	code, detail, err := apply(ctx, files, o)
+	if err == nil && code == locallab.CodeLeftOut {
+		// The rest was built, so nothing failed. What the local AWS did not create was not checked either.
+		said, answers, _ := strings.Cut(detail, "\n\n")
+		g.endWith(i, Step{Status: NotVerified, Detail: said, Output: trimmed(answers)}, time.Since(began))
+		return
+	}
 	if err == nil {
 		g.end(i, Passed, "", time.Since(began))
 		return

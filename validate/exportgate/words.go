@@ -91,3 +91,17 @@ func notBuilt(code, raw string) string {
 	}
 	return "The build did not get to an end."
 }
+
+// leftOut is what a build in a local AWS went on without: the sentences for a person, an empty line, and what the local AWS
+// answered.
+func leftOut(parts []locallab.LeftOut) string {
+	said := []string{"The code was built in a local AWS, but not all of it."}
+	var answers []string
+	for _, p := range parts {
+		said = append(said, p.Message)
+		if p.Detail != "" {
+			answers = append(answers, p.Detail)
+		}
+	}
+	return strings.Join(said, " ") + "\n\n" + strings.Join(answers, "\n\n")
+}

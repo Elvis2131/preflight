@@ -1186,7 +1186,7 @@ export interface TimelineStep {
   failures?: StepFailure[];
 }
 
-export interface NodeRunState { state: "waiting" | "building" | "ready" | "failed"; message?: string; failure?: StepFailure }
+export interface NodeRunState { state: "waiting" | "building" | "ready" | "failed" | "left_out" | "partly"; message?: string; failure?: StepFailure }
 
 export interface Timeline {
   generation: number;

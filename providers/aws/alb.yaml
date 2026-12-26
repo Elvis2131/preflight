@@ -36,6 +36,11 @@ capability_level: REQUEST_SIMULATION
 # PC-178. Observed by a probe against the pinned Floci; see validate/locallab/probe/coverage.json.
 # Probe: Floci stores the resource but carries no real traffic through it in the lab configuration (validate/locallab/probe).
 local_coverage: api_only
+untried_locally:
+  - {type: aws_lb_listener, name: its listener, why: no run has created one in the local AWS yet}
+  - {type: aws_lb_target_group, name: its target group, why: no run has created one in the local AWS yet}
+  - {type: aws_lb_target_group_attachment, name: the targets attached to it, why: no run has created one in the local AWS yet}
+  - {type: aws_lambda_permission, name: the permission to call its function, why: no run has created one in the local AWS yet}
 
 # Whether a request from the internet can address the load balancer. Elastic Load Balancing API Reference,
 # CreateLoadBalancer, Scheme (checked 2026-12-25): "The nodes of an Internet-facing load balancer have

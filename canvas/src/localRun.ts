@@ -57,4 +57,4 @@ export function finishedTransition(prev: RunStatus | undefined, next: RunStatus)
 }
 
 // Box colours: grey while waiting, an accent while building, green when ready, red when failed.
-export const NODE_STATE_LABEL = { waiting: "Waiting", building: "Building…", ready: "Running locally", failed: "Failed to build" } as const;
+export const NODE_STATE_LABEL = { waiting: "Waiting", building: "Building…", ready: "Running locally", failed: "Failed to build", left_out: "Not in the local environment", partly: "Partly running locally" } as const;

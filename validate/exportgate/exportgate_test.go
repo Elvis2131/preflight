@@ -132,6 +132,25 @@ func TestGate_NoCloudCredentialsReachAnyTool(t *testing.T) {
 	}
 }
 
+// What the local AWS did not create was not checked. That is not a failure of the code, and it is not a pass.
+func TestGate_WhatTheLocalAWSLeavesOutIsNotVerified(t *testing.T) {
+	parts := []locallab.LeftOut{
+		{Message: "Orders is not in the local environment. The local AWS did not create it.", Detail: "InvalidAction: CreateDBCluster"},
+		{Message: "Shop is not in the local environment, because Orders is not there."},
+	}
+	g, _ := Start(context.Background(), export(), Options{Runner: &fakeRunner{}, LookPath: found, Apply: func(context.Context, map[string][]byte, Options) (string, string, error) {
+		return locallab.CodeLeftOut, leftOut(parts), nil
+	}})
+	r := wait(t, g)
+	s := step(r, "floci-apply")
+	if !r.Passed || len(r.Unverified) != 1 || s.Status != NotVerified {
+		t.Fatalf("result = %+v, want one step that is not verified", r)
+	}
+	if want := "The code was built in a local AWS, but not all of it. " + parts[0].Message + " " + parts[1].Message; s.Detail != want || s.Output != parts[0].Detail {
+		t.Errorf("the step says %q with %q, want %q with %q", s.Detail, s.Output, want, parts[0].Detail)
+	}
+}
+
 func TestGate_AFailedStepBlocksTheExport_WithTheToolsOwnWords(t *testing.T) {
 	fr := &fakeRunner{fail: map[string]string{"terraform validate": "Error: Reference to undeclared resource\n  on main.tf line 3\npassword=hunter2hunter2"}}
 	g, _ := Start(context.Background(), export(), Options{Runner: fr, LookPath: found, Apply: okApply})

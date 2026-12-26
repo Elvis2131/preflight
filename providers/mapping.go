@@ -607,6 +607,8 @@ type ResourceMapping struct {
 	// LocalCoverageUnprobed stands in its place while no probe has seen the service, and says why. Nothing may then be
 	// claimed about it from a local run.
 	LocalCoverageUnprobed string `yaml:"local_coverage_unprobed,omitempty"`
+	// UntriedLocally are the resource types this service is written with that nobody has created in the local AWS yet.
+	UntriedLocally []UntriedLocally `yaml:"untried_locally,omitempty"`
 }
 
 // networkRoles: name_resolution is a DNS record, service_endpoint a private endpoint for a service of the provider.
@@ -784,6 +786,9 @@ func (m ResourceMapping) validate() error {
 		return err
 	}
 	if err := m.validateSizingLimits(); err != nil {
+		return err
+	}
+	if err := m.validateUntriedLocally(); err != nil {
 		return err
 	}
 	if w := m.Workers; w != nil {
