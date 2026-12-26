@@ -44,6 +44,9 @@ func (s search) unreadableACLRules(d *sketch, id string) []found {
 			if r.Action == "deny" || r.FromPort != 0 || r.ToPort != 0 { // to let everything in is nothing anybody said
 				fixed.FromPort, fixed.ToPort = readablePorts(r.FromPort, r.ToPort)
 			}
+			if meant, ok := meantRange(r.CIDRBlock); ok && rangeTrouble(r.CIDRBlock) != "" {
+				fixed.CIDRBlock = meant
+			}
 			if _, still := readNACLRule(rawACLRule(fixed)); still != "" {
 				u.gone++
 				text := name + " is taken out."
@@ -53,7 +56,14 @@ func (s search) unreadableACLRules(d *sketch, id string) []found {
 				u.said = append(u.said, text)
 				continue
 			}
-			u.said = append(u.said, fmt.Sprintf("%s is for %s.", name, crossing{protocol: r.Protocol, from: fixed.FromPort, to: fixed.ToPort}.portsWords()))
+			isFor := crossing{protocol: r.Protocol, from: fixed.FromPort, to: fixed.ToPort}.portsWords()
+			switch samePorts := r.FromPort == fixed.FromPort && r.ToPort == fixed.ToPort; {
+			case samePorts:
+				isFor = fixed.CIDRBlock
+			case r.CIDRBlock != fixed.CIDRBlock:
+				isFor = ruleWords(r.Direction, r.Protocol, fixed.FromPort, fixed.ToPort, fixed.CIDRBlock)
+			}
+			u.said = append(u.said, fmt.Sprintf("%s is for %s.", name, isFor))
 		}
 		if r.Number < NACLRuleNumberMin || r.Number > NACLRuleNumberMax {
 			u.wrong = append(u.wrong, fmt.Sprintf("the number %d is not from %d to %d", r.Number, NACLRuleNumberMin, NACLRuleNumberMax))
@@ -141,9 +151,14 @@ func (s search) unreadableProblem(d *sketch, id, kind string, u badRules, clean 
 	var needed []repair
 	if u.gone > 0 {
 		for _, missing := range s.traffic(after) {
-			if missing.About[0] == id {
-				needed = append(needed, missing.repairs[0])
+			if missing.About[0] != id {
+				continue
 			}
+			add := missing.repairs[0]
+			if missing.adds.apply != nil {
+				add = missing.adds
+			}
+			needed = append(needed, add)
 		}
 	}
 	apply := func(d *sketch) {

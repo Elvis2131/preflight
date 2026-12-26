@@ -49,6 +49,8 @@ type DeriveResponse struct {
 	Problems []core.DesignProblem `json:"problems"`
 	// FixAll puts all of it right at once. It is null when a problem that must be fixed has no fix.
 	FixAll *core.DesignFix `json:"fix_all" jsonschema:"nullable"`
+	// RuleHints asks about fields of network ACL rules that look like a slip. They are no problems, and forbid nothing.
+	RuleHints []core.RuleHint `json:"rule_hints"`
 	// Options answers the request's candidate: every arrow that could be drawn, the documented ones first.
 	Options []ConnectionOption `json:"options,omitempty"`
 	// OptionsNote is set when nothing an arrow between the two most likely means is documented, and says so in words. An
@@ -133,7 +135,7 @@ func DeriveCanvas(req DeriveRequest, accepted AcceptedRiskStore) (DeriveResponse
 	if err != nil {
 		return DeriveResponse{}, err
 	}
-	resp.Ranges = facts.CountAddresses(req.Canvas)
+	resp.Ranges, resp.RuleHints = facts.CountAddresses(req.Canvas), facts.RuleHints(req.Canvas)
 	if resp.Problems, resp.FixAll, err = designProblems(req.Canvas, req.Workload); err != nil {
 		return DeriveResponse{}, err
 	}
@@ -319,7 +321,7 @@ func DeriveCanvasHandler(accepted AcceptedRiskStore) http.HandlerFunc {
 func deriveCanvasAPI() map[string]any {
 	return map[string]any{"post": map[string]any{
 		"summary": "Facts about a design while it is being drawn",
-		"description": "Works on a half-drawn design and stores nothing. Returns each subnet's zone, region and public or private classification, and one answer per arrow: is this a connection the provider documents, and who opens it (ADR-009). problems is what the provider would refuse or what stops traffic, each with fixes that can be applied as they are. " +
+		"description": "Works on a half-drawn design and stores nothing. Returns each subnet's zone, region and public or private classification, and one answer per arrow: is this a connection the provider documents, and who opens it (ADR-009). problems is what the provider would refuse or what stops traffic, each with fixes that can be applied as they are. rule_hints asks about a port or an address range of a network ACL rule that looks like a typing slip, at its field; it is no problem and forbids nothing. " +
 			"An answer is possible, no_documented_path (a warning), not_supported (the provider says no), not_assessable (Preflight does not know) or not_traffic. It is the same answer an assessment gives. " +
 			"Give a candidate, two components of the canvas, to ask what an arrow between them could mean before it is drawn: options lists every connection type and purpose, the likely ones first, and options_note says in words when none of those is documented. An option can still be documented for a purpose somebody has to state.",
 		"requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": reflectSchema(DeriveRequest{})}}},

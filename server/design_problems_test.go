@@ -105,7 +105,7 @@ func TestProblems_OfTheFirstDesignAreFoundAtOnce(t *testing.T) {
 		{"gateway_place:config-7", `The NAT gateway "Internet Access" has no way to the internet from Private Subnet A`, "Move Internet Access to Public Subnet A", "", 0},
 		{"too_few_zones:managed_database-18", "Amazon Aurora needs subnets in 2 zones, and it has one", "Put Amazon Aurora in a second zone too", "connection-19", 0},
 		{"rule_unreadable:config-12", `The network ACL "Private" has a rule AWS would not take`, "Repair the rule", "connection-19", 0},
-		{"network_acl:config-6", `The network ACL "Public" stops 1 connection`, "Let the answers through", "connection-17", 0},
+		{"network_acl:config-6", `The network ACL "Public" stops 1 connection`, "Extend rule 10 to port 65535", "connection-17", 0},
 		{"no_security_group:compute-16", "Amazon EC2 has no security group", "Give Amazon EC2 a security group", "connection-17", 0},
 		{"security_group_out:config-15", `The security group "ELB" lets nothing out`, "Let traffic out to Amazon EC2", "connection-17", 0},
 	} {
@@ -382,7 +382,7 @@ func TestProblems_OneOfEachKind(t *testing.T) {
 		{"a network ACL that stops a request", func(s *sketch) { acl(s, "database-a", open("ingress", 10, 1024, 5000), open("egress", 10, 1, 65535)) }, "network_acl:acl", must, `The network ACL "acl" stops 1 connection`, "acl",
 			[]string{"Let this traffic through"}, true, nil},
 		{"a network ACL that stops the answers", func(s *sketch) { acl(s, "database-a", open("ingress", 10, 1, 65535), open("egress", 10, 1, 65000)) }, "network_acl:acl", must, `The network ACL "acl" stops 1 connection`, "acl",
-			[]string{"Let the answers through"}, true, nil},
+			[]string{"Extend rule 10 to port 65535"}, true, nil},
 		{"a service with no security group", func(s *sketch) { s.leave("server", "private-group") }, "no_security_group:server", must, "server has no security group", "server", []string{"Give server a security group"}, true, nil},
 		{"a security group that lets nothing in", func(s *sketch) {
 			s.node("database-group").SecurityGroupRules = closed(s.node("database-group").SecurityGroupRules[1])
