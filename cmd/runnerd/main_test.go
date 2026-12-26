@@ -49,6 +49,21 @@ func TestShutDown_ASecondSignalEndsItAtOnce(t *testing.T) {
 	}
 }
 
+// It ends also when the removal does not: that is what the second signal is for.
+func TestShutDown_ASecondSignalDoesNotWaitForARemovalThatHangs(t *testing.T) {
+	again := make(chan os.Signal, 1)
+	again <- os.Interrupt
+	start := time.Now()
+	shutDown(&http.Server{}, hanging{}, again) //nolint:gosec // it never listens
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("it took %s", d)
+	}
+}
+
+type hanging struct{}
+
+func (hanging) Close(context.Context) error { select {} }
+
 // Closing the terminal window of the runner sends SIGHUP, sometimes twice. It ends the runner as Ctrl-C does, with the environments
 // removed. Without somebody to receive it, it would end this test.
 func TestEndSignals_AClosedTerminalWindowRemovesTheEnvironmentsToo(t *testing.T) {

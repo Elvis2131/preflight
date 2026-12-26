@@ -417,7 +417,7 @@ func (s *Store) PushExportRepo(ctx context.Context, sessionID, id, repoAddr, bra
 	for k, v := range files {
 		text[k] = string(v)
 	}
-	resp, err := s.runnerReq(ctx, http.MethodPost, "/v1/local/export/push", map[string]any{"files": text, "repo": repoAddr, "branch": branch, "message": fmt.Sprintf("Infrastructure exported from Preflight (%s)", id)})
+	resp, err := s.runnerReqFor(ctx, runnerLong, http.MethodPost, "/v1/local/export/push", map[string]any{"files": text, "repo": repoAddr, "branch": branch, "message": fmt.Sprintf("Infrastructure exported from Preflight (%s)", id)})
 	if err != nil {
 		return err
 	}

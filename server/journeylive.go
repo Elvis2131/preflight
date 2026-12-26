@@ -196,7 +196,7 @@ func (s *Store) RunLiveJourneys(ctx context.Context, sessionID string, in LiveJo
 		staticBy[f.JourneyID] = f
 	}
 
-	resp, err := s.runnerReq(ctx, http.MethodPost, "/v1/local/sessions/"+sessionID+"/journeys", map[string]any{"journeys": asks})
+	resp, err := s.runnerReqFor(ctx, runnerLong, http.MethodPost, "/v1/local/sessions/"+sessionID+"/journeys", map[string]any{"journeys": asks})
 	if err != nil {
 		return LiveJourneysReport{}, err
 	}

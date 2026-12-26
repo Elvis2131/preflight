@@ -28,6 +28,18 @@ func RunAtTerminal(ctx context.Context, dir string, env []string, stdout, stderr
 	return run(exec.CommandContext(ctx, name, args...), dir, env, stdout, stderr)
 }
 
+// removalTime is how long taking away what was started may take when nothing is left of the time given for it.
+const removalTime = 20 * time.Second
+
+// Removal is the context for taking away what was started. That has to happen whatever else took too long or was cut off, so it
+// is ctx only while there is enough of it, and a short time of its own otherwise.
+func Removal(ctx context.Context) (context.Context, context.CancelFunc) {
+	if end, ok := ctx.Deadline(); ctx.Err() == nil && (!ok || time.Until(end) > removalTime) {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(context.WithoutCancel(ctx), removalTime)
+}
+
 func run(cmd *exec.Cmd, dir string, env []string, stdout, stderr io.Writer) error {
 	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr, cmd.WaitDelay = dir, env, stdout, stderr, drain
 	err := cmd.Run()

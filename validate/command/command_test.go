@@ -88,3 +88,22 @@ func TestRun_PassesTheFolderTheEnvironmentAndTheExitStatus(t *testing.T) {
 		t.Errorf("%q, %v", out, err)
 	}
 }
+
+func TestRemoval_HasTimeAlsoWhenNoneIsLeft(t *testing.T) {
+	over, cancel := context.WithCancel(context.Background())
+	cancel()
+	short, stop := context.WithTimeout(context.Background(), time.Second)
+	defer stop()
+	for name, ctx := range map[string]context.Context{"over": over, "nearly over": short} {
+		got, done := Removal(ctx)
+		if end, ok := got.Deadline(); got.Err() != nil || !ok || time.Until(end) < removalTime/2 {
+			t.Errorf("%s: %v", name, got)
+		}
+		done()
+	}
+	if got, done := Removal(context.Background()); got != context.Background() {
+		t.Error("a context without an end was replaced")
+	} else {
+		done()
+	}
+}

@@ -695,7 +695,9 @@ func (l *Lab) Down(ctx context.Context) error {
 	}
 	if container != "" {
 		// Removal of a container that never started is not an error worth reporting.
-		_ = l.Runner.Run(ctx, "", nil, io.Discard, "docker", "rm", "-f", container)
+		rctx, cancel := command.Removal(ctx)
+		_ = l.Runner.Run(rctx, "", nil, io.Discard, "docker", "rm", "-f", container)
+		cancel()
 	}
 	if dir != "" {
 		_ = os.RemoveAll(dir)

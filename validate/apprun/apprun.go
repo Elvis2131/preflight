@@ -392,6 +392,8 @@ func (r *Runtime) Stop(ctx context.Context) error {
 	containers, net, floci := r.containers, r.network, r.flociName
 	r.containers, r.network, r.flociName, r.proxyName = nil, "", "", ""
 	r.mu.Unlock()
+	ctx, cancel := command.Removal(ctx)
+	defer cancel()
 	var firstErr error
 	for _, c := range containers {
 		var out bytes.Buffer

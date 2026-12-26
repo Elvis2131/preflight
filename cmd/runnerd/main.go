@@ -188,21 +188,27 @@ func shutDown(srv *http.Server, runs closer, again <-chan os.Signal) {
 	log.Println("runnerd (P3): shutting down, and removing the local environments (press Ctrl-C again to leave them)")
 	ctx, cancel := context.WithTimeout(context.Background(), cleanUpTime)
 	defer cancel()
-	go func() {
-		for {
-			select {
-			case s := <-again:
-				if s == syscall.SIGHUP { // a closed terminal window can send it twice, and nobody pressed anything
-					continue
-				}
-				cancel()
-			case <-ctx.Done():
+	removed := make(chan error, 1)
+	go func() { removed <- runs.Close(ctx) }()
+	for wait := true; wait; {
+		select {
+		case err := <-removed:
+			if err != nil {
+				log.Printf("runnerd (P3): removing the local environments did not end well (%v); `docker ps` shows whether anything named preflight- is left", err)
 			}
+			wait = false
+		case s := <-again:
+			if s == syscall.SIGHUP { // a closed terminal window can send it twice, and nobody pressed anything
+				continue
+			}
+			cancel() // this ends the tools that are at work
+			select {
+			case <-removed:
+			case <-time.After(time.Second):
+			}
+			_ = srv.Close()
 			return
 		}
-	}()
-	if err := runs.Close(ctx); err != nil {
-		log.Printf("runnerd (P3): not everything of the local environments could be removed: %v", err)
 	}
 	sctx, done := context.WithTimeout(context.Background(), 5*time.Second)
 	defer done()
