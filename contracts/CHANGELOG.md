@@ -27,7 +27,8 @@ such rule. No repair widens the addresses of a rule or changes one that denies. 
 connections need it, and rules keep their numbers unless one has to go in front of another and no number is free there.
 
 **The `rule_unreadable` problem** of a network ACL completes an address that lacks its last numbers (`0.0.0/0` becomes
-`0.0.0.0/0`). It took the rule out before.
+`0.0.0.0/0`). It took the rule out before, and added what was missing without it in the same repair. The rule stays now, so what
+the network ACL still stops is a `network_acl` problem of its own beside it.
 
 The reason of a reply that gets through on only a part of its ports names the rule too. **No verdict changes.**
 
