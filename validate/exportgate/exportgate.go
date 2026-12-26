@@ -106,8 +106,10 @@ func (execRunner) Run(ctx context.Context, dir string, env []string, out io.Writ
 
 // Gate runs the steps in the background and can be read while it works.
 type Gate struct {
-	mu  sync.Mutex
-	res Result
+	mu   sync.Mutex
+	res  Result
+	stop context.CancelFunc
+	done chan struct{} // closed when everything it started is gone
 }
 
 // Snapshot returns the gate as it stands.
@@ -189,13 +191,15 @@ func Start(parent context.Context, files map[string][]byte, o Options) (*Gate, e
 	if o.RunID == "" {
 		o.RunID = fmt.Sprintf("export-%d", time.Now().UnixNano())
 	}
-	g := &Gate{}
-	ctx := context.WithoutCancel(parent)
+	ctx, stop := context.WithCancel(context.WithoutCancel(parent))
+	g := &Gate{stop: stop, done: make(chan struct{})}
 	cp := make(map[string][]byte, len(files))
 	for k, v := range files {
 		cp[k] = append([]byte(nil), v...)
 	}
 	go func() {
+		defer close(g.done)
+		defer stop()
 		defer g.finish()
 		g.run(ctx, cp, o)
 	}()
@@ -331,6 +335,9 @@ func labApply(ctx context.Context, files map[string][]byte, o Options) (string, 
 	})
 	lab.ExternalEndpoint = o.ExternalEndpoint
 	res, err := lab.Up(ctx, generate.Bundle{Files: root, Addresses: o.Addresses})
+	mu.Lock()
+	why := lastErr // of the build: clearing up says its own errors, and they are not about the code
+	mu.Unlock()
 	bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
 	defer cancel()
 	_ = lab.Down(bg) // Down is safe after a failed Up and removes the container either way
@@ -340,10 +347,8 @@ func labApply(ctx context.Context, files map[string][]byte, o Options) (string, 
 	if err == nil {
 		return "", "", nil
 	}
-	mu.Lock()
-	defer mu.Unlock()
-	if lastErr != nil {
-		return lastErr.Code, cmp.Or(lastErr.Output, lastErr.Detail), err
+	if why != nil {
+		return why.Code, cmp.Or(why.Output, why.Detail), err
 	}
 	return "", err.Error(), err
 }
@@ -382,12 +387,39 @@ type Registry struct {
 	gates map[string]*Gate
 	order []string
 	n     int
+	// closed: Preflight is being stopped, and nothing new starts.
+	closed bool
+}
+
+// Close stops every check that is running, with the tool and the container it started, and waits for that until ctx ends.
+func (r *Registry) Close(ctx context.Context) error {
+	r.mu.Lock()
+	r.closed = true
+	gates := make([]*Gate, 0, len(r.order))
+	for _, id := range r.order {
+		gates = append(gates, r.gates[id])
+	}
+	r.mu.Unlock()
+	for _, g := range gates {
+		g.stop()
+	}
+	for _, g := range gates {
+		select {
+		case <-g.done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return nil
 }
 
 // Begin starts a gate and files it under a new id; the oldest are forgotten after 8.
 func (r *Registry) Begin(ctx context.Context, files map[string][]byte, o Options) (string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.closed {
+		return "", errors.New("Preflight is being stopped")
+	}
 	if r.gates == nil {
 		r.gates = map[string]*Gate{}
 	}

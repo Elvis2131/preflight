@@ -239,7 +239,7 @@ func (s *Service) Stop(ctx context.Context, id string) error {
 	return err
 }
 
-// Close stops every session, all at the same time, and takes no new ones. It waits for them until ctx ends.
+// Close stops every session and the check of an export, all at the same time, and takes no new ones. It waits for them until ctx ends.
 func (s *Service) Close(ctx context.Context) error {
 	s.mu.Lock()
 	s.closed = true
@@ -248,8 +248,9 @@ func (s *Service) Close(ctx context.Context) error {
 		ids = append(ids, id)
 	}
 	s.mu.Unlock()
-	errs := make([]error, len(ids))
+	errs := make([]error, len(ids)+1)
 	var wg sync.WaitGroup
+	wg.Go(func() { errs[len(ids)] = s.exports.Close(ctx) })
 	for i, id := range ids {
 		wg.Go(func() { errs[i] = s.Stop(ctx, id) })
 	}

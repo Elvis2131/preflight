@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"preflight/validate"
 	"preflight/validate/locallab"
 )
 
@@ -239,6 +242,68 @@ func TestGate_TheLocalApplyDecidesBetweenFailedAndNotVerified(t *testing.T) {
 		if tc.want == NotVerified && len(r.Unverified) == 0 {
 			t.Errorf("%s: not listed as unverified", tc.code)
 		}
+	}
+}
+
+// The local AWS refuses a part, and then the clearing up goes wrong too. The first is about the code, and is what counts.
+func TestGate_ARefusedBuildStaysAFailure_WhenClearingUpFailsToo(t *testing.T) {
+	bin := t.TempDir()
+	refused := `{"type":"apply_errored","hook":{"resource":{"addr":"aws_vpc.main"}}}
+{"@level":"error","type":"diagnostic","diagnostic":{"severity":"error","summary":"creating EC2 VPC: InvalidVpcRange","detail":"","address":"aws_vpc.main"}}`
+	script := "#!/bin/sh\ncase \"$1\" in\n  version) echo '{\"terraform_version\":\"1.13.1\"}' ;;\n  apply) cat <<'EOF'\n" + refused + "\nEOF\n    exit 1 ;;\n  destroy) echo 'Error: it cannot be removed'; exit 1 ;;\nesac\n"
+	if err := os.WriteFile(filepath.Join(bin, "tofu"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	_, pinned, _ := strings.Cut(validate.FlociImage(), ":")
+	pinned, _, _ = strings.Cut(pinned, "@")
+	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			io.WriteString(w, `<GetCallerIdentityResponse><GetCallerIdentityResult><Account>`+locallab.FlociAccount+`</Account></GetCallerIdentityResult></GetCallerIdentityResponse>`)
+			return
+		}
+		io.WriteString(w, `{"version":"`+pinned+`"}`)
+	}))
+	defer local.Close()
+	files := map[string][]byte{"main.tf": []byte("resource \"aws_vpc\" \"main\" {\n  cidr_block = \"10.0.0.0/8\"\n}\n"), "providers.tf": []byte("provider \"aws\" {\n  region = \"us-east-1\"\n}\n")}
+	g, err := Start(context.Background(), files, Options{Runner: &fakeRunner{}, LookPath: found, ExternalEndpoint: local.URL, Addresses: map[string]string{"vpc": "aws_vpc.main"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := Result{}
+	for deadline := time.Now().Add(30 * time.Second); !r.Done && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		r = g.Snapshot()
+	}
+	if s := step(r, "floci-apply"); r.Passed || s.Status != Failed || !strings.Contains(s.Output, "InvalidVpcRange") {
+		t.Errorf("passed = %v, step = %+v; want a failure with the answer of the local AWS", r.Passed, s)
+	}
+}
+
+// Preflight is stopped in the middle of a check: the tool it runs is stopped, and its folder is gone.
+func TestRegistry_CloseStopsWhatRuns(t *testing.T) {
+	started, ended := make(chan struct{}), make(chan struct{})
+	reg := &Registry{}
+	if _, err := reg.Begin(context.Background(), export(), Options{Runner: &fakeRunner{}, LookPath: found, Apply: func(ctx context.Context, _ map[string][]byte, _ Options) (string, string, error) {
+		close(started)
+		<-ctx.Done()
+		close(ended)
+		return "", "", ctx.Err()
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := reg.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ended:
+	default:
+		t.Error("the check goes on after Preflight was stopped")
+	}
+	if _, err := reg.Begin(context.Background(), export(), Options{Runner: &fakeRunner{}, LookPath: found, Apply: okApply}); err == nil {
+		t.Error("a new check started while Preflight is being stopped")
 	}
 }
 
