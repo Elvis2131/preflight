@@ -117,6 +117,7 @@ check("closing it brings the answers back", (await page.locator(".tested-chip").
 await page.getByTestId("open-flow-trace").click();
 check("Check one path opens beside the drawing, ready to type", await page.getByTestId("flow-start").evaluate((e) => document.activeElement === e) && (await page.locator(".tested-chip").count()) === arrows);
 await page.getByLabel("Close check one path").click();
+await page.waitForFunction(() => document.activeElement?.getAttribute("data-testid") === "open-flow-trace", null, { timeout: 2000 }).catch(() => {}); // the focus moves after the panel is gone
 check("closing it goes back to the results and to the button", (await headline.count()) === 1 && await page.getByTestId("open-flow-trace").evaluate((e) => document.activeElement === e));
 
 // ---- after an edit ------------------------------------------------------------------------------------------
