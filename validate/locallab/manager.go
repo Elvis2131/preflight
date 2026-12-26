@@ -465,7 +465,7 @@ func (m *Manager) Close(ctx context.Context) error {
 	if late != nil {
 		m.mu.Lock()
 		m.removalsLocked()
-		m.hurry() // no time is left for OpenTofu; the containers still go
+		m.hurry() // no time is left for the apps to end by themselves; the containers still go
 		m.mu.Unlock()
 		rctx, cancel := command.Removal(ctx)
 		_ = m.Cancel(rctx)

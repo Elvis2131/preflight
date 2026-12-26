@@ -177,8 +177,8 @@ func TestLab_UpDown_EventOrder(t *testing.T) {
 	if res.TofuVersion != "1.13.1" || res.FlociVersion != validate.FlociVersion() || string(res.Outputs["bucket"]) != `"assets"` {
 		t.Errorf("result = %+v", res)
 	}
-	if !r.ran("destroy") {
-		t.Error("Down did not run tofu destroy after an apply")
+	if r.ran("destroy") {
+		t.Error("Down ran tofu destroy on a container that is removed with everything in it")
 	}
 	var removed bool
 	for _, c := range r.calls {
@@ -225,7 +225,9 @@ func TestLab_TofuNeverSeesParentCredentials(t *testing.T) {
 	t.Setenv("AWS_ACCESS_KEY_ID", "AKIAPLANTEDREALKEY00")
 	t.Setenv("AWS_PROFILE", "prod-admin")
 	r := &fakeRunner{applyOut: applyOK}
-	l, _ := newTestLab(t, r, fakeFloci(t, validate.FlociVersion(), FlociAccount))
+	port := fakeFloci(t, validate.FlociVersion(), FlociAccount)
+	l, _ := newTestLab(t, r, port)
+	l.ExternalEndpoint = "http://127.0.0.1:" + strconv.Itoa(port) // only there is tofu destroy needed
 	if _, err := l.Up(context.Background(), testBundle(s3Bundle)); err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +247,9 @@ func TestLab_TofuNeverSeesParentCredentials(t *testing.T) {
 func TestLab_OnlyInitGetsThePluginFolder_AndItIsPreflightsOwn(t *testing.T) {
 	t.Setenv(plugincache.EnvVar, "/planted/plugins")
 	r := &fakeRunner{applyOut: applyOK}
-	l, _ := newTestLab(t, r, fakeFloci(t, validate.FlociVersion(), FlociAccount))
+	port := fakeFloci(t, validate.FlociVersion(), FlociAccount)
+	l, _ := newTestLab(t, r, port)
+	l.ExternalEndpoint = "http://127.0.0.1:" + strconv.Itoa(port) // only there is tofu destroy needed
 	l.PluginCache = filepath.Join(t.TempDir(), "plugins")
 	if _, err := l.Up(context.Background(), testBundle(s3Bundle)); err != nil {
 		t.Fatal(err)
@@ -320,7 +324,7 @@ func TestLab_GuardRefusalStopsBeforeTofu(t *testing.T) {
 }
 
 // An apply error is a failed apply_failed event carrying per-box errors linked to the
-// canvas node, and Down still destroys and removes everything.
+// canvas node, and Down still removes everything.
 func TestLab_ApplyFailureCarriesBoxErrors(t *testing.T) {
 	r := &fakeRunner{
 		applyOut: applyOK[:strings.Index(applyOK, "{\"type\":\"apply_complete")] +
@@ -339,8 +343,8 @@ func TestLab_ApplyFailureCarriesBoxErrors(t *testing.T) {
 		t.Fatalf("box errors = %+v; want one, linked to node-assets", last.BoxErrors)
 	}
 	l.Down(context.Background())
-	if !r.ran("destroy") {
-		t.Error("Down did not destroy after a partial apply")
+	if last := r.calls[len(r.calls)-1]; !slices.Equal(last, []string{"docker", "rm", "-f", ContainerName("run-1")}) {
+		t.Errorf("last command = %v; Down did not remove the container after a partial apply", last)
 	}
 	if p := phases(*events); p[len(p)-1] != string(PhaseTornDown) {
 		t.Errorf("phases %v do not end torn_down", p)

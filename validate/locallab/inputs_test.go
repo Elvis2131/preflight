@@ -210,8 +210,8 @@ func TestLab_StandInsAppliedBeforeBundleAndDestroyedAfter(t *testing.T) {
 	if err := l.Down(context.Background()); err != nil {
 		t.Fatalf("Down: %v", err)
 	}
-	if got := strings.Join(r.fixtureRuns, ","); got != "init,apply,output,destroy" {
-		t.Errorf("after Down, stand-in commands = %s, want ...,destroy", got)
+	if got := strings.Join(r.fixtureRuns, ","); got != "init,apply,output" {
+		t.Errorf("after Down, stand-in commands = %s; they go with the container", got)
 	}
 }
 

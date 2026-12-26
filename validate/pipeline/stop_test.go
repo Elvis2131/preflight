@@ -24,11 +24,6 @@ type oneName struct {
 
 func (d *oneName) Run(ctx context.Context, dir string, env []string, out io.Writer, name string, args ...string) error {
 	switch name + " " + args[0] {
-	case "tofu destroy":
-		select {
-		case <-d.release:
-		case <-time.After(3 * time.Second): // a test that failed ends all the same
-		}
 	case "docker run":
 		n := args[slices.Index(args, "--name")+1]
 		d.mu.Lock()
@@ -38,6 +33,10 @@ func (d *oneName) Run(ctx context.Context, dir string, env []string, out io.Writ
 		d.there = append(d.there, n)
 		d.mu.Unlock()
 	case "docker rm":
+		select {
+		case <-d.release:
+		case <-time.After(3 * time.Second): // a test that failed ends all the same
+		}
 		d.mu.Lock()
 		d.there = slices.DeleteFunc(d.there, func(n string) bool { return n == args[len(args)-1] })
 		d.mu.Unlock()
