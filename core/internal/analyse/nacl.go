@@ -96,17 +96,15 @@ func naclPortMatches(rule NACLRule, port int) bool {
 	return port >= rule.FromPort && port <= rule.ToPort
 }
 
-// EvaluateNACLDirectional evaluates one direction's numbered rules in real AWS order
-// (ascending by number, catch-all last) and returns the FIRST match — allow or deny,
-// whichever the matching rule says (unlike SGs, a NACL rule can deny).
-func EvaluateNACLDirectional(profile NACLProfile, direction, cidr, protocol string, port int) NACLDecision {
+// rulesInOrder are one direction's rules in the order the provider reads them: ascending by number, the catch-all last.
+func rulesInOrder(profile NACLProfile, direction string) []NACLRule {
 	var directional []NACLRule
 	for _, r := range profile.Rules {
 		if r.Direction == direction {
 			directional = append(directional, r)
 		}
 	}
-	sort.Slice(directional, func(i, j int) bool {
+	sort.SliceStable(directional, func(i, j int) bool {
 		ni, nj := directional[i].Number, directional[j].Number
 		if ni == NACLCatchAll {
 			return false
@@ -116,25 +114,41 @@ func EvaluateNACLDirectional(profile NACLProfile, direction, cidr, protocol stri
 		}
 		return ni < nj
 	})
+	return directional
+}
 
-	way := directionWord(direction)
-	for i := range directional {
-		rule := directional[i]
+// ruleMatch is the first rule that is about some traffic. partly: it is for only a part of the address range asked about.
+type ruleMatch struct {
+	rule          NACLRule
+	found, partly bool
+}
+
+func firstMatch(profile NACLProfile, direction, cidr, protocol string, port int) ruleMatch {
+	for _, rule := range rulesInOrder(profile, direction) {
 		if !naclProtocolMatches(rule, protocol) || !naclPortMatches(rule, port) {
 			continue
 		}
-		match, ambiguous := cidrMatch(rule.CIDR, cidr)
-		if ambiguous {
-			return NACLDecision{Allowed: false, NotAssessable: true, NACLID: profile.NACLID, MatchedRuleNumber: ruleNumberLabel(rule.Number),
-				Reason: "only part of the address range is covered by " + way + " network ACL rule " + ruleNumberLabel(rule.Number) + ", so whether the real address is covered is not known"}
+		if match, ambiguous := cidrMatch(rule.CIDR, cidr); match || ambiguous {
+			return ruleMatch{rule: rule, found: true, partly: ambiguous}
 		}
-		if !match {
-			continue
-		}
-		reason := way + " network ACL rule " + ruleNumberLabel(rule.Number) + " " + allowDenyLabel(rule.Allow) + " it"
-		return NACLDecision{Allowed: rule.Allow, NACLID: profile.NACLID, MatchedRuleNumber: ruleNumberLabel(rule.Number), Reason: reason}
 	}
-	return NACLDecision{Allowed: false, NACLID: profile.NACLID, MatchedRuleNumber: "", Reason: "no " + way + " network ACL rule matches, so it is denied"}
+	return ruleMatch{}
+}
+
+// EvaluateNACLDirectional evaluates one direction's numbered rules in real AWS order
+// (ascending by number, catch-all last) and returns the FIRST match — allow or deny,
+// whichever the matching rule says (unlike SGs, a NACL rule can deny).
+func EvaluateNACLDirectional(profile NACLProfile, direction, cidr, protocol string, port int) NACLDecision {
+	way, m := directionWord(direction), firstMatch(profile, direction, cidr, protocol, port)
+	number := ruleNumberLabel(m.rule.Number)
+	switch {
+	case !m.found:
+		return NACLDecision{Allowed: false, NACLID: profile.NACLID, MatchedRuleNumber: "", Reason: "no " + way + " network ACL rule matches, so it is denied"}
+	case m.partly:
+		return NACLDecision{Allowed: false, NotAssessable: true, NACLID: profile.NACLID, MatchedRuleNumber: number,
+			Reason: "only part of the address range is covered by " + way + " network ACL rule " + number + ", so whether the real address is covered is not known"}
+	}
+	return NACLDecision{Allowed: m.rule.Allow, NACLID: profile.NACLID, MatchedRuleNumber: number, Reason: way + " network ACL rule " + number + " " + allowDenyLabel(m.rule.Allow) + " it"}
 }
 
 func ruleNumberLabel(n int) string {
@@ -237,7 +251,11 @@ func evaluateNACLEphemeral(profile NACLProfile, direction, cidr, protocol string
 	for _, r := range systemPorts {
 		if !refused.NotAssessable && r[0] >= from && r[1] <= to && mayPass(r[0]) && mayPass(r[1]) {
 			refused.NotAssessable = true
-			refused.Reason = "the " + directionWord(direction) + " network ACL rules let an answer through on only a part of the ports " + label + ", and which of them the caller uses is not known"
+			refused.Reason = "the " + directionWord(direction) + " network ACL rules let replies through on only a part of the ports " + label + ", and which of them the caller uses is not known"
+			if stop := WhatStopsReplies(profile, direction, cidr, protocol, from, to); stop.Lacks == NACLLacksPorts {
+				refused.Reason = directionWord(direction) + " network ACL rule " + ruleNumberLabel(stop.Rule.Number) + " " + stop.Rule.Short(from, to) +
+					", so replies get through on only a part of the ports " + label + ", and which of them the caller uses is not known"
+			}
 		}
 	}
 	return refused

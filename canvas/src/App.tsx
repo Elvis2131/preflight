@@ -112,7 +112,7 @@ import { useFocusAfter } from "./useFocusAfter";
 import { alongArrows, endsOf, serverText, withAccepted } from "./designTest";
 import { applyChange } from "./canvasChange";
 import { useFreshFix } from "./useFreshFix";
-import { NetworkHelpContext, marks } from "./networkHelp";
+import { NetworkHelpContext, hintFixes, marks } from "./networkHelp";
 import { useFilledIn } from "./useFilledIn";
 import { TrafficEdge } from "./TrafficEdge";
 import { TrafficPlayer } from "./TrafficPlayer";
@@ -1540,7 +1540,10 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
   // A test of the drawing as it is now has the same list, and has it first: no mark contradicts the results beside it.
   const problems = currentTest?.result.problems ?? connections.problems;
   const problemMarks = useMemo(() => marks(problems), [problems]);
-  const fixPart = useFreshFix(problems, currentTest ? "ready" : connections.state, (fix) => sayPlaced(fix.says, repaired(fix), { nodes, edges }));
+  const putRight = (fix: DesignFix) => sayPlaced(fix.says, repaired(fix), { nodes, edges });
+  const fixPart = useFreshFix(problems, currentTest ? "ready" : connections.state, putRight);
+  const rulesHinted = useMemo(() => hintFixes(connections.ruleHints), [connections.ruleHints]);
+  const fixRule = useFreshFix(rulesHinted, connections.state, putRight);
   const factByNode = useMemo(() => new Map(connections.subnets.map((f) => [f.node_id, f])), [connections.subnets]);
 
   // displayNodes overlays journey highlight + utilization presentation at render
@@ -1967,7 +1970,7 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
         </>}
       </LocalRunPanel>}
       {selectedNode && caps.showsAuthoringPanels && !showWorkloadForm && (
-        <NetworkHelpContext value={{ problems, ranges: connections.ranges, regions: workloadNow.regions ?? [], onFix: fixPart, onAddSubnet: addSubnet, onAddZone: addZone }}><Inspector
+        <NetworkHelpContext value={{ problems, hints: connections.ruleHints, ranges: connections.ranges, regions: workloadNow.regions ?? [], onFix: fixPart, onHint: fixRule, onAddSubnet: addSubnet, onAddZone: addZone }}><Inspector
           key={selectedNode.id}
           node={selectedNode}
           onClose={() => setSelectedNodeID(null)}

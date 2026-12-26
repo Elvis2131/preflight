@@ -1,7 +1,6 @@
 package core
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
@@ -16,11 +15,12 @@ type crossing struct {
 	direction string // ingress or egress, as seen from there
 	protocol  string
 	from, to  int
-	cidr      string // the addresses at the other end
-	group     string // the security group at the other end, which names it better than its addresses
-	peer      string // who is at the other end, for the words
-	answers   bool   // it is for the answers, which come back on other ports
-	before    int    // the number of the network ACL rule that stops it now, 0 when none does
+	cidr      string           // the addresses at the other end
+	group     string           // the security group at the other end, which names it better than its addresses
+	peer      string           // who is at the other end, for the words
+	answers   bool             // it is for the answers, which come back on other ports
+	before    int              // the number of the network ACL rule that stops it now, 0 when none does
+	stop      analyse.NACLStop // the network ACL rule to name for it
 	arrow     string
 }
 
@@ -144,8 +144,8 @@ func (t trafficCheck) throughACLs(from, to string, ports []int) []crossing {
 		if !ok {
 			return
 		}
-		if n, missing := t.aclRule(subnet, direction, cidr, ports, low, high, any); missing {
-			n.peer, n.answers = peer, answers
+		if n, missing := t.aclRule(subnet, direction, cidr, ports, low, high, answers, any); missing {
+			n.peer = peer
 			needs = append(needs, n)
 		}
 	}
@@ -158,7 +158,7 @@ func (t trafficCheck) throughACLs(from, to string, ports []int) []crossing {
 
 // aclRule is the rule a subnet's network ACL is missing for these ports. With all of them refused counts only when the
 // port is not known: then a rule for some port may be the right one.
-func (t trafficCheck) aclRule(subnet, direction, cidr string, ports []int, low, high int, all bool) (crossing, bool) {
+func (t trafficCheck) aclRule(subnet, direction, cidr string, ports []int, low, high int, answers, all bool) (crossing, bool) {
 	acl, ok := ResolveSubnetNACL(t.ir.Nodes, t.ir.Edges, subnet)
 	if !ok || t.d.part(acl.Profile.NACLID) != PartNetworkACL {
 		return crossing{}, false
@@ -177,7 +177,13 @@ func (t trafficCheck) aclRule(subnet, direction, cidr string, ports []int, low, 
 	if refused == 0 || (all && refused < len(ports)) {
 		return crossing{}, false
 	}
-	return crossing{at: acl.Profile.NACLID, direction: direction, protocol: t.protocol, from: low, to: high, cidr: cidr, before: before, arrow: t.arrow}, true
+	n := crossing{at: acl.Profile.NACLID, direction: direction, protocol: t.protocol, from: low, to: high, cidr: cidr, before: before, answers: answers, arrow: t.arrow}
+	if answers {
+		n.stop = analyse.WhatStopsReplies(acl.Profile, direction, cidr, t.protocol, low, high)
+	} else {
+		n.stop = analyse.WhatStopsRequest(acl.Profile, direction, cidr, t.protocol, ports)
+	}
+	return n, true
 }
 
 // throughGroup lists what the security groups of one end are missing for the other end, which uses these subnets.
@@ -238,8 +244,8 @@ func (t trafficCheck) toProvider(call *ServiceWay, noWay map[string][]string) (n
 		if answers {
 			ports, low, high = ephemeral, ephemeral[0], ephemeral[1]
 		}
-		if n, missing := t.aclRule(subnet, direction, cidr, ports, low, high, false); missing {
-			n.peer, n.answers = peer, answers
+		if n, missing := t.aclRule(subnet, direction, cidr, ports, low, high, answers, false); missing {
+			n.peer = peer
 			needs = append(needs, n)
 		}
 	}
@@ -324,51 +330,6 @@ func (n crossing) portsWords() string {
 	return fmt.Sprintf("%s %d-%d", protocol, n.from, n.to)
 }
 
-func (s search) aclStops(d *sketch, needs []crossing) found {
-	id := needs[0].at
-	p := s.problem(ProblemMustFix, "network_acl", id, "acl_order", id)
-	p.Arrows = arrowsIn(needs)
-	p.Title = fmt.Sprintf("The network ACL %q stops %s", d.name(id), plural(len(p.Arrows), "connection", "connections"))
-	var requests, answers []string
-	for _, n := range needs {
-		where := "the internet"
-		if n.peer != "" {
-			where = d.name(n.peer)
-		}
-		if n.answers {
-			answers = append(answers, map[string]string{"ingress": "from ", "egress": "to "}[n.direction]+where)
-		} else {
-			requests = append(requests, n.portsWords()+map[string]string{"ingress": " in from ", "egress": " out to "}[n.direction]+where)
-		}
-	}
-	var why []string
-	if len(requests) > 0 {
-		why = append(why, "It doesn't let "+joinWith(once(requests), "or")+".")
-	}
-	if len(answers) > 0 {
-		why = append(why, "It doesn't let the answers through "+joinWith(once(answers), "and")+": they come back on ports 1024-65535, and a network ACL needs a rule for them too.")
-		if len(requests) == 0 {
-			if r, ok := s.Facts.Rules["acl_answers"]; ok {
-				p.Source = &r
-			}
-		}
-	}
-	p.Why = strings.Join(why, " ")
-	label := "Let this traffic through"
-	if len(requests) == 0 {
-		label = "Let the answers through"
-	}
-	p.repairs = []repair{{label: label, says: func(before, after *sketch) string {
-		had, has := before.node(id).NACLRules, after.node(id).NACLRules
-		text := "Adds " + plural(len(has)-len(had), "rule", "rules") + " to " + quote(after.name(id)) + " for these subnets and ports only."
-		if !slices.Equal(had, has[:len(had)]) {
-			text += " The other rules get new numbers and keep their order."
-		}
-		return text
-	}, apply: func(d *sketch) { d.addACLRules(id, needs) }}}
-	return p
-}
-
 func quote(name string) string { return "\"" + name + "\"" }
 
 func once(words []string) (out []string) {
@@ -378,83 +339,6 @@ func once(words []string) (out []string) {
 		}
 	}
 	return out
-}
-
-// addACLRules lets traffic through a network ACL. Each rule gets a free number before the one that stops the traffic now,
-// or after all of them when none does. Without a free number the rules that are there get new ones, in the same order.
-func (d *sketch) addACLRules(id string, needs []crossing) {
-	acl := d.node(id)
-	acl.NACLRules = slices.Clone(acl.NACLRules)
-	for _, direction := range []string{"ingress", "egress"} {
-		numbers := map[int]bool{}
-		for _, r := range acl.NACLRules {
-			numbers[r.Number] = numbers[r.Number] || r.Direction == direction
-		}
-		stops, count := 0, 0 // the first rule in the way, and how many have to go before one
-		for _, n := range needs {
-			if n.direction == direction && n.before > 0 {
-				if count++; stops == 0 || n.before < stops {
-					stops = n.before
-				}
-			}
-		}
-		room := stops - 1
-		for number := range numbers {
-			if numbers[number] && number < stops {
-				room--
-			}
-		}
-		moved := map[int]int{}
-		if room < count {
-			moved = acl.renumberACLRules(direction)
-		}
-		for _, n := range needs {
-			if n.direction == direction {
-				n.before = cmp.Or(moved[n.before], n.before)
-				acl.addACLRule(n)
-			}
-		}
-	}
-}
-
-// renumberACLRules spreads the numbers of the rules in one direction and returns the new number of each old one.
-func (n *CanvasNode) renumberACLRules(direction string) map[int]int {
-	var numbers []int
-	for _, r := range n.NACLRules {
-		if r.Direction == direction && !slices.Contains(numbers, r.Number) {
-			numbers = append(numbers, r.Number)
-		}
-	}
-	slices.Sort(numbers)
-	moved, step := map[int]int{}, min(100, NACLRuleNumberMax/(len(numbers)+1))
-	for i, number := range numbers {
-		moved[number] = (i + 1) * step
-	}
-	for i, r := range n.NACLRules {
-		if r.Direction == direction {
-			n.NACLRules[i].Number = moved[r.Number]
-		}
-	}
-	return moved
-}
-
-func (n *CanvasNode) addACLRule(need crossing) {
-	used, last := map[int]bool{}, 0
-	for _, r := range n.NACLRules {
-		if r.Direction == need.direction {
-			used[r.Number] = true
-			last = max(last, r.Number)
-		}
-	}
-	number := (last/10 + 1) * 10
-	if need.before > 0 {
-		for number = need.before - 1; number > 0 && used[number]; number-- {
-		}
-	}
-	if number < NACLRuleNumberMin || number > NACLRuleNumberMax {
-		return
-	}
-	n.NACLRules = append(n.NACLRules, CanvasNACLRule{Direction: need.direction, Number: number, Protocol: need.protocol, FromPort: need.from, ToPort: need.to, CIDRBlock: asStored(need.cidr), Action: "allow"})
 }
 
 func (s search) groupStops(d *sketch, needs []crossing) found {

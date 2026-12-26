@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { deriveCanvas, type DeriveQuestion, type DeriveResult, type DerivedConnection, type DesignProblem, type SubnetFact } from "./api";
+import { deriveCanvas, type DeriveQuestion, type DeriveResult, type DerivedConnection, type DesignProblem, type RuleHint, type SubnetFact } from "./api";
 import type { DrawnEndpoint, PrivateWay } from "./vpcEndpointsApi";
 import type { CanvasDocument } from "./types";
 import { answersKey, hasAnswers, type AnswersState } from "./connectionAnswers";
@@ -8,7 +8,7 @@ import { answersKey, hasAnswers, type AnswersState } from "./connectionAnswers";
 // not come is a failure the canvas shows, never a connection that looks fine.
 const PAUSE_MS = 250;
 const GIVE_UP_MS = 5000;
-const NONE: DesignProblem[] = [], NO_ENDPOINTS: DrawnEndpoint[] = [];
+const NONE: DesignProblem[] = [], NO_HINTS: RuleHint[] = [], NO_ENDPOINTS: DrawnEndpoint[] = [];
 
 function ask(doc: CanvasDocument, question: DeriveQuestion): Promise<DeriveResult> {
   return new Promise((resolve, reject) => {
@@ -48,6 +48,7 @@ export interface ConnectionAnswers {
   byEdge: Map<string, DerivedConnection>;
   subnets: SubnetFact[];
   problems: DesignProblem[]; // of the network, the worst first
+  ruleHints: RuleHint[]; // about fields that look like a slip
   ranges: Map<string, string>; // how many addresses a VPC or subnet has, by id
   privateWays: PrivateWay[]; // the calls that could go through a VPC endpoint, or do
   endpoints: DrawnEndpoint[];
@@ -65,7 +66,7 @@ export function useConnectionAnswers(doc: CanvasDocument, sessionID: string, pro
   const shown = doc.nodes.length && state !== "failed" ? latest : undefined;
   const ranges = useMemo(() => new Map((shown?.ranges ?? []).map((r) => [r.id, r.says])), [shown]);
   const privateWays = useMemo(() => result?.private_ways ?? [], [result]);
-  return { state, byEdge, subnets, problems: shown?.problems ?? NONE, ranges, privateWays, endpoints: shown?.endpoints ?? NO_ENDPOINTS, refresh, retry };
+  return { state, byEdge, subnets, problems: shown?.problems ?? NONE, ruleHints: shown?.rule_hints ?? NO_HINTS, ranges, privateWays, endpoints: shown?.endpoints ?? NO_ENDPOINTS, refresh, retry };
 }
 
 // useOneConnection asks about the arrow a card is open for: what it is now, and what else it could be. A new arrow is

@@ -12,6 +12,7 @@ import { isLinkable } from "./appLink";
 import { ServiceSettings } from "./ServiceSettings";
 import { AddressSettings } from "./AddressSettings";
 import { PartProblems } from "./PartProblems";
+import { RuleHintNote } from "./RuleHintNote";
 import type { StatedSettings } from "./statedSettings";
 import { useServiceCatalog } from "./useServiceCatalog";
 import { EndpointsOfBox, VPCEndpointSettings, type EndpointActions } from "./VPCEndpointSettings";
@@ -89,6 +90,8 @@ const labelStyle: React.CSSProperties = { display: "block", fontSize: 11, fontWe
 const inputStyle: React.CSSProperties = { width: "100%", fontSize: 12, padding: "4px 6px", boxSizing: "border-box" };
 
 const rowStyle: React.CSSProperties = { display: "flex", gap: 8, alignItems: "center", marginBottom: 8 };
+// A port has up to five digits, and a slip in one that is cut off is not seen.
+const portStyle: React.CSSProperties = { ...inputStyle, flex: "1 1 0", minWidth: 0 };
 
 // Rules are stated input on a real security-group resource, whether edited from
 // its canvas node or inline in an attached service's settings. The server evaluates
@@ -127,14 +130,14 @@ function SecurityGroupRulesEditor({
           </div>
           <div style={rowStyle}>
             <input
-              style={{ ...inputStyle, width: 60 }}
+              style={{ ...inputStyle, flex: "0 0 60px" }}
               placeholder="tcp"
               aria-label="Protocol"
               value={r.protocol}
               onChange={(e) => updateRule(i, { protocol: e.target.value })}
             />
             <input
-              style={{ ...inputStyle, width: 55 }}
+              style={portStyle}
               type="number"
               placeholder="from"
               aria-label="From port"
@@ -142,7 +145,7 @@ function SecurityGroupRulesEditor({
               onChange={(e) => updateRule(i, { from_port: e.target.value === "" ? undefined : Number(e.target.value) })}
             />
             <input
-              style={{ ...inputStyle, width: 55 }}
+              style={portStyle}
               type="number"
               placeholder="to"
               aria-label="To port"
@@ -260,7 +263,7 @@ const NACL_RULE_NUMBER_MIN = 1;
 const NACL_RULE_NUMBER_MAX = 32766;
 const numberInRange = (n: number) => Number.isInteger(n) && n >= NACL_RULE_NUMBER_MIN && n <= NACL_RULE_NUMBER_MAX;
 
-function NACLRulesEditor({ rules, onChange }: { rules: CanvasNACLRule[]; onChange: (rules: CanvasNACLRule[]) => void }) {
+function NACLRulesEditor({ id, rules, onChange }: { id: string; rules: CanvasNACLRule[]; onChange: (rules: CanvasNACLRule[]) => void }) {
   const update = (i: number, patch: Partial<CanvasNACLRule>) => {
     const next = rules.slice();
     next[i] = { ...next[i], ...patch };
@@ -276,9 +279,9 @@ function NACLRulesEditor({ rules, onChange }: { rules: CanvasNACLRule[]; onChang
       </p>
       {rules.map((r, i) => (
         <div key={i} style={{ marginBottom: 6, paddingBottom: 6, borderBottom: "1px dashed var(--line-strong)" }}>
-          <div style={rowStyle}>
+          <div className="acl-rule-line">
             <input
-              style={{ ...inputStyle, width: 62, ...(numberInRange(r.number) ? {} : { borderColor: "var(--danger-ink)" }) }}
+              aria-invalid={!numberInRange(r.number)}
               type="number"
               min={NACL_RULE_NUMBER_MIN}
               max={NACL_RULE_NUMBER_MAX}
@@ -288,20 +291,20 @@ function NACLRulesEditor({ rules, onChange }: { rules: CanvasNACLRule[]; onChang
               value={r.number}
               onChange={(e) => update(i, { number: Number(e.target.value) })}
             />
-            <select style={inputStyle} aria-label={`Direction of rule ${i + 1}`} value={r.direction} onChange={(e) => update(i, { direction: e.target.value as CanvasNACLRule["direction"] })}>
+            <select aria-label={`Direction of rule ${i + 1}`} value={r.direction} onChange={(e) => update(i, { direction: e.target.value as CanvasNACLRule["direction"] })}>
               <option value="ingress">Inbound</option>
               <option value="egress">Outbound</option>
             </select>
-            <select style={inputStyle} aria-label={`What rule ${i + 1} does`} value={r.action} onChange={(e) => update(i, { action: e.target.value as CanvasNACLRule["action"] })}>
+            <select aria-label={`What rule ${i + 1} does`} value={r.action} onChange={(e) => update(i, { action: e.target.value as CanvasNACLRule["action"] })}>
               <option value="allow">Allow</option>
               <option value="deny">Deny</option>
             </select>
             <button className="icon-action quiet-action" aria-label={`Remove rule ${i + 1}`} onClick={() => onChange(rules.filter((_, j) => j !== i))}>×</button>
           </div>
           <div style={rowStyle}>
-            <input style={{ ...inputStyle, width: 60 }} placeholder="tcp" aria-label={`Protocol of rule ${i + 1}`} value={r.protocol} onChange={(e) => update(i, { protocol: e.target.value })} />
+            <input style={{ ...inputStyle, flex: "0 0 60px" }} placeholder="tcp" aria-label={`Protocol of rule ${i + 1}`} value={r.protocol} onChange={(e) => update(i, { protocol: e.target.value })} />
             <input
-              style={{ ...inputStyle, width: 55 }}
+              style={portStyle}
               type="number"
               placeholder="from"
               aria-label={`From port of rule ${i + 1}`}
@@ -309,7 +312,7 @@ function NACLRulesEditor({ rules, onChange }: { rules: CanvasNACLRule[]; onChang
               onChange={(e) => update(i, { from_port: e.target.value === "" ? undefined : Number(e.target.value) })}
             />
             <input
-              style={{ ...inputStyle, width: 55 }}
+              style={portStyle}
               type="number"
               placeholder="to"
               aria-label={`To port of rule ${i + 1}`}
@@ -317,7 +320,9 @@ function NACLRulesEditor({ rules, onChange }: { rules: CanvasNACLRule[]; onChang
               onChange={(e) => update(i, { to_port: e.target.value === "" ? undefined : Number(e.target.value) })}
             />
           </div>
+          <RuleHintNote id={id} rule={i} field="to_port" value={r.to_port} />
           <input style={{ ...inputStyle, marginTop: 4 }} placeholder="IP range, e.g. 0.0.0.0/0" aria-label={`IP range of rule ${i + 1}, ${r.direction === "ingress" ? "where it comes from" : "where it goes to"}`} value={r.cidr_block} onChange={(e) => update(i, { cidr_block: e.target.value })} />
+          <RuleHintNote id={id} rule={i} field="cidr_block" value={r.cidr_block} />
         </div>
       ))}
       {rules.some((r) => !numberInRange(r.number)) && (
@@ -388,7 +393,7 @@ function ResourceSettings({ node, ...props }: ConfigurationEditorProps & { node:
         </>
       )}
       {node.data.serviceID === "aws_route_table" && <RoutesEditor routes={node.data.routes ?? []} targets={props.routeTargets} onChange={(routes) => props.onRoutesChange(node.id, routes)} />}
-      {node.data.serviceID === "aws_network_acl" && <NACLRulesEditor rules={node.data.naclRules ?? []} onChange={(rules) => props.onNACLRulesChange(node.id, rules)} />}
+      {node.data.serviceID === "aws_network_acl" && <NACLRulesEditor id={node.id} rules={node.data.naclRules ?? []} onChange={(rules) => props.onNACLRulesChange(node.id, rules)} />}
     </>
   );
 }
@@ -628,7 +633,7 @@ export function Inspector({
 
       {node.data.serviceID === "aws_default_network_acl" && <DefaultNACLNotice authored={(node.data.naclRules ?? []).length > 0} />}
       {(node.data.serviceID === "aws_network_acl" || node.data.serviceID === "aws_default_network_acl") && (
-        <NACLRulesEditor rules={node.data.naclRules ?? []} onChange={(r) => onNACLRulesChange(node.id, r)} />
+        <NACLRulesEditor id={node.id} rules={node.data.naclRules ?? []} onChange={(r) => onNACLRulesChange(node.id, r)} />
       )}
 
       {node.data.nodeType === "network_boundary" && (!node.data.serviceID || node.data.serviceID === "aws_security_group") && (

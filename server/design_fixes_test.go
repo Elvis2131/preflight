@@ -158,6 +158,9 @@ func (c *fixCount) check(t *testing.T, name string, d drawnDesign) {
 			}
 			keepsItsWord(t, what, d, f, worked, before.Problems, after)
 			newRulesFit(t, what, d.Canvas, f.Change, before.FixAll)
+			if p.Code == "network_acl" && !strings.HasPrefix(f.Label, "Fix ") { // not the one that repairs everything else as well
+				onlyPortsAreExtended(t, what, d.Canvas, f.Change)
+			}
 		}
 	}
 	if f := before.FixAll; f != nil {
@@ -168,6 +171,25 @@ func (c *fixCount) check(t *testing.T, name string, d drawnDesign) {
 		}
 		keepsItsWord(t, name+": all", d, *f, worked, before.Problems, after)
 		newRulesFit(t, name+": all", d.Canvas, f.Change, f)
+	}
+}
+
+// onlyPortsAreExtended checks that the repair of a network ACL leaves every rule that is there: a deny rule as it is, and an
+// allow rule with the same addresses and at least the ports it had. A rule only gets another number when there was no room.
+func onlyPortsAreExtended(t *testing.T, what string, before core.CanvasDocument, change core.CanvasChange) {
+	t.Helper()
+	for _, n := range change.ReplaceNodes {
+		old := before.Nodes[slices.IndexFunc(before.Nodes, func(o core.CanvasNode) bool { return o.ID == n.ID })]
+		for i, was := range old.NACLRules {
+			is := n.NACLRules[i]
+			longer := is.Action == "allow" && is.FromPort <= was.FromPort && is.ToPort >= was.ToPort
+			if is.Number = was.Number; longer {
+				is.FromPort, is.ToPort = was.FromPort, was.ToPort
+			}
+			if was.CIDRBlock = strings.TrimSpace(was.CIDRBlock); is != was {
+				t.Errorf("%s: %+v is now %+v", what, was, n.NACLRules[i])
+			}
+		}
 	}
 }
 
@@ -497,8 +519,8 @@ var spoilers = []func(s *sketch, r *rand.Rand, i int){
 		s.add(id, pick(r, []string{"aws_network_acl", "aws_network_acl", "aws_default_network_acl"}), nil, nil)
 		for range r.IntN(5) {
 			s.node(id).NACLRules = append(s.node(id).NACLRules, core.CanvasNACLRule{Direction: pick(r, []string{"ingress", "egress"}), Number: pick(r, []int{1, 10, 20, 100, 32766, 40000}),
-				Protocol: pick(r, []string{"tcp", "tcp", "-1", "udp"}), FromPort: pick(r, []int{0, 80, 443, 1024}), ToPort: pick(r, []int{0, 80, 443, 65000, 65535}),
-				CIDRBlock: pick(r, []string{"0.0.0.0/0", "10.0.0.0/16", "10.0.1.0/24", "10.0.0.0/25", "nowhere"}), Action: pick(r, []string{"allow", "allow", "deny"})})
+				Protocol: pick(r, []string{"tcp", "tcp", "-1", "udp"}), FromPort: pick(r, []int{0, 80, 443, 1024}), ToPort: pick(r, []int{0, 80, 443, 5000, 65353, 65535}),
+				CIDRBlock: pick(r, []string{"0.0.0.0/0", "10.0.0.0/16", "10.0.1.0/24", "10.0.0.0/25", "nowhere", "0.0.0/0"}), Action: pick(r, []string{"allow", "allow", "deny"})})
 		}
 		if n := s.some(r, "aws_subnet"); n != nil && s.node(id).ServiceID == "aws_network_acl" {
 			s.join(core.EdgeTypeDependsOn, n.ID, id)
