@@ -12,7 +12,7 @@ The first build takes a few minutes. You need [Docker](https://docs.docker.com/g
 | `reasond` | Explanations by a language model, if you give it a key |
 | `prices` | Loads AWS prices once, when you ask for it |
 
-**Preflight has no login.** The port is open to your computer only. Put something that asks for a login in front of it before you let other people in.
+**Preflight has no login.** The port is open to your computer only. Put something that asks for a login in front of it before you let other people in. If that is a proxy, it has to pass on the `Host` header as the browser sent it (in nginx, `proxy_set_header Host $http_host;`). Otherwise Preflight takes its own page for a foreign one, and projects and settings can't be saved.
 
 ## Settings
 
@@ -33,6 +33,8 @@ services:
     environment: [PREFLIGHT_LLM_KEY_EXAMPLE]
 ```
 
+A language model that runs on your own computer, at an address like `http://localhost:11434`, can't be used from the containers: there, `localhost` is the container itself, and Preflight sends nothing to another machine without https. Run Preflight [without Docker](../README.md#quick-start) for that.
+
 ## Your data
 
 Projects and prices are in the volume `preflight_data`. They stay when you stop, update or remove the containers. `docker compose down --volumes` deletes them.
@@ -52,9 +54,11 @@ services:
 Costs need a price list. Loading it reads several hundred megabytes from AWS's public price list, without an AWS account:
 
 ```bash
-docker compose run --rm prices                                             # prints the name of the snapshot
+docker compose run --build --rm prices                                     # prints the name of the snapshot
 curl -X POST localhost:8080/pricing/snapshots/<name of the snapshot>/activate
 ```
+
+Then test your design again. A design that was tested before gets its costs with that test. `--build` keeps this loader at the version you have; `docker compose up --build` leaves it as it was.
 
 ## The local environment
 
