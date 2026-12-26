@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"preflight/applyerr"
+	"preflight/validate/command"
 )
 
 // PushOptions configures Push.
@@ -82,6 +84,13 @@ func ValidBranch(b string) string {
 	return ""
 }
 
+// gitRunner runs git with the person's own credentials, so ssh may ask for a passphrase in the terminal of the runner.
+type gitRunner struct{}
+
+func (gitRunner) Run(ctx context.Context, dir string, env []string, out io.Writer, name string, args ...string) error {
+	return command.RunAtTerminal(ctx, dir, env, out, out, name, args...)
+}
+
 // Push commits files to a NEW branch of repo and pushes it, with the person's own git credentials.
 // It refuses to touch a branch that already exists.
 func Push(ctx context.Context, files map[string][]byte, repo, branch, message string, o PushOptions) error {
@@ -97,7 +106,7 @@ func Push(ctx context.Context, files map[string][]byte, repo, branch, message st
 		}
 	}
 	if o.Runner == nil {
-		o.Runner = execRunner{}
+		o.Runner = gitRunner{}
 	}
 	if strings.TrimSpace(message) == "" {
 		message = "Infrastructure exported from Preflight"

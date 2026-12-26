@@ -259,7 +259,11 @@ a zone is lost. So the number is an input. The code spreads the instances over t
 - **An arrow from a queue to a function is the trigger**, an `aws_lambda_event_source_mapping`. For a table the trigger reads a
   stream that the drawing does not have, so the export says that it is missing.
 - **A DNS name drawn to one load balancer is an alias to it.** Its type "A" is `derived`: the load balancer answers on IPv4 in every
-  drawing. A record of type CNAME gets the name of the load balancer instead. A name drawn to two load balancers leads to neither.
+  drawing. A record of type CNAME gets the name of the load balancer instead. A name drawn to a load balancer and to anything else
+  leads to neither.
+- **A function drawn in subnets and with a security group stands in them.** Whether it is attached to a VPC is a setting of its own.
+  Where the design leaves it open, the drawing answers it, so the attachment is `derived` as well. With only one of the two drawn
+  it is not written, and the export says that the function is then outside the network.
 - **What a role lacks is said.** The arrows of a function show which services it calls, and not what it may do there. That is no
   policy, so none is written. The export names the services, and AWS's own managed policies where AWS has one for the job. The
   names are cited data (`role_permissions` in `providers/aws/iam.yaml`).
@@ -267,7 +271,8 @@ a zone is lost. So the number is an input. The code spreads the instances over t
   halfway through a destroy. An empty answer means that no copy is kept. Neither is a choice for Preflight.
 - **A port for signing in to a machine is not where a load balancer sends its visitors.** Port 22 and port 3389 are not taken
   as the answer when the load balancer speaks HTTP.
-- **One place for one thing.** A subnet drawn with two route tables gets neither, and the export names both.
+- **One place for one thing.** A subnet drawn with two route tables gets neither, and the export names both. The same holds for two
+  network ACLs.
 - **What the provider refuses and the code cannot show is said.** A part with subnets in too few zones is valid code, and a local AWS
   builds it. The export takes this from the design's own list of problems.
 

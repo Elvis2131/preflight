@@ -1,7 +1,7 @@
 {
   "schema_version": "1.5.0",
   "version_number": 1,
-  "version_hash": "sha256:faa8a676b565e35fe15b369fa4981d400287d4119fa307b42aea6aae0fee24c3",
+  "version_hash": "sha256:f06d21f06f6747675085090d65188ae600978d1cacf3028c4b5de915ff640683",
   "nodes": [
     {
       "id": "aws_vpc.simple",
@@ -575,6 +575,25 @@
       "capability": {},
       "service": {
         "id": "aws_iam_role",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
+      "iam_trust_policy": {
+        "id": "aws_iam_role.simple_app",
+        "version": "2012-10-17",
+        "statements": [
+          {
+            "effect": "Allow",
+            "principal": {
+              "Service": "ec2.amazonaws.com"
+            },
+            "action": [
+              "sts:AssumeRole"
+            ]
+          }
+        ],
         "provenance": {
           "kind": "stated",
           "source": "canvas"

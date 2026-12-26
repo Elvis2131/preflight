@@ -550,7 +550,7 @@ func readme(doc core.CanvasDocument, m Meta, r Repo, vars []variable, addresses,
 	}
 	b.WriteString("\nThe CI workflow (`.github/workflows/ci.yml`) runs, under both OpenTofu and Terraform: `fmt -check`, `init`, `validate`, `tflint` and `test`.\n\n")
 	b.WriteString("These checks catch the code drifting from the design. They do not prove the deployment works on AWS, and they say nothing about performance or resilience.\n\n")
-	b.WriteString("## Provenance\n\nThe resource definitions are exactly the ones Preflight builds with on its local AWS emulator. Only the provider configuration differs: this repository uses the real AWS provider alone. Whether that local build was run for this export is not recorded here: Preflight says it when it hands the export over.\n")
+	b.WriteString("## Provenance\n\nThe resource definitions are exactly the ones Preflight builds with on its local AWS emulator. The provider configuration differs: this repository uses the real AWS provider alone. The local build also lays a few settings of its own over the code, which are not in this repository: it switches off the triggers of functions, whose code is not there, and the protection that would keep a throwaway copy from being deleted. Whether that local build was run for this export is not recorded here: Preflight says it when it hands the export over.\n")
 	return b.Bytes()
 }
 

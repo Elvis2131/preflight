@@ -2,6 +2,7 @@ package generate
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/hashicorp/hcl/v2"
@@ -168,6 +169,9 @@ var networkStructure = map[string]structure{
 		if tables := c.outgoing(n, core.EdgeTypeDependsOn, "aws_route_table"); len(tables) > 1 {
 			c.stillNeeds(n, "one route table. The drawing gives it "+c.names(tables)+", and a subnet uses one at a time")
 		}
+		if acls := c.outgoing(n, core.EdgeTypeDependsOn, "aws_network_acl"); len(acls) > 1 {
+			c.stillNeeds(n, "one network ACL. The drawing gives it "+c.names(acls)+", and a subnet uses one at a time. Until it has one, it uses the default one of its VPC")
+		}
 	},
 	"aws_internet_gateway": func(c *structCtx, n core.CanvasNode, name string, res *hclwrite.Body) {
 		vpcID(c, n, res)
@@ -215,7 +219,13 @@ var networkStructure = map[string]structure{
 	},
 	"aws_network_acl": func(c *structCtx, n core.CanvasNode, name string, res *hclwrite.Body) {
 		vpcID(c, n, res)
-		c.refList(res, c.addrs[n.ID], "subnet_ids", c.incoming(n, core.EdgeTypeDependsOn, "aws_subnet"), false)
+		// "a subnet can be associated with only one network ACL at a time. When you associate a network ACL with a subnet, the
+		// previous association is removed." (Amazon VPC User Guide, vpc-network-acls.html, fetched 2026-12-26) With two in the
+		// drawing, the last one to be made would win, so neither is written.
+		subnets := slices.DeleteFunc(c.incoming(n, core.EdgeTypeDependsOn, "aws_subnet"), func(subnet string) bool {
+			return len(c.outgoing(c.nodes[subnet], core.EdgeTypeDependsOn, "aws_network_acl")) > 1
+		})
+		c.refList(res, c.addrs[n.ID], "subnet_ids", subnets, false)
 		for _, r := range n.NACLRules {
 			blk := res.AppendNewBlock(r.Direction, nil).Body()
 			blk.SetAttributeValue("rule_no", cty.NumberIntVal(int64(r.Number)))

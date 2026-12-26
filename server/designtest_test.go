@@ -235,6 +235,36 @@ func TestDesignTest_AnUnchangedDesignKeepsItsVersion(t *testing.T) {
 	version("another setting", engine, nil, 5, false)
 }
 
+// Prices are loaded after the design was tested. The next test has its costs, and the one after that is again no step in the design.
+func TestDesignTest_PricesThatCameLaterMakeAVersionWithCosts(t *testing.T) {
+	store := memoryStore(t)
+	prices, err := pricing.OpenStore(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { prices.Close() })
+	store.AttachPricingStore(prices)
+	check := func(what string, want int, reused, priced bool) {
+		t.Helper()
+		got := tested(t, store, realCanvas(), workloadWith())
+		v, _, err := store.GetVersion("s", got.VersionNumber)
+		if err != nil || got.VersionNumber != want || got.ReusedVersion != reused || (v.Cost != nil) != priced {
+			t.Errorf("%s: version %d, reused %v, costs %v, %v; want version %d, reused %v, costs %v", what, got.VersionNumber, got.ReusedVersion, v.Cost != nil, err, want, reused, priced)
+		}
+	}
+	check("without prices", 1, false, false)
+	check("the same again", 1, true, false)
+	if err := prices.PutSnapshot(expensiveActiveSnapshot()); err != nil {
+		t.Fatal(err)
+	}
+	check("prices that nobody activated", 1, true, false)
+	if err := prices.SetActive("expensive-snap"); err != nil {
+		t.Fatal(err)
+	}
+	check("with prices", 2, false, true)
+	check("the same again, with prices", 2, true, true)
+}
+
 func TestDesignTest_TakesUpFromAnAssessment(t *testing.T) {
 	store := memoryStore(t)
 	assess := func() server.AssessResponse {

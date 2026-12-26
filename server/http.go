@@ -131,16 +131,17 @@ func AssessCanvasHandler(store *Store) http.HandlerFunc {
 }
 
 // WithCORS lets the workspace, which is served from another port, call this server from a browser. Any page may call it:
-// this process holds no credentials, and a design can only be reached by its id. The projects are the exception, because
-// GET /projects names every id. Only a page from this same computer or host may use them.
+// this process holds no credentials, and a design can only be reached by its id. The projects and the settings are the
+// exceptions. GET /projects names every id, and the settings say where the language model is and which key the worker sends
+// there. Only a page from this same computer or host may use them.
 func WithCORS(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		allowed := "*"
-		if isProjectPath(r.URL.Path) {
+		if ownPagesOnly(r.URL.Path) {
 			allowed = r.Header.Get("Origin")
 			w.Header().Set("Vary", "Origin")
 			if allowed != "" && !sameHost(allowed, r.Host) {
-				writeJSONStatus(w, http.StatusForbidden, errorBody{Code: "other_origin", Message: "This page is not the workspace of this Preflight, so it cannot open or change its projects."})
+				writeJSONStatus(w, http.StatusForbidden, errorBody{Code: "other_origin", Message: "This page is not the workspace of this Preflight, so it cannot open or change its projects and settings."})
 				return
 			}
 		}
@@ -157,8 +158,9 @@ func WithCORS(h http.Handler) http.Handler {
 	})
 }
 
-func isProjectPath(p string) bool {
-	return strings.HasPrefix(path.Clean("/"+p)+"/", "/projects/")
+func ownPagesOnly(p string) bool {
+	p = path.Clean("/"+p) + "/"
+	return strings.HasPrefix(p, "/projects/") || strings.HasPrefix(p, "/settings/")
 }
 
 // sameHost says that the page of an origin comes from the host a request was sent to, whatever the ports.

@@ -40,6 +40,7 @@ import (
 	"preflight/generate"
 	"preflight/providers"
 	"preflight/validate"
+	"preflight/validate/command"
 	"preflight/validate/plugincache"
 )
 
@@ -197,13 +198,8 @@ type Runner interface {
 type ExecRunner struct{}
 
 func (ExecRunner) Run(ctx context.Context, dir string, env []string, stdout io.Writer, name string, args ...string) error {
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Dir = dir
-	cmd.Env = env
-	cmd.Stdout = stdout
 	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	if err := command.Run(ctx, dir, env, stdout, &stderr, name, args...); err != nil {
 		return &CommandError{Name: name, Err: err, Stderr: stderr.String()}
 	}
 	return nil
@@ -574,6 +570,9 @@ func (l *Lab) Up(ctx context.Context, b generate.Bundle) (*Result, error) {
 		l.emit(Event{Phase: PhaseLeftOut, NodeID: p.NodeID, Resource: p.Address, Message: p.Message,
 			Error: &EventError{Code: p.Code, Resource: p.Address, Detail: p.Detail}})
 	}
+	if off := triggersOff(b.Files); off != "" {
+		l.emit(Event{Phase: PhaseNotice, Message: off})
+	}
 
 	// 5. Outputs, values only.
 	var out bytes.Buffer
@@ -701,7 +700,9 @@ func (l *Lab) Down(ctx context.Context) error {
 	}
 	if container != "" {
 		// Removal of a container that never started is not an error worth reporting.
-		_ = l.Runner.Run(ctx, "", nil, io.Discard, "docker", "rm", "-f", container)
+		rctx, cancel := command.Removal(ctx)
+		_ = l.Runner.Run(rctx, "", nil, io.Discard, "docker", "rm", "-f", container)
+		cancel()
 	}
 	if dir != "" {
 		_ = os.RemoveAll(dir)

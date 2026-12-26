@@ -28,6 +28,8 @@ type OutOfVocabularyResource struct {
 	ResourceName string
 	SourceFile   string
 	SourceLine   int
+	// OnlyForATarget is set for a permission that lets a load balancer call a function it has as a target, and nobody else.
+	OnlyForATarget bool
 }
 
 // EdgeOnlyResource records a resource that was mapped, but produces an edge or a stated connection rather
@@ -175,7 +177,7 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 		if !ok {
 			oov = append(oov, OutOfVocabularyResource{
 				ResourceType: r.Type, ResourceName: r.Name,
-				SourceFile: r.SourceFile, SourceLine: r.SourceLine,
+				SourceFile: r.SourceFile, SourceLine: r.SourceLine, OnlyForATarget: onlyForATarget(r, byKey),
 			})
 			continue
 		}
@@ -371,11 +373,16 @@ const trustPolicyArgument = "assume_role_policy"
 // opaque raw string. Returns nil for any resource without this attribute (everything
 // except aws_iam_role) — never a guessed or empty policy.
 func buildTrustPolicy(r ParsedResource, prov core.Provenance) *core.PolicyDocument {
-	raw, ok := r.Attributes[trustPolicyArgument].(string)
-	if !ok || raw == "" {
+	raw, _ := r.Attributes[trustPolicyArgument].(string)
+	return trustPolicy(r.Key(), raw, prov)
+}
+
+// trustPolicy reads the policy that says who may use a role, or nil when there is none. id is the role's.
+func trustPolicy(id, raw string, prov core.Provenance) *core.PolicyDocument {
+	if blank(raw) {
 		return nil
 	}
-	doc, err := parsePolicyDocument(r.Key(), raw, prov)
+	doc, err := parsePolicyDocument(id, raw, prov)
 	if err != nil {
 		return nil // malformed policy JSON is a real, rare Terraform-authoring error; not this ingest's job to fail the whole bundle over
 	}

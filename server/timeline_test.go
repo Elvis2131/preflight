@@ -436,6 +436,7 @@ func TestTimeline_APartThatIsLeftOutIsNamedAndTheBuildIsReady(t *testing.T) {
 	const db, front = "Orders is not in the local environment. The local AWS did not create it.", "Front is in the local environment without its listener. The local AWS did not create it."
 	s.lab(5, server.LabEvent{Generation: 1, Phase: "left_out", NodeID: "db", Resource: "aws_x.db", Message: db, Error: &server.LabEventError{Code: "left_out", Detail: "InvalidAction"}})
 	s.lab(5, server.LabEvent{Generation: 1, Phase: "left_out", NodeID: "front", Resource: "aws_x.front", Message: front, Error: &server.LabEventError{Code: "partly"}})
+	s.lab(5, server.LabEvent{Generation: 1, Phase: "notice", Message: "No queue starts Worker in the local environment."})
 	s.lab(5, server.LabEvent{Generation: 1, Phase: "applied", Step: "create_resources", StepStatus: "done", Message: "Applied"})
 	s.lab(5, server.LabEvent{Generation: 1, Phase: "ready", Message: "Environment ready"})
 
@@ -452,7 +453,7 @@ func TestTimeline_APartThatIsLeftOutIsNamedAndTheBuildIsReady(t *testing.T) {
 	if n := tl.Nodes["queue"]; n.State != "ready" {
 		t.Errorf("the queue shows as %+v", n)
 	}
-	if len(tl.Notices) != 1 || !strings.Contains(tl.Notices[0], "does not mean that something is wrong with your design") { // each part says its own sentence, once
+	if len(tl.Notices) != 2 || tl.Notices[0] != "No queue starts Worker in the local environment." || !strings.Contains(tl.Notices[1], "does not mean that something is wrong with your design") { // each part says its own sentence, once
 		t.Errorf("notices = %q", tl.Notices)
 	}
 	for _, st := range tl.Steps {

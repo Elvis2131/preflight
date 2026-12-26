@@ -36,6 +36,7 @@ import (
 
 	"preflight/applyerr"
 	"preflight/core"
+	"preflight/validate/command"
 )
 
 // Phase is one step of a build, as the timeline shows it.
@@ -108,10 +109,7 @@ type ExecRunner struct{}
 
 // Run runs the command with exactly env (nothing inherited) and streams both output streams.
 func (ExecRunner) Run(ctx context.Context, dir string, env []string, out io.Writer, name string, args ...string) error {
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Dir, cmd.Env = dir, env
-	cmd.Stdout, cmd.Stderr = out, out
-	return cmd.Run()
+	return command.Run(ctx, dir, env, out, out, name, args...)
 }
 
 // Builder builds app images.

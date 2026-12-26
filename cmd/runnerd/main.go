@@ -49,7 +49,7 @@ func runFetchPricing(dbPath, region string) {
 	// amendment, 2026-10-02): the ~441-481MB offer is streamed and everything else is dropped as
 	// it is read — pricingfetch.productFamilyFilters. Every other EC2 row stays out of scope.
 
-	client := &http.Client{Timeout: 5 * time.Minute}
+	client := pricingfetch.Client{Silence: time.Minute}
 	snapshotID := time.Now().UTC().Format("20060102T150405Z")
 	snap, err := pricingfetch.FetchSnapshot(client, snapshotID, services, region)
 	if err != nil {
@@ -164,10 +164,16 @@ func main() {
 
 	// A real long-lived process, not select{} — select{} with no other goroutine
 	// is a guaranteed Go runtime deadlock panic, not a graceful indefinite block.
-	sig := make(chan os.Signal, 2)
-	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
+	sig := endSignals()
 	<-sig
 	shutDown(srv, localRuns, sig)
+}
+
+// endSignals receives what asks this process to end. SIGHUP is what closing its terminal window sends.
+func endSignals() chan os.Signal {
+	sig := make(chan os.Signal, 2)
+	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	return sig
 }
 
 // closer is what has to be removed from this computer before the process ends.
@@ -182,15 +188,27 @@ func shutDown(srv *http.Server, runs closer, again <-chan os.Signal) {
 	log.Println("runnerd (P3): shutting down, and removing the local environments (press Ctrl-C again to leave them)")
 	ctx, cancel := context.WithTimeout(context.Background(), cleanUpTime)
 	defer cancel()
-	go func() {
+	removed := make(chan error, 1)
+	go func() { removed <- runs.Close(ctx) }()
+	for wait := true; wait; {
 		select {
-		case <-again:
-			cancel()
-		case <-ctx.Done():
+		case err := <-removed:
+			if err != nil {
+				log.Printf("runnerd (P3): removing the local environments did not end well (%v); `docker ps` shows whether anything named preflight- is left", err)
+			}
+			wait = false
+		case s := <-again:
+			if s == syscall.SIGHUP { // a closed terminal window can send it twice, and nobody pressed anything
+				continue
+			}
+			cancel() // this ends the tools that are at work
+			select {
+			case <-removed:
+			case <-time.After(time.Second):
+			}
+			_ = srv.Close()
+			return
 		}
-	}()
-	if err := runs.Close(ctx); err != nil {
-		log.Printf("runnerd (P3): not everything of the local environments could be removed: %v", err)
 	}
 	sctx, done := context.WithTimeout(context.Background(), 5*time.Second)
 	defer done()
