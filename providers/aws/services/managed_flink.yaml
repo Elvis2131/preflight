@@ -1,0 +1,117 @@
+# Amazon Managed Service for Apache Flink, which used to be Kinesis Data Analytics. It runs code the customer writes, so
+# it can call anything that accepts calls and has no outbound survey. It has no inbound survey either, because the same
+# code decides what it reads. Reading Kinesis, MSK and DynamoDB Streams is recorded in the files of those services.
+id: aws_kinesisanalyticsv2_application
+
+runs_customer_code:
+  answer: true
+  conditions:
+    - The application's role must allow the call.
+    - To reach something private, connect the application to its VPC. It then needs a NAT gateway to reach the internet.
+  sources:
+    - url: https://docs.aws.amazon.com/managed-flink/latest/java/what-is.html
+      quote: The service enables you to author and run code against streaming sources and static sources to perform time-series analytics, feed real-time dashboards, and metrics.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/managed-flink/latest/apiv2/API_StartApplication.html
+        quote: Starts the specified Managed Service for Apache Flink application. After creating an application, you must exclusively call this operation to start your application.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: bucket_files
+    summary: The application reads files, or its saved state, from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - The bucket must be in the same account and Region to load a savepoint from it.
+      - The application or a role you name must be allowed to read the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/managed-flink/latest/java/snapshots-import-export.html
+        quote: You can also import an Apache Flink savepoint from an Amazon S3 bucket as a new enhanced snapshot.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/managed-flink/latest/java/how-sources.html
+        quote: Apache Flink provides connectors for reading from files, sockets, collections, and custom sources.
+        checked: 2026-12-25
+
+  - mechanism: snapshot_export
+    summary: The service saves a copy of the state of the application in a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export, replication]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The application must use enhanced snapshots, and the bucket must be in the same account and Region.
+    sources:
+      - url: https://docs.aws.amazon.com/managed-flink/latest/java/snapshots-import-export.html
+        quote: You can export an enhanced snapshot to an Amazon S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: studio_catalogue
+    summary: A Studio notebook keeps the definitions of its tables in Glue.
+    to: [aws_glue_job]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Only for Studio notebooks and applications made from them.
+    sources:
+      - url: https://docs.aws.amazon.com/managed-flink/latest/java/how-zeppelin-glue.html
+        quote: Your Studio notebook stores and gets information about its data sources and sinks from AWS Glue.
+        checked: 2026-12-25
+
+  - mechanism: application_logs
+    summary: The application writes its logs to CloudWatch Logs.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Add a CloudWatch logging option to the application.
+    sources:
+      - url: https://docs.aws.amazon.com/managed-flink/latest/java/cloudwatch-logs.html
+        quote: A CloudWatch logging option is a collection of application settings and permissions that your application uses to configure the way it writes application events to CloudWatch Logs.
+        checked: 2026-12-25
+
+  - mechanism: application_metrics
+    summary: The service sends metrics about the application to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/managed-flink/latest/java/metrics-dimensions.html
+        quote: Managed Service for Apache Flink reports the following metrics and dimensions to Amazon CloudWatch.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: The service uses your key to encrypt the state of the application.
+    to: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose a customer managed key for the application. Otherwise AWS uses one of its own.
+    sources:
+      - url: https://docs.aws.amazon.com/managed-flink/latest/java/key-management-flink.html
+        quote: you can choose to use either AWS managed keys or your own customer managed keys (CMKs) to encrypt data. CMKs in AWS Key Management Service (AWS KMS) are encryption keys that you create, own, and manage yourself.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to the service.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/managed-flink/latest/java/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for Managed Service for Apache Flink as events.
+        checked: 2026-12-25

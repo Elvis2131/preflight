@@ -64,7 +64,7 @@ func TestLocalRun_TheDisclaimerIsInTheJSONAndTheHTML_AndTheTitleThePDFCarries(t 
 		t.Error("the HTML lacks the local-run disclaimer")
 	}
 	// The PDF is this HTML printed, and a PDF's title is stored as plain text, so it is where a test can see the label.
-	if !strings.Contains(html, "<title>Architecture Assurance Report — golden v1 (includes local-run results: measured on your machine, not AWS performance figures)</title>") {
+	if !strings.Contains(html, "<title>Architecture Assurance Report — payments-api v1 (includes local-run results: measured on your machine, not AWS performance figures)</title>") {
 		t.Error("the page title does not carry the local-run label")
 	}
 	// Without a local run, none of it appears.

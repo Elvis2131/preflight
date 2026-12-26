@@ -1,0 +1,104 @@
+# AWS CloudFormation creates and changes resources from a template. Creating a resource is not a connection to it, so only
+# what CloudFormation reads, calls or reports is here. It has no survey: an extension can do anything its code does.
+# Parameter Store and Backup are in the records of those services.
+id: aws_service:cloudformation
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/Welcome.html
+      quote: CloudFormation is a service that helps you model and set up your AWS resources so that you can spend less time managing those resources
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions:
+      - The caller needs permission to change stacks, and for the resources in them unless the stack has a role of its own.
+    sources:
+      - url: https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/cfn-api-logging-cloudtrail.html
+        quote: CloudTrail captures all API calls for CloudFormation as events, including calls from the CloudFormation console and from code calls to the CloudFormation APIs.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: template_file
+    summary: CloudFormation reads the template of a stack from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Whoever creates the stack must be allowed to read the file. It can be at most 1 MB.
+    sources:
+      - url: https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/cfn-console-create-stack.html
+        quote: The URL must point to a template with a maximum size of 1 MB that is stored in an S3 bucket that you have read permissions to.
+        checked: 2026-12-25
+
+  - mechanism: custom_resource
+    summary: CloudFormation sends a request to a function or a topic when a custom resource in the stack changes.
+    to:
+      - {service: aws_lambda_function, when: any}
+      - aws_sns_topic
+    maybe_also: []
+    purpose: [request, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Name the function or topic in a custom resource of the template. It must be in the Region of the stack.
+      - Your code must send an answer, or the stack waits until it times out.
+    sources:
+      - url: https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/template-custom-resources-lambda.html
+        quote: CloudFormation calls a Lambda API to invoke the function and to pass all the request data (such as the request type and resource properties) to the function.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/template-custom-resources-sns.html
+        quote: When you specify an Amazon SNS topic as the target of a custom resource, CloudFormation sends messages to the specified SNS topic during stack operations involving the custom resource.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/template-custom-resources.html
+        quote: The Amazon SNS topic or Lambda function must be in the same Region where the stack will be created.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/template-custom-resources.html
+        quote: If no response is received during this time, the stack operation fails.
+        checked: 2026-12-25
+
+  - mechanism: secret_in_template
+    summary: CloudFormation reads a secret that a template refers to.
+    to: [aws_secretsmanager_secret]
+    from: [aws_secretsmanager_secret]
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Refer to the secret in the template instead of writing it there.
+    sources:
+      - url: https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/dynamic-references-secretsmanager.html
+        quote: To use entire secrets or secret values that are stored in Secrets Manager within your CloudFormation templates, you use secretsmanager dynamic references.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/dynamic-references.html
+        quote: CloudFormation retrieves the value of the specified reference when necessary during stack and change set operations.
+        checked: 2026-12-25
+
+  - mechanism: stack_notice
+    summary: CloudFormation reports the events of a stack to an SNS topic.
+    to: [aws_sns_topic]
+    purpose: [event, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the topic in the notification options of the stack.
+    sources:
+      - url: https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/cfn-console-create-stack.html
+        quote: You can specify a new or existing Amazon Simple Notification Service topic where notifications about stack events are sent.
+        checked: 2026-12-25
+
+  - mechanism: stack_events
+    summary: CloudFormation sends events about stacks and their resources to EventBridge.
+    to: [aws_cloudwatch_event_bus]
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about creating and changing resources, not events of your application. The default event bus gets them.
+    sources:
+      - url: https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/eventbridge-integration.html
+        quote: CloudFormation generates and sends events to the EventBridge default event bus, which is automatically provisioned in every AWS account.
+        checked: 2026-12-25

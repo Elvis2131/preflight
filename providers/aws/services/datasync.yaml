@@ -1,0 +1,257 @@
+# AWS DataSync: copies files and objects between two storage places. There are no surveys: next to S3, EFS and FSx it reads and
+# writes any NFS, SMB, HDFS or S3-compatible server you give it the address of.
+id: aws_service:datasync
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/datasync/latest/userguide/working-with-locations.html
+      quote: DataSync supports transfers between the following storage resources that are associated with the same AWS account.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions:
+      - The caller needs permission to start tasks.
+    sources:
+      - url: https://docs.aws.amazon.com/datasync/latest/userguide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for DataSync as events.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: files_read
+    summary: DataSync reads the files to copy.
+    from:
+      - aws_s3_bucket
+      - aws_service:elastic-file-system
+      - aws_service:fsx
+    maybe_also: []
+    purpose: [replication, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Create a DataSync location for it.
+    conditions_for:
+      - ends: [aws_s3_bucket]
+        conditions:
+          - DataSync needs a role that may use the bucket.
+      - ends: [aws_service:elastic-file-system, aws_service:fsx]
+        conditions:
+          - The security group of the file system must let DataSync in.
+    sources:
+      - url: https://docs.aws.amazon.com/datasync/latest/userguide/create-s3-location.html
+        quote: To transfer data to or from your Amazon S3 bucket, you create an AWS DataSync transfer location.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/datasync/latest/userguide/create-efs-location.html
+        quote: To transfer data to or from your Amazon EFS file system, you must create an AWS DataSync transfer location.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/datasync/latest/userguide/create-fsx-location.html
+        quote: To transfer data to or from your Amazon FSx for Windows File Server file system, you must create an AWS DataSync transfer location.
+        checked: 2026-12-25
+
+  - mechanism: files_written
+    summary: DataSync writes the copied files.
+    to:
+      - aws_s3_bucket
+      - aws_service:elastic-file-system
+      - aws_service:fsx
+    maybe_also: []
+    purpose: [replication, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Create a DataSync location for it.
+    conditions_for:
+      - ends: [aws_s3_bucket]
+        conditions:
+          - DataSync needs a role that may use the bucket.
+      - ends: [aws_service:elastic-file-system, aws_service:fsx]
+        conditions:
+          - The security group of the file system must let DataSync in.
+    sources:
+      - url: https://docs.aws.amazon.com/datasync/latest/userguide/create-s3-location.html
+        quote: To transfer data to or from your Amazon S3 bucket, you create an AWS DataSync transfer location.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/datasync/latest/userguide/create-efs-location.html
+        quote: To transfer data to or from your Amazon EFS file system, you must create an AWS DataSync transfer location.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/datasync/latest/userguide/create-fsx-location.html
+        quote: To transfer data to or from your Amazon FSx for Windows File Server file system, you must create an AWS DataSync transfer location.
+        checked: 2026-12-25
+
+  - mechanism: agent_on_server
+    summary: A DataSync agent on a server reads or writes storage that DataSync cannot reach by itself.
+    to: [aws_instance]
+    from: [aws_instance]
+    purpose: [replication, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Deploy the agent and let it reach both the storage and DataSync.
+    sources:
+      - url: https://docs.aws.amazon.com/datasync/latest/userguide/how-datasync-transfer-works.html
+        quote: For storage in a virtual private cloud (VPC) in AWS, you can deploy an agent as an Amazon EC2 instance.
+        checked: 2026-12-25
+
+  - mechanism: task_report
+    summary: DataSync writes a report of each run to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn reports on for the task.
+    sources:
+      - url: https://docs.aws.amazon.com/datasync/latest/userguide/creating-task-report.html
+        quote: Allow DataSync to upload task reports to your S3 bucket
+        checked: 2026-12-25
+
+  - mechanism: storage_password
+    summary: DataSync keeps the passwords of storage servers in Secrets Manager.
+    to: [aws_secretsmanager_secret]
+    from: [aws_secretsmanager_secret]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for storage that needs a password or an access key.
+    sources:
+      - url: https://docs.aws.amazon.com/datasync/latest/userguide/location-credentials.html
+        quote: DataSync automatically creates a secret resource in Secrets Manager to store the secret you provide, and encrypts it using your AWS KMS key.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: DataSync uses a KMS key to open the secrets and buckets it works with.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    maybe_also: []
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The policy of the key must let DataSync use it.
+    sources:
+      - url: https://docs.aws.amazon.com/datasync/latest/userguide/location-credentials.html
+        quote: DataSync uses a Service Linked Role (SLR) to access your AWS KMS key.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/datasync/latest/userguide/create-s3-location.html
+        quote: The key's policy must include the IAM role that DataSync uses to access the bucket.
+        checked: 2026-12-25
+
+  - mechanism: task_events
+    summary: DataSync sends an event when a task, an agent or a location changes state.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-datasync.html
+        quote: DataSync sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about DataSync tasks to the target.
+    to:
+      - {service: "group:event_rule_targets", when: any}
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about a task, an agent or a location, not the files being copied.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-datasync.html
+        quote: DataSync sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: event_rule_web_address
+    summary: An EventBridge rule sends events about DataSync tasks to a web address you choose.
+    to:
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - "group:load_balancer_targets"
+    maybe_also: ["accepts:https", "runs:customer_code"]
+    covers_ends_because: A program on a server or in a container can answer at a web address. The third quote names an application behind a load balancer.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about a task, an agent or a location, not the files being copied.
+      - Create an EventBridge rule for these events, with an API destination as its target.
+      - The address must use HTTPS, with a certificate that is publicly trusted, and answer within 5 seconds.
+      - A private address needs a VPC Lattice resource configuration.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-datasync.html
+        quote: DataSync sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-api-destinations.html
+        quote: EventBridge API destinations are HTTPS endpoints. You can invoke one as the target of an event bus rule or pipe
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html
+        quote: you can create a connection to access an HTTPS-based application behind an Amazon Elastic Load Balancer
+        checked: 2026-12-25
+
+  - mechanism: event_rule_api_action
+    summary: EventBridge calls an API action for each event about DataSync tasks, such as writing an item.
+    to:
+      - aws_dynamodb_global_table
+      - aws_dynamodb_table
+      - aws_s3_bucket
+      - aws_service:bedrock-agentcore
+    maybe_also: ["accepts:data_api"]
+    covers_ends_because: The third quote names a table and a bucket, and the fourth names AgentCore. AWS blocks some services and actions without listing them, so a service the page does not name is left open.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about a task, an agent or a location, not the files being copied.
+      - Create a Custom Event Bus with an event source for this service, and a subscriber with a universal target that calls the API action. A rule on the default bus cannot do this.
+      - The delivery role must allow the action.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-datasync.html
+        quote: DataSync sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-event-sources.html
+        quote: An AWS service event source ingests the events that one AWS service, such as aws.s3 or aws.ec2, emits for your account.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: A subscriber can write an item to a DynamoDB table, put an object in an Amazon S3 bucket, publish to an Amazon SNS topic, or start a Step Functions execution without a Lambda function in the path.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: 'Examples that work: sqs, sns, s3, dynamodb, bedrockagentcore.'
+        checked: 2026-12-25
+
+  - mechanism: task_metrics
+    summary: DataSync sends metrics to CloudWatch, and logs if you turn them on.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/datasync/latest/userguide/monitor-datasync.html
+        quote: DataSync metrics are automatically sent to CloudWatch in 5-minute intervals (regardless of how you configure logging).
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to DataSync.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/datasync/latest/userguide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for DataSync as events.
+        checked: 2026-12-25

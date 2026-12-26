@@ -23,7 +23,7 @@ Found by the sweep (S) or by reading the code (R). Each has a regression test.
 |---|---|---|---|
 | 1 | IAM identity policy as `jsonencode()` (S, PC-157) | dropped; role "satisfied" | evaluate `jsonencode` of constants; an unread policy makes IAM evaluation not_assessable |
 | 2 | IAM attachment with an unreadable `role` (S) | attached to nothing; every role unaffected | every role records it |
-| 3 | Security-group rule fields, direction, owner (S) | field dropped or rule attached nowhere; verdict flipped | SG marked incomplete; trace and compliance not_assessable. Unmodelled sources (`self`, IPv6, prefix lists) flagged too |
+| 3 | Security-group rule fields, direction, owner (S) | field dropped or rule attached nowhere; verdict flipped | SG marked incomplete; trace and compliance not_assessable. Unmodelled sources (IPv6, prefix lists) flagged too |
 | 4 | Security-group attachment unreadable (S) | no edge | profile incomplete |
 | 5 | Placement (`subnet_id`, `subnets`, `subnet_ids`, `*_subnet_group_name`) (S) | edge dropped; AZ-loss and NAT-redundancy findings computed without it | those findings not_assessable |
 | 6 | Route table association / route entries (S, K) | route table stopped being a route table; the trace silently used a sibling subnet | unresolved routes_to edge keeps the table's identity; marker; egress not_assessable |
@@ -36,6 +36,14 @@ Found by the sweep (S) or by reading the code (R). Each has a regression test.
 | 13 | S3 bucket policy unreadable (K) | dropped; an explicit **Deny** vanished and a denied request became **allowed** | not_assessable |
 | 14 | RDS `multi_az` unreadable (R) | priced at the Single-AZ rate (about 2x low) | cost_unknown |
 | 15 | Ambiguous CIDR in a SG/NACL rule (K) | evaluator said "not_assessable" only in a reason string; the trace turned `Allowed=false` into a **deny** | `NotAssessable` is a real field; trace maps it |
+| 16 | Routes to a target that is not modelled (transit gateway, peering, network interface, a gateway outside the bundle), to a prefix list, written as a list value, with `count`/`for_each`, or on a VPC's `main_route_table_id` (R) | the table read as having no such route | recorded on the table (`unmodelled_routes`) or the table marked unreadable; not_assessable |
+| 17 | What may join two VPCs: peering, transit gateway and Cloud WAN attachments, VPN gateways, private endpoints, VPC Lattice (R) | dropped; joined VPCs looked unconnected | recorded on each VPC (`unmodelled_links`); a hop between them is not_assessable |
+| 18 | `module` calls (R) | dropped; a module given two VPCs may join them, and one given a route table may add routes to it, but both read as "isolated" or "no such route" | recorded on the VPCs (`unmodelled_links`) and tables (`unmodelled_routes`) the call is given, local values followed; not_assessable |
+| 19 | A load balancer's `subnet_mapping` blocks when one of several cannot be read, or a dynamic block adds them (R) | only the readable subnets were seen, so the rest looked absent | placement unknown; not_assessable |
+| 20 | A resource of a type with no mapping (`aws_ecs_service`, `aws_rds_cluster`, another cloud), and what is inside a module (R) | counted by ingest and said nowhere: the answer read as if the files did not hold it | one not_assessable finding names every one of them; a design too small to check says which kinds did not count |
+| 21 | A rule whose protocol is a number (`6`, `-1`), in capitals or `all`, and a port or rule number written as text (R) | compared as text: an allowed connection read as blocked, a denied one as open | read as the rule it is, in one place for Terraform, the canvas and a simulated rule change (`core/rule_reading.go`) |
+| 22 | `aws_vpc_security_group_ingress_rule` and `aws_vpc_security_group_egress_rule`, several sources in one rule, `self` (R) | the rule, or all its sources but one, were left out: "no security group rule allows it" | every source becomes a rule; prefix lists and IPv6 ranges stay unread and mark the group incomplete |
+| 23 | Rules written as a list (`ingress = [...]`), a rule resource with `count` or `for_each`, a rule without ports, source or a known protocol (R) | read as no rule at all | the group or network ACL is marked incomplete and the reason names the rule; not_assessable |
 
 S = value-level sweep, K = kitchen-sink sweep, R = code review.
 

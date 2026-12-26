@@ -1,0 +1,334 @@
+# Amazon Neptune. There is no outbound survey on purpose: a SPARQL query can ask any SPARQL endpoint inside the VPC,
+# and that can be anything a customer runs there.
+id: aws_neptune_cluster
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/neptune/latest/userguide/intro.html
+      quote: Amazon Neptune is a fast, reliable, fully managed graph database service
+      checked: 2026-12-25
+
+accepts:
+  - traffic: https
+    conditions: &reach
+      - The caller must be able to reach the cluster's VPC, unless you turned on a public endpoint.
+      - The cluster's security group must let the caller in.
+    default_port: &port
+      number: 8182
+      sources:
+        - url: https://docs.aws.amazon.com/neptune/latest/userguide/manage-console-launch-console.html
+          quote: Neptune uses port number 8182 as the default.
+          checked: 2026-12-25
+    sources:
+      - url: https://docs.aws.amazon.com/neptune/latest/userguide/access-graph-gremlin-rest.html
+        quote: Amazon Neptune provides an HTTPS endpoint for Gremlin queries.
+        checked: 2026-12-25
+  - traffic: tcp
+    conditions: *reach
+    default_port: *port
+    sources:
+      - url: https://docs.aws.amazon.com/neptune/latest/userguide/access-graph-opencypher-bolt.html
+        quote: To connect to Neptune using Neo4j's Bolt drivers, simply replace the URL and Port number with your cluster endpoints
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/neptune/latest/userguide/api-clusters.html
+        quote: Creates a new Amazon Neptune DB cluster.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: neptune_ml_queries
+    summary: A graph query asks a model on a SageMaker endpoint for predictions.
+    to: ["aws_service:sagemaker-ai"]
+    covers_ends_because: The first page says SageMaker AI powers Neptune ML and hosts the endpoint.
+    purpose: [request]
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - Train a model with Neptune ML and create its inference endpoint first.
+      - The cluster needs a role for SageMaker and a network path to it.
+    sources:
+      - url: https://docs.aws.amazon.com/neptune/latest/userguide/machine-learning-overview.html
+        quote: training the machine learning model using Amazon SageMaker AI, creating an inference endpoint to serve predictions, and then querying the model directly from Gremlin queries
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/neptune/latest/userguide/machine-learning-on-graphs-inference-endpoint.html
+        quote: The endpoint is then able to accept Gremlin queries from Neptune and return that model's predictions for inputs in the queries.
+        checked: 2026-12-25
+
+  - mechanism: neptune_ml_training
+    summary: Neptune ML has SageMaker train a model on data exported from the graph.
+    to: ["aws_service:sagemaker-ai"]
+    purpose: [log_or_export, administration]
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - The data goes through an S3 bucket. The cluster needs a role for the bucket and for SageMaker.
+    sources:
+      - url: https://docs.aws.amazon.com/neptune/latest/userguide/integrations.html
+        quote: Neptune ML uses graph neural network (GNN) technology powered by Amazon SageMaker AI and the Deep Graph Library (DGL)
+        checked: 2026-12-25
+
+  - mechanism: full_text_search
+    summary: A graph query searches an index in OpenSearch.
+    to: [{service: aws_opensearch_domain, when: any}]
+    purpose: [request]
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - The cluster must be able to reach the domain, and the domain must hold the graph data in Neptune's format.
+    sources:
+      - url: https://docs.aws.amazon.com/neptune/latest/userguide/full-text-search.html
+        quote: Neptune integrates with Amazon OpenSearch Service (OpenSearch Service) to support full-text search in both Gremlin and SPARQL queries.
+        checked: 2026-12-25
+
+  - mechanism: search_index_updates
+    summary: A function from an AWS template copies graph changes into OpenSearch.
+    to: [{service: aws_opensearch_domain, when: any}]
+    purpose: [replication, event, log_or_export]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Turn on Neptune streams and run the stack from the page. Its Lambda function reads the stream and fills the index.
+    sources:
+      - url: https://docs.aws.amazon.com/neptune/latest/userguide/full-text-search.html
+        quote: The Neptune to OpenSearch replication process described here does not replicate blank nodes.
+        checked: 2026-12-25
+
+  - mechanism: neptune_stream_reader
+    summary: Your code reads the stream of changes over HTTPS.
+    to: [runs:customer_code]
+    covers_ends_because: The page is about whatever program reads the stream.
+    purpose: [event, replication, log_or_export]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Turn on Neptune streams, and let the reader connect to the cluster.
+    sources:
+      - url: https://docs.aws.amazon.com/neptune/latest/userguide/streams.html
+        quote: You retrieve these change records from the log stream using an HTTP REST API.
+        checked: 2026-12-25
+
+  - mechanism: stream_replication
+    summary: A function from an AWS template copies changes from one cluster to another.
+    to: [aws_neptune_cluster]
+    purpose: [replication]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Turn on Neptune streams and run the stack from the page. It works within a Region and between two.
+    sources:
+      - url: https://docs.aws.amazon.com/neptune/latest/userguide/streams-disaster-recovery.html
+        quote: Using Neptune streams to replicate data between two clusters in two different regions.
+        checked: 2026-12-25
+
+  - mechanism: global_database
+    summary: A global database keeps a copy of the cluster in up to five other Regions.
+    to: [aws_neptune_cluster]
+    purpose: [replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Both ends must be in different Regions and belong to the same global database.
+    sources:
+      - url: https://docs.aws.amazon.com/neptune/latest/userguide/neptune-global-database.html
+        quote: Neptune replicates the written data to all the secondary DB clusters using dedicated infrastructure
+        checked: 2026-12-25
+
+  - mechanism: neptune_cluster_copy
+    summary: You make a new cluster from a snapshot of this one, or clone it.
+    to: [aws_neptune_cluster]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The new cluster is a copy from one moment. It is not kept up to date.
+    sources:
+      - url: https://docs.aws.amazon.com/neptune/latest/userguide/backup-restore-restore-snapshot.html
+        quote: You can later create a new DB cluster by restoring from this DB cluster snapshot.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/neptune/latest/userguide/manage-console-cloning.html
+        quote: Using DB cloning, you can quickly and cost-effectively create clones of all your databases in Amazon Neptune.
+        checked: 2026-12-25
+
+  - mechanism: federated_query
+    summary: A SPARQL query asks another SPARQL endpoint for part of the answer.
+    to: &sparql_ends [aws_neptune_cluster]
+    maybe_also: &web_hosts ["accepts:http", "accepts:https"]
+    purpose: [request]
+    opened_by: source
+    sent_by: customer_code
+    conditions: &sparql_conditions
+      - The other end must answer SPARQL queries inside the cluster's VPC, and the security groups must allow it.
+    sources: &sparql_pages
+      - url: https://docs.aws.amazon.com/neptune/latest/userguide/sparql-service.html
+        quote: Neptune can only run federated queries against SPARQL endpoints that are accessible within its virtual private cloud (VPC).
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/neptune/latest/userguide/sparql-service.html
+        quote: When SPARQL SERVICE is used to federate a query to two or more Neptune clusters in the same VPC
+        checked: 2026-12-25
+
+  - mechanism: federated_query_result
+    summary: A SPARQL query reads data from another SPARQL endpoint, so the data flows into this cluster.
+    from: *sparql_ends
+    maybe_also: *web_hosts
+    purpose: [request]
+    opened_by: target
+    sent_by: customer_code
+    conditions: *sparql_conditions
+    sources: *sparql_pages
+
+  - mechanism: neptune_bulk_load
+    summary: Neptune loads files from an S3 bucket into the graph.
+    from: [aws_s3_bucket]
+    purpose: [log_or_export, request, replication]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Give the cluster a role for the bucket, and an S3 endpoint in its VPC.
+      - This is a copy of the data at one moment. It is not kept up to date.
+    sources:
+      - url: https://docs.aws.amazon.com/neptune/latest/userguide/bulk-load.html
+        quote: The Neptune DB instance assumes the IAM role to load the data from the bucket.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/neptune/latest/userguide/bulk-load.html
+        quote: Copy the data files to an Amazon Simple Storage Service (Amazon S3) bucket.
+        checked: 2026-12-25
+
+  - mechanism: query_reads_files
+    summary: A query reads CSV or Parquet files from an S3 bucket while it runs.
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - The cluster must run 1.4.7.0 or later, in the same Region as the bucket. The caller needs permission to read it.
+    sources:
+      - url: https://docs.aws.amazon.com/neptune/latest/userguide/access-graph-opencypher-extensions.html
+        quote: Neptune supports the neptune.read() function to read CSV or Parquet data from Amazon S3 directly within openCypher queries.
+        checked: 2026-12-25
+
+  - mechanism: sparql_load
+    summary: A SPARQL statement loads a file from S3 or from a web server you run.
+    from: [aws_s3_bucket, aws_instance]
+    maybe_also: ["accepts:https"]
+    covers_ends_because: A web server you host yourself runs on a server, and the page names S3.
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - The file must be in the same Region, at an https address the VPC can reach.
+    conditions_for:
+      - ends: [aws_s3_bucket]
+        conditions:
+          - The bucket must be public or the address signed.
+    sources:
+      - url: https://docs.aws.amazon.com/neptune/latest/userguide/sparql-api-reference-update-load.html
+        quote: You can use SPARQL UPDATE LOAD to load data directly from Amazon S3, or from files obtained from a self-hosted web server.
+        checked: 2026-12-25
+
+  - mechanism: native_export
+    summary: Neptune writes the graph or a query's result to an S3 bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export, request, replication]
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - Give the cluster a role for the bucket, and an S3 endpoint in its VPC.
+      - This is a copy of the data at one moment. It is not kept up to date.
+    sources:
+      - url: https://docs.aws.amazon.com/neptune/latest/userguide/neptune-native-export.html
+        quote: The Neptune export API enables you to export data from your Neptune database to Amazon S3.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/neptune/latest/userguide/exporting-gremlin.html
+        quote: Starting in engine release 1.4.3.0, Amazon Neptune supports exporting Gremlin query results directly to Amazon S3.
+        checked: 2026-12-25
+
+  - mechanism: audit_and_slow_query_logs
+    summary: Neptune sends the audit log and the slow-query log to CloudWatch Logs.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn the logs on in a parameter group, and choose to export them.
+    sources:
+      - url: https://docs.aws.amazon.com/neptune/latest/userguide/cloudwatch-logs.html
+        quote: You can configure a Neptune DB cluster to publish audit log data and/or slow-query log data to a log group in Amazon CloudWatch Logs.
+        checked: 2026-12-25
+
+  - mechanism: cluster_metrics
+    summary: Neptune sends metrics about the cluster to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/neptune/latest/userguide/security-monitoring.html
+        quote: Neptune automatically sends metrics to CloudWatch and also supports CloudWatch Alarms.
+        checked: 2026-12-25
+
+  - mechanism: cluster_event_topic
+    summary: Neptune publishes events about the cluster to an SNS topic.
+    to: [aws_sns_topic]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an event subscription. These are events about the cluster, not changes to the graph.
+    sources:
+      - url: https://docs.aws.amazon.com/neptune/latest/userguide/events.html
+        quote: Amazon Neptune uses Amazon Simple Notification Service (Amazon SNS) to provide notifications when a Neptune event occurs.
+        checked: 2026-12-25
+
+  - mechanism: aws_backup
+    summary: AWS Backup takes and keeps backups of the cluster.
+    to: ["aws_service:backup"]
+    purpose: [log_or_export, replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add the cluster to a backup plan.
+      - This is a copy of the data at one moment. It is not kept up to date.
+    sources:
+      - url: https://docs.aws.amazon.com/neptune/latest/userguide/integrations.html
+        quote: AWS Backup lets you to create automated periodic snapshots of Neptune clusters
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: Neptune uses a KMS key to encrypt the cluster.
+    to: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose a key when you create the cluster, or use the one AWS manages.
+    sources:
+      - url: https://docs.aws.amazon.com/neptune/latest/userguide/encrypt.html
+        quote: To manage the keys used for encrypting and decrypting your Neptune resources, you use AWS Key Management Service (AWS KMS).
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls that administer the cluster.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/neptune/latest/userguide/cloudtrail.html
+        quote: Amazon Neptune is integrated with AWS CloudTrail, a service that provides a record of actions taken by a user, role, or an AWS service in Neptune.
+        checked: 2026-12-25
+
+inbound_survey:
+  checked: 2026-12-25
+  found: [federated_query_result, neptune_bulk_load, query_reads_files, sparql_load]
+  sources:
+    - url: https://docs.aws.amazon.com/neptune/latest/userguide/load-data.html
+      quote: There are several different ways to load graph data into Amazon Neptune
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/neptune/latest/userguide/integrations.html
+      quote: You can use Amazon Neptune in conjunction with many other AWS services
+      checked: 2026-12-25

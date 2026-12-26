@@ -1,7 +1,26 @@
-import { describe, expect, it } from "vitest";
-import { awsOnlyCatalog } from "./awsCatalog";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { awsOnlyCatalog, connectionsUnchecked, loadCatalog } from "./awsCatalog";
 import { NODE_TYPES } from "./goldenVocabulary";
 import { labelForService } from "./awsIcons";
+
+describe("loading what the server knows", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const service = { resource_type: "aws_db_instance", node_type: "managed_database", settings: [{ key: "engine", label: "database engine", values: [] }] };
+  const replies = (failing: string) => vi.stubGlobal("fetch", async (url: string) => url.includes(failing) ? new Response("{}", { status: 500 })
+    : new Response(JSON.stringify(url.endsWith("/services") ? [service] : url.endsWith("/catalog/coverage") ? [{ cloud: "aws", listed: 1, reviewed: 1, simulated: 1 }] : [])));
+
+  it("keeps the services and their settings when only the counts fail", async () => {
+    replies("/catalog/coverage");
+    const loaded = await loadCatalog();
+    expect(loaded.entries?.find((e) => e.resource_type === "aws_db_instance")?.settings).toHaveLength(1);
+    expect(loaded.coverage).toBeUndefined();
+  });
+
+  it("keeps the counts when only the services fail, and gives no list to mistake for one", async () => {
+    replies("/catalog/services");
+    expect(await loadCatalog()).toEqual({ entries: undefined, coverage: { cloud: "aws", listed: 1, reviewed: 1, simulated: 1 } });
+  });
+});
 
 describe("AWS service catalog fallback", () => {
   it("contains the authored AWS canvas services even when the backend catalog is unavailable", () => {
@@ -57,6 +76,24 @@ describe("AWS service catalog fallback", () => {
   });
 });
 
+describe("services the server lists by name only", () => {
+  const listed = (resource_type: string, extra = {}) => ({ resource_type, coverage: "listed" as const, connections_reviewed: false, settings: [], ...extra });
+
+  it("keep what the directory says about them and gain what the server says", () => {
+    const engine = { key: "engine", label: "database engine", values: [{ value: "mysql", label: "MySQL" }, { value: "postgres", label: "PostgreSQL" }] };
+    const merged = awsOnlyCatalog([listed("aws_rds_cluster", { coverage: "reviewed", connections_reviewed: true, settings: [engine] })]);
+    const aurora = merged.find((e) => e.resource_type === "aws_rds_cluster");
+    expect(aurora).toMatchObject({ node_type: "managed_database", capability_level: "UNMODELED", coverage: "reviewed", settings: [engine] });
+    expect(merged.length).toBe(awsOnlyCatalog([]).length);
+  });
+
+  it("are not added to the palette when nothing says what kind of component they are", () => {
+    const merged = awsOnlyCatalog([listed("aws_eip"), listed("aws_eks_fargate_profile")]);
+    expect(merged.length).toBe(awsOnlyCatalog([]).length);
+    expect(merged.every((e) => NODE_TYPES.includes(e.node_type as never))).toBe(true);
+  });
+});
+
 // PC-178: coverage comes from the server, never invented.
 import { withLocalCoverage } from "./awsCatalog";
 describe("withLocalCoverage (PC-178)", () => {
@@ -76,5 +113,14 @@ describe("withLocalCoverage (PC-178)", () => {
   });
   it("does not invent coverage when the server sent none", () => {
     expect(withLocalCoverage(entries, []).every((e) => e.resource_type === "aws_sqs_queue" || e.local_coverage === undefined)).toBe(true);
+  });
+});
+
+describe("connectionsUnchecked", () => {
+  it("marks a service nobody has checked the connections of, and not one that is only a part of a network", () => {
+    expect(connectionsUnchecked({ coverage: "listed", connections_reviewed: false })).toBe(true);
+    expect(connectionsUnchecked({ coverage: "reviewed", connections_reviewed: true })).toBe(false);
+    expect(connectionsUnchecked({ coverage: "simulated", connections_reviewed: false })).toBe(false);
+    expect(connectionsUnchecked({})).toBe(false); // the server said nothing
   });
 });

@@ -1,0 +1,296 @@
+# Amazon Keyspaces (for Apache Cassandra). A table calls nothing by itself. Changes wait in a stream until your code reads
+# them, and data goes in and out through tools that you run. AWS documents one of those tools end to end, a set of Glue
+# jobs between a table and S3, so that pair is recorded with the job as a condition.
+id: aws_keyspaces_table
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/what-is-keyspaces.html
+      quote: Amazon Keyspaces (for Apache Cassandra) is a scalable, highly available, and managed Apache Cassandra–compatible database service.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: tcp
+    conditions:
+      - The caller uses a Cassandra client or driver, always over TLS, and needs permission for the table.
+      - From a private network, add an interface VPC endpoint or another way out.
+    default_port:
+      number: 9142
+      sources:
+        - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/vpc-endpoints.html
+          quote: configure an inbound rule for port 9142
+          checked: 2026-12-25
+    sources:
+      - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/accessing.html
+        quote: supports drivers and clients that are compatible with Apache Cassandra 3.11.2
+        checked: 2026-12-25
+  - traffic: data_api
+    conditions:
+      - This one is for reading the change stream. Rows are read and written with a Cassandra client.
+    sources:
+      - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/cdc.html
+        quote: You can use the Amazon Keyspaces Streams API to build applications that consume Amazon Keyspaces CDC streams and take action based on the contents.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/access.api.html
+        quote: You can use the API for data language definition (DDL) operations, such as creating a keyspace or a table.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: change_stream_reader
+    summary: Your code reads the table's change stream.
+    to: [runs:customer_code]
+    # The page names these as places to pass the changes on to, and does not say what carries them there.
+    maybe_also: [{service: aws_opensearch_domain, when: any}, aws_redshift_cluster]
+    covers_ends_because: The page is about applications, wherever they run.
+    purpose: [replication, log_or_export]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Turn on the change stream for the table. Changes stay in it for 24 hours.
+      - Your code has to ask for the changes, and keep asking.
+    conditions_for:
+      - ends: [aws_lambda_function]
+        conditions:
+          - Lambda has no trigger for this stream. Run the function on a schedule.
+    sources:
+      - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/cdc_how-it-works.html
+        quote: Applications can access the stream and view the mutations in near-real time.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/cdc.html
+        quote: Amazon Keyspaces CDC offers time-ordered and de-duplicated change records for tables, with automatic scaling of data throughput and retention time of up to 24 hours.
+        checked: 2026-12-25
+
+  # An arrow marked events means that a change starts something. A program that keeps running can do that. Lambda is left
+  # out on purpose: it has no trigger for this stream, so no change ever starts a function.
+  - mechanism: change_stream_events
+    summary: A program that keeps running reads each change soon after it is made.
+    to:
+      - "group:load_balancer_targets"
+      - aws_elastic_beanstalk_environment
+    maybe_also:
+      - aws_apprunner_service
+      - aws_batch_job_definition
+      - aws_emr_cluster
+      - aws_glue_job
+      - aws_kinesisanalyticsv2_application
+      - aws_mwaa_environment
+      - {service: aws_opensearch_domain, when: any}
+      - aws_redshift_cluster
+      - aws_service:athena
+      - aws_service:sagemaker-ai
+      - aws_service:systems-manager
+    covers_ends_because: The page is about applications. These services run programs that do not stop between changes.
+    purpose: [event]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Turn on the change stream for the table. Changes stay in it for 24 hours.
+      - The program has to keep asking for changes. Nothing starts it when a row changes.
+    sources:
+      - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/cdc.html
+        quote: You can use the Amazon Keyspaces Streams API to build applications that consume Amazon Keyspaces CDC streams and take action based on the contents.
+        checked: 2026-12-25
+
+  - mechanism: glue_export
+    summary: A Glue job reads the table, for example to export it to S3.
+    to: [aws_glue_job]
+    purpose: [log_or_export, request]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Create the Glue job. AWS has a command line tool that sets one up.
+    sources:
+      - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/S3-tutorial.html
+        quote: This tutorial shows you how to export an Amazon Keyspaces table to an Amazon S3 bucket using AWS Glue.
+        checked: 2026-12-25
+
+  - mechanism: table_to_s3
+    summary: A Glue job exports the table to an S3 bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export, replication]
+    opened_by: service_side
+    sent_by: customer_code
+    conditions:
+      - A Glue job does the copying. AWS has a command line tool that sets one up, and you can run it on a schedule.
+      - Each run copies what is there at that moment. It does not follow changes.
+    sources:
+      - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/S3-tutorial.html
+        quote: Using this tool, you can export Amazon Keyspaces data to Amazon S3 without having to set up a Spark cluster.
+        checked: 2026-12-25
+
+  - mechanism: table_from_s3
+    summary: A Glue job imports files from an S3 bucket into the table.
+    from: [aws_s3_bucket]
+    purpose: [log_or_export, replication]
+    opened_by: service_side
+    sent_by: customer_code
+    conditions:
+      - A Glue job does the copying. AWS has a command line tool that sets one up, and you can run it on a schedule.
+      - Each run copies what is there at that moment. It does not follow changes.
+    sources:
+      - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/S3-tutorial-step1.html
+        quote: "Deploys three AWS Glue jobs: export (export a table to Amazon S3), import (import data from Amazon S3 into a table), and count (count rows in a table)."
+        checked: 2026-12-25
+
+  - mechanism: glue_import
+    summary: A Glue job writes data into the table.
+    from: [aws_glue_job]
+    purpose: [log_or_export, request, replication]
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - Create the Glue job. AWS has a command line tool that sets one up.
+    sources:
+      - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/S3-tutorial-step1.html
+        quote: "Deploys three AWS Glue jobs: export (export a table to Amazon S3), import (import data from Amazon S3 into a table), and count (count rows in a table)."
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/migrating-tools.html
+        quote: You can use AWS Glue to quickly and effectively perform data transformation migrations.
+        checked: 2026-12-25
+
+  - mechanism: multi_region
+    summary: Keyspaces keeps copies of a table in several Regions the same.
+    to: [aws_keyspaces_table]
+    covers_ends_because: The page is about Keyspaces tables, and the copy in another Region is one of them.
+    purpose: [replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Put the table in a multi-Region keyspace. Each Region can write to it.
+    sources:
+      - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/multiRegion-replication.html
+        quote: you can create multi-Region keyspaces that replicate your tables in different geographic AWS Regions of your choice
+        checked: 2026-12-25
+
+  - mechanism: table_from_backup
+    summary: Keyspaces creates a new table with the data another one had at an earlier moment.
+    to: [aws_keyspaces_table]
+    covers_ends_because: The page is about Keyspaces tables, and the restored table is a new one.
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on point-in-time recovery first. This creates a new table and does not keep the two in step.
+    sources:
+      - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/PointInTimeRecovery_HowItWorks.html
+        quote: You restore backups to a new table.
+        checked: 2026-12-25
+
+  - mechanism: table_metrics
+    summary: Keyspaces sends metrics to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/monitoring-cloudwatch.html
+        quote: You can monitor Amazon Keyspaces using Amazon CloudWatch, which collects raw data and processes it into readable, near real-time metrics.
+        checked: 2026-12-25
+
+  - mechanism: api_call_events
+    summary: Calls to Keyspaces reach EventBridge through CloudTrail.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on a CloudTrail trail.
+      - For changes to the rows, read the change stream instead.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-cassandra.html
+        quote: Amazon Keyspaces sends service events to EventBridge via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: Keyspaces uses a KMS key to encrypt the table.
+    to: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose your own key, or let the service use one it owns.
+    sources:
+      - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/EncryptionAtRest.html
+        quote: It integrates with AWS KMS for storing and managing the root encryption key.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls that change tables and data.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/logging-using-cloudtrail.html
+        quote: CloudTrail captures Data Definition Language (DDL) API calls and Data Manipulation Language (DML) API calls for Amazon Keyspaces as events.
+        checked: 2026-12-25
+
+outbound_survey:
+  checked: 2026-12-25
+  fix: Add a Glue job that exports the table, or an application that reads the table's change stream and passes the changes on.
+  covers:
+    requests:
+      found: [glue_export, encryption_key]
+      sources:
+        - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/cql.functions.html
+          quote: supports a variety of built-in functions that you can use in Cassandra Query Language (CQL) statements
+          checked: 2026-12-25
+        - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/functional-differences.html
+          quote: The following are the functional differences between Amazon Keyspaces and Apache Cassandra.
+          checked: 2026-12-25
+    logs:
+      found: [table_metrics, api_call_audit]
+      sources:
+        - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/monitoring-overview.html
+          quote: AWS provides the following monitoring tools to watch Amazon Keyspaces, report when something is wrong, and take automatic actions when appropriate
+          checked: 2026-12-25
+    events:
+      found: [change_stream_events, change_stream_reader, api_call_events]
+      sources:
+        - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/cdc.html
+          quote: The change events that Amazon Keyspaces CDC captures in streams can be consumed by downstream applications
+          checked: 2026-12-25
+    notifications:
+      found: []
+      sources:
+        - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/creating-alarms.html
+          quote: You can create an Amazon CloudWatch alarm for Amazon Keyspaces that sends an Amazon Simple Notification Service (Amazon SNS) message
+          checked: 2026-12-25
+    backup_export:
+      found: [glue_export, table_to_s3, table_from_backup]
+      sources:
+        - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/PointInTimeRecovery.html
+          quote: Point-in-time recovery (PITR) helps protect your Amazon Keyspaces tables from accidental write or delete operations by providing you continuous backups of your table data.
+          checked: 2026-12-25
+        - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/S3-tutorial.html
+          quote: This tutorial shows you how to export an Amazon Keyspaces table to an Amazon S3 bucket using AWS Glue.
+          checked: 2026-12-25
+    ml:
+      found: []
+      sources:
+        - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/use-cases.html
+          quote: The following are just some of the ways in which you can use Amazon Keyspaces
+          checked: 2026-12-25
+    replication:
+      found: [change_stream_events, change_stream_reader, multi_region]
+      sources:
+        - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/multiRegion-replication.html
+          quote: replicate your data with automated, fully managed, active-active replication across the AWS Regions of your choice
+          checked: 2026-12-25
+
+inbound_survey:
+  checked: 2026-12-25
+  found: [glue_import, table_from_s3]
+  sources:
+    - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/migrating-tools.html
+      quote: For large migrations, consider using an extract, transform, and load (ETL) tool.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/migrating-cassandra.html
+      quote: This topic outlines how the migration process works by introducing several key concepts and the tools and techniques available to you.
+      checked: 2026-12-25

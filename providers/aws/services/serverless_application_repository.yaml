@@ -1,0 +1,46 @@
+# AWS Serverless Application Repository shares ready-made serverless applications. An application from it runs in the
+# customer's account on its own. The repository does not call it. No survey: only what its pages say it reads is here.
+id: aws_service:serverless-application-repository
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/serverlessrepo/latest/devguide/what-is-serverlessrepo.html
+      quote: The AWS Serverless Application Repository makes it easy for developers and enterprises to quickly find, deploy, and publish serverless applications in the AWS Cloud.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/serverlessrepo/latest/devguide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for the AWS Serverless Application Repository as events.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: published_files
+    summary: The repository reads the files of a published application from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The policy of the bucket must let the repository read the files.
+    sources:
+      - url: https://docs.aws.amazon.com/serverlessrepo/latest/devguide/serverlessrepo-how-to-publish.html
+        quote: A valid Amazon S3 bucket policy that grants the service read permissions for artifacts that were uploaded to Amazon S3 when you packaged your application.
+        checked: 2026-12-25
+
+  - mechanism: application_stack
+    summary: Deploying an application from the repository creates a CloudFormation stack.
+    to: [aws_service:cloudformation]
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - You must confirm what the application may create.
+    sources:
+      - url: https://docs.aws.amazon.com/serverlessrepo/latest/devguide/serverlessrepo-how-to-consume.html
+        quote: You must provide the set of required capabilities when you create the CloudFormation changeset.
+        checked: 2026-12-25

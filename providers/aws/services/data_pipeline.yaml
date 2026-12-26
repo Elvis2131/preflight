@@ -1,0 +1,122 @@
+# AWS Data Pipeline: runs copy jobs and scripts on a schedule. AWS closed it to new customers. The work runs on EC2
+# instances or EMR clusters that a pipeline starts, and a script there can call anything, so it runs customer code. For
+# the same reason there are no surveys. CloudTrail's own file says what it records of it.
+id: aws_service:data-pipeline
+
+runs_customer_code:
+  answer: jobs
+  conditions:
+    - Only for accounts that already used it. AWS closed Data Pipeline to new customers.
+    - The script runs on an instance or cluster that the pipeline starts. Its role must allow the call, and its subnet needs a way there.
+  sources:
+    - url: https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-concepts-activities.html
+      quote: Activities are extensible, so you can run your own custom scripts to support endless combinations.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-how-remote-taskrunner-client.html
+      quote: AWS Data Pipeline installs Task Runner for you on resources that are launched and managed by the AWS Data Pipeline web service.
+      checked: 2026-12-25
+    - &closed
+      url: https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/what-is-datapipeline.html
+      quote: AWS Data Pipeline is no longer available to new customers. Existing customers of AWS Data Pipeline can continue to use the service as normal.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - Only for accounts that already used it. AWS closed Data Pipeline to new customers.
+      - A worker program asks for its next task and reports back. Data does not go this way.
+    sources:
+      - url: https://docs.aws.amazon.com/datapipeline/latest/APIReference/API_PollForTask.html
+        quote: Task runners call PollForTask to receive a task to perform from AWS Data Pipeline.
+        checked: 2026-12-25
+      - *closed
+  - traffic: management_api
+    conditions:
+      - Only for accounts that already used it. AWS closed Data Pipeline to new customers.
+    sources:
+      - url: https://docs.aws.amazon.com/datapipeline/latest/APIReference/Welcome.html
+        quote: Use the first set to create a pipeline and define data sources, schedules, dependencies, and the transforms to be performed on the data.
+        checked: 2026-12-25
+      - *closed
+
+connections:
+  - mechanism: pipeline_source
+    summary: A pipeline reads the data that it copies.
+    from:
+      - aws_dynamodb_table
+      - {service: aws_db_instance, when: {engine: [mysql]}}
+      - aws_s3_bucket
+    purpose: [log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - The pipeline starts an instance or cluster that does the reading. It needs a role that may read, and a way to the data.
+    sources:
+      - url: https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-template-exportddbtos3.html
+        quote: The Export DynamoDB table to S3 template schedules an Amazon EMR cluster to export data from a DynamoDB table to an Amazon S3 bucket.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-template-copyrdstos3.html
+        quote: The Full Copy of RDS MySQL Table to S3 template copies an entire Amazon RDS MySQL table and stores the output in an Amazon S3 location.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-template-copys3tords.html
+        quote: The Load S3 Data into RDS MySQL Table template schedules an Amazon EC2 instance to copy the CSV file from the Amazon S3 file path specified below to an Amazon RDS MySQL table.
+        checked: 2026-12-25
+
+  - mechanism: pipeline_destination
+    summary: A pipeline writes the data that it copies.
+    to:
+      - aws_dynamodb_table
+      - {service: aws_db_instance, when: {engine: [mysql]}}
+      - aws_redshift_cluster
+      - aws_s3_bucket
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The pipeline starts an instance or cluster that does the writing. It needs a role that may write, and a way to the destination.
+    sources:
+      - url: https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-template-exports3toddb.html
+        quote: The Import DynamoDB backup data from S3 template schedules an Amazon EMR cluster to load a previously created DynamoDB backup in Amazon S3 to a DynamoDB table.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-template-copys3tords.html
+        quote: The Load S3 Data into RDS MySQL Table template schedules an Amazon EC2 instance to copy the CSV file from the Amazon S3 file path specified below to an Amazon RDS MySQL table.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-object-redshiftcopyactivity.html
+        quote: Copies data from DynamoDB or Amazon S3 to Amazon Redshift.
+        checked: 2026-12-25
+
+  - mechanism: pipeline_worker
+    summary: A pipeline starts an instance or a cluster and gives it the work.
+    to: [aws_emr_cluster, aws_instance]
+    maybe_also: []
+    purpose: [administration, request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The pipeline makes the machine for the work and ends it afterwards, unless you run the Task Runner program on a machine of your own.
+    sources:
+      - url: https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-concepts-resources.html
+        quote: An EC2 instance that performs the work defined by a pipeline activity.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-concepts-resources.html
+        quote: An Amazon EMR cluster that performs the work defined by a pipeline activity, such as EmrActivity.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-how-remote-taskrunner-client.html
+        quote: You install Task Runner on a computational resource that you manage, such as a long-running EC2 instance, or an on-premises server.
+        checked: 2026-12-25
+
+  - mechanism: pipeline_message
+    summary: A pipeline tells a topic that a step went well, failed or is late.
+    to: [aws_sns_topic]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add an alarm for the topic to the step.
+    sources:
+      - url: https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-object-snsalarm.html
+        quote: Sends an Amazon SNS notification message when an activity fails or finishes successfully.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-concepts-actions.html
+        quote: An action that sends an SNS notification to a topic based on onSuccess, OnFail, and onLateAction events.
+        checked: 2026-12-25

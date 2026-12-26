@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
-import { open, check, done, loadTemplate, select } from "./lib.mjs";
+import { open, check, done, loadTemplate, select, tool } from "./lib.mjs";
 
 // PC-181: where Floci runs. Real assessd, the real runner (P3) doing the connection test, and a
 // small fake Floci server started here. Nothing about the safety rules is mocked: the address
@@ -19,7 +19,7 @@ const fakeFloci = (version) => new Promise((resolve) => {
 
 const { page, close } = await open();
 const dialog = page.getByTestId("settings-dialog");
-const openSettings = async () => { await page.getByTestId("open-settings").click(); await dialog.waitFor(); };
+const openSettings = async () => { await tool(page, "open-settings"); await dialog.waitFor(); };
 const endpoint = page.getByTestId("floci-endpoint");
 const view = async () => page.getByTestId("floci-check").getAttribute("data-view");
 

@@ -105,8 +105,8 @@ func requireFixtureEnvironment(t *testing.T) {
 }
 
 // TestSVG_StructureAndDeterminismInAnyEnvironment is what can be asserted about the real diagram on any
-// machine: it is well-formed XML, draws exactly one node per IR node and one edge per IR edge, names every
-// node, and is byte-identical when rendered twice here.
+// machine: it is well-formed XML, draws every IR node once, as a node or as the box around what is in it, and one edge
+// per IR edge that is not about being inside, names every node, and is byte-identical when rendered twice here.
 func TestSVG_StructureAndDeterminismInAnyEnvironment(t *testing.T) {
 	reg, err := awsprovider.Load()
 	if err != nil {
@@ -131,11 +131,17 @@ func TestSVG_StructureAndDeterminismInAnyEnvironment(t *testing.T) {
 	if err := xml.NewDecoder(strings.NewReader(svg)).Decode(new(struct{ XMLName xml.Name })); err != nil {
 		t.Fatalf("the SVG is not well-formed XML: %v", err)
 	}
-	if got, want := len(regexp.MustCompile(`class="node"`).FindAllString(svg, -1)), len(result.IR.Nodes); got != want {
+	if got, want := len(regexp.MustCompile(`class="(node|cluster)"`).FindAllString(svg, -1)), len(result.IR.Nodes); got != want {
 		t.Errorf("SVG draws %d nodes, the IR has %d", got, want)
 	}
-	if got, want := len(regexp.MustCompile(`class="edge"`).FindAllString(svg, -1)), len(result.IR.Edges); got != want {
-		t.Errorf("SVG draws %d edges, the IR has %d", got, want)
+	arrows := 0
+	for _, e := range result.IR.Edges {
+		if e.Type != core.EdgeTypeContainedIn {
+			arrows++
+		}
+	}
+	if got := len(regexp.MustCompile(`class="edge"`).FindAllString(svg, -1)); got != arrows {
+		t.Errorf("SVG draws %d edges, the IR has %d that are not about being inside", got, arrows)
 	}
 	for _, n := range result.IR.Nodes {
 		if !strings.Contains(svg, ">"+n.ID+"<") {

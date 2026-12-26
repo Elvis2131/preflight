@@ -1,5 +1,8 @@
 import type { NodeType, EdgeType } from "./goldenVocabulary";
-import type { SubnetFact } from "./api";
+import type { ServiceAvailability, SubnetFact } from "./api";
+import type { DrawnEndpoint } from "./vpcEndpointsApi";
+import type { ArrowMark } from "./connectionAnswers";
+import type { DrawnRoute } from "./drawnArrows";
 import type { AppLink, AppBuild, WireAppLink } from "./appLink";
 
 // CanvasDocument is the ONLY shape this app ever serializes to — PC-85's own
@@ -38,7 +41,17 @@ export interface CanvasNode {
   // PC-107 capability levels, so a canvas node with no service_id resolves no
   // capability_level at all and every journey through it is honestly
   // not_assessable (core/trace.go's own capability gate).
+  // Every palette entry sends its identity, whether or not the server models the service:
+  // an AWS directory entry sends "aws_service:<name>" (canvas.schema.json 1.9.0). An identity
+  // the server has no model for never carries a capability level.
   service_id?: string;
+  // service_settings: what the design states about the service that decides what it can connect
+  // to (engine, deployment, client_authentication, vpc_attached). Absent or blank means not
+  // stated. A load balancer's type stays in sizing.load_balancer_type, which the server reads
+  // as the same setting. A private endpoint states what it is for here (service_name,
+  // vpc_endpoint_type, private_dns_enabled), and a VPC whether names in it can lead to one
+  // (enable_dns_hostnames, enable_dns_support).
+  service_settings?: Record<string, string>;
   // security_group_rules: PC-137's own addition — real, structured Security Group
   // rules authored on this node, mirroring core.CanvasSecurityGroupRule field for
   // field. A structured list, not a string map like capability/sizing, since one
@@ -101,7 +114,12 @@ export interface CanvasEdge {
   type: EdgeType;
   from: string;
   to: string;
+  // purpose: why the connection exists. Absent means not stated; the server refuses any other value.
+  purpose?: ConnectionPurpose;
 }
+
+// ConnectionPurpose mirrors core.ConnectionPurpose.
+export type ConnectionPurpose = "request" | "event" | "log_or_export" | "replication" | "administration";
 
 export interface CanvasDocument {
   nodes: CanvasNode[];
@@ -122,7 +140,7 @@ export interface CanvasDocument {
 // (severed_paths) is never diluted by a broader "affected" set.
 export type SimState = "normal" | "killed" | "severed" | "cascaded";
 
-// journeyOnPath/utilization/notAssessableLoad (PC-127) are, like simState above,
+// journeyOnPath/utilization/loadNote (PC-127) are, like simState above,
 // UI-only presentation state derived at render time from /simulate's own
 // flow_detail/load — never written into CanvasDocument, never computed by this app
 // (utilization is the exact number core.ComponentLoad already returned; this file
@@ -133,11 +151,24 @@ export interface CanvasNodeData extends Record<string, unknown> {
   capability: Record<string, string>;
   sizing?: Record<string, string>;
   serviceID?: string;
+  serviceSettings?: Record<string, string>;
   // View and layout metadata stay in the browser; the graph remains complete.
   placedOnCanvas?: boolean;
+  // Where it stands without the network on the drawing, and with it. place: the boxes it was in then.
   servicePosition?: { x: number; y: number };
-  infrastructurePosition?: { x: number; y: number };
-  configurationSummary?: string[];
+  networkPosition?: { x: number; y: number; place: string };
+  // What the document says about this part that this version does not know. It goes back into the document as it was.
+  kept?: Record<string, unknown>;
+  // The rest is added when it is drawn, never stored or sent: what the card says about its place and the parts it uses,
+  // what the title of a box says about its own parts, and what a drop here would do.
+  summary?: { place?: string; parts?: string; all: string };
+  boxParts?: string[];
+  boxAround?: string; // the name of the VPC a subnet is drawn in
+  dropHint?: string;
+  // In its box on the drawing a card is shorter: the name of the service says what kind it is.
+  compact?: boolean;
+  // What AWS says about a service that is ending, from the catalogue and attached at render time. Never serialized.
+  availability?: ServiceAvailability;
   canResizeContainer?: boolean;
   securityGroupRules?: CanvasSecurityGroupRule[];
   availabilityZone?: string;
@@ -147,6 +178,10 @@ export interface CanvasNodeData extends Record<string, unknown> {
   // subnetFact is UI-only presentation state: the server-derived public/private classification
   // for a subnet node (PC-105), attached at render time and never serialized.
   subnetFact?: SubnetFact;
+  // What has to be fixed about it, in the server's words.
+  problem?: string;
+  // endpoint is the same for a VPC endpoint: what the server says it is for.
+  endpoint?: DrawnEndpoint;
   // appLink/appBuild (PC-168): UI-side only until the canvas contract carries the link;
   // serialize.ts does not emit them yet. appBuild is server-reported, never set locally.
   appLink?: AppLink;
@@ -159,16 +194,27 @@ export interface CanvasNodeData extends Record<string, unknown> {
   trafficDimmed?: boolean;
   trafficExternal?: boolean;
   utilization?: number | null;
-  notAssessableLoad?: boolean;
+  // Why there is no utilisation for a component that receives traffic.
+  loadNote?: string;
 }
 
 export interface CanvasEdgeData extends Record<string, unknown> {
   edgeType: EdgeType;
+  purpose?: ConnectionPurpose;
+  kept?: Record<string, unknown>; // as in CanvasNodeData
   severed?: boolean;
   journeyOnPath?: boolean;
+  // What the arrow shows about the server's answer. Added when it is drawn, never stored or sent.
+  mark?: ArrowMark;
+  // The words that always show on the arrow. All of them show while somebody points at it. Added when it is drawn.
+  says?: string;
+  // Its line and the place of its words. Worked out when it is drawn.
+  route?: DrawnRoute;
   traffic?: {
     active: boolean;
     allowed?: boolean;
+    // The server could not decide this hop: neither passed nor denied.
+    unchecked?: boolean;
     kind?: "dns";
     playing: boolean;
     reducedMotion: boolean;

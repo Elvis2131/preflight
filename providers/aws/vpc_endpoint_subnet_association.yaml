@@ -1,0 +1,9 @@
+# aws_vpc_endpoint_subnet_association -> an edge, the same one subnet_ids on the endpoint makes: the endpoint has an
+# address in that subnet.
+resource_type: aws_vpc_endpoint_subnet_association
+edge:
+  type: contained_in
+  from_attribute: vpc_endpoint_id
+  to_attribute: subnet_id
+  affects: placement
+  affects_role: service_endpoint

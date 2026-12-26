@@ -1,0 +1,62 @@
+# Amazon Connect Decisions: a web application for planning a supply chain. No surveys: nobody read every page of it.
+# It can also read a database over JDBC, but the page does not say which kinds or how the call reaches it, so that is
+# not here.
+id: aws_service:connect-decisions
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/connect-decisions/latest/userguide/what-is-amazon-connect-decisions.html
+      quote: Amazon Connect Decisions is a supply chain planning and intelligence solution with AI teammates
+      checked: 2026-12-25
+
+accepts: []
+
+accepts_from_named_callers:
+  - traffic: https
+    because: Only people who sign in use it, in a web browser. The pages describe no API for your data.
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/connect-decisions/latest/adminguide/configuring-custom-domains-and-network-access-control.html
+        quote: Amazon Connect Decisions serves the web application through Amazon CloudFront.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: source_files
+    summary: The service reads your data from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The bucket is the one that comes with the instance.
+    sources:
+      - url: https://docs.aws.amazon.com/connect-decisions/latest/userguide/what-is-amazon-connect-decisions.html
+        quote: Connect fragmented data through JDBC or Amazon S3, prepare it for Amazon Connect Decisions
+        checked: 2026-12-25
+
+  - mechanism: published_plan
+    summary: The service writes the plan you publish to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export, request]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/connect-decisions/latest/userguide/publishing-demand-plans.html
+        quote: The system automatically saves the published plan to your configured Amazon S3 folder.
+        checked: 2026-12-25
+
+  - mechanism: database_password
+    summary: The service reads the password of your database from Secrets Manager.
+    to: [aws_secretsmanager_secret]
+    from: [aws_secretsmanager_secret]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for a database that it reads over JDBC. The policy of the secret must let the service read it.
+    sources:
+      - url: https://docs.aws.amazon.com/connect-decisions/latest/adminguide/connecting-via-jdbc.html
+        quote: you'll create a secret in AWS Secrets Manager to securely store your database credentials, then configure a resource policy that allows Amazon Connect Decisions to access this secret.
+        checked: 2026-12-25

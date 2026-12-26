@@ -43,12 +43,13 @@ comes from the machine's fonts, so the same version draws a different diagram on
 container with 16.1.0 differed in every node's width; apt's older Graphviz on the CI runner differed by
 about 4,000 bytes). So `TestSVG_MatchesCheckedInGoldenFixture` runs only on that environment and reports
 **SKIPPED, not passed** elsewhere. What every environment checks instead
-(`TestSVG_StructureAndDeterminismInAnyEnvironment`): the SVG is well-formed XML, draws one node per IR node
-and one edge per IR edge, names every node, and is byte-identical when rendered twice. The DOT input stays
-byte-compared everywhere. The report fixtures (`golden/fixtures/aws.report.*`) embed a fixed placeholder
-diagram for the same reason. Not claimed: that two different environments produce the same SVG bytes.
+(`TestSVG_StructureAndDeterminismInAnyEnvironment`): the SVG is well-formed XML, draws every IR node once (as a
+node, or as the box around what is in it) and one edge per IR edge that is not `contained_in`, names every node,
+and is byte-identical when rendered twice. The DOT input stays byte-compared everywhere. The report fixtures
+(`golden/fixtures/aws.report.*`) embed a fixed placeholder diagram for the same reason. Not claimed: that two different environments produce the same SVG bytes.
 
-Generated against Graphviz **16.1.0** (Homebrew, macOS arm64), 2026-09-25 (PC-111: regenerated after golden/aws's IR gained aws_route_table/aws_internet_gateway nodes and their routes_to/depends_on edges — same Graphviz version as the prior regeneration, so this update is content-only, not a version bump).
+Generated against Graphviz **16.1.0** (Homebrew, macOS arm64), 2026-09-25 (PC-111: regenerated after golden/aws's IR gained aws_route_table/aws_internet_gateway nodes and their routes_to/depends_on edges — same Graphviz version as the prior regeneration, so this update is content-only, not a version bump). Regenerated 2026-12-25: what is inside a VPC or a subnet is drawn inside
+its box instead of with an arrow (same Graphviz 16.1.0, a change to `RenderDrawing`).
 
 ## PC-122: the PDF renderer does NOT get a golden fixture here
 

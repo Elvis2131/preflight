@@ -1,20 +1,38 @@
 [
   {
-    "id": "finding.zone-kill.public-a",
-    "title": "AZ loss: eu-west-1a public subnet",
+    "id": "finding.zone-kill.eu-west-1a",
+    "title": "AZ loss: eu-west-1a",
     "dimensions": {
       "trigger": "availability zone loss",
       "affected_components": [
-        "aws_subnet.public_a"
+        "aws_subnet.nonprod_app_a",
+        "aws_subnet.nonprod_public_a",
+        "aws_subnet.nonprod_transit_a",
+        "aws_subnet.prod_app_a",
+        "aws_subnet.prod_data_a",
+        "aws_subnet.prod_public_a",
+        "aws_subnet.prod_transit_a",
+        "aws_subnet.shared_services_a",
+        "aws_subnet.shared_transit_a"
+      ],
+      "blast_radius": [
+        "aws_db_instance.production",
+        "aws_eks_cluster.nonproduction",
+        "aws_eks_cluster.production",
+        "aws_lb.production",
+        "aws_nat_gateway.nonprod_a",
+        "aws_nat_gateway.prod_a",
+        "aws_route53_resolver_endpoint.inbound",
+        "aws_route53_resolver_endpoint.outbound"
       ],
       "detection": "modeled",
       "existing_mitigation": "none stated",
       "impact": {
-        "state": "not_assessable",
-        "reason": "blast radius is empty — either the failure is fully contained/redundant, or blast radius could not be computed",
+        "state": "assessed",
+        "value": "8 component(s) in blast radius; workload criticality \"tier1\"",
         "provenance": {
           "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.public_a"
+          "source": "core/zone_loss:eu-west-1a"
         }
       },
       "likelihood": {
@@ -22,7 +40,7 @@
         "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
         "provenance": {
           "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.public_a"
+          "source": "core/zone_loss:eu-west-1a"
         }
       },
       "detectability": {
@@ -30,7 +48,7 @@
         "value": "high — this simulator models the failure directly",
         "provenance": {
           "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.public_a"
+          "source": "core/zone_loss:eu-west-1a"
         }
       },
       "recoverability": {
@@ -39,7 +57,7 @@
           "reason": "recoverability is evaluated per affected resource, not at the zone-kill level — see per-resource RTO/RPO findings",
           "provenance": {
             "kind": "derived",
-            "source": "core/analyse:zone-kill:aws_subnet.public_a"
+            "source": "core/zone_loss:eu-west-1a"
           }
         },
         "rpo_feasible": {
@@ -47,42 +65,95 @@
           "reason": "recoverability is evaluated per affected resource, not at the zone-kill level",
           "provenance": {
             "kind": "derived",
-            "source": "core/analyse:zone-kill:aws_subnet.public_a"
+            "source": "core/zone_loss:eu-west-1a"
           }
         }
       }
     },
     "evidence": [
       {
-        "node_id": "aws_subnet.public_a",
-        "description": "core.ContainmentBlastRadius over this bundle's real contained_in edges"
+        "node_id": "aws_subnet.nonprod_app_a",
+        "description": "this subnet is in eu-west-1a"
+      },
+      {
+        "node_id": "aws_subnet.nonprod_public_a",
+        "description": "this subnet is in eu-west-1a"
+      },
+      {
+        "node_id": "aws_subnet.nonprod_transit_a",
+        "description": "this subnet is in eu-west-1a"
+      },
+      {
+        "node_id": "aws_subnet.prod_app_a",
+        "description": "this subnet is in eu-west-1a"
+      },
+      {
+        "node_id": "aws_subnet.prod_data_a",
+        "description": "this subnet is in eu-west-1a"
+      },
+      {
+        "node_id": "aws_subnet.prod_public_a",
+        "description": "this subnet is in eu-west-1a"
+      },
+      {
+        "node_id": "aws_subnet.prod_transit_a",
+        "description": "this subnet is in eu-west-1a"
+      },
+      {
+        "node_id": "aws_subnet.shared_services_a",
+        "description": "this subnet is in eu-west-1a"
+      },
+      {
+        "node_id": "aws_subnet.shared_transit_a",
+        "description": "this subnet is in eu-west-1a"
+      },
+      {
+        "description": "Stops: aws_nat_gateway.nonprod_a, aws_nat_gateway.prod_a. Keeps running in another zone, though how much capacity is left is not known: aws_db_instance.production, aws_eks_cluster.nonproduction, aws_eks_cluster.production, aws_iam_role.nonproduction_cluster, aws_iam_role.production_cluster, aws_lb.production, aws_route53_record.production, aws_route53_resolver_endpoint.inbound, aws_route53_resolver_endpoint.outbound, aws_s3_bucket.network_logs. Could not be decided: aws_ec2_transit_gateway.hub (the design does not say which zone it runs in), aws_route53_zone.private (the design does not say which zone it runs in), aws_vpn_connection.hybrid_a (the design does not say which zone it runs in), aws_vpn_connection.hybrid_b (the design does not say which zone it runs in)."
       }
     ],
     "outcome": {
-      "state": "not_assessable",
-      "reason": "zone-kill impact could not be determined — either the failure is fully contained/redundant, or the affected substrate is not yet mapped (see golden/fixtures/README.md)",
+      "state": "assessed",
+      "value": "8 component(s) affected",
       "provenance": {
         "kind": "derived",
-        "source": "core/analyse:zone-kill:aws_subnet.public_a"
+        "source": "core/zone_loss:eu-west-1a"
       }
     }
   },
   {
-    "id": "finding.zone-kill.data-a",
-    "title": "AZ loss: eu-west-1a data subnet",
+    "id": "finding.zone-kill.eu-west-1b",
+    "title": "AZ loss: eu-west-1b",
     "dimensions": {
       "trigger": "availability zone loss",
       "affected_components": [
-        "aws_subnet.data_a"
+        "aws_subnet.nonprod_app_b",
+        "aws_subnet.nonprod_public_b",
+        "aws_subnet.nonprod_transit_b",
+        "aws_subnet.prod_app_b",
+        "aws_subnet.prod_data_b",
+        "aws_subnet.prod_public_b",
+        "aws_subnet.prod_transit_b",
+        "aws_subnet.shared_services_b",
+        "aws_subnet.shared_transit_b"
+      ],
+      "blast_radius": [
+        "aws_db_instance.production",
+        "aws_eks_cluster.nonproduction",
+        "aws_eks_cluster.production",
+        "aws_lb.production",
+        "aws_nat_gateway.nonprod_b",
+        "aws_nat_gateway.prod_b",
+        "aws_route53_resolver_endpoint.inbound",
+        "aws_route53_resolver_endpoint.outbound"
       ],
       "detection": "modeled",
       "existing_mitigation": "none stated",
       "impact": {
-        "state": "not_assessable",
-        "reason": "blast radius is empty — either the failure is fully contained/redundant, or blast radius could not be computed",
+        "state": "assessed",
+        "value": "8 component(s) in blast radius; workload criticality \"tier1\"",
         "provenance": {
           "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.data_a"
+          "source": "core/zone_loss:eu-west-1b"
         }
       },
       "likelihood": {
@@ -90,7 +161,7 @@
         "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
         "provenance": {
           "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.data_a"
+          "source": "core/zone_loss:eu-west-1b"
         }
       },
       "detectability": {
@@ -98,7 +169,7 @@
         "value": "high — this simulator models the failure directly",
         "provenance": {
           "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.data_a"
+          "source": "core/zone_loss:eu-west-1b"
         }
       },
       "recoverability": {
@@ -107,7 +178,7 @@
           "reason": "recoverability is evaluated per affected resource, not at the zone-kill level — see per-resource RTO/RPO findings",
           "provenance": {
             "kind": "derived",
-            "source": "core/analyse:zone-kill:aws_subnet.data_a"
+            "source": "core/zone_loss:eu-west-1b"
           }
         },
         "rpo_feasible": {
@@ -115,35 +186,71 @@
           "reason": "recoverability is evaluated per affected resource, not at the zone-kill level",
           "provenance": {
             "kind": "derived",
-            "source": "core/analyse:zone-kill:aws_subnet.data_a"
+            "source": "core/zone_loss:eu-west-1b"
           }
         }
       }
     },
     "evidence": [
       {
-        "node_id": "aws_subnet.data_a",
-        "description": "core.ContainmentBlastRadius over this bundle's real contained_in edges"
+        "node_id": "aws_subnet.nonprod_app_b",
+        "description": "this subnet is in eu-west-1b"
+      },
+      {
+        "node_id": "aws_subnet.nonprod_public_b",
+        "description": "this subnet is in eu-west-1b"
+      },
+      {
+        "node_id": "aws_subnet.nonprod_transit_b",
+        "description": "this subnet is in eu-west-1b"
+      },
+      {
+        "node_id": "aws_subnet.prod_app_b",
+        "description": "this subnet is in eu-west-1b"
+      },
+      {
+        "node_id": "aws_subnet.prod_data_b",
+        "description": "this subnet is in eu-west-1b"
+      },
+      {
+        "node_id": "aws_subnet.prod_public_b",
+        "description": "this subnet is in eu-west-1b"
+      },
+      {
+        "node_id": "aws_subnet.prod_transit_b",
+        "description": "this subnet is in eu-west-1b"
+      },
+      {
+        "node_id": "aws_subnet.shared_services_b",
+        "description": "this subnet is in eu-west-1b"
+      },
+      {
+        "node_id": "aws_subnet.shared_transit_b",
+        "description": "this subnet is in eu-west-1b"
+      },
+      {
+        "description": "Stops: aws_nat_gateway.nonprod_b, aws_nat_gateway.prod_b. Keeps running in another zone, though how much capacity is left is not known: aws_db_instance.production, aws_eks_cluster.nonproduction, aws_eks_cluster.production, aws_iam_role.nonproduction_cluster, aws_iam_role.production_cluster, aws_lb.production, aws_route53_record.production, aws_route53_resolver_endpoint.inbound, aws_route53_resolver_endpoint.outbound, aws_s3_bucket.network_logs. Could not be decided: aws_ec2_transit_gateway.hub (the design does not say which zone it runs in), aws_route53_zone.private (the design does not say which zone it runs in), aws_vpn_connection.hybrid_a (the design does not say which zone it runs in), aws_vpn_connection.hybrid_b (the design does not say which zone it runs in)."
       }
     ],
     "outcome": {
-      "state": "not_assessable",
-      "reason": "zone-kill impact could not be determined — either the failure is fully contained/redundant, or the affected substrate is not yet mapped (see golden/fixtures/README.md)",
+      "state": "assessed",
+      "value": "8 component(s) affected",
       "provenance": {
         "kind": "derived",
-        "source": "core/analyse:zone-kill:aws_subnet.data_a"
+        "source": "core/zone_loss:eu-west-1b"
       }
     }
   },
   {
     "id": "finding.compliance.nat-gateway-redundancy",
-    "title": "NAT gateway redundancy across public subnets",
+    "title": "NAT gateway redundancy across availability zones",
     "dimensions": {
-      "trigger": "a single NAT gateway's AZ is lost, or the gateway itself fails",
+      "trigger": "the availability zone of a NAT gateway is lost",
       "affected_components": [
-        "aws_subnet.public_a",
-        "aws_subnet.public_b",
-        "aws_subnet.public_c"
+        "aws_subnet.nonprod_app_a",
+        "aws_subnet.nonprod_app_b",
+        "aws_subnet.prod_app_a",
+        "aws_subnet.prod_app_b"
       ],
       "detection": "modeled",
       "impact": {
@@ -191,12 +298,12 @@
     },
     "evidence": [
       {
-        "description": "no public subnets were found to check NAT gateway coverage against"
+        "description": "losing one availability zone does not cut off internet access for subnets in another: the 4 subnet(s) that use a NAT gateway each use one in their own zone"
       }
     ],
     "outcome": {
-      "state": "not_assessable",
-      "reason": "no public subnets were found to check NAT gateway coverage against",
+      "state": "assessed",
+      "value": "satisfied",
       "provenance": {
         "kind": "derived",
         "source": "core/analyse:nat-gateway-redundancy"
@@ -273,7 +380,7 @@
   },
   {
     "id": "finding.compliance.rds-rpo-feasibility.aws_db_instance.production",
-    "title": "RDS RPO feasibility against the declared workload requirement",
+    "title": "RDS can meet the data loss you accept (RPO)",
     "dimensions": {
       "trigger": "primary database failure with an infeasible replication mode for the declared RPO",
       "affected_components": [
@@ -315,7 +422,7 @@
         },
         "rpo_feasible": {
           "state": "not_assessable",
-          "reason": "no rpo_seconds requirement declared in workload.yaml",
+          "reason": "no target is declared for how much data may be lost",
           "provenance": {
             "kind": "derived",
             "source": "core/analyse:rpo-feasibility:aws_db_instance.production"
@@ -326,12 +433,12 @@
     "evidence": [
       {
         "node_id": "aws_db_instance.production",
-        "description": "no rpo_seconds requirement declared in workload.yaml"
+        "description": "no target is declared for how much data may be lost"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "no rpo_seconds requirement declared in workload.yaml",
+      "reason": "no target is declared for how much data may be lost",
       "provenance": {
         "kind": "derived",
         "source": "core/analyse:rpo-feasibility:aws_db_instance.production"
@@ -461,13 +568,13 @@
     "evidence": [
       {
         "node_id": "aws_iam_role.production_cluster",
-        "description": "role \"aws_iam_role.production_cluster\" has no trust policy captured in this IR",
+        "description": "the design does not show a trust policy for the role \"aws_iam_role.production_cluster\"",
         "attribute": "iam_trust_policy"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "role \"aws_iam_role.production_cluster\" has no trust policy captured in this IR",
+      "reason": "the design does not show a trust policy for the role \"aws_iam_role.production_cluster\"",
       "provenance": {
         "kind": "derived",
         "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_iam_role.production_cluster"
@@ -597,13 +704,13 @@
     "evidence": [
       {
         "node_id": "aws_iam_role.nonproduction_cluster",
-        "description": "role \"aws_iam_role.nonproduction_cluster\" has no trust policy captured in this IR",
+        "description": "the design does not show a trust policy for the role \"aws_iam_role.nonproduction_cluster\"",
         "attribute": "iam_trust_policy"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "role \"aws_iam_role.nonproduction_cluster\" has no trust policy captured in this IR",
+      "reason": "the design does not show a trust policy for the role \"aws_iam_role.nonproduction_cluster\"",
       "provenance": {
         "kind": "derived",
         "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_iam_role.nonproduction_cluster"
@@ -612,7 +719,7 @@
   },
   {
     "id": "finding.resilience.configuration-blast-surface.production_request",
-    "title": "Journey \"Full production application request\": configuration blast surface (single rule changes that would break it)",
+    "title": "Journey \"Full production application request\": rules it depends on",
     "dimensions": {
       "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
       "affected_components": [
@@ -667,12 +774,77 @@
     },
     "evidence": [
       {
-        "description": "journey \"production_request\" does not structurally flow today (Blocked at aws_db_instance.production (route_selection): destination has no resolvable effective route table) — a configuration blast surface is not meaningful without a working baseline"
+        "description": "13 of 18 security group and network ACL rules on this journey's path (every rule on those groups, not only the ones it uses) would break it if removed alone"
+      },
+      {
+        "node_id": "aws_security_group.prod_entry",
+        "description": "removing this rule (ingress tcp) alone breaks the journey",
+        "attribute": "security_group_rules"
+      },
+      {
+        "node_id": "aws_security_group.prod_entry",
+        "description": "removing this rule (egress tcp) alone breaks the journey",
+        "attribute": "security_group_rules"
+      },
+      {
+        "node_id": "aws_network_acl.prod_public",
+        "description": "removing this rule (ingress tcp) alone breaks the journey",
+        "attribute": "nacl_rules"
+      },
+      {
+        "node_id": "aws_network_acl.prod_public",
+        "description": "removing this rule (ingress tcp) alone breaks the journey",
+        "attribute": "nacl_rules"
+      },
+      {
+        "node_id": "aws_network_acl.prod_public",
+        "description": "removing this rule (egress tcp) alone breaks the journey",
+        "attribute": "nacl_rules"
+      },
+      {
+        "node_id": "aws_security_group.prod_app",
+        "description": "removing this rule (ingress tcp) alone breaks the journey",
+        "attribute": "security_group_rules"
+      },
+      {
+        "node_id": "aws_security_group.prod_app",
+        "description": "removing this rule (egress tcp) alone breaks the journey",
+        "attribute": "security_group_rules"
+      },
+      {
+        "node_id": "aws_network_acl.prod_app",
+        "description": "removing this rule (ingress tcp) alone breaks the journey",
+        "attribute": "nacl_rules"
+      },
+      {
+        "node_id": "aws_network_acl.prod_app",
+        "description": "removing this rule (egress tcp) alone breaks the journey",
+        "attribute": "nacl_rules"
+      },
+      {
+        "node_id": "aws_network_acl.prod_app",
+        "description": "removing this rule (egress tcp) alone breaks the journey",
+        "attribute": "nacl_rules"
+      },
+      {
+        "node_id": "aws_security_group.prod_data",
+        "description": "removing this rule (ingress tcp) alone breaks the journey",
+        "attribute": "security_group_rules"
+      },
+      {
+        "node_id": "aws_network_acl.prod_data",
+        "description": "removing this rule (ingress tcp) alone breaks the journey",
+        "attribute": "nacl_rules"
+      },
+      {
+        "node_id": "aws_network_acl.prod_data",
+        "description": "removing this rule (egress tcp) alone breaks the journey",
+        "attribute": "nacl_rules"
       }
     ],
     "outcome": {
-      "state": "not_assessable",
-      "reason": "journey \"production_request\" does not structurally flow today (Blocked at aws_db_instance.production (route_selection): destination has no resolvable effective route table) — a configuration blast surface is not meaningful without a working baseline",
+      "state": "assessed",
+      "value": "13 of the 18 security group and network ACL rules on this journey's path would break it if changed alone",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:production_request"
@@ -681,7 +853,7 @@
   },
   {
     "id": "finding.resilience.configuration-blast-surface.production_web",
-    "title": "Journey \"Internet to production HTTPS\": configuration blast surface (single rule changes that would break it)",
+    "title": "Journey \"Internet to production HTTPS\": rules it depends on",
     "dimensions": {
       "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
       "affected_components": [
@@ -734,7 +906,7 @@
     },
     "evidence": [
       {
-        "description": "3 of 7 rules on the security groups and NACLs along this journey's path (every rule on those groups), if removed alone, would break it"
+        "description": "3 of 7 security group and network ACL rules on this journey's path (every rule on those groups, not only the ones it uses) would break it if removed alone"
       },
       {
         "node_id": "aws_security_group.prod_entry",
@@ -754,7 +926,7 @@
     ],
     "outcome": {
       "state": "assessed",
-      "value": "3 of 7 rules on the security groups and NACLs along this journey's path (every rule on those groups, not only the ones this journey uses) would break it if changed alone",
+      "value": "3 of the 7 security group and network ACL rules on this journey's path would break it if changed alone",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:production_web"
@@ -763,7 +935,7 @@
   },
   {
     "id": "finding.resilience.configuration-blast-surface.production_api",
-    "title": "Journey \"Production entry to private app\": configuration blast surface (single rule changes that would break it)",
+    "title": "Journey \"Production entry to private app\": rules it depends on",
     "dimensions": {
       "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
       "affected_components": [
@@ -816,7 +988,7 @@
     },
     "evidence": [
       {
-        "description": "4 of 15 rules on the security groups and NACLs along this journey's path (every rule on those groups), if removed alone, would break it"
+        "description": "4 of 15 security group and network ACL rules on this journey's path (every rule on those groups, not only the ones it uses) would break it if removed alone"
       },
       {
         "node_id": "aws_security_group.prod_entry",
@@ -841,7 +1013,7 @@
     ],
     "outcome": {
       "state": "assessed",
-      "value": "4 of 15 rules on the security groups and NACLs along this journey's path (every rule on those groups, not only the ones this journey uses) would break it if changed alone",
+      "value": "4 of the 15 security group and network ACL rules on this journey's path would break it if changed alone",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:production_api"
@@ -850,7 +1022,7 @@
   },
   {
     "id": "finding.resilience.configuration-blast-surface.production_data",
-    "title": "Journey \"Production app to isolated database\": configuration blast surface (single rule changes that would break it)",
+    "title": "Journey \"Production app to isolated database\": rules it depends on",
     "dimensions": {
       "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
       "affected_components": [
@@ -903,12 +1075,42 @@
     },
     "evidence": [
       {
-        "description": "journey \"production_data\" does not structurally flow today (Blocked at aws_db_instance.production (route_selection): destination has no resolvable effective route table) — a configuration blast surface is not meaningful without a working baseline"
+        "description": "6 of 11 security group and network ACL rules on this journey's path (every rule on those groups, not only the ones it uses) would break it if removed alone"
+      },
+      {
+        "node_id": "aws_security_group.prod_app",
+        "description": "removing this rule (egress tcp) alone breaks the journey",
+        "attribute": "security_group_rules"
+      },
+      {
+        "node_id": "aws_network_acl.prod_app",
+        "description": "removing this rule (ingress tcp) alone breaks the journey",
+        "attribute": "nacl_rules"
+      },
+      {
+        "node_id": "aws_network_acl.prod_app",
+        "description": "removing this rule (egress tcp) alone breaks the journey",
+        "attribute": "nacl_rules"
+      },
+      {
+        "node_id": "aws_security_group.prod_data",
+        "description": "removing this rule (ingress tcp) alone breaks the journey",
+        "attribute": "security_group_rules"
+      },
+      {
+        "node_id": "aws_network_acl.prod_data",
+        "description": "removing this rule (ingress tcp) alone breaks the journey",
+        "attribute": "nacl_rules"
+      },
+      {
+        "node_id": "aws_network_acl.prod_data",
+        "description": "removing this rule (egress tcp) alone breaks the journey",
+        "attribute": "nacl_rules"
       }
     ],
     "outcome": {
-      "state": "not_assessable",
-      "reason": "journey \"production_data\" does not structurally flow today (Blocked at aws_db_instance.production (route_selection): destination has no resolvable effective route table) — a configuration blast surface is not meaningful without a working baseline",
+      "state": "assessed",
+      "value": "6 of the 11 security group and network ACL rules on this journey's path would break it if changed alone",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:production_data"
@@ -917,7 +1119,7 @@
   },
   {
     "id": "finding.resilience.configuration-blast-surface.hybrid_dns",
-    "title": "Journey \"Corporate DNS through redundant VPNs\": configuration blast surface (single rule changes that would break it)",
+    "title": "Journey \"Corporate DNS through redundant VPNs\": rules it depends on",
     "dimensions": {
       "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
       "affected_components": [
@@ -972,12 +1174,12 @@
     },
     "evidence": [
       {
-        "description": "journey \"hybrid_dns\" does not structurally flow today (Blocked at aws_vpn_connection.hybrid_a (capability_check): service aws_vpn_connection.hybrid_a (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION) — a configuration blast surface is not meaningful without a working baseline"
+        "description": "whether journey \"hybrid_dns\" flows today is not known (Couldn't check aws_vpn_connection.hybrid_a: the network traffic of aws_vpn_connection.hybrid_a is not modelled). Which rules it depends on can only be worked out for a journey that flows"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "journey \"hybrid_dns\" does not structurally flow today (Blocked at aws_vpn_connection.hybrid_a (capability_check): service aws_vpn_connection.hybrid_a (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION) — a configuration blast surface is not meaningful without a working baseline",
+      "reason": "whether journey \"hybrid_dns\" flows today is not known (Couldn't check aws_vpn_connection.hybrid_a: the network traffic of aws_vpn_connection.hybrid_a is not modelled). Which rules it depends on can only be worked out for a journey that flows",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:hybrid_dns"
@@ -986,7 +1188,7 @@
   },
   {
     "id": "finding.resilience.configuration-blast-surface.nonproduction_shared",
-    "title": "Journey \"Non-production to shared network hub\": configuration blast surface (single rule changes that would break it)",
+    "title": "Journey \"Non-production to shared network hub\": rules it depends on",
     "dimensions": {
       "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
       "affected_components": [
@@ -1039,15 +1241,93 @@
     },
     "evidence": [
       {
-        "description": "journey \"nonproduction_shared\" does not structurally flow today (Blocked at aws_ec2_transit_gateway.hub (capability_check): service aws_ec2_transit_gateway.hub (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION) — a configuration blast surface is not meaningful without a working baseline"
+        "description": "whether journey \"nonproduction_shared\" flows today is not known (Couldn't check aws_ec2_transit_gateway.hub: the network traffic of aws_ec2_transit_gateway.hub is not modelled). Which rules it depends on can only be worked out for a journey that flows"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "journey \"nonproduction_shared\" does not structurally flow today (Blocked at aws_ec2_transit_gateway.hub (capability_check): service aws_ec2_transit_gateway.hub (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION) — a configuration blast surface is not meaningful without a working baseline",
+      "reason": "whether journey \"nonproduction_shared\" flows today is not known (Couldn't check aws_ec2_transit_gateway.hub: the network traffic of aws_ec2_transit_gateway.hub is not modelled). Which rules it depends on can only be worked out for a journey that flows",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:nonproduction_shared"
+      }
+    }
+  },
+  {
+    "id": "finding.connections.summary",
+    "title": "Every connection between services is documented",
+    "dimensions": {
+      "trigger": "the design declares a connection the provider does not document",
+      "affected_components": [
+        "aws_route53_resolver_endpoint.inbound",
+        "aws_route53_resolver_endpoint.outbound",
+        "external.corporate_network"
+      ],
+      "detection": "modeled",
+      "impact": {
+        "state": "not_assessable",
+        "reason": "impact not evaluated by the connection check",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/connection_findings:summary"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/connection_findings:summary"
+        }
+      },
+      "detectability": {
+        "state": "assessed",
+        "value": "high — this simulator models the failure directly",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/connection_findings:summary"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by the connection check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/connection_findings:summary"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by the connection check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/connection_findings:summary"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "description": "6 connections declared: 4 documented, 2 could not be checked."
+      },
+      {
+        "description": "external.corporate_network to aws_route53_resolver_endpoint.inbound could not be checked. Preflight cannot check this: it starts at a part that names no service."
+      },
+      {
+        "edge_id": "routes_to:aws_route53_resolver_endpoint.outbound:aws_ec2_transit_gateway.hub",
+        "description": "aws_route53_resolver_endpoint.outbound to aws_ec2_transit_gateway.hub could not be checked. Traffic goes on from there to aws_route53_resolver_endpoint.inbound, and the arrows do not say which service sends to which. Draw an arrow from aws_route53_resolver_endpoint.outbound to the service it sends to."
+      },
+      {
+        "description": "6 arrows are to or from a part of the network, or an identity, and not in this answer: aws_ec2_transit_gateway.hub to aws_route53_resolver_endpoint.inbound, aws_vpc.nonprod to aws_ec2_transit_gateway.hub, aws_vpc.prod to aws_ec2_transit_gateway.hub, aws_vpc.shared to aws_ec2_transit_gateway.hub, aws_vpn_connection.hybrid_a to aws_ec2_transit_gateway.hub, aws_vpn_connection.hybrid_b to aws_ec2_transit_gateway.hub."
+      }
+    ],
+    "outcome": {
+      "state": "not_assessable",
+      "reason": "2 connections could not be checked. The evidence says which, and why.",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/connection_findings:summary"
       }
     }
   }

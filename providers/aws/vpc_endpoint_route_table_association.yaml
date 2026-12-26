@@ -1,0 +1,10 @@
+# aws_vpc_endpoint_route_table_association -> an edge, the same one route_table_ids on the endpoint makes: the endpoint is
+# a route in that table. "When you create a gateway endpoint, you select the VPC route tables for the subnets that you
+# enable." docs.aws.amazon.com/vpc/latest/privatelink/gateway-endpoints.html (fetched 2026-12-25)
+resource_type: aws_vpc_endpoint_route_table_association
+edge:
+  type: depends_on
+  from_attribute: vpc_endpoint_id
+  to_attribute: route_table_id
+  affects: service_endpoint
+  affects_role: service_endpoint

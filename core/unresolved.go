@@ -16,7 +16,8 @@ const UnresolvedInputsAttr = "unresolved_inputs"
 
 // What an unreadable input affects.
 const (
-	AffectsPlacement      = "placement"       // which subnet / VPC / zone the node lives in
+	AffectsPlacement      = "placement"       // which subnet / VPC the node lives in
+	AffectsZone           = "zone"            // which availability zone a subnet is in
 	AffectsSecurityGroups = "security_groups" // which security groups are attached
 	AffectsSGRules        = "sg_rules"        // the rules inside a security group
 	AffectsRouting        = "routing"         // which route table a subnet uses
@@ -26,6 +27,9 @@ const (
 	AffectsExposure       = "exposure"        // whether a load balancer is internet-facing
 	AffectsCost           = "cost"            // a value the price lookup selects a rate by
 	AffectsResourcePolicy = "resource_policy" // the resource-based policy attached to a resource
+	AffectsInternetAccess = "internet_access" // whether a gateway leads to the internet
+	// what a private endpoint is for, and which calls go to it
+	AffectsServiceEndpoint = "service_endpoint"
 )
 
 // UnresolvedInputs returns n's unreadable inputs that bear on affects, with the prefix removed.

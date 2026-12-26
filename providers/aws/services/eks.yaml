@@ -1,0 +1,417 @@
+# Amazon EKS clusters, their node groups and Fargate profiles. The pods run the customer's containers, so they can call
+# anything that accepts calls. This file holds what EKS does by itself: control plane logs, events, image pulls and
+# storage. There is no inbound survey on purpose: a program in a pod can read data from anywhere, so nobody can list
+# every way data gets in.
+id: aws_eks_cluster
+
+also:
+  - id: aws_eks_node_group
+    sources:
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/managed-node-groups.html
+        quote: Amazon EKS managed node groups automate the provisioning and lifecycle management of nodes (Amazon EC2 instances) for Amazon EKS Kubernetes clusters.
+        checked: 2026-12-25
+  - id: aws_eks_fargate_profile
+    sources:
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/fargate.html
+        quote: This topic discusses using Amazon EKS to run Kubernetes Pods on AWS Fargate.
+        checked: 2026-12-25
+
+runs_customer_code:
+  answer: true
+  conditions:
+    - The pod's role must allow the call if the other end is an AWS service.
+    - The security groups and routes of the nodes or pods must let the connection out.
+  sources:
+    - url: https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html
+      quote: Amazon Elastic Kubernetes Service (EKS) provides a fully managed Kubernetes service that eliminates the complexity of operating Kubernetes clusters.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html
+      quote: Deploy applications faster with less operational overhead
+      checked: 2026-12-25
+
+accepts:
+  - traffic: http
+    conditions:
+      - A pod must listen on the port.
+      - The security groups of the nodes or pods must let the caller in.
+      - A caller outside the cluster needs the pod's own address or a load balancer in front.
+    sources:
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/managing-vpc-cni.html
+        quote: The add-on also assigns a private IPv4 or IPv6 address from your VPC to each Pod.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/alb-ingress.html
+        quote: The ingress resource configures the ALB to route HTTP or HTTPS traffic to different Pods within the cluster.
+        checked: 2026-12-25
+  - traffic: https
+    conditions:
+      - A pod must listen on the port.
+      - The security groups of the nodes or pods must let the caller in.
+      - A caller outside the cluster needs the pod's own address or a load balancer in front.
+    sources:
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/managing-vpc-cni.html
+        quote: The add-on also assigns a private IPv4 or IPv6 address from your VPC to each Pod.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/alb-ingress.html
+        quote: The ingress resource configures the ALB to route HTTP or HTTPS traffic to different Pods within the cluster.
+        checked: 2026-12-25
+  - traffic: tcp
+    conditions:
+      - A pod must listen on the port.
+      - The security groups of the nodes or pods must let the caller in.
+      - A caller outside the cluster needs the pod's own address or a load balancer in front.
+    sources:
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/managing-vpc-cni.html
+        quote: The add-on also assigns a private IPv4 or IPv6 address from your VPC to each Pod.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/network-load-balancing.html
+        quote: Route TCP and UDP traffic with Network Load Balancers
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/network-load-balancing.html
+        quote: An AWS Network Load Balancer can load balance network traffic to Pods deployed to Amazon EC2 IP and instance targets, to AWS Fargate IP targets
+        checked: 2026-12-25
+  - traffic: udp
+    conditions:
+      - A pod must listen on the port.
+      - The security groups of the nodes or pods must let the caller in.
+      - A caller outside the cluster needs the pod's own address or a load balancer in front.
+    sources:
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/managing-vpc-cni.html
+        quote: The add-on also assigns a private IPv4 or IPv6 address from your VPC to each Pod.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/network-load-balancing.html
+        quote: Route TCP and UDP traffic with Network Load Balancers
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/network-load-balancing.html
+        quote: An AWS Network Load Balancer can load balance network traffic to Pods deployed to Amazon EC2 IP and instance targets, to AWS Fargate IP targets
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eks/latest/APIReference/API_CreateCluster.html
+        quote: Creates an Amazon EKS control plane.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: image_pull
+    summary: The nodes pull container images from the registry when a pod starts.
+    to: [aws_ecr_repository]
+    covers_ends_because: Amazon ECR is Amazon Elastic Container Registry.
+    purpose: [request, administration]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The node role, or the Fargate pod execution role, must allow it.
+      - "The nodes or pods need a route to it: the internet, a NAT gateway or a VPC endpoint."
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/ECR_on_EKS.html
+        quote: You can use your Amazon ECR images with Amazon EKS.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/create-node-role.html
+        quote: Permissions for the kubelet to use container images from Amazon Elastic Container Registry (Amazon ECR)
+        checked: 2026-12-25
+
+  - mechanism: image_pull_received
+    summary: The registry sends the container images to the nodes when a pod starts.
+    from: [aws_ecr_repository]
+    covers_ends_because: Amazon ECR is Amazon Elastic Container Registry.
+    purpose: [request, administration]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - The node role, or the Fargate pod execution role, must allow it.
+      - "The nodes or pods need a route to it: the internet, a NAT gateway or a VPC endpoint."
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/ECR_on_EKS.html
+        quote: You can use your Amazon ECR images with Amazon EKS.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/create-node-role.html
+        quote: Permissions for the kubelet to use container images from Amazon Elastic Container Registry (Amazon ECR)
+        checked: 2026-12-25
+
+  - mechanism: secret_files
+    summary: A driver in the cluster fetches the secrets a pod asks for.
+    to: [aws_secretsmanager_secret, "aws_service:systems-manager"]
+    covers_ends_because: Parameter Store is a part of AWS Systems Manager.
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Install the secrets provider in the cluster.
+      - The pod's role must allow reading the secret.
+      - The secrets provider does not work on Fargate.
+    sources:
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/manage-secrets.html
+        quote: To show secrets from Secrets Manager and parameters from Parameter Store as files mounted in Amazon EKS Pods, you can use the AWS Secrets and Configuration Provider (ASCP) for the Kubernetes Secrets Store CSI Driver.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/manage-secrets.html
+        quote: AWS Fargate (Fargate) node groups are not supported.
+        checked: 2026-12-25
+
+  - mechanism: secret_files_received
+    summary: A driver in the cluster shows the secrets to the pod as files.
+    from: [aws_secretsmanager_secret, "aws_service:systems-manager"]
+    covers_ends_because: Parameter Store is a part of AWS Systems Manager.
+    purpose: [request]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Install the secrets provider in the cluster.
+      - The pod's role must allow reading the secret.
+      - The secrets provider does not work on Fargate.
+    sources:
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/manage-secrets.html
+        quote: To show secrets from Secrets Manager and parameters from Parameter Store as files mounted in Amazon EKS Pods, you can use the AWS Secrets and Configuration Provider (ASCP) for the Kubernetes Secrets Store CSI Driver.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/manage-secrets.html
+        quote: AWS Fargate (Fargate) node groups are not supported.
+        checked: 2026-12-25
+
+  - mechanism: shared_files
+    summary: A pod writes files to a shared file system that the cluster mounts.
+    to: ["aws_service:elastic-file-system", "aws_service:fsx"]
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - Install the storage driver for the file system in the cluster.
+      - The file system's security group must let the nodes or pods in.
+    conditions_for:
+      - ends: [aws_service:elastic-file-system]
+        conditions:
+          - Pods on Fargate can use it without installing the driver.
+      - ends: [aws_service:fsx]
+        conditions:
+          - Pods on Fargate cannot use FSx for Lustre.
+    sources:
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/efs-csi.html
+        quote: The Amazon EFS Container Storage Interface (CSI) driver allows Kubernetes clusters running on AWS to mount Amazon EFS file systems as persistent volumes.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/fsx-csi.html
+        quote: provides a CSI interface that allows Amazon EKS clusters to manage the lifecycle of Amazon FSx for Lustre file systems
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/efs-csi.html
+        quote: A Pod running on Fargate automatically mounts an Amazon EFS file system, without needing manual driver installation steps.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/fargate.html
+        quote: Can use Amazon FSx for Lustre storage with Pods
+        checked: 2026-12-25
+
+  - mechanism: shared_files_received
+    summary: A pod reads files from a shared file system that the cluster mounts.
+    from: ["aws_service:elastic-file-system", "aws_service:fsx"]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Install the storage driver for the file system in the cluster.
+      - The file system's security group must let the nodes or pods in.
+    conditions_for:
+      - ends: [aws_service:elastic-file-system]
+        conditions:
+          - Pods on Fargate can use it without installing the driver.
+      - ends: [aws_service:fsx]
+        conditions:
+          - Pods on Fargate cannot use FSx for Lustre.
+    sources:
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/efs-csi.html
+        quote: The Amazon EFS Container Storage Interface (CSI) driver allows Kubernetes clusters running on AWS to mount Amazon EFS file systems as persistent volumes.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/fsx-csi.html
+        quote: provides a CSI interface that allows Amazon EKS clusters to manage the lifecycle of Amazon FSx for Lustre file systems
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/efs-csi.html
+        quote: A Pod running on Fargate automatically mounts an Amazon EFS file system, without needing manual driver installation steps.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/fargate.html
+        quote: Can use Amazon FSx for Lustre storage with Pods
+        checked: 2026-12-25
+
+  - mechanism: mounted_bucket
+    summary: A pod writes objects to the bucket through a mounted file system.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - Install the Mountpoint for Amazon S3 driver in the cluster.
+      - The driver's role must allow using the bucket.
+      - The driver does not work on Fargate.
+    sources:
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/s3-csi.html
+        quote: your Kubernetes applications can access Amazon S3 objects through a file system interface
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/s3-csi.html
+        quote: The Mountpoint for Amazon S3 CSI driver doesn’t support AWS Fargate.
+        checked: 2026-12-25
+
+  - mechanism: mounted_bucket_received
+    summary: A pod reads objects from the bucket through a mounted file system.
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Install the Mountpoint for Amazon S3 driver in the cluster.
+      - The driver's role must allow using the bucket.
+      - The driver does not work on Fargate.
+    sources:
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/s3-csi.html
+        quote: your Kubernetes applications can access Amazon S3 objects through a file system interface
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/s3-csi.html
+        quote: The Mountpoint for Amazon S3 CSI driver doesn’t support AWS Fargate.
+        checked: 2026-12-25
+
+  - mechanism: block_storage
+    summary: Pods keep their data on EBS volumes.
+    to: ["aws_service:elastic-block-store"]
+    from: ["aws_service:elastic-block-store"]
+    covers_ends_because: The sentence starts with the driver's name, Amazon Elastic Block Store (Amazon EBS) Container Storage Interface.
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Install the EBS storage driver, or use EKS Auto Mode.
+      - Pods on Fargate cannot use EBS volumes.
+    sources:
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/ebs-csi.html
+        quote: driver manages the lifecycle of Amazon EBS volumes as storage for the Kubernetes Volumes that you create
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/ebs-csi.html
+        quote: You can’t mount Amazon EBS volumes to Fargate Pods.
+        checked: 2026-12-25
+
+  - mechanism: control_plane_logs
+    summary: EKS sends the control plane's logs to CloudWatch Logs.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on the log types you want for the cluster. The logs of your own containers need a log agent.
+    sources:
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/control-plane-logs.html
+        quote: Amazon EKS control plane logging provides audit and diagnostic logs directly from the Amazon EKS control plane to CloudWatch Logs in your account.
+        checked: 2026-12-25
+
+  - mechanism: fargate_pod_logs
+    summary: The log router that EKS runs on Fargate sends container logs to the service you choose.
+    to:
+      - "aws_service:cloudwatch"
+      - {service: aws_opensearch_domain, when: any}
+      - aws_kinesis_firehose_delivery_stream
+      - aws_kinesis_stream
+    maybe_also: [aws_s3_bucket, "accepts:https"]
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Only for pods on Fargate. Configure the log router in the cluster.
+      - The pod execution role must allow writing to the destination.
+    conditions_for:
+      - ends: [aws_kinesis_firehose_delivery_stream]
+        conditions:
+          - This is also the way to a bucket in S3.
+    sources:
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/fargate-logging.html
+        quote: You can stream logs from Fargate directly to Amazon CloudWatch and Amazon OpenSearch Service. You can also stream logs to destinations such as Amazon S3, Amazon Kinesis Data Streams, and partner tools through Amazon Data Firehose.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/fargate-logging.html
+        quote: You can also use Amazon Kinesis Data Streams for your log destination.
+        checked: 2026-12-25
+
+  - mechanism: auto_mode_logs
+    summary: EKS Auto Mode sends the logs of the parts AWS runs to the place you choose.
+    to: ["aws_service:cloudwatch", aws_s3_bucket, aws_kinesis_firehose_delivery_stream]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for clusters in EKS Auto Mode. Create a log delivery for the cluster.
+    sources:
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/auto-managed-component-logs.html
+        quote: It takes the ARN of either a CloudWatch log group, S3 bucket, or Amazon Data Firehose delivery stream.
+        checked: 2026-12-25
+
+  - mechanism: cluster_metrics
+    summary: EKS reports basic cluster metrics to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - More metrics need the CloudWatch add-on in the cluster.
+    sources:
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/cloudwatch.html
+        quote: CloudWatch provides some basic Amazon EKS metrics for free when using a new cluster that is version 1.28 and above.
+        checked: 2026-12-25
+
+  - mechanism: prometheus_metrics
+    summary: A managed scraper collects the cluster's metrics for Managed Service for Prometheus.
+    to: ["aws_service:managed-service-for-prometheus"]
+    covers_ends_because: The page says the scraper and its data belong to Amazon Managed Service for Prometheus.
+    purpose: [log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Turn on Prometheus metrics for the cluster, or create a scraper.
+    sources:
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/prometheus.html
+        quote: You can turn on Prometheus metrics when first creating an Amazon EKS cluster or you can create your own Prometheus scraper for existing clusters.
+        checked: 2026-12-25
+
+  - mechanism: cluster_events
+    summary: EKS sends an event to EventBridge about add-ons and Fargate pods.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the cluster, not about what your program does.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-eks.html
+        quote: Amazon EKS sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls that administer the cluster.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for Amazon EKS as events.
+        checked: 2026-12-25
+
+  - mechanism: kubernetes_data_key
+    summary: EKS uses a KMS key to encrypt the cluster's Kubernetes data.
+    to: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - AWS owns the key unless you choose your own.
+    sources:
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/envelope-encryption.html
+        quote: then encrypting the DEK with a root KMS key that is stored in a remote, centrally managed KMS system (AWS KMS)
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/envelope-encryption.html
+        quote: provides default envelope encryption for all Kubernetes API data in EKS clusters running Kubernetes version 1.28 or higher
+        checked: 2026-12-25
+
+  - mechanism: aws_backup
+    summary: AWS Backup takes and keeps backups of the cluster and its storage.
+    to: ["aws_service:backup"]
+    maybe_also: []
+    purpose: [log_or_export, replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add the cluster to a backup plan.
+      - This is a copy of the data at one moment. It is not kept up to date.
+    sources:
+      - url: https://docs.aws.amazon.com/eks/latest/userguide/integration-backup.html
+        quote: AWS Backup supports backups of Amazon EKS clusters, including Kubernetes cluster state and persistent storage attached to the EKS cluster via a persistent volume claim
+        checked: 2026-12-25

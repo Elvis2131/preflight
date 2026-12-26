@@ -1,19 +1,19 @@
 // Service view is a projection of the full design. Inline settings must author
 // the same nodes, rules and relationships that the real backend evaluates.
-import { open, check, done, loadTemplate, select, mode, baseline, flowOf } from "./lib.mjs";
+import { open, check, done, loadTemplate, select, mode, baseline, flowOf, tool } from "./lib.mjs";
 
 const { page, close } = await open();
 const document = async () => {
-  await page.getByTestId("canvas-json-toggle").click();
+  await tool(page, "canvas-json-toggle");
   const result = JSON.parse(await page.locator("pre").innerText());
-  await page.getByTestId("canvas-json-toggle").click();
+  await tool(page, "canvas-json-toggle");
   return result;
 };
 await loadTemplate(page, "three-tier-vpc");
 check("the sample shows five core services and four traffic connections", await page.locator(".react-flow__node-golden").count() === 5 && await page.locator(".react-flow__edge").count() === 4);
 check("network configuration does not crowd the service view", await page.locator('.react-flow__node[data-id="aws_vpc.main"]').count() === 0 && await page.locator('.react-flow__node[data-id="aws_security_group.app"]').count() === 0);
 const original = await document();
-check("the full backend graph is retained", original.nodes.length === 23 && original.edges.length > 35);
+check("the full backend graph is retained", original.nodes.length === 24 && original.edges.length > 35);
 check("the removed Infrastructure view is unavailable", await page.getByTestId("infrastructure-toggle").count() === 0);
 await select(page, "aws_eks_cluster.app");
 check("selecting a service focuses its settings and leaves room for the canvas", await page.locator(".inspector-panel").count() === 1 && await page.locator(".workload-panel").count() === 0);
@@ -28,8 +28,8 @@ await rules.getByRole("spinbutton", { name: "To port", exact: true }).first().fi
 await mode(page, "simulate");
 await baseline(page);
 const blocked = await flowOf(page, "api");
-check("editing an inline rule changes the real simulation at the SG step", /Blocked at/.test(blocked) && /sg_dest_ingress/.test(blocked) && /no rule matched/.test(blocked), blocked);
-check("an unaffected journey still flows", await flowOf(page, "web") === "Flows end-to-end");
+check("editing an inline rule changes the real simulation at the SG step", /^Blocked\. At /.test(blocked) && /no inbound security group rule allows it/.test(blocked), blocked);
+check("an unaffected journey still flows", await flowOf(page, "web") === "Works");
 await mode(page, "design");
 await select(page, "aws_eks_cluster.app");
 await groups.getByRole("button", { name: "Edit App security group", exact: true }).click();
@@ -40,11 +40,11 @@ await subnets.getByRole("button", { name: "Edit Private A", exact: true }).click
 await subnets.getByTestId("configuration-route_table").getByRole("button", { name: "Edit Private route table", exact: true }).click();
 check("subnet routing can be edited from the service without exposing infrastructure", await subnets.getByTestId("routes-editor").isVisible() && await page.getByTestId("infrastructure-toggle").count() === 0);
 check("shared resources explain the effect of editing them", (await subnets.innerText()).includes("Changes apply to each."));
-await page.getByTestId("arrange-canvas").click();
+await tool(page, "arrange-canvas");
 check("arranging the canvas keeps all service configuration intact", JSON.stringify(await document()) === JSON.stringify(original));
 await mode(page, "simulate");
 await baseline(page);
-check("restoring the inline rule restores end-to-end traffic", await flowOf(page, "api") === "Flows end-to-end");
+check("restoring the inline rule restores end-to-end traffic", await flowOf(page, "api") === "Works");
 await mode(page, "design");
 
 await page.locator(".canvas-stage").evaluate((stage) => {
@@ -58,9 +58,9 @@ const inspector = page.locator(".inspector-panel");
 await inspector.getByLabel("Name", { exact: true }).fill("Worker EC2");
 const create = async (setting, name) => {
   const section = inspector.getByTestId(`configuration-${setting}`);
-  await section.getByRole("button", { name: /^Create / }).click();
+  await section.getByRole("button", { name: /^\+ New: / }).click();
   await section.getByLabel("Name", { exact: true }).fill(name);
-  await section.getByRole("button", { name: "Create & assign", exact: true }).click();
+  await section.getByRole("button", { name: "Create and use it", exact: true }).click();
 };
 await create("security_groups", "Worker traffic");
 await create("iam_role", "Worker role");

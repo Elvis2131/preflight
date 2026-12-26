@@ -1,4 +1,4 @@
-import { open, check, done } from "./lib.mjs";
+import { open, check, done, tool } from "./lib.mjs";
 
 // PC-166 against the REAL stack: a design whose apply genuinely fails on Floci (two subnets with the
 // same CIDR in one VPC). The error is mapped to its canvas box by the generator's address map, given
@@ -7,7 +7,7 @@ import { open, check, done } from "./lib.mjs";
 // exactly what the server projected. Needs Docker; pulls Floci on the first run.
 const API = process.env.API_URL ?? "http://localhost:8099";
 const SESSION = "e2e-apply-error";
-const { page, close } = await open({ initScript: () => { crypto.randomUUID = () => "e2e-apply-error"; } });
+const { page, close } = await open({ id: "e2e-apply-error" });
 
 const node = (id, label, service, extra = {}) => ({ id, type: "network_boundary", label, capability: {}, service_id: service, ...extra });
 const edge = (from, to) => ({ id: `contained_in:${from}:${to}`, type: "contained_in", from, to });
@@ -44,9 +44,7 @@ check("no secret-shaped text in what is shown", !/AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-
 check("the box states say which one failed", Object.values(view.timeline.nodes).some((n) => n.state === "failed"));
 
 // And in the browser: the failed step opens by itself with the explanation and the raw error.
-await page.getByTestId("open-local-run").count();
-await page.evaluate(() => {});
-await page.getByRole("button", { name: /Local environment/ }).first().click().catch(() => undefined);
+await tool(page, "open-local-run").catch(() => undefined);
 await page.getByTestId("local-run-panel").waitFor({ timeout: 20000 }).catch(() => undefined);
 if (await page.getByTestId("local-run-panel").count()) {
   await page.getByTestId("local-failure").first().waitFor({ timeout: 30000 });

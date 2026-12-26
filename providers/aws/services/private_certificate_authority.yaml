@@ -1,0 +1,112 @@
+# AWS Private Certificate Authority: issues certificates that only your own systems trust. What ACM, ECS, MSK and
+# Directory Service do with it is in the files of those services.
+id: aws_acmpca_certificate_authority
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/privateca/latest/userguide/PcaWelcome.html
+      quote: AWS Private CA enables creation of private certificate authority (CA) hierarchies, including root and subordinate CAs, without the investment and maintenance costs of operating an on-premises CA.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to issue certificates from this authority.
+    sources:
+      - url: https://docs.aws.amazon.com/privateca/latest/APIReference/API_IssueCertificate.html
+        quote: Uses your private certificate authority (CA), or one that has been shared with you, to issue a client certificate.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/privateca/latest/userguide/PcaWelcome.html
+        quote: AWS Private CA operations can be accessed from the AWS Management Console, using the AWS Private CA API, or using the AWS CLI.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: revocation_list
+    summary: The authority writes its list of revoked certificates to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on the revocation list (CRL) for the authority, and let the service write to the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/privateca/latest/userguide/crl-planning.html
+        quote: AWS Private CA automatically deposits the CRL in the Amazon S3 bucket you designate and updates it periodically.
+        checked: 2026-12-25
+
+  - mechanism: audit_report
+    summary: The authority writes a report of issued and revoked certificates to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Somebody has to ask for each report.
+      - The bucket must not use Object Lock.
+    sources:
+      - url: https://docs.aws.amazon.com/privateca/latest/userguide/PcaAuditReport.html
+        quote: The report is saved in a new or existing S3 bucket that you specify on input.
+        checked: 2026-12-25
+
+  - mechanism: cluster_certificates
+    summary: An add-on in the cluster asks the authority for certificates and renews them.
+    to: [aws_eks_cluster]
+    purpose: [request]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Install cert-manager and the AWS Private CA Connector for Kubernetes in the cluster.
+    sources:
+      - url: https://docs.aws.amazon.com/privateca/latest/userguide/PcaKubernetes.html
+        quote: You can use the plugin with Amazon Elastic Kubernetes Service (Amazon EKS), a self-managed Kubernetes cluster on AWS, or in an on-premise Kubernetes cluster.
+        checked: 2026-12-25
+
+  - mechanism: certificate_events
+    summary: The authority sends an event when a certificate, a revocation list or a report is made.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-acm-pca.html
+        quote: AWS Private CA sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about certificates to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about certificates and reports, not the certificates themselves.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-acm-pca.html
+        quote: AWS Private CA sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: authority_metrics
+    summary: The authority sends metrics to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/privateca/latest/userguide/PcaCloudWatch.html
+        quote: AWS Private CA supports the following CloudWatch metrics.
+        checked: 2026-12-25

@@ -1,0 +1,638 @@
+# Media, messaging, contact centre and end-user computing. Each row was written from the AWS page it names,
+# before the check was run on it.
+
+# workspaces applications
+- from: aws_lambda_function
+  to: aws_appstream_fleet
+  want: possible
+  url: https://docs.aws.amazon.com/appstream2/latest/APIReference/API_CreateStreamingURL.html
+  why: A backend asks for a streaming address for one of its users.
+- from: aws_appstream_fleet
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/appstream2/latest/developerguide/home-folders-s3.html
+  why: Home folders are kept in a bucket.
+- from: aws_appstream_fleet
+  to: aws_db_instance
+  want: possible
+  url: https://docs.aws.amazon.com/appstream2/latest/developerguide/what-is-features.html
+  why: The programs run in your VPC, so they can use a database there.
+- from: aws_appstream_fleet
+  to: aws_service:polly
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/appstream2/latest/developerguide/what-is-features.html
+  why: Nobody has read about this pair, so it must not be a warning.
+
+# deadline cloud
+- from: aws_lambda_function
+  to: aws_deadline_farm
+  want: possible
+  url: https://docs.aws.amazon.com/deadline-cloud/latest/APIReference/API_CreateJob.html
+  why: A function submits a job.
+- from: aws_deadline_farm
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/deadline-cloud/latest/developerguide/cmf-network.html
+  why: Workers upload what a job makes.
+- from: aws_s3_bucket
+  to: aws_deadline_farm
+  want: possible
+  url: https://docs.aws.amazon.com/deadline-cloud/latest/developerguide/cmf-network.html
+  why: Workers download the files a job needs.
+- from: aws_sqs_queue
+  to: aws_deadline_farm
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/deadline-cloud/latest/userguide/what-is-deadline-cloud.html
+  why: No page says that Deadline Cloud reads a queue, and none says that it cannot.
+
+# gamelift servers
+- from: aws_lambda_function
+  to: aws_gamelift_fleet
+  want: possible
+  url: https://docs.aws.amazon.com/gameliftservers/latest/apireference/API_CreateGameSession.html
+  why: A backend starts a game session.
+- from: aws_gamelift_fleet
+  to: aws_sns_topic
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/gameliftservers/latest/developerguide/queue-notification.html
+  why: A queue publishes placement events to a topic.
+- from: aws_gamelift_fleet
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-gamelift.html
+  why: Placement and matchmaking events go to EventBridge.
+- from: aws_s3_bucket
+  to: aws_gamelift_fleet
+  want: possible
+  url: https://docs.aws.amazon.com/gameliftservers/latest/developerguide/gamelift-build-cli-uploading-create-build.html
+  why: The build is copied from a bucket.
+- from: aws_lb
+  to: aws_gamelift_fleet
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/gameliftservers/latest/developerguide/gamelift-howitworks.html
+  why: Players connect straight to a game server. No page speaks of a load balancer.
+
+# gamelift streams
+- from: aws_lambda_function
+  to: aws_service:gamelift-streams
+  want: possible
+  url: https://docs.aws.amazon.com/gameliftstreams/latest/apireference/API_StartStreamSession.html
+  why: A backend starts a stream session.
+- from: aws_service:gamelift-streams
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/gameliftstreams/latest/developerguide/stream-sessions-export-files.html
+  why: The files of a session are exported to a bucket.
+- from: aws_s3_bucket
+  to: aws_service:gamelift-streams
+  want: possible
+  url: https://docs.aws.amazon.com/gameliftstreams/latest/developerguide/applications.html
+  why: The program is copied from a bucket.
+
+# dcv
+- from: aws_s3_bucket
+  to: aws_service:dcv
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/dcv/latest/adminguide/setting-up-license.html
+  why: A DCV server on EC2 checks its licence in a bucket.
+- from: aws_s3_bucket
+  to: aws_service:dcv
+  want: not_assessable
+  url: https://docs.aws.amazon.com/dcv/latest/adminguide/setting-up-license.html
+  why: That bucket belongs to AWS. An arrow without a purpose is about files of yours, and no page says DCV reads those.
+- from: aws_lambda_function
+  to: aws_service:dcv
+  want: not_assessable
+  url: https://docs.aws.amazon.com/dcv/latest/adminguide/what-is-dcv.html
+  why: Only a DCV client or a browser shows a session. Whether code can act as one is not on the page.
+
+# chime sdk
+- from: aws_lambda_function
+  to: aws_service:chime-sdk
+  want: possible
+  url: https://docs.aws.amazon.com/chime-sdk/latest/APIReference/API_meeting-chime_CreateMeeting.html
+  why: A backend creates a meeting.
+- from: aws_service:chime-sdk
+  to: aws_sqs_queue
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/chime-sdk/latest/dg/mtgs-sdk-notifications.html
+  why: Meeting events go to a queue.
+- from: aws_service:chime-sdk
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/chime-sdk/latest/dg/capture-pipe-config.html
+  why: A meeting is recorded in a bucket.
+- from: aws_service:chime-sdk
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/chime-sdk/latest/dg/route-calls-events.html
+  why: A phone call starts a function.
+- from: aws_service:chime-sdk
+  to: aws_dynamodb_table
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/chime-sdk/latest/dg/streaming-export.html
+  why: Messages go to a Kinesis stream. The page is about streaming only, so a table is not refused.
+
+# connect customer
+- from: aws_lambda_function
+  to: aws_service:connect-customer
+  want: possible
+  url: https://docs.aws.amazon.com/connect/latest/APIReference/API_StartOutboundVoiceContact.html
+  why: A function starts an outbound call.
+- from: aws_service:connect-customer
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/connect/latest/adminguide/connect-lambda-functions.html
+  why: A flow calls a function.
+- from: aws_service:connect-customer
+  to: aws_service:lex
+  want: possible
+  url: https://docs.aws.amazon.com/connect/latest/adminguide/amazon-lex.html
+  why: A flow uses a bot.
+- from: aws_service:connect-customer
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/connect/latest/adminguide/amazon-connect-instances.html
+  why: Recordings are kept in a bucket.
+- from: aws_service:connect-customer
+  to: aws_kinesis_stream
+  want: possible
+  url: https://docs.aws.amazon.com/connect/latest/adminguide/data-streaming.html
+  why: Contact records are streamed.
+- from: aws_service:connect-customer
+  to: aws_db_instance
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/connect/latest/adminguide/connect-lambda-functions.html
+  why: A flow reaches data through a function. No page refuses a database in words.
+
+# connect decisions
+- from: aws_s3_bucket
+  to: aws_service:connect-decisions
+  want: possible
+  url: https://docs.aws.amazon.com/connect-decisions/latest/userguide/what-is-amazon-connect-decisions.html
+  why: Data comes from a bucket.
+- from: aws_service:connect-decisions
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/connect-decisions/latest/userguide/publishing-demand-plans.html
+  why: A published plan goes to a bucket.
+- from: aws_db_instance
+  to: aws_service:connect-decisions
+  want: not_assessable
+  url: https://docs.aws.amazon.com/connect-decisions/latest/adminguide/connecting-via-jdbc.html
+  why: It reads a database over JDBC, but the page does not say which databases or how it reaches them.
+
+# connect health
+- from: aws_lambda_function
+  to: aws_service:connect-health
+  want: possible
+  url: https://docs.aws.amazon.com/connecthealth/latest/APIReference/API_StartMedicalCodingJob.html
+  why: A function starts a coding job.
+- from: aws_service:connect-health
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/connecthealth/latest/APIReference/API_StartMedicalCodingJob.html
+  why: Results go to a bucket.
+- from: aws_service:connect-customer
+  to: aws_service:connect-health
+  want: possible
+  url: https://docs.aws.amazon.com/connecthealth/latest/userguide/what-is-service.html
+  why: Contact flows call the agents.
+
+# connect talent
+- from: aws_lambda_function
+  to: aws_service:connect-talent
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/talent/latest/adminguide/logging-using-cloudtrail.html
+  why: Code can call its API, which is recorded as administration.
+- from: aws_lambda_function
+  to: aws_service:connect-talent
+  want: not_assessable
+  url: https://docs.aws.amazon.com/talent/latest/adminguide/logging-using-cloudtrail.html
+  why: Without a purpose the arrow means applications, and the pages describe no API for those.
+
+# interactive video service
+- from: aws_instance
+  to: aws_service:interactive-video-service
+  want: possible
+  url: https://docs.aws.amazon.com/ivs/latest/LowLatencyUserGuide/getting-started-set-up-streaming.html
+  why: An encoder on a server sends live video.
+- from: aws_lambda_function
+  to: aws_service:interactive-video-service
+  want: possible
+  url: https://docs.aws.amazon.com/ivs/latest/ChatAPIReference/API_SendEvent.html
+  why: A backend sends an event to a chat room.
+- from: aws_service:interactive-video-service
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/ivs/latest/LowLatencyUserGuide/record-to-s3.html
+  why: A stream is recorded in a bucket.
+- from: aws_service:interactive-video-service
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/ivs/latest/ChatUserGuide/chat-message-review-handler.html
+  why: A function reviews chat messages.
+- from: aws_service:interactive-video-service
+  to: aws_cloudfront_distribution
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/ivs/latest/LowLatencyUserGuide/streaming-config.html
+  why: IVS delivers the video itself. No page refuses CloudFront.
+
+# end user messaging
+- from: aws_lambda_function
+  to: aws_service:end-user-messaging-push
+  want: possible
+  url: https://docs.aws.amazon.com/pinpoint/latest/apireference/apps-application-id-messages.html
+  why: A function sends a push message.
+- from: aws_lambda_function
+  to: aws_service:end-user-messaging-sms
+  want: possible
+  url: https://docs.aws.amazon.com/pinpoint/latest/apireference_smsvoicev2/API_SendTextMessage.html
+  why: A function sends a text message.
+- from: aws_service:end-user-messaging-sms
+  to: aws_sns_topic
+  want: possible
+  url: https://docs.aws.amazon.com/sms-voice/latest/userguide/two-way-sms.html
+  why: Replies from customers go to a topic.
+- from: aws_service:end-user-messaging-sms
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/sms-voice/latest/userguide/configuration-sets-kinesis.html
+  why: Delivery events go to Firehose.
+- from: aws_service:end-user-messaging-sms
+  to: aws_lambda_function
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sms-voice/latest/userguide/two-way-sms.html
+  why: A reply reaches a function through a topic. Drawing it directly is loose, not wrong.
+- from: aws_lambda_function
+  to: aws_service:end-user-messaging-social
+  want: possible
+  url: https://docs.aws.amazon.com/social-messaging/latest/APIReference/API_SendWhatsAppMessage.html
+  why: A function sends a WhatsApp message.
+- from: aws_service:end-user-messaging-social
+  to: aws_sns_topic
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/social-messaging/latest/userguide/managing-event-destinations.html
+  why: Messages from customers go to a topic.
+- from: aws_service:end-user-messaging-social
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/social-messaging/latest/userguide/receive-message-image.html
+  why: A picture from a customer is saved in a bucket.
+
+# pinpoint
+- from: aws_lambda_function
+  to: aws_service:pinpoint
+  want: possible
+  url: https://docs.aws.amazon.com/pinpoint/latest/userguide/welcome.html
+  why: The calls that send messages still work after the end of support.
+- from: aws_service:pinpoint
+  to: aws_kinesis_stream
+  want: not_assessable
+  url: https://docs.aws.amazon.com/pinpoint/latest/userguide/welcome.html
+  why: Support has ended, and the page does not say what still sends events.
+
+# elemental inference
+- from: aws_lambda_function
+  to: aws_service:elemental-inference
+  want: possible
+  url: https://docs.aws.amazon.com/elemental-inference/latest/userguide/deliver-source.html
+  why: A program sends video to a feed.
+- from: aws_service:elemental-inference
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/elemental-inference/latest/userguide/monitoring-events.html
+  why: Clips it finds become events.
+- from: aws_service:elemental-inference
+  to: aws_service:bedrock
+  want: possible
+  url: https://docs.aws.amazon.com/elemental-inference/latest/userguide/functions.html
+  why: A function of a feed asks a model.
+
+# elemental mediaconnect
+- from: aws_instance
+  to: aws_service:elemental-mediaconnect
+  want: possible
+  url: https://docs.aws.amazon.com/mediaconnect/latest/ug/source-ports.html
+  why: An encoder on a server sends video to a flow.
+- from: aws_service:elemental-mediaconnect
+  to: aws_service:elemental-medialive
+  want: possible
+  url: https://docs.aws.amazon.com/mediaconnect/latest/ug/distribution-to-medialive.html
+  why: A flow is the input of a channel.
+- from: aws_service:elemental-mediaconnect
+  to: aws_instance
+  want: possible
+  url: https://docs.aws.amazon.com/mediaconnect/latest/ug/outputs-add-vpc.html
+  why: A flow delivers to a server in a VPC.
+- from: aws_service:elemental-mediaconnect
+  to: aws_s3_bucket
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/mediaconnect/latest/ug/outputs.html
+  why: The outputs listed are addresses. No page refuses a bucket.
+
+# elemental mediaconvert
+- from: aws_lambda_function
+  to: aws_service:elemental-mediaconvert
+  want: possible
+  url: https://docs.aws.amazon.com/mediaconvert/latest/apireference/jobs.html
+  why: A function starts a job.
+- from: aws_s3_bucket
+  to: aws_service:elemental-mediaconvert
+  want: possible
+  url: https://docs.aws.amazon.com/mediaconvert/latest/ug/setting-up.html
+  why: A job reads its input from a bucket.
+- from: aws_service:elemental-mediaconvert
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/mediaconvert/latest/ug/setting-up.html
+  why: A job writes its output to a bucket.
+- from: aws_instance
+  to: aws_service:elemental-mediaconvert
+  want: possible
+  url: https://docs.aws.amazon.com/mediaconvert/latest/ug/http-input-requirements.html
+  why: A job reads its input from a web server.
+- from: aws_service:elemental-mediaconvert
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/mediaconvert/latest/ug/mediaconvert_event_list.html
+  why: A finished job becomes an event.
+- from: aws_service:elemental-mediaconvert
+  to: aws_dynamodb_table
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/mediaconvert/latest/ug/setting-up.html
+  why: Output goes to a bucket. No page refuses a table.
+
+# elemental medialive
+- from: aws_instance
+  to: aws_service:elemental-medialive
+  want: possible
+  url: https://docs.aws.amazon.com/medialive/latest/ug/setup-input-rtp-push.html
+  why: An encoder on a server pushes video.
+- from: aws_service:elemental-medialive
+  to: aws_service:elemental-mediapackage
+  want: possible
+  url: https://docs.aws.amazon.com/medialive/latest/ug/opg-mediapackage.html
+  why: A channel delivers to MediaPackage.
+- from: aws_service:elemental-medialive
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/medialive/latest/ug/archive-op-origin-server-s3.html
+  why: A channel saves an archive.
+- from: aws_service:elemental-medialive
+  to: aws_service:elemental-mediaconnect
+  want: possible
+  url: https://docs.aws.amazon.com/mediaconnect/latest/ug/receiving_srt_output_from_medialive.html
+  why: A channel sends its output to a flow.
+- from: aws_service:elemental-medialive
+  to: aws_service:elemental-inference
+  want: possible
+  url: https://docs.aws.amazon.com/medialive/latest/ug/elemental-inference.html
+  why: A channel uses a feed.
+- from: aws_service:elemental-medialive
+  to: aws_dynamodb_table
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/medialive/latest/ug/outputs-supported-containers-downstream-systems.html
+  why: A table is not in the list of outputs, and no page refuses it.
+
+# elemental mediapackage
+- from: aws_cloudfront_distribution
+  to: aws_service:elemental-mediapackage
+  want: possible
+  url: https://docs.aws.amazon.com/mediapackage/latest/userguide/cdns.html
+  why: A CDN reads the packaged video.
+- from: aws_service:elemental-mediapackage
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/mediapackage/latest/userguide/live-to-vod.html
+  why: A clip of a live stream is saved.
+- from: aws_s3_bucket
+  to: aws_service:elemental-mediapackage
+  want: possible
+  url: https://docs.aws.amazon.com/mediapackage/latest/ug/supported-inputs-vod.html
+  why: Version 1 packages a video file from a bucket.
+- from: aws_instance
+  to: aws_service:elemental-mediapackage
+  want: possible
+  url: https://docs.aws.amazon.com/mediapackage/latest/userguide/supported-inputs.html
+  why: An encoder pushes video over HTTPS.
+- from: aws_service:elemental-mediapackage
+  to: aws_sqs_queue
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/mediapackage/latest/userguide/monitoring-eventbridge-events.html
+  why: Events reach a queue through a rule. Drawing it directly is loose, not wrong.
+
+# elemental mediatailor
+- from: aws_service:elemental-mediatailor
+  to: aws_service:elemental-mediapackage
+  want: possible
+  url: https://docs.aws.amazon.com/mediatailor/latest/ug/channel-assembly-source-locations.html
+  why: MediaTailor asks MediaPackage for the playlist.
+- from: aws_service:elemental-mediapackage
+  to: aws_service:elemental-mediatailor
+  want: possible
+  url: https://docs.aws.amazon.com/mediatailor/latest/ug/channel-assembly-source-locations.html
+  why: The same, drawn the way the video goes.
+- from: aws_s3_bucket
+  to: aws_service:elemental-mediatailor
+  want: possible
+  url: https://docs.aws.amazon.com/mediatailor/latest/ug/channel-assembly-source-locations.html
+  why: Video files in a bucket are the source of a channel.
+- from: aws_cloudfront_distribution
+  to: aws_service:elemental-mediatailor
+  want: possible
+  url: https://docs.aws.amazon.com/mediatailor/latest/ug/what-is-flow.html
+  why: A CDN asks MediaTailor for the playlist.
+- from: aws_service:elemental-mediatailor
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/mediatailor/latest/ug/vended-logs.html
+  why: Logs go to Firehose.
+- from: aws_service:elemental-mediatailor
+  to: aws_dynamodb_table
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/mediatailor/latest/ug/monetization-functions-types-aws-service-request.html
+  why: The page names one AWS service a function can call today. It does not speak of a table.
+
+# elemental on-premises
+- from: aws_service:elemental-on-premises
+  to: aws_service:elemental-mediaconnect
+  want: possible
+  url: https://docs.aws.amazon.com/elemental-live/latest/ug/setting-up-live-as-contribution-encoder-for-mediaconnect.html
+  why: An encoder in the building sends video to a flow.
+- from: aws_service:elemental-on-premises
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/elemental-live/latest/ug/cc-outputs-aws.html
+  why: An encoder in the building writes to a bucket.
+- from: aws_service:elemental-mediaconnect
+  to: aws_service:elemental-on-premises
+  want: possible
+  url: https://docs.aws.amazon.com/elemental-live/latest/ug/supported-inputs-live-types.html
+  why: An encoder in the building takes video from a flow.
+- from: aws_service:elemental-on-premises
+  to: aws_dynamodb_table
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/elemental-live/latest/ug/cc-outputs-aws.html
+  why: A table is not in the list of outputs, and no page refuses it.
+
+# wickr
+- from: aws_instance
+  to: aws_service:wickr
+  want: possible
+  url: https://docs.aws.amazon.com/wickr/latest/wickrio/bot-overview.html
+  why: A bot on a server sends messages.
+- from: aws_service:wickr
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/wickr/latest/adminguide/data-retention.html
+  why: Messages are kept in a bucket.
+- from: aws_service:wickr
+  to: aws_dynamodb_table
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/wickr/latest/adminguide/data-retention-storage-options.html
+  why: Messages are kept in files or a bucket. No page refuses a table.
+
+# workmail
+- from: aws_service:workmail
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/workmail/latest/adminguide/lambda.html
+  why: A mail rule runs a function.
+- from: aws_instance
+  to: aws_service:workmail
+  want: possible
+  url: https://docs.aws.amazon.com/workmail/latest/userguide/using_IMAP.html
+  why: A program on a server reads a mailbox over IMAP.
+- from: aws_service:workmail
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/workmail/latest/adminguide/mail-export.html
+  why: A mailbox is exported to a bucket.
+- from: aws_service:workmail
+  to: aws_sqs_queue
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/workmail/latest/adminguide/email-flows.html
+  why: A queue is not in the list of rule actions, and no page refuses it.
+
+# workspaces
+- from: aws_workspaces_workspace
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/workspaces/latest/adminguide/amazon-workspaces.html
+  why: A program on the desktop reads a file.
+- from: aws_workspaces_workspace
+  to: aws_lb
+  want: possible
+  url: https://docs.aws.amazon.com/workspaces/latest/adminguide/amazon-workspaces.html
+  why: A person opens an internal web page on the desktop.
+- from: aws_instance
+  to: aws_workspaces_workspace
+  want: possible
+  url: https://docs.aws.amazon.com/workspaces/latest/adminguide/connect-to-linux-workspaces-with-ssh.html
+  why: A server opens SSH to a Linux WorkSpace.
+- from: aws_sqs_queue
+  to: aws_workspaces_workspace
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/workspaces/latest/adminguide/amazon-workspaces.html
+  why: A program on the desktop can read a queue, but no page says how it is set up.
+
+# workspaces core
+- from: aws_service:workspaces-core
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/workspaces-core/latest/pg/infrastucture-setup.html
+  why: A program on the desktop reads a file.
+- from: aws_instance
+  to: aws_service:workspaces-core
+  want: possible
+  url: https://docs.aws.amazon.com/workspaces-core/latest/pg/infrastucture-setup.html
+  why: A gateway on a server opens the desktop.
+
+# workspaces secure browser
+- from: aws_service:workspaces-secure-browser
+  to: aws_lb
+  to_with: {load_balancer_type: application}
+  want: possible
+  url: https://docs.aws.amazon.com/workspaces-web/latest/adminguide/vpc-connection.html
+  why: A person opens an internal web page.
+- from: aws_service:workspaces-secure-browser
+  to: aws_kinesis_stream
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/workspaces-web/latest/adminguide/user-access-logging.html
+  why: Opened addresses go to a stream.
+- from: aws_service:workspaces-secure-browser
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/workspaces-web/latest/adminguide/session-logger.html
+  why: What people did goes to a bucket.
+- from: aws_lambda_function
+  to: aws_service:workspaces-secure-browser
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/workspaces-web/latest/adminguide/address.html
+  why: Only the browser of a user opens a session. No page refuses a function.
+
+# workspaces thin client
+- from: aws_service:workspaces-thin-client
+  to: aws_workspaces_workspace
+  want: possible
+  url: https://docs.aws.amazon.com/workspaces-thin-client/latest/ag/architecture.html
+  why: A device opens a desktop.
+- from: aws_service:workspaces-thin-client
+  to: aws_service:workspaces-secure-browser
+  want: possible
+  url: https://docs.aws.amazon.com/workspaces-thin-client/latest/ag/architecture.html
+  why: A device opens a browser in the cloud.
+- from: aws_service:workspaces-thin-client
+  to: aws_s3_bucket
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/workspaces-thin-client/latest/ag/architecture.html
+  why: The device only opens a desktop. No page refuses a bucket.
+
+# chime
+- from: aws_lambda_function
+  to: aws_service:chime
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/chime/latest/ag/what-is-chime.html
+  why: Support ended on 20 February 2026, so there is no record.
+
+# where a wide sentence must not turn everything green
+- from: aws_service:elemental-mediaconnect
+  to: aws_dynamodb_table
+  want: not_assessable
+  url: https://docs.aws.amazon.com/mediaconnect/latest/ug/outputs-add.html
+  why: An output is an address that takes video.
+- from: aws_service:elemental-mediaconnect
+  to: aws_elasticache_serverless_cache
+  want: not_assessable
+  url: https://docs.aws.amazon.com/mediaconnect/latest/ug/outputs-add.html
+  why: A cache takes TCP, but not video. No page refuses it.
+- from: aws_service:elemental-medialive
+  to: aws_route53_zone
+  want: not_assessable
+  url: https://docs.aws.amazon.com/medialive/latest/ug/outputs-supported-containers-downstream-systems.html
+  why: DNS takes UDP, but not video. No page refuses it.
+- from: aws_service:appsync
+  to: aws_service:elemental-mediaconvert
+  want: not_assessable
+  url: https://docs.aws.amazon.com/mediaconvert/latest/ug/http-input-requirements.html
+  why: The input is a file on a web server, not an API. No page refuses it.
+- from: aws_service:workspaces-secure-browser
+  to: aws_neptune_cluster
+  want: not_assessable
+  url: https://docs.aws.amazon.com/workspaces-web/latest/adminguide/vpc-connection.html
+  why: A graph database answers HTTPS, but it is not a web page. No page refuses it.

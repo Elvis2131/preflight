@@ -23,6 +23,19 @@ capabilities:
 
 capability_level: REQUEST_SIMULATION
 
+# A record is DNS data, not a network endpoint. AWS Route 53 Developer Guide, "How Amazon Route 53
+# routes traffic for your domain": the name server returns the value (an IP address) and the client
+# then sends its request to that address. A record has no network interface, so no security group or
+# NACL applies to it, and a journey that lists one resolves the name instead of tracing a hop into it.
+network_role: name_resolution
+
 # PC-178. Observed by a probe against the pinned Floci; see validate/locallab/probe/coverage.json.
 # Probe: Floci stores the resource but carries no real traffic through it in the lab configuration (validate/locallab/probe).
 local_coverage: api_only
+
+zone_spread:
+  always: true
+  citation: >-
+    Amazon Route 53 Developer Guide, "Resilience in Amazon Route 53": "Route 53 is primarily a global
+    service". docs.aws.amazon.com/Route53/latest/DeveloperGuide/disaster-recovery-resiliency.html
+    (fetched 2026-12-25).

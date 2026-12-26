@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 func buildExternalDependencyIR() *core.IR {
@@ -42,7 +43,7 @@ func TestSimulate_ExternalDependencyOutage_FailsDependentJourney(t *testing.T) {
 	ir := buildExternalDependencyIR()
 	w := core.Workload{Journeys: []core.DeclaredJourney{railJourney(nil)}}
 
-	resp := core.Simulate(ir, w, []core.Fault{{Type: "external_dependency_outage", Target: "rail"}}, syntheticProv())
+	resp := openservices.Simulate(ir, w, []core.Fault{{Type: "external_dependency_outage", Target: "rail"}}, syntheticProv())
 	f := flowOf(t, resp, "pay")
 	if f.Flows {
 		t.Fatalf("journey through a downed dependency must not flow: %+v", f)
@@ -67,13 +68,13 @@ func TestSimulate_ExternalDependencyOutage_DeclaredFallbackDegrades(t *testing.T
 	}}}
 	outage := core.Fault{Type: "external_dependency_outage", Target: "rail"}
 
-	f := flowOf(t, core.Simulate(ir, w, []core.Fault{outage}, syntheticProv()), "pay")
+	f := flowOf(t, openservices.Simulate(ir, w, []core.Fault{outage}, syntheticProv()), "pay")
 	if f.Flows || !f.Degraded || f.DegradedVia != fb.Description {
 		t.Fatalf("want primary not flowing + degraded via the declared fallback, got %+v", f)
 	}
 
 	// The fallback path itself is now also broken (its destination is killed too).
-	f = flowOf(t, core.Simulate(ir, w, []core.Fault{outage, {Type: "node_loss", Target: "db"}}, syntheticProv()), "pay")
+	f = flowOf(t, openservices.Simulate(ir, w, []core.Fault{outage, {Type: "node_loss", Target: "db"}}, syntheticProv()), "pay")
 	if f.Flows || f.Degraded {
 		t.Fatalf("a fallback whose own path is broken must not count as degraded: %+v", f)
 	}
@@ -82,12 +83,12 @@ func TestSimulate_ExternalDependencyOutage_DeclaredFallbackDegrades(t *testing.T
 func TestSimulate_ExternalDependencyOutage_RefusesNonExternalOrMissingTarget(t *testing.T) {
 	ir := buildExternalDependencyIR()
 	for name, target := range map[string]string{"an ordinary component": "app", "a node that does not exist": "ghost"} {
-		resp := core.Simulate(ir, core.Workload{}, []core.Fault{{Type: "external_dependency_outage", Target: target}}, syntheticProv())
+		resp := openservices.Simulate(ir, core.Workload{}, []core.Fault{{Type: "external_dependency_outage", Target: target}}, syntheticProv())
 		if resp.Verdict.State != core.AssessmentStateNotAssessable {
 			t.Errorf("%s: got verdict state %q, want not_assessable (refusing to guess)", name, resp.Verdict.State)
 		}
-		if !strings.Contains(resp.Verdict.Reason, "external_dependency_outage") {
-			t.Errorf("%s: reason %q should name the fault type", name, resp.Verdict.Reason)
+		if !strings.Contains(resp.Verdict.Reason, target) || !strings.Contains(resp.Verdict.Reason, "external service") {
+			t.Errorf("%s: reason %q should name the target and say it is not an external service of the design", name, resp.Verdict.Reason)
 		}
 	}
 }
@@ -126,23 +127,23 @@ func TestSimulate_MultiFault_ComposesAsBothMutationsApplied(t *testing.T) {
 	}}
 	killFault := core.Fault{Type: "node_loss", Target: "db2"}
 
-	base := core.Simulate(ir, w, nil, syntheticProv())
+	base := openservices.Simulate(ir, w, nil, syntheticProv())
 	if !flowOf(t, base, "j1").Flows || !flowOf(t, base, "j2").Flows {
 		t.Fatalf("test setup: both journeys must flow at baseline: %+v", base.FlowDetail)
 	}
 
 	// Each fault alone breaks exactly its own journey, so a composition that only
 	// honours the first (or last) fault cannot pass.
-	onlySG := core.Simulate(ir, w, []core.Fault{sgFault}, syntheticProv())
+	onlySG := openservices.Simulate(ir, w, []core.Fault{sgFault}, syntheticProv())
 	if flowOf(t, onlySG, "j1").Flows || !flowOf(t, onlySG, "j2").Flows {
 		t.Fatalf("sg fault alone should break only j1: %+v", onlySG.FlowDetail)
 	}
-	onlyKill := core.Simulate(ir, w, []core.Fault{killFault}, syntheticProv())
+	onlyKill := openservices.Simulate(ir, w, []core.Fault{killFault}, syntheticProv())
 	if !flowOf(t, onlyKill, "j1").Flows || flowOf(t, onlyKill, "j2").Flows {
 		t.Fatalf("kill fault alone should break only j2: %+v", onlyKill.FlowDetail)
 	}
 
-	composed := core.Simulate(ir, w, []core.Fault{sgFault, killFault}, syntheticProv())
+	composed := openservices.Simulate(ir, w, []core.Fault{sgFault, killFault}, syntheticProv())
 	if flowOf(t, composed, "j1").Flows || flowOf(t, composed, "j2").Flows {
 		t.Fatalf("both journeys must be broken under the composed fault: %+v", composed.FlowDetail)
 	}
@@ -151,13 +152,13 @@ func TestSimulate_MultiFault_ComposesAsBothMutationsApplied(t *testing.T) {
 	if !ok {
 		t.Fatal("test setup: sg rule to remove not found")
 	}
-	bothApplied := core.Simulate(mutated, w, []core.Fault{killFault}, syntheticProv())
+	bothApplied := openservices.Simulate(mutated, w, []core.Fault{killFault}, syntheticProv())
 	if !reflect.DeepEqual(composed.FlowDetail, bothApplied.FlowDetail) {
 		t.Fatalf("composed faults != both applied to the model\ncomposed:     %+v\nboth-applied: %+v", composed.FlowDetail, bothApplied.FlowDetail)
 	}
 
 	// Order must not matter either: faults are a set applied to one model.
-	reversed := core.Simulate(ir, w, []core.Fault{killFault, sgFault}, syntheticProv())
+	reversed := openservices.Simulate(ir, w, []core.Fault{killFault, sgFault}, syntheticProv())
 	if !reflect.DeepEqual(composed.FlowDetail, reversed.FlowDetail) {
 		t.Fatalf("fault order changed the result:\n%+v\nvs\n%+v", composed.FlowDetail, reversed.FlowDetail)
 	}

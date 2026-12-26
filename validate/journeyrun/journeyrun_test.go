@@ -8,7 +8,9 @@ import (
 	"time"
 
 	"preflight/core"
+	"preflight/golden/templates"
 	"preflight/providers"
+	awsprovider "preflight/providers/aws"
 	"preflight/validate/journeyrun"
 )
 
@@ -180,6 +182,55 @@ func TestRun_ParallelMembersAreEachReported(t *testing.T) {
 	}
 	if hop(res, "internet", "api").Status != journeyrun.Passed || hop(res, "internet", "api2").Status != journeyrun.CantTestLocally {
 		t.Errorf("hops = %+v; only the member the request entered through is tested", res.Hops)
+	}
+}
+
+// The orders design is made to be tried locally. Its request goes to the app itself, past the DNS name and the load
+// balancer, which are configuration only here, and the queue and the table are really observed.
+func TestRun_TheOrdersTemplatesJourneysReachTheAppAndItsStores(t *testing.T) {
+	tpl, err := templates.Load("local-orders-api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg, err := awsprovider.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const app = "aws_lambda_function.api"
+	types, targets := map[string]string{}, map[string]journeyrun.Target{}
+	for _, n := range tpl.Canvas.Nodes {
+		types[n.ID] = n.ServiceID
+		if n.ServiceID == "aws_sqs_queue" || n.ServiceID == "aws_dynamodb_table" {
+			targets[n.ID] = journeyrun.Target{Type: n.ServiceID, Identifier: n.ID}
+		}
+	}
+	for _, j := range tpl.Workload.Journeys {
+		store := j.Path[len(j.Path)-1]
+		c := &fakeCounter{counts: map[string]int{}}
+		pr := &fakeProber{status: 201, onDo: func() { c.bump(store) }}
+		res := journeyrun.Run(context.Background(), journeyrun.Input{
+			Journey: journeyrun.Journey{ID: j.ID, Path: j.Path}, Request: journeyrun.Request{Method: "POST", Path: "/orders", Port: 8080},
+			Apps: map[string]string{app: "c-api"}, Types: types, Targets: targets,
+			Coverage: func(typ string) providers.LocalCoverage { return reg[typ].LocalCoverage },
+			Prober:   pr, Counter: c, Settle: 150 * time.Millisecond, Poll: 10 * time.Millisecond,
+		})
+		if len(pr.calls) != 1 || pr.calls[0] != "c-api POST /orders" || res.Entry == nil || res.Entry.NodeID != app || res.Entry.Status != journeyrun.Passed {
+			t.Errorf("%s: calls = %v, entry = %+v", j.ID, pr.calls, res.Entry)
+		}
+		if len(res.Hops) != 4 {
+			t.Fatalf("%s: hops = %+v, want 4", j.ID, res.Hops)
+		}
+		for _, h := range res.Hops[:3] { // the internet to the name, the name to the load balancer, the load balancer to the app
+			if h.Status != journeyrun.CantTestLocally {
+				t.Errorf("%s: %s -> %s = %s (%s)", j.ID, h.From, h.To, h.Status, h.Reason)
+			}
+		}
+		if h := res.Hops[0]; !contains(h.Reason, "nothing runs behind it") {
+			t.Errorf("%s: the DNS name: %s", j.ID, h.Reason)
+		}
+		if h := res.Hops[3]; h.From != app || h.To != store || h.Status != journeyrun.Passed {
+			t.Errorf("%s: %s -> %s = %s (%s), want the app's write observed", j.ID, h.From, h.To, h.Status, h.Reason)
+		}
 	}
 }
 

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { acknowledgeExport, exportDownloadURL, getExport, pushExport, startExport, type ExportView } from "./api";
+import { labelForService } from "./awsIcons";
 import type { CanvasDocument } from "./types";
-import { branchHint, nextStep, repoHint, statusLine, STEP_STATUS_COPY } from "./exportRepo";
+import { branchHint, missingParts, nextStep, repoHint, statusLine, STEP_STATUS_COPY } from "./exportRepo";
 
 // ExportRepoDialog (PC-177): export the design as an infrastructure repository. The server builds it
 // from the same bundle the local environment applied and has it checked before handing it over; this
@@ -24,7 +25,11 @@ export function ExportRepoDialog({ sessionID, canvas, name, version, onClose }: 
   const [pushed, setPushed] = useState(false);
   const exportID = view?.id;
 
-  useEffect(() => { const el = dialog.current; if (!el) return; el.showModal(); return () => el.close(); }, []);
+  useEffect(() => {
+    const el = dialog.current!, before = document.activeElement;
+    el.showModal();
+    return () => { el.close(); (before as HTMLElement | null)?.focus({ preventScroll: true }); };
+  }, []);
 
   const begin = async (acknowledgeOmitted: boolean) => {
     setBusy(true); setError(null);
@@ -60,11 +65,11 @@ export function ExportRepoDialog({ sessionID, canvas, name, version, onClose }: 
 
   const next = view ? nextStep(view) : null;
   return (
-    <dialog ref={dialog} data-testid="export-dialog" aria-labelledby="export-heading" onCancel={(e) => { e.preventDefault(); onClose(); }} style={{ maxWidth: 640, width: "90vw", padding: 16 }}>
-      <h2 id="export-heading" style={{ fontSize: 16, margin: "0 0 6px" }}>Export as an infrastructure repository</h2>
-      <p style={{ fontSize: 12, margin: "0 0 8px" }}>
-        The code is exactly what Preflight applies to its local AWS, with only the provider settings changed for real AWS. Before it is handed over it is checked
-        under OpenTofu and Terraform and applied to a fresh local AWS. No credentials are written into it.
+    <dialog ref={dialog} data-testid="export-dialog" aria-labelledby="export-heading" className="template-confirmation export-dialog" onCancel={(e) => { e.preventDefault(); onClose(); }}>
+      <h2 id="export-heading">Export this design as code</h2>
+      <p>
+        You get a repository for OpenTofu or Terraform. Preflight first checks the code with both and builds it in a local AWS on
+        your machine. It holds no credentials.
       </p>
       {!view && (
         <button className="primary-action" data-testid="export-start" disabled={busy} onClick={() => void begin(false)}>{busy ? "Preparing…" : "Check and export"}</button>
@@ -74,14 +79,14 @@ export function ExportRepoDialog({ sessionID, canvas, name, version, onClose }: 
           <strong data-testid="export-status-line">{statusLine(view)}</strong>
           {view.omitted.length > 0 && (
             <div data-testid="export-omitted">
-              <strong>Not in the repository:</strong>
-              <ul style={{ margin: "2px 0", paddingLeft: 16 }}>{view.omitted.map((o) => <li key={o.node_id}><code>{o.node_id}</code>{o.service_id ? ` (${o.service_id})` : ""}: {o.reason}</li>)}</ul>
+              {missingParts(view).map(({ title, parts }) => <div key={title}><strong>{title}</strong>
+                <ul style={{ margin: "2px 0", paddingLeft: 16 }}>{parts.map((o) => <li key={o.node_id}><strong>{canvas.nodes.find((n) => n.id === o.node_id)?.label || o.node_id}</strong>{o.service_id ? ` (${labelForService(o.service_id)})` : ""}: {o.reason}</li>)}</ul></div>)}
             </div>
           )}
           {next === "acknowledge_omitted" && (
             <>
-              <label><input type="checkbox" data-testid="export-ack-omitted" checked={ackOmitted} onChange={(e) => setAckOmitted(e.target.checked)} /> I understand these parts are not in the repository.</label>
-              <button data-testid="export-continue" disabled={!ackOmitted || busy} onClick={() => void begin(true)}>Check and export the rest</button>
+              <label><input type="checkbox" data-testid="export-ack-omitted" checked={ackOmitted} onChange={(e) => setAckOmitted(e.target.checked)} /> I understand that these parts are missing.</label>
+              <button data-testid="export-continue" disabled={!ackOmitted || busy} onClick={() => void begin(true)}>Check and export anyway</button>
             </>
           )}
           {view.steps.length > 0 && (
@@ -106,16 +111,16 @@ export function ExportRepoDialog({ sessionID, canvas, name, version, onClose }: 
           )}
           {next === "export" && exportID && (
             <div data-testid="export-ready" style={{ display: "grid", gap: 6 }}>
-              <a data-testid="export-download" className="primary-action" href={exportDownloadURL(sessionID, exportID)} download="infrastructure.zip" style={{ justifySelf: "start", padding: "6px 10px" }}>Download as a zip ({view.files.length} files)</a>
+              <a data-testid="export-download" className="button-link primary-action" href={exportDownloadURL(sessionID, exportID)} download="infrastructure.zip">Download as a zip ({view.files.length} files)</a>
               <fieldset style={{ border: "1px solid var(--line)", borderRadius: 6, padding: 8 }}>
                 <legend>Or push to a new branch</legend>
                 <p style={{ margin: "0 0 4px", color: "var(--muted)" }}>Uses your own git credentials (your credential helper or ssh agent). Nothing is stored. The branch must not exist yet.</p>
-                <span style={{ display: "flex", gap: 6 }}>
+                <span style={{ display: "flex", gap: 8 }}>
                   <input aria-label="Repository address" data-testid="export-repo" placeholder="git@github.com:owner/repo.git" style={{ flex: 1 }} value={repo} onChange={(e) => setRepo(e.target.value)} />
                   <input aria-label="New branch" data-testid="export-branch" style={{ width: 160 }} value={branch} onChange={(e) => setBranch(e.target.value)} />
                 </span>
                 {(repo !== "" && repoHint(repo)) || branchHint(branch) ? <span data-testid="export-push-hint" style={{ color: "var(--muted)" }}>{(repo !== "" && repoHint(repo)) || branchHint(branch)}</span> : null}
-                <button data-testid="export-push" disabled={busy || repoHint(repo) !== "" || branchHint(branch) !== ""} onClick={() => void push()}>{busy ? "Pushing…" : "Push"}</button>
+                <button style={{ marginTop: 8 }} data-testid="export-push" disabled={busy || repoHint(repo) !== "" || branchHint(branch) !== ""} onClick={() => void push()}>{busy ? "Pushing…" : "Push"}</button>
                 {pushed && <span data-testid="export-pushed"> Pushed to {branch}.</span>}
               </fieldset>
             </div>
@@ -123,7 +128,7 @@ export function ExportRepoDialog({ sessionID, canvas, name, version, onClose }: 
         </div>
       )}
       {error && <p role="alert" data-testid="export-error" className="toolbar-error">{error}</p>}
-      <div style={{ marginTop: 10 }}><button data-testid="export-close" onClick={onClose}>Close</button></div>
+      <div className="template-confirmation-actions"><button data-testid="export-close" onClick={onClose}>Close</button></div>
     </dialog>
   );
 }

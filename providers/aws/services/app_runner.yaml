@@ -1,0 +1,204 @@
+# AWS App Runner. It is no longer open to new customers; AWS recommends Amazon ECS Express Mode instead. The program is
+# the customer's, so it can call anything that accepts calls. This file holds what App Runner does by itself. There is
+# no inbound survey on purpose: a program can read data from anywhere. The firewall in front of a service is in
+# waf.yaml.
+id: aws_apprunner_service
+
+runs_customer_code:
+  answer: true
+  conditions:
+    - The service's instance role must allow the call if the other end is an AWS service.
+    - To reach something in a private subnet, connect the service to the VPC.
+  sources:
+    - url: https://docs.aws.amazon.com/apprunner/latest/dg/what-is-apprunner.html
+      quote: provides a fast, simple, and cost-effective way to deploy from source code or a container image directly to a scalable and secure web application in the AWS Cloud
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/apprunner/latest/dg/network-vpc.html
+      quote: By default, your AWS App Runner application can send messages to public endpoints.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: http
+    conditions:
+      - The caller is sent on to the HTTPS address.
+    sources:
+      - url: https://docs.aws.amazon.com/apprunner/latest/dg/develop.html
+        quote: App Runner redirects all incoming HTTP requests to corresponding HTTPS endpoints.
+        checked: 2026-12-25
+  - traffic: https
+    conditions:
+      - A private service only takes calls that come through a VPC endpoint.
+    sources:
+      - url: https://docs.aws.amazon.com/apprunner/latest/dg/develop.html
+        quote: App Runner redirects all incoming HTTP requests to corresponding HTTPS endpoints.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/apprunner/latest/dg/network-incoming.html
+        quote: You can configure your service to receive incoming traffic from private or public endpoint.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/apprunner/latest/dg/monitor-ct.html
+        quote: The calls captured include calls from the App Runner console and code calls to the App Runner API operations.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: image_pull
+    summary: App Runner pulls the container image from the registry when it deploys the service.
+    to: [aws_ecr_repository]
+    covers_ends_because: Amazon ECR is Amazon Elastic Container Registry.
+    purpose: [request, administration]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - App Runner needs an access role to read a private repository.
+    sources:
+      - url: https://docs.aws.amazon.com/apprunner/latest/dg/service-source-image.html
+        quote: To deploy your image to an App Runner service from a private repository, App Runner needs permission to read your image from Amazon ECR.
+        checked: 2026-12-25
+
+  - mechanism: image_pull_received
+    summary: The registry sends the container image to App Runner when it deploys the service.
+    from: [aws_ecr_repository]
+    covers_ends_because: Amazon ECR is Amazon Elastic Container Registry.
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - App Runner needs an access role to read a private repository.
+    sources:
+      - url: https://docs.aws.amazon.com/apprunner/latest/dg/service-source-image.html
+        quote: To deploy your image to an App Runner service from a private repository, App Runner needs permission to read your image from Amazon ECR.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/apprunner/latest/dg/network-vpc.html
+        quote: The traffic that these actions generate isn't routed through your VPC.
+        checked: 2026-12-25
+
+  - mechanism: secret_injection
+    summary: App Runner fetches the secret when the service starts and gives it to the program.
+    to: [aws_secretsmanager_secret, "aws_service:systems-manager"]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The instance role must allow reading the secret.
+    sources:
+      - url: https://docs.aws.amazon.com/apprunner/latest/dg/env-variable.html
+        quote: Consider storing the sensitive data that you want to reference in AWS Secrets Manager or AWS Systems Manager Parameter Store.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/apprunner/latest/dg/env-variable.html
+        quote: you can securely reference them in your service as environment variables
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/apprunner/latest/dg/network-vpc.html
+        quote: The traffic that these actions generate isn't routed through your VPC.
+        checked: 2026-12-25
+
+  - mechanism: secret_injection_received
+    summary: App Runner puts the secret into the program's environment when the service starts.
+    from: [aws_secretsmanager_secret, "aws_service:systems-manager"]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The instance role must allow reading the secret.
+    sources:
+      - url: https://docs.aws.amazon.com/apprunner/latest/dg/env-variable.html
+        quote: Consider storing the sensitive data that you want to reference in AWS Secrets Manager or AWS Systems Manager Parameter Store.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/apprunner/latest/dg/env-variable.html
+        quote: you can securely reference them in your service as environment variables
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/apprunner/latest/dg/network-vpc.html
+        quote: The traffic that these actions generate isn't routed through your VPC.
+        checked: 2026-12-25
+
+  - mechanism: private_service_access
+    summary: Callers inside a VPC reach a private service through the VPC endpoint.
+    from: [aws_vpc_endpoint]
+    covers_ends_because: A VPC interface endpoint is a VPC endpoint.
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Only for services with a private endpoint.
+    sources:
+      - url: https://docs.aws.amazon.com/apprunner/latest/dg/network-incoming.html
+        quote: This is achieved by setting up a VPC interface endpoint, an AWS PrivateLink resource, for your App Runner service.
+        checked: 2026-12-25
+
+  - mechanism: service_logs
+    summary: The program's output and the deployment log go to CloudWatch Logs.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/apprunner/latest/dg/monitor-cwl.html
+        quote: AWS App Runner collects the output of your application deployments and of your active service and streams it to CloudWatch Logs.
+        checked: 2026-12-25
+
+  - mechanism: service_metrics
+    summary: App Runner sends request, processor and memory metrics to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    covers_ends_because: The page is titled Viewing App Runner service metrics reported to CloudWatch.
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/apprunner/latest/dg/monitor-cw.html
+        quote: AWS App Runner collects a variety of metrics that provide you with greater visibility into the usage, performance, and availability of your App Runner services.
+        checked: 2026-12-25
+
+  - mechanism: traces
+    summary: The program's traces go to X-Ray.
+    to: ["aws_service:x-ray"]
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Turn on tracing for the service, and make your program create traces.
+      - The instance role must allow it.
+    sources:
+      - url: https://docs.aws.amazon.com/apprunner/latest/dg/monitor-xray.html
+        quote: You can enable X-Ray tracing for your service as part of configuring observability.
+        checked: 2026-12-25
+
+  - mechanism: service_events
+    summary: App Runner sends an event to EventBridge when the service or a deployment changes state.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the service, not about what your program does.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-apprunner.html
+        quote: App Runner sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls that administer the service.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/apprunner/latest/dg/monitor-ct.html
+        quote: CloudTrail captures all API calls for App Runner as events.
+        checked: 2026-12-25
+
+  - mechanism: source_encryption_key
+    summary: App Runner encrypts its copy of your image or code with a KMS key.
+    to: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - AWS manages the key unless you choose your own.
+    sources:
+      - url: https://docs.aws.amazon.com/apprunner/latest/dg/security-data-protection-encryption.html
+        quote: When you create an App Runner service, you can provide an AWS KMS key.
+        checked: 2026-12-25

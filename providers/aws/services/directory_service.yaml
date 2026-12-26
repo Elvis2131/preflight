@@ -1,0 +1,311 @@
+# AWS Directory Service: Microsoft Active Directory run by AWS, AD Connector (a gateway to your own Active Directory) and
+# Simple AD. There are no surveys: any program that speaks Active Directory can use it, and it calls servers of yours
+# (trusted directories, DNS servers, a RADIUS server) by address.
+id: aws_directory_service_directory
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/directory_ad_connector.html
+      quote: AD Connector is a directory gateway with which you can redirect directory requests to your on-premises Microsoft Active Directory without caching any information in the cloud.
+      checked: 2026-12-25
+
+accepts:
+  # No default port: a directory listens on one for each protocol, and no page calls one of them the default.
+  - traffic: tcp
+    conditions:
+      - The caller must speak a protocol of Active Directory, each on its own port, such as LDAP (389, or 636 over TLS), Kerberos (88) or DNS (53).
+      - The security group of the directory lets in the address range of its own VPC. Add yours if the caller is elsewhere.
+    sources:
+      - url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/ms_ad_getting_started_what_gets_created.html
+        quote: The default inbound rules allows only traffic through ports that are required by Active Directory from the primary IPv4 CIDR block
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/ms_ad_getting_started_what_gets_created.html
+        quote: TCP & UDP 53 AWS Managed Microsoft AD VPC IPv4 CIDR, or IPv6 CIDR DNS
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/ms_ad_getting_started_what_gets_created.html
+        quote: TCP & UDP 88 AWS Managed Microsoft AD VPC IPv4 CIDR, or IPv6 CIDR Kerberos
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/ms_ad_getting_started_what_gets_created.html
+        quote: TCP & UDP 389 AWS Managed Microsoft AD VPC IPv4 CIDR, or IPv6 CIDR LDAP
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/ms_ad_getting_started_what_gets_created.html
+        quote: TCP 636 AWS Managed Microsoft AD VPC IPv4 CIDR, or IPv6 CIDR LDAP SSL
+        checked: 2026-12-25
+  - traffic: udp
+    conditions:
+      - The caller must speak a protocol of Active Directory that uses UDP, each on its own port, such as DNS (53), Kerberos (88) or LDAP (389).
+      - The security group of the directory lets in the address range of its own VPC. Add yours if the caller is elsewhere.
+    sources:
+      - url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/ms_ad_getting_started_what_gets_created.html
+        quote: TCP & UDP 53 AWS Managed Microsoft AD VPC IPv4 CIDR, or IPv6 CIDR DNS
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/ms_ad_getting_started_what_gets_created.html
+        quote: TCP & UDP 88 AWS Managed Microsoft AD VPC IPv4 CIDR, or IPv6 CIDR Kerberos
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/ms_ad_getting_started_what_gets_created.html
+        quote: TCP & UDP 389 AWS Managed Microsoft AD VPC IPv4 CIDR, or IPv6 CIDR LDAP
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions:
+      - The caller needs permission to change users, groups or directories.
+    sources:
+      - url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for Directory Service Data as events.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: account_lookup
+    summary: The service looks up its users in the directory.
+    to:
+      - aws_acmpca_certificate_authority
+      - aws_service:chime
+      - aws_service:connect-customer
+      - aws_service:fsx
+      - aws_service:license-manager
+      - aws_service:quick
+      - aws_service:transfer-family
+      - aws_service:workmail
+      - aws_ssoadmin_permission_set
+      - aws_workspaces_workspace
+    from:
+      - aws_acmpca_certificate_authority
+      - aws_service:chime
+      - aws_service:connect-customer
+      - aws_service:fsx
+      - aws_service:license-manager
+      - aws_service:quick
+      - aws_service:transfer-family
+      - aws_service:workmail
+      - aws_ssoadmin_permission_set
+      - aws_workspaces_workspace
+    covers_ends_because: The lists below these sentences name each of the services.
+    signs_in: true
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on access for that service. Not every one works with all three kinds of directory.
+    sources:
+      - url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/ms_ad_enable_apps_services.html
+        quote: The following AWS applications and services can be enabled or disabled to work with AWS Managed Microsoft AD.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/ms_ad_app_compatibility.html
+        quote: "The following is a list of compatible AWS applications and services:"
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/ad_connector_enable_apps_services.html
+        quote: The following AWS applications and services can be enabled or disabled to work with AD Connector.
+        checked: 2026-12-25
+
+  # The database asking the directory is directory_sign_in in rds.yaml.
+  - mechanism: database_accounts
+    summary: The database gets from the directory who is signing in.
+    to: [{service: aws_db_instance, when: {engine: [postgres, mysql, oracle, sqlserver, db2]}}]
+    covers_ends_because: Each page is from the RDS guide, about one database engine.
+    purpose: [request, administration]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Join the database to an AWS Managed Microsoft AD directory it can reach over the network.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/postgresql-kerberos.html
+        quote: your DB instance to use AWS Directory Service for Microsoft Active Directory for Kerberos authentication.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/mysql-ad-authentication.html
+        quote: Forwarded requests go to the domain directory that you create with Directory Service.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/oracle-kerberos.html
+        quote: authentication requests are forwarded to the directory that you create with Directory Service.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_SQLServerWinAuth.html
+        quote: authentication requests are forwarded to the domain directory that you create with Directory Service.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/db2-managed-active-directory.html
+        quote: authentication requests are forwarded to the AWS Managed Microsoft AD directory that you created with Directory Service.
+        checked: 2026-12-25
+
+  - mechanism: domain_join
+    summary: A server joins the domain, so that people sign in to it with their directory account.
+    to: [aws_instance]
+    purpose: [request, administration]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - The server must reach the directory over the network.
+    sources:
+      - url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/ms_ad_join_instance.html
+        quote: You can seamlessly join an Amazon EC2 instance to your Active Directory domain when the instance is launched.
+        checked: 2026-12-25
+
+  - mechanism: domain_join_requested
+    summary: A server asks the directory who its users are, once it has joined the domain.
+    from: [aws_instance]
+    signs_in: true
+    purpose: [request, administration]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The server must reach the directory over the network.
+    sources:
+      - url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/ms_ad_join_instance.html
+        quote: You can seamlessly join an Amazon EC2 instance to your Active Directory domain when the instance is launched.
+        checked: 2026-12-25
+
+  - mechanism: join_password
+    summary: The account that joins Linux servers to the domain is kept in Secrets Manager.
+    to: [aws_secretsmanager_secret]
+    from: [aws_secretsmanager_secret]
+    covers_ends_because: The page is titled How AWS Directory Service uses AWS Secrets Manager.
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/secretsmanager/latest/userguide/integrating_how-services-use-secrets_Dir.html
+        quote: You can join an Amazon EC2 instance to your directory using secrets for credentials.
+        checked: 2026-12-25
+
+  - mechanism: directory_trust
+    summary: A directory trusts another directory, or is copied to another Region.
+    to: [aws_directory_service_directory]
+    from: [aws_directory_service_directory]
+    purpose: [request, administration, replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The two directories must reach each other over the network.
+    sources:
+      - url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/ms_ad_setup_trust.html
+        quote: You can configure one and two-way external and forest trust relationships between your AWS Directory Service for Microsoft Active Directory and self-managed (on-premises) directories, as well as between multiple AWS Managed Microsoft AD directories in the AWS cloud.
+        checked: 2026-12-25
+
+  - mechanism: status_message
+    summary: Directory Service publishes a message when the status of the directory changes.
+    to: [aws_sns_topic]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Name the topic in the settings of the directory.
+    sources:
+      - url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/ms_ad_enable_notifications.html
+        quote: Using Amazon Simple Notification Service (Amazon SNS), you can receive email or text (SMS) messages when the status of your directory changes.
+        checked: 2026-12-25
+
+  - mechanism: security_logs
+    summary: Directory Service sends the security logs and metrics of the domain controllers to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn log forwarding on for the logs.
+    sources:
+      - url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/ms_ad_enable_log_forwarding.html
+        quote: You can use either the Directory Service console or APIs to forward domain controller security event logs to Amazon CloudWatch Logs for your AWS Managed Microsoft AD.
+        checked: 2026-12-25
+
+  - mechanism: directory_events
+    summary: Directory Service sends events to EventBridge.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-ds.html
+        quote: Directory Service sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about the directory itself to the target.
+    to:
+      - {service: "group:event_rule_targets", when: any}
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the directory itself, not sign-ins.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-ds.html
+        quote: Directory Service sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: event_rule_web_address
+    summary: An EventBridge rule sends events about the directory itself to a web address you choose.
+    to:
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - "group:load_balancer_targets"
+    maybe_also: ["accepts:https", "runs:customer_code"]
+    covers_ends_because: A program on a server or in a container can answer at a web address. The third quote names an application behind a load balancer.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the directory itself, not sign-ins.
+      - Create an EventBridge rule for these events, with an API destination as its target.
+      - The address must use HTTPS, with a certificate that is publicly trusted, and answer within 5 seconds.
+      - A private address needs a VPC Lattice resource configuration.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-ds.html
+        quote: Directory Service sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-api-destinations.html
+        quote: EventBridge API destinations are HTTPS endpoints. You can invoke one as the target of an event bus rule or pipe
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html
+        quote: you can create a connection to access an HTTPS-based application behind an Amazon Elastic Load Balancer
+        checked: 2026-12-25
+
+  - mechanism: event_rule_api_action
+    summary: EventBridge calls an API action for each event about the directory itself, such as writing an item.
+    to:
+      - aws_dynamodb_global_table
+      - aws_dynamodb_table
+      - aws_s3_bucket
+      - aws_service:bedrock-agentcore
+    maybe_also: ["accepts:data_api"]
+    covers_ends_because: The third quote names a table and a bucket, and the fourth names AgentCore. AWS blocks some services and actions without listing them, so a service the page does not name is left open.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the directory itself, not sign-ins.
+      - Create a Custom Event Bus with an event source for this service, and a subscriber with a universal target that calls the API action. A rule on the default bus cannot do this.
+      - The delivery role must allow the action.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-ds.html
+        quote: Directory Service sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-event-sources.html
+        quote: An AWS service event source ingests the events that one AWS service, such as aws.s3 or aws.ec2, emits for your account.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: A subscriber can write an item to a DynamoDB table, put an object in an Amazon S3 bucket, publish to an Amazon SNS topic, or start a Step Functions execution without a Lambda function in the path.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: 'Examples that work: sqs, sns, s3, dynamodb, bedrockagentcore.'
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to Directory Service.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for Directory Service Data as events.
+        checked: 2026-12-25

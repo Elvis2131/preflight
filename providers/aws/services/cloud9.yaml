@@ -1,0 +1,43 @@
+# AWS Cloud9 is a development environment on a server. What people write there can call anything that accepts calls, so it
+# has no survey. AWS has closed it to new customers.
+id: aws_service:cloud9
+
+runs_customer_code:
+  answer: true
+  conditions:
+    - AWS has closed Cloud9 to new customers. Accounts that already use it can go on.
+    - The environment runs on an EC2 instance, or on a server of your own. That server needs a network path to the other end.
+    - The credentials in the environment must allow the call when the other end is an AWS service.
+  sources:
+    - url: https://docs.aws.amazon.com/cloud9/latest/user-guide/welcome.html
+      quote: AWS Cloud9 is no longer available to new customers. Existing customers of AWS Cloud9 can continue to use the service as normal.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/cloud9/latest/user-guide/welcome.html
+      quote: A computing resource (for example, an Amazon EC2 instance or your own server) connects to that environment.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/cloud9/latest/user-guide/credentials.html
+      quote: You can also call AWS services from code you run within your environment.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: http
+    conditions:
+      - An app must be running in the environment, and the environment needs a public address to share it.
+      - The security group of the instance must let the caller in at the port of the app.
+      - AWS has closed Cloud9 to new customers. Accounts that already use it can go on.
+    sources:
+      - url: https://docs.aws.amazon.com/cloud9/latest/user-guide/app-preview-share.html
+        quote: Then, share the public IP address to others so that they can access the running application.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/cloud9/latest/user-guide/app-preview-share.html
+        quote: 'Step 2: Set up the security group for the instance'
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/cloud9/latest/user-guide/welcome.html
+        quote: AWS Cloud9 is no longer available to new customers. Existing customers of AWS Cloud9 can continue to use the service as normal.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/cloud9/latest/user-guide/cloudtrail.html
+        quote: The calls captured include calls from the AWS Cloud9 console and from code calls to the AWS Cloud9 APIs.
+        checked: 2026-12-25

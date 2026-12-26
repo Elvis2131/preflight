@@ -8,15 +8,15 @@ export type LocalCoverage = "not_emulated" | "api_only" | "real_backend";
 export const LOCAL_COVERAGE_COPY: Record<LocalCoverage, { label: string; help: string }> = {
   real_backend: {
     label: "Runs locally",
-    help: "Floci runs a real backend for this service, so requests sent through it can be tested end to end on your machine.",
+    help: "The local environment runs a working copy of this service, so real requests can go through it on your machine.",
   },
   api_only: {
-    label: "Config only locally",
-    help: "Floci accepts this service's API calls but carries no real traffic through it. A local run can show it was configured, not that it worked.",
+    label: "Set up locally, not run",
+    help: "The local environment can create this service but sends no traffic through it. A local run shows that it was set up, not that it worked.",
   },
   not_emulated: {
     label: "Not testable locally",
-    help: "Floci does not emulate this service, so nothing about it can be tested on your machine.",
+    help: "The local environment does not have this service, so nothing about it can be tested on your machine.",
   },
 };
 
@@ -25,12 +25,12 @@ export function localCoverageOf(value: string | undefined): LocalCoverage | unde
   return value === "real_backend" || value === "api_only" || value === "not_emulated" ? value : undefined;
 }
 
-export function LocalCoverageBadge({ coverage, compact = false }: { coverage: string | undefined; compact?: boolean }) {
+export function LocalCoverageBadge({ coverage }: { coverage: string | undefined }) {
   const level = localCoverageOf(coverage);
   if (!level) return null;
   const copy = LOCAL_COVERAGE_COPY[level];
   return (
-    <span className={`local-coverage-badge ${compact ? "compact" : ""}`} data-testid="local-coverage-badge" data-coverage={level} title={copy.help}>
+    <span className="local-coverage-badge" data-testid="local-coverage-badge" data-coverage={level} title={copy.help}>
       {copy.label}
     </span>
   );

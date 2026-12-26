@@ -1,13 +1,18 @@
 [
   {
-    "id": "finding.zone-kill.public-a",
-    "title": "AZ loss: eu-west-1a public subnet",
+    "id": "finding.zone-kill.eu-west-1a",
+    "title": "AZ loss: eu-west-1a",
     "dimensions": {
       "trigger": "availability zone loss",
       "affected_components": [
+        "aws_subnet.data_a",
+        "aws_subnet.private_a",
         "aws_subnet.public_a"
       ],
       "blast_radius": [
+        "aws_db_instance.payments",
+        "aws_eks_cluster.payments",
+        "aws_elasticache_replication_group.payments",
         "aws_lb.payments",
         "aws_nat_gateway.nat_a"
       ],
@@ -15,10 +20,10 @@
       "existing_mitigation": "none stated",
       "impact": {
         "state": "assessed",
-        "value": "2 component(s) in blast radius; workload criticality \"tier1\"",
+        "value": "5 component(s) in blast radius; workload criticality \"tier1\"",
         "provenance": {
           "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.public_a"
+          "source": "core/zone_loss:eu-west-1a"
         }
       },
       "likelihood": {
@@ -26,7 +31,7 @@
         "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
         "provenance": {
           "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.public_a"
+          "source": "core/zone_loss:eu-west-1a"
         }
       },
       "detectability": {
@@ -34,7 +39,7 @@
         "value": "high — this simulator models the failure directly",
         "provenance": {
           "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.public_a"
+          "source": "core/zone_loss:eu-west-1a"
         }
       },
       "recoverability": {
@@ -43,7 +48,7 @@
           "reason": "recoverability is evaluated per affected resource, not at the zone-kill level — see per-resource RTO/RPO findings",
           "provenance": {
             "kind": "derived",
-            "source": "core/analyse:zone-kill:aws_subnet.public_a"
+            "source": "core/zone_loss:eu-west-1a"
           }
         },
         "rpo_feasible": {
@@ -51,81 +56,7 @@
           "reason": "recoverability is evaluated per affected resource, not at the zone-kill level",
           "provenance": {
             "kind": "derived",
-            "source": "core/analyse:zone-kill:aws_subnet.public_a"
-          }
-        }
-      }
-    },
-    "evidence": [
-      {
-        "node_id": "aws_subnet.public_a",
-        "description": "core.ContainmentBlastRadius over this bundle's real contained_in edges"
-      }
-    ],
-    "outcome": {
-      "state": "assessed",
-      "value": "2 component(s) affected",
-      "provenance": {
-        "kind": "derived",
-        "source": "core/analyse:zone-kill:aws_subnet.public_a"
-      }
-    }
-  },
-  {
-    "id": "finding.zone-kill.data-a",
-    "title": "AZ loss: eu-west-1a data subnet",
-    "dimensions": {
-      "trigger": "availability zone loss",
-      "affected_components": [
-        "aws_subnet.data_a"
-      ],
-      "blast_radius": [
-        "aws_db_instance.payments",
-        "aws_db_subnet_group.payments",
-        "aws_elasticache_replication_group.payments",
-        "aws_elasticache_subnet_group.payments"
-      ],
-      "detection": "modeled",
-      "existing_mitigation": "none stated",
-      "impact": {
-        "state": "assessed",
-        "value": "4 component(s) in blast radius; workload criticality \"tier1\"",
-        "provenance": {
-          "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.data_a"
-        }
-      },
-      "likelihood": {
-        "state": "not_assessable",
-        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
-        "provenance": {
-          "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.data_a"
-        }
-      },
-      "detectability": {
-        "state": "assessed",
-        "value": "high — this simulator models the failure directly",
-        "provenance": {
-          "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.data_a"
-        }
-      },
-      "recoverability": {
-        "failover_path_exists": {
-          "state": "not_assessable",
-          "reason": "recoverability is evaluated per affected resource, not at the zone-kill level — see per-resource RTO/RPO findings",
-          "provenance": {
-            "kind": "derived",
-            "source": "core/analyse:zone-kill:aws_subnet.data_a"
-          }
-        },
-        "rpo_feasible": {
-          "state": "not_assessable",
-          "reason": "recoverability is evaluated per affected resource, not at the zone-kill level",
-          "provenance": {
-            "kind": "derived",
-            "source": "core/analyse:zone-kill:aws_subnet.data_a"
+            "source": "core/zone_loss:eu-west-1a"
           }
         }
       }
@@ -133,27 +64,214 @@
     "evidence": [
       {
         "node_id": "aws_subnet.data_a",
-        "description": "core.ContainmentBlastRadius over this bundle's real contained_in edges"
+        "description": "this subnet is in eu-west-1a"
+      },
+      {
+        "node_id": "aws_subnet.private_a",
+        "description": "this subnet is in eu-west-1a"
+      },
+      {
+        "node_id": "aws_subnet.public_a",
+        "description": "this subnet is in eu-west-1a"
+      },
+      {
+        "description": "Stops: aws_nat_gateway.nat_a. Keeps running in another zone, though how much capacity is left is not known: aws_db_instance.payments, aws_eks_cluster.payments, aws_elasticache_replication_group.payments, aws_iam_role.eks_cluster, aws_iam_role.eks_node, aws_iam_role.payments_app, aws_lb.payments, aws_route53_record.api, aws_sqs_queue.settlement, aws_sqs_queue.settlement_dlq."
       }
     ],
     "outcome": {
       "state": "assessed",
-      "value": "4 component(s) affected",
+      "value": "5 component(s) affected",
       "provenance": {
         "kind": "derived",
-        "source": "core/analyse:zone-kill:aws_subnet.data_a"
+        "source": "core/zone_loss:eu-west-1a"
+      }
+    }
+  },
+  {
+    "id": "finding.zone-kill.eu-west-1b",
+    "title": "AZ loss: eu-west-1b",
+    "dimensions": {
+      "trigger": "availability zone loss",
+      "affected_components": [
+        "aws_subnet.data_b",
+        "aws_subnet.private_b",
+        "aws_subnet.public_b"
+      ],
+      "blast_radius": [
+        "aws_db_instance.payments",
+        "aws_eks_cluster.payments",
+        "aws_elasticache_replication_group.payments",
+        "aws_lb.payments",
+        "aws_nat_gateway.nat_b"
+      ],
+      "detection": "modeled",
+      "existing_mitigation": "none stated",
+      "impact": {
+        "state": "assessed",
+        "value": "5 component(s) in blast radius; workload criticality \"tier1\"",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/zone_loss:eu-west-1b"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/zone_loss:eu-west-1b"
+        }
+      },
+      "detectability": {
+        "state": "assessed",
+        "value": "high — this simulator models the failure directly",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/zone_loss:eu-west-1b"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "recoverability is evaluated per affected resource, not at the zone-kill level — see per-resource RTO/RPO findings",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/zone_loss:eu-west-1b"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "recoverability is evaluated per affected resource, not at the zone-kill level",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/zone_loss:eu-west-1b"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "node_id": "aws_subnet.data_b",
+        "description": "this subnet is in eu-west-1b"
+      },
+      {
+        "node_id": "aws_subnet.private_b",
+        "description": "this subnet is in eu-west-1b"
+      },
+      {
+        "node_id": "aws_subnet.public_b",
+        "description": "this subnet is in eu-west-1b"
+      },
+      {
+        "description": "Stops: aws_nat_gateway.nat_b. Keeps running in another zone, though how much capacity is left is not known: aws_db_instance.payments, aws_eks_cluster.payments, aws_elasticache_replication_group.payments, aws_iam_role.eks_cluster, aws_iam_role.eks_node, aws_iam_role.payments_app, aws_lb.payments, aws_route53_record.api, aws_sqs_queue.settlement, aws_sqs_queue.settlement_dlq."
+      }
+    ],
+    "outcome": {
+      "state": "assessed",
+      "value": "5 component(s) affected",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/zone_loss:eu-west-1b"
+      }
+    }
+  },
+  {
+    "id": "finding.zone-kill.eu-west-1c",
+    "title": "AZ loss: eu-west-1c",
+    "dimensions": {
+      "trigger": "availability zone loss",
+      "affected_components": [
+        "aws_subnet.data_c",
+        "aws_subnet.private_c",
+        "aws_subnet.public_c"
+      ],
+      "blast_radius": [
+        "aws_db_instance.payments",
+        "aws_eks_cluster.payments",
+        "aws_elasticache_replication_group.payments",
+        "aws_lb.payments",
+        "aws_nat_gateway.nat_c"
+      ],
+      "detection": "modeled",
+      "existing_mitigation": "none stated",
+      "impact": {
+        "state": "assessed",
+        "value": "5 component(s) in blast radius; workload criticality \"tier1\"",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/zone_loss:eu-west-1c"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/zone_loss:eu-west-1c"
+        }
+      },
+      "detectability": {
+        "state": "assessed",
+        "value": "high — this simulator models the failure directly",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/zone_loss:eu-west-1c"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "recoverability is evaluated per affected resource, not at the zone-kill level — see per-resource RTO/RPO findings",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/zone_loss:eu-west-1c"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "recoverability is evaluated per affected resource, not at the zone-kill level",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/zone_loss:eu-west-1c"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "node_id": "aws_subnet.data_c",
+        "description": "this subnet is in eu-west-1c"
+      },
+      {
+        "node_id": "aws_subnet.private_c",
+        "description": "this subnet is in eu-west-1c"
+      },
+      {
+        "node_id": "aws_subnet.public_c",
+        "description": "this subnet is in eu-west-1c"
+      },
+      {
+        "description": "Stops: aws_nat_gateway.nat_c. Keeps running in another zone, though how much capacity is left is not known: aws_db_instance.payments, aws_eks_cluster.payments, aws_elasticache_replication_group.payments, aws_iam_role.eks_cluster, aws_iam_role.eks_node, aws_iam_role.payments_app, aws_lb.payments, aws_route53_record.api, aws_sqs_queue.settlement, aws_sqs_queue.settlement_dlq."
+      }
+    ],
+    "outcome": {
+      "state": "assessed",
+      "value": "5 component(s) affected",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/zone_loss:eu-west-1c"
       }
     }
   },
   {
     "id": "finding.compliance.nat-gateway-redundancy",
-    "title": "NAT gateway redundancy across public subnets",
+    "title": "NAT gateway redundancy across availability zones",
     "dimensions": {
-      "trigger": "a single NAT gateway's AZ is lost, or the gateway itself fails",
+      "trigger": "the availability zone of a NAT gateway is lost",
       "affected_components": [
-        "aws_subnet.public_a",
-        "aws_subnet.public_b",
-        "aws_subnet.public_c"
+        "aws_subnet.private_a",
+        "aws_subnet.private_b",
+        "aws_subnet.private_c"
       ],
       "detection": "modeled",
       "impact": {
@@ -201,7 +319,7 @@
     },
     "evidence": [
       {
-        "description": "all 3 public subnet(s) have independent NAT gateway coverage"
+        "description": "losing one availability zone does not cut off internet access for subnets in another: the 3 subnet(s) that use a NAT gateway each use one in their own zone"
       }
     ],
     "outcome": {
@@ -283,7 +401,7 @@
   },
   {
     "id": "finding.compliance.rds-rpo-feasibility.aws_db_instance.payments",
-    "title": "RDS RPO feasibility against the declared workload requirement",
+    "title": "RDS can meet the data loss you accept (RPO)",
     "dimensions": {
       "trigger": "primary database failure with an infeasible replication mode for the declared RPO",
       "affected_components": [
@@ -350,7 +468,7 @@
   },
   {
     "id": "finding.routing.public-subnet-label.aws_subnet.public_a",
-    "title": "Declared-public subnet's route table actually routes to an internet gateway",
+    "title": "A public subnet has a route to an internet gateway",
     "dimensions": {
       "trigger": "a subnet is tagged Tier=public but its effective route table has no default route to an internet gateway",
       "affected_components": [
@@ -417,7 +535,7 @@
   },
   {
     "id": "finding.routing.public-subnet-label.aws_subnet.public_b",
-    "title": "Declared-public subnet's route table actually routes to an internet gateway",
+    "title": "A public subnet has a route to an internet gateway",
     "dimensions": {
       "trigger": "a subnet is tagged Tier=public but its effective route table has no default route to an internet gateway",
       "affected_components": [
@@ -484,7 +602,7 @@
   },
   {
     "id": "finding.routing.public-subnet-label.aws_subnet.public_c",
-    "title": "Declared-public subnet's route table actually routes to an internet gateway",
+    "title": "A public subnet has a route to an internet gateway",
     "dimensions": {
       "trigger": "a subnet is tagged Tier=public but its effective route table has no default route to an internet gateway",
       "affected_components": [
@@ -604,13 +722,13 @@
     "evidence": [
       {
         "node_id": "aws_iam_role.eks_cluster",
-        "description": "principal \"aws_iam_role.eks_cluster\" has identity policies that could not be read: arn:aws:iam::aws:policy/AmazonEKSClusterPolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled",
+        "description": "the identity \"aws_iam_role.eks_cluster\" has policies that could not be read: arn:aws:iam::aws:policy/AmazonEKSClusterPolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled",
         "attribute": "iam_identity_policies"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "principal \"aws_iam_role.eks_cluster\" has identity policies that could not be read: arn:aws:iam::aws:policy/AmazonEKSClusterPolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled",
+      "reason": "the identity \"aws_iam_role.eks_cluster\" has policies that could not be read: arn:aws:iam::aws:policy/AmazonEKSClusterPolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled",
       "provenance": {
         "kind": "derived",
         "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_iam_role.eks_cluster"
@@ -740,13 +858,13 @@
     "evidence": [
       {
         "node_id": "aws_iam_role.eks_node",
-        "description": "principal \"aws_iam_role.eks_node\" has identity policies that could not be read: arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled",
+        "description": "the identity \"aws_iam_role.eks_node\" has policies that could not be read: arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled",
         "attribute": "iam_identity_policies"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "principal \"aws_iam_role.eks_node\" has identity policies that could not be read: arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled",
+      "reason": "the identity \"aws_iam_role.eks_node\" has policies that could not be read: arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled",
       "provenance": {
         "kind": "derived",
         "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_iam_role.eks_node"
@@ -959,7 +1077,7 @@
   },
   {
     "id": "finding.resilience.configuration-blast-surface.checkout",
-    "title": "Journey \"Checkout: internet -\u003e ALB -\u003e EKS -\u003e RDS\": configuration blast surface (single rule changes that would break it)",
+    "title": "Journey \"Checkout: internet -\u003e ALB -\u003e EKS -\u003e RDS\": rules it depends on",
     "dimensions": {
       "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
       "affected_components": [
@@ -1014,7 +1132,7 @@
     },
     "evidence": [
       {
-        "description": "5 of 7 rules on the security groups and NACLs along this journey's path (every rule on those groups), if removed alone, would break it"
+        "description": "5 of 7 security group and network ACL rules on this journey's path (every rule on those groups, not only the ones it uses) would break it if removed alone"
       },
       {
         "node_id": "aws_security_group.alb",
@@ -1044,7 +1162,7 @@
     ],
     "outcome": {
       "state": "assessed",
-      "value": "5 of 7 rules on the security groups and NACLs along this journey's path (every rule on those groups, not only the ones this journey uses) would break it if changed alone",
+      "value": "5 of the 7 security group and network ACL rules on this journey's path would break it if changed alone",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:checkout"
@@ -1053,7 +1171,7 @@
   },
   {
     "id": "finding.resilience.configuration-blast-surface.settlement",
-    "title": "Journey \"Settlement: EKS -\u003e SQS\": configuration blast surface (single rule changes that would break it)",
+    "title": "Journey \"Settlement: EKS -\u003e SQS\": rules it depends on",
     "dimensions": {
       "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
       "affected_components": [
@@ -1106,12 +1224,17 @@
     },
     "evidence": [
       {
-        "description": "journey \"settlement\" does not structurally flow today (Blocked at aws_sqs_queue.settlement (route_selection): destination has no resolvable effective route table) — a configuration blast surface is not meaningful without a working baseline"
+        "description": "1 of 4 security group and network ACL rules on this journey's path (every rule on those groups, not only the ones it uses) would break it if removed alone"
+      },
+      {
+        "node_id": "aws_security_group.workload",
+        "description": "removing this rule (egress tcp) alone breaks the journey",
+        "attribute": "security_group_rules"
       }
     ],
     "outcome": {
-      "state": "not_assessable",
-      "reason": "journey \"settlement\" does not structurally flow today (Blocked at aws_sqs_queue.settlement (route_selection): destination has no resolvable effective route table) — a configuration blast surface is not meaningful without a working baseline",
+      "state": "assessed",
+      "value": "1 of the 4 security group and network ACL rules on this journey's path would break it if changed alone",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:settlement"
@@ -1120,7 +1243,7 @@
   },
   {
     "id": "finding.resilience.configuration-blast-surface.payment-rail",
-    "title": "Journey \"Payment rail: EKS -\u003e NAT -\u003e internet\": configuration blast surface (single rule changes that would break it)",
+    "title": "Journey \"Payment rail: EKS -\u003e NAT -\u003e internet\": rules it depends on",
     "dimensions": {
       "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
       "affected_components": [
@@ -1173,7 +1296,7 @@
     },
     "evidence": [
       {
-        "description": "1 of 4 rules on the security groups and NACLs along this journey's path (every rule on those groups), if removed alone, would break it"
+        "description": "1 of 4 security group and network ACL rules on this journey's path (every rule on those groups, not only the ones it uses) would break it if removed alone"
       },
       {
         "node_id": "aws_security_group.workload",
@@ -1183,10 +1306,369 @@
     ],
     "outcome": {
       "state": "assessed",
-      "value": "1 of 4 rules on the security groups and NACLs along this journey's path (every rule on those groups, not only the ones this journey uses) would break it if changed alone",
+      "value": "1 of the 4 security group and network ACL rules on this journey's path would break it if changed alone",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:payment-rail"
+      }
+    }
+  },
+  {
+    "id": "finding.input.resources-not-checked",
+    "title": "Resources in the files that Preflight does not check",
+    "dimensions": {
+      "trigger": "the files hold resources that are not part of what was checked",
+      "affected_components": [
+        "aws_acm_certificate.payments",
+        "aws_db_parameter_group.payments",
+        "aws_kms_alias.payments",
+        "aws_kms_key.payments",
+        "aws_route53_health_check.payments_primary",
+        "aws_route53_zone.payments"
+      ],
+      "detection": "unknown",
+      "impact": {
+        "state": "not_assessable",
+        "reason": "what these resources do for the design is not known",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/not_checked"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/not_checked"
+        }
+      },
+      "detectability": {
+        "state": "not_assessable",
+        "reason": "no detection mechanism is known or declared for this failure",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/not_checked"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "what these resources do for the design is not known",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/not_checked"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "what these resources do for the design is not known",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/not_checked"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "description": "aws_acm_certificate: payments"
+      },
+      {
+        "description": "aws_db_parameter_group: payments"
+      },
+      {
+        "description": "aws_kms_alias: payments"
+      },
+      {
+        "description": "aws_kms_key: payments"
+      },
+      {
+        "description": "aws_route53_health_check: payments_primary"
+      },
+      {
+        "description": "aws_route53_zone: payments"
+      }
+    ],
+    "outcome": {
+      "state": "not_assessable",
+      "reason": "6 resources in these files are of kinds Preflight does not check, so nothing here is about them: aws_acm_certificate, aws_db_parameter_group, aws_kms_alias, aws_kms_key, aws_route53_health_check, aws_route53_zone",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/not_checked"
+      }
+    }
+  },
+  {
+    "id": "finding.load.bottleneck.aws_db_instance.payments",
+    "title": "Load against the stated capacity: aws_db_instance.payments",
+    "dimensions": {
+      "trigger": "declared peak traffic exceeds this component's own declared capacity",
+      "affected_components": [
+        "aws_db_instance.payments"
+      ],
+      "detection": "modeled",
+      "impact": {
+        "state": "not_assessable",
+        "reason": "impact dimension not evaluated by this structural check",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/load:capacity-check"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/load:capacity-check"
+        }
+      },
+      "detectability": {
+        "state": "assessed",
+        "value": "high — this simulator models the failure directly",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/load:capacity-check"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this structural check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/load:capacity-check"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this structural check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/load:capacity-check"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "node_id": "aws_db_instance.payments",
+        "description": "offered load 800.0 rps exceeds declared capacity 300.0 rps (267% utilisation)"
+      }
+    ],
+    "outcome": {
+      "state": "assessed",
+      "value": "unsatisfied",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/load:capacity-check"
+      }
+    }
+  },
+  {
+    "id": "finding.load.bottleneck.aws_eks_cluster.payments",
+    "title": "Load against the stated capacity: aws_eks_cluster.payments",
+    "dimensions": {
+      "trigger": "declared peak traffic exceeds this component's own declared capacity",
+      "affected_components": [
+        "aws_eks_cluster.payments"
+      ],
+      "detection": "modeled",
+      "impact": {
+        "state": "not_assessable",
+        "reason": "impact dimension not evaluated by this structural check",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/load:capacity-check"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/load:capacity-check"
+        }
+      },
+      "detectability": {
+        "state": "assessed",
+        "value": "high — this simulator models the failure directly",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/load:capacity-check"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this structural check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/load:capacity-check"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this structural check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/load:capacity-check"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "node_id": "aws_eks_cluster.payments",
+        "description": "offered load 800.0 rps exceeds declared capacity 500.0 rps (160% utilisation). Not counted, because no peak rate is declared: settlement, payment-rail"
+      }
+    ],
+    "outcome": {
+      "state": "assessed",
+      "value": "unsatisfied",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/load:capacity-check"
+      }
+    }
+  },
+  {
+    "id": "finding.load.bottleneck.aws_lb.payments",
+    "title": "Load against the stated capacity: aws_lb.payments",
+    "dimensions": {
+      "trigger": "declared peak traffic exceeds this component's own declared capacity",
+      "affected_components": [
+        "aws_lb.payments"
+      ],
+      "detection": "modeled",
+      "impact": {
+        "state": "not_assessable",
+        "reason": "impact dimension not evaluated by this structural check",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/load:capacity-check"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/load:capacity-check"
+        }
+      },
+      "detectability": {
+        "state": "assessed",
+        "value": "high — this simulator models the failure directly",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/load:capacity-check"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this structural check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/load:capacity-check"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this structural check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/load:capacity-check"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "node_id": "aws_lb.payments",
+        "description": "offered load 800.0 rps is within declared capacity 2000.0 rps (40% utilisation)"
+      }
+    ],
+    "outcome": {
+      "state": "assessed",
+      "value": "satisfied",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/load:capacity-check"
+      }
+    }
+  },
+  {
+    "id": "finding.connections.summary",
+    "title": "Every connection between services is documented",
+    "dimensions": {
+      "trigger": "the design declares a connection the provider does not document",
+      "affected_components": [
+        "aws_db_instance.payments",
+        "aws_eks_cluster.payments",
+        "aws_elasticache_replication_group.payments",
+        "aws_lb.payments",
+        "aws_route53_record.api",
+        "aws_sqs_queue.settlement",
+        "aws_sqs_queue.settlement_dlq"
+      ],
+      "detection": "modeled",
+      "impact": {
+        "state": "not_assessable",
+        "reason": "impact not evaluated by the connection check",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/connection_findings:summary"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/connection_findings:summary"
+        }
+      },
+      "detectability": {
+        "state": "assessed",
+        "value": "high — this simulator models the failure directly",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/connection_findings:summary"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by the connection check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/connection_findings:summary"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by the connection check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/connection_findings:summary"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "description": "3 connections declared: 3 documented."
+      }
+    ],
+    "outcome": {
+      "state": "assessed",
+      "value": "satisfied",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/connection_findings:summary"
       }
     }
   }

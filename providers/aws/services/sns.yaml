@@ -1,0 +1,300 @@
+# Amazon SNS. A topic pushes each message to its subscribers. AWS publishes the complete list of what can subscribe.
+# There is no outbound survey on purpose: any public web address can subscribe, so nothing can be ruled out.
+id: aws_sns_topic
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/sns/latest/dg/welcome.html
+      quote: Amazon Simple Notification Service (Amazon SNS) is a fully managed service that provides message delivery from publishers (producers) to subscribers (consumers).
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to publish to the topic.
+    sources:
+      - url: https://docs.aws.amazon.com/sns/latest/api/API_Publish.html
+        quote: Sends a message to an Amazon SNS topic
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/sns/latest/api/API_CreateTopic.html
+        quote: Creates a topic to which notifications can be published.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: subscription
+    summary: SNS delivers each message to the subscriber.
+    to:
+      - aws_kinesis_firehose_delivery_stream
+      - {service: aws_lambda_function, when: any}
+      - aws_service:end-user-messaging-sms
+      - aws_service:q-developer-in-chat-applications
+      - aws_sqs_queue
+    covers_ends_because: The page's table names each one, and the closed list below holds its rows word for word. The second page says who delivers the text messages.
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Subscribe the other service to the topic, and allow SNS to use it.
+    conditions_for:
+      - ends: [aws_kinesis_firehose_delivery_stream, aws_lambda_function, aws_service:end-user-messaging-sms,
+               aws_service:q-developer-in-chat-applications]
+        conditions:
+          - The topic must be a standard one. A FIFO topic delivers only to SQS queues.
+    sources:
+      - url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-destinations.html
+        quote: Amazon SQS supports receiving events from both SNS standard and FIFO topics.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/sns/latest/dg/sns-mobile-phone-number-as-subscriber.html
+        quote: Amazon SNS messages are delivered by AWS End User Messaging SMS
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/sns/latest/dg/fifo-message-delivery.html
+        quote: To fan out messages from Amazon SNS FIFO topics to AWS Lambda functions, extra steps are required.
+        checked: 2026-12-25
+
+  - mechanism: web_subscription
+    summary: SNS posts each message to the subscriber's web address.
+    to: ["group:load_balancer_targets", aws_apprunner_service, aws_elastic_beanstalk_environment]
+    # Any web address can subscribe, but something behind it has to confirm the subscription.
+    maybe_also: ["accepts:http", "accepts:https", "runs:customer_code"]
+    covers_ends_because: A program on a server or in a container can answer at a web address and confirm the subscription.
+    purpose: [event]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Subscribe the web address to the topic, and have it confirm the subscription.
+      - The address must be public. A FIFO topic cannot send to web addresses.
+    sources:
+      - url: https://docs.aws.amazon.com/sns/latest/dg/sns-http-https-endpoint-as-subscriber.html
+        quote: You can use Amazon SNS to send notification messages to one or more HTTP or HTTPS endpoints.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/sns/latest/dg/sns-http-https-endpoint-as-subscriber.html
+        quote: Amazon SNS does not currently support private HTTP(S) endpoints.
+        checked: 2026-12-25
+
+  - mechanism: message_archive
+    summary: A Firehose stream that subscribes to the topic stores every message.
+    to: [aws_kinesis_firehose_delivery_stream]
+    covers_ends_because: The first quote says Firehose delivery stream, which is what this resource is.
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Subscribe the Firehose stream to the topic, and give the subscription a role that may write to it.
+      - The topic must be a standard one, not FIFO.
+    sources:
+      - url: https://docs.aws.amazon.com/sns/latest/dg/sns-firehose-as-subscriber.html
+        quote: Messages published to an Amazon SNS topic are sent to the subscribed Firehose delivery stream
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/sns/latest/dg/sns-firehose-as-subscriber.html
+        quote: you can use this functionality to permanently store messages sent to a topic in an Amazon S3 bucket for compliance, archival, or other purposes.
+        checked: 2026-12-25
+
+  - mechanism: undelivered_messages
+    summary: Messages that a subscriber could not take go to a dead-letter queue.
+    to: [aws_sqs_queue]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Name the queue as the subscription's dead-letter queue. It must be in the same account and Region.
+    sources:
+      - url: https://docs.aws.amazon.com/sns/latest/dg/sns-dead-letter-queues.html
+        quote: A dead-letter queue is an Amazon SQS queue that an Amazon SNS subscription can target for messages that can't be delivered to subscribers successfully.
+        checked: 2026-12-25
+
+  - mechanism: delivery_logs
+    summary: SNS logs whether each message was delivered.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on delivery status logging for the topic.
+    sources:
+      - url: https://docs.aws.amazon.com/sns/latest/dg/sns-topic-attributes.html
+        quote: Delivery status logs are sent to Amazon CloudWatch Logs
+        checked: 2026-12-25
+
+  - mechanism: data_protection_audit
+    summary: SNS logs what it found when it checked messages for personal data.
+    to: [aws_kinesis_firehose_delivery_stream, aws_s3_bucket, "aws_service:cloudwatch"]
+    covers_ends_because: The page lists these three directly under the first quote.
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for accounts that already use message data protection. AWS has closed it to new customers.
+      - Give the topic a data protection policy that audits messages and names the destination.
+    sources:
+      - url: https://docs.aws.amazon.com/sns/latest/dg/sns-message-data-protection-operations.html
+        quote: "You can use the following AWS services in each of the following log destination types:"
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/sns/latest/dg/sns-message-data-protection-operations.html
+        quote: Amazon SNS message data protection is no longer available to new customers.
+        checked: 2026-12-25
+
+  - mechanism: topic_metrics
+    summary: SNS sends topic metrics to CloudWatch every minute.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/sns/latest/dg/sns-monitoring-using-cloudwatch.html
+        quote: The metrics you configure with CloudWatch for your Amazon SNS topics are automatically collected and pushed to CloudWatch at 1-minute intervals.
+        checked: 2026-12-25
+
+  - mechanism: sms_usage_reports
+    summary: SNS writes a daily report of the text messages it sent to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Subscribe to the daily SMS usage report. It covers text messages only. To store the topic's own messages, use a Firehose stream.
+    sources:
+      - url: https://docs.aws.amazon.com/sns/latest/dg/sms_stats_usage.html
+        quote: Amazon SNS delivers a usage report as a CSV file to the specified Amazon S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: active_tracing
+    summary: SNS sends trace data to X-Ray.
+    to: ["aws_service:x-ray"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on active tracing for the topic.
+    sources:
+      - url: https://docs.aws.amazon.com/sns/latest/dg/sns-active-tracing.html
+        quote: Use AWS X-Ray to trace and analyze user requests as they pass through your Amazon SNS topics
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: SNS uses a KMS key to encrypt the topic's messages.
+    to: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on encryption for the topic, and allow publishers to use the key.
+    sources:
+      - url: https://docs.aws.amazon.com/sns/latest/dg/sns-server-side-encryption.html
+        quote: SSE protects the contents of messages in Amazon SNS topics using keys managed in AWS Key Management Service (AWS KMS).
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to SNS.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/sns/latest/dg/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for SNS as events.
+        checked: 2026-12-25
+
+  # AWS lists these as event sources for topics although an alarm does the sending. Services that publish to a topic
+  # themselves are in their own files.
+  - mechanism: alarm_on_the_service
+    summary: A CloudWatch alarm on the service's metrics sends a message to the topic.
+    from:
+      - aws_cloudfront_distribution
+      - {service: aws_lb, when: any}
+      - aws_keyspaces_table
+      - aws_service:elastic-file-system
+      - aws_wafv2_web_acl
+    # DynamoDB is on the page only for maintenance of a DAX cluster, which is not a table.
+    # The others send metrics to CloudWatch too, but no page we read shows an alarm on them that uses a topic.
+    maybe_also:
+      - aws_dsql_cluster
+      - aws_dynamodb_global_table
+      - aws_dynamodb_table
+      - {service: aws_elasticache_replication_group, when: any}
+      - {service: aws_elasticache_serverless_cache, when: any}
+      - aws_globalaccelerator_accelerator
+      - aws_kinesis_stream
+      - aws_service:simple-workflow-service
+      - aws_sqs_queue
+    covers_ends_because: The web ACL quote is from the page that explains how to watch one, and Amazon Keyspaces is named. The others are named by their short names.
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a CloudWatch alarm on one of the service's metrics, with the topic as its action.
+    sources:
+      - url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-networking-content-delivery.html
+        quote: Receive notifications when alarms based on specified CloudFront metrics occur.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-networking-content-delivery.html
+        quote: Elastic Load Balancing – Automatically distributes your incoming traffic across multiple targets
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-networking-content-delivery.html
+        quote: Receive notifications of alarms you've created for load balancer events.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-storage.html
+        quote: Receive notifications of alarms you've created for Amazon EFS events.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-database.html
+        quote: Receive notifications when maintenance events occur. For more information, see Customizing DAX cluster settings
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/waf/latest/developerguide/monitoring-cloudwatch.html
+        quote: You can create an Amazon CloudWatch alarm that sends an Amazon SNS message when the alarm changes state.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/creating-alarms.html
+        quote: You can create an Amazon CloudWatch alarm for Amazon Keyspaces that sends an Amazon Simple Notification Service (Amazon SNS) message
+        checked: 2026-12-25
+
+closed_lists:
+  - mechanisms: [subscription, web_subscription]
+    summary: AWS lists everything SNS can deliver a message to.
+    limits: [to]
+    count: 10
+    items:
+      - {text: Amazon Data Firehose, services: [aws_kinesis_firehose_delivery_stream]}
+      - text: AWS Lambda
+        services:
+          - {service: aws_lambda_function, when: any}
+      - {text: Amazon SQS, services: [aws_sqs_queue]}
+      - {text: AWS Event Fork Pipelines, no_identity: true}
+      - text: HTTP/S
+        services:
+          - group:load_balancer_targets
+          - aws_apprunner_service
+          - aws_elastic_beanstalk_environment
+          - runs:customer_code
+          - accepts:http
+          - accepts:https
+      - {text: SMS, services: ["aws_service:end-user-messaging-sms"]}
+      - {text: Email, no_identity: true}
+      - {text: Platform endpoint, no_identity: true}
+      - {text: Amazon Q Developer in chat applications, services: ["aws_service:q-developer-in-chat-applications"]}
+      - {text: PagerDuty, no_identity: true}
+    stated_by:
+      purpose: [event]
+      because: Delivering messages to subscribers is the only way SNS announces anything; its logs, reports and key are other purposes.
+    fix: Subscribe a function or a queue, and pass the message on from there.
+    sources:
+      - url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-destinations.html
+        quote: This topic lists all event destinations
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-destinations.html
+        quote: The following table describes how Amazon SNS delivers application-to-person (A2P) notifications to various destinations
+        checked: 2026-12-25
+
+inbound_survey:
+  checked: 2026-12-25
+  found: [alarm_on_the_service]
+  sources:
+    - url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources.html
+      quote: Amazon SNS integrates with a wide range of AWS services across various categories, allowing these services to publish events to Amazon SNS topics.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-sources-aws-wide.html
+      quote: Receive timely detailed information about releases and updates to AWS through an Amazon SNS topic.
+      checked: 2026-12-25

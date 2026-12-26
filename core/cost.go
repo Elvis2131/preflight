@@ -8,7 +8,10 @@
 // the caller (server.Assess) converts a real pricing.Snapshot into this shape.
 package core
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // HoursPerMonthAssumption is THE one place this constant lives (the Card's own
 // instruction) — AWS's own commonly-cited average (365.25 days/year ÷ 12 months × 24
@@ -33,6 +36,14 @@ type PriceRow struct {
 type PriceTable struct {
 	SnapshotID string
 	Rows       []PriceRow
+	// NoCharge is what the provider says it does not charge for, by the service id a design uses (NodeService.ID).
+	NoCharge map[string]NoCharge
+}
+
+// NoCharge is the provider's own statement that a part costs nothing: its words, and the page they are on.
+type NoCharge struct {
+	Quote string
+	URL   string
 }
 
 // CostDecision is I4 applied to cost: a component's price is either known or it isn't
@@ -42,6 +53,8 @@ type CostDecision string
 const (
 	CostPriced  CostDecision = "priced"
 	CostUnknown CostDecision = "cost_unknown"
+	// CostNoCharge is a part the provider says it does not charge for. That is an answer, not a missing price.
+	CostNoCharge CostDecision = "no_charge"
 )
 
 // ComponentCost is one node's own costed (or honestly not_assessable) result —
@@ -63,6 +76,9 @@ type ComponentCost struct {
 	// "region") or when the node type is not priced at all.
 	Region       string       `json:",omitempty"`
 	RegionSource RegionSource `json:",omitempty"`
+
+	// SourceURL is the page that says there is no charge. Set only when Decision is CostNoCharge.
+	SourceURL string `json:",omitempty"`
 }
 
 // CostReport is the whole assessment's cost picture — PC-117's own acceptance
@@ -118,17 +134,63 @@ func ComputeCost(ir *IR, table PriceTable, workloadRegions []string, prov Proven
 		var cc ComponentCost
 		if nats[n.ID] {
 			cc = costNATGateway(n, table, workloadRegions, prov)
+		} else if free, ok := noChargeFor(n, table); ok {
+			cc = freePart(n.ID, free, table.SnapshotID)
 		} else {
 			cc = costOneNode(n, table, workloadRegions, prov)
 		}
+		if cc.Decision == CostPriced && n.Resolution == ResolutionUnresolved && n.Provenance.Reason != DynamicBlockReason {
+			cc.Decision, cc.MonthlyAmount, cc.SKURateCode = CostUnknown, 0, ""
+			cc.Reason = "it is declared with count or for_each, so how many of it the design creates is not known"
+		}
 		report.Components = append(report.Components, cc)
-		if cc.Decision == CostPriced {
+		switch cc.Decision {
+		case CostPriced:
 			report.PricedTotal += cc.MonthlyAmount
-		} else {
+		case CostUnknown:
 			report.UnpricedCount++
 		}
 	}
 	return report
+}
+
+// DynamicBlockReason is the reason ingest writes on a node that is unresolved only because settings of it are made in a loop.
+// There is one such node, unlike one declared with count or for_each.
+const DynamicBlockReason = "resource contains a dynamic block, outside the v1 parser subset (CLAUDE.md §15)"
+
+func freePart(id string, free NoCharge, snapshotID string) ComponentCost {
+	return ComponentCost{NodeID: id, Decision: CostNoCharge, Currency: "USD", SnapshotID: snapshotID, SourceURL: free.URL,
+		Reason:     "the provider does not charge for this: \"" + free.Quote + "\"",
+		Provenance: NewProvenance(KindDerived, "core/cost:no-charge").WithReason(free.URL)}
+}
+
+// WithUnread adds what the source files hold and the engine does not read. Nobody has looked at what it costs, so it leaves
+// a budget open like any other part without a price, unless the provider says that this kind of part is free.
+func (r CostReport) WithUnread(parts []ResourceNotChecked, table PriceTable, prov Provenance) CostReport {
+	r.Components = slices.Clone(r.Components)
+	for _, p := range parts {
+		if free, ok := table.NoCharge[p.Kind]; ok {
+			r.Components = append(r.Components, freePart(p.Kind+"."+p.Name, free, r.SnapshotID))
+			continue
+		}
+		reason := "Preflight has no price for this kind of resource"
+		if p.Kind == "module" {
+			reason = "what is inside a module is not read, so its cost is not known"
+		}
+		r.Components = append(r.Components, ComponentCost{NodeID: p.Kind + "." + p.Name, Decision: CostUnknown, Currency: "USD", Reason: reason, SnapshotID: r.SnapshotID, Provenance: prov})
+		r.UnpricedCount++
+	}
+	return r
+}
+
+// noChargeFor looks up what the provider says it does not charge for. Only a part of the network or an identity can be free:
+// a design that gives a database the name of one contradicts itself, and keeps the price of a database.
+func noChargeFor(n Node, table PriceTable) (NoCharge, bool) {
+	if n.Service == nil || (n.Type != NodeTypeNetworkBoundary && n.Type != NodeTypeIdentity) {
+		return NoCharge{}, false
+	}
+	free, ok := table.NoCharge[n.Service.ID]
+	return free, ok
 }
 
 func costOneNode(n Node, table PriceTable, workloadRegions []string, prov Provenance) ComponentCost {
@@ -183,7 +245,7 @@ func costOneNode(n Node, table PriceTable, workloadRegions []string, prov Proven
 	// multiple nodes (Sizing.Count, from num_cache_clusters) costs that many times
 	// over, a real fact the golden bundle's own aws-broken (1 node) vs aws (3 nodes)
 	// difference makes directly observable, not a hypothetical.
-	if n.Type == NodeTypeCache && n.Sizing.Count != nil && *n.Sizing.Count > 0 {
+	if n.Type == NodeTypeCache {
 		base.MonthlyAmount *= float64(*n.Sizing.Count)
 	}
 	base.SKURateCode = row.SKUAttributes["rate_description"]
@@ -215,7 +277,10 @@ func matchRDSRow(n Node, table PriceTable) (PriceRow, bool, string) {
 	if unread := UnresolvedInputs(n, AffectsCost); len(unread) > 0 {
 		return PriceRow{}, false, "multi_az could not be read (" + strings.Join(unread, "; ") + ") — cost_unknown, not priced as single-AZ"
 	}
-	multiAZ, _ := n.RawAttributes["multi_az"].(bool)
+	multiAZ, _, unread := declaredBool(n, "multi_az")
+	if unread != "" {
+		return PriceRow{}, false, unread + " — cost_unknown, not priced as single-AZ"
+	}
 	deployment := "Single-AZ"
 	if multiAZ {
 		deployment = "Multi-AZ"
@@ -236,6 +301,10 @@ func matchRDSRow(n Node, table PriceTable) (PriceRow, bool, string) {
 func matchElastiCacheRow(n Node, table PriceTable) (PriceRow, bool, string) {
 	if n.Sizing.CacheNodeType == nil {
 		return PriceRow{}, false, "no cache_node_type declared — cost_unknown"
+	}
+	// The rate is for one node.
+	if n.Sizing.Count == nil || *n.Sizing.Count < 1 {
+		return PriceRow{}, false, "how many nodes it has is not stated, so it has no price"
 	}
 	// Real AWS ElastiCache engine attribute is capitalized ("Redis", "Valkey",
 	// "Memcached") — this codebase currently only ingests "redis"/"memcached"-style
@@ -301,38 +370,19 @@ func matchALBRow(n Node, table PriceTable) (PriceRow, bool, string) {
 // PRD §4's own hard/preference vocabulary unchanged.
 const CostBudgetRequirementID = "monthly_cost_budget_usd"
 
-func findCostBudgetRequirement(requirements []Requirement) (amount float64, priority RequirementPriority, ok bool) {
-	for _, r := range requirements {
-		if r.ID != CostBudgetRequirementID {
-			continue
-		}
-		// A YAML-decoded requirements value carries whichever concrete numeric Go
-		// type its literal in the source file happened to be (a bare integer like
-		// "500" decodes to int, "500.0" to float64) — both are real, honest ways for
-		// an architect to have declared the same budget, so both are accepted here
-		// rather than silently treating an integer-literal budget as undeclared.
-		switch v := r.Value.(type) {
-		case float64:
-			return v, r.Priority, true
-		case int:
-			return float64(v), r.Priority, true
-		}
-	}
-	return 0, "", false
-}
-
 // ApplyCostBudget evaluates a declared cost budget requirement (if any) against an
 // already-computed CostReport, returning an augmented copy — a pure function, called
 // after ComputeCost, never inside it (ComputeCost's own inputs stay IR+PriceTable
 // only, per its own doc comment). A report with no declared budget requirement is
 // returned completely unchanged (BudgetUSD stays nil).
 func ApplyCostBudget(report CostReport, requirements []Requirement) CostReport {
-	amount, priority, ok := findCostBudgetRequirement(requirements)
+	req, _ := declaredRequirement(requirements, CostBudgetRequirementID)
+	amount, ok := req.numericValue()
 	if !ok {
-		return report
+		return report // undeclared, or not a number: BuildCostBudgetFindings says so
 	}
 	report.BudgetUSD = &amount
-	report.BudgetPriority = priority
+	report.BudgetPriority = req.Priority
 	report.BudgetExceeded = report.PricedTotal > amount
 	return report
 }

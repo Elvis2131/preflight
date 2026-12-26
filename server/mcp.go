@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -41,16 +42,19 @@ import (
 // server/openapi.go's reflectSchema already uses for contracts/*.schema.json and the
 // OpenAPI spec — one schema-generation mechanism for this whole codebase, not two,
 // and core/'s frozen contract tags stay exactly as they are.
+//
+// Accepting a risk is served over HTTP only (acceptedrisks.go): it is a person's decision, so no tool offers it, and
+// the two assessment tools say so.
 func NewMCPServer(store *Store) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "preflight", Title: "Preflight architecture assurance"}, nil)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:         "assess",
-		Description:  "Run a deterministic architecture assessment against a Terraform bundle and workload declaration, returning findings, a scorecard, and (from a session's second call onward) an Assurance Delta against the previous version.",
+		Description:  "Run a deterministic architecture assessment against a Terraform bundle and workload declaration, returning findings, a scorecard, and (from a session's second call onward) an Assurance Delta against the previous version." + aboutConnections,
 		OutputSchema: reflectSchema(AssessResponse{}),
 	}, assessTool(store))
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "simulate",
-		Description: "Declare a single fault (region_loss, node_loss, nat_gateway_loss, or route_removal) against an already-assessed version and get back severed paths, cascade, surviving capacity, per-journey structural flow, and a verdict — without re-running the full /assess pipeline. PC-82, PC-88, PC-129.",
+		Description: "Apply one or more faults to an already-assessed version and get back what they cut off, which declared journeys still flow, surviving capacity, and why anything could not be decided, without re-running the assessment. Fault types: " + strings.Join(core.FaultTypes, ", ") + ". zone_loss takes the name of an availability zone the design's subnets use. Each step of a journey in flow_detail has two answers: Connection says whether the two services connect at all, Network whether the design's network lets that through. A journey that was already broken before the fault is in baseline, not in what the fault did. verdict is about connections only: whether data stores are still joined up, never whether traffic gets through. traffic says that, and says when it was not checked.",
 		// InputSchema is supplied explicitly (PC-129) — core.Fault's own new
 		// DestinationCIDR field carries a long, prose-style jsonschema description
 		// that trips the MCP SDK's default reflection the exact same way PC-93 (see
@@ -62,33 +66,43 @@ func NewMCPServer(store *Store) *mcp.Server {
 		// entirely, rather than rewording the field's own honest documentation to
 		// dodge an unrelated library's parsing quirk.
 		InputSchema:  reflectSchema(SimulateRequest{}),
-		OutputSchema: reflectSchema(core.SimulateResponse{}),
+		OutputSchema: reflectSchema(SimulateResponse{}),
 	}, simulateTool(store))
 	mcp.AddTool(s, &mcp.Tool{
 		Name:         "assess_canvas",
-		Description:  "Assess a canvas-authored architecture (PC-85/86) — builds an IR directly from a posted CanvasDocument rather than parsing Terraform, then runs the identical downstream pipeline as \"assess\". PC-93: previously missing because its input type's struct tags panicked the SDK's default schema reflection.",
+		Description:  "Assess a canvas-authored architecture (PC-85/86) — builds an IR directly from a posted CanvasDocument rather than parsing Terraform, then runs the identical downstream pipeline as \"assess\". PC-93: previously missing because its input type's struct tags panicked the SDK's default schema reflection." + aboutConnections,
 		InputSchema:  reflectSchema(AssessCanvasRequest{}),
 		OutputSchema: reflectSchema(AssessResponse{}),
 	}, assessCanvasTool(store))
 	mcp.AddTool(s, &mcp.Tool{
 		Name:         "trace",
-		Description:  "Trace one request's path through an already-assessed architecture — route selection, Network ACLs at each subnet boundary, Security Groups at the destination, and a structural target-health check — returning an ordered, provenance-tagged, explainable step list plus a concise allow/deny verdict. PC-114.",
+		Description:  "Trace one request between two components of an already-assessed version. It gives two answers: connection says whether the two services connect at all and by which documented way, and network whether routes, network ACLs, security groups and permissions let it through, checked from the side that opens the connection. allowed needs both. An unchecked answer is never a pass or a refusal. steps lists every check in order, with its reason and source.",
 		InputSchema:  reflectSchema(TraceRequest{}),
 		OutputSchema: reflectSchema(core.Trace{}),
 	}, traceTool(store))
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "test_design",
+		Description: "Test a whole canvas design in one call: every connection drawn, every path through them and every declared journey. It takes the design as assess_canvas does and stores it as a version, unless it is unchanged (reused_version) or cannot be assessed yet (assessment). " + aboutDesignTest +
+			" Without a workload it uses that of the session's latest version.",
+		InputSchema:  reflectSchema(DesignTestRequest{}),
+		OutputSchema: reflectSchema(DesignTestResponse{}),
+	}, designTestTool(store))
 	return s
 }
+
+// aboutConnections tells an agent how to read the findings about connections, and what is not its decision.
+const aboutConnections = " Every connection the design declares between services is compared with what the provider documents: finding.connections.summary says how they stand, and finding.connection.<id> names each one with a problem, how to fix it and the page. The scorecard status \"accepted\" is a warning a person has chosen to live with; it is still a warning, not a pass. Only a person can accept one, outside these tools: change the design, or report the warning to them."
 
 func assessTool(store *Store) mcp.ToolHandlerFor[AssessRequest, AssessResponse] {
 	return func(_ context.Context, _ *mcp.CallToolRequest, input AssessRequest) (*mcp.CallToolResult, AssessResponse, error) {
 		resp, err := Assess(store, input)
 		if err != nil {
-			return nil, AssessResponse{}, err
+			return nil, AssessResponse{}, forCaller(err)
 		}
 
 		buf, err := json.Marshal(resp)
 		if err != nil {
-			return nil, AssessResponse{}, err
+			return nil, AssessResponse{}, forCaller(err)
 		}
 		return &mcp.CallToolResult{
 			Content:           []mcp.Content{&mcp.TextContent{Text: string(buf)}},
@@ -99,16 +113,16 @@ func assessTool(store *Store) mcp.ToolHandlerFor[AssessRequest, AssessResponse] 
 
 // simulateTool is /simulate's MCP counterpart (PC-82) — same thin-wrapper discipline
 // as assessTool, for the same reason (see NewMCPServer's own doc comment).
-func simulateTool(store *Store) mcp.ToolHandlerFor[SimulateRequest, core.SimulateResponse] {
-	return func(_ context.Context, _ *mcp.CallToolRequest, input SimulateRequest) (*mcp.CallToolResult, core.SimulateResponse, error) {
+func simulateTool(store *Store) mcp.ToolHandlerFor[SimulateRequest, SimulateResponse] {
+	return func(_ context.Context, _ *mcp.CallToolRequest, input SimulateRequest) (*mcp.CallToolResult, SimulateResponse, error) {
 		resp, err := Simulate(store, input)
 		if err != nil {
-			return nil, core.SimulateResponse{}, err
+			return nil, SimulateResponse{}, forCaller(err)
 		}
 
 		buf, err := json.Marshal(resp)
 		if err != nil {
-			return nil, core.SimulateResponse{}, err
+			return nil, SimulateResponse{}, forCaller(err)
 		}
 		return &mcp.CallToolResult{
 			Content:           []mcp.Content{&mcp.TextContent{Text: string(buf)}},
@@ -126,12 +140,12 @@ func assessCanvasTool(store *Store) mcp.ToolHandlerFor[AssessCanvasRequest, Asse
 	return func(_ context.Context, _ *mcp.CallToolRequest, input AssessCanvasRequest) (*mcp.CallToolResult, AssessResponse, error) {
 		resp, err := AssessCanvas(store, input)
 		if err != nil {
-			return nil, AssessResponse{}, err
+			return nil, AssessResponse{}, forCaller(err)
 		}
 
 		buf, err := json.Marshal(resp)
 		if err != nil {
-			return nil, AssessResponse{}, err
+			return nil, AssessResponse{}, forCaller(err)
 		}
 		return &mcp.CallToolResult{
 			Content:           []mcp.Content{&mcp.TextContent{Text: string(buf)}},
@@ -147,12 +161,29 @@ func traceTool(store *Store) mcp.ToolHandlerFor[TraceRequest, core.Trace] {
 	return func(_ context.Context, _ *mcp.CallToolRequest, input TraceRequest) (*mcp.CallToolResult, core.Trace, error) {
 		resp, err := Trace(store, input)
 		if err != nil {
-			return nil, core.Trace{}, err
+			return nil, core.Trace{}, forCaller(err)
 		}
 
 		buf, err := json.Marshal(resp)
 		if err != nil {
-			return nil, core.Trace{}, err
+			return nil, core.Trace{}, forCaller(err)
+		}
+		return &mcp.CallToolResult{
+			Content:           []mcp.Content{&mcp.TextContent{Text: string(buf)}},
+			StructuredContent: resp,
+		}, resp, nil
+	}
+}
+
+func designTestTool(store *Store) mcp.ToolHandlerFor[DesignTestRequest, DesignTestResponse] {
+	return func(_ context.Context, _ *mcp.CallToolRequest, input DesignTestRequest) (*mcp.CallToolResult, DesignTestResponse, error) {
+		resp, err := RunDesignTest(store, input)
+		if err != nil {
+			return nil, DesignTestResponse{}, forCaller(err)
+		}
+		buf, err := json.Marshal(resp)
+		if err != nil {
+			return nil, DesignTestResponse{}, forCaller(err)
 		}
 		return &mcp.CallToolResult{
 			Content:           []mcp.Content{&mcp.TextContent{Text: string(buf)}},

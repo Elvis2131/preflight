@@ -1,0 +1,123 @@
+# AWS Fault Injection Service breaks things on purpose to test them. The arrows to what it breaks are administration, not
+# traffic of an application. No survey: it has actions for more services than are written down here.
+id: aws_service:fault-injection-service
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/fis/latest/userguide/what-is.html
+      quote: AWS Fault Injection Service (AWS FIS) is a managed service that enables you to perform fault injection experiments on your AWS workloads.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - This starts or stops an experiment. The caller needs permission for that.
+    sources:
+      - url: https://docs.aws.amazon.com/fis/latest/userguide/what-is.html
+        quote: Provides low-level API actions that you can call using HTTPS requests.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/fis/latest/APIReference/API_StartExperiment.html
+        quote: Starts running an experiment from the specified experiment template.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/fis/latest/userguide/logging-using-cloudtrail.html
+        quote: The calls that are captured include calls from the AWS FIS console and code calls to the AWS FIS API operations.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: fault_injected
+    summary: An experiment breaks the other service for a while.
+    to:
+      - aws_dynamodb_table
+      - aws_ecs_service
+      - aws_eks_cluster
+      - aws_instance
+      - {service: aws_db_instance, when: any}
+      - {service: aws_rds_cluster, when: any}
+    maybe_also: []
+    purpose: [administration, request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - AWS FIS does this for real. Its role must allow the action, and the experiment names or tags what to break.
+    sources:
+      - url: https://docs.aws.amazon.com/fis/latest/userguide/what-is.html
+        quote: AWS FIS carries out real actions on real AWS resources in your system.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/fis/latest/userguide/fis-actions-reference.html
+        quote: AWS FIS supports the following Amazon DynamoDB action.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/fis/latest/userguide/fis-actions-reference.html
+        quote: AWS FIS supports the following Amazon EC2 actions.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/fis/latest/userguide/fis-actions-reference.html
+        quote: AWS FIS supports the following Amazon ECS actions.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/fis/latest/userguide/fis-actions-reference.html
+        quote: AWS FIS supports the following Amazon EKS actions.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/fis/latest/userguide/fis-actions-reference.html
+        quote: AWS FIS supports the following Amazon RDS actions.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/fis/latest/userguide/fis-actions-reference.html
+        quote: Runs the Amazon RDS API action FailoverDBCluster on the target Aurora DB cluster.
+        checked: 2026-12-25
+
+  - mechanism: fault_for_functions
+    summary: An experiment tells functions through a bucket that they should fail.
+    to: [aws_s3_bucket]
+    from: [aws_s3_bucket]
+    purpose: [administration, request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Name the bucket in the function, and add the AWS FIS extension to it as a layer.
+    sources:
+      - url: https://docs.aws.amazon.com/fis/latest/userguide/use-lambda-actions.html
+        quote: AWS FIS reads the Amazon S3 configuration from your Lambda function and writes fault injection information to the specified Amazon S3 location, as shown in the diagram below.
+        checked: 2026-12-25
+
+  - mechanism: experiment_log
+    summary: AWS FIS writes a log or a report of an experiment.
+    to: [aws_s3_bucket, aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose where it goes in the experiment template. Its role must allow it.
+    sources:
+      - url: https://docs.aws.amazon.com/fis/latest/userguide/monitoring-logging.html
+        quote: An Amazon CloudWatch Logs log group
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/fis/latest/userguide/experiment-report-configuration.html
+        quote: When the experiment ends, the report can be downloaded from the AWS FIS console and is also stored in an Amazon S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: alarm_stops_experiment
+    summary: A CloudWatch alarm stops an experiment.
+    from: [aws_service:cloudwatch]
+    purpose: [event, request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Name the alarm as a stop condition in the experiment template.
+    sources:
+      - url: https://docs.aws.amazon.com/fis/latest/userguide/stop-conditions.html
+        quote: A stop condition is a mechanism to stop an experiment if it reaches a threshold that you define as an Amazon CloudWatch alarm.
+        checked: 2026-12-25
+
+  - mechanism: experiment_events
+    summary: AWS FIS sends events about experiments to EventBridge.
+    to: [aws_cloudwatch_event_bus]
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about experiments, not events of your application. The default event bus gets them.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-fis.html
+        quote: AWS FIS sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25

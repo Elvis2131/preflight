@@ -13,6 +13,8 @@ package core
 
 import "fmt"
 
+const stepPermission = "iam_check"
+
 // BuildTraceWithIAM runs BuildTrace first; only if every network step passes does it
 // go on to evaluate whether principalID may perform action against resourceARN on
 // destID (destID doubles as EvaluateIAMRequest's ResourceID, since PC-133 attaches a
@@ -20,19 +22,31 @@ import "fmt"
 // portion already fails or is not_assessable, the IAM step is never reached — added
 // as an unreached TraceStep so callers see structurally why it was skipped, the same
 // "Reached" convention BuildTrace's own steps already use.
-func BuildTraceWithIAM(ir *IR, sourceID, destID, principalID, action, resourceARN, sourceCIDR, protocol string, port int) Trace {
-	trace := BuildTrace(ir, sourceID, destID, sourceCIDR, protocol, port)
+func BuildTraceWithIAM(ir *IR, cat ServiceCatalogue, sourceID, destID, principalID, action, resourceARN, sourceCIDR, protocol string, port int) Trace {
+	trace := checkAsDrawn(WithDrawnCalls(ir, cat), cat, nil, Hop{From: sourceID, To: destID, SourceCIDR: sourceCIDR, Protocol: protocol, Port: port,
+		Permission: &JourneyIAMCheck{PrincipalID: principalID, Action: action, ResourceARN: resourceARN}})
+	return withIAMStep(ir, trace, destID, principalID, action, resourceARN)
+}
+
+// withIAMStep appends the IAM step to a network trace that already ran, whatever its source or
+// destination was (a component or the internet).
+func withIAMStep(ir *IR, trace Trace, destID, principalID, action, resourceARN string) Trace {
 	prov := NewProvenance(KindDerived, fmt.Sprintf("core/trace_iam:%s->%s:%s", principalID, destID, action))
 
-	if !trace.Allowed {
+	if trace.Network != NetworkOpen {
 		trace.Steps = append(trace.Steps, TraceStep{
-			Step: "iam_check", Component: destID, Operation: fmt.Sprintf("evaluate whether %s may %s on %s", principalID, action, destID),
-			Decision: TraceDeny, Reason: "not evaluated — a preceding network step already blocks this request", Reached: false, Provenance: prov,
+			Step: stepPermission, Component: destID, Operation: fmt.Sprintf("evaluate whether %s may %s on %s", principalID, action, destID),
+			Decision: TraceDeny, Reason: "not checked: an earlier network step already stops this request", Reached: false, Provenance: prov,
 		})
 		return trace
 	}
 
-	result := EvaluateIAMRequest(ir, IAMRequest{PrincipalID: principalID, Action: action, ResourceARN: resourceARN, ResourceID: destID}, prov)
+	var result IAMEvaluationResult
+	if destID == JourneyInternetSentinel {
+		result = notAssessableResult("the service called is outside the design, so its own access policy cannot be read", prov)
+	} else {
+		result = EvaluateIAMRequest(ir, IAMRequest{PrincipalID: principalID, Action: action, ResourceARN: resourceARN, ResourceID: destID}, prov)
+	}
 
 	decision := TraceDeny
 	reason := fmt.Sprintf("%s may not %s on %s: %s", principalID, action, destID, joinReasoning(result.Reasoning))
@@ -51,19 +65,21 @@ func BuildTraceWithIAM(ir *IR, sourceID, destID, principalID, action, resourceAR
 	}
 
 	trace.Steps = append(trace.Steps, TraceStep{
-		Step: "iam_check", Component: destID, Operation: fmt.Sprintf("evaluate whether %s may %s on %s", principalID, action, destID),
+		Step: stepPermission, Component: destID, Operation: fmt.Sprintf("evaluate whether %s may %s on %s", principalID, action, destID),
 		Decision: decision, Reason: reason, RuleCited: rule, Reached: true, Provenance: prov,
 	})
 	if decision != TraceAllow {
-		trace.Allowed = false
-		trace.Concise = fmt.Sprintf("Blocked at %s (iam_check): %s", destID, reason)
+		trace.Network, trace.NetworkReason, trace.NetworkStep = NetworkBlocked, reason, stepPermission
+		if decision == TraceNotAssessable {
+			trace.Network = NetworkCouldNotCheck
+		}
 	}
-	return trace
+	return finalize(trace)
 }
 
 func statementSidOrNone(sid string) string {
 	if sid == "" {
-		return "<no Sid>"
+		return "without a Sid"
 	}
 	return sid
 }

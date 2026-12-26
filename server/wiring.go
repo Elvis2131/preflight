@@ -84,7 +84,6 @@ func WiringHandler(store *Store) http.HandlerFunc {
 			writeError(w, err)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(plan)
+		writeJSON(w, plan)
 	}
 }

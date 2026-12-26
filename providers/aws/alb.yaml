@@ -37,6 +37,29 @@ capability_level: REQUEST_SIMULATION
 # Probe: Floci stores the resource but carries no real traffic through it in the lab configuration (validate/locallab/probe).
 local_coverage: api_only
 
+# Whether a request from the internet can address the load balancer. Elastic Load Balancing API Reference,
+# CreateLoadBalancer, Scheme (checked 2026-12-25): "The nodes of an Internet-facing load balancer have
+# public IP addresses." "The nodes of an internal load balancer have only private IP addresses."
+# "Therefore, internal load balancers can route requests only from clients with access to the VPC for the
+# load balancer." "The default is an Internet-facing load balancer."
+# "You can't specify a scheme for a Gateway Load Balancer", so the default says nothing about that type.
+# docs.aws.amazon.com/elasticloadbalancing/latest/APIReference/API_CreateLoadBalancer.html
+public_address_model: declared_flag
+public_address_flag:
+  attribute: internal
+  public_when: false
+  default_public: true
+  no_default_when:
+    attribute: load_balancer_type
+    value: gateway
+    reason: AWS does not let a Gateway Load Balancer have a scheme
+  when_undeclared: >-
+    AWS makes a load balancer internet-facing unless it is told otherwise ("The default is an
+    Internet-facing load balancer")
+  rule: >-
+    Elastic Load Balancing API Reference, CreateLoadBalancer: internal load balancers can route requests
+    only from clients with access to the VPC for the load balancer
+
 # PC-158: attributes the engine reads. Declared but unreadable (a variable, a function, or something
 # outside this bundle) is recorded on the node, and the result that depends on it is not_assessable.
 unresolved_matters:
@@ -45,6 +68,20 @@ unresolved_matters:
     value: true
   - attribute: subnets
     affects: placement
+  - attribute: subnet_mapping.subnet_id
+    affects: placement
   - attribute: security_groups
     affects: security_groups
-
+# Settings that change what this service can connect to. The API has the same default: "The type of load balancer.
+# The default is application. [...] Valid Values: application | network | gateway"
+# (docs.aws.amazon.com/elasticloadbalancing/latest/APIReference/API_CreateLoadBalancer.html, fetched 2026-12-25).
+service_settings:
+  - key: load_balancer_type
+    source_attribute: load_balancer_type
+    canvas_sizing: load_balancer_type
+    default: application
+    citation: >-
+      Terraform AWS provider docs, aws_lb: "load_balancer_type - (Optional) Type of load balancer to create.
+      Possible values are application, gateway, or network. The default value is application."
+      raw.githubusercontent.com/hashicorp/terraform-provider-aws/main/website/docs/r/lb.html.markdown
+      (fetched 2026-12-25).

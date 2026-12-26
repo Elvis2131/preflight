@@ -18,10 +18,10 @@ package core_test
 
 import (
 	"fmt"
-	"strings"
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 func TestWithSGRuleRemoved_GoldenBundle_RealWorkloadToDatabaseRule(t *testing.T) {
@@ -103,7 +103,7 @@ func TestWithSGRuleAdded_DenyBySGProfileAbsence(t *testing.T) {
 	ir := buildFlowTestIR(false, true) // SG denies port 5432
 	newRule := core.SGRule{Direction: "ingress", Protocol: "tcp", FromPort: 5432, ToPort: 5432, CIDRs: []string{"10.0.1.0/24"}}
 
-	before := core.BuildTrace(ir, "app", "db", "", "tcp", 5432)
+	before := openservices.BuildTrace(ir, "app", "db", "", "tcp", 5432)
 	if before.Allowed {
 		t.Fatal("before add: got Allowed=true, want false")
 	}
@@ -112,7 +112,7 @@ func TestWithSGRuleAdded_DenyBySGProfileAbsence(t *testing.T) {
 	if !ok {
 		t.Fatal("got ok=false, want true — sgDb is a real node in this fixture")
 	}
-	after := core.BuildTrace(mutated, "app", "db", "", "tcp", 5432)
+	after := openservices.BuildTrace(mutated, "app", "db", "", "tcp", 5432)
 	if !after.Allowed {
 		t.Fatalf("after add: got Allowed=false, want true: %+v", after.Steps)
 	}
@@ -124,7 +124,7 @@ func TestWithNACLRuleRemoved_BreaksJourney_Synthetic(t *testing.T) {
 	// the egress rule, which must break subnetA -> subnetB traffic.
 	rule := core.NACLRule{Number: 100, Direction: "egress", Protocol: "-1", CIDR: "0.0.0.0/0", Allow: true}
 
-	before := core.BuildTrace(ir, "app", "db", "", "tcp", 5432)
+	before := openservices.BuildTrace(ir, "app", "db", "", "tcp", 5432)
 	if !before.Allowed {
 		t.Fatalf("before removal: got Allowed=false, want true: %+v", before.Steps)
 	}
@@ -133,7 +133,7 @@ func TestWithNACLRuleRemoved_BreaksJourney_Synthetic(t *testing.T) {
 	if !ok {
 		t.Fatal("got ok=false — the fixture's own naclA egress rule was not found")
 	}
-	after := core.BuildTrace(mutated, "app", "db", "", "tcp", 5432)
+	after := openservices.BuildTrace(mutated, "app", "db", "", "tcp", 5432)
 	if after.Allowed {
 		t.Fatal("after removal: got Allowed=true, want false — naclA no longer permits any egress")
 	}
@@ -149,7 +149,7 @@ func TestWithNACLRuleRemoved_UnknownRule_NotOK(t *testing.T) {
 
 func TestResolveFaults_SGRuleChange_RequiresExactlyOneMutation(t *testing.T) {
 	ir := &core.IR{}
-	resp := core.Simulate(ir, core.Workload{}, []core.Fault{
+	resp := openservices.Simulate(ir, core.Workload{}, []core.Fault{
 		{Type: "sg_rule_change", Target: "sg"},
 	}, syntheticProv())
 	if resp.Verdict.State != core.AssessmentStateNotAssessable {
@@ -169,12 +169,12 @@ func TestSimulate_SGRuleChangeFault_BreaksOnlyDependentJourney(t *testing.T) {
 		},
 	}
 
-	before := core.Simulate(ir, workload, nil, syntheticProv())
+	before := openservices.Simulate(ir, workload, nil, syntheticProv())
 	if len(before.FlowDetail) != 1 || !before.FlowDetail[0].Flows {
 		t.Fatalf("before the fault, journey unexpectedly does not flow: %+v", before.FlowDetail)
 	}
 
-	after := core.Simulate(ir, workload, []core.Fault{
+	after := openservices.Simulate(ir, workload, []core.Fault{
 		{Type: "sg_rule_change", Target: "sgDb", SGRuleRemove: &core.SGRule{
 			Direction: "ingress", Protocol: "tcp", FromPort: 5432, ToPort: 5432, CIDRs: []string{"10.0.1.0/24"},
 		}},
@@ -202,7 +202,7 @@ func lbFlowIR(withTargetEdge bool) *core.IR {
 
 func TestTargetDeregistration_BreaksJourney_TraceNamesRegistrationStep(t *testing.T) {
 	ir := lbFlowIR(true)
-	before := core.BuildTrace(ir, "app", "db", "", "tcp", 5432)
+	before := openservices.BuildTrace(ir, "app", "db", "", "tcp", 5432)
 	if !before.Allowed {
 		t.Fatalf("baseline must flow with db registered: %+v", before.Steps)
 	}
@@ -217,7 +217,7 @@ func TestTargetDeregistration_BreaksJourney_TraceNamesRegistrationStep(t *testin
 	}
 
 	workload := core.Workload{Journeys: []core.DeclaredJourney{{ID: "j1", Name: "j1", Path: []string{"app", "db"}, Protocol: "tcp", Port: 5432, Criticality: "tier1"}}}
-	after := core.Simulate(ir, workload, []core.Fault{{Type: "target_deregistration", Target: "app", DeregisterTarget: "db"}}, syntheticProv())
+	after := openservices.Simulate(ir, workload, []core.Fault{{Type: "target_deregistration", Target: "app", DeregisterTarget: "db"}}, syntheticProv())
 	if len(after.FlowDetail) != 1 || after.FlowDetail[0].Flows {
 		t.Fatalf("after deregistration the journey must not flow: %+v", after.FlowDetail)
 	}
@@ -226,7 +226,7 @@ func TestTargetDeregistration_BreaksJourney_TraceNamesRegistrationStep(t *testin
 	if !ok {
 		t.Fatal("WithTargetDeregistered returned ok=false for a real registration")
 	}
-	tr := core.BuildTrace(mutated, "app", "db", "", "tcp", 5432)
+	tr := openservices.BuildTrace(mutated, "app", "db", "", "tcp", 5432)
 	if tr.Allowed {
 		t.Fatal("trace must deny a deregistered target")
 	}
@@ -240,7 +240,7 @@ func TestTargetDeregistration_BreaksJourney_TraceNamesRegistrationStep(t *testin
 		t.Errorf("deciding step = %q, want target_registration", deciding)
 	}
 	// Copy-on-write: the original IR still flows.
-	if !core.BuildTrace(ir, "app", "db", "", "tcp", 5432).Allowed {
+	if !openservices.BuildTrace(ir, "app", "db", "", "tcp", 5432).Allowed {
 		t.Error("original IR was mutated")
 	}
 }
@@ -252,12 +252,12 @@ func TestTargetDeregistration_NoModelledRegistration_RefusedAndTraceUnchanged(t 
 	if _, ok := core.WithTargetDeregistered(ir, "app", "db"); ok {
 		t.Error("deregistering an unmodelled registration must be refused")
 	}
-	for _, s := range core.BuildTrace(ir, "app", "db", "", "tcp", 5432).Steps {
+	for _, s := range openservices.BuildTrace(ir, "app", "db", "", "tcp", 5432).Steps {
 		if s.Step == "target_registration" {
 			t.Errorf("no registration is modelled; trace must not claim one: %+v", s)
 		}
 	}
-	resp := core.Simulate(ir, core.Workload{}, []core.Fault{{Type: "target_deregistration", Target: "app", DeregisterTarget: "db"}}, syntheticProv())
+	resp := openservices.Simulate(ir, core.Workload{}, []core.Fault{{Type: "target_deregistration", Target: "app", DeregisterTarget: "db"}}, syntheticProv())
 	if resp.Verdict.State != core.AssessmentStateNotAssessable {
 		t.Errorf("Verdict.State = %q, want not_assessable", resp.Verdict.State)
 	}
@@ -276,7 +276,7 @@ func goldenSGDecision(t *testing.T, ir *core.IR, src, dest string, port int) (co
 	if src == "" {
 		cidr = "0.0.0.0/0"
 	}
-	tr := core.BuildTrace(ir, src, dest, cidr, "tcp", port)
+	tr := openservices.BuildTrace(ir, src, dest, cidr, "tcp", port)
 	for _, s := range tr.Steps {
 		if s.Step == "sg_dest_ingress" {
 			return tr, s
@@ -316,7 +316,7 @@ func TestGolden_FullTrace_RemovingTheRealSGRuleBreaksTheHop(t *testing.T) {
 			if after.Allowed || step.Decision != core.TraceDeny {
 				t.Fatalf("after removing the only admitting rule the hop must be denied at sg_dest_ingress: %+v", after.Steps)
 			}
-			if !core.BuildTrace(ir, c.src, c.dest, map[bool]string{true: "0.0.0.0/0"}[c.src == ""], "tcp", c.port).Allowed {
+			if !openservices.BuildTrace(ir, c.src, c.dest, map[bool]string{true: "0.0.0.0/0"}[c.src == ""], "tcp", c.port).Allowed {
 				t.Error("original IR was mutated")
 			}
 		})
@@ -332,18 +332,19 @@ func TestGolden_Simulate_RemovingTheWorkloadToRDSRule_BreaksTheDatabaseLeg(t *te
 	workload := core.Workload{Journeys: []core.DeclaredJourney{
 		{ID: "checkout-data", Name: "checkout: workload -> RDS", Path: []string{"aws_eks_cluster.payments", "aws_db_instance.payments"}, Protocol: "tcp", Port: 5432, Criticality: "tier1"},
 	}}
-	before := core.Simulate(ir, workload, nil, syntheticProv())
+	before := openservices.Simulate(ir, workload, nil, syntheticProv())
 	if len(before.FlowDetail) != 1 || !before.FlowDetail[0].Flows {
 		t.Fatalf("the database leg must flow at baseline on golden/aws: %+v", before.FlowDetail)
 	}
-	after := core.Simulate(ir, workload, []core.Fault{{Type: "sg_rule_change", Target: "aws_security_group.database", SGRuleRemove: &core.SGRule{
+	after := openservices.Simulate(ir, workload, []core.Fault{{Type: "sg_rule_change", Target: "aws_security_group.database", SGRuleRemove: &core.SGRule{
 		Direction: "ingress", Protocol: "tcp", FromPort: 5432, ToPort: 5432, SourceSG: "aws_security_group.workload",
 	}}}, syntheticProv())
 	if len(after.FlowDetail) != 1 || after.FlowDetail[0].Flows {
 		t.Fatalf("after removing the only rule that admits workload -> RDS the journey must stop flowing: %+v", after.FlowDetail)
 	}
-	if got := after.FlowDetail[0].BlockedReason; !strings.Contains(got, "sg_dest_ingress") || !strings.Contains(got, "aws_db_instance.payments") {
-		t.Errorf("BlockedReason = %q, want it to name the sg_dest_ingress step at aws_db_instance.payments", got)
+	got := after.FlowDetail[0]
+	if want := "Blocked at aws_db_instance.payments: no inbound security group rule allows it"; got.BlockedReason != want || stoppedStep(got) != "sg_dest_ingress" {
+		t.Errorf("got %+v, want %q at the sg_dest_ingress step", got, want)
 	}
 }
 
@@ -354,11 +355,11 @@ func TestGolden_Simulate_SGRuleChange_BreaksFlowingJourney(t *testing.T) {
 	workload := core.Workload{Journeys: []core.DeclaredJourney{
 		{ID: "edge", Name: "edge", Path: []string{core.JourneyInternetSentinel, "aws_lb.payments"}, Protocol: "tcp", Port: 443, Criticality: "tier1"},
 	}}
-	before := core.Simulate(ir, workload, nil, syntheticProv())
+	before := openservices.Simulate(ir, workload, nil, syntheticProv())
 	if len(before.FlowDetail) != 1 || !before.FlowDetail[0].Flows {
 		t.Fatalf("golden internet -> ALB journey must flow at baseline: %+v", before.FlowDetail)
 	}
-	after := core.Simulate(ir, workload, []core.Fault{{Type: "sg_rule_change", Target: "aws_security_group.alb", SGRuleRemove: &core.SGRule{
+	after := openservices.Simulate(ir, workload, []core.Fault{{Type: "sg_rule_change", Target: "aws_security_group.alb", SGRuleRemove: &core.SGRule{
 		Direction: "ingress", Protocol: "tcp", FromPort: 443, ToPort: 443, CIDRs: []string{"0.0.0.0/0"},
 	}}}, syntheticProv())
 	if len(after.FlowDetail) != 1 || after.FlowDetail[0].Flows {
@@ -382,7 +383,7 @@ func TestGolden_ConfigurationBlastSurface_Checkout_HandVerified(t *testing.T) {
 			checkout = j
 		}
 	}
-	surface := core.ComputeConfigurationBlastSurface(ir, checkout, nil)
+	surface := openservices.ComputeConfigurationBlastSurface(ir, checkout, nil)
 	if surface.RulesConsidered != 7 || len(surface.BreakingChanges) != 5 || surface.Capped {
 		t.Fatalf("considered=%d breaking=%d capped=%v, want 7 / 5 / not capped", surface.RulesConsidered, len(surface.BreakingChanges), surface.Capped)
 	}
@@ -412,12 +413,12 @@ func TestGolden_ConfigurationBlastSurface_Checkout_HandVerified(t *testing.T) {
 
 	// The finding built from it is descriptive and assessed, never a verdict.
 	var f *core.Finding
-	for _, c := range core.BuildConfigurationBlastSurfaceFindings(ir, core.Workload{Journeys: []core.DeclaredJourney{checkout}}) {
+	for _, c := range openservices.BuildConfigurationBlastSurfaceFindings(ir, core.Workload{Journeys: []core.DeclaredJourney{checkout}}) {
 		c := c
 		f = &c
 	}
 	value, _ := f.Outcome.Value.(string)
-	if f.Outcome.State != core.AssessmentStateAssessed || value != "5 of 7 rules on the security groups and NACLs along this journey's path (every rule on those groups, not only the ones this journey uses) would break it if changed alone" {
+	if f.Outcome.State != core.AssessmentStateAssessed || value != "5 of the 7 security group and network ACL rules on this journey's path would break it if changed alone" {
 		t.Errorf("finding outcome = %+v", f.Outcome)
 	}
 }
@@ -430,7 +431,7 @@ func TestGolden_RemovingTheWorkloadToRDSRule_BreaksTheCheckoutJourney(t *testing
 	ir := realGoldenIR(t)
 	workload := loadGoldenWorkload(t)
 	flowOf := func(faults []core.Fault) core.JourneyFlowResult {
-		resp := core.Simulate(ir, workload, faults, syntheticProv())
+		resp := openservices.Simulate(ir, workload, faults, syntheticProv())
 		for _, f := range resp.FlowDetail {
 			if f.JourneyID == "checkout" {
 				return f
@@ -445,7 +446,7 @@ func TestGolden_RemovingTheWorkloadToRDSRule_BreaksTheCheckoutJourney(t *testing
 	after := flowOf([]core.Fault{{Type: "sg_rule_change", Target: "aws_security_group.database", SGRuleRemove: &core.SGRule{
 		Direction: "ingress", Protocol: "tcp", FromPort: 5432, ToPort: 5432, SourceSG: "aws_security_group.workload",
 	}}})
-	if after.Flows || after.BlockedAt != "aws_db_instance.payments" || !strings.Contains(after.BlockedReason, "sg_dest_ingress") {
+	if after.Flows || after.BlockedAt != "aws_db_instance.payments" || stoppedStep(after) != "sg_dest_ingress" {
 		t.Fatalf("after removing the rule the checkout journey must break at the database's SG step: %+v", after)
 	}
 }

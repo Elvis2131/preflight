@@ -1,0 +1,114 @@
+# AWS Elemental MediaPackage, version 1 and version 2: it prepares live video and video files for many kinds of
+# player. No surveys: nobody read every page of it. CloudFront says in its own file how it uses MediaPackage as an
+# origin.
+id: aws_service:elemental-mediapackage
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/mediapackage/latest/userguide/what-is-flow-gen.html
+      quote: When MediaPackage receives the playback request from the downstream device, it dynamically packages the stream according to the settings that you specified on the origin endpoint.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: https
+    conditions:
+      - To send video, the encoder signs its requests. To watch it, the policy of the origin endpoint must allow the player or the CDN.
+    sources:
+      - url: https://docs.aws.amazon.com/mediapackage/latest/userguide/supported-inputs.html
+        quote: Use the following input types to push streams from an external source or encoder (such as AWS Elemental MediaLive) using the HTTPS protocol
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/mediapackage/latest/userguide/what-is-flow-gen.html
+        quote: MediaPackage delivers the output stream over HTTPS to the requesting device.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/mediapackage/latest/APIReference/API_CreateChannel.html
+        quote: The channel represents the input to MediaPackage for incoming live content from an encoder such as AWS Elemental MediaLive.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: live_clip
+    summary: MediaPackage saves a part of a live stream in a bucket.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a harvest job. The bucket must be in the same Region and let MediaPackage write.
+    sources:
+      - url: https://docs.aws.amazon.com/mediapackage/latest/userguide/live-to-vod.html
+        quote: The harvested asset is saved to the S3 bucket that you specified in the harvest job configuration.
+        checked: 2026-12-25
+
+  - mechanism: files_from_bucket
+    summary: MediaPackage reads a video file from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only version 1 reads video files. Its role must be allowed to read the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/mediapackage/latest/ug/supported-inputs-vod.html
+        quote: Pull an HLS stream set from an Amazon S3 bucket, with or without a secure connection.
+        checked: 2026-12-25
+
+  - mechanism: cdn_secret
+    summary: MediaPackage reads the code that your CDN must send from Secrets Manager.
+    to: [aws_secretsmanager_secret]
+    from: [aws_secretsmanager_secret]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on CDN authorization. The secret must be in the same account and Region.
+    sources:
+      - url: https://docs.aws.amazon.com/mediapackage/latest/userguide/setting-up-create-trust-rel.html
+        quote: create a policy that allows MediaPackage to read from a secret in Secrets Manager
+        checked: 2026-12-25
+
+  - mechanism: access_logs
+    summary: MediaPackage writes a log of every request.
+    to:
+      - "aws_service:cloudwatch"
+      - aws_s3_bucket
+      - aws_kinesis_firehose_delivery_stream
+    covers_ends_because: The list on the same page names CloudWatch Logs, Amazon S3 and Amazon Data Firehose as destinations.
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on access logging for the channel group.
+    sources:
+      - url: https://docs.aws.amazon.com/mediapackage/latest/userguide/access-logging.html
+        quote: After you enable access logging, MediaPackage captures the logs and sends them to a destination.
+        checked: 2026-12-25
+
+  - mechanism: clip_events
+    summary: MediaPackage sends an event when a clip of a live stream is saved, or fails.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-mediapackage.html
+        quote: MediaPackage sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/mediapackage/latest/userguide/monitoring-eventbridge-events.html
+        quote: For MediaPackage V2, you can use EventBridge and Amazon SNS to be automatically notified when a live-to-VOD harvest job succeeds or fails.
+        checked: 2026-12-25
+
+  - mechanism: service_metrics
+    summary: MediaPackage sends metrics to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/mediapackage/latest/userguide/monitoring-cloudwatch.html
+        quote: You can monitor MediaPackage using CloudWatch, which collects raw data and processes it into readable, near real-time metrics.
+        checked: 2026-12-25

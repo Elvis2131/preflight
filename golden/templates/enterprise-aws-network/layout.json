@@ -247,7 +247,7 @@
     "x": -260,
     "y": -150,
     "service_x": 0,
-    "service_y": 80
+    "service_y": 40
   },
   "aws_lb.production": {
     "x": 45,
@@ -265,7 +265,7 @@
     "x": 1245,
     "y": 335,
     "service_x": 0,
-    "service_y": 760
+    "service_y": 800
   },
   "aws_db_subnet_group.production": {
     "x": 425,
@@ -275,7 +275,7 @@
     "x": 45,
     "y": 565,
     "service_x": 0,
-    "service_y": 570
+    "service_y": 620
   },
   "aws_security_group.prod_entry": {
     "x": -265,

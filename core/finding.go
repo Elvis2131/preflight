@@ -47,6 +47,12 @@ type EvidenceRef struct {
 	// "storage_encrypted"). Optional: a structural/SPOF finding's evidence is about a
 	// whole resource or edge, not one attribute, so this stays empty there.
 	Attribute *string `json:"attribute,omitempty" jsonschema:"description=The specific attribute this evidence concerns, e.g. storage_encrypted — set by compliance checks, not required for structural evidence."`
+
+	// URL, Quote and Checked cite the provider's own page: where it is, what it says, and the day somebody read it
+	// there. Set when what backs the finding is a documented fact and not only the design.
+	URL     *string `json:"url,omitempty" jsonschema:"description=The provider page this evidence cites."`
+	Quote   *string `json:"quote,omitempty" jsonschema:"description=The provider's own words on that page."`
+	Checked *string `json:"checked,omitempty" jsonschema:"description=The day the page was last read (YYYY-MM-DD)."`
 }
 
 // Recoverability is CLAUDE.md §10's own two-part phrasing: "does a failover path

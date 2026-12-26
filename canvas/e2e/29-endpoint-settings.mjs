@@ -1,4 +1,4 @@
-import { open, check, done } from "./lib.mjs";
+import { open, check, done, tool } from "./lib.mjs";
 
 // Settings for the load generator image (k6) and the language-model endpoint, against the real
 // assessd and the real runner. The reason worker is the stand-in, which echoes the endpoint choice P1
@@ -6,7 +6,7 @@ import { open, check, done } from "./lib.mjs";
 // test request are tested in Go (cmd/reasond). No key is ever typed anywhere: only the NAME of the
 // variable that holds it.
 const { page, close } = await open();
-await page.getByTestId("open-settings").click();
+await tool(page, "open-settings");
 const dialog = page.getByTestId("settings-dialog");
 await dialog.waitFor();
 
@@ -63,7 +63,7 @@ check("the test request reaches the reason worker with the saved choice", (await
 // It survives a reload, and the default returns in one click.
 await page.reload();
 await page.waitForTimeout(800);
-await page.getByTestId("open-settings").click();
+await tool(page, "open-settings");
 await page.getByTestId("llm-settings").waitFor();
 check("the choice is remembered", (await page.getByTestId("llm-url").inputValue()) === "https://llm.corp.example/v1" && (await page.getByTestId("llm-keyenv").inputValue()) === "PREFLIGHT_LLM_KEY_CORP");
 await page.getByTestId("llm-reset").click();

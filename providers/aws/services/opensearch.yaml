@@ -1,0 +1,688 @@
+# Amazon OpenSearch Service domains, together with the OpenSearch Ingestion pipelines that feed them. OpenSearch
+# Serverless is a separate resource. There is no outbound survey: alerts and machine learning connectors can call any
+# web address.
+id: aws_opensearch_domain
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/what-is.html
+      quote: Amazon OpenSearch Service is a managed service that makes it easy to deploy, operate, and scale OpenSearch clusters in the AWS Cloud.
+      checked: 2026-12-25
+
+settings:
+  - key: vpc_attached
+    label: VPC attachment
+    terraform_attribute: vpc_options.subnet_ids
+    values:
+      - {value: "true", label: inside your VPC}
+      - {value: "false", label: with a public endpoint}
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/vpc.html
+        quote: You can either launch your domain within a VPC or use a public endpoint, but you can't do both.
+        checked: 2026-12-25
+
+accepts:
+  - traffic: https
+    when: any
+    except: [athena_needs_a_public_domain, opensearch_needs_a_function_in_the_vpc]
+    conditions: &let_caller_in
+      - The domain's access policy must allow the caller. A domain in a VPC also needs a security group that lets it in.
+    default_port:
+      number: 443
+      sources:
+        - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/createupdatedomains.html
+          quote: the ports (80 or 443) and protocols (HTTP or HTTPS) exposed by the domain
+          checked: 2026-12-25
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/vpc.html
+        quote: The domain endpoints take different forms (https://search-domain-name vs. https://vpc-domain-name).
+        checked: 2026-12-25
+  # No default port: the address AWS gives a domain starts with https, so 80 is only for a caller that chooses it.
+  - traffic: http
+    when: any
+    except: [athena_needs_a_public_domain, opensearch_needs_a_function_in_the_vpc]
+    conditions: *let_caller_in
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/vpc-egress.html
+        quote: Ingress to the domain still works the same way, on ports 80 and 443.
+        checked: 2026-12-25
+  - traffic: management_api
+    when: any
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/APIReference/API_CreateDomain.html
+        quote: Creates an Amazon OpenSearch Service domain.
+        checked: 2026-12-25
+
+connections:
+  # DocumentDB, Neptune and CloudWatch Logs subscriptions are in those services' own files, and so is the full copy of a
+  # DynamoDB table. Only the pipeline that passes on table events is here.
+  - mechanism: ingestion_pipeline
+    summary: An OpenSearch ingestion pipeline reads new messages or records and writes them to the domain.
+    from: [aws_sqs_queue, aws_kinesis_stream, {service: aws_msk_cluster, when: any}, "aws_service:security-lake"]
+    purpose: [event, log_or_export, request]
+    when: any
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Create an ingestion pipeline with a role that may read the source and write to the domain.
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/configure-client-sqs.html
+        quote: The pipeline polls messages from one or more Amazon SQS queues, parses the message body as structured data, and indexes the content into OpenSearch
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/configure-client-kinesis.html
+        quote: Use an OpenSearch Ingestion pipeline with Amazon Kinesis Data Streams to ingest stream records data from multiple streams into Amazon OpenSearch Service domains and collections.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/configure-client-msk.html
+        quote: OpenSearch Ingestion uses AWS PrivateLink to connect to Amazon MSK.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/configure-client-security-lake.html
+        quote: You can create a subscription that replicates data from Security Lake to your OpenSearch Ingestion pipeline
+        checked: 2026-12-25
+
+  - mechanism: file_pipeline
+    summary: An OpenSearch ingestion pipeline reads files from an S3 bucket and writes them to the domain.
+    from: [aws_s3_bucket]
+    purpose: [event, log_or_export, request, replication]
+    when: any
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Create an ingestion pipeline with a role that may read the bucket and write to the domain.
+      - S3 tells an SQS queue about each new file, or the pipeline scans the bucket on a schedule.
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/configure-client-s3.html
+        quote: You can configure Amazon S3 buckets to raise an event any time an object is stored or modified within the bucket.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/configure-client-s3.html
+        quote: When you use Amazon S3 as a source, you send data to an OpenSearch Ingestion pipeline.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/configure-client-s3.html
+        quote: There are two ways that you can use Amazon S3 as a source to process data—with S3-SQS processing and with scheduled scans.
+        checked: 2026-12-25
+
+  - mechanism: database_pipeline
+    summary: An OpenSearch ingestion pipeline copies database tables to the domain and follows their changes.
+    from:
+      - {service: aws_db_instance, when: {engine: [mysql, postgres]}}
+      - {service: aws_rds_cluster, when: any}
+    purpose: [event, log_or_export, replication]
+    when: any
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Create an ingestion pipeline that can reach the database, and turn on the database's change log.
+      - The first copy goes through an S3 bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/configure-client-rds.html
+        quote: RDS for MySQL and RDS for PostgreSQL are supported.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/configure-client-aurora.html
+        quote: You can use an OpenSearch Ingestion pipeline with Amazon Aurora to export existing data and stream changes
+        checked: 2026-12-25
+    covers_ends_because: The first page is about RDS and names the two engines, and the second goes on to say that Aurora MySQL and Aurora PostgreSQL are supported.
+
+  - mechanism: table_event_pipeline
+    summary: An OpenSearch ingestion pipeline passes each create, update and delete in a DynamoDB table on to the domain.
+    from: [aws_dynamodb_table]
+    maybe_also: [aws_dynamodb_global_table]
+    purpose: [event]
+    when: any
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Turn on the table's stream, and create an ingestion pipeline with a role that may read it and write to the domain.
+      - To index what is already in the table as well, turn on point-in-time recovery.
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/configure-client-ddb.html
+        quote: You can use the DynamoDB plugin to stream table events, such as creates, updates, and deletes, to Amazon OpenSearch Service domains and Amazon OpenSearch Serverless collections.
+        checked: 2026-12-25
+
+  - mechanism: pipeline_output
+    summary: An OpenSearch ingestion pipeline writes what it processed to a bucket, a metrics workspace or Security Lake.
+    to: [aws_s3_bucket, "aws_service:managed-service-for-prometheus", "aws_service:security-lake"]
+    purpose: [log_or_export, event]
+    when: any
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Create an ingestion pipeline with a role that may write there.
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/configure-client-s3.html
+        quote: When you use Amazon S3 as a destination, you write data from an OpenSearch Ingestion pipeline to one or more S3 buckets.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/configure-client-prometheus.html
+        quote: You can use Amazon Managed Service for Prometheus as a destination for your OpenSearch Ingestion pipeline to store metrics in time series format.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/configure-client-sink-security-lake.html
+        quote: Use the Amazon S3 sink plugin in OpenSearch Ingestion to send data from any supported source to Amazon Security Lake.
+        checked: 2026-12-25
+
+  - mechanism: pipeline_function
+    summary: An OpenSearch ingestion pipeline calls a Lambda function to change the data on its way.
+    to: [{service: aws_lambda_function, when: any, same: none}]
+    purpose: [request, event]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an ingestion pipeline with a role that may call the function.
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/configure-client-lambda.html
+        quote: Use the AWS Lambda processor to enrich data from any source or destination supported by OpenSearch Ingestion using custom code.
+        checked: 2026-12-25
+
+  - mechanism: intelligent_ingestion
+    summary: The domain finds structured files in an S3 bucket and indexes them itself.
+    from: [aws_s3_bucket]
+    purpose: [event, log_or_export]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - To pick up new files as they arrive, S3 must tell an SQS queue about them.
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/intelligent-ingestion-s3.html
+        quote: Intelligent ingestion reads structured data from Amazon Simple Storage Service (Amazon S3), processes its content, and indexes the results in your Amazon OpenSearch Service domain.
+        checked: 2026-12-25
+
+  - mechanism: direct_query
+    summary: OpenSearch queries data where it is, without loading it.
+    from:
+      - aws_s3_bucket
+      - aws_service:cloudwatch
+      - aws_service:security-lake
+      - aws_service:managed-service-for-prometheus
+    purpose: [request]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a data source for it.
+    conditions_for:
+      - ends: [aws_s3_bucket]
+        conditions:
+          - The files also need tables in the Glue Data Catalog.
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/direct-query.html
+        quote: Use Amazon OpenSearch Service direct query to analyze data in Amazon CloudWatch Logs, Amazon S3, Amazon Security Lake, and Amazon Managed Service for Prometheus without building ingestion pipelines.
+        checked: 2026-12-25
+
+  - mechanism: table_catalog
+    summary: OpenSearch finds out from the Glue Data Catalog where the tables in S3 are.
+    from: [aws_glue_job]
+    to: [aws_glue_job]
+    purpose: [request]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an S3 data source for the domain, and let it use the catalog.
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/direct-query-s3-creating.html
+        quote: Each new data source uses the AWS Glue Data Catalog to manage tables that represent Amazon S3 buckets.
+        checked: 2026-12-25
+
+  - mechanism: domain_metadata
+    summary: OpenSearch tells the Glue Data Catalog what domains it has.
+    to: [aws_glue_job]
+    purpose: [log_or_export]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on auto-discovery in the Data Catalog. It never holds your documents.
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/gdc-integration.html
+        quote: When you enable auto-discovery in AWS Glue, this metadata becomes available as assets in the Glue Data Catalog
+        checked: 2026-12-25
+
+  - mechanism: manual_snapshot
+    summary: OpenSearch writes a snapshot of its indexes to your S3 bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export, replication]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions: &snapshot_bucket
+      - Register the bucket as a snapshot repository, with a role that OpenSearch may use.
+      - A snapshot is a copy of the data at one moment. It is not kept up to date.
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/managedomains-snapshots.html
+        quote: You have to initiate manual snapshots. These snapshots are stored in your own Amazon S3 bucket and standard S3 charges apply.
+        checked: 2026-12-25
+
+  - mechanism: snapshot_restore
+    summary: OpenSearch restores indexes from a snapshot in your S3 bucket.
+    from: [aws_s3_bucket]
+    purpose: [log_or_export, replication]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions: *snapshot_bucket
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/migration.html
+        quote: Take a snapshot of the existing cluster, and upload the snapshot to an Amazon S3 bucket.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/migration.html
+        quote: Restore the snapshot on the OpenSearch Service domain.
+        checked: 2026-12-25
+
+  - mechanism: published_indexes
+    summary: OpenSearch moves old log and trace indexes into S3 Tables.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The domain must use the engine that is optimized for log analytics, version 3.9 or later.
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/publishing-indices-s3-tables.html
+        quote: You publish indices from an Optimized engine domain into Apache Iceberg tables in Amazon S3 Tables, in your AWS account.
+        checked: 2026-12-25
+
+  - mechanism: vectors_in_s3
+    summary: OpenSearch keeps vectors in S3 and searches them there.
+    from: [aws_s3_bucket]
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The domain needs OpenSearch 2.19 or later and OpenSearch Optimized instances.
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/s3-vector-opensearch-integration-engine.html
+        quote: OpenSearch stores vector embeddings in an Amazon S3 vector index while keeping other document fields in the OpenSearch cluster's storage.
+        checked: 2026-12-25
+
+  - mechanism: machine_learning_connector
+    summary: OpenSearch asks a machine learning model for predictions, text or vectors.
+    to: ["aws_service:sagemaker-ai", "aws_service:bedrock"]
+    maybe_also: []
+    purpose: [request]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a connector for the model, with a role that OpenSearch may use.
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/ml-amazon-connector.html
+        quote: AWS services that you can set up a connector to include Amazon SageMaker AI and Amazon Bedrock.
+        checked: 2026-12-25
+
+  - mechanism: outside_model_connector
+    summary: OpenSearch asks a machine learning model at a web address you give it.
+    to: &web_backends
+      - aws_instance
+      - aws_autoscaling_group
+      - aws_lightsail_instance
+      - aws_ecs_service
+      - aws_ecs_task_definition
+      - "aws_service:fargate"
+      - aws_eks_cluster
+      - aws_eks_node_group
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - aws_cloudfront_distribution
+      - aws_api_gateway_rest_api
+    maybe_also: ["accepts:http", "accepts:https"]
+    covers_ends_because: The connector takes any address you add to the domain's list of trusted endpoints. These services run or front your own web server.
+    purpose: [request]
+    when: any
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Add the address to the domain's list of trusted endpoints. Keep its key in Secrets Manager.
+      - &public_address The address must be public, unless the domain is in a VPC and sends its own traffic out through that VPC.
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/ml-external-connector.html
+        quote: The external provider must allow inbound traffic from public IP addresses, as ML Connector requests do not originate from the OpenSearch VPC.
+        checked: 2026-12-25
+      - &own_vpc_egress
+        url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/vpc-egress.html
+        quote: Use this option when you need egress from the domain to be controlled through your VPC, or to reach private endpoints such as VPC endpoints from the domain.
+        checked: 2026-12-25
+
+  - mechanism: alert_topic
+    summary: OpenSearch sends an alert to an SNS topic when a search finds something.
+    to: [aws_sns_topic]
+    purpose: [event]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Set up a monitor and a notification channel, with a role that may publish to the topic.
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/alerting.html
+        quote: Amazon Simple Notification Service (Amazon SNS) is a supported channel type for notifications.
+        checked: 2026-12-25
+
+  - mechanism: alert_webhook
+    summary: OpenSearch sends an alert to a web address when a search finds something.
+    to: *web_backends
+    maybe_also: ["accepts:http", "accepts:https"]
+    covers_ends_because: A custom webhook is a web address you type in. These services run or front your own web server.
+    purpose: [event]
+    when: any
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Set up a monitor and a webhook channel.
+      - *public_address
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/alerting.html
+        quote: The custom webhook must have a public IP address in order for an OpenSearch Service domain to send alerts to it.
+        checked: 2026-12-25
+      - *own_vpc_egress
+
+  - mechanism: alert_email
+    summary: OpenSearch sends an alert by email.
+    to: ["aws_service:simple-email-service"]
+    purpose: [event, request]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an email sender and a list of recipients, then use them in a notification channel.
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/observability-alerting-notifications.html
+        quote: For email channels, first create a sender (SMTP or Amazon SES) and one or more recipient groups, and then reference them from the channel.
+        checked: 2026-12-25
+
+  - mechanism: search_across_domains
+    summary: One domain searches another and combines the results.
+    to: [{service: aws_opensearch_domain, when: any, same: none}]
+    from: [{service: aws_opensearch_domain, when: any, same: none}]
+    purpose: [request]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions: &connected_domains
+      - Connect the two domains in the console first.
+      - If either is in a VPC, join the networks with VPC peering or a transit gateway.
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/cross-cluster-search.html
+        quote: Cross-cluster search in Amazon OpenSearch Service lets you perform queries and aggregations across multiple connected domains.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/cross-cluster-search.html
+        quote: If either domain is in a VPC, the domains must be connected via VPC Peering or Transit Gateway, and the security groups must allow traffic between them.
+        checked: 2026-12-25
+
+  - mechanism: cross_cluster_replication
+    summary: A domain follows the indexes of another and keeps a copy up to date.
+    to: [{service: aws_opensearch_domain, when: any, same: none}]
+    purpose: [replication]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions: *connected_domains
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/cross-cluster-search.html
+        quote: If either domain is in a VPC, the domains must be connected via VPC Peering or Transit Gateway, and the security groups must allow traffic between them.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/replication.html
+        quote: you can replicate user indexes, mappings, and metadata from one OpenSearch Service domain to another
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/disaster-recovery.html
+        quote: Amazon OpenSearch Service managed disaster recovery (DR) replicates data from a primary domain in one AWS Region to a secondary domain in another Region.
+        checked: 2026-12-25
+
+  - mechanism: remote_reindex
+    summary: A domain copies indexes from another domain once.
+    to: [{service: aws_opensearch_domain, when: any, same: none}]
+    purpose: [log_or_export]
+    when: any
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - The domain that receives the copy must be able to reach the other one, and its version must be the same or newer.
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/remote-reindex.html
+        quote: Remote reindex lets you copy indexes from one Amazon OpenSearch Service domain to another.
+        checked: 2026-12-25
+
+  - mechanism: search_logs
+    summary: OpenSearch writes its error, slow and audit logs to CloudWatch Logs.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on each log you want. All of them are off at first.
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/createdomain-configure-slow-logs.html
+        quote: Amazon OpenSearch Service exposes the following OpenSearch logs through Amazon CloudWatch Logs
+        checked: 2026-12-25
+
+  - mechanism: domain_metrics
+    summary: OpenSearch sends metrics about the domain to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/managedomains-cloudwatchmetrics.html
+        quote: Amazon OpenSearch Service publishes data from your domains to Amazon CloudWatch.
+        checked: 2026-12-25
+
+  - mechanism: domain_event_bus
+    summary: OpenSearch sends events about the domain to EventBridge.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the domain, such as a software update. They are not changes to its documents.
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/monitoring-events.html
+        quote: Amazon OpenSearch Service integrates with Amazon EventBridge to notify you of certain events that affect your domains.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about the domain itself to the target.
+    to:
+      - {service: "group:event_rule_targets", when: any, same: none}
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the domain itself, not changes to your documents.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/monitoring-events.html
+        quote: Amazon OpenSearch Service integrates with Amazon EventBridge to notify you of certain events that affect your domains.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: event_rule_web_address
+    summary: An EventBridge rule sends events about the domain itself to a web address you choose.
+    to:
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - "group:load_balancer_targets"
+    maybe_also: ["accepts:https", "runs:customer_code"]
+    covers_ends_because: A program on a server or in a container can answer at a web address. The third quote names an application behind a load balancer.
+    only_when_stated: [event]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the domain itself, not changes to your documents.
+      - Create an EventBridge rule for these events, with an API destination as its target.
+      - The address must use HTTPS, with a certificate that is publicly trusted, and answer within 5 seconds.
+      - A private address needs a VPC Lattice resource configuration.
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/monitoring-events.html
+        quote: Amazon OpenSearch Service integrates with Amazon EventBridge to notify you of certain events that affect your domains.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-api-destinations.html
+        quote: EventBridge API destinations are HTTPS endpoints. You can invoke one as the target of an event bus rule or pipe
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html
+        quote: you can create a connection to access an HTTPS-based application behind an Amazon Elastic Load Balancer
+        checked: 2026-12-25
+
+  - mechanism: event_rule_api_action
+    summary: EventBridge calls an API action for each event about the domain itself, such as writing an item.
+    to:
+      - aws_dynamodb_global_table
+      - aws_dynamodb_table
+      - aws_s3_bucket
+      - aws_service:bedrock-agentcore
+    maybe_also: ["accepts:data_api"]
+    covers_ends_because: The third quote names a table and a bucket, and the fourth names AgentCore. AWS blocks some services and actions without listing them, so a service the page does not name is left open.
+    only_when_stated: [event]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the domain itself, not changes to your documents.
+      - Create a Custom Event Bus with an event source for this service, and a subscriber with a universal target that calls the API action. A rule on the default bus cannot do this.
+      - The delivery role must allow the action.
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/monitoring-events.html
+        quote: Amazon OpenSearch Service integrates with Amazon EventBridge to notify you of certain events that affect your domains.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-event-sources.html
+        quote: An AWS service event source ingests the events that one AWS service, such as aws.s3 or aws.ec2, emits for your account.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: A subscriber can write an item to a DynamoDB table, put an object in an Amazon S3 bucket, publish to an Amazon SNS topic, or start a Step Functions execution without a Lambda function in the path.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: 'Examples that work: sqs, sns, s3, dynamodb, bedrockagentcore.'
+        checked: 2026-12-25
+
+  - mechanism: secret_for_connector
+    summary: OpenSearch reads the key for an outside model from Secrets Manager.
+    to: [aws_secretsmanager_secret]
+    purpose: [request]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Give OpenSearch a role that may read the secret.
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/ml-external-connector.html
+        quote: you need to store your specific authorization credentials in AWS Secrets Manager
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: OpenSearch uses a KMS key to encrypt what it keeps on disk.
+    to: [aws_kms_key]
+    purpose: [request]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on encryption at rest for the domain.
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/encryption-at-rest.html
+        quote: The feature uses AWS Key Management Service (AWS KMS) to store and manage your encryption keys
+        checked: 2026-12-25
+
+  - mechanism: custom_endpoint_certificate
+    summary: OpenSearch uses a certificate from Certificate Manager for its custom endpoint.
+    from: [aws_acm_certificate]
+    to: [aws_acm_certificate]
+    purpose: [request]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on the custom endpoint and point a DNS record at the domain.
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/customendpoint.html
+        quote: You secure custom endpoints by either generating a certificate in AWS Certificate Manager (ACM) or importing one of your own.
+        checked: 2026-12-25
+
+  - mechanism: dashboard_sign_in
+    summary: People sign in to OpenSearch Dashboards through Cognito.
+    to: [aws_cognito_user_pool]
+    signs_in: true
+    purpose: [request]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a user pool and an identity pool, and let OpenSearch use them.
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/cognito-auth.html
+        quote: You can authenticate and protect your Amazon OpenSearch Service default installation of OpenSearch Dashboards using Amazon Cognito.
+        checked: 2026-12-25
+
+  - mechanism: identity_center_sign_in
+    summary: People sign in to the OpenSearch user interface through IAM Identity Center.
+    to: [aws_ssoadmin_permission_set]
+    signs_in: true
+    purpose: [request]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on IAM Identity Center support for the domain and use the central OpenSearch user interface, not the domain's own Dashboards.
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/idc-aos.html
+        quote: You can now use your centrally configured AWS IAM Identity Center principals (users and groups)
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls that administer the domain.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Searches and writes are not recorded. Use the domain's audit logs for those.
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/managedomains-cloudtrailauditing.html
+        quote: CloudTrail captures all configuration API calls for OpenSearch Service as events.
+        checked: 2026-12-25
+
+not_supported:
+  - mechanism: opensearch_needs_a_function_in_the_vpc
+    statement: A Lambda function that is not attached to your VPC cannot reach a domain inside one.
+    from: [{service: aws_lambda_function, when: {vpc_attached: ["false"]}}]
+    purpose: [request, event, log_or_export]
+    when: {vpc_attached: ["true"]}
+    fix: Attach the function to the domain's VPC.
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/vpc.html
+        quote: You can't directly access your domains from outside the VPC.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/lambda/latest/dg/configuration-vpc-internet.html
+        quote: By default, Lambda functions run in a Lambda-managed VPC that has internet access.
+        checked: 2026-12-25
+
+inbound_survey:
+  checked: 2026-12-25
+  when: any
+  found: [ingestion_pipeline, file_pipeline, database_pipeline, table_event_pipeline, intelligent_ingestion, direct_query, table_catalog, snapshot_restore, vectors_in_s3, search_across_domains, custom_endpoint_certificate]
+  sources:
+    - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/configure-client.html
+      quote: To successfully ingest data into an Amazon OpenSearch Ingestion pipeline, you must configure your client application (the source) to send data to the pipeline endpoint.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/integrations.html
+      quote: You can use OpenSearch Ingestion to directly load streaming data into your Amazon OpenSearch Service domain, without needing to use third-party solutions.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/intelligent-ingestion.html
+      quote: Before you configure ingestion, confirm that your source is supported.
+      checked: 2026-12-25

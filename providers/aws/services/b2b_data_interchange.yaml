@@ -1,0 +1,94 @@
+# AWS B2B Data Interchange: turns business documents in EDI form into JSON or XML and back. It reads and writes them in
+# buckets, and Transfer Family brings them there and away. There are no surveys. CloudTrail's and Config's own files say
+# what they record of it.
+id: aws_service:b2b-data-interchange
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/b2bi/latest/userguide/what-is-b2bi.html
+      quote: AWS B2B Data Interchange automates the transformation and generation of Electronic Interchange Data (EDI) documents to and from JSON and XML data formats.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The call starts a job and names the file in a bucket. The document itself is not part of the call.
+    sources:
+      - url: https://docs.aws.amazon.com/b2bi/latest/userguide/transform-inbound-variations.html
+        quote: You then invoke the StartTransformerJob action, which requires a Transformer ID, the absolute file path in Amazon S3 for the input EDI document, and the output directory path in Amazon S3 for the transformed JSON/XML file.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/b2bi/latest/userguide/what-is-b2bi.html
+        quote: You can access B2B Data Interchange and AWS programmatically by using the AWS B2B Data Interchange REST API.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: document_input
+    summary: The service reads each new document from the input folder of a bucket.
+    from: [aws_s3_bucket]
+    purpose: [log_or_export, event]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - The bucket must be in the same account and Region, and must send its events to EventBridge.
+    sources:
+      - url: https://docs.aws.amazon.com/b2bi/latest/userguide/b2bi-concepts.html
+        quote: You can configure AWS B2B Data Interchange (B2B Data Interchange) to monitor specific locations in Amazon S3 to automate transformation of your X12 EDI documents to JSON/XML and to generate X12 EDI documents from JSON/XML data inputs.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/b2bi/latest/userguide/b2bi-prereq.html
+        quote: You must enable Amazon EventBridge notifications for your input S3 bucket.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/b2bi/latest/userguide/b2bi-prereq.html
+        quote: The Amazon S3 bucket must be in the same AWS account as the B2B Data Interchange user.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/b2bi/latest/userguide/b2bi-prereq.html
+        quote: The Amazon S3 bucket must be in the same region as the B2B Data Interchange user.
+        checked: 2026-12-25
+
+  - mechanism: document_output
+    summary: The service writes the finished documents to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The bucket policy must let the service write to the output folder.
+    sources:
+      - url: https://docs.aws.amazon.com/b2bi/latest/userguide/transform-outbound-variations.html
+        quote: B2B Data Interchange then saves it to an Amazon S3 bucket that has been configured to store your output X12 EDI documents.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/b2bi/latest/userguide/b2bi-prereq.html
+        quote: Before you can transform and generate Electronic Data Interchange (EDI) documents, you must configure S3 bucket policies for your trading capabilities.
+        checked: 2026-12-25
+
+  - mechanism: document_events
+    summary: The service sends an event when a document is done or has failed.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The events go to the default bus. They say what happened, and the document stays in the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/b2bi/latest/userguide/eventbridge.html
+        quote: AWS B2B Data Interchange sends events to the default EventBridge event bus automatically.
+        checked: 2026-12-25
+
+  - mechanism: processing_logs
+    summary: The service writes to CloudWatch Logs how each document was handled.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Logging is on for a new profile unless you turn it off.
+    sources:
+      - url: https://docs.aws.amazon.com/b2bi/latest/userguide/monitoring-cloudwatch.html
+        quote: You can monitor AWS B2B Data Interchange using CloudWatch, which publishes logs.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/b2bi/latest/userguide/monitoring-cloudwatch.html
+        quote: When you create a profile, logging is enabled by default, unless you choose to turn off logging for the profile.
+        checked: 2026-12-25

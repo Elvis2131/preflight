@@ -9,12 +9,15 @@ import (
 	"github.com/zclconf/go-cty/cty"
 
 	"preflight/core"
+	"preflight/providers"
 )
 
 // structCtx is what a structural emitter needs beyond its own node: the generated
 // address of every other node, the canvas edges, and the variables file for references
 // that cannot be resolved inside the bundle.
 type structCtx struct {
+	registry providers.Registry
+
 	addrs map[string]string // canvas node ID -> generated resource address
 	nodes map[string]core.CanvasNode
 	edges []core.CanvasEdge // sorted by ID
@@ -89,11 +92,12 @@ func (c *structCtx) declare(name, typ, description string) *hclwrite.Body {
 }
 
 // sole returns the one target of n's outgoing edge of type t whose service is in
-// services, or "" when there is none or more than one.
+// services, or "" when there is none or more than one. Here and below, a second edge to the same node (drawn for
+// another purpose) is not a second target.
 func (c *structCtx) sole(n core.CanvasNode, t core.EdgeType, services ...string) string {
 	var found []string
 	for _, e := range c.edges {
-		if e.From == n.ID && e.Type == t && hasService(c.nodes[e.To], services) {
+		if e.From == n.ID && e.Type == t && hasService(c.nodes[e.To], services) && !contains(found, e.To) {
 			found = append(found, e.To)
 		}
 	}
@@ -107,7 +111,7 @@ func (c *structCtx) sole(n core.CanvasNode, t core.EdgeType, services ...string)
 func (c *structCtx) outgoing(n core.CanvasNode, t core.EdgeType, service string) []string {
 	var to []string
 	for _, e := range c.edges {
-		if e.From == n.ID && e.Type == t && c.nodes[e.To].ServiceID == service {
+		if e.From == n.ID && e.Type == t && c.nodes[e.To].ServiceID == service && !contains(to, e.To) {
 			to = append(to, e.To)
 		}
 	}
@@ -118,7 +122,7 @@ func (c *structCtx) outgoing(n core.CanvasNode, t core.EdgeType, service string)
 func (c *structCtx) incoming(n core.CanvasNode, t core.EdgeType, service string) []string {
 	var from []string
 	for _, e := range c.edges {
-		if e.To == n.ID && e.Type == t && c.nodes[e.From].ServiceID == service {
+		if e.To == n.ID && e.Type == t && c.nodes[e.From].ServiceID == service && !contains(from, e.From) {
 			from = append(from, e.From)
 		}
 	}

@@ -109,14 +109,14 @@ func RTOFeasibility(failoverMechanism *string, prov Provenance) Assessment[bool]
 	return Assessed(value, prov)
 }
 
-// RequirementValue wraps core/internal/analyse's plain-Requirement version with the
-// real core.Workload.
+// RequirementValue is the numeric value of the requirement named id, or false if none is declared or the
+// declared one is not a number.
 func RequirementValue(w Workload, id string) (float64, bool) {
-	reqs := make([]analyse.Requirement, len(w.Requirements))
-	for i, r := range w.Requirements {
-		reqs[i] = analyse.Requirement{ID: r.ID, Value: r.Value}
+	r, ok := declaredRequirement(w.Requirements, id)
+	if !ok {
+		return 0, false
 	}
-	return analyse.RequirementValue(reqs, id)
+	return r.numericValue()
 }
 
 // SPOFCandidate mirrors core/internal/analyse's own type exactly.
@@ -185,9 +185,28 @@ func StorageEncryptionCheck(encrypted *bool, prov Provenance) (result Compliance
 	return ComplianceResult{Status: ComplianceStatus(status), Provenance: prov}, reason
 }
 
-// NATGatewayRedundancyCheck wraps core/internal/analyse's plain-tuple check into a
-// real ComplianceResult with real Provenance.
-func NATGatewayRedundancyCheck(natGatewayCountBySubnet map[string]int, prov Provenance) (result ComplianceResult, rationale string) {
-	status, reason := analyse.NATGatewayRedundancyCheck(natGatewayCountBySubnet)
-	return ComplianceResult{Status: ComplianceStatus(status), Provenance: prov}, reason
+// AlwaysEncryptedAttr is the RawAttributes key ingest writes for a service whose provider says that it encrypts everything
+// it stores and that nobody can turn that off: the page ("url"), its words ("quote") and the day they were read ("checked").
+const AlwaysEncryptedAttr = "always_encrypted"
+
+// storageEncryptionOf answers the storage encryption question for one component, with what backs the answer. What the
+// provider always does wins over what the design states: a design can only choose the key.
+func storageEncryptionOf(node Node, prov Provenance) (ComplianceResult, EvidenceRef) {
+	evidence := EvidenceRef{NodeID: &node.ID}
+	always, _ := node.RawAttributes[AlwaysEncryptedAttr].(map[string]any)
+	if url, ok := always["url"].(string); ok {
+		quote, _ := always["quote"].(string)
+		checked, _ := always["checked"].(string)
+		evidence.URL, evidence.Quote, evidence.Checked = &url, &quote, &checked
+		evidence.Description = "this service always encrypts what it stores, and nobody can turn that off"
+		return ComplianceResult{Status: ComplianceSatisfied, Provenance: prov}, evidence
+	}
+	var encrypted *bool
+	if node.Capability != nil && node.Capability.EncryptionMechanism != nil {
+		v := *node.Capability.EncryptionMechanism == "true"
+		encrypted = &v
+	}
+	result, rationale := StorageEncryptionCheck(encrypted, prov)
+	evidence.Description = rationale
+	return result, evidence
 }

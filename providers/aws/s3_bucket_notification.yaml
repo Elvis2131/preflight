@@ -1,0 +1,48 @@
+# aws_s3_bucket_notification: the bucket sends an event to each function, queue and topic it lists, and to EventBridge
+# when that is turned on.
+resource_type: aws_s3_bucket_notification
+states_connections:
+  - name: lambda_function
+    from: {attribute: bucket}
+    to:
+      attribute: lambda_function.lambda_function_arn
+      through: {aws_lambda_alias: function_name}
+    purpose: event
+    citation: >-
+      Amazon S3 API Reference, LambdaFunctionConfiguration: "The Amazon Resource Name (ARN) of the AWS Lambda function
+      that Amazon S3 invokes when the specified event type occurs."
+      docs.aws.amazon.com/AmazonS3/latest/API/API_LambdaFunctionConfiguration.html (fetched 2026-12-25).
+      Terraform names the attributes bucket and lambda_function.lambda_function_arn: hashicorp/terraform-provider-aws
+      v5.100.0, website/docs/r/s3_bucket_notification.html.markdown (fetched 2026-12-25).
+  - name: queue
+    from: {attribute: bucket}
+    to: {attribute: queue.queue_arn}
+    purpose: event
+    citation: >-
+      Amazon S3 API Reference, QueueConfiguration: "The Amazon Resource Name (ARN) of the Amazon SQS queue to which Amazon S3 publishes a message when it detects events of the specified type."
+      docs.aws.amazon.com/AmazonS3/latest/API/API_QueueConfiguration.html (fetched 2026-12-25).
+      Terraform names the attributes bucket and queue.queue_arn: hashicorp/terraform-provider-aws v5.100.0,
+      website/docs/r/s3_bucket_notification.html.markdown (fetched 2026-12-25).
+  - name: topic
+    from: {attribute: bucket}
+    to: {attribute: topic.topic_arn}
+    purpose: event
+    citation: >-
+      Amazon S3 API Reference, TopicConfiguration: "The Amazon Resource Name (ARN) of the Amazon SNS topic to which Amazon S3 publishes a message when it detects events of the specified type."
+      docs.aws.amazon.com/AmazonS3/latest/API/API_TopicConfiguration.html (fetched 2026-12-25).
+      Terraform names the attributes bucket and topic.topic_arn: hashicorp/terraform-provider-aws v5.100.0,
+      website/docs/r/s3_bucket_notification.html.markdown (fetched 2026-12-25).
+  - name: eventbridge
+    from: {attribute: bucket}
+    to:
+      service: {id: aws_cloudwatch_event_bus, name: Amazon EventBridge}
+    only_when:
+      attribute: eventbridge
+      values: ["true"]
+    purpose: event
+    citation: >-
+      Amazon S3 API Reference, NotificationConfiguration: "EventBridgeConfiguration Enables delivery of events to
+      Amazon EventBridge." docs.aws.amazon.com/AmazonS3/latest/API/API_NotificationConfiguration.html (fetched
+      2026-12-25). Terraform: "eventbridge - (Optional) Whether to enable Amazon EventBridge notifications. Defaults to
+      false." hashicorp/terraform-provider-aws v5.100.0, website/docs/r/s3_bucket_notification.html.markdown (fetched
+      2026-12-25).

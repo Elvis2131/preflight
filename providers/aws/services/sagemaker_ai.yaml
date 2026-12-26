@@ -1,0 +1,268 @@
+# Amazon SageMaker AI: notebooks, training jobs, and endpoints that answer questions with your model. All of them run your
+# code in containers, so there is no outbound survey and nothing it sends is ever a warning. Any program with permission
+# can ask an endpoint, so there is no inbound survey either.
+id: aws_service:sagemaker-ai
+
+runs_customer_code:
+  answer: true
+  conditions:
+    - The role of the notebook, job or endpoint needs permission. To reach something in a VPC, attach it to that VPC.
+  sources:
+    - url: https://docs.aws.amazon.com/sagemaker/latest/dg/your-algorithms.html
+      quote: Using containers, you can train machine learning algorithms and deploy models quickly and reliably at any scale.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to call the endpoint.
+    sources:
+      - url: https://docs.aws.amazon.com/sagemaker/latest/dg/realtime-endpoints-test-endpoints.html
+        quote: To send an inference request to a model, you invoke the endpoint that hosts it.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/sagemaker/latest/dg/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for Amazon SageMaker AI as events.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: training_files
+    summary: SageMaker AI reads training data from a bucket or a file system.
+    from:
+      - aws_s3_bucket
+      - aws_service:elastic-file-system
+      - aws_service:fsx
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions: []
+    conditions_for:
+      - ends: [aws_service:fsx]
+        conditions:
+          - FSx for Lustre only, not the other kinds of FSx.
+      - ends: [aws_service:elastic-file-system, aws_service:fsx]
+        conditions:
+          - Attach the job to the VPC of the file system.
+    sources:
+      - url: https://docs.aws.amazon.com/sagemaker/latest/dg/model-access-training-data.html
+        quote: Amazon SageMaker AI supports Amazon Simple Storage Service (Amazon S3), Amazon Elastic File System (Amazon EFS), and Amazon FSx for Lustre.
+        checked: 2026-12-25
+
+  - mechanism: tables_imported
+    summary: SageMaker Canvas and Data Wrangler import data to work with.
+    from:
+      - {service: aws_db_instance, when: any}
+      - aws_docdb_cluster
+      - aws_emr_cluster
+      - aws_glue_job
+      - {service: aws_rds_cluster, when: any}
+      - aws_redshift_cluster
+      - aws_service:appflow
+      - aws_service:athena
+    maybe_also: []
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Add the store as a connection.
+    conditions_for:
+      - ends: [aws_redshift_cluster]
+        conditions:
+          - Redshift Serverless is not supported in Canvas.
+    sources:
+      - url: https://docs.aws.amazon.com/sagemaker/latest/dg/canvas-connecting-external.html
+        quote: You can import data from Amazon S3, use Amazon Athena to query a database in the AWS Glue Data Catalog, import data from Amazon RDS, or make a connection to a provisioned Amazon Redshift database (not Redshift Serverless).
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/sagemaker/latest/dg/canvas-connecting-external.html
+        quote: You can import data from any Amazon DocumentDB database
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/sagemaker/latest/dg/canvas-connecting-external.html
+        quote: With JDBC, you can connect to your databases from sources such as Databricks, SQLServer, MySQL, PostgreSQL, MariaDB, Amazon RDS, and Amazon Aurora.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/sagemaker/latest/dg/data-wrangler-import.html
+        quote: You can use Amazon EMR as a data source for your Amazon SageMaker Data Wrangler flow.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/sagemaker/latest/dg/canvas-connecting-external.html
+        quote: see Managing Amazon AppFlow connections in the Amazon AppFlow User Guide
+        checked: 2026-12-25
+
+  - mechanism: stream_features
+    summary: A stream feeds features to the Feature Store.
+    from: [aws_kinesis_stream, {service: aws_msk_cluster, when: any}]
+    maybe_also: []
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: customer_code
+    conditions:
+      - A program of yours reads the stream and writes the records.
+    sources:
+      - url: https://docs.aws.amazon.com/sagemaker/latest/dg/feature-store.html
+        quote: Streaming sources such as Amazon Managed Streaming for Apache Kafka or Amazon Kinesis can also be used as data sources from which features are extracted and directly fed to the online store
+        checked: 2026-12-25
+
+  - mechanism: work_storage
+    summary: Studio keeps the files of its users on an EFS file system.
+    to: [aws_service:elastic-file-system]
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/sagemaker/latest/dg/gs-studio-onboard.html
+        quote: An associated Amazon Elastic File System (Amazon EFS) volume
+        checked: 2026-12-25
+
+  - mechanism: work_volume
+    summary: A notebook keeps its files on an EBS volume.
+    to: [aws_service:elastic-block-store]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - SageMaker AI makes and attaches the volume.
+    sources:
+      - url: https://docs.aws.amazon.com/sagemaker/latest/dg/studio-updated-jl.html
+        quote: The JupyterLab application runs on a single Amazon Elastic Compute Cloud (Amazon EC2) instance and uses a single Amazon Elastic Block Store (Amazon EBS) volume for storage.
+        checked: 2026-12-25
+
+  - mechanism: image_pull
+    summary: SageMaker AI pulls the image of the container.
+    to: [aws_ecr_repository]
+    covers_ends_because: Amazon ECR is Amazon Elastic Container Registry.
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The role needs permission to pull.
+    sources:
+      - url: https://docs.aws.amazon.com/sagemaker/latest/dg/your-algorithms-containers-inference-private.html
+        quote: Amazon SageMaker AI hosting enables you to use images stored in Amazon ECR to build your containers for real-time inference by default.
+        checked: 2026-12-25
+
+  - mechanism: results_to_bucket
+    summary: Jobs and asynchronous endpoints write models and answers to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The role needs permission to write to the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/sagemaker/latest/dg/async-inference.html
+        quote: Upon processing, SageMaker AI places the result in the Amazon S3 location.
+        checked: 2026-12-25
+
+  - mechanism: answer_ready
+    summary: An asynchronous endpoint tells a topic that an answer is ready or failed.
+    to: [aws_sns_topic]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Name the topic in the endpoint configuration.
+      - The role needs permission to publish.
+    sources:
+      - url: https://docs.aws.amazon.com/sagemaker/latest/dg/async-inference.html
+        quote: You can optionally choose to receive success or error notifications with Amazon SNS.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/sagemaker/latest/dg/async-inference-check-predictions.html
+        quote: In order to receive Amazon SNS notifications, your IAM role must have sns:Publish permissions.
+        checked: 2026-12-25
+
+  - mechanism: labeling_queue
+    summary: A streaming labeling job keeps its work in a queue that Ground Truth makes for you.
+    to: [aws_sqs_queue]
+    purpose: [request, event]
+    opened_by: source
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/sagemaker/latest/dg/sms-streaming-labeling-job.html
+        quote: the data object is sent to a queue that Ground Truth creates on your behalf in Amazon Simple Queue Service (Amazon SQS) for later processing
+        checked: 2026-12-25
+
+  - mechanism: function_step
+    summary: A labeling workflow or a pipeline calls a Lambda function.
+    to:
+      - {service: aws_lambda_function, when: any}
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The role needs permission to invoke the function.
+    sources:
+      - url: https://docs.aws.amazon.com/sagemaker/latest/dg/sms-custom-templates-step3.html
+        quote: You can specify two types of Lambda functions to use with your custom labeling workflow.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/sagemaker/latest/dg/build-and-manage-steps.html
+        quote: For a Lambda step, a null value in the payload is passed to your function code, which is responsible for handling it.
+        checked: 2026-12-25
+
+  - mechanism: store_password
+    summary: SageMaker AI reads the password of a repository or database from Secrets Manager.
+    to: [aws_secretsmanager_secret]
+    from: [aws_secretsmanager_secret]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Name the secret in the connection.
+    sources:
+      - url: https://docs.aws.amazon.com/sagemaker/latest/dg/nbi-git-repo.html
+        quote: you can specify an AWS Secrets Manager secret that contains credentials
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: SageMaker AI encrypts storage volumes and results with a KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - You can choose a key of your own.
+    sources:
+      - url: https://docs.aws.amazon.com/sagemaker/latest/dg/encryption-at-rest.html
+        quote: Amazon SageMaker AI automatically encrypts your data using server-side encryption with AWS Key Management Service keys (SSE-KMS) by default for the following features
+        checked: 2026-12-25
+
+  - mechanism: job_state_events
+    summary: SageMaker AI sends an event when a job or endpoint changes state.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/sagemaker/latest/dg/automating-sagemaker-with-eventbridge.html
+        quote: Events from SageMaker AI are delivered to EventBridge in near real time.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-sagemaker.html
+        quote: SageMaker AI sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: job_metrics
+    summary: SageMaker AI sends metrics and logs to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/sagemaker/latest/dg/monitoring-cloudwatch.html
+        quote: You can monitor Amazon SageMaker AI using Amazon CloudWatch, which collects raw data and processes it into readable, near real-time metrics.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to SageMaker AI.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/sagemaker/latest/dg/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for Amazon SageMaker AI as events.
+        checked: 2026-12-25

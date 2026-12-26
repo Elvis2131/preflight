@@ -1,0 +1,60 @@
+# What a VPC or a subnet sends by itself: flow logs. Any other arrow at a network is judged by its routes and firewalls.
+- from: aws_vpc
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs-s3.html
+  why: A flow log can write to a bucket.
+- from: aws_vpc
+  to: aws_service:cloudwatch
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs-cwl.html
+  why: A flow log can write to a log group.
+- from: aws_vpc
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs-firehose.html
+  why: A flow log can write to a Firehose stream.
+- from: aws_subnet
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs-s3.html
+  why: A flow log can write to a bucket.
+- from: aws_subnet
+  to: aws_service:cloudwatch
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs-cwl.html
+  why: A flow log can write to a log group.
+- from: aws_subnet
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs-firehose.html
+  why: A flow log can write to a Firehose stream.
+- from: aws_vpc
+  to: aws_s3_bucket
+  want: not_traffic
+  url: https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs-basics.html
+  why: Without a purpose the arrow says nothing about logs.
+- from: aws_vpc
+  to: aws_s3_bucket
+  purpose: request
+  want: not_traffic
+  url: https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs-basics.html
+  why: A flow log is not a request.
+- from: aws_vpc
+  to: aws_sqs_queue
+  purpose: log_or_export
+  want: not_traffic
+  url: https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs.html
+  why: A queue is not among the three places a flow log can go.
+- from: aws_s3_bucket
+  to: aws_vpc
+  purpose: log_or_export
+  want: not_traffic
+  url: https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs.html
+  why: Flow logs go to the bucket, not out of it.

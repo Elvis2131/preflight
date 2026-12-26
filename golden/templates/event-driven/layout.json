@@ -1,22 +1,56 @@
 {
-  "aws_route53_record.ingest": {
+  "aws_vpc.ingest": {
     "x": 0,
-    "y": 80
+    "y": 0,
+    "width": 340,
+    "height": 390
+  },
+  "aws_subnet.public_a": {
+    "x": 30,
+    "y": 50,
+    "width": 280,
+    "height": 145
+  },
+  "aws_subnet.public_b": {
+    "x": 30,
+    "y": 215,
+    "width": 280,
+    "height": 145
+  },
+  "aws_lb.ingest": {
+    "x": 50,
+    "y": 100
+  },
+  "aws_route53_record.ingest": {
+    "x": -260,
+    "y": 100
+  },
+  "aws_internet_gateway.ingest": {
+    "x": -260,
+    "y": 210
+  },
+  "aws_route_table.public": {
+    "x": -260,
+    "y": 320
+  },
+  "aws_security_group.lb": {
+    "x": -260,
+    "y": 430
   },
   "aws_lambda_function.producer": {
-    "x": 230,
-    "y": 80
+    "x": 400,
+    "y": 100
   },
   "aws_sqs_queue.jobs": {
-    "x": 460,
-    "y": 80
+    "x": 640,
+    "y": 100
   },
   "aws_lambda_function.consumer": {
-    "x": 690,
-    "y": 80
+    "x": 880,
+    "y": 100
   },
   "aws_dynamodb_table.results": {
-    "x": 920,
-    "y": 80
+    "x": 1120,
+    "y": 100
   }
 }

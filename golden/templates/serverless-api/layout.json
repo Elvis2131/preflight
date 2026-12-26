@@ -1,14 +1,48 @@
 {
-  "aws_route53_record.api": {
+  "aws_vpc.api": {
     "x": 0,
-    "y": 80
+    "y": 0,
+    "width": 340,
+    "height": 390
+  },
+  "aws_subnet.public_a": {
+    "x": 30,
+    "y": 50,
+    "width": 280,
+    "height": 145
+  },
+  "aws_subnet.public_b": {
+    "x": 30,
+    "y": 215,
+    "width": 280,
+    "height": 145
+  },
+  "aws_lb.api": {
+    "x": 50,
+    "y": 100
+  },
+  "aws_route53_record.api": {
+    "x": -260,
+    "y": 100
+  },
+  "aws_internet_gateway.api": {
+    "x": -260,
+    "y": 210
+  },
+  "aws_route_table.public": {
+    "x": -260,
+    "y": 320
+  },
+  "aws_security_group.lb": {
+    "x": -260,
+    "y": 430
   },
   "aws_lambda_function.handler": {
-    "x": 260,
-    "y": 80
+    "x": 400,
+    "y": 100
   },
   "aws_dynamodb_table.items": {
-    "x": 520,
-    "y": 80
+    "x": 640,
+    "y": 100
   }
 }

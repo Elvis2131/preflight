@@ -8,11 +8,99 @@
       "service_id": "aws_route53_record"
     },
     {
+      "id": "aws_vpc.orders",
+      "type": "network_boundary",
+      "label": "Orders VPC",
+      "capability": {},
+      "service_id": "aws_vpc",
+      "service_settings": {
+        "enable_dns_support": "true",
+        "enable_dns_hostnames": "true"
+      },
+      "cidr_block": "10.42.0.0/16"
+    },
+    {
+      "id": "aws_subnet.public_a",
+      "type": "network_boundary",
+      "label": "Public subnet A",
+      "capability": {
+        "map_public_ip_on_launch": "false"
+      },
+      "service_id": "aws_subnet",
+      "availability_zone": "eu-west-1a",
+      "cidr_block": "10.42.0.0/24"
+    },
+    {
+      "id": "aws_subnet.public_b",
+      "type": "network_boundary",
+      "label": "Public subnet B",
+      "capability": {
+        "map_public_ip_on_launch": "false"
+      },
+      "service_id": "aws_subnet",
+      "availability_zone": "eu-west-1b",
+      "cidr_block": "10.42.1.0/24"
+    },
+    {
+      "id": "aws_internet_gateway.orders",
+      "type": "network_boundary",
+      "label": "Internet gateway",
+      "capability": {},
+      "service_id": "aws_internet_gateway"
+    },
+    {
+      "id": "aws_route_table.public",
+      "type": "network_boundary",
+      "label": "Public route table",
+      "capability": {},
+      "service_id": "aws_route_table",
+      "routes": [
+        {
+          "destination_cidr": "0.0.0.0/0",
+          "target": "aws_internet_gateway.orders"
+        }
+      ]
+    },
+    {
+      "id": "aws_security_group.lb",
+      "type": "network_boundary",
+      "label": "LB security group",
+      "capability": {},
+      "service_id": "aws_security_group",
+      "security_group_rules": [
+        {
+          "direction": "ingress",
+          "protocol": "tcp",
+          "from_port": 443,
+          "to_port": 443,
+          "cidr_blocks": [
+            "0.0.0.0/0"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "aws_lb.orders",
+      "type": "load_balancer",
+      "label": "Load balancer",
+      "capability": {
+        "internal": "false"
+      },
+      "service_id": "aws_lb",
+      "sizing": {
+        "load_balancer_type": "application",
+        "region": "eu-west-1"
+      }
+    },
+    {
       "id": "aws_lambda_function.api",
       "type": "compute",
       "label": "Orders API",
       "capability": {},
-      "service_id": "aws_lambda_function"
+      "service_id": "aws_lambda_function",
+      "service_settings": {
+        "vpc_attached": "false"
+      }
     },
     {
       "id": "aws_sqs_queue.orders",
@@ -35,22 +123,89 @@
   ],
   "edges": [
     {
+      "id": "c-pub-a",
+      "type": "contained_in",
+      "from": "aws_subnet.public_a",
+      "to": "aws_vpc.orders"
+    },
+    {
+      "id": "c-pub-b",
+      "type": "contained_in",
+      "from": "aws_subnet.public_b",
+      "to": "aws_vpc.orders"
+    },
+    {
+      "id": "c-igw",
+      "type": "contained_in",
+      "from": "aws_internet_gateway.orders",
+      "to": "aws_vpc.orders"
+    },
+    {
+      "id": "c-rtpub",
+      "type": "contained_in",
+      "from": "aws_route_table.public",
+      "to": "aws_vpc.orders"
+    },
+    {
+      "id": "c-sg-lb",
+      "type": "contained_in",
+      "from": "aws_security_group.lb",
+      "to": "aws_vpc.orders"
+    },
+    {
+      "id": "c-lb-a",
+      "type": "contained_in",
+      "from": "aws_lb.orders",
+      "to": "aws_subnet.public_a"
+    },
+    {
+      "id": "c-lb-b",
+      "type": "contained_in",
+      "from": "aws_lb.orders",
+      "to": "aws_subnet.public_b"
+    },
+    {
+      "id": "a-pub-a",
+      "type": "depends_on",
+      "from": "aws_subnet.public_a",
+      "to": "aws_route_table.public"
+    },
+    {
+      "id": "a-pub-b",
+      "type": "depends_on",
+      "from": "aws_subnet.public_b",
+      "to": "aws_route_table.public"
+    },
+    {
+      "id": "sg-lb",
+      "type": "depends_on",
+      "from": "aws_lb.orders",
+      "to": "aws_security_group.lb"
+    },
+    {
       "id": "e0",
       "type": "routes_to",
       "from": "aws_route53_record.orders",
-      "to": "aws_lambda_function.api"
+      "to": "aws_lb.orders"
     },
     {
       "id": "e1",
       "type": "reads/writes",
       "from": "aws_lambda_function.api",
-      "to": "aws_sqs_queue.orders"
+      "to": "aws_sqs_queue.orders",
+      "purpose": "request"
     },
     {
       "id": "e2",
       "type": "reads/writes",
       "from": "aws_lambda_function.api",
       "to": "aws_dynamodb_table.orders"
+    },
+    {
+      "id": "e3",
+      "type": "routes_to",
+      "from": "aws_lb.orders",
+      "to": "aws_lambda_function.api"
     }
   ]
 }

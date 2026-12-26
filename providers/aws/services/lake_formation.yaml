@@ -1,0 +1,67 @@
+# AWS Lake Formation: decides who may read which tables of a data lake. The data does not pass through it. There are no
+# surveys. The files of Glue and EMR say how those two use it, and CloudTrail's own file says what it records of it.
+id: aws_service:lake-formation
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/lake-formation/latest/dg/what-is-lake-formation.html
+      quote: AWS Lake Formation helps you centrally govern, secure, and globally share data for analytics and machine learning.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The answer is a permission to read, not the data. A program of your own has to be registered first.
+    sources:
+      - url: https://docs.aws.amazon.com/lake-formation/latest/dg/api-overview.html
+        quote: After the metadata is retrieved, the query engine calls GetTemporaryGlueTableCredentials or GetTemporaryGluePartitionCredentials to get AWS credentials to retrieve data from the Amazon S3 location.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/lake-formation/latest/dg/how-vending-works.html
+        quote: Registers a third-party application to be able to call Lake Formation's credential vending API operations.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/lake-formation/latest/dg/privatelink.html
+        quote: Lake Formation supports making calls to all of its API actions from your VPC.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: query_permission
+    summary: Before Athena or Redshift reads a table of the data lake, it asks Lake Formation for access.
+    from: [aws_redshift_cluster, aws_service:athena]
+    maybe_also: []
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Only for tables whose place in S3 is registered with Lake Formation. The data then comes straight from S3.
+    conditions_for:
+      - ends: [aws_redshift_cluster]
+        conditions:
+          - Only for tables that Redshift reads in S3 through Redshift Spectrum.
+    sources:
+      - url: https://docs.aws.amazon.com/lake-formation/latest/dg/how-it-works.html
+        quote: A principal (user) submits a query or an ETL script to an integrated analytical engine such as Amazon Athena, AWS Glue, Amazon EMR, or Amazon Redshift Spectrum.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/lake-formation/latest/dg/how-it-works.html
+        quote: If the underlying data is registered with Lake Formation, the analytical engine requests Lake Formation to provide data access by granting temporary access.
+        checked: 2026-12-25
+
+  - mechanism: registered_location
+    summary: Lake Formation gives out access to the folders of a bucket that you register.
+    to: [aws_s3_bucket]
+    from: [aws_s3_bucket]
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Register the folder, with a role that may read it. Lake Formation does not read the files itself.
+    sources:
+      - url: https://docs.aws.amazon.com/lake-formation/latest/dg/how-vending-works.html
+        quote: Registers an Amazon S3 location with Lake Formation by providing an IAM role (used for vending credentials) that has appropriate permissions to access data within the Amazon S3 location
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/lake-formation/latest/dg/how-vending-works.html
+        quote: Lake Formation doesn't access the underlying data when vending credentials.
+        checked: 2026-12-25

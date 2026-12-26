@@ -1,0 +1,17 @@
+/* What is wrong with a part of the network: at its field in the settings, and as a small mark on its box. */
+.address-settings { margin: 12px 0; }
+.address-settings > .button-row { margin-top: 12px; }
+.address-settings :is(input, select) { width: 100%; box-sizing: border-box; font-size: 12px; }
+.address-settings :is(input, select)[aria-invalid="true"] { border-color: var(--danger-ink); }
+.address-settings select + input { margin-top: 6px; }
+
+.part-problems { list-style: none; margin: 8px 0 12px; padding: 0; display: grid; gap: 8px; }
+.part-problems > li { padding: 9px 10px; border-left: 3px solid var(--subtle); border-radius: 0 7px 7px 0; background: var(--surface-soft); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.part-problems > li[data-level="must_fix"] { border-left-color: var(--danger-ink); background: var(--danger-soft); }
+.part-problems strong { display: block; font-weight: 600; }
+.part-problems p { margin: 3px 0 0; color: var(--ink-secondary); font-size: 11px; }
+.part-problems .button-row { margin-top: 8px; }
+
+.part-mark { position: absolute; top: -9px; right: -9px; z-index: 1; display: grid; place-items: center; width: 18px; height: 18px; border: 2px solid var(--surface); border-radius: 50%; background: var(--danger-ink); color: var(--surface); font-size: 11px; font-weight: 700; line-height: 1; }
+/* A box that is selected has a handle in its corner. */
+.selected .part-mark { pointer-events: none; }

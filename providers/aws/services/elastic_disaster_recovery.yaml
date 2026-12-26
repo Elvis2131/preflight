@@ -1,0 +1,86 @@
+# AWS Elastic Disaster Recovery: keeps a copy of servers ready to start in another place. The copies are EBS volumes and
+# snapshots, which are in ebs.yaml.
+id: aws_service:elastic-disaster-recovery
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/drs/latest/userguide/what-is-drs.html
+      quote: Your data is replicated to a staging area subnet in your AWS account, in the AWS Region you select.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions:
+      - The caller needs permission to manage source servers and recoveries.
+    sources:
+      - url: https://docs.aws.amazon.com/drs/latest/APIReference/API_StartRecovery.html
+        quote: Launches Recovery Instances for the specified Source Servers.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: server_replication
+    summary: An agent on the server copies its disks to Elastic Disaster Recovery.
+    from: [aws_instance]
+    purpose: [replication]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Install the AWS Replication Agent on the server.
+      - The server must reach the replication servers in the staging subnet on TCP port 1500, and AWS on TCP port 443.
+    sources:
+      - url: https://docs.aws.amazon.com/drs/latest/userguide/adding-servers-from-aws-instances.html
+        quote: You can protect your EC2 instances using AWS Elastic Disaster Recovery (DRS) in the chosen AWS Region, by adding them to AWS DRS as source servers.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/drs/latest/userguide/Network-Requirements.html
+        quote: Each source server with an installed AWS Replication Agent continuously communicates with the AWS Elastic Disaster Recovery replication servers in the staging area subnet over TCP port 1500.
+        checked: 2026-12-25
+
+  - mechanism: recovery_launch
+    summary: Elastic Disaster Recovery starts servers from the copies.
+    to: [aws_instance]
+    covers_ends_because: Recovery instances are EC2 instances in your account.
+    purpose: [replication, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Start a recovery or a drill. The new servers run in the subnet named in the launch settings.
+    sources:
+      - url: https://docs.aws.amazon.com/drs/latest/userguide/failback-preparing-failover.html
+        quote: AWS Elastic Disaster Recovery helps you perform a failover by launching recovery instances in AWS.
+        checked: 2026-12-25
+
+  - mechanism: service_events
+    summary: Elastic Disaster Recovery sends an event when the state of a source server or a recovery changes.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-drs.html
+        quote: Elastic Disaster Recovery sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about source servers and recoveries to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about source servers and recoveries, not your data.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-drs.html
+        quote: Elastic Disaster Recovery sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25

@@ -121,6 +121,8 @@ func contains(ss []string, s string) bool {
 // both; either matching is sufficient (AWS itself does not require BOTH a CIDR and an
 // SG match on the same rule — a rule is one or the other, never a conjunction).
 func EvaluateDirectional(profile SGProfile, direction, sourceCIDR string, sourceSGIDs []string, protocol string, port int) SGDecision {
+	way := directionWord(direction)
+	var partly *SGRule // the first rule that covers part of the range; another may cover all of it
 	for i := range profile.Rules {
 		rule := profile.Rules[i]
 		if rule.Direction != direction {
@@ -132,27 +134,26 @@ func EvaluateDirectional(profile SGProfile, direction, sourceCIDR string, source
 		if rule.SourceSG != "" {
 			if contains(sourceSGIDs, rule.SourceSG) {
 				return SGDecision{Allowed: true, MatchedSG: matchedSGFor(profile, rule), MatchedRule: &rule,
-					Reason: "allowed by " + direction + " rule referencing security group " + rule.SourceSG}
+					Reason: "allowed by an " + way + " rule for security group " + rule.SourceSG}
 			}
 			continue
 		}
-		anyAmbiguous := false
 		for _, cidr := range rule.CIDRs {
 			match, ambiguous := cidrMatch(cidr, sourceCIDR)
 			if match {
 				return SGDecision{Allowed: true, MatchedSG: matchedSGFor(profile, rule), MatchedRule: &rule,
-					Reason: "allowed by " + direction + " rule for CIDR " + cidr}
+					Reason: "allowed by an " + way + " rule for " + cidr}
 			}
-			if ambiguous {
-				anyAmbiguous = true
+			if ambiguous && partly == nil {
+				partly = &rule
 			}
-		}
-		if anyAmbiguous {
-			return SGDecision{Allowed: false, NotAssessable: true, MatchedRule: &rule,
-				Reason: "not_assessable: source CIDR " + sourceCIDR + " partially overlaps a rule's CIDR range without being fully contained in it — cannot determine whether the real source address is covered"}
 		}
 	}
-	return SGDecision{Allowed: false, Reason: "no rule matched (implicit deny — AWS security groups support allow rules only)"}
+	if partly != nil {
+		return SGDecision{Allowed: false, NotAssessable: true, MatchedRule: partly,
+			Reason: "only part of " + sourceCIDR + " is covered by an " + way + " security group rule, so whether the real source address is covered is not known"}
+	}
+	return SGDecision{Allowed: false, Reason: "no " + way + " security group rule allows it"}
 }
 
 // matchedSGFor is a best-effort attribution of which attached SG actually owns the
@@ -181,7 +182,7 @@ func matchedSGFor(profile SGProfile, _ SGRule) string {
 func EvaluateConnection(initiator, responder SGProfile, initiatorCIDR, responderCIDR string, protocol string, port int) (allowed bool, initiatorDecision, responderDecision SGDecision) {
 	initiatorDecision = EvaluateDirectional(initiator, "egress", responderCIDR, responder.SGIDs, protocol, port)
 	if !initiatorDecision.Allowed {
-		return false, initiatorDecision, SGDecision{Reason: "not evaluated: initiator's own egress rules already deny this connection"}
+		return false, initiatorDecision, SGDecision{Reason: "not checked: the sender's own outbound rules already deny this connection"}
 	}
 	responderDecision = EvaluateDirectional(responder, "ingress", initiatorCIDR, initiator.SGIDs, protocol, port)
 	return responderDecision.Allowed, initiatorDecision, responderDecision

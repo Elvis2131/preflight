@@ -1,0 +1,92 @@
+# Research and Engineering Studio on AWS (RES): a portal where engineers start virtual desktops. It is not a service that
+# AWS runs. It is open source software that you install in your own account, on servers, functions and a load balancer that
+# are yours. AWS stopped developing it in 2026. A program on a desktop can call anything, so there are no surveys.
+id: aws_service:research-and-engineering-studio-on-aws
+
+runs_customer_code:
+  answer: true
+  conditions:
+    - &closing AWS made the last release in September 2026 and supports it until September 30, 2027. It gives no support to customers who started after September 29, 2026.
+    - The program runs on a virtual desktop in your VPC. The network and the role of the desktop must let the call out.
+  sources:
+    - url: https://docs.aws.amazon.com/res/latest/ug/overview.html
+      quote: Administrators can build their own application software stacks (using Amazon Machine Images or AMIs) and allow RES users to launch Windows or Linux virtual desktops, and enable access to project data through shared file systems.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/res/latest/ug/virtual-desktops.html
+      quote: Users can launch Amazon EC2 instances with their favorite tools and application pre-installed and configured.
+      checked: 2026-12-25
+    - &end_notice
+      url: https://docs.aws.amazon.com/res/latest/ug/res-end-of-support.html
+      quote: As of September 29, 2026, RES is no longer available for new adoption, and AWS does not provide support to customers who begin using it after this date.
+      checked: 2026-12-25
+    - &last_release
+      url: https://docs.aws.amazon.com/res/latest/ug/res-end-of-support.html
+      quote: The final release, 2026.09, is supported through September 30, 2027.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: https
+    conditions:
+      - *closing
+      - This is the portal, behind a load balancer. People have to sign in.
+    sources:
+      - url: https://docs.aws.amazon.com/res/latest/ug/features-and-benefits.html
+        quote: RES provides a web-based portal that administrators, researchers, and engineers can use to access and manage their research and engineering workspaces.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/res/latest/ug/architecture-overview.html
+        quote: AWS Certificate Manager (ACM) generates and stores a public certificate for the Application Load Balancer (ALB).
+        checked: 2026-12-25
+      - *end_notice
+      - *last_release
+
+connections:
+  - mechanism: shared_files
+    summary: The desktops of a project open shared files.
+    from: [aws_service:elastic-file-system, aws_service:fsx, aws_s3_bucket]
+    maybe_also: []
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - An administrator has to add the file system or bucket to the project.
+    conditions_for:
+      - ends: [aws_service:elastic-file-system, aws_s3_bucket]
+        conditions:
+          - Only for Linux desktops.
+      - ends: [aws_service:fsx]
+        conditions:
+          - Only FSx for NetApp ONTAP.
+    sources:
+      - url: https://docs.aws.amazon.com/res/latest/ug/features-and-benefits.html
+        quote: Supported storage services include Amazon Elastic File System for Linux desktops and Amazon FSx for NetApp ONTAP for Windows and Linux desktops.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/res/latest/ug/S3-buckets.html
+        quote: Research and Engineering Studio (RES) supports mounting Amazon S3 buckets to Linux Virtual Desktop Infrastructure (VDI) instances.
+        checked: 2026-12-25
+
+  - mechanism: portal_sign_in
+    summary: The portal checks who signs in with Cognito.
+    to: [aws_cognito_user_pool]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/res/latest/ug/architecture-overview.html
+        quote: Amazon Cognito integrates with your organization's Active Directory and user identities for permissions management.
+        checked: 2026-12-25
+
+  - mechanism: studio_logs
+    summary: The studio writes its own logs, and numbers about the desktops, to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/res/latest/ug/log-groups.html
+        quote: Research and Engineering Studio creates the following log groups in CloudWatch during installation.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/res/latest/ug/architecture-overview.html
+        quote: Amazon CloudWatch receives metrics from the eVDI components.
+        checked: 2026-12-25

@@ -10,12 +10,20 @@ export const STEP_STATUS_COPY: Record<ExportStep["status"], string> = {
 
 export function statusLine(v: ExportView): string {
   switch (v.status) {
-    case "needs_acknowledgement": return "Parts of your design cannot be generated yet and would not be in the repository.";
+    case "needs_acknowledgement": return "The repository would not hold all of your design. See what is missing first.";
     case "checking": return "Checking the repository before handing it over…";
     case "failed": return "A check failed, so nothing is exported. The failing step is below.";
     case "needs_unverified_acknowledgement": return "Every check that ran passed, but some could not run on this machine.";
     case "ready": return "The repository passed its checks.";
   }
+}
+
+// What the repository would lack, in two lists: components it leaves out, and components it holds that still need more.
+export function missingParts(v: ExportView): { title: string; parts: ExportView["omitted"] }[] {
+  return [
+    { title: "Not in the repository:", parts: v.omitted.filter((o) => !o.incomplete) },
+    { title: "In the repository, but still missing:", parts: v.omitted.filter((o) => o.incomplete) },
+  ].filter((list) => list.parts.length > 0);
 }
 
 // The one thing a person can do about a status that holds the export back.

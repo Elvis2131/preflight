@@ -22,8 +22,11 @@ import "fmt"
 const ConfigBlastSurfaceCap = 50
 
 // ConfigBlastSurfaceEntry names one real rule whose removal, alone, would break the
-// journey — exactly one of SGNodeID/SGRule or NACLNodeID/NACLRule is set.
+// journey — exactly one of SGNodeID/SGRule or NACLNodeID/NACLRule is set. PartOnly says that
+// the change does not certainly break the whole journey: its components run in several
+// subnets, and some of its traffic may still get through.
 type ConfigBlastSurfaceEntry struct {
+	PartOnly   bool
 	SGNodeID   string
 	SGRule     *SGRule
 	NACLNodeID string
@@ -67,10 +70,10 @@ func (c configRuleCandidate) key() string {
 // them, removed alone, would break the journey — j is evaluated against ir exactly
 // as ComputeJourneyFlow already would (killed may be nil, same as that function's own
 // parameter), so this reflects whatever fault state the caller has already applied.
-func ComputeConfigurationBlastSurface(ir *IR, j DeclaredJourney, killed map[string]bool) ConfigBlastSurfaceResult {
+func ComputeConfigurationBlastSurface(ir *IR, cat ServiceCatalogue, j DeclaredJourney, killed map[string]bool) ConfigBlastSurfaceResult {
 	result := ConfigBlastSurfaceResult{JourneyID: j.ID}
 
-	baseline := ComputeJourneyFlow(ir, j, killed)
+	baseline := ComputeJourneyFlow(ir, cat, j, killed)
 	if !baseline.Flows {
 		// Nothing to compute a blast surface FOR — the journey is already broken by
 		// something this fault-change search doesn't concern itself with (a killed
@@ -93,9 +96,8 @@ func ComputeConfigurationBlastSurface(ir *IR, j DeclaredJourney, killed map[stri
 				if !ok {
 					continue
 				}
-				raw := rawRuleMaps(node.RawAttributes["security_group_rules"])
-				for _, r := range raw {
-					rule := toSGRule(r)
+				rules, _ := readSGRules(node.RawAttributes["security_group_rules"])
+				for _, rule := range rules {
 					c := configRuleCandidate{sgNodeID: sgID, sgRule: &rule}
 					if !seen[c.key()] {
 						seen[c.key()] = true
@@ -103,7 +105,8 @@ func ComputeConfigurationBlastSurface(ir *IR, j DeclaredJourney, killed map[stri
 					}
 				}
 			}
-			if subnetID, ok := resolveSubnetID(ir, side); ok {
+			subnets, _ := trafficSubnets(ir, side)
+			for _, subnetID := range subnets {
 				if profile, ok := NACLProfileForSubnet(ir.Nodes, ir.Edges, subnetID); ok {
 					for _, r := range profile.Rules {
 						rule := r
@@ -135,9 +138,9 @@ func ComputeConfigurationBlastSurface(ir *IR, j DeclaredJourney, killed map[stri
 		if !ok {
 			continue // structurally shouldn't happen (the rule was just read off this same ir), but never guess
 		}
-		if flow := ComputeJourneyFlow(mutated, j, killed); !flow.Flows {
+		if flow := ComputeJourneyFlow(mutated, cat, j, killed); !flow.Flows {
 			result.BreakingChanges = append(result.BreakingChanges, ConfigBlastSurfaceEntry{
-				SGNodeID: c.sgNodeID, SGRule: c.sgRule, NACLNodeID: c.naclNodeID, NACLRule: c.naclRule,
+				SGNodeID: c.sgNodeID, SGRule: c.sgRule, NACLNodeID: c.naclNodeID, NACLRule: c.naclRule, PartOnly: flow.NotAssessable,
 			})
 		}
 	}

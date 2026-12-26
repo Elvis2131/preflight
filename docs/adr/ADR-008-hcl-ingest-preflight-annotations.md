@@ -142,3 +142,31 @@ credential chain. Resource code is identical for every destination.
 - Ingest needs per-field provenance (PC-11). Annotation-sourced values would then need
   their own provenance, not the node's.
 - A second generated-bundle schema version is needed. `schema` is the version switch.
+
+## Amendment 2026-12-25: service settings and connection purposes
+
+**Status:** Accepted. Extends §2 and §4. `schema` stays `"preflight-bundle/1"`: both keys are optional, a bundle
+written before them reads exactly as it did, and an older Preflight ignores them.
+
+The canvas can now state settings that change what a service connects to (`service_settings`) and why a
+connection exists (`purpose`). §1 still decides where each goes:
+
+- A setting a plain resource argument states is written as that argument (`engine`, `load_balancer_type`), never
+  also as an annotation. `vpc_attached = "true"` writes a real `vpc_config` block.
+- A setting no single argument states goes into the node's annotation as `settings`, a list of `{key, value}`. This
+  includes `vpc_attached`, because the subnets may be input variables, which ingest cannot read back. It is a list,
+  not a map, because a design may name a setting with a word Terraform reserves (`for`).
+- A connection's `purpose` goes into its annotation. Terraform has no argument for it.
+
+Reading them back:
+
+- A resource argument that can be read wins over the annotation.
+- If the argument is there but cannot be read, the annotation supplies the value, unless the annotation says the
+  argument is absent. Then the value is recorded as unreadable.
+- If the argument is absent and the annotation says it should be there, someone edited the bundle. AWS's documented
+  default for an absent argument is recorded, as `assumed`.
+- AWS's default is not recorded on an annotated node in any other case. The design did not state it, and the same
+  design must read the same whether it was drawn or exported and read back. This includes a value nobody can use,
+  such as `vpc_attached = "True"`: it comes back as it was written, never as `false`.
+- An unknown purpose is an error that names the connection, and a setting with no name is one that names the
+  resource. Neither is dropped or guessed.

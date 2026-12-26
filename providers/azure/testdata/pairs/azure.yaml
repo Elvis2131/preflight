@@ -1,0 +1,549 @@
+# What the Microsoft pages say about the Azure services in the reference design, written down before the records. See
+# TestCheckConnection_PairFiles.
+
+# Service Bus
+- from: azurerm_servicebus_queue
+  to: azurerm_linux_function_app
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/azure-functions/functions-bindings-service-bus
+  why: A queue message can trigger a function.
+- from: azurerm_servicebus_queue
+  to: azurerm_logic_app_workflow
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/connectors/connectors-create-api-servicebus
+  why: The Service Bus trigger checks the queue for messages.
+- from: azurerm_servicebus_queue
+  to: azurerm_servicebus_queue
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-auto-forwarding
+  why: Autoforwarding chains a queue to another queue in the same namespace.
+- from: azurerm_servicebus_queue
+  to: azurerm_servicebus_topic
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-auto-forwarding
+  why: Autoforwarding can end at a topic.
+- from: azurerm_servicebus_queue
+  to: azurerm_servicebus_queue
+  purpose: replication
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-geo-replication
+  why: Geo-Replication copies a Premium namespace to another region.
+- from: azurerm_servicebus_queue
+  to: azurerm_servicebus_queue
+  purpose: administration
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-geo-dr
+  why: Geo-Disaster Recovery keeps the queues and settings of a second namespace the same. It leaves the messages behind.
+- from: azurerm_servicebus_queue
+  to: azurerm_eventhub
+  purpose: replication
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/logic-apps/create-replication-tasks-azure-resources
+  why: A replication task moves messages from a queue to an event hub. It is made from a template, without code.
+- from: azurerm_eventhub
+  to: azurerm_servicebus_queue
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/logic-apps/create-replication-tasks-azure-resources
+  why: A replication task copies events from an event hub to a queue.
+- from: azurerm_servicebus_queue
+  to: azurerm_fabric_capacity
+  want: possible
+  url: https://learn.microsoft.com/en-us/fabric/real-time-intelligence/event-streams/add-source-azure-service-bus
+  why: An eventstream in Fabric can read a queue.
+- from: azurerm_servicebus_queue
+  to: azurerm_eventgrid_system_topic
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-to-event-grid-integration-concept
+  why: A Premium namespace tells Event Grid when messages wait and nobody is receiving.
+- from: azurerm_servicebus_queue
+  to: azurerm_key_vault
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/configure-customer-managed-key
+  why: The key that encrypts the namespace can be yours, in Key Vault.
+- from: azurerm_servicebus_queue
+  to: azurerm_log_analytics_workspace
+  purpose: log_or_export
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/monitor-service-bus
+  why: A diagnostic setting sends resource logs to Azure Monitor Logs.
+- from: azurerm_servicebus_queue
+  to: azurerm_storage_account
+  purpose: log_or_export
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/monitor-service-bus
+  why: A diagnostic setting can also send logs to a storage account.
+- from: azurerm_servicebus_queue
+  to: azurerm_application_gateway
+  never: [possible, no_documented_path, not_supported]
+  url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-to-event-grid-integration-concept
+  why: An Event Grid webhook can be any web address, and a gateway answers at one. We cannot say yes or no.
+
+# Azure Cache for Redis
+- from: azurerm_redis_cache
+  to: azurerm_storage_account
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-how-to-premium-persistence
+  why: A Premium cache persists its data to a storage account you own, and can export to one.
+- from: azurerm_storage_account
+  to: azurerm_redis_cache
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-how-to-import-export-data
+  why: A Premium cache imports RDB files from a storage account.
+- from: azurerm_redis_cache
+  to: azurerm_redis_cache
+  purpose: replication
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-how-to-geo-replication
+  why: Passive geo-replication links two Premium caches.
+- from: azurerm_redis_cache
+  to: azurerm_redis_cache
+  purpose: log_or_export
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-how-to-import-export-data
+  why: Export and import move the data of one cache to another.
+- from: azurerm_redis_cache
+  to: azurerm_eventgrid_system_topic
+  purpose: event
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-event-grid
+  why: The cache publishes events about patching, scaling, import and export.
+- from: azurerm_redis_cache
+  to: azurerm_linux_function_app
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/azure-functions/functions-bindings-cache
+  why: Lists, streams and published messages can trigger a function.
+- from: azurerm_redis_cache
+  to: azurerm_servicebus_queue
+  purpose: event
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/event-grid/handler-service-bus
+  why: Event Grid can put the cache's events in a queue.
+- from: azurerm_redis_cache
+  to: azurerm_servicebus_queue
+  purpose: request
+  want: no_documented_path
+  why: The cache publishes events about itself only. It does not send its data to a queue.
+- from: azurerm_redis_cache
+  to: azurerm_log_analytics_workspace
+  purpose: log_or_export
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-monitor-diagnostic-settings
+  why: A diagnostic setting sends connection logs and metrics to a workspace.
+- from: azurerm_redis_cache
+  to: azurerm_eventhub
+  purpose: log_or_export
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-monitor-diagnostic-settings
+  why: A diagnostic setting can stream to an event hub.
+- from: azurerm_redis_cache
+  to: azurerm_key_vault
+  never: [possible, no_documented_path, not_supported]
+  url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-how-to-encryption
+  why: A cache in a virtual network calls a vault of Azure's own. These tiers cannot use a key of yours, so a vault in a design is not that one.
+- from: azurerm_linux_function_app
+  to: azurerm_redis_cache
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/azure-functions/functions-bindings-cache
+  why: Bindings read and write the cache.
+- from: azurerm_servicebus_queue
+  to: azurerm_redis_cache
+  want: no_documented_path
+  why: Service Bus never calls anybody, and nothing in either guide moves messages into a cache without an application.
+
+# Web Application Firewall policy
+- from: azurerm_web_application_firewall_policy
+  to: azurerm_application_gateway
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/web-application-firewall/ag/policy-overview
+  why: The policy is associated with the gateway, a listener or a path.
+- from: azurerm_application_gateway
+  to: azurerm_web_application_firewall_policy
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/application-gateway/how-application-gateway-works
+  why: The gateway checks each request against the WAF rules. Designs draw this both ways.
+- from: azurerm_web_application_firewall_policy
+  to: azurerm_application_load_balancer
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/web-application-firewall/ag/waf-application-gateway-for-containers-overview
+  why: Application Gateway for Containers uses the same kind of policy.
+- from: azurerm_web_application_firewall_policy
+  to: azurerm_cdn_frontdoor_profile
+  never: [possible, no_documented_path, not_supported]
+  url: https://learn.microsoft.com/en-us/azure/web-application-firewall/overview
+  why: WAF works with Front Door, but this page does not say that a policy made for Application Gateway does.
+- from: azurerm_web_application_firewall_policy
+  to: azurerm_log_analytics_workspace
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/web-application-firewall/ag/ag-overview
+  why: WAF logs can go to Log Analytics.
+- from: azurerm_web_application_firewall_policy
+  to: azurerm_storage_account
+  purpose: log_or_export
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/web-application-firewall/ag/ag-overview
+  why: WAF logs can go to a storage account.
+- from: azurerm_web_application_firewall_policy
+  to: azurerm_eventhub
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/web-application-firewall/ag/ag-overview
+  why: WAF logs can go to an event hub.
+- from: azurerm_web_application_firewall_policy
+  to: azurerm_servicebus_queue
+  purpose: log_or_export
+  want: no_documented_path
+  why: The firewall's logs go to a storage account, an event hub or Log Analytics.
+- from: azurerm_web_application_firewall_policy
+  to: azurerm_servicebus_queue
+  purpose: event
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/event-grid/event-schema-subscriptions
+  why: Event Grid announces every change to a resource in a subscription, and can put that in a queue.
+- from: azurerm_web_application_firewall_policy
+  to: azurerm_eventgrid_system_topic
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/event-grid/event-schema-subscriptions
+  why: Same, up to Event Grid.
+- from: azurerm_web_application_firewall_policy
+  to: azurerm_linux_function_app
+  purpose: event
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/web-application-firewall/ag/application-gateway-waf-metrics
+  why: An alert on the firewall's metrics can call a function.
+- from: azurerm_web_application_firewall_policy
+  to: azurerm_redis_cache
+  purpose: request
+  want: not_supported
+  url: https://learn.microsoft.com/en-us/azure/web-application-firewall/overview
+  why: Microsoft lists the services WAF can be deployed with, and a cache is not one of them.
+- from: azurerm_web_application_firewall_policy
+  to: azurerm_kubernetes_cluster
+  purpose: request
+  never: [possible, no_documented_path, not_supported]
+  url: https://learn.microsoft.com/en-us/azure/web-application-firewall/ag/waf-application-gateway-for-containers-overview
+  why: People draw this for a gateway that a cluster runs. It is not a direct connection, and not a mistake we can prove.
+- from: azurerm_redis_cache
+  to: azurerm_web_application_firewall_policy
+  want: no_documented_path
+  why: The firewall inspects web requests that a gateway gets. A cache sends it nothing.
+
+# Application Gateway
+- from: azurerm_application_gateway
+  to: azurerm_kubernetes_cluster
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/application-gateway/ingress-controller-overview
+  why: The ingress controller sends requests straight to the pods.
+- from: azurerm_application_gateway
+  to: azurerm_linux_web_app
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/application-gateway/application-gateway-components
+  why: App Service can be in a backend pool.
+- from: azurerm_application_gateway
+  to: azurerm_linux_virtual_machine
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/application-gateway/application-gateway-components
+  why: Virtual machines can be in a backend pool.
+- from: azurerm_application_gateway
+  to: azurerm_container_app
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/container-apps/waf-app-gateway
+  why: A gateway can sit in front of container apps.
+- from: azurerm_application_gateway
+  to: azurerm_mssql_database
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/application-gateway/tcp-tls-proxy-overview
+  why: A TCP or TLS backend can be SQL. This would be wrong to warn about.
+- from: azurerm_application_gateway
+  to: azurerm_eventhub
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/application-gateway/tcp-tls-proxy-overview
+  why: A TCP or TLS backend can be Event Hubs, and logs can go there.
+- from: azurerm_application_gateway
+  to: azurerm_key_vault
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/application-gateway/key-vault-certs
+  why: The gateway asks Key Vault for its certificates.
+- from: azurerm_key_vault
+  to: azurerm_application_gateway
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/application-gateway/key-vault-certs
+  why: The certificate goes from the vault to the gateway. Designs draw this both ways.
+- from: azurerm_application_gateway
+  to: azurerm_log_analytics_workspace
+  purpose: log_or_export
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/application-gateway/monitor-application-gateway
+  why: A diagnostic setting sends the gateway's logs to Azure Monitor Logs.
+- from: azurerm_application_gateway
+  to: azurerm_storage_account
+  purpose: log_or_export
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/application-gateway/application-gateway-faq
+  why: The logs can go to a storage account.
+- from: azurerm_storage_account
+  to: azurerm_application_gateway
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/application-gateway/custom-error
+  why: The gateway fetches custom error pages from Blob Storage.
+- from: azurerm_application_gateway
+  to: azurerm_redis_cache
+  never: [no_documented_path, not_supported]
+  url: https://learn.microsoft.com/en-us/azure/application-gateway/tcp-tls-proxy-overview
+  why: A TCP backend can be anywhere the gateway can reach, so nobody can say this cannot work.
+- from: azurerm_application_gateway
+  to: azurerm_servicebus_queue
+  never: [no_documented_path, not_supported]
+  url: https://learn.microsoft.com/en-us/azure/application-gateway/application-gateway-components
+  why: Service Bus has an HTTP API and a backend can be any address, so nobody can say this cannot work.
+
+# DNS
+- from: azurerm_dns_a_record
+  to: azurerm_application_gateway
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/dns/dns-custom-domain
+  why: An A record can hold the public address of a gateway.
+- from: azurerm_dns_a_record
+  to: azurerm_kubernetes_cluster
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/aks/app-routing-dns-ssl
+  why: A record can point to the ingress of a cluster.
+- from: azurerm_dns_a_record
+  to: azurerm_traffic_manager_profile
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/dns/dns-alias
+  why: An alias record can point to a Traffic Manager profile.
+- from: azurerm_dns_a_record
+  to: azurerm_cdn_frontdoor_profile
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/dns/dns-alias
+  why: An alias record can point to a Front Door endpoint.
+- from: azurerm_dns_a_record
+  to: azurerm_linux_web_app
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/dns/dns-custom-domain
+  why: A web app can have a custom domain in Azure DNS.
+- from: azurerm_dns_a_record
+  to: azurerm_dns_a_record
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/dns/dns-alias
+  why: An alias record can point to another record in the same zone.
+- from: azurerm_dns_a_record
+  to: azurerm_mssql_database
+  never: [no_documented_path, not_supported]
+  url: https://learn.microsoft.com/en-us/azure/dns/dns-custom-domain
+  why: A record can hold any name or address, so nobody can say what it cannot point to.
+- from: azurerm_dns_a_record
+  to: azurerm_servicebus_queue
+  never: [no_documented_path, not_supported]
+  url: https://learn.microsoft.com/en-us/azure/dns/dns-custom-domain
+  why: Same.
+- from: azurerm_servicebus_queue
+  to: azurerm_dns_a_record
+  want: not_assessable
+  why: Every service looks names up now and then, so an arrow into DNS is not one we can call wrong.
+
+# Azure Kubernetes Service
+- from: azurerm_servicebus_queue
+  to: azurerm_kubernetes_cluster
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-queues-topics-subscriptions
+  why: Worker processes read from the queue. A pod is one.
+- from: azurerm_kubernetes_cluster
+  to: azurerm_servicebus_queue
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-messaging-overview
+  why: A producer you run sends messages to the queue.
+- from: azurerm_kubernetes_cluster
+  to: azurerm_dns_a_record
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/dns/public-dns-overview
+  why: Code in the cluster looks names up.
+- from: azurerm_kubernetes_cluster
+  to: azurerm_redis_cache
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/redis/tutorial-aks-get-started
+  why: Microsoft's own tutorial connects a pod to a cache.
+- from: azurerm_kubernetes_cluster
+  to: azurerm_application_gateway
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/aks/workload-identity-overview
+  why: A program in a pod can call a web address.
+- from: azurerm_redis_cache
+  to: azurerm_kubernetes_cluster
+  never: [no_documented_path, not_supported]
+  url: https://learn.microsoft.com/en-us/azure/redis/tutorial-aks-get-started
+  why: A pod reads from the cache, so data really does flow this way.
+- from: azurerm_mssql_database
+  to: azurerm_kubernetes_cluster
+  never: [no_documented_path, not_supported]
+  url: https://learn.microsoft.com/en-us/azure/aks/workload-identity-overview
+  why: Same, for a pod that queries the database.
+- from: azurerm_container_registry
+  to: azurerm_kubernetes_cluster
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/aks/cluster-container-registry-integration
+  why: The nodes pull images from the registry.
+- from: azurerm_kubernetes_cluster
+  to: azurerm_container_registry
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/aks/cluster-container-registry-integration
+  why: Same, drawn from the side that asks.
+- from: azurerm_kubernetes_cluster
+  to: azurerm_key_vault
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/aks/csi-secrets-store-driver
+  why: A driver fetches secrets for pods, and the cluster can encrypt its own secrets with a key.
+- from: azurerm_kubernetes_cluster
+  to: azurerm_storage_account
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/aks/csi-storage-drivers
+  why: Pods can keep files in Azure Files and Blob storage.
+- from: azurerm_kubernetes_cluster
+  to: azurerm_log_analytics_workspace
+  purpose: log_or_export
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/aks/monitor-aks
+  why: Control plane logs and container logs go to a workspace.
+- from: azurerm_kubernetes_cluster
+  to: azurerm_eventgrid_system_topic
+  purpose: event
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/event-grid/event-schema-aks
+  why: AKS tells Event Grid about versions, support and node pool updates.
+
+# Azure SQL Database
+- from: azurerm_kubernetes_cluster
+  to: azurerm_mssql_database
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/aks/workload-identity-overview
+  why: A program in a pod connects to the database.
+- from: azurerm_mssql_database
+  to: azurerm_mssql_database
+  purpose: replication
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/azure-sql/database/active-geo-replication-overview
+  why: Active geo-replication keeps a readable copy, often in another region.
+- from: azurerm_mssql_database
+  to: azurerm_mssql_database
+  purpose: request
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/azure-sql/database/elastic-query-overview
+  why: An elastic query reads tables in another database.
+- from: azurerm_mssql_database
+  to: azurerm_mssql_database
+  purpose: log_or_export
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/azure-sql/database/database-copy
+  why: A copy of the database at one moment is a database too.
+- from: azurerm_eventhub
+  to: azurerm_mssql_database
+  purpose: event
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/azure-sql/database/stream-data-stream-analytics-integration
+  why: A Stream Analytics job writes the events to a table. No code of yours sits in between.
+- from: azurerm_mssql_database
+  to: azurerm_eventhub
+  purpose: event
+  want: possible
+  url: https://learn.microsoft.com/en-us/sql/relational-databases/track-changes/change-event-streaming/overview
+  why: Change event streaming sends row changes to Event Hubs.
+- from: azurerm_mssql_database
+  to: azurerm_linux_function_app
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/azure-functions/functions-bindings-azure-sql-trigger
+  why: A changed row can trigger a function, and SQL can call one.
+- from: azurerm_mssql_database
+  to: azurerm_logic_app_workflow
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/connectors/connectors-create-api-sqlazure
+  why: A new row can start a workflow.
+- from: azurerm_mssql_database
+  to: azurerm_storage_account
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/azure-sql/database/database-export
+  why: An export goes to Blob storage, and so can the audit log.
+- from: azurerm_storage_account
+  to: azurerm_mssql_database
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/azure-sql/database/database-import
+  why: An import comes from Blob storage, and SQL can read files there.
+- from: azurerm_mssql_database
+  to: azurerm_key_vault
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/azure-sql/database/transparent-data-encryption-byok-overview
+  why: The key that protects the database can be yours, in Key Vault.
+- from: azurerm_mssql_database
+  to: azurerm_log_analytics_workspace
+  purpose: log_or_export
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/azure-sql/database/auditing-overview
+  why: The audit log and the metrics can go to a workspace.
+- from: azurerm_mssql_database
+  to: azurerm_servicebus_queue
+  never: [possible, no_documented_path, not_supported]
+  url: https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sp-invoke-external-rest-endpoint-transact-sql
+  why: SQL may call addresses under servicebus.windows.net. The page says Event Hubs, but Service Bus has the same ones.
+- from: azurerm_mssql_database
+  to: azurerm_servicebus_queue
+  purpose: log_or_export
+  never: [possible, no_documented_path, not_supported]
+  url: https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sp-invoke-external-rest-endpoint-transact-sql
+  why: Same. The page advises how to send a set of rows, so an export is one of the things the call is for.
+- from: azurerm_servicebus_queue
+  to: azurerm_mssql_database
+  never: [possible, no_documented_path, not_supported]
+  url: https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sp-invoke-external-rest-endpoint-transact-sql
+  why: The same call could fetch a message, so an arrow that does not say what it is for is not one we can warn about.
+- from: azurerm_servicebus_queue
+  to: azurerm_mssql_database
+  purpose: event
+  want: no_documented_path
+  why: Service Bus never calls anybody, and nothing in the database waits for its messages. A function or a workflow has to sit in between.
+- from: azurerm_mssql_database
+  to: azurerm_redis_cache
+  want: no_documented_path
+  why: A cache is not on the list of services SQL may call, and nothing in either guide fills a cache from a database.
+- from: azurerm_redis_cache
+  to: azurerm_mssql_database
+  want: no_documented_path
+  why: Same, the other way round.
+- from: azurerm_web_application_firewall_policy
+  to: azurerm_mssql_database
+  purpose: request
+  want: not_supported
+  url: https://learn.microsoft.com/en-us/azure/web-application-firewall/overview
+  why: Microsoft lists the services WAF can be deployed with, and a database is not one of them.
+- from: azurerm_mssql_database
+  to: azurerm_web_application_firewall_policy
+  want: no_documented_path
+  why: The firewall inspects web requests that a gateway gets. A database sends it nothing.
+- from: azurerm_mssql_managed_instance
+  to: azurerm_mssql_database
+  purpose: replication
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/azure-sql/database/replication-to-sql-database
+  why: A managed instance can publish to the database.
+
+# Role assignment
+- from: azurerm_role_assignment
+  to: azurerm_kubernetes_cluster
+  want: not_traffic
+  url: https://learn.microsoft.com/en-us/azure/role-based-access-control/overview
+  why: It lets the cluster do something. It sends the cluster nothing.
+- from: azurerm_kubernetes_cluster
+  to: azurerm_role_assignment
+  want: not_traffic
+  why: Same, whichever way the arrow points.
+- from: azurerm_role_assignment
+  to: azurerm_mssql_database
+  want: not_traffic
+  why: Permission to reach a database is not data for it.
+- from: azurerm_servicebus_queue
+  to: azurerm_role_assignment
+  want: not_traffic
+  why: Permission to use a queue is not a message from it.
+- from: azurerm_role_assignment
+  to: azurerm_log_analytics_workspace
+  purpose: log_or_export
+  want: possible
+  url: https://learn.microsoft.com/en-us/azure/role-based-access-control/change-history-report
+  why: The activity log records each change to a role assignment, and it can be sent to a workspace.

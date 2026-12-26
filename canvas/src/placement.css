@@ -1,0 +1,22 @@
+/* Boxes, what a drag would do, and the cards of the parts that a service uses. */
+.network-box-title { display: flex; align-items: center; gap: 6px; height: 18px; }
+.network-box-title + .network-box-title { height: 15px; }
+.network-box-name, .network-box-line { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.network-box-name { font-weight: 600; line-height: 18px; }
+.network-box-line { color: var(--muted); font-size: 11px; line-height: 15px; }
+.network-box-title > [data-testid="subnet-badge"] { margin-left: auto; }
+.network-box[data-drop="in"] { border: 2px solid var(--accent) !important; background: var(--accent-soft) !important; }
+.network-box[data-drop="out"] { border-color: var(--ink-secondary) !important; }
+.drop-hint { position: absolute; top: -13px; right: 10px; z-index: 1; max-width: calc(100% - 16px); padding: 3px 10px; border-radius: 999px; background: var(--ink); color: var(--surface); font-size: 12px; font-weight: 600; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.network-box[data-drop="out"] .drop-hint { background: var(--ink-secondary); }
+.node-place { color: var(--ink-secondary); }
+.part-card { position: relative; display: flex; align-items: center; gap: 8px; width: 180px; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-soft); color: var(--ink-secondary); font-size: 12px; line-height: 1.35; }
+.part-card[data-selected="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.part-card-name { font-weight: 600; overflow-wrap: anywhere; }
+.part-card-kind { color: var(--muted); font-size: 11px; }
+.part-card > .react-flow__handle, .network-box > .react-flow__handle { width: 8px; height: 8px; border: 2px solid var(--surface); background: var(--line-strong); }
+.network-box > .react-flow__handle { opacity: 0; transition: opacity 0.12s; }
+/* Only where an arrow can be drawn from them. */
+.react-flow__node:is(:hover, :focus-visible, .selected) > .network-box > .react-flow__handle.connectionindicator { opacity: 1; }
+.node-state-pill { position: absolute; top: -7px; right: 10px; padding: 1px 8px; border: 1px solid currentColor; border-radius: 999px; background: var(--surface); font-size: 11px; line-height: 1.5; }
+.network-box > .node-state-pill { top: auto; bottom: -10px; } /* its name and its badge stand at the top */

@@ -1,0 +1,37 @@
+# Named groups of services that several facts share. A group is a shorthand: the loader expands it, so a member
+# that should not be there is a wrong fact about every connection that uses the group.
+groups:
+  - name: load_balancer_targets
+    meaning: Servers and containers a load balancer can register as targets, by instance ID or by IP address.
+    members:
+      - aws_autoscaling_group
+      - aws_ecs_service
+      - aws_ecs_task_definition
+      - aws_eks_cluster
+      - aws_eks_fargate_profile
+      - aws_eks_node_group
+      - aws_instance
+      - aws_service:fargate
+  - name: event_rule_targets
+    meaning: The AWS services an EventBridge rule can send an event to directly.
+    members:
+      - aws_api_gateway_rest_api
+      - aws_batch_job_definition
+      - aws_ecs_service
+      - aws_ecs_task_definition
+      - aws_glue_job
+      - aws_kinesis_firehose_delivery_stream
+      - aws_kinesis_stream
+      - aws_lambda_function
+      - aws_redshift_cluster
+      - aws_service:appsync
+      - aws_service:cloudwatch
+      - aws_service:codebuild
+      - aws_service:codepipeline
+      - aws_service:ec2-image-builder
+      - aws_service:sagemaker-ai
+      - aws_service:systems-manager
+      - aws_service:systems-manager-incident-manager
+      - aws_sfn_state_machine
+      - aws_sns_topic
+      - aws_sqs_queue

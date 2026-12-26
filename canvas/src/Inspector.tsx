@@ -4,13 +4,20 @@ import type { CanvasNodeData, CanvasSecurityGroupRule, CanvasRoute, CanvasNACLRu
 import { SIZING_FIELDS, type SizingFieldDef } from "./sizingFields";
 import { resolveRegion, rowInRegion, REGION_PRICED_TYPES } from "./region";
 import { labelForService } from "./awsIcons";
-import { listPricingSnapshots, getPricingSnapshot, type PricingSnapshot, type ServiceCatalogEntry } from "./api";
+import { listPricingSnapshots, getPricingSnapshot, type PricingSnapshot } from "./api";
 import { ServiceMark } from "./ServiceMark";
 import { AppLinkPanel } from "./AppLinkPanel";
 import { WiringPanel } from "./WiringPanel";
 import { isLinkable } from "./appLink";
-import { awsOnlyCatalog, loadServiceCatalog } from "./awsCatalog";
-import { attachedResources, configurationSpecs, type ConfigurationSpec, type ServiceNode, type ServiceEdge } from "./serviceConfiguration";
+import { ServiceSettings } from "./ServiceSettings";
+import { AddressSettings } from "./AddressSettings";
+import { PartProblems } from "./PartProblems";
+import type { StatedSettings } from "./statedSettings";
+import { useServiceCatalog } from "./useServiceCatalog";
+import { EndpointsOfBox, VPCEndpointSettings, type EndpointActions } from "./VPCEndpointSettings";
+import { AvailabilityNote } from "./ServiceAvailabilityNote";
+import { NODE_TYPE_LABELS } from "./goldenVocabulary";
+import { attachedResources, outsideIn, settableSpecs, type ConfigurationSpec, type ServiceNode, type ServiceEdge } from "./serviceConfiguration";
 import { LOCAL_COVERAGE_COPY, LocalCoverageBadge, localCoverageOf } from "./LocalCoverageBadge";
 
 // SERVICE_FOR_INSTANCE_TYPE_KIND maps a SizingFieldDef's own instanceTypeKind to the
@@ -63,32 +70,6 @@ function usePricingSnapshot(): { snapshot: PricingSnapshot | null; loading: bool
   return { snapshot, loading };
 }
 
-// useServiceCatalog fetches the backend mappings once and merges them with the local
-// AWS catalog, so the design UI remains useful while the backend is being restarted.
-function useServiceCatalog(): { entries: ServiceCatalogEntry[]; loading: boolean } {
-  const [entries, setEntries] = useState<ServiceCatalogEntry[]>(awsOnlyCatalog([]));
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const list = await loadServiceCatalog();
-        if (!cancelled) setEntries(list);
-      } catch {
-        if (!cancelled) setEntries(awsOnlyCatalog([]));
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  return { entries, loading };
-}
-
 // instanceTypesFor lists the types the active snapshot can price — FILTERED BY THE RESOLVED
 // REGION (PC-110). With no resolved region it returns nothing: the architect must choose
 // one first, and the first of several declared regions is never assumed.
@@ -107,7 +88,7 @@ function instanceTypesFor(snapshot: PricingSnapshot | null, kind: SizingFieldDef
 const labelStyle: React.CSSProperties = { display: "block", fontSize: 11, fontWeight: 600, marginTop: 10, marginBottom: 2 };
 const inputStyle: React.CSSProperties = { width: "100%", fontSize: 12, padding: "4px 6px", boxSizing: "border-box" };
 
-const rowStyle: React.CSSProperties = { display: "flex", gap: 4, alignItems: "center", marginBottom: 4 };
+const rowStyle: React.CSSProperties = { display: "flex", gap: 8, alignItems: "center", marginBottom: 8 };
 
 // Rules are stated input on a real security-group resource, whether edited from
 // its canvas node or inline in an attached service's settings. The server evaluates
@@ -131,10 +112,9 @@ function SecurityGroupRulesEditor({
 
   return (
     <div style={{ marginTop: 10, paddingTop: 8, borderTop: "1px solid var(--line)" }} data-testid="security-group-rules-editor">
-      <label style={labelStyle}>Security group rules</label>
-      <p style={{ fontSize: 10, color: "var(--subtle)", margin: "0 0 4px" }}>
-        Set which traffic can enter or leave the attached services. Without rules,
-        the simulation cannot assess this security group.
+      <strong style={labelStyle}>Security group rules</strong>
+      <p style={{ fontSize: 11, color: "var(--subtle)", margin: "0 0 4px" }}>
+        Which traffic can enter or leave the services in this group. Without rules, Preflight can&apos;t check what it lets through.
       </p>
       {rules.map((r, i) => (
         <div key={i} style={{ marginBottom: 6, paddingBottom: 6, borderBottom: "1px dashed var(--line-strong)" }}>
@@ -143,12 +123,12 @@ function SecurityGroupRulesEditor({
               <option value="ingress">Inbound traffic</option>
               <option value="egress">Outbound traffic</option>
             </select>
-            <button aria-label={`Remove rule ${i + 1}`} onClick={() => removeRule(i)}>×</button>
+            <button className="icon-action quiet-action" aria-label={`Remove rule ${i + 1}`} onClick={() => removeRule(i)}>×</button>
           </div>
           <div style={rowStyle}>
             <input
               style={{ ...inputStyle, width: 60 }}
-              placeholder="protocol"
+              placeholder="tcp"
               aria-label="Protocol"
               value={r.protocol}
               onChange={(e) => updateRule(i, { protocol: e.target.value })}
@@ -173,7 +153,7 @@ function SecurityGroupRulesEditor({
           <input
             style={{ ...inputStyle, marginTop: 4 }}
             aria-label="Allowed IP ranges"
-            placeholder="cidr_blocks (comma-separated)"
+            placeholder="IP ranges, e.g. 10.0.0.0/16"
             value={(r.cidr_blocks ?? []).join(", ")}
             onChange={(e) => {
               const cidrs = e.target.value.split(",").map((c) => c.trim()).filter((c) => c !== "");
@@ -188,11 +168,11 @@ function SecurityGroupRulesEditor({
           >
             <option value="">Or choose a source security group…</option>
             {groups.map((group) => <option key={group.id} value={group.id}>{group.label}</option>)}
-            {r.source_security_group && !groups.some((group) => group.id === r.source_security_group) && <option value={r.source_security_group}>Unresolved group ({r.source_security_group})</option>}
+            {r.source_security_group && !groups.some((group) => group.id === r.source_security_group) && <option value={r.source_security_group}>{r.source_security_group} (not in this design)</option>}
           </select>
         </div>
       ))}
-      <button onClick={addRule}>+ rule</button>
+      <button onClick={addRule}>Add a rule</button>
     </div>
   );
 }
@@ -218,36 +198,36 @@ function RoutesEditor({
   };
   return (
     <div style={{ marginTop: 10, paddingTop: 8, borderTop: "1px solid var(--line)" }} data-testid="routes-editor">
-      <label style={labelStyle}>Routes</label>
-      <p style={{ fontSize: 10, color: "var(--subtle)", margin: "0 0 4px" }}>
-        Choose where traffic from the attached subnets goes. Add a destination range
-        and an internet or NAT gateway. Without a route table, routing stays unknown.
+      <strong style={labelStyle}>Routes</strong>
+      <p style={{ fontSize: 11, color: "var(--subtle)", margin: "0 0 4px" }}>
+        Where traffic that leaves the attached subnets goes: a range of addresses, and the internet or NAT gateway it is sent to.
       </p>
       {targets.length === 0 && (
-        <p style={{ fontSize: 10, color: "var(--warning-ink)", margin: "0 0 4px" }}>
-          No internet gateway or NAT gateway in this design to route to — add one (service aws_internet_gateway / aws_nat_gateway).
+        <p style={{ fontSize: 11, color: "var(--warning-ink)", margin: "0 0 4px" }}>
+          This design has no internet gateway or NAT gateway to send traffic to. Add one to the VPC first.
         </p>
       )}
       {routes.map((r, i) => (
-        <div key={i} style={{ ...rowStyle, marginBottom: 6 }}>
+        <div key={i} style={rowStyle}>
           <input
             style={{ ...inputStyle, width: 110 }}
-            placeholder="destination CIDR"
+            placeholder="0.0.0.0/0"
+            aria-label={`Destination range of route ${i + 1}`}
             value={r.destination_cidr}
             onChange={(e) => update(i, { destination_cidr: e.target.value })}
           />
-          <select style={inputStyle} value={r.target} onChange={(e) => update(i, { target: e.target.value })}>
-            <option value="">— target —</option>
+          <select style={inputStyle} aria-label={`Gateway of route ${i + 1}`} value={r.target} onChange={(e) => update(i, { target: e.target.value })}>
+            <option value="">Choose a gateway…</option>
             {targets.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.label}
               </option>
             ))}
           </select>
-          <button onClick={() => onChange(routes.filter((_, j) => j !== i))}>×</button>
+          <button className="icon-action quiet-action" aria-label={`Remove route ${i + 1}`} onClick={() => onChange(routes.filter((_, j) => j !== i))}>×</button>
         </div>
       ))}
-      <button onClick={() => onChange([...routes, { destination_cidr: "", target: targets[0]?.id ?? "" }])}>+ route</button>
+      <button onClick={() => onChange([...routes, { destination_cidr: "", target: targets[0]?.id ?? "" }])}>Add a route</button>
     </div>
   );
 }
@@ -263,12 +243,11 @@ function DefaultNACLNotice({ authored }: { authored: boolean }) {
   return (
     <div data-testid="default-nacl-notice" style={{ fontSize: 11, color: "var(--ink-secondary)", background: "var(--surface-soft)", borderRadius: 6, padding: 8, margin: "0 0 8px" }}>
       <strong>Default network ACL.</strong> A VPC comes with one. Every subnet in this VPC that you have <em>not</em> associated
-      with another network ACL uses it. Assign its VPC in the settings above so the engine knows
-      which VPC it belongs to; a VPC has one default.
+      with another network ACL uses it. Choose its VPC in the settings above. A VPC has one default.
       {authored ? (
-        <> The rules below <strong>replace</strong> AWS's default rules for those subnets.</>
+        <> The rules below <strong>replace</strong> AWS&apos;s default rules for those subnets.</>
       ) : (
-        <> No rules authored: the engine assumes AWS's default (rule 100 allows all traffic in and out), and says so wherever it relies on it.</>
+        <> It has no rules here, so Preflight takes AWS&apos;s default: rule 100 allows all traffic in and out. Every answer that rests on this says so.</>
       )}
     </div>
   );
@@ -290,10 +269,10 @@ function NACLRulesEditor({ rules, onChange }: { rules: CanvasNACLRule[]; onChang
   const nextNumber = rules.reduce((m, r) => Math.max(m, r.number), 0) + 10;
   return (
     <div style={{ marginTop: 10, paddingTop: 8, borderTop: "1px solid var(--line)" }} data-testid="nacl-editor">
-      <label style={labelStyle}>Network ACL rules</label>
-      <p style={{ fontSize: 10, color: "var(--subtle)", margin: "0 0 4px" }}>
-        Control traffic at the subnet boundary. Rules run from the lowest number;
-        the first match applies. Return traffic needs its own rule. Empty rules stay unknown.
+      <strong style={labelStyle}>Network ACL rules</strong>
+      <p style={{ fontSize: 11, color: "var(--subtle)", margin: "0 0 4px" }}>
+        Which traffic can cross the edge of the subnet. The lowest number that matches decides. Replies need a rule of their own.
+        Without rules, Preflight can&apos;t check it.
       </p>
       {rules.map((r, i) => (
         <div key={i} style={{ marginBottom: 6, paddingBottom: 6, borderBottom: "1px dashed var(--line-strong)" }}>
@@ -303,27 +282,29 @@ function NACLRulesEditor({ rules, onChange }: { rules: CanvasNACLRule[]; onChang
               type="number"
               min={NACL_RULE_NUMBER_MIN}
               max={NACL_RULE_NUMBER_MAX}
-              placeholder="#"
+              placeholder="100"
+              aria-label={`Number of rule ${i + 1}`}
               title={`Rule numbers ${NACL_RULE_NUMBER_MIN}-${NACL_RULE_NUMBER_MAX}`}
               value={r.number}
               onChange={(e) => update(i, { number: Number(e.target.value) })}
             />
-            <select style={inputStyle} value={r.direction} onChange={(e) => update(i, { direction: e.target.value as CanvasNACLRule["direction"] })}>
-              <option value="ingress">ingress</option>
-              <option value="egress">egress</option>
+            <select style={inputStyle} aria-label={`Direction of rule ${i + 1}`} value={r.direction} onChange={(e) => update(i, { direction: e.target.value as CanvasNACLRule["direction"] })}>
+              <option value="ingress">Inbound</option>
+              <option value="egress">Outbound</option>
             </select>
-            <select style={inputStyle} value={r.action} onChange={(e) => update(i, { action: e.target.value as CanvasNACLRule["action"] })}>
-              <option value="allow">allow</option>
-              <option value="deny">deny</option>
+            <select style={inputStyle} aria-label={`What rule ${i + 1} does`} value={r.action} onChange={(e) => update(i, { action: e.target.value as CanvasNACLRule["action"] })}>
+              <option value="allow">Allow</option>
+              <option value="deny">Deny</option>
             </select>
-            <button onClick={() => onChange(rules.filter((_, j) => j !== i))}>×</button>
+            <button className="icon-action quiet-action" aria-label={`Remove rule ${i + 1}`} onClick={() => onChange(rules.filter((_, j) => j !== i))}>×</button>
           </div>
           <div style={rowStyle}>
-            <input style={{ ...inputStyle, width: 60 }} placeholder="protocol" value={r.protocol} onChange={(e) => update(i, { protocol: e.target.value })} />
+            <input style={{ ...inputStyle, width: 60 }} placeholder="tcp" aria-label={`Protocol of rule ${i + 1}`} value={r.protocol} onChange={(e) => update(i, { protocol: e.target.value })} />
             <input
               style={{ ...inputStyle, width: 55 }}
               type="number"
               placeholder="from"
+              aria-label={`From port of rule ${i + 1}`}
               value={r.from_port ?? ""}
               onChange={(e) => update(i, { from_port: e.target.value === "" ? undefined : Number(e.target.value) })}
             />
@@ -331,22 +312,23 @@ function NACLRulesEditor({ rules, onChange }: { rules: CanvasNACLRule[]; onChang
               style={{ ...inputStyle, width: 55 }}
               type="number"
               placeholder="to"
+              aria-label={`To port of rule ${i + 1}`}
               value={r.to_port ?? ""}
               onChange={(e) => update(i, { to_port: e.target.value === "" ? undefined : Number(e.target.value) })}
             />
           </div>
-          <input style={{ ...inputStyle, marginTop: 4 }} placeholder="cidr_block (source for ingress, destination for egress)" value={r.cidr_block} onChange={(e) => update(i, { cidr_block: e.target.value })} />
+          <input style={{ ...inputStyle, marginTop: 4 }} placeholder="IP range, e.g. 0.0.0.0/0" aria-label={`IP range of rule ${i + 1}, ${r.direction === "ingress" ? "where it comes from" : "where it goes to"}`} value={r.cidr_block} onChange={(e) => update(i, { cidr_block: e.target.value })} />
         </div>
       ))}
       {rules.some((r) => !numberInRange(r.number)) && (
-        <p style={{ fontSize: 10, color: "var(--danger-ink)", margin: "0 0 4px" }}>
-          Rule numbers must be {NACL_RULE_NUMBER_MIN}-{NACL_RULE_NUMBER_MAX} (AWS reserves 32767-65535). The server rejects anything outside it.
+        <p style={{ fontSize: 11, color: "var(--danger-ink)", margin: "0 0 4px" }}>
+          A rule number has to be from {NACL_RULE_NUMBER_MIN} to {NACL_RULE_NUMBER_MAX}. AWS keeps the higher ones for itself.
         </p>
       )}
       <div style={{ fontSize: 11, color: "var(--muted)", margin: "4px 0 6px" }} data-testid="nacl-catchall">
-        <strong>*</strong> &nbsp;deny all &nbsp;— the engine's own final rule. Always present; it cannot be added, edited or deleted here.
+        <strong>Last rule:</strong> deny all. AWS adds it to every network ACL, and it can&apos;t be changed.
       </div>
-      <button onClick={() => onChange([...rules, { direction: "ingress", number: Math.min(nextNumber, NACL_RULE_NUMBER_MAX), protocol: "tcp", cidr_block: "", action: "allow" }])}>+ rule</button>
+      <button onClick={() => onChange([...rules, { direction: "ingress", number: Math.min(nextNumber, NACL_RULE_NUMBER_MAX), protocol: "tcp", cidr_block: "", action: "allow" }])}>Add a rule</button>
     </div>
   );
 }
@@ -362,15 +344,25 @@ interface ConfigurationEditorProps {
   routeTargets: Array<{ id: string; label: string }>;
   onRoutesChange: (nodeID: string, routes: CanvasRoute[]) => void;
   onNACLRulesChange: (nodeID: string, rules: CanvasNACLRule[]) => void;
+  onSettingsChange: (nodeID: string, settings: StatedSettings) => void;
 }
+
+// The server reads these from the subnet's routes.
+const SUBNET_WORDS: Record<NonNullable<CanvasNodeData["subnetFact"]>["visibility"], string> = {
+  public: "This is a public subnet: its routes lead to an internet gateway.",
+  private: "This is a private subnet: its routes do not lead to an internet gateway.",
+  isolated: "This is an isolated subnet: nothing in it reaches the internet, and nothing from there reaches it.",
+  not_assessable: "Public or private is not known yet: this subnet has no route table.",
+};
 
 const CONFIGURATION_GUIDES: Record<string, string> = {
   security_groups: "Rules that control traffic to and from this service.",
   iam_role: "The identity this service uses to access other AWS services.",
   subnets: "Choose the network locations where this service runs.",
-  vpc: "The private network that contains this subnet.",
+  vpc: "The private network it is in.",
   db_subnet_group: "A collection of subnets available to this database.",
   cache_subnet_group: "A collection of subnets available to this cache.",
+  route_tables: "The subnets that use these route tables reach the service through this endpoint.",
   route_table: "Destinations and gateways for traffic leaving this subnet.",
   network_acl: "Traffic rules applied at the subnet boundary.",
   internet_gateway: "The gateway connecting this VPC to the internet.",
@@ -381,23 +373,18 @@ function ResourceSettings({ node, ...props }: ConfigurationEditorProps & { node:
   return (
     <>
       <label className="setting-label">
-        Resource name
+        Name
         <input value={node.data.label} onChange={(e) => props.onRename(node.id, e.target.value)} />
       </label>
+      <PartProblems id={node.id} at="top" />
+      <ServiceSettings node={node} onChange={props.onSettingsChange} />
       {node.data.serviceID === "aws_security_group" && (
         <SecurityGroupRulesEditor rules={node.data.securityGroupRules ?? []} groups={props.nodes.filter((n) => n.data.serviceID === "aws_security_group").map((n) => ({ id: n.id, label: n.data.label }))} onChange={(rules) => props.onSecurityGroupRulesChange(node.id, rules)} />
       )}
       {(node.data.serviceID === "aws_vpc" || node.data.serviceID === "aws_subnet") && (
         <>
-          <label className="setting-label">CIDR block
-            <input placeholder="e.g. 10.0.1.0/24" value={node.data.cidrBlock ?? ""} onChange={(e) => props.onPlacementChange(node.id, { cidrBlock: e.target.value })} />
-          </label>
-          {node.data.serviceID === "aws_subnet" && (
-            <label className="setting-label">Availability Zone
-              <input placeholder="e.g. eu-west-1a" value={node.data.availabilityZone ?? ""} onChange={(e) => props.onPlacementChange(node.id, { availabilityZone: e.target.value })} />
-            </label>
-          )}
-          {node.data.subnetFact && <p className="setting-help">{node.data.subnetFact.visibility === "not_assessable" ? "Network visibility is unknown" : `Routing: ${node.data.subnetFact.visibility}`}.</p>}
+          <AddressSettings node={node} nodes={props.nodes} edges={props.edges} onChange={props.onPlacementChange} />
+          {node.data.subnetFact && <p className="setting-help">{SUBNET_WORDS[node.data.subnetFact.visibility]}</p>}
         </>
       )}
       {node.data.serviceID === "aws_route_table" && <RoutesEditor routes={node.data.routes ?? []} targets={props.routeTargets} onChange={(routes) => props.onRoutesChange(node.id, routes)} />}
@@ -412,7 +399,8 @@ function ServiceConfiguration({ node, ancestry = [], ...props }: ConfigurationEd
   const [expanded, setExpanded] = useState<string | null>(null);
   const [creating, setCreating] = useState<string | null>(null);
   const [name, setName] = useState("");
-  const specs = configurationSpecs(node);
+  const { entries } = useServiceCatalog();
+  const specs = settableSpecs(node, props.nodes, props.edges, outsideIn(entries));
   return (
     <div className="service-configuration">
       {specs.map((spec) => {
@@ -431,10 +419,10 @@ function ServiceConfiguration({ node, ancestry = [], ...props }: ConfigurationEd
                 <div className="attached-resource" key={resource.id}>
                   <div className="attached-resource-row">
                     <ServiceMark serviceID={resource.data.serviceID!} size={22} />
-                    <button className="resource-name" onClick={() => setExpanded(isOpen ? null : resource.id)} aria-expanded={isOpen} aria-label={`Edit ${resource.data.label}`}>
+                    <button className="resource-name quiet-action" title={resource.data.label} onClick={() => setExpanded(isOpen ? null : resource.id)} aria-expanded={isOpen} aria-label={`Edit ${resource.data.label}`}>
                       <span>{resource.data.label || labelForService(resource.data.serviceID!)}</span><span aria-hidden>{isOpen ? "⌃" : "⌄"}</span>
                     </button>
-                    <button className="remove-assignment" title="Remove assignment; keep the resource" aria-label={`Unassign ${resource.data.label}`} onClick={() => props.onAttach(node.id, spec, assignedIDs.filter((id) => id !== resource.id))}>×</button>
+                    <button className="icon-action quiet-action" title="Stop using it here. It stays in the design." aria-label={`Unassign ${resource.data.label}`} onClick={() => props.onAttach(node.id, spec, assignedIDs.filter((id) => id !== resource.id))}>×</button>
                   </div>
                   {isOpen && (
                     <div className="attached-resource-editor" data-testid="attached-resource-editor">
@@ -453,7 +441,7 @@ function ServiceConfiguration({ node, ancestry = [], ...props }: ConfigurationEd
                 <option value="">{assigned.length && !spec.multiple ? "Replace with existing…" : "Choose existing…"}</option>
                 {available.map((resource) => <option key={resource.id} value={resource.id}>{resource.data.label}</option>)}
               </select>
-              <button aria-label={`Create ${spec.label}`} aria-expanded={creating === spec.id} onClick={() => { setCreating(creating === spec.id ? null : spec.id); setName(""); }}>+ New</button>
+              <button aria-label={`+ New: ${spec.label}`} aria-expanded={creating === spec.id} onClick={() => { setCreating(creating === spec.id ? null : spec.id); setName(""); }}>+ New</button>
             </div>
             {creating === spec.id && (
               <form className="create-resource-form" onSubmit={(e) => {
@@ -463,8 +451,8 @@ function ServiceConfiguration({ node, ancestry = [], ...props }: ConfigurationEd
                 setCreating(null);
                 setName("");
               }}>
-                <label className="setting-label">Name<input autoFocus required placeholder={`Name this ${labelForService(spec.serviceID).toLowerCase()}`} value={name} onChange={(e) => setName(e.target.value)} /></label>
-                <div className="configuration-actions"><button type="submit" disabled={!name.trim()}>Create & assign</button><button type="button" onClick={() => setCreating(null)}>Cancel</button></div>
+                <label className="setting-label">Name<input autoFocus required placeholder={`Name of the ${labelForService(spec.serviceID)}`} value={name} onChange={(e) => setName(e.target.value)} /></label>
+                <div className="configuration-actions"><button type="submit" disabled={!name.trim()}>Create and use it</button><button type="button" onClick={() => setCreating(null)}>Cancel</button></div>
               </form>
             )}
           </section>
@@ -484,6 +472,8 @@ function ServiceConfiguration({ node, ancestry = [], ...props }: ConfigurationEd
 export function Inspector({
   node,
   onClose,
+  onDelete,
+  onDuplicate,
   onChange,
   onServiceChange,
   onSecurityGroupRulesChange,
@@ -498,12 +488,24 @@ export function Inspector({
   onAttach,
   onCreateResource,
   onAppLinkChange,
+  onSettingsChange,
+  onConnectTo,
+  connectable = [],
   canEdit = true,
+  capacity,
+  endpoints,
 }: ConfigurationEditorProps & {
+  // Drawing a connection without a mouse: the services it could go to.
+  onConnectTo?: (targetID: string) => void;
+  connectable?: { id: string; label: string }[];
+  capacity?: React.ReactNode; // what this service can handle, from the workload
+  endpoints?: EndpointActions;
   onAppLinkChange?: (nodeID: string, link: CanvasNodeData["appLink"]) => void;
   canEdit?: boolean;
   node: Node<CanvasNodeData>;
   onClose: () => void;
+  onDelete: () => void;
+  onDuplicate: () => void;
   onChange: (nodeID: string, sizing: Record<string, string>) => void;
   onServiceChange: (nodeID: string, serviceID: string) => void;
   onSecurityGroupRulesChange: (nodeID: string, rules: CanvasSecurityGroupRule[]) => void;
@@ -513,10 +515,16 @@ export function Inspector({
   onNACLRulesChange: (nodeID: string, rules: CanvasNACLRule[]) => void;
   workloadRegions: string[];
 }) {
-  const fields = SIZING_FIELDS[node.data.nodeType];
+  const isEndpoint = !!endpoints && node.data.serviceID === "aws_vpc_endpoint";
   const { snapshot, loading } = usePricingSnapshot();
-  const { entries: serviceEntries, loading: servicesLoading } = useServiceCatalog();
+  const { entries: serviceEntries, status: catalogStatus } = useServiceCatalog();
+  // A setting that is offered as a choice is not also asked for as free text.
+  const offered = serviceEntries.find((s) => s.resource_type === node.data.serviceID)?.settings ?? [];
   const sizing = node.data.sizing ?? {};
+  // A table or an API runs on no machine of yours, so there is no size to choose. One the design gives stays shown.
+  const outside = outsideIn(serviceEntries), sizes = SIZING_FIELDS[node.data.nodeType];
+  const noSize = !!sizes && outside(node);
+  const fields = sizes?.filter((f) => !noSize || sizing[f.key]);
 
   // Region (PC-110): resolved per component — its own region, else the workload's only when
   // it declares exactly one, else unresolved (the architect must choose; the component is
@@ -543,65 +551,56 @@ export function Inspector({
   };
 
   return (
-    <aside className="workspace-panel inspector-panel" style={{ width: 310, borderLeft: "1px solid var(--line)", padding: 16, overflowY: "auto" }}>
-      <div className="inspector-heading"><h2 style={{ fontSize: 14, margin: "0 0 4px" }}>Service settings</h2><button aria-label="Close service settings" onClick={onClose}>×</button></div>
+    <aside className="workspace-panel inspector-panel" onKeyDown={(e) => {
+      // Back to the card on the drawing, whose settings stay open.
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      document.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(node.id)}"]`)?.focus();
+    }} style={{ width: 310, borderLeft: "1px solid var(--line)", padding: 16, overflowY: "auto" }}>
+      <div className="inspector-heading"><h2 id="service-settings-title" tabIndex={-1} style={{ fontSize: 14, margin: "0 0 4px" }}>Service settings</h2><button className="icon-action quiet-action" aria-label="Close service settings" onClick={onClose}>×</button></div>
       <p style={{ fontSize: 11, color: "var(--muted)", margin: "0 0 8px" }}>
-        {node.data.label} <span style={{ color: "var(--subtle)" }}>({node.data.nodeType})</span>
+        {node.data.label} <span style={{ color: "var(--subtle)" }}>({NODE_TYPE_LABELS[node.data.nodeType]})</span>
       </p>
 
+      <PartProblems id={node.id} at="top" />
       <label className="setting-label">Name<input value={node.data.label} onChange={(e) => onRename(node.id, e.target.value)} /></label>
 
-      <label style={labelStyle}>
-        Service
-        {!servicesLoading && servicesForNodeType.length === 0 && (
-          <span style={{ fontWeight: 400, color: "var(--warning-ink)" }}> (no real service mapped to this node type yet)</span>
-        )}
-      </label>
-      <p style={{ fontSize: 10, color: "var(--subtle)", margin: "0 0 4px" }}>
-        Pick the AWS service this box represents. Without a service, the backend
-        cannot know the real capability level, so checks that depend on it stay
-        not_assessable.
-      </p>
-      {node.data.serviceID && (
-        <div style={{ display: "flex", alignItems: "center", gap: 6, margin: "0 0 4px", fontSize: 12 }}>
-          <ServiceMark serviceID={node.data.serviceID} size={24} />
-          <span>{labelForService(node.data.serviceID!)}</span>
-        </div>
+      {!isEndpoint && <label className="setting-label">Service
+        <select value={node.data.serviceID ?? ""} onChange={(e) => onServiceChange(node.id, e.target.value)}>
+          <option value="">Not chosen</option>
+          {servicesForNodeType.map((s) => <option key={s.resource_type} value={s.resource_type}>{labelForService(s.resource_type)}</option>)}
+          {node.data.serviceID && !servicesForNodeType.some((s) => s.resource_type === node.data.serviceID) && <option value={node.data.serviceID}>{labelForService(node.data.serviceID)}</option>}
+        </select>
+      </label>}
+      {!node.data.serviceID && catalogStatus !== "loading" && <p className="setting-help">Choose the AWS service this stands for. Without one, its connections can&apos;t be checked.</p>}
+
+      <AvailabilityNote availability={serviceEntries.find((s) => s.resource_type === node.data.serviceID)?.availability} />
+
+      {(node.data.serviceID === "aws_vpc" || node.data.serviceID === "aws_subnet") && (
+        <AddressSettings node={node} nodes={nodes} edges={edges} onChange={onPlacementChange} />
       )}
-      <select
-        style={inputStyle}
-        value={node.data.serviceID ?? ""}
-        onChange={(e) => onServiceChange(node.id, e.target.value)}
-      >
-        <option value="">— none selected —</option>
-        {servicesForNodeType.map((s) => (
-          <option key={s.resource_type} value={s.resource_type}>
-            {labelForService(s.resource_type)}
-          </option>
-        ))}
-      </select>
 
-      {(() => {
-        const level = localCoverageOf(serviceEntries.find((s) => s.resource_type === node.data.serviceID)?.local_coverage);
-        return level && (
-          <div className="local-coverage-note" data-testid="local-coverage-note">
-            <LocalCoverageBadge coverage={level} />
-            <span>{LOCAL_COVERAGE_COPY[level].help}</span>
-          </div>
-        );
-      })()}
+      {isEndpoint ? <VPCEndpointSettings node={node} endpoints={endpoints} onChange={onSettingsChange} /> : <ServiceSettings node={node} onChange={onSettingsChange} />}
 
-      {node.data.serviceID && serviceEntries.find((s) => s.resource_type === node.data.serviceID)?.capability_level === "UNMODELED" && (
+      {/* No arrow is drawn to an endpoint: it goes to the service, and the endpoint is on the way. */}
+      {onConnectTo && !isEndpoint && connectable.length > 0 && (
+        <label className="setting-label">Connect to
+          <select value="" onChange={(e) => { if (e.target.value) onConnectTo(e.target.value); }}>
+            <option value="">Choose a service…</option>
+            {connectable.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+          </select>
+        </label>
+      )}
+
+      {node.data.serviceID && catalogStatus !== "failed" && serviceEntries.find((s) => s.resource_type === node.data.serviceID)?.capability_level === "UNMODELED" && (
         <div className="guide-card compact" role="note">
-          Available for architecture design. Results use the core component model;
-          checks that require this service’s specific behaviour remain unknown.
+          Preflight does not know yet how this service behaves when something fails. Those answers will say “Couldn&apos;t check”.
         </div>
       )}
 
       {Object.keys(node.data.capability).some((key) => key.startsWith("design_")) && (
         <details className="architecture-notes" data-testid="architecture-notes">
           <summary>Architecture notes</summary>
-          <p className="setting-help">Template intent and deployment choices. These notes do not establish a simulation result.</p>
+          <p className="setting-help">Notes that came with the template. No check reads them.</p>
           {Object.entries(node.data.capability).filter(([key]) => key.startsWith("design_")).map(([key, value]) => {
             let formatted = value;
             try { formatted = JSON.stringify(JSON.parse(value), null, 2); } catch { /* Plain text notes remain plain text. */ }
@@ -610,39 +609,15 @@ export function Inspector({
         </details>
       )}
 
-      {configurationSpecs(node).length > 0 && (
+      {settableSpecs(node, nodes, edges, outside).length > 0 && (
         <>
-          <p className="configuration-intro">Manage access and network settings here. Click an assigned resource to edit its details.</p>
+          <p className="configuration-intro">Where this service runs, and who can reach it.</p>
           <ServiceConfiguration key={node.id} node={node} nodes={nodes} edges={edges} onRename={onRename} onAttach={onAttach} onCreateResource={onCreateResource}
-            onSecurityGroupRulesChange={onSecurityGroupRulesChange} onPlacementChange={onPlacementChange} routeTargets={routeTargets} onRoutesChange={onRoutesChange} onNACLRulesChange={onNACLRulesChange} />
+            onSecurityGroupRulesChange={onSecurityGroupRulesChange} onPlacementChange={onPlacementChange} routeTargets={routeTargets} onRoutesChange={onRoutesChange} onNACLRulesChange={onNACLRulesChange} onSettingsChange={onSettingsChange} />
         </>
       )}
 
-      {(node.data.serviceID === "aws_vpc" || node.data.serviceID === "aws_subnet") && (
-        <div data-testid="placement-editor">
-          <label style={labelStyle}>CIDR block</label>
-          <input
-            style={inputStyle}
-            placeholder="e.g. 10.0.1.0/24"
-            value={node.data.cidrBlock ?? ""}
-            onChange={(e) => onPlacementChange(node.id, { cidrBlock: e.target.value })}
-          />
-          {node.data.serviceID === "aws_subnet" && (
-            <>
-              <label style={labelStyle}>Availability Zone</label>
-              <input
-                style={inputStyle}
-                placeholder="e.g. eu-west-1a"
-                value={node.data.availabilityZone ?? ""}
-                onChange={(e) => onPlacementChange(node.id, { availabilityZone: e.target.value })}
-              />
-            </>
-          )}
-          <p style={{ fontSize: 11, color: "var(--muted)" }}>
-            Choose network placement in the settings above. Blank values stay unknown.
-          </p>
-        </div>
-      )}
+      {endpoints && (node.data.serviceID === "aws_vpc" || node.data.serviceID === "aws_subnet") && <EndpointsOfBox box={node} nodes={nodes} edges={edges} endpoints={endpoints} />}
 
       {node.data.serviceID === "aws_route_table" && (
         <RoutesEditor routes={node.data.routes ?? []} targets={routeTargets} onChange={(r) => onRoutesChange(node.id, r)} />
@@ -668,79 +643,71 @@ export function Inspector({
         <WiringPanel key={`wiring-${node.id}`} nodeID={node.id} nodes={nodes} edges={edges} link={node.data.appLink} editable={canEdit} onLinkChange={(l) => onAppLinkChange(node.id, l)} />
       )}
 
-      {!fields || fields.length === 0 ? (
-        <p style={{ fontSize: 11, color: "var(--subtle)" }}>
-          No cost-relevant sizing is modelled for this node type.
-        </p>
-      ) : (
-        <>
-          <p style={{ fontSize: 11, color: "var(--muted)" }}>
-            Size this service for cost estimates. Leave a field blank if you do not
-            know its value; the estimate will show that cost as unknown.
-          </p>
+      {capacity}
+
+      {noSize && !fields?.length && <section className="configuration-section"><h3>Cost</h3><p className="setting-help">Preflight has no prices for this service, so its cost stays unknown.</p></section>}
+      {!!fields?.length && (
+        <section className="configuration-section" data-testid="cost-settings">
+          <h3>Cost</h3>
+          <p className="setting-help">Used for the cost estimate. A cost you leave blank is shown as unknown.</p>
           {pricedByRegion && (
             <div data-testid="region-block">
-              <label style={labelStyle}>Region</label>
-              <input
-                style={inputStyle}
-                list="workload-regions"
-                placeholder={workloadRegions.length === 1 ? `blank = the workload's ${workloadRegions[0]}` : "e.g. eu-west-1"}
-                value={sizing["region"] ?? ""}
-                onChange={(e) => setField("region", e.target.value.trim())}
-              />
+              <label className="setting-label">Region
+                <input
+                  list="workload-regions"
+                  placeholder={workloadRegions.length === 1 ? `${workloadRegions[0]}, the region of the project` : "e.g. eu-west-1"}
+                  value={sizing["region"] ?? ""}
+                  onChange={(e) => setField("region", e.target.value.trim())}
+                />
+              </label>
               <datalist id="workload-regions">
                 {workloadRegions.map((r) => (
                   <option key={r} value={r} />
                 ))}
               </datalist>
-              <p style={{ fontSize: 10, margin: "2px 0 0", color: regionResolution.resolved ? "var(--muted)" : "var(--warning-ink)" }} data-testid="region-resolution">
-                {regionResolution.resolved
-                  ? `Priced in ${regionResolution.region} (${regionResolution.source === "component" ? "this component's own region" : "the workload's only declared region"}).`
-                  : `${regionResolution.reason}. Until you choose one this component is unpriced (cost_unknown) — never a guessed default.`}
-              </p>
+              {!regionResolution.resolved && <p className="setting-help" style={{ color: "var(--warning-ink)" }} data-testid="region-resolution">
+                {workloadRegions.length > 1 ? "The project has more than one region. Say which one this runs in to get a price." : "Say here or in the project details which region this runs in to get a price."}
+              </p>}
             </div>
           )}
-          {fields.map((f) => {
+          {fields.filter((f) => !offered.some((o) => o.sizing_field === f.key)).map((f) => {
             const value = sizing[f.key] ?? "";
             const types = f.instanceTypeKind ? instanceTypesFor(snapshot, f.instanceTypeKind, resolvedRegion) : [];
             const showPicker = f.instanceTypeKind && types.length > 0;
             return (
               <div key={f.key}>
-                <label style={labelStyle}>
-                  {f.label}
-                  {f.instanceTypeKind && !loading && !showPicker && (
-                    <span style={{ fontWeight: 400, color: "var(--warning-ink)" }}>
-                      {resolvedRegion === null && pricedByRegion
-                        ? " (unpriced — choose a region first)"
-                        : snapshot
-                          ? ` (unpriced — the active snapshot has no price for this in ${resolvedRegion ?? "any region"})`
-                          : " (unpriced — no active pricing snapshot)"}
-                    </span>
+                <label className="setting-label">{f.label}
+                  {showPicker ? (
+                    <select value={value} onChange={(e) => setField(f.key, e.target.value)}>
+                      <option value="">Not stated</option>
+                      {types.map((t) => <option key={t} value={t}>{t}</option>)}
+                      {value && !types.includes(value) && <option value={value}>{value} (no price)</option>}
+                    </select>
+                  ) : (
+                    <input type={f.kind === "int" ? "number" : "text"} value={value} onChange={(e) => setField(f.key, e.target.value)} placeholder={f.example} />
                   )}
                 </label>
-                {showPicker ? (
-                  <select style={inputStyle} value={value} onChange={(e) => setField(f.key, e.target.value)}>
-                    <option value="">— select —</option>
-                    {types.map((t) => (
-                      <option key={t} value={t}>
-                        {t}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <input
-                    style={inputStyle}
-                    type={f.kind === "int" ? "number" : "text"}
-                    value={value}
-                    onChange={(e) => setField(f.key, e.target.value)}
-                    placeholder={f.kind === "int" ? "e.g. 100" : "e.g. free text"}
-                  />
+                {f.instanceTypeKind && !loading && !showPicker && !(resolvedRegion === null && pricedByRegion) && (
+                  <p className="setting-help">Preflight has no prices for this{resolvedRegion ? ` in ${resolvedRegion}` : ""}, so its cost stays unknown.</p>
                 )}
               </div>
             );
           })}
-        </>
+        </section>
       )}
+      {(() => {
+        const level = localCoverageOf(serviceEntries.find((s) => s.resource_type === node.data.serviceID)?.local_coverage);
+        return level && (
+          <section className="configuration-section" data-testid="local-coverage-note">
+            <h3>On your machine <LocalCoverageBadge coverage={level} /></h3>
+            <p className="setting-help">{LOCAL_COVERAGE_COPY[level].help}</p>
+          </section>
+        );
+      })()}
+      {canEdit && <div className="button-row settings-actions">
+        <button onClick={onDuplicate}>Duplicate</button>
+        <button className="danger-action" onClick={onDelete}>Delete this service</button>
+      </div>}
     </aside>
   );
 }

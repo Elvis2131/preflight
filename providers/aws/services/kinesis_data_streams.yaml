@@ -1,0 +1,333 @@
+# Amazon Kinesis Data Streams. Other services and your code read the stream; since the "streaming tables and S3
+# delivery" feature, the stream can also deliver to S3 by itself. Lambda reading a stream is in lambda.yaml, and the
+# pipe to an event bus is in eventbridge.yaml.
+id: aws_kinesis_stream
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/streams/latest/dev/introduction.html
+      quote: You can use Amazon Kinesis Data Streams to collect and process large streams of data records in real time.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to write to the stream.
+    sources:
+      - url: https://docs.aws.amazon.com/kinesis/latest/APIReference/API_PutRecord.html
+        quote: Writes a single data record into an Amazon Kinesis data stream.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/kinesis/latest/APIReference/API_CreateStream.html
+        quote: A stream captures and transports data records that are continuously emitted from different data sources or producers.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: stream_consumer
+    summary: A program you run reads the stream, directly or through a queue on the stream.
+    to: ["runs:customer_code"]
+    maybe_also: []
+    covers_ends_because: The quotes are about applications, and the client library runs wherever your code runs.
+    purpose: [request, event, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - The program needs permission to read the stream.
+      - A queue needs a stream in on-demand mode.
+    sources:
+      - url: https://docs.aws.amazon.com/streams/latest/dev/building-consumers.html
+        quote: A stream consumer is an application that reads a Kinesis data stream directly and processes all the data in it.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/streams/latest/dev/queues-overview.html
+        quote: A queue delivers records from an On-demand stream to a queue consumer, the application that consumes the stream through the queue.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/streams/latest/dev/introduction.html
+        quote: push system and application logs and they are available for processing in seconds.
+        checked: 2026-12-25
+
+  - mechanism: s3_delivery
+    summary: The stream delivers its records to a bucket every few minutes, as objects or as an Iceberg table.
+    to: [aws_s3_bucket]
+    purpose: [event, log_or_export, replication]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The stream must be in on-demand mode, and you create the delivery yourself.
+      - The bucket must be in the same Region. For an Iceberg table it must also be in the same account.
+      - Records arrive after 5 to 15 minutes, and only those written after you create the delivery.
+    sources:
+      - url: https://docs.aws.amazon.com/streams/latest/dev/data-delivery-s3.html
+        quote: Amazon S3 general purpose delivery writes streaming data from a Amazon Kinesis Data Streams stream directly to a general purpose Amazon S3 bucket.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/streams/latest/dev/data-delivery.html
+        quote: These capabilities are supported for streams running in On-demand Advantage or On-demand Standard capacity mode.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/streams/latest/dev/data-delivery-st.html
+        quote: Streaming tables continuously delivers records from a Amazon Kinesis Data Streams stream into streaming tables on Apache Iceberg backed by Amazon S3 Tables.
+        checked: 2026-12-25
+
+  - mechanism: table_schema
+    summary: Delivery to an Iceberg table checks each record against a schema kept in Glue.
+    to: [aws_glue_job]
+    covers_ends_because: The schema registry is part of AWS Glue.
+    only_when_stated: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - This only looks up a schema. The records do not go to Glue.
+      - Only delivery to an Iceberg table does this. Register the schema in the Glue Schema Registry first.
+    sources:
+      - url: https://docs.aws.amazon.com/streams/latest/dev/data-delivery-st-about.html
+        quote: the delivery validates each record against the schema in AWS Glue Schema Registry and converts it to the Apache Iceberg table schema.
+        checked: 2026-12-25
+
+  - mechanism: firehose_source
+    summary: Firehose reads the stream and delivers the records.
+    to: [aws_kinesis_firehose_delivery_stream]
+    purpose: [event, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Choose the stream as the source when you create the Firehose stream.
+    sources:
+      - url: https://docs.aws.amazon.com/streams/latest/dev/kdf-consumer.html
+        quote: You can use a Firehose to read and process records from a Kinesis stream.
+        checked: 2026-12-25
+
+  - mechanism: flink_source
+    summary: A Flink application reads the stream.
+    to: [aws_kinesisanalyticsv2_application]
+    purpose: [event, request]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Write an application that reads the stream, and give it permission to do so.
+    sources:
+      - url: https://docs.aws.amazon.com/streams/latest/dev/kda-consumer.html
+        quote: You can use an Amazon Managed Service for Apache Flink application to process and analyze data in a Kinesis stream using SQL, Java, or Scala.
+        checked: 2026-12-25
+
+  - mechanism: emr_source
+    summary: A job on an EMR cluster reads the stream.
+    to: [aws_emr_cluster]
+    purpose: [event, request]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Run a job on the cluster that reads the stream.
+    sources:
+      - url: https://docs.aws.amazon.com/streams/latest/dev/using-other-services-emr.html
+        quote: Amazon EMR clusters can read and process Kinesis streams directly
+        checked: 2026-12-25
+
+  - mechanism: glue_source
+    summary: A Glue streaming job reads the stream.
+    to: [aws_glue_job]
+    purpose: [event]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Create a streaming job that reads the stream.
+    sources:
+      - url: https://docs.aws.amazon.com/streams/latest/dev/using-other-services-glue.html
+        quote: Using AWS Glue streaming ETL, you can create streaming extract, transform, and load (ETL) jobs that run continuously and consume data from Amazon Kinesis Data Streams.
+        checked: 2026-12-25
+
+  - mechanism: redshift_source
+    summary: Redshift loads records from the stream as they arrive.
+    to: [aws_redshift_cluster]
+    purpose: [event, log_or_export, replication]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Create a materialized view in Redshift that reads the stream.
+    sources:
+      - url: https://docs.aws.amazon.com/streams/latest/dev/using-other-services-redshift.html
+        quote: Amazon Redshift supports streaming ingestion from Amazon Kinesis Data Streams.
+        checked: 2026-12-25
+
+  - mechanism: bucket_event_rule
+    summary: An EventBridge rule puts the bucket's events on the stream.
+    from: [aws_s3_bucket]
+    covers_ends_because: The first quote is about S3 events. The second page lists a Kinesis stream directly under the quoted sentence.
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on EventBridge for the bucket, and create a rule with the stream as its target.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/EventBridge.html
+        quote: You can use EventBridge rules to route events to additional targets.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: pipe_to_target
+    summary: An EventBridge pipe reads the stream and passes each record to the target.
+    to:
+      - aws_api_gateway_rest_api
+      - aws_batch_job_definition
+      - aws_ecs_service
+      - aws_ecs_task_definition
+      - aws_kinesis_stream
+      - "aws_service:sagemaker-ai"
+      - aws_sfn_state_machine
+      - aws_sns_topic
+      - aws_sqs_queue
+    covers_ends_because: The first page lists these targets directly under the quoted words.
+    purpose: [request, event, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an EventBridge pipe with the stream as its source and the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The pipe starts a separate task. It does not reach a service that is already running.
+      - ends: [aws_sns_topic]
+        conditions:
+          - The topic must be a standard one, not FIFO.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-target.html
+        quote: You can configure the following targets when setting up a pipe in EventBridge
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-kinesis.html
+        quote: You can use EventBridge Pipes to receive records in a Kinesis data stream.
+        checked: 2026-12-25
+
+  - mechanism: pipe_to_web_address
+    summary: An EventBridge pipe reads the stream and sends each record to a web address you choose.
+    to:
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - "group:load_balancer_targets"
+    maybe_also: ["accepts:https", "runs:customer_code"]
+    covers_ends_because: A program on a server or in a container can answer at a web address. The third quote names an application behind a load balancer.
+    only_when_stated: [request, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an EventBridge pipe with the stream as its source and an API destination as its target.
+      - The address must use HTTPS, with a certificate that is publicly trusted, and answer within 5 seconds.
+      - A private address needs a VPC Lattice resource configuration.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-kinesis.html
+        quote: You can use EventBridge Pipes to receive records in a Kinesis data stream.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-api-destinations.html
+        quote: EventBridge API destinations are HTTPS endpoints. You can invoke one as the target of an event bus rule or pipe
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html
+        quote: you can create a connection to access an HTTPS-based application behind an Amazon Elastic Load Balancer
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: The stream uses a KMS key to encrypt its records.
+    to: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on encryption for the stream.
+      - A stream that uses the AWS managed key cannot deliver to S3. Use a key you manage.
+    sources:
+      - url: https://docs.aws.amazon.com/streams/latest/dev/what-is-sse.html
+        quote: automatically encrypts data before it's at rest by using an AWS KMS customer master key (CMK) you specify.
+        checked: 2026-12-25
+
+  - mechanism: stream_metrics
+    summary: Kinesis sends stream metrics to CloudWatch every minute.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/streams/latest/dev/monitoring-with-cloudwatch.html
+        quote: Stream metrics and shard-level metrics that you configure are automatically collected and pushed to CloudWatch every minute.
+        checked: 2026-12-25
+
+  - mechanism: delivery_logs
+    summary: Delivery to S3 writes its errors to CloudWatch Logs.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on logging for the delivery.
+    sources:
+      - url: https://docs.aws.amazon.com/streams/latest/dev/data-delivery-monitoring.html
+        quote: Each delivery can publish detailed logs to CloudWatch Logs for debugging and operational visibility.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to the stream.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/streams/latest/dev/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for Kinesis Data Streams as events.
+        checked: 2026-12-25
+
+outbound_survey:
+  checked: 2026-12-25
+  fix: Put a function, a Firehose stream or a program that reads the stream between them.
+  covers:
+    requests:
+      found: [stream_consumer, table_schema, encryption_key, pipe_to_target, pipe_to_web_address]
+      sources:
+        - url: https://docs.aws.amazon.com/streams/latest/dev/introduction.html
+          quote: You can use Amazon Kinesis Data Streams to collect and process large streams of data records in real time.
+          checked: 2026-12-25
+        - url: https://docs.aws.amazon.com/streams/latest/dev/data-delivery-security.html
+          quote: For the specific AWS KMS permissions the service execution role needs to use a customer managed key, see IAM permissions for data delivery.
+          checked: 2026-12-25
+    logs:
+      found: [stream_metrics, delivery_logs, api_call_audit]
+      sources:
+        - url: https://docs.aws.amazon.com/streams/latest/dev/monitoring.html
+          quote: You can monitor your data streams in Amazon Kinesis Data Streams using the following features
+          checked: 2026-12-25
+    events:
+      found: [firehose_source, flink_source, emr_source, glue_source, redshift_source, pipe_to_target, pipe_to_web_address]
+      sources:
+        - url: https://docs.aws.amazon.com/streams/latest/dev/building-consumers.html
+          quote: You can also develop consumers using other AWS services such as AWS Lambda, Amazon Managed Service for Apache Flink, and Amazon Data Firehose.
+          checked: 2026-12-25
+        - url: https://docs.aws.amazon.com/streams/latest/dev/using-other-services-read.html
+          quote: The following AWS services can directly integrate with Amazon Kinesis Data Streams to read data from Kinesis data streams.
+          checked: 2026-12-25
+    notifications:
+      found: []
+      sources:
+        - url: https://docs.aws.amazon.com/streams/latest/dev/queues-monitoring.html
+          quote: When you consume records from a stream with a queue, Kinesis Data Streams sends metrics for the queue to CloudWatch every minute
+          checked: 2026-12-25
+    backup_export:
+      found: [s3_delivery]
+      sources:
+        - url: https://docs.aws.amazon.com/streams/latest/dev/data-delivery.html
+          quote: you can deliver streaming data from your Kinesis data streams to two destination types
+          checked: 2026-12-25
+    ml:
+      found: []
+      sources:
+        - url: https://docs.aws.amazon.com/streams/latest/dev/building-consumers.html
+          quote: Kinesis Data Streams supports integrations with other AWS services such as Amazon EMR, Amazon EventBridge, AWS Glue, and Amazon Redshift.
+          checked: 2026-12-25
+
+inbound_survey:
+  checked: 2026-12-25
+  found: [bucket_event_rule]
+  sources:
+    - url: https://docs.aws.amazon.com/streams/latest/dev/using-other-services.html
+      quote: The following AWS services can integrate directly with Amazon Kinesis Data Streams to write data to Kinesis data streams.
+      checked: 2026-12-25

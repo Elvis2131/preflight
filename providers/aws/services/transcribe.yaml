@@ -1,0 +1,122 @@
+# Amazon Transcribe turns speech into text, from a file in a bucket or from a live stream. Any program with permission
+# can ask it, so there are no surveys here.
+id: aws_service:transcribe
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/transcribe/latest/dg/what-is.html
+      quote: Amazon Transcribe is an automatic speech recognition service that uses machine learning models to convert audio to text.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to call the API.
+      - A live stream over WebSockets uses port 8443. Let that port out too.
+    sources:
+      - url: https://docs.aws.amazon.com/transcribe/latest/dg/what-is.html
+        quote: You can transcribe media in real time (streaming) or you can transcribe media files located in an Amazon S3 bucket (batch).
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/transcribe/latest/dg/streaming-setting-up.html
+        quote: 'Host: transcribestreaming.us-west-2.amazonaws.com:8443 Connection: Upgrade Upgrade: websocket'
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/transcribe/latest/dg/monitoring-transcribe-cloud-trail.html
+        quote: CloudTrail captures all API calls for Amazon Transcribe
+        checked: 2026-12-25
+
+connections:
+  - mechanism: job_input
+    summary: Transcribe reads the recording from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Your program starts the job and names the file. A new file in the bucket does not start it by itself.
+    sources:
+      - url: https://docs.aws.amazon.com/transcribe/latest/dg/how-input.html
+        quote: If you're transcribing media files stored in an Amazon S3 bucket, you're performing batch transcriptions.
+        checked: 2026-12-25
+
+  - mechanism: job_output
+    summary: Transcribe writes the transcript to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Name the bucket when you start the job, and let Transcribe write to it.
+    sources:
+      - url: https://docs.aws.amazon.com/transcribe/latest/dg/how-input.html
+        quote: You can choose to save your transcript in your own Amazon S3 bucket, or have Amazon Transcribe use a secure default bucket.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: Transcribe encrypts transcripts and custom vocabularies with your KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the key when you start the job.
+    sources:
+      - url: https://docs.aws.amazon.com/transcribe/latest/dg/data-encryption.html
+        quote: When you use the StartTranscriptionJob operation, you can specify your own KMS key to encrypt the output from a transcription job.
+        checked: 2026-12-25
+
+  - mechanism: job_state_events
+    summary: Transcribe sends an event when a transcription job changes state.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-transcribe.html
+        quote: Amazon Transcribe sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/transcribe/latest/dg/monitoring-events.html
+        quote: With Amazon EventBridge, you can respond to state changes in your Amazon Transcribe jobs by initiating events in other AWS services.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about transcription jobs to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The last page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about jobs, such as a job that ends, not the transcript.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-transcribe.html
+        quote: Amazon Transcribe sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/transcribe/latest/dg/monitoring-events.html
+        quote: With Amazon EventBridge, you can respond to state changes in your Amazon Transcribe jobs by initiating events in other AWS services.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: usage_metrics
+    summary: Transcribe sends metrics to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/transcribe/latest/dg/monitoring-cloudwatch.html
+        quote: You can monitor Amazon Transcribe using CloudWatch, which collects raw data and processes it into readable, near real-time metrics.
+        checked: 2026-12-25

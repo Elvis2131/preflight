@@ -1,0 +1,58 @@
+# AWS Launch Wizard sets up applications such as SQL Server on servers of the customer. Creating them is not a connection
+# to them. No survey: only what its pages say it reports or creates with is here.
+id: aws_service:launch-wizard
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/launchwizard/latest/userguide/launch-wizard-sql.html
+      quote: AWS Launch Wizard is a service that guides you through the sizing, configuration, and deployment of Microsoft SQL Server applications on AWS
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/launchwizard/latest/userguide/logging-using-cloudtrail.html
+        quote: The calls captured include calls from the AWS Management Console and code calls to the AWS Launch Wizard API operations.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: wizard_stack
+    summary: Launch Wizard creates the application as a CloudFormation stack.
+    to: [aws_service:cloudformation]
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/launchwizard/latest/userguide/launch-wizard-sql.html
+        quote: Launch Wizard creates a CloudFormation stack that can be reused to customize and replicate your infrastructure in multiple environments.
+        checked: 2026-12-25
+
+  - mechanism: wizard_notice
+    summary: Launch Wizard tells an SNS topic the state of a deployment.
+    to: [aws_sns_topic]
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are notices about setting up the application. Choose the topic when you deploy.
+    sources:
+      - url: https://docs.aws.amazon.com/launchwizard/latest/userguide/launch-wizard-sql.html
+        quote: You can provide an SNS topic so that Launch Wizard will send you notifications and alerts about the status of a deployment.
+        checked: 2026-12-25
+
+  - mechanism: wizard_api_events
+    summary: EventBridge learns from CloudTrail that somebody called Launch Wizard.
+    to: [aws_cloudwatch_event_bus]
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about calls to its API, not events of your application. CloudTrail must record them.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-launchwizard.html
+        quote: Launch Wizard sends service events to EventBridge via AWS CloudTrail.
+        checked: 2026-12-25

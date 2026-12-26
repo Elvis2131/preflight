@@ -47,8 +47,8 @@ export function FaultTester({ sessionID, apps, hypothesis, onDone }: {
   const entries = (catalog?.faults ?? []).filter((f) => !kinds || kinds.includes(f.kind));
   const res = report?.result;
   return (
-    <div data-testid="fault-tester" style={{ fontSize: 12, display: "grid", gap: 4, marginTop: 6 }}>
-      <span style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+    <div data-testid="fault-tester" style={{ fontSize: 12, display: "grid", gap: 8, marginTop: 6 }}>
+      <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {!hypothesis && (
           <select aria-label="App" data-testid="fault-app" value={node} onChange={(e) => setNode(e.target.value)}>
             {apps.map((a) => <option key={a.id} value={a.id}>{a.label || a.id}</option>)}
@@ -61,7 +61,7 @@ export function FaultTester({ sessionID, apps, hypothesis, onDone }: {
           <label key={p}>{PARAM_LABEL[p]} <input data-testid={`fault-param-${p}`} style={{ width: 70 }} value={values[p] ?? ""} onChange={(e) => setValues({ ...values, [p]: e.target.value })} /></label>
         ))}
       </span>
-      <span style={{ display: "flex", gap: 6 }}>
+      <span style={{ display: "flex", gap: 8 }}>
         <select aria-label="Method" data-testid="fault-request-method" value={form.method} onChange={(e) => setForm({ ...form, method: e.target.value })}>{METHODS.map((m) => <option key={m}>{m}</option>)}</select>
         <input aria-label="Path" data-testid="fault-request-path" value={form.path} onChange={(e) => setForm({ ...form, path: e.target.value })} style={{ flex: 1 }} />
         <input aria-label="Port inside the container" data-testid="fault-request-port" value={form.port} onChange={(e) => setForm({ ...form, port: e.target.value })} style={{ width: 60 }} />

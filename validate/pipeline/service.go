@@ -316,9 +316,14 @@ func (s *Service) Handler() http.Handler {
 		}
 	}
 	writeJSON := func(w http.ResponseWriter, code int, v any) {
+		b, err := json.Marshal(v)
+		if err != nil { // never a success status with an empty body
+			http.Error(w, "the result could not be sent: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(code)
-		_ = json.NewEncoder(w).Encode(v)
+		_, _ = w.Write(append(b, '\n'))
 	}
 	mux.HandleFunc("PUT /v1/local/sessions/{id}/design", guard(func(w http.ResponseWriter, r *http.Request) {
 		var req SubmitRequest

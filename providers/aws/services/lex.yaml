@@ -1,0 +1,114 @@
+# Amazon Lex runs chatbots that people write or speak to. A bot can call a function that does anything, so there are
+# no surveys here.
+id: aws_service:lex
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/lexv2/latest/dg/what-is.html
+      quote: Amazon Lex V2 is an AWS service for building conversational interfaces for applications using voice and text.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to talk to the bot.
+    sources:
+      - url: https://docs.aws.amazon.com/lexv2/latest/dg/streaming.html
+        quote: You can use the Amazon Lex V2 streaming API to start a bidirectional stream between an Amazon Lex V2 bot and your application.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/lexv2/latest/dg/logging-using-cloudtrail.html
+        quote: CloudTrail captures API calls for Amazon Lex V2 as events.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: bot_function
+    summary: A bot calls a function and uses its answer.
+    to: [{service: aws_lambda_function, when: any}]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Attach the function to the bot alias, and let Lex call it.
+    sources:
+      - url: https://docs.aws.amazon.com/lexv2/latest/dg/lambda.html
+        quote: Select the conversation stages at which you want to invoke your Lambda function with the console or API operations.
+        checked: 2026-12-25
+
+  - mechanism: document_search
+    summary: A bot looks for an answer in a Kendra index.
+    to: [aws_service:kendra]
+    from: [aws_service:kendra]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add the Kendra search intent to the bot.
+      - Kendra is closed to new customers.
+    sources:
+      - url: https://docs.aws.amazon.com/lexv2/latest/dg/built-in-intent-kendra-search.html
+        quote: To search documents that you have indexed with Amazon Kendra, use the AMAZON.KendraSearchIntent intent.
+        checked: 2026-12-25
+
+  - mechanism: bedrock_answer
+    summary: A bot passes the question to a Bedrock agent or knowledge base.
+    to: [aws_service:bedrock]
+    from: [aws_service:bedrock]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add the Bedrock agent intent to the bot, and give the bot permission to use the agent.
+    sources:
+      - url: https://docs.aws.amazon.com/lexv2/latest/dg/built-in-intent-bedrockagent.html
+        quote: Activates Amazon Bedrock Agents that are defined in the intent to respond to customer requests and activate agentic workflows to achieve the task defined.
+        checked: 2026-12-25
+
+  - mechanism: sentiment_check
+    summary: A bot asks Comprehend how the user feels.
+    to: [aws_service:comprehend]
+    from: [aws_service:comprehend]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on sentiment analysis for the bot.
+    sources:
+      - url: https://docs.aws.amazon.com/lexv2/latest/dg/sentiment.html
+        quote: Amazon Lex calls Amazon Comprehend on your behalf to determine the sentiment in every utterance processed by the bot.
+        checked: 2026-12-25
+
+  - mechanism: conversation_logs
+    summary: Lex stores the text of conversations in CloudWatch Logs and the sound in a bucket.
+    to: [aws_s3_bucket, aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on conversation logs for the bot alias.
+    conditions_for:
+      - ends: [aws_s3_bucket]
+        conditions:
+          - The bucket must be in the same Region as the bot.
+    sources:
+      - url: https://docs.aws.amazon.com/lexv2/latest/dg/conversation-logs.html
+        quote: Text logs store text input, transcripts of audio input, and associated metadata in CloudWatch Logs.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/lexv2/latest/dg/conversation-logs.html
+        quote: Audio logs store audio input in Amazon S3.
+        checked: 2026-12-25
+
+  - mechanism: bot_metrics
+    summary: Lex sends metrics to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/lexv2/latest/dg/monitoring-cloudwatch.html
+        quote: You can monitor Amazon Lex V2 using CloudWatch, which collects raw data and processes it into readable, near real-time metrics.
+        checked: 2026-12-25

@@ -1,0 +1,130 @@
+# AWS HealthOmics stores genomes and runs the workflows that read them. The workflows are containers of yours, so
+# there are no surveys here. The images they pull are recorded with Amazon ECR.
+id: aws_service:healthomics
+
+runs_customer_code:
+  answer: jobs
+  conditions:
+    - The service role of the run must allow the call.
+    - Start the run with VPC networking. By default a run reaches only S3 and ECR in its own Region.
+  sources:
+    - url: https://docs.aws.amazon.com/omics/latest/dev/workflows-ecr.html
+      quote: HealthOmics runs the container images that your workflow tasks use.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/omics/latest/dev/workflows-vpc-networking.html
+      quote: Runs can only access Amazon S3 and Amazon ECR resources within the same AWS Region.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to call the API.
+    sources:
+      - url: https://docs.aws.amazon.com/omics/latest/dev/vpc-interface-endpoints.html
+        quote: Instances in your VPC don't require public IP addresses to communicate with HealthOmics API operations.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/omics/latest/dev/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for HealthOmics as events.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: genome_files
+    summary: HealthOmics reads genome files from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - The bucket must be in the same Region, and the service role must be allowed to read it.
+    sources:
+      - url: https://docs.aws.amazon.com/omics/latest/dev/import-sequence-store.html
+        quote: You can upload your files from an Amazon S3 bucket, or you can upload directly by using the synchronous API operations.
+        checked: 2026-12-25
+
+  - mechanism: run_output
+    summary: HealthOmics writes the output of a run, or a copy of stored files, to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Name the bucket when you start the run or the export. The service role must be allowed to write to it.
+    sources:
+      - url: https://docs.aws.amazon.com/omics/latest/dev/starting-a-run.html
+        quote: Output location – Specify an Amazon S3 URI where the output files from the run are stored.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/omics/latest/dev/read-set-exports.html
+        quote: You can export read sets as a batch export job to an Amazon S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: variant_queries
+    summary: Athena reads the variant stores of HealthOmics.
+    to: [aws_service:athena]
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only if you already use variant stores. They are closed to new customers.
+      - Give the user access in Lake Formation.
+    sources:
+      - url: https://docs.aws.amazon.com/omics/latest/dev/analytics-query-data.html
+        quote: You can perform queries on your variant stores using AWS Lake Formation and Amazon Athena or Amazon EMR.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/omics/latest/dev/analytics-query-data.html
+        quote: AWS HealthOmics variant stores and annotation stores are no longer open to new customers.
+        checked: 2026-12-25
+
+  - mechanism: run_logs
+    summary: HealthOmics writes the logs of a run to CloudWatch Logs and a bucket.
+    to: [aws_s3_bucket, aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/omics/latest/dev/monitoring-cloudwatch-logs.html
+        quote: 'Logs are available in two places: CloudWatch and Amazon S3.'
+        checked: 2026-12-25
+
+  - mechanism: run_state_events
+    summary: HealthOmics sends an event when a run, a store or a job changes state.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-omics.html
+        quote: HealthOmics sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/omics/latest/dev/eventbridge.html
+        quote: HealthOmics sends events to Amazon EventBridge when resources change status.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about runs and stores to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The last page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about runs, stores and jobs, not the data in them.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-omics.html
+        quote: HealthOmics sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/omics/latest/dev/eventbridge.html
+        quote: HealthOmics sends events to Amazon EventBridge when resources change status.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25

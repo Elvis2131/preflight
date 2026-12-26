@@ -1,0 +1,265 @@
+# AWS Lambda. It runs code the customer writes, so it can call anything that accepts calls; what each service
+# accepts is written in that service's own file. This file holds what the Lambda service itself does: poll queues
+# and streams, deliver results, and send logs.
+id: aws_lambda_function
+
+runs_customer_code:
+  answer: true
+  conditions:
+    - The function's execution role must allow the call.
+    - To reach a private address, attach the function to the VPC. Otherwise it reaches only public ones.
+  sources:
+    - url: https://docs.aws.amazon.com/lambda/latest/dg/welcome.html
+      quote: With Lambda, you can run code without provisioning or managing servers.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/lambda/latest/dg/configuration-vpc-internet.html
+      quote: By default, Lambda functions run in a Lambda-managed VPC that has internet access.
+      checked: 2026-12-25
+
+settings:
+  - key: vpc_attached
+    label: VPC attachment
+    terraform_attribute: vpc_config.subnet_ids
+    values:
+      - {value: "true", label: attached to your VPC}
+      - {value: "false", label: not attached}
+    sources:
+      - url: https://docs.aws.amazon.com/lambda/latest/dg/configuration-vpc.html
+        quote: You can give your Lambda function access to resources hosted in an Amazon VPC by attaching your function to the VPC through the private subnets that contain the resources.
+        checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    when: any
+    conditions:
+      - The caller needs permission to invoke the function.
+    sources:
+      - url: https://docs.aws.amazon.com/lambda/latest/api/API_Invoke.html
+        quote: You can invoke a function synchronously (and wait for the response), or asynchronously.
+        checked: 2026-12-25
+  - traffic: https
+    when: any
+    conditions:
+      - Turn on a function URL.
+    sources:
+      - url: https://docs.aws.amazon.com/lambda/latest/dg/urls-invocation.html
+        quote: A function URL is a dedicated HTTP(S) endpoint for your Lambda Event Function.
+        checked: 2026-12-25
+  - traffic: management_api
+    when: any
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/lambda/latest/api/API_CreateFunction.html
+        quote: To create a function, you need a deployment package and an execution role.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: event_source_mapping
+    summary: Lambda reads the queue or stream and passes the records to your function.
+    from:
+      - aws_docdb_cluster
+      - aws_dynamodb_global_table
+      - aws_dynamodb_table
+      - aws_kinesis_stream
+      - {service: aws_mq_broker, when: any}
+      - {service: aws_msk_cluster, when: any}
+      - aws_sqs_queue
+    covers_ends_because: The first quote introduces the list on the page; the closed list below holds its items word for word.
+    purpose: [request, event, log_or_export]
+    when: any
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Create an event source mapping for the function.
+      - The function's execution role must allow reading from the source.
+    conditions_for:
+      - ends: [aws_dynamodb_table, aws_dynamodb_global_table]
+        conditions:
+          - Turn on the table's stream.
+      - ends: [aws_docdb_cluster]
+        conditions:
+          - Turn on the cluster's change stream.
+    sources:
+      - url: https://docs.aws.amazon.com/lambda/latest/dg/invocation-eventsourcemapping.html
+        quote: The following services use event source mappings to invoke Lambda Event Functions
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/lambda/latest/dg/with-sqs.html
+        quote: With Amazon SQS event source mappings, Lambda polls the queue and invokes your function synchronously with an event.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/lambda/latest/dg/with-ddb.html
+        quote: Lambda polls shards in your DynamoDB stream for records at a base rate of 4 times per second.
+        checked: 2026-12-25
+
+  - mechanism: function_in_vpc
+    summary: Your function connects from inside your VPC.
+    to:
+      - {service: aws_db_instance, when: any}
+      - {service: aws_elasticache_replication_group, when: any}
+      - aws_docdb_cluster
+      - aws_instance
+      - aws_memorydb_cluster
+      - {service: aws_opensearch_domain, when: any, same: none}
+    covers_ends_because: The page of each store that is not in the first quote is cited below. "They" in the DocumentDB quote are its clusters.
+    purpose: [request, event, log_or_export]
+    when: {vpc_attached: ["true"]}
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - The function's subnets and security groups must allow it to reach the other end.
+    sources:
+      - url: https://docs.aws.amazon.com/lambda/latest/dg/configuration-vpc.html
+        quote: you can create private networks in your AWS account to host resources such as Amazon Elastic Compute Cloud (Amazon EC2) instances, Amazon Relational Database Service (Amazon RDS) instances, and Amazon ElastiCache instances
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/lambda/latest/dg/configuration-vpc.html
+        quote: You can give your Lambda function access to resources hosted in an Amazon VPC by attaching your function to the VPC through the private subnets that contain the resources.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/documentdb/latest/devguide/connect-from-outside-a-vpc.html
+        quote: They can be accessed directly by Amazon EC2 instances or other AWS services that are deployed in the same Amazon VPC.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/memorydb/latest/devguide/LambdaMemoryDB.html
+        quote: "Tutorial: Configuring a Lambda function to access MemoryDB in an Amazon VPC"
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/integrations.html
+        quote: The Lambda functions respond to new data by processing it and streaming it to your domain.
+        checked: 2026-12-25
+    maybe_also: []
+
+  - mechanism: function_to_public_cache
+    summary: Your function connects to the cache over the internet.
+    to: [{service: aws_elasticache_replication_group, when: {deployment: [serverless]}}]
+    purpose: [request, event, log_or_export]
+    when: {vpc_attached: ["false"]}
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - The cache must be a serverless one for Valkey 9.0 or later, created with a public endpoint. Otherwise attach the function to the cache's VPC.
+      - The function signs in with IAM and must use TLS.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/serverless-public-endpoints-chapter.html
+        quote: With a public endpoint, you can connect to an ElastiCache Serverless cache directly over the internet without a VPC.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/lambda/latest/dg/configuration-vpc-internet.html
+        quote: By default, Lambda functions run in a Lambda-managed VPC that has internet access.
+        checked: 2026-12-25
+
+  - mechanism: function_to_public_domain
+    summary: Your function calls the domain's public endpoint.
+    to: [{service: aws_opensearch_domain, when: {vpc_attached: ["false"]}, same: none}]
+    covers_ends_because: Both pages are from the OpenSearch Service guide, where "your domain" and "public domains" are its own.
+    purpose: [request, event, log_or_export]
+    when: {vpc_attached: ["false"]}
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - The domain's access policy must allow the function's execution role.
+    sources:
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/integrations.html
+        quote: The Lambda functions respond to new data by processing it and streaming it to your domain.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/vpc.html
+        quote: While public domains are accessible from any internet-connected device, VPC domains require some form of VPN or proxy.
+        checked: 2026-12-25
+
+  - mechanism: function_over_internet
+    summary: Your function connects to the database over the internet.
+    to:
+      - {service: aws_db_instance, when: any}
+    purpose: [request, event, log_or_export]
+    when: {vpc_attached: ["false"]}
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - The database must be publicly accessible and its security group must let the function in. Otherwise attach the function to the database's VPC.
+    sources:
+      - url: https://docs.aws.amazon.com/lambda/latest/dg/configuration-vpc-internet.html
+        quote: By default, Lambda functions run in a Lambda-managed VPC that has internet access.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/lambda/latest/dg/services-rds.html
+        quote: You can connect a Lambda Event Function to an Amazon Relational Database Service (Amazon RDS) database directly and through an Amazon RDS Proxy.
+        checked: 2026-12-25
+
+  - mechanism: async_destination
+    summary: Lambda sends a record of each asynchronous run to the destination you choose.
+    to:
+      - aws_cloudwatch_event_bus
+      - {service: aws_lambda_function, when: any, same: none}
+      - aws_s3_bucket
+      - aws_sns_topic
+      - aws_sqs_queue
+    covers_ends_because: The page lists these five destinations directly under the quoted sentence.
+    purpose: [event, log_or_export]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add a destination to the function. It applies only when the function is invoked asynchronously.
+    conditions_for:
+      - ends: [aws_sns_topic]
+        conditions:
+          - The topic must be a standard one, not FIFO.
+      - ends: [aws_sqs_queue]
+        conditions:
+          - The queue must be a standard one, not FIFO.
+      - ends: [aws_s3_bucket]
+        conditions:
+          - Only records of failures can go there.
+    sources:
+      - url: https://docs.aws.amazon.com/lambda/latest/dg/invocation-async-retain-records.html
+        quote: Lambda can send records of asynchronous invocations to one of the following AWS services.
+        checked: 2026-12-25
+
+  - mechanism: function_logs
+    summary: Lambda sends the function's logs to the place you choose.
+    to:
+      - aws_kinesis_firehose_delivery_stream
+      - aws_s3_bucket
+      - aws_service:cloudwatch
+    purpose: [log_or_export]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The function's execution role must allow writing logs.
+    sources:
+      - url: https://docs.aws.amazon.com/lambda/latest/dg/monitoring-cloudwatchlogs.html
+        quote: By default, Lambda automatically captures logs for all Event Function invocations and sends them to CloudWatch Logs
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/lambda/latest/dg/logging-with-s3.html
+        quote: You can configure your Lambda Event Function to send logs directly to Amazon S3 using the Lambda console.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/lambda/latest/dg/logging-with-firehose.html
+        quote: The Lambda console now offers the option to send Event Function logs to Firehose.
+        checked: 2026-12-25
+
+closed_lists:
+  # Information only: no purpose a design can state means "event source mapping" and nothing else, so this list
+  # never refuses anything.
+  - mechanisms: [event_source_mapping]
+    summary: Lambda reads from a fixed list of queues, streams and databases.
+    limits: [from]
+    when: any
+    count: 7
+    items:
+      - {text: Amazon DocumentDB (with MongoDB compatibility) (Amazon DocumentDB), services: [aws_docdb_cluster]}
+      - {text: Amazon DynamoDB, services: [aws_dynamodb_table, aws_dynamodb_global_table]}
+      - {text: Amazon Kinesis, services: [aws_kinesis_stream]}
+      - {text: Amazon MQ, services: [{service: aws_mq_broker, when: any}]}
+      - {text: Amazon Managed Streaming for Apache Kafka (Amazon MSK), services: [{service: aws_msk_cluster, when: any}]}
+      - {text: Self-managed Apache Kafka, no_identity: true}
+      - {text: Amazon Simple Queue Service (Amazon SQS), services: [aws_sqs_queue]}
+    sources:
+      - url: https://docs.aws.amazon.com/lambda/latest/dg/invocation-eventsourcemapping.html
+        quote: The following services use event source mappings to invoke Lambda Event Functions
+        checked: 2026-12-25
+
+inbound_survey:
+  checked: 2026-12-25
+  when: any
+  found: [event_source_mapping]
+  sources:
+    - url: https://docs.aws.amazon.com/lambda/latest/dg/invocation-eventsourcemapping.html
+      quote: An event source mapping is a Lambda resource that reads items from stream and queue-based services and invokes a function with batches of records.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/lambda/latest/dg/lambda-services.html
+      quote: These services push events to Lambda, and the function is invoked immediately when the specified event occurs.
+      checked: 2026-12-25

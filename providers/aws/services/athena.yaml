@@ -1,0 +1,374 @@
+# Amazon Athena. It reads data where it is: files in S3, and other stores through connectors. AWS lets you write a
+# connector for any store, and Athena can run your Spark code, so there are no surveys and nothing here is ever a warning.
+id: aws_service:athena
+
+runs_customer_code:
+  answer: jobs
+  conditions:
+    - Only in a workgroup for Apache Spark. A SQL workgroup runs queries, not programs.
+  sources:
+    - url: https://docs.aws.amazon.com/athena/latest/ug/notebooks-spark.html
+      quote: Running Apache Spark applications on Athena means submitting Spark code for processing and receiving the results directly without the need for additional configuration.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/athena/latest/ug/notebooks-spark-getting-started.html
+      quote: When you open a notebook in Athena, a new session is started for it automatically and you can work with it directly in the Athena notebook editor.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to run queries and to read the results.
+    sources:
+      - url: https://docs.aws.amazon.com/athena/latest/ug/querying.html
+        quote: IAM principals with permission to the Amazon S3 GetObject action for the query result location are able to retrieve query results from Amazon S3 even if permission to the Athena GetQueryResults action is denied.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/athena/latest/ug/monitor-with-cloudtrail.html
+        quote: CloudTrail captures all API calls for Athena as events.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: table_data
+    summary: Athena reads the files that a table points to.
+    to: [aws_s3_bucket]
+    maybe_also: []
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/athena/latest/ug/data-sources-glue.html
+        quote: Athena uses the AWS Glue Data Catalog to store metadata such as table and column names for your data stored in Amazon S3.
+        checked: 2026-12-25
+
+  - mechanism: table_data_read
+    summary: Athena reads the files that a table points to.
+    from: [aws_s3_bucket]
+    maybe_also: []
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/athena/latest/ug/data-sources-glue.html
+        quote: Athena uses the AWS Glue Data Catalog to store metadata such as table and column names for your data stored in Amazon S3.
+        checked: 2026-12-25
+
+  - mechanism: query_results
+    summary: Athena writes the results of a query to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose a bucket for results. With managed results Athena keeps them itself.
+    sources:
+      - url: https://docs.aws.amazon.com/athena/latest/ug/querying.html
+        quote: Amazon Athena automatically stores query results and query execution result metadata for each query that runs in a query result location that you can specify in Amazon S3.
+        checked: 2026-12-25
+
+  - mechanism: table_catalog
+    summary: Athena takes table names and columns from the Glue Data Catalog.
+    to: [aws_glue_job]
+    from: [aws_glue_job]
+    maybe_also: []
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/athena/latest/ug/data-sources-glue.html
+        quote: Athena uses the AWS Glue Data Catalog to store metadata such as table and column names for your data stored in Amazon S3.
+        checked: 2026-12-25
+
+  - mechanism: federated_query
+    summary: Athena queries the store through a connector.
+    to:
+      - {service: aws_db_instance, when: {engine: [mysql, postgres, oracle, sqlserver]}}
+      - aws_docdb_cluster
+      - aws_dynamodb_table
+      - {service: aws_elasticache_replication_group, when: any}
+      - aws_emr_cluster
+      - aws_instance
+      - aws_memorydb_cluster
+      - {service: aws_msk_cluster, when: any}
+      - aws_neptune_cluster
+      - {service: aws_opensearch_domain, when: {vpc_attached: ["false"]}}
+      - {service: aws_rds_cluster, when: any}
+      - aws_redshift_cluster
+      - aws_service:cloudwatch
+      - aws_timestreamwrite_table
+    maybe_also: []
+    covers_ends_because: The Kafka quote is from the page about Amazon MSK. HBase runs on EMR. Aurora speaks MySQL or PostgreSQL, which the first two connectors are for.
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Set up a connector for the store. Many connectors run as a Lambda function in your account, in the network of the store.
+    sources:
+      - url: https://docs.aws.amazon.com/athena/latest/ug/federated-queries.html
+        quote: With Athena Federated Query, you can run SQL queries across data stored in relational, non-relational, object, and custom data sources.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/athena/latest/ug/connectors-mysql.html
+        quote: The Amazon Athena Lambda MySQL connector enables Amazon Athena to access MySQL databases.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/athena/latest/ug/connectors-postgresql.html
+        quote: The Amazon Athena PostgreSQL connector enables Athena to access your PostgreSQL databases.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/athena/latest/ug/connectors-oracle.html
+        quote: The Amazon Athena connector for Oracle enables Amazon Athena to run SQL queries on data stored in Oracle running on-premises or on Amazon EC2 or Amazon RDS.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/athena/latest/ug/connectors-microsoft-sql-server.html
+        quote: enables Amazon Athena to run SQL queries on your data stored in Microsoft SQL Server using JDBC
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/athena/latest/ug/connectors-dynamodb.html
+        quote: The Amazon Athena DynamoDB connector enables Amazon Athena to communicate with DynamoDB so that you can query your tables with SQL.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/athena/latest/ug/connectors-docdb.html
+        quote: The Amazon Athena DocumentDB connector enables Athena to communicate with your DocumentDB instances so that you can query your DocumentDB data with SQL.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/athena/latest/ug/connectors-redshift.html
+        quote: The Amazon Athena Redshift connector enables Amazon Athena to access your Amazon Redshift and Amazon Redshift Serverless databases
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/athena/latest/ug/connectors-neptune.html
+        quote: The Amazon Athena Neptune Connector enables Athena to communicate with your Neptune graph database instance, making your Neptune graph data accessible by SQL queries.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/athena/latest/ug/connectors-opensearch.html
+        quote: The Amazon Athena OpenSearch connector enables Amazon Athena to communicate with your OpenSearch instances so that you can use SQL to query your OpenSearch data.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/athena/latest/ug/connectors-msk.html
+        quote: enables Amazon Athena to run SQL queries on your Apache Kafka topics
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/athena/latest/ug/connectors-redis.html
+        quote: The Amazon Athena Redis OSS connector supports Amazon MemoryDB and Amazon ElastiCache (Redis OSS).
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/athena/latest/ug/connectors-timestream.html
+        quote: The Amazon Athena Timestream connector enables Amazon Athena to communicate with Amazon Timestream
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/athena/latest/ug/connectors-hbase.html
+        quote: The Amazon Athena HBase connector enables Amazon Athena to communicate with your Apache HBase instances so that you can query your HBase data with SQL.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/athena/latest/ug/connectors-cloudwatch.html
+        quote: The Amazon Athena CloudWatch connector enables Amazon Athena to communicate with CloudWatch so that you can query your log data with SQL.
+        checked: 2026-12-25
+
+  - mechanism: federated_query_result
+    summary: Athena reads the rows of the store through a connector.
+    from:
+      - {service: aws_db_instance, when: {engine: [mysql, postgres, oracle, sqlserver]}}
+      - aws_docdb_cluster
+      - aws_dynamodb_table
+      - {service: aws_elasticache_replication_group, when: any}
+      - aws_emr_cluster
+      - aws_instance
+      - aws_memorydb_cluster
+      - {service: aws_msk_cluster, when: any}
+      - aws_neptune_cluster
+      - {service: aws_opensearch_domain, when: {vpc_attached: ["false"]}}
+      - {service: aws_rds_cluster, when: any}
+      - aws_redshift_cluster
+      - aws_service:cloudwatch
+      - aws_timestreamwrite_table
+    maybe_also: []
+    covers_ends_because: The Kafka quote is from the page about Amazon MSK. HBase runs on EMR. Aurora speaks MySQL or PostgreSQL, which the first two connectors are for.
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Set up a connector for the store. Many connectors run as a Lambda function in your account, in the network of the store.
+    sources:
+      - url: https://docs.aws.amazon.com/athena/latest/ug/federated-queries.html
+        quote: With Athena Federated Query, you can run SQL queries across data stored in relational, non-relational, object, and custom data sources.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/athena/latest/ug/connectors-mysql.html
+        quote: The Amazon Athena Lambda MySQL connector enables Amazon Athena to access MySQL databases.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/athena/latest/ug/connectors-postgresql.html
+        quote: The Amazon Athena PostgreSQL connector enables Athena to access your PostgreSQL databases.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/athena/latest/ug/connectors-oracle.html
+        quote: The Amazon Athena connector for Oracle enables Amazon Athena to run SQL queries on data stored in Oracle running on-premises or on Amazon EC2 or Amazon RDS.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/athena/latest/ug/connectors-microsoft-sql-server.html
+        quote: enables Amazon Athena to run SQL queries on your data stored in Microsoft SQL Server using JDBC
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/athena/latest/ug/connectors-dynamodb.html
+        quote: The Amazon Athena DynamoDB connector enables Amazon Athena to communicate with DynamoDB so that you can query your tables with SQL.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/athena/latest/ug/connectors-docdb.html
+        quote: The Amazon Athena DocumentDB connector enables Athena to communicate with your DocumentDB instances so that you can query your DocumentDB data with SQL.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/athena/latest/ug/connectors-redshift.html
+        quote: The Amazon Athena Redshift connector enables Amazon Athena to access your Amazon Redshift and Amazon Redshift Serverless databases
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/athena/latest/ug/connectors-neptune.html
+        quote: The Amazon Athena Neptune Connector enables Athena to communicate with your Neptune graph database instance, making your Neptune graph data accessible by SQL queries.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/athena/latest/ug/connectors-opensearch.html
+        quote: The Amazon Athena OpenSearch connector enables Amazon Athena to communicate with your OpenSearch instances so that you can use SQL to query your OpenSearch data.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/athena/latest/ug/connectors-msk.html
+        quote: enables Amazon Athena to run SQL queries on your Apache Kafka topics
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/athena/latest/ug/connectors-redis.html
+        quote: The Amazon Athena Redis OSS connector supports Amazon MemoryDB and Amazon ElastiCache (Redis OSS).
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/athena/latest/ug/connectors-timestream.html
+        quote: The Amazon Athena Timestream connector enables Amazon Athena to communicate with Amazon Timestream
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/athena/latest/ug/connectors-hbase.html
+        quote: The Amazon Athena HBase connector enables Amazon Athena to communicate with your Apache HBase instances so that you can query your HBase data with SQL.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/athena/latest/ug/connectors-cloudwatch.html
+        quote: The Amazon Athena CloudWatch connector enables Amazon Athena to communicate with CloudWatch so that you can query your log data with SQL.
+        checked: 2026-12-25
+
+  - mechanism: function_in_query
+    summary: "A query calls a Lambda function: a function of your own in SQL, or a connector."
+    to:
+      - {service: aws_lambda_function, when: any}
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Athena needs permission to invoke the function.
+    sources:
+      - url: https://docs.aws.amazon.com/athena/latest/ug/querying-udf.html
+        quote: The SQL query invokes a Lambda function using the Java runtime when it calls the UDF.
+        checked: 2026-12-25
+
+  - mechanism: model_in_query
+    summary: A query asks a SageMaker AI model for an answer.
+    to: [aws_service:sagemaker-ai]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The model has an endpoint.
+    sources:
+      - url: https://docs.aws.amazon.com/athena/latest/ug/querying-mlmodel.html
+        quote: Machine Learning (ML) with Amazon Athena lets you use Athena to write SQL statements that run Machine Learning (ML) inference using Amazon SageMaker AI.
+        checked: 2026-12-25
+
+  - mechanism: results_shown
+    summary: Quick, EMR Studio and DataZone run queries in Athena and show the results.
+    to:
+      - aws_emr_cluster
+      - aws_service:datazone
+      - aws_service:quick
+    purpose: [request]
+    opened_by: target
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/athena/latest/ug/athena-aws-service-integrations.html
+        quote: Athena integrates with AWS Quick for easy data visualization.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/athena/latest/ug/athena-aws-service-integrations.html
+        quote: You can use Athena in an EMR Studio to develop and run interactive queries.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/athena/latest/ug/athena-aws-service-integrations.html
+        quote: In Athena, you can use the query editor to access and query DataZone environments.
+        checked: 2026-12-25
+
+  - mechanism: store_password
+    summary: A connector reads the password of the store from Secrets Manager.
+    to: [aws_secretsmanager_secret]
+    from: [aws_secretsmanager_secret]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for a store that asks for a password.
+    sources:
+      - url: https://docs.aws.amazon.com/secretsmanager/latest/userguide/integrating_how-services-use-secrets_ATElong.html
+        quote: Amazon Athena data source connectors can use the Athena Federated Query feature with Secrets Manager secrets to query data.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: A KMS key encrypts the results.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the key for the workgroup or the query.
+    sources:
+      - url: https://docs.aws.amazon.com/athena/latest/ug/encryption.html
+        quote: You can instead specify a AWS KMS customer managed key for the workgroup.
+        checked: 2026-12-25
+
+  - mechanism: query_events
+    summary: Athena sends an event when a query changes state.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/athena/latest/ug/athena-events.html
+        quote: When a query you have submitted transitions states, Athena publishes an event to EventBridge containing information about that query state transition.
+        checked: 2026-12-25
+
+  - mechanism: query_metrics
+    summary: Athena sends query metrics to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Publish query metrics from the workgroup.
+    sources:
+      - url: https://docs.aws.amazon.com/athena/latest/ug/athena-cloudwatch-metrics-enable.html
+        quote: When you create a workgroup in the console, the setting for publishing query metrics to CloudWatch is selected by default.
+        checked: 2026-12-25
+
+  - mechanism: data_limit_alarm
+    summary: A workgroup tells a topic when its queries read too much data.
+    to: [aws_sns_topic]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Set a data usage control for the workgroup. The alarm is a CloudWatch alarm.
+    sources:
+      - url: https://docs.aws.amazon.com/athena/latest/ug/workgroups-setting-control-limits-cloudwatch.html
+        quote: If the aggregate amount of data scanned exceeds the threshold, you can push a notification to an Amazon SNS topic.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to Athena.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/athena/latest/ug/monitor-with-cloudtrail.html
+        quote: CloudTrail captures all API calls for Athena as events.
+        checked: 2026-12-25
+
+not_supported:
+  # Two entries, one for each way it is drawn: OpenSearch excepts the first by name, so neither can go unnoticed.
+  - mechanism: athena_needs_a_public_domain
+    statement: Athena's connector cannot be used with an OpenSearch domain that is inside a VPC.
+    to: [{service: aws_opensearch_domain, when: {vpc_attached: ["true"]}}]
+    purpose: [request, log_or_export]
+    fix: Use a domain with a public endpoint, or copy the data to S3 and query it there.
+    sources:
+      - url: https://docs.aws.amazon.com/athena/latest/ug/connectors-opensearch.html
+        quote: Due to a known issue, the OpenSearch connector cannot be used with a VPC.
+        checked: 2026-12-25
+
+  - mechanism: no_answer_from_a_domain_inside_a_vpc
+    statement: Athena's connector cannot be used with an OpenSearch domain that is inside a VPC.
+    from: [{service: aws_opensearch_domain, when: {vpc_attached: ["true"]}}]
+    purpose: [request, log_or_export]
+    fix: Use a domain with a public endpoint, or copy the data to S3 and query it there.
+    sources:
+      - url: https://docs.aws.amazon.com/athena/latest/ug/connectors-opensearch.html
+        quote: Due to a known issue, the OpenSearch connector cannot be used with a VPC.
+        checked: 2026-12-25

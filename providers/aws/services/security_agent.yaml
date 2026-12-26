@@ -1,0 +1,100 @@
+# AWS Security Agent (now part of AWS Continuum): reviews code and designs, and attacks your own application to test it.
+id: aws_service:security-agent
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/securityagent/latest/userguide/what-is.html
+      quote: It conducts automated security reviews tailored to your organizational requirements, builds threat models to identify how your applications could be attacked, and delivers context-aware penetration testing on demand.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/securityagent/latest/userguide/logging-cloudtrail.html
+        quote: The calls captured include calls from the AWS Security Agent console and code calls to the AWS Security Agent API operations.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: penetration_test
+    summary: Security Agent sends test attacks to the web address of your application.
+    to:
+      - group:load_balancer_targets
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+    maybe_also: ["accepts:https", "accepts:http", "runs:customer_code"]
+    covers_ends_because: The target is a web application of yours, which can run on a server or in a container, with or without a load balancer in front.
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Prove that you own the domain.
+      - For an application without a public address, give Security Agent a VPC, subnets and security groups.
+    sources:
+      - url: https://docs.aws.amazon.com/securityagent/latest/userguide/perform-penetration-test.html
+        quote: In the Penetration testing scope section, you enter one or more target URLs.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/securityagent/latest/userguide/enable-test-domain.html
+        quote: AWS Security Agent will only perform penetration tests against verified domains.
+        checked: 2026-12-25
+
+  - mechanism: files_read
+    summary: Security Agent reads source code and documents from a bucket.
+    from: [aws_s3_bucket]
+    maybe_also: []
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The bucket must be in the account of the Agent Space.
+    sources:
+      - url: https://docs.aws.amazon.com/securityagent/latest/userguide/enable-s3-bucket.html
+        quote: Connect an Amazon S3 bucket to your Agent Space to give AWS Security Agent the source code and documents it works from, such as source code archives, API documents, and threat model or design documents.
+        checked: 2026-12-25
+
+  - mechanism: test_sign_in
+    summary: Security Agent gets the sign-in for a test from a secret or a function.
+    to:
+      - aws_secretsmanager_secret
+      - {service: aws_lambda_function, when: any}
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The secret or function must be in the same account as Security Agent.
+    conditions_for:
+      - ends: [aws_lambda_function]
+        conditions:
+          - The function must finish within 30 seconds.
+    sources:
+      - url: https://docs.aws.amazon.com/securityagent/latest/userguide/provide-testing-credentials.html
+        quote: When you select an advanced credential strategy (Secrets Manager, Lambda, or IAM role), AWS Security Agent retrieves your credentials directly from the configured AWS resource using the service role.
+        checked: 2026-12-25
+
+  - mechanism: test_logs
+    summary: Security Agent writes logs of a test to CloudWatch Logs.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/securityagent/latest/userguide/enable-penetration-test.html
+        quote: Ensure your IAM role has permissions to write to the selected CloudWatch log group.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: Security Agent encrypts its data with a KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/securityagent/latest/userguide/customer-managed-keys.html
+        quote: You can optionally use a customer managed key from AWS Key Management Service (AWS KMS) to encrypt your data
+        checked: 2026-12-25

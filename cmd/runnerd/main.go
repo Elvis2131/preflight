@@ -23,6 +23,7 @@ import (
 	"syscall"
 	"time"
 
+	"preflight/cmd/runnerd/internal/candidatefetch"
 	"preflight/cmd/runnerd/internal/pricingfetch"
 	"preflight/cmd/runnerd/internal/rung3"
 	"preflight/pricing"
@@ -60,6 +61,24 @@ func runFetchPricing(dbPath, region string) {
 	log.Printf("runnerd -fetch-pricing: stored snapshot %s (%d entries) into %s", snap.ID, len(snap.Entries), dbPath)
 }
 
+// runFetchCandidates looks in public AWS repositories for connections the service records do not have yet, and
+// writes a reading list for a person (ADR-011). Like -fetch-pricing it runs once, by hand or on a schedule, and ends.
+func runFetchCandidates() {
+	c, err := candidatefetch.Fetch(&http.Client{Timeout: 5 * time.Minute}, ".")
+	if err != nil {
+		log.Fatalf("runnerd -fetch-candidates: %v", err)
+	}
+	if err := c.Write("."); err != nil {
+		log.Fatalf("runnerd -fetch-candidates: %v", err)
+	}
+	for _, found := range c.Connections {
+		if found.Contradicts() {
+			log.Printf("runnerd -fetch-candidates: read this one first: %q names %q and %q together, and the records say %s", found.SeenIn, found.One, found.Other, found.AnswerNow)
+		}
+	}
+	log.Printf("runnerd -fetch-candidates: %d connections and %d services to read about, in providers/aws/candidates", len(c.Connections), len(c.Services))
+}
+
 // runRung3 is PC-25: one real, ephemeral experiment. It refuses to start without an explicitly named
 // sandbox account and a budget alert in it, and it always destroys what it created. Credentials are
 // whatever this process inherited (AWS_* environment or profile); nothing here reads or prints them.
@@ -92,6 +111,7 @@ func main() {
 	fetchPricing := flag.Bool("fetch-pricing", false, "fetch one real AWS pricing snapshot and store it, then exit (PC-116/ADR-006)")
 	pricingDB := flag.String("pricing-db", "pricing.db", "path to the pricing SQLite store")
 	pricingRegion := flag.String("pricing-region", "us-east-1", "AWS region to fetch pricing for")
+	fetchCandidates := flag.Bool("fetch-candidates", false, "write providers/aws/candidates, a list of connections and services to read about, then exit (ADR-011); run it from the top folder of the repository")
 	rung3Run := flag.Bool("rung3", false, "run one real ephemeral AWS experiment (apply, EC2 stop-instances fault, capture, destroy), then exit (PC-25)")
 	rung3Account := flag.String("rung3-account", "", "REQUIRED with -rung3: the sandbox AWS account ID; the run refuses if the credentials resolve to any other")
 	rung3Region := flag.String("rung3-region", "eu-north-1", "AWS region for the Rung 3 experiment (eu-north-1: the only region this account's organisation policy allows)")
@@ -108,6 +128,11 @@ func main() {
 
 	if *fetchPricing {
 		runFetchPricing(*pricingDB, *pricingRegion)
+		return
+	}
+
+	if *fetchCandidates {
+		runFetchCandidates()
 		return
 	}
 

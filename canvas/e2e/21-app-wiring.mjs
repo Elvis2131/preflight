@@ -1,4 +1,4 @@
-import { open, check, done, loadTemplate, select } from "./lib.mjs";
+import { open, check, done, loadTemplate, select, tool } from "./lib.mjs";
 
 // PC-169: a linked app is shown exactly the variables it will be given, scoped to the services
 // its box is connected to, with dummy credentials hidden, and the user can say what their own app
@@ -38,22 +38,22 @@ const input = page.getByLabel("Name your app uses for PREFLIGHT_QUEUE_JOBS_QUEUE
 await input.fill("JOBS_QUEUE_URL");
 await input.blur();
 await page.waitForTimeout(500);
-await page.getByTestId("canvas-json-toggle").click();
+await tool(page, "canvas-json-toggle");
 let doc = JSON.parse(await page.locator("pre").innerText());
 let link = doc.nodes.find((x) => x.id === PRODUCER).app_link;
 check("the rename is in the design, in the contract's shape", JSON.stringify(link.env_map) === JSON.stringify({ PREFLIGHT_QUEUE_JOBS_QUEUE_SQS_URL: "JOBS_QUEUE_URL" }));
 check("the document holds names only, no values", !JSON.stringify(doc).includes("floci") && !JSON.stringify(doc).includes("test"));
-await page.getByTestId("canvas-json-toggle").click();
+await tool(page, "canvas-json-toggle");
 
 // A reserved name is refused where it is typed, and the design is unchanged.
 await input.fill("AWS_REGION");
 await input.blur();
 await page.waitForTimeout(300);
 check("a reserved name is refused inline", (await panel.innerText()).includes("reserved"));
-await page.getByTestId("canvas-json-toggle").click();
+await tool(page, "canvas-json-toggle");
 doc = JSON.parse(await page.locator("pre").innerText());
 check("a refused name does not reach the design", doc.nodes.find((x) => x.id === PRODUCER).app_link.env_map.PREFLIGHT_QUEUE_JOBS_QUEUE_SQS_URL === "JOBS_QUEUE_URL");
-await page.getByTestId("canvas-json-toggle").click();
+await tool(page, "canvas-json-toggle");
 
 // Another app sees its own connections only.
 await linkLocal(CONSUMER);

@@ -1,0 +1,147 @@
+# Amazon Connect Customer, which used to be called Amazon Connect: a contact centre for calls, chat and email. No
+# surveys: nobody read every page of it. AppFlow, IAM Identity Center and Directory Service say in their own files how
+# they work with it.
+id: aws_service:connect-customer
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/connect/latest/adminguide/what-is-amazon-connect.html
+      quote: Connect Customer engages customers at every touchpoint and creates deeper relationships with AI powered capabilities.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to start the call or the chat.
+    sources:
+      - url: https://docs.aws.amazon.com/connect/latest/APIReference/API_StartOutboundVoiceContact.html
+        quote: Places an outbound call to a contact, and then initiates the flow.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/connect/latest/APIReference/API_StartChatContact.html
+        quote: Initiates a flow to start a new chat for the customer.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/connect/latest/APIReference/API_CreateInstance.html
+        quote: Initiates a Connect Customer instance with all the supported channels enabled.
+        checked: 2026-12-25
+
+accepts_from_named_callers:
+  - traffic: https
+    because: Only the browser of an agent can open the control panel.
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/connect/latest/adminguide/ccp-networking.html
+        quote: You can establish persistent outbound send/receive connections through your web browser.
+        checked: 2026-12-25
+  - traffic: udp
+    because: Only the browser of an agent can carry a call.
+    conditions: []
+    default_port:
+      number: 3478
+      sources:
+        - url: https://docs.aws.amazon.com/connect/latest/adminguide/ccp-networking.html
+          quote: Replace region with the location of your Connect Customer instance 3478 (UDP) OUTBOUND SEND/RECEIVE
+          checked: 2026-12-25
+    sources:
+      - url: https://docs.aws.amazon.com/connect/latest/adminguide/ccp-networking.html
+        quote: Replace region with the location of your Connect Customer instance 3478 (UDP) OUTBOUND SEND/RECEIVE
+        checked: 2026-12-25
+
+connections:
+  - mechanism: flow_function
+    summary: A flow calls a function and uses its answer.
+    to: [{service: aws_lambda_function, when: any}]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Add the function to the Connect Customer instance.
+    sources:
+      - url: https://docs.aws.amazon.com/connect/latest/adminguide/connect-lambda-functions.html
+        quote: To achieve this, invoke AWS Lambda functions in a flow, fetch the results, and call your own services or interact with other AWS data stores or services.
+        checked: 2026-12-25
+
+  - mechanism: chat_bot
+    summary: A flow lets an Amazon Lex bot talk with the customer.
+    to: ["aws_service:lex"]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Add the bot to the Connect Customer instance.
+    sources:
+      - url: https://docs.aws.amazon.com/connect/latest/adminguide/amazon-lex.html
+        quote: With Amazon Lex, you can build conversational interactions (bots) that feel natural to your customers.
+        checked: 2026-12-25
+
+  - mechanism: recordings
+    summary: Recordings and reports are stored in a bucket.
+    to: [aws_s3_bucket]
+    maybe_also: []
+    purpose: [log_or_export, request]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/connect/latest/adminguide/amazon-connect-instances.html
+        quote: Data, such as reports and recordings of conversations, is encrypted using AWS Key Management Service, and then stored in the Amazon S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: contact_stream
+    summary: Records of contacts and what agents do go to a stream.
+    to:
+      - aws_kinesis_stream
+      - aws_kinesis_firehose_delivery_stream
+    purpose: [event, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on data streaming in the instance.
+    conditions_for:
+      - ends: [aws_kinesis_firehose_delivery_stream]
+        conditions:
+          - Only contact records can go to Firehose. What agents do goes to a Kinesis stream.
+    sources:
+      - url: https://docs.aws.amazon.com/connect/latest/adminguide/data-streaming.html
+        quote: You can export contact records and agent events from Connect Customer and perform real-time analysis on contacts. Data streaming sends data to Amazon Kinesis.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/connect/latest/adminguide/data-streaming.html
+        quote: Choose Kinesis Firehose and select an existing delivery stream
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/connect/latest/adminguide/data-streaming.html
+        quote: For Agent Events, select an existing Kinesis stream
+        checked: 2026-12-25
+
+  - mechanism: contact_events
+    summary: Connect Customer sends an event when a contact starts, waits, is answered or ends.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-connect.html
+        quote: Connect Customer sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/connect/latest/adminguide/contact-events.html
+        quote: Connect Customer contact events are published using Amazon EventBridge
+        checked: 2026-12-25
+
+  - mechanism: flow_logs
+    summary: Flows write a log, and the instance sends metrics, to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - For the log, turn on flow logging and add a block for it to the flow.
+    sources:
+      - url: https://docs.aws.amazon.com/connect/latest/adminguide/about-contact-flow-logs.html
+        quote: The CloudWatch group log is created automatically when Enable flow logging is selected for your instance on the Connect Customer console.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/connect/latest/adminguide/monitoring-cloudwatch.html
+        quote: Data about your contact center is sent to CloudWatch every 1 minute.
+        checked: 2026-12-25

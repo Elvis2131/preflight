@@ -88,10 +88,10 @@ type UsageBasedCostEntry struct {
 
 // ComputeUsageBasedCost runs every declared journey's own hops (via ComputeJourneyFlow,
 // so only hops that actually carry traffic under the current fault state are costed)
-// and classifies each into zero or more usage-cost dimensions. A journey missing any
+// and classifies each into zero or more usage-cost dimensions. A hop that could not be checked has an unknown cost. A journey missing any
 // required input (SteadyRPS, AvgRequestBytes, AvgResponseBytes) produces exactly one
 // not_assessable entry naming the missing field — never a partial guess.
-func ComputeUsageBasedCost(ir *IR, workload Workload, table PriceTable, killed map[string]bool) []UsageBasedCostEntry {
+func ComputeUsageBasedCost(ir *IR, cat ServiceCatalogue, workload Workload, table PriceTable, killed map[string]bool) []UsageBasedCostEntry {
 	// A workload that declares exactly one region is priced in it: a snapshot may carry several
 	// regions (or just the one fetched), and "first row wins" is never acceptable. With several
 	// regions declared there is no single region to choose, and rows spanning regions stay
@@ -101,12 +101,12 @@ func ComputeUsageBasedCost(ir *IR, workload Workload, table PriceTable, killed m
 	}
 	var out []UsageBasedCostEntry
 	for _, j := range workload.Journeys {
-		out = append(out, usageCostForJourney(ir, j, table, killed)...)
+		out = append(out, usageCostForJourney(ir, cat, j, table, killed)...)
 	}
 	return out
 }
 
-func usageCostForJourney(ir *IR, j DeclaredJourney, table PriceTable, killed map[string]bool) []UsageBasedCostEntry {
+func usageCostForJourney(ir *IR, cat ServiceCatalogue, j DeclaredJourney, table PriceTable, killed map[string]bool) []UsageBasedCostEntry {
 	prov := NewProvenance(KindDerived, "core/usage_cost:"+j.ID)
 
 	missing := missingUsageCostInput(j)
@@ -118,14 +118,22 @@ func usageCostForJourney(ir *IR, j DeclaredJourney, table PriceTable, killed map
 		}}
 	}
 
-	flow := ComputeJourneyFlow(ir, j, killed)
+	flow := ComputeJourneyFlow(ir, cat, j, killed)
 	monthlyGB, assumedProv := monthlyGigabytes(j, table.SnapshotID)
 	egress := directionalEgressGB(j)
 
 	var out []UsageBasedCostEntry
 	for _, hop := range flow.Hops {
+		if hop.NotAssessable {
+			out = append(out, UsageBasedCostEntry{
+				JourneyID: j.ID, HopFrom: hop.From, HopTo: hop.To, Decision: CostUnknown,
+				Reason:     fmt.Sprintf("whether the traffic from %s to %s gets through could not be checked, so what it costs from there on is not known", hop.From, hop.To),
+				SnapshotID: table.SnapshotID, Provenance: NewProvenance(KindDerived, "core/usage_cost:"+j.ID),
+			})
+			continue
+		}
 		if !hop.Allowed {
-			break // traffic does not actually reach beyond a blocked hop
+			continue // no traffic here; later hops exist only when another parallel member got through
 		}
 		out = append(out, classifyHopUsageCost(ir, j.ID, hop, monthlyGB, egress, table, assumedProv)...)
 	}
@@ -185,7 +193,7 @@ func classifyHopUsageCost(ir *IR, journeyID string, hop JourneyHopFlow, monthlyG
 			matchInternetEgressRow))
 	}
 
-	// NAT data processing: the non-internet side's own subnet egresses via a NAT
+	// NAT data processing: the subnets of the non-internet side egress via a NAT
 	// gateway (PC-129's own EvaluateEgressRoute, reused verbatim).
 	realSide := hop.From
 	if realSide == JourneyInternetSentinel {
@@ -198,23 +206,45 @@ func classifyHopUsageCost(ir *IR, journeyID string, hop JourneyHopFlow, monthlyG
 		realSide = ""
 	}
 	if realSide != "" {
-		if subnetID, ok := resolveSubnetID(ir, realSide); ok {
+		var viaNAT, other []string
+		subnets, _ := trafficSubnets(ir, realSide)
+		for _, subnetID := range subnets {
 			if allowed, targetKind, _ := EvaluateEgressRoute(ir, subnetID); allowed && targetKind == "nat_gateway" {
-				out = append(out, priceUsageEntry(journeyID, hop, UsageCostNATDataProcessing, monthlyGB, table, assumedProv,
-					matchNATDataProcessingRow))
+				viaNAT = append(viaNAT, subnetID)
+			} else {
+				other = append(other, subnetID)
 			}
+		}
+		switch {
+		case len(viaNAT) > 0 && len(other) > 0:
+			out = append(out, UsageBasedCostEntry{
+				JourneyID: journeyID, HopFrom: hop.From, HopTo: hop.To, Kind: UsageCostNATDataProcessing,
+				Decision: CostUnknown, Reason: "how much of this traffic goes through a NAT gateway is not known: " + realSide + " runs in " + strings.Join(viaNAT, ", ") + ", which use one, and in " + strings.Join(other, ", ") + ", which do not",
+				SnapshotID: table.SnapshotID, Provenance: NewProvenance(KindDerived, "core/usage_cost:nat:"+journeyID),
+			})
+		case len(viaNAT) > 0:
+			out = append(out, priceUsageEntry(journeyID, hop, UsageCostNATDataProcessing, monthlyGB, table, assumedProv,
+				matchNATDataProcessingRow))
 		}
 	}
 
-	// Cross-AZ transfer: both sides resolve to a real, different availability_zone.
+	// Cross-AZ transfer: both sides are in one zone each, and the zones differ. A component placed in several
+	// zones has no single one, so how much of its traffic crosses is unknown, never "none".
 	if hop.From != JourneyInternetSentinel && hop.To != JourneyInternetSentinel {
-		fromAZ, fromOK := resolveAvailabilityZone(ir, hop.From)
-		toAZ, toOK := resolveAvailabilityZone(ir, hop.To)
+		place := placementOf(ir)
+		fromAZ, fromWhy := place.onlyZone(hop.From)
+		toAZ, toWhy := place.onlyZone(hop.To)
 		switch {
-		case !fromOK || !toOK:
+		case fromWhy != "" || toWhy != "":
+			why := fromWhy
+			if fromWhy == "" {
+				why = toWhy
+			} else if toWhy != "" && toWhy != fromWhy {
+				why += "; " + toWhy
+			}
 			out = append(out, UsageBasedCostEntry{
 				JourneyID: journeyID, HopFrom: hop.From, HopTo: hop.To, Kind: UsageCostCrossAZTransfer,
-				Decision: CostUnknown, Reason: "one or both endpoints have no resolvable availability_zone",
+				Decision: CostUnknown, Reason: "how much of this traffic crosses between availability zones is not known: " + why,
 				SnapshotID: table.SnapshotID, Provenance: NewProvenance(KindDerived, "core/usage_cost:cross-az:"+journeyID),
 			})
 		case fromAZ != toAZ:
@@ -239,22 +269,6 @@ func classifyHopUsageCost(ir *IR, journeyID string, hop JourneyHopFlow, monthlyG
 	}
 
 	return out
-}
-
-func resolveAvailabilityZone(ir *IR, nodeID string) (string, bool) {
-	subnetID, ok := resolveSubnetID(ir, nodeID)
-	if !ok {
-		return "", false
-	}
-	n, ok := findNode(ir, subnetID)
-	if !ok {
-		return "", false
-	}
-	az, ok := n.RawAttributes["availability_zone"].(string)
-	if !ok || az == "" {
-		return "", false
-	}
-	return az, true
 }
 
 func priceUsageEntry(journeyID string, hop JourneyHopFlow, kind UsageCostKind, monthlyGB float64, table PriceTable, assumedProv Provenance, match func(PriceRow) bool) UsageBasedCostEntry {

@@ -1,0 +1,784 @@
+# Amazon RDS. What a database can call depends on its engine: PostgreSQL can call Lambda, Oracle and SQL Server can
+# call web addresses from SQL, Db2 can query other data sources, and MySQL and MariaDB can do none of these. Amazon Aurora has its own guide and its own record.
+id: aws_db_instance
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Welcome.html
+      quote: Amazon Relational Database Service (Amazon RDS) is a web service that makes it easier to set up, operate, and scale a relational database in the AWS Cloud.
+      checked: 2026-12-25
+
+settings:
+  - key: engine
+    label: database engine
+    terraform_attribute: engine
+    values:
+      - {value: postgres, label: PostgreSQL, also: [postgresql]}
+      - {value: mysql, label: MySQL}
+      - {value: mariadb, label: MariaDB}
+      - {value: oracle, label: Oracle, also: [oracle-ee, oracle-ee-cdb, oracle-se2, oracle-se2-cdb]}
+      - {value: sqlserver, label: SQL Server, also: [sqlserver-dev-ee, sqlserver-ee, sqlserver-ex, sqlserver-se, sqlserver-web]}
+      - {value: db2, label: Db2, also: [db2-ae, db2-ce, db2-se]}
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Welcome.html
+        quote: This guide covers Amazon RDS database engines other than Amazon Aurora.
+        checked: 2026-12-25
+
+accepts:
+  - traffic: tcp
+    when: {engine: [postgres]}
+    conditions: &open_to_caller
+      - The database's security group must let the caller in, and the caller needs a database user.
+    default_port:
+      number: 5432
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_CreateDBInstance.html
+          quote: RDS for PostgreSQL - 5432
+          checked: 2026-12-25
+    sources: &client
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_CommonTasks.Connect.html
+        quote: After Amazon RDS provisions your DB instance, use any standard client application or utility for your DB engine to connect to the DB instance.
+        checked: 2026-12-25
+  - traffic: tcp
+    when: {engine: [mysql]}
+    conditions: *open_to_caller
+    default_port:
+      number: 3306
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_CreateDBInstance.html
+          quote: RDS for MySQL - 3306
+          checked: 2026-12-25
+    sources: *client
+  - traffic: tcp
+    when: {engine: [mariadb]}
+    conditions: *open_to_caller
+    default_port:
+      number: 3306
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_CreateDBInstance.html
+          quote: RDS for MariaDB - 3306
+          checked: 2026-12-25
+    sources: *client
+  - traffic: tcp
+    when: {engine: [oracle]}
+    conditions: *open_to_caller
+    default_port:
+      number: 1521
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_CreateDBInstance.html
+          quote: RDS for Oracle - 1521
+          checked: 2026-12-25
+    sources: *client
+  - traffic: tcp
+    when: {engine: [sqlserver]}
+    conditions: *open_to_caller
+    default_port:
+      number: 1433
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_CreateDBInstance.html
+          quote: RDS for Microsoft SQL Server - 1433
+          checked: 2026-12-25
+    sources: *client
+  - traffic: tcp
+    when: {engine: [db2]}
+    conditions: *open_to_caller
+    default_port:
+      number: 50000
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_CreateDBInstance.html
+          quote: RDS for Db2 - 50000
+          checked: 2026-12-25
+    sources: *client
+  - traffic: management_api
+    when: any
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_CreateDBInstance.html
+        quote: The new DB instance can be an RDS DB instance, or it can be a DB instance in an Aurora DB cluster.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: postgres_calls_lambda
+    summary: SQL in the database calls your function through the aws_lambda extension.
+    to:
+      - {service: aws_lambda_function, when: any}
+    purpose: [request, event]
+    when: {engine: [postgres]}
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - Install the aws_lambda extension and give the database an IAM role that may invoke the function.
+      - The database must reach Lambda over HTTPS, through a NAT gateway or a VPC endpoint if it is private.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/PostgreSQL-Lambda.html
+        quote: Your RDS for PostgreSQL DB instance sends network traffic to the Lambda service's VPC.
+        checked: 2026-12-25
+
+  - mechanism: sql_server_calls_aws
+    summary: SQL in the database calls the service through an external REST endpoint.
+    to:
+      - {service: aws_lambda_function, when: any}
+      - aws_service:bedrock
+    maybe_also: ["accepts:http", "accepts:https", "accepts:data_api"]
+    purpose: [request, event]
+    when: {engine: [sqlserver]}
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - The database must run SQL Server 2025, with external REST endpoints turned on in its parameter group.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/SQLServer.Concepts.General.FeatureSupport.html
+        quote: Use it to invoke AWS services such as AWS Lambda and Amazon Bedrock, call external REST APIs, and build event-driven workflows with AWS infrastructure.
+        checked: 2026-12-25
+
+  - mechanism: oracle_calls_web
+    summary: SQL in the database makes a web request with UTL_HTTP.
+    to: ["accepts:http", "accepts:https"]
+    covers_ends_because: The package can call any web address the database can reach.
+    purpose: [request, event]
+    when: {engine: [oracle]}
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - Allow the address in a database network access list, and in the database's security group and routes.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Oracle.Concepts.ONA.html
+        quote: This package makes HTTP calls from SQL and PL/SQL.
+        checked: 2026-12-25
+
+  - mechanism: oracle_calls_bedrock
+    summary: SQL in the database calls a Bedrock model.
+    to: ["aws_service:bedrock"]
+    purpose: [request]
+    when: {engine: [oracle]}
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - The database must run Oracle Database 26ai.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Oracle.BedrockIntegration.html
+        quote: RDS for Oracle supports integration with Amazon Bedrock, enabling you to invoke foundation models directly from your Oracle database using SQL.
+        checked: 2026-12-25
+
+  - mechanism: oracle_file_system
+    summary: The database reads and writes files on an EFS file system.
+    to: ["aws_service:elastic-file-system"]
+    purpose: [request, log_or_export]
+    when: {engine: [oracle]}
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Add the EFS option to the database.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/oracle-efs-integration.html
+        quote: With Amazon EFS, you can create a file system and then mount it in your VPC through the NFS versions 4.0 and 4.1 (NFSv4) protocol.
+        checked: 2026-12-25
+
+  - mechanism: queries_other_database
+    summary: SQL in the PostgreSQL database reads and writes tables in the other database.
+    to:
+      - {service: aws_db_instance, when: {engine: [postgres, mysql, mariadb, oracle, sqlserver]}, same: none}
+      - {service: aws_rds_cluster, when: any, same: none}
+    maybe_also:
+      - aws_dsql_cluster
+      - aws_ecs_service
+      - aws_ecs_task_definition
+      - aws_eks_cluster
+      - aws_eks_fargate_profile
+      - aws_eks_node_group
+      - aws_instance
+      - {service: aws_lb, when: {load_balancer_type: [network]}}
+      - aws_redshift_cluster
+    purpose: [request]
+    when: {engine: [postgres]}
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - Install the extension for the other engine and allow the connection in both security groups.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Appendix.PostgreSQL.CommonDBATasks.Extensions.foreign-data-wrappers.html
+        quote: Following, you can find information about several supported PostgreSQL foreign data wrappers.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/postgresql-mysql-fdw.html
+        quote: This foreign data wrapper lets you work with RDS for MySQL, Aurora MySQL, MariaDB, and other MySQL-compatible databases.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/postgresql-commondbatasks-fdw.html
+        quote: You can access data in a table on a remote database server with the postgres_fdw extension.
+        checked: 2026-12-25
+
+  - mechanism: queried_by_other_database
+    summary: SQL in the PostgreSQL database reads tables in the other database, so the data flows into it.
+    from:
+      - {service: aws_db_instance, when: {engine: [postgres, mysql, mariadb, oracle, sqlserver]}, same: none}
+      - {service: aws_rds_cluster, when: any, same: none}
+    maybe_also:
+      - aws_dsql_cluster
+      - aws_ecs_service
+      - aws_ecs_task_definition
+      - aws_eks_cluster
+      - aws_eks_fargate_profile
+      - aws_eks_node_group
+      - aws_instance
+      - {service: aws_lb, when: {load_balancer_type: [network]}}
+      - aws_redshift_cluster
+    purpose: [request]
+    when: {engine: [postgres]}
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Install the extension for the other engine and allow the connection in both security groups.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Appendix.PostgreSQL.CommonDBATasks.Extensions.foreign-data-wrappers.html
+        quote: Following, you can find information about several supported PostgreSQL foreign data wrappers.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/postgresql-mysql-fdw.html
+        quote: This foreign data wrapper lets you work with RDS for MySQL, Aurora MySQL, MariaDB, and other MySQL-compatible databases.
+        checked: 2026-12-25
+
+  - mechanism: db2_federation
+    summary: SQL in the Db2 database works with tables in another Db2 database.
+    to: &db2_peer
+      - {service: aws_db_instance, when: {engine: [db2]}, same: engine}
+    covers_ends_because: RDS for Db2 runs Db2 for Linux, UNIX and Windows, which the page lists as a database it can connect to.
+    purpose: [request]
+    when: {engine: [db2]}
+    opened_by: source
+    sent_by: customer_code
+    conditions: &db2_peer_conditions
+      - Set up a federated server and allow the connection in both security groups.
+    sources: &db2_peer_sources
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/db2-federation.html
+        quote: You can set up homogeneous federation between your RDS for Db2 database and the following Db2 family of products
+        checked: 2026-12-25
+
+  - mechanism: db2_federation_read
+    summary: SQL in the Db2 database reads tables in another Db2 database, so the data flows into it.
+    from: *db2_peer
+    covers_ends_because: RDS for Db2 runs Db2 for Linux, UNIX and Windows, which the page lists as a database it can connect to.
+    purpose: [request]
+    when: {engine: [db2]}
+    opened_by: target
+    sent_by: customer_code
+    conditions: *db2_peer_conditions
+    sources: *db2_peer_sources
+
+  - mechanism: read_replica
+    summary: A read replica copies the database and serves reads.
+    to:
+      - {service: aws_db_instance, when: any, same: engine}
+    covers_ends_because: A read replica is another RDS database with the same engine.
+    purpose: [replication]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Both ends must run the same engine. Create the second one as a read replica of the first.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_ReadRepl.html
+        quote: To create a read replica from a source DB instance, Amazon RDS uses the built-in replication features of the DB engine.
+        checked: 2026-12-25
+
+  - mechanism: binlog_replication_out
+    summary: A MySQL or MariaDB server you run copies the database's binary log.
+    to: [aws_instance]
+    # The same stored procedures might join RDS for MySQL to RDS for MariaDB. No page says so, and none rules it out.
+    maybe_also:
+      - {service: aws_db_instance, when: {engine: [mysql, mariadb]}, same: none}
+    covers_ends_because: A database you run on a server is external to Amazon RDS.
+    purpose: [replication, log_or_export]
+    when: {engine: [mysql, mariadb]}
+    opened_by: target
+    sent_by: service
+    conditions:
+      - AWS supports this for moving the data out, not as a permanent arrangement.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/MySQL.Procedural.Exporting.NonRDSRepl.html
+        quote: Replication to an external MySQL database is only supported during the time it takes to export a database from the source MySQL DB instance.
+        checked: 2026-12-25
+
+  - mechanism: binlog_replication_in
+    summary: The database copies the binary log of a MySQL or MariaDB server you run.
+    from: [aws_instance]
+    covers_ends_because: A database you run on a server is external to Amazon RDS.
+    purpose: [replication]
+    when: {engine: [mysql, mariadb]}
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Set up replication from the external server on the database.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/MySQL.Procedural.Importing.External.Repl.html
+        quote: You can set up replication between an RDS for MySQL or MariaDB DB instance and a MySQL or MariaDB instance that is external to Amazon RDS using binary log file replication.
+        checked: 2026-12-25
+
+  - mechanism: logical_replication
+    summary: One PostgreSQL database sends selected tables' changes to another.
+    to:
+      - {service: aws_db_instance, when: {engine: [postgres]}, same: engine}
+    covers_ends_because: PostgreSQL publishes from one database and subscribes from another, and RDS supports both sides.
+    purpose: [replication]
+    when: {engine: [postgres]}
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Turn on logical replication for the source database.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/PostgreSQL.Concepts.General.FeatureSupport.LogicalReplication.html
+        quote: RDS for PostgreSQL supports the publication and subscription SQL syntax that was introduced in PostgreSQL 10
+        checked: 2026-12-25
+
+  - mechanism: database_logs
+    summary: RDS sends the database's log files to CloudWatch Logs.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose which logs to publish.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_LogAccess.Procedural.UploadtoCloudWatch.html
+        quote: Amazon RDS lets you export database logs to Amazon CloudWatch Logs
+        checked: 2026-12-25
+
+  - mechanism: database_metrics
+    summary: RDS sends database metrics to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/monitoring-cloudwatch.html
+        quote: By default, Amazon RDS automatically sends metric data to CloudWatch in 1-minute periods.
+        checked: 2026-12-25
+
+  - mechanism: snapshot_export
+    summary: RDS exports a snapshot to an S3 bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export, replication]
+    when: {engine: [postgres, mysql, mariadb]}
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - RDS needs an IAM role for the bucket and a KMS key.
+      - This is a copy of the data at one moment. It is not kept up to date.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_ExportSnapshot.html
+        quote: You can export DB snapshot data to an Amazon S3 bucket.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.RDS_Fea_Regions_DB-eng.Feature.ExportSnapshotToS3.html
+        quote: Exporting snapshots to S3 is not available for the following engines
+        checked: 2026-12-25
+
+  - mechanism: snapshot_copy
+    summary: You make a new database from a snapshot of this one.
+    to:
+      - {service: aws_db_instance, when: any, same: engine}
+    covers_ends_because: The new DB instance is an RDS database too, with the engine of the snapshot.
+    purpose: [log_or_export]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The new database is a copy from one moment. It is not kept up to date.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_RestoreFromSnapshot.html
+        quote: You can create a new DB instance by restoring from a DB snapshot.
+        checked: 2026-12-25
+
+  - mechanism: postgres_query_export
+    summary: SQL in the database writes query results to an S3 bucket.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    when: {engine: [postgres]}
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - Install the aws_s3 extension and give the database an IAM role for the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/postgresql-s3-export.html
+        quote: You can query data from an RDS for PostgreSQL DB instance and export it directly into files stored in an Amazon S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: s3_files_out
+    summary: The database copies files to an S3 bucket.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    when: {engine: [oracle, sqlserver, db2]}
+    opened_by: source
+    sent_by: customer_code
+    conditions: &s3_files_conditions
+      - Turn on S3 integration for the database and give it an IAM role for the bucket.
+    sources: &s3_files_sources
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/oracle-s3-integration.html
+        quote: You can transfer files between your RDS for Oracle DB instance and an Amazon S3 bucket.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/User.SQLServer.Options.S3-integration.html
+        quote: You can transfer files between a DB instance running Amazon RDS for SQL Server and an Amazon S3 bucket.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/db2-s3-integration.html
+        quote: You can transfer files between your Amazon RDS for Db2 DB instance and an Amazon Simple Storage Service (Amazon S3) bucket with Amazon RDS stored procedures.
+        checked: 2026-12-25
+
+  - mechanism: s3_files_in
+    summary: The database copies files from an S3 bucket.
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export, replication]
+    when: {engine: [oracle, sqlserver, db2]}
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Turn on S3 integration for the database and give it an IAM role for the bucket.
+      - This is a copy of the data at one moment. It is not kept up to date.
+    sources: *s3_files_sources
+
+  - mechanism: postgres_import
+    summary: SQL in the database loads a file from an S3 bucket into a table.
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export, replication]
+    when: {engine: [postgres]}
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Install the aws_s3 extension and give the database an IAM role for the bucket.
+      - This is a copy of the data at one moment. It is not kept up to date.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_PostgreSQL.S3Import.html
+        quote: This extension provides the functions that you use to import data from an Amazon S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: mysql_restore
+    summary: RDS creates a new database from a MySQL backup file in an S3 bucket.
+    from: [aws_s3_bucket]
+    purpose: [log_or_export, replication]
+    when: {engine: [mysql]}
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - This creates a new database. SQL in a running MySQL database cannot read from S3.
+      - This is a copy of the data at one moment. It is not kept up to date.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/MySQL.Procedural.Importing.html
+        quote: You can create a backup of your database, store the backup file on Amazon S3, and then restore the backup file to a new Amazon RDS DB instance running MySQL.
+        checked: 2026-12-25
+
+  - mechanism: activity_stream
+    summary: RDS sends an audit stream of database activity to a Kinesis data stream.
+    to: [aws_kinesis_stream]
+    purpose: [log_or_export]
+    when: {engine: [oracle, sqlserver]}
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Start a database activity stream. RDS creates the Kinesis stream itself.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/DBActivityStreams.html
+        quote: Amazon RDS pushes activities to an Amazon Kinesis data stream in near real time.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.RDS_Fea_Regions_DB-eng.Feature.DBActivityStreams.html
+        quote: you can monitor and set alarms for auditing activity in your Oracle database and SQL Server database
+        checked: 2026-12-25
+
+  - mechanism: rds_event_topic
+    summary: RDS publishes database events to an SNS topic.
+    to: [aws_sns_topic]
+    purpose: [event]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an event subscription. These are events about the database, not changes to its data.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_Events.overview.html
+        quote: Amazon RDS uses the ARN of an Amazon SNS topic to identify each subscription.
+        checked: 2026-12-25
+
+  - mechanism: rds_event_bus
+    summary: RDS sends database events to EventBridge.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the database, not changes to its data.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-cloud-watch-events.html
+        quote: you can configure Amazon RDS to send events to Amazon EventBridge whenever a DB instance is created or deleted
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about the database itself to the target.
+    to:
+      - {service: "group:event_rule_targets", when: any}
+    maybe_also: []
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the database itself, not changes to your data.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-cloud-watch-events.html
+        quote: You can set a variety of targets, such as an AWS Lambda function or an Amazon SNS topic, which receive events in JSON format.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: event_rule_web_address
+    summary: An EventBridge rule sends events about the database itself to a web address you choose.
+    to:
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - "group:load_balancer_targets"
+    maybe_also: ["accepts:https", "runs:customer_code"]
+    covers_ends_because: A program on a server or in a container can answer at a web address. The third quote names an application behind a load balancer.
+    only_when_stated: [event]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the database itself, not changes to your data.
+      - Create an EventBridge rule for these events, with an API destination as its target.
+      - The address must use HTTPS, with a certificate that is publicly trusted, and answer within 5 seconds.
+      - A private address needs a VPC Lattice resource configuration.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-cloud-watch-events.html
+        quote: You can set a variety of targets, such as an AWS Lambda function or an Amazon SNS topic, which receive events in JSON format.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-api-destinations.html
+        quote: EventBridge API destinations are HTTPS endpoints. You can invoke one as the target of an event bus rule or pipe
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html
+        quote: you can create a connection to access an HTTPS-based application behind an Amazon Elastic Load Balancer
+        checked: 2026-12-25
+
+  - mechanism: event_rule_api_action
+    summary: EventBridge calls an API action for each event about the database itself, such as writing an item.
+    to:
+      - aws_dynamodb_global_table
+      - aws_dynamodb_table
+      - aws_s3_bucket
+      - aws_service:bedrock-agentcore
+    maybe_also: ["accepts:data_api"]
+    covers_ends_because: The third quote names a table and a bucket, and the fourth names AgentCore. AWS blocks some services and actions without listing them, so a service the page does not name is left open.
+    only_when_stated: [event]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the database itself, not changes to your data.
+      - Create a Custom Event Bus with an event source for this service, and a subscriber with a universal target that calls the API action. A rule on the default bus cannot do this.
+      - The delivery role must allow the action.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-cloud-watch-events.html
+        quote: You can set a variety of targets, such as an AWS Lambda function or an Amazon SNS topic, which receive events in JSON format.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-event-sources.html
+        quote: An AWS service event source ingests the events that one AWS service, such as aws.s3 or aws.ec2, emits for your account.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: A subscriber can write an item to a DynamoDB table, put an object in an Amazon S3 bucket, publish to an Amazon SNS topic, or start a Step Functions execution without a Lambda function in the path.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: 'Examples that work: sqs, sns, s3, dynamodb, bedrockagentcore.'
+        checked: 2026-12-25
+
+  - mechanism: zero_etl
+    summary: A zero-ETL integration keeps a copy of the data in the analytics service.
+    to: [aws_redshift_cluster, "aws_service:sagemaker"]
+    purpose: [log_or_export, replication]
+    when: {engine: [postgres, mysql, oracle]}
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only some engine versions and Regions have this. Check the page.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/zero-etl.html
+        quote: A zero-ETL integration makes the data in your RDS database available in Amazon Redshift or an Amazon SageMaker AI lakehouse in near real-time.
+        checked: 2026-12-25
+
+  - mechanism: aws_backup
+    summary: AWS Backup takes and keeps backups of the database.
+    to: ["aws_service:backup"]
+    purpose: [log_or_export]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add the database to a backup plan.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/AutomatedBackups.AWSBackup.html
+        quote: You can manage backups of your Amazon RDS databases in AWS Backup.
+        checked: 2026-12-25
+
+  - mechanism: password_in_secrets_manager
+    summary: RDS keeps the master password in Secrets Manager.
+    to: [aws_secretsmanager_secret]
+    purpose: [administration]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Let RDS manage the master password.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-secrets-manager.html
+        quote: Amazon RDS integrates with Secrets Manager to manage master user passwords for your DB instances and Multi-AZ DB clusters.
+        checked: 2026-12-25
+
+  - mechanism: directory_sign_in
+    summary: The database checks who is signing in with a Microsoft Active Directory in Directory Service.
+    to: [aws_directory_service_directory]
+    signs_in: true
+    purpose: [request]
+    when: {engine: [postgres, mysql, oracle, sqlserver, db2]}
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Join the database to an AWS Managed Microsoft AD directory it can reach over the network.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/postgresql-kerberos.html
+        quote: your DB instance to use AWS Directory Service for Microsoft Active Directory for Kerberos authentication.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/mysql-ad-authentication.html
+        quote: Forwarded requests go to the domain directory that you create with Directory Service.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/oracle-kerberos.html
+        quote: authentication requests are forwarded to the directory that you create with Directory Service.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_SQLServerWinAuth.html
+        quote: authentication requests are forwarded to the domain directory that you create with Directory Service.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/db2-managed-active-directory.html
+        quote: authentication requests are forwarded to the AWS Managed Microsoft AD directory that you created with Directory Service.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: RDS uses a KMS key to encrypt the database.
+    to: [aws_kms_key]
+    purpose: [request]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on encryption when you create the database.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Overview.Encryption.Keys.html
+        quote: automatically integrates with AWS Key Management Service (AWS KMS) for key management.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls that administer the database.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/logging-using-cloudtrail.html
+        quote: CloudTrail captures API calls for Amazon RDS as events.
+        checked: 2026-12-25
+
+outbound_survey:
+  checked: 2026-12-25
+  when: {engine: [postgres, mysql, mariadb]}
+  fix: Put a function or application between them that reads the database and calls the other service. For events about the database itself, use its SNS notifications or an EventBridge rule.
+  covers:
+    requests:
+      found: [postgres_calls_lambda, sql_server_calls_aws, oracle_calls_web, oracle_file_system, queries_other_database, db2_federation, password_in_secrets_manager, directory_sign_in, encryption_key]
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/PostgreSQL.Concepts.General.FeatureSupport.html
+          quote: RDS for PostgreSQL also supports extensions that add important functionality to the DB instance.
+          checked: 2026-12-25
+        - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/MySQL.Concepts.FeatureSupport.html
+          quote: The Federated Storage Engine is currently not supported by Amazon RDS for MySQL.
+          checked: 2026-12-25
+        - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/MariaDB.Concepts.FeatureNonSupport.html
+          quote: The following MariaDB features are not supported on Amazon RDS
+          checked: 2026-12-25
+    logs:
+      found: [database_logs, database_metrics, activity_stream, api_call_audit]
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_LogAccess.Procedural.UploadtoCloudWatch.html
+          quote: Amazon RDS continuously streams your DB instance log records to a log group.
+          checked: 2026-12-25
+    events:
+      found: [rds_event_bus, event_rule, event_rule_web_address, event_rule_api_action]
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-cloud-watch-events.html
+          quote: Using Amazon EventBridge, you can automate AWS services and respond to system events such as application availability issues or resource changes.
+          checked: 2026-12-25
+    notifications:
+      found: [rds_event_topic]
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_Events.overview.html
+          quote: Amazon RDS uses the ARN of an Amazon SNS topic to identify each subscription.
+          checked: 2026-12-25
+    backup_export:
+      found: [snapshot_export, snapshot_copy, postgres_query_export, s3_files_out, zero_etl, aws_backup]
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_ExportSnapshot.html
+          quote: You can export DB snapshot data to an Amazon S3 bucket.
+          checked: 2026-12-25
+    ml:
+      found: [oracle_calls_bedrock, zero_etl]
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/devops-guru-for-rds.html
+          quote: DevOps Guru detects, analyzes, and makes recommendations for existing operational issues for all Amazon RDS DB engines.
+          checked: 2026-12-25
+        - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/zero-etl.html
+          quote: enables near real-time analytics and machine learning (ML) using data from RDS
+          checked: 2026-12-25
+    replication:
+      found: [read_replica, binlog_replication_out, logical_replication]
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_ReadRepl.Overview.Differences.html
+          quote: Because Amazon RDS DB engines implement replication differently, there are several significant differences that you should know about.
+          checked: 2026-12-25
+  exceptions: &engines_that_call_out
+    - when: {engine: [oracle]}
+      because: SQL in an Oracle database can call any web address the database can reach.
+      when_unstated: warn
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Oracle.Concepts.ONA.html
+          quote: Amazon RDS supports outbound network access on your RDS for Oracle DB instances.
+          checked: 2026-12-25
+    - when: {engine: [sqlserver]}
+      because: SQL in a SQL Server 2025 database can call AWS services and other web addresses.
+      when_unstated: warn
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/SQLServer.Concepts.General.FeatureSupport.html
+          quote: New system stored procedure that enables T-SQL code to call AWS services directly from the database engine, without additional middleware.
+          checked: 2026-12-25
+    - when: {engine: [db2]}
+      because: SQL in a Db2 database can query other data sources, and AWS points to IBM for the full list.
+      when_unstated: warn
+      sources:
+        - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/db2-federation.html
+          quote: You can set up heterogeneous federation between your RDS for Db2 database and other data sources
+          checked: 2026-12-25
+
+inbound_survey:
+  checked: 2026-12-25
+  when: {engine: [postgres, mysql, mariadb]}
+  found: [s3_files_in, postgres_import, mysql_restore, binlog_replication_in, queried_by_other_database, db2_federation_read]
+  sources:
+    - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/MySQL.Procedural.Importing.html
+      quote: Amazon RDS supports importing backup files from Amazon S3 in all AWS Regions.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_PostgreSQL.S3Import.html
+      quote: This extension provides the functions that you use to import data from an Amazon S3 bucket.
+      checked: 2026-12-25
+  exceptions: *engines_that_call_out

@@ -1,0 +1,109 @@
+# Where a service stands in a VPC. Used to put a service that is dropped on the drawing into the fitting subnets, and to
+# notice one that is in too few zones or in no subnet.
+#
+# tier: public subnets have a route to an internet gateway, private ones do not, and data ones are private subnets with
+# no way out at all where the design has any. everywhere: it stands in a subnet of every zone. zones: its subnets have to
+# be in this many zones. one_per_zone: it takes one subnet in each. needed: it cannot run outside a subnet.
+#
+# tier and everywhere are where people put these things. The rest is what AWS asks for, each with its page.
+places:
+  - service: aws_lb
+    when: {load_balancer_type: application}
+    tier: public
+    everywhere: true
+    zones: 2
+    one_per_zone: true
+    zones_source: &alb_subnets
+      url: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/application-load-balancers.html
+      quote: You must select at least two Availability Zone subnets.
+      checked: 2026-12-26
+    needed_source: *alb_subnets
+  - service: aws_lb
+    tier: public
+    everywhere: true
+
+  - service: aws_instance
+    tier: private
+    needed_source:
+      url: https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_RunInstances.html
+      quote: If you don't have a default VPC, you must specify a subnet ID in the request.
+      checked: 2026-12-26
+  - service: aws_autoscaling_group
+    tier: private
+    everywhere: true
+  - service: aws_ecs_service
+    tier: private
+    everywhere: true
+  - service: aws_eks_node_group
+    tier: private
+    everywhere: true
+  - service: aws_eks_cluster
+    tier: private
+    everywhere: true
+    zones: 2
+    zones_source: &eks_subnets
+      url: https://docs.aws.amazon.com/eks/latest/userguide/network-reqs.html
+      quote: When you create a cluster, you specify a VPC and at least two subnets that are in different Availability Zones.
+      checked: 2026-12-26
+    needed_source: *eks_subnets
+
+  - service: aws_db_instance
+    tier: data
+    everywhere: true
+    zones: 2
+    zones_source: &db_subnets
+      url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_VPC.WorkingWithRDSInstanceinaVPC.html
+      quote: Each DB subnet group should have subnets in at least two Availability Zones in a given AWS Region.
+      checked: 2026-12-26
+    needed_source: *db_subnets
+  - service: aws_db_subnet_group
+    tier: data
+    everywhere: true
+    zones: 2
+    zones_source: *db_subnets
+  - service: aws_rds_cluster
+    tier: data
+    everywhere: true
+    zones: 2
+    zones_source: &aurora_subnets
+      url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/USER_VPC.WorkingWithRDSInstanceinaVPC.html
+      quote: Each DB subnet group should have subnets in at least two Availability Zones in a given AWS Region.
+      checked: 2026-12-26
+    needed_source: *aurora_subnets
+  - service: aws_docdb_cluster
+    tier: data
+    everywhere: true
+    zones: 2
+    zones_source: &docdb_subnets
+      url: https://docs.aws.amazon.com/documentdb/latest/developerguide/document-db-subnet-groups.html
+      quote: Each DB subnet group should have subnets in at least two Availability Zones in a given Region.
+      checked: 2026-12-26
+    needed_source: *docdb_subnets
+  - service: aws_neptune_cluster
+    tier: data
+    everywhere: true
+    zones: 2
+    zones_source: &neptune_subnets
+      url: https://docs.aws.amazon.com/neptune/latest/userguide/get-started-vpc.html
+      quote: These subnets must be in two different Availability Zones (AZs).
+      checked: 2026-12-26
+    needed_source: *neptune_subnets
+  - service: aws_redshift_cluster
+    tier: data
+    everywhere: true
+  - service: aws_elasticache_replication_group
+    tier: data
+    everywhere: true
+    needed_source:
+      url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/SubnetGroups.html
+      quote: If you create a node-based cluster in an Amazon VPC, you must use a subnet group.
+      checked: 2026-12-26
+  - service: aws_elasticache_subnet_group
+    tier: data
+    everywhere: true
+  - service: aws_elasticache_serverless_cache
+    tier: data
+    everywhere: true
+  - service: aws_memorydb_cluster
+    tier: data
+    everywhere: true

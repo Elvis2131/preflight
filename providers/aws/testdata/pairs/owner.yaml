@@ -1,0 +1,28 @@
+# Connections the owner and the reviewers named. One file per author; see TestCheckConnection_PairFiles.
+- from: aws_db_instance
+  to: aws_dynamodb_table
+  want: no_documented_path
+  why: The owner's own example. RDS has no documented way to call DynamoDB, except from engines whose SQL can call any address.
+- from: aws_lb
+  with: {load_balancer_type: network}
+  to: aws_lambda_function
+  want: not_supported
+  url: https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-target-groups.html
+  why: AWS says a Network Load Balancer does not support the lambda target type.
+- from: aws_lb
+  with: {load_balancer_type: application}
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/lambda-functions.html
+  why: A Lambda function can be a target of an Application Load Balancer.
+- from: aws_db_instance
+  with: {engine: postgres}
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/PostgreSQL-Lambda.html
+  why: The aws_lambda extension calls functions from SQL.
+- from: aws_sqs_queue
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/lambda/latest/dg/with-sqs.html
+  why: Lambda reads the queue. The arrow shows where the data goes, so it is not backwards.

@@ -13,8 +13,8 @@
 #     attribute."
 # associate_public_ip_address is that launch-time setting; absent, the subnet's attribute applies.
 #
-# Ingest only: the canvas cannot author the launch setting or an Elastic IP, so the palette
-# must not offer a service whose semantics it would silently drop (the PC-149 precedent).
+# The canvas cannot author the launch setting or an Elastic IP. A drawn instance still takes part in traffic checks,
+# but anything that needs its public address stays "could not be checked" (ingest/canvas.go leaves the model out).
 resource_type: aws_instance
 node_type: compute
 capability_level: REQUEST_SIMULATION
@@ -23,7 +23,6 @@ capability_level: REQUEST_SIMULATION
 # Probe: Floci stores the resource but carries no real traffic through it in the lab configuration (validate/locallab/probe).
 local_coverage: api_only
 public_address_model: launch_attribute
-ingest_only: true
 track_unresolved:
   - associate_public_ip_address
 
@@ -35,3 +34,13 @@ unresolved_matters:
   - attribute: vpc_security_group_ids
     affects: security_groups
 
+# Losing one availability zone. An instance is in one subnet, so in one zone, even when a canvas draws it in
+# several.
+zone_spread:
+  single: true
+  citation: >-
+    Amazon EC2 User Guide, "Regions and Zones", Instances in Availability Zones: "you can either select a subnet
+    from one of the Availability Zones or let us choose a subnet for you."
+    docs.aws.amazon.com/AWSEC2/latest/UserGuide/using-regions-availability-zones.html. Amazon VPC User Guide,
+    "Subnet basics": "Each subnet must reside entirely within one Availability Zone and cannot span zones."
+    docs.aws.amazon.com/vpc/latest/userguide/configure-subnets.html (both fetched 2026-12-25).

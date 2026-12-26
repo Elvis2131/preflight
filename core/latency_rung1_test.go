@@ -37,6 +37,7 @@ import (
 	"time"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 type stats struct {
@@ -133,7 +134,7 @@ func predictMM1MS(t *testing.T, mu, lambda float64) stats {
 			Criticality: "tier1", PeakRPS: &lambda, SteadyRPS: &lambda,
 		}},
 	}
-	est := estimateOf(t, core.ComputeDegradedLatency(buildFlowTestIR(true, true), w, nil, syntheticProv()))
+	est := estimateOf(t, openservices.ComputeDegradedLatency(buildFlowTestIR(true, true), w, nil, syntheticProv()))
 	for _, c := range est.Components {
 		if c.NodeID == "db" && c.MeanMS != nil {
 			m := *c.MeanMS

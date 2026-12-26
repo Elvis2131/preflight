@@ -17,6 +17,9 @@ type SubnetVisibility string
 const (
 	SubnetPublic  SubnetVisibility = "public"
 	SubnetPrivate SubnetVisibility = "private"
+	// SubnetIsolated: "The subnet has no routes to destinations outside its VPC." (VPC User Guide, "Subnet types".) Its
+	// route table is on the drawing, and it has no route.
+	SubnetIsolated SubnetVisibility = "isolated"
 	// SubnetVisibilityUnknown: the subnet has no resolvable route table, so whether it
 	// has a route to an internet gateway cannot be said (I4) — never defaulted to private.
 	SubnetVisibilityUnknown SubnetVisibility = "not_assessable"
@@ -87,6 +90,9 @@ func DeriveSubnetFacts(ir *IR) []SubnetFact {
 		}
 		isPublic, hasRT := IsPublicSubnetIR(ir, n.ID)
 		switch {
+		case !hasRT && withoutRoutes(ir, n.ID):
+			f.Visibility = SubnetIsolated
+			f.Reason = "its route table has no route out of its VPC"
 		case !hasRT:
 			f.Visibility = SubnetVisibilityUnknown
 			f.Reason = "no route table is associated with this subnet, so whether it routes to an internet gateway is unknown — never assumed private"
@@ -101,4 +107,15 @@ func DeriveSubnetFacts(ir *IR) []SubnetFact {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].NodeID < out[j].NodeID })
 	return out
+}
+
+// withoutRoutes says that a subnet has one route table, that it could be read, and that it has no route.
+func withoutRoutes(ir *IR, subnetID string) bool {
+	subnet, _ := findNode(ir, subnetID)
+	id, ok := explicitRouteTable(ir, subnetID)
+	if !ok || severalRouteTables(ir, subnetID) != "" || len(UnresolvedInputs(subnet, AffectsRouting)) > 0 {
+		return false
+	}
+	table, _ := findNode(ir, id)
+	return !hasRoutes(ir.Edges, id) && len(UnresolvedInputs(table, AffectsRoutes)) == 0
 }

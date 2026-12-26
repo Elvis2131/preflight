@@ -49,6 +49,7 @@ func Scan(confDir string) ([]Entry, error) {
 			return fmt.Errorf("parse %s: %w", path, err)
 		}
 
+		var unreadable error
 		ast.Inspect(f, func(n ast.Node) bool {
 			cl, ok := n.(*ast.CompositeLit)
 			if !ok {
@@ -89,11 +90,14 @@ func Scan(confDir string) ([]Entry, error) {
 				}
 			}
 			if e.ID != "" {
+				if e.Source == "" && unreadable == nil {
+					unreadable = fmt.Errorf("%s in %s: write Source as a plain string, so it can be checked and reported", e.ID, path)
+				}
 				out = append(out, e)
 			}
 			return true
 		})
-		return nil
+		return unreadable
 	})
 	return out, err
 }

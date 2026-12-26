@@ -13,3 +13,28 @@ capability_level: CONFIGURATION
 # PC-178. Observed by a probe against the pinned Floci; see validate/locallab/probe/coverage.json.
 # Probe: real traffic flows through Floci (validate/locallab/probe).
 local_coverage: real_backend
+
+# Losing one availability zone. A design that states no storage class is read as the default, S3 Standard
+# ("Amazon S3 assigns the S3 Standard storage class when you don't specify a storage class on upload and you
+# haven't set a different default storage class for the bucket"). A class outside this list, stated on the
+# canvas or by one of the Terraform resources below, is never said to survive. An application that uploads into
+# a One Zone class on its own is not visible in a design. Directory buckets (aws_s3_directory_bucket) are not
+# mapped, so their zone stays unknown.
+zone_spread:
+  always: true
+  in_classes:
+    attribute: storage_class
+    several_zones: [STANDARD, STANDARD_IA, INTELLIGENT_TIERING, GLACIER_IR, GLACIER, DEEP_ARCHIVE, REDUCED_REDUNDANCY]
+    from:
+      - aws_s3_object
+      - aws_s3_bucket_object
+      - aws_s3_object_copy
+      - aws_s3_bucket_lifecycle_configuration
+      - aws_s3_bucket_replication_configuration
+    owner_attribute: bucket
+  citation: >-
+    Amazon S3 User Guide, "Understanding and managing Amazon S3 storage classes": "all of the storage classes
+    except for S3 One Zone-IA (ONEZONE_IA) and S3 Express One Zone (EXPRESS_ONEZONE) are designed to be
+    resilient to the physical loss of an Availability Zone resulting from disasters", and the comparison table
+    gives each class listed here ">= 3" Availability Zones.
+    docs.aws.amazon.com/AmazonS3/latest/userguide/storage-class-intro.html (fetched 2026-12-25).

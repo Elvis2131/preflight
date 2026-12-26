@@ -17,6 +17,7 @@ tests/aws-conformance/
 ├── harness/        # the Spec format + Verify (citation-required lint)
 ├── networking/     # SG/NACL evaluation — PC-112/113 (not built yet)
 ├── routing/        # route tables, IGW/NAT — PC-111 (not built yet)
+├── reachability/   # the internet's way in (gateway route, public address), isolation between VPCs — built
 ├── cidr/           # CIDR allocation — PC-106 (not built yet)
 ├── placement/      # subnet/AZ placement — PC-96 (not built yet)
 ├── failover/        # RDS Multi-AZ, ElastiCache automatic failover — built (this ticket's backfill)

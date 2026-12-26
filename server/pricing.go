@@ -9,7 +9,6 @@
 package server
 
 import (
-	"encoding/json"
 	"net/http"
 
 	"preflight/pricing"
@@ -23,8 +22,7 @@ func ListPricingSnapshotsHandler(store *pricing.Store) http.HandlerFunc {
 			writeError(w, err)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(list)
+		writeJSON(w, list)
 	}
 }
 
@@ -41,8 +39,7 @@ func GetPricingSnapshotHandler(store *pricing.Store) http.HandlerFunc {
 			writeError(w, newAPIError(http.StatusNotFound, "snapshot_not_found", "server: no pricing snapshot %s found", id))
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(snap)
+		writeJSON(w, snap)
 	}
 }
 

@@ -207,18 +207,18 @@ func (rw *ReasonWorker) run(store *Store, j *annotationJob, sessionID string, ve
 
 	body, err := json.Marshal(map[string]any{"findings": findings})
 	if err != nil {
-		degrade("could not serialise the findings for the reason worker: "+err.Error(), false)
+		degrade("could not serialise the findings for the AI service: "+err.Error(), false)
 		return
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, rw.url+"/v1/annotate", bytes.NewReader(body))
 	if err != nil {
-		degrade("reason worker URL is invalid: "+err.Error(), false)
+		degrade("AI service URL is invalid: "+err.Error(), false)
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := rw.client.Do(req)
 	if err != nil {
-		degrade("the reason worker is unreachable: "+err.Error(), false)
+		degrade("the AI service can't be reached", false)
 		return
 	}
 	defer resp.Body.Close()
@@ -226,15 +226,15 @@ func (rw *ReasonWorker) run(store *Store, j *annotationJob, sessionID string, ve
 	if resp.StatusCode == http.StatusServiceUnavailable {
 		var d struct{ Degraded, Reason string }
 		_ = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&d)
-		reason := "the reason worker is unavailable"
+		reason := "the AI service is unavailable"
 		if d.Degraded == "no_api_key" {
-			reason = "the reason worker has no API key configured, so no narratives are generated"
+			reason = "the AI service has no API key, so it wrote no explanations"
 		}
 		degrade(reason, false)
 		return
 	}
 	if resp.StatusCode != http.StatusOK {
-		degrade(fmt.Sprintf("the reason worker answered HTTP %d", resp.StatusCode), false)
+		degrade(fmt.Sprintf("the AI service answered HTTP %d", resp.StatusCode), false)
 		return
 	}
 
@@ -265,7 +265,7 @@ func (rw *ReasonWorker) run(store *Store, j *annotationJob, sessionID string, ve
 	})
 	switch {
 	case !sawDone:
-		degrade("the reason worker's stream ended before it finished", len(set.Annotations) > 0)
+		degrade("the AI service's stream ended before it finished", len(set.Annotations) > 0)
 	case len(set.Annotations) == len(findings):
 		set.Status = core.LLMStatusComplete
 		_ = store.PutAnnotations(sessionID, versionNumber, set)
@@ -360,8 +360,7 @@ func GetAnnotationsHandler(store *Store) http.HandlerFunc {
 				writeError(w, newAPIError(http.StatusNotFound, "annotations_not_stored", "server: no annotations are stored for version %d of session %s", versionNumber, sessionID))
 				return
 			}
-			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(set)
+			writeJSON(w, set)
 			return
 		}
 
@@ -392,7 +391,7 @@ func GetAnnotationsHandler(store *Store) http.HandlerFunc {
 			return
 		}
 		if store.reasonWorker == nil {
-			send("degraded", map[string]string{"reason": "no reason worker is configured (PREFLIGHT_REASOND_URL), so no narratives are generated"})
+			send("degraded", map[string]string{"reason": "no AI service is configured (PREFLIGHT_REASOND_URL), so there are no explanations"})
 			send("done", map[string]any{"status": core.LLMStatusDegraded, "annotated": 0, "rejected": 0})
 			return
 		}

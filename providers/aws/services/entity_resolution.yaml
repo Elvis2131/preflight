@@ -1,0 +1,81 @@
+# AWS Entity Resolution finds records that belong to the same person or thing. Any program with permission can ask it
+# for a match, so there are no surveys here.
+id: aws_service:entity-resolution
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/entityresolution/latest/userguide/what-is-service.html
+      quote: AWS Entity Resolution is a service that helps you match, link, and enhance related records stored across multiple applications, channels, and data stores.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to call the API.
+    sources:
+      - url: https://docs.aws.amazon.com/entityresolution/latest/userguide/what-is-service.html
+        quote: Looking up any entity fields through the AWS Entity Resolution GetMatchId API operation helps you synchronously retrieve an existing match ID.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/entityresolution/latest/userguide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for AWS Entity Resolution as events.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: records_read
+    summary: Entity Resolution reads the records from Glue tables over files in a bucket.
+    from: [aws_glue_job, aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Make a table for the files in the data catalog, and a workflow with a role that may read both.
+    sources:
+      - url: https://docs.aws.amazon.com/entityresolution/latest/userguide/what-is-service.html
+        quote: AWS Entity Resolution reads your data from AWS Glue to use as inputs for match processing.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/entityresolution/latest/userguide/what-is-service.html
+        quote: Create AWS Glue tables from your data in Amazon S3 for use in AWS Entity Resolution.
+        checked: 2026-12-25
+
+  - mechanism: matches_written
+    summary: Entity Resolution writes the matches to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Name the bucket in the workflow, with a role that may write to it.
+    sources:
+      - url: https://docs.aws.amazon.com/entityresolution/latest/userguide/what-is-service.html
+        quote: The data output in your Amazon Simple Storage Service (Amazon S3) bucket has match groups that AWS Entity Resolution generates using the rule-based matching technique.
+        checked: 2026-12-25
+
+  - mechanism: customer_profiles
+    summary: Entity Resolution writes the matches to Connect Customer Profiles.
+    to: [aws_service:connect-customer]
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose Customer Profiles as the output of the workflow. Matching through a data provider cannot do this.
+    sources:
+      - url: https://docs.aws.amazon.com/entityresolution/latest/userguide/create-matching-workflow.html
+        quote: After you create and run a matching workflow, you can view the results in your specified S3 location or in Connect Customer Customer Profiles.
+        checked: 2026-12-25
+
+  - mechanism: workflow_logs
+    summary: Entity Resolution writes a log of its workflows.
+    to: [aws_kinesis_firehose_delivery_stream, aws_s3_bucket, aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn the logs on for the workflow.
+    sources:
+      - url: https://docs.aws.amazon.com/entityresolution/latest/userguide/cloudwatch-logs.html
+        quote: You can choose to deliver these logs to CloudWatch Logs, Amazon S3, or Amazon Data Firehose destinations.
+        checked: 2026-12-25

@@ -1,0 +1,85 @@
+# AWS IoT Device Management: jobs, commands, tunnels and search for a fleet of devices. The devices themselves are
+# outside AWS and take part through AWS IoT Core.
+id: aws_service:iot-device-management
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/iot/latest/developerguide/iot-jobs.html
+      quote: Use AWS IoT Jobs to define a set of remote operations that can be sent to and run on one or more devices connected to AWS IoT.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller signs in as a device that has a job to run.
+    sources:
+      - url: https://docs.aws.amazon.com/iot/latest/developerguide/jobs-mqtt-https-api.html
+        quote: Use these API operations on the data plane for devices executing the jobs.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions:
+      - The caller needs permission to create jobs, commands or tunnels.
+    sources:
+      - url: https://docs.aws.amazon.com/iot/latest/developerguide/iot-jobs.html
+        quote: You can get started by using the AWS IoT Core API operations.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: job_document
+    summary: A job reads its instructions from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request, administration]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Give AWS IoT permission to read the object when the devices get links to files in the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/iot/latest/developerguide/key-concepts-jobs.html
+        quote: The job document can be stored in an Amazon S3 bucket, or be included inline with the command that creates the job.
+        checked: 2026-12-25
+
+  - mechanism: jobs_to_devices
+    summary: Device Management tells devices about their jobs through the topics of IoT Core.
+    to: [aws_service:iot-core]
+    covers_ends_because: MQTT topics are part of AWS IoT Core, the message broker.
+    purpose: [request, administration, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The device must be connected to AWS IoT and subscribe to the topics for jobs.
+    sources:
+      - url: https://docs.aws.amazon.com/iot/latest/developerguide/events-jobs.html
+        quote: The AWS IoT Jobs service publishes to reserved topics on the MQTT protocol when jobs are pending, completed, or canceled, and when a device reports success or failure when running a job.
+        checked: 2026-12-25
+
+  - mechanism: fleet_index
+    summary: Device Management indexes the registry, the shadows and the connections of your devices.
+    from: [aws_service:iot-core, aws_service:iot-device-defender]
+    covers_ends_because: The registry, the shadows and the connections are parts of AWS IoT Core.
+    purpose: [log_or_export, replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on fleet indexing.
+    conditions_for:
+      - ends: [aws_service:iot-device-defender]
+        conditions:
+          - AWS calls the indexing of violations a preview.
+    sources:
+      - url: https://docs.aws.amazon.com/iot/latest/developerguide/iot-indexing.html
+        quote: 'You can use fleet indexing to index, search, and aggregate your devices'' data from the following sources: AWS IoT registry, AWS IoT Device Shadow, AWS IoT connectivity, AWS IoT Device Management Software Package Catalog, and AWS IoT Device Defender violations.'
+        checked: 2026-12-25
+
+  - mechanism: fleet_metrics
+    summary: A fleet metric counts devices that match a search and sends the number to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a fleet metric.
+    sources:
+      - url: https://docs.aws.amazon.com/iot/latest/developerguide/managing-fleet-metrics.html
+        quote: enter the time (how often) you want the fleet metric to emit data to CloudWatch.
+        checked: 2026-12-25

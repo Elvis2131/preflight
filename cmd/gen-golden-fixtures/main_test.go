@@ -7,8 +7,15 @@ package main
 // regeneration.
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
+	"io/fs"
 	"os"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"strings"
 	"testing"
 
 	"preflight/core"
@@ -52,40 +59,51 @@ func TestFixtureFindings_AllValidateAgainstFrozenSchema(t *testing.T) {
 	}
 }
 
-// TestFixtureFindings_ZoneKillDataA_IsAssessed: this test used to assert
-// not_assessable — the data tier's own subnet-group substrate (aws_db_subnet_group/
-// aws_elasticache_subnet_group) was out of vocabulary, so zone-kill had no path from
-// the killed subnet to the database/cache at all. PC-80 mapped both subnet-group
-// resources (network_boundary, reference_edge_type: contained_in — same pattern
-// aws_subnet.yaml already established), closing that gap: killing data_a now has a
-// real, non-vacuous, hand-verified blast radius in both bundles (see
-// core/zoneloss_golden_test.go's TestZoneKill_CleanBundle_DataA_ExactBlastRadius and
-// its broken-bundle sibling for the exact hand-worked 4-element set this finding's
-// Outcome.Value below is derived from).
-func TestFixtureFindings_ZoneKillDataA_IsAssessed(t *testing.T) {
-	for _, path := range []string{"../../golden/fixtures/aws.findings.json", "../../golden/fixtures/aws-broken.findings.json"} {
-		f := findingByID(t, loadFindings(t, path), "finding.zone-kill.data-a")
-		if f.Outcome.State != core.AssessmentStateAssessed {
-			t.Fatalf("%s: finding.zone-kill.data-a Outcome.State = %q, want assessed", path, f.Outcome.State)
-		}
-		if f.Outcome.Value != "4 component(s) affected" {
-			t.Fatalf("%s: finding.zone-kill.data-a Outcome.Value = %v, want \"4 component(s) affected\"", path, f.Outcome.Value)
-		}
-		if f.Dimensions.Impact.State != core.AssessmentStateAssessed {
-			t.Errorf("%s: finding.zone-kill.data-a's Impact dimension = %q, want assessed", path, f.Dimensions.Impact.State)
+// Losing a zone has a real, hand-worked blast radius in both bundles: every running component the design
+// places in one of that zone's three subnets, directly or through a subnet group. golden/aws has a NAT gateway
+// in each zone; golden/aws-broken's defect 1 leaves only the one in zone a, and its defect 5 keeps the cluster
+// out of zone c. (core/zoneloss_golden_test.go works out each subnet's own contents.)
+func TestFixtureFindings_ZoneLoss_IsAssessedForEveryZone(t *testing.T) {
+	const db, eks, cache, lb = "aws_db_instance.payments", "aws_eks_cluster.payments", "aws_elasticache_replication_group.payments", "aws_lb.payments"
+	for path, zones := range map[string]map[string][]string{
+		"../../golden/fixtures/aws.findings.json": {
+			"a": {db, eks, cache, lb, "aws_nat_gateway.nat_a"},
+			"b": {db, eks, cache, lb, "aws_nat_gateway.nat_b"},
+			"c": {db, eks, cache, lb, "aws_nat_gateway.nat_c"},
+		},
+		"../../golden/fixtures/aws-broken.findings.json": {
+			"a": {db, eks, cache, lb, "aws_nat_gateway.nat_a"},
+			"b": {db, eks, cache, lb},
+			"c": {db, cache, lb},
+		},
+	} {
+		for zone, want := range zones {
+			f := findingByID(t, loadFindings(t, path), "finding.zone-kill.eu-west-1"+zone)
+			if !reflect.DeepEqual(f.Dimensions.BlastRadius, want) {
+				t.Errorf("%s: %s blast radius = %v, want %v", path, f.ID, f.Dimensions.BlastRadius, want)
+			}
+			if f.Outcome.State != core.AssessmentStateAssessed || f.Outcome.Value != fmt.Sprintf("%d component(s) affected", len(want)) {
+				t.Errorf("%s: %s outcome = %+v, want assessed with %d components", path, f.ID, f.Outcome, len(want))
+			}
+			if f.Dimensions.Impact.State != core.AssessmentStateAssessed {
+				t.Errorf("%s: %s impact = %q, want assessed", path, f.ID, f.Dimensions.Impact.State)
+			}
 		}
 	}
 }
 
-// TestFixtureFindings_ZoneKillPublicA_IsAssessed is the positive control: a zone-kill
-// with a real, known blast radius must NOT be not_assessable in either bundle — proves
-// the not_assessable case above is a genuine "don't know", not a default every finding
-// falls into.
-func TestFixtureFindings_ZoneKillPublicA_IsAssessed(t *testing.T) {
-	for _, path := range []string{"../../golden/fixtures/aws.findings.json", "../../golden/fixtures/aws-broken.findings.json"} {
-		f := findingByID(t, loadFindings(t, path), "finding.zone-kill.public-a")
-		if f.Outcome.State != core.AssessmentStateAssessed {
-			t.Fatalf("%s: finding.zone-kill.public-a Outcome.State = %q, want assessed", path, f.Outcome.State)
+// Neither bundle's Azure counterpart says where anything runs, so there is no zone to lose and none is named.
+func TestFixtureFindings_Azure_ZoneLossIsNotAssessable(t *testing.T) {
+	for _, path := range []string{"../../golden/fixtures/azure.findings.json", "../../golden/fixtures/azure-broken.findings.json"} {
+		text, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(text), "eu-west-1a") {
+			t.Errorf("%s mentions an AWS zone", path)
+		}
+		if f := findingByID(t, loadFindings(t, path), "finding.zone-kill.unknown-zone"); f.Outcome.State != core.AssessmentStateNotAssessable {
+			t.Errorf("%s: outcome = %+v, want not_assessable", path, f.Outcome)
 		}
 	}
 }
@@ -106,10 +124,96 @@ func TestFixtureFindings_RDSEncryption_DiffersByBundle(t *testing.T) {
 	}
 }
 
-// Regeneration determinism (does `go run ./cmd/gen-golden-fixtures` twice produce
-// byte-identical output?) is checked manually, the same way contracts/'s own
-// determinism is — see golden/fixtures/README.md's "Regenerating" section — not as a
-// Go test here: a test that shells out to build and run this same binary to check its
-// own output would be circular in a way that adds little over just running the
-// command twice by hand, which is what the README already documents doing before
-// committing a regeneration.
+// firstDifference returns the 1-indexed line where two files differ, with both lines.
+func firstDifference(want, got []byte) (line int, w, g string) {
+	wl, gl := bytes.Split(want, []byte("\n")), bytes.Split(got, []byte("\n"))
+	for i := 0; i < len(wl) || i < len(gl); i++ {
+		w, g = "", ""
+		if i < len(wl) {
+			w = string(wl[i])
+		}
+		if i < len(gl) {
+			g = string(gl[i])
+		}
+		if w != g {
+			return i + 1, w, g
+		}
+	}
+	return 0, "", ""
+}
+
+// Every file in golden/fixtures is exactly what the generator writes today, IR files included, and
+// nothing else is in the folder. A change to ingest, core or the bundles that alters one byte of an
+// expected result fails here until the fixture is regenerated and the change is read.
+func TestFixtures_AreByteIdenticalToTheGenerator(t *testing.T) {
+	t.Chdir(filepath.Join("..", ".."))
+	files, err := generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	known := map[string]bool{"README.md": true}
+	for _, f := range files {
+		known[f.name] = true
+		committed, err := os.ReadFile(filepath.Join(fixtureDir, f.name))
+		if err != nil {
+			t.Errorf("%s: %v", f.name, err)
+			continue
+		}
+		if !bytes.Equal(committed, f.data) {
+			n, w, g := firstDifference(committed, f.data)
+			t.Errorf("%s differs from the generator at line %d:\n committed: %s\n generated: %s\nrun `go run ./cmd/gen-golden-fixtures` and read the diff", f.name, n, w, g)
+		}
+	}
+	entries, err := os.ReadDir(fixtureDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if !known[e.Name()] {
+			t.Errorf("golden/fixtures/%s is not produced by the generator, so nothing checks it", e.Name())
+		}
+	}
+}
+
+// The comparison bites on a single changed byte.
+func TestFixtures_OneChangedByteIsDetected(t *testing.T) {
+	t.Chdir(filepath.Join("..", ".."))
+	files, err := generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if files[0].name != "aws.ir.json" {
+		t.Fatalf("first fixture = %s, want aws.ir.json", files[0].name)
+	}
+	changed := bytes.Clone(files[0].data)
+	changed[len(changed)/2] ^= 1
+	if bytes.Equal(changed, files[0].data) {
+		t.Fatal("a flipped byte must not compare equal")
+	}
+	if n, _, _ := firstDifference(files[0].data, changed); n == 0 {
+		t.Fatal("firstDifference found nothing")
+	}
+}
+
+// Home directories on macOS, Linux and Windows, plus macOS's private temp folder.
+var machinePathRE = regexp.MustCompile(`/Users/[^/"\s]+/|/home/[^/"\s]+/|[A-Za-z]:\\+Users\\|/private/tmp/|/private/var/`)
+
+// No committed golden file carries a path from the machine that generated it.
+func TestGolden_NoMachineSpecificPaths(t *testing.T) {
+	err := filepath.WalkDir(filepath.Join("..", "..", "golden"), func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || filepath.Ext(path) != ".json" && filepath.Ext(path) != ".html" {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if m := machinePathRE.Find(data); m != nil {
+			t.Errorf("%s contains a machine-specific path (%s...)", path, m)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

@@ -81,8 +81,8 @@ export function LoadTester({ sessionID, apps, hypothesis, onDone }: {
   };
 
   return (
-    <div data-testid="load-tester" style={{ fontSize: 12, display: "grid", gap: 4, marginTop: 6 }}>
-      <span style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+    <div data-testid="load-tester" style={{ fontSize: 12, display: "grid", gap: 8, marginTop: 6 }}>
+      <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {!hypothesis && (
           <select aria-label="App" data-testid="load-app" value={node} onChange={(e) => setNode(e.target.value)}>
             {apps.map((a) => <option key={a.id} value={a.id}>{a.label || a.id}</option>)}
@@ -95,7 +95,7 @@ export function LoadTester({ sessionID, apps, hypothesis, onDone }: {
         <label>Seconds <input data-testid="load-seconds" style={{ width: 54 }} value={secs} onChange={(e) => setSecs(e.target.value)} /></label>
       </span>
       <span style={{ color: "var(--muted)" }}>{SHAPE_HELP[shape]} The test sets how many users are in flight at once, not a request rate.</span>
-      <span style={{ display: "flex", gap: 6 }}>
+      <span style={{ display: "flex", gap: 8 }}>
         <select aria-label="Method" data-testid="load-request-method" value={form.method} onChange={(e) => setForm({ ...form, method: e.target.value })}>{METHODS.map((m) => <option key={m}>{m}</option>)}</select>
         <input aria-label="Path" data-testid="load-request-path" value={form.path} onChange={(e) => setForm({ ...form, path: e.target.value })} style={{ flex: 1 }} />
         <input aria-label="Port inside the container" data-testid="load-request-port" value={form.port} onChange={(e) => setForm({ ...form, port: e.target.value })} style={{ width: 60 }} />
@@ -107,7 +107,7 @@ export function LoadTester({ sessionID, apps, hypothesis, onDone }: {
         </label>
       )}
       {hint && <span data-testid="load-hint" style={{ color: "var(--muted)" }}>{hint}</span>}
-      <span style={{ display: "flex", gap: 6 }}>
+      <span style={{ display: "flex", gap: 8 }}>
         <button data-testid="load-run" disabled={running || hint !== "" || !node} onClick={() => void start()}>{running ? "Running…" : "Run load test"}</button>
         {running && runID && <button data-testid="load-cancel" onClick={() => void cancelLocalLoad(sessionID, runID).catch(() => undefined)}>Cancel</button>}
       </span>

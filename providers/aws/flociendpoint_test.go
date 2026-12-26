@@ -41,6 +41,7 @@ func TestNormalizeFlociEndpoint_RefusesWhatShouldNeverBeAsked_WithAReason_NeverE
 		"http://10.0.0.5:4566#frag":           "no path",
 		"http://user:hunter2pw@10.0.0.5:4566": "username or password",
 		"http://tokenvalue123@10.0.0.5:4566":  "username or password",
+
 		"https://sqs.us-east-1.amazonaws.com:443":    "AWS address",
 		"https://amazonaws.com:443":                  "AWS address",
 		"https://s3.cn-north-1.amazonaws.com.cn:443": "AWS address",

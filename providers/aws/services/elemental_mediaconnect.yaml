@@ -1,0 +1,99 @@
+# AWS Elemental MediaConnect: it carries live video from one place to another. No surveys: nobody read every page of
+# it. Secrets Manager says in its own file how MediaConnect reads a key.
+id: aws_service:elemental-mediaconnect
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/mediaconnect/latest/ug/what-is.html
+      quote: AWS Elemental MediaConnect is a high-quality, reliable live video transport and routing service that you can use to ingest, distribute, and route live video within and beyond the AWS Cloud.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: udp
+    conditions:
+      - You choose the port when you add the source. Its allow list must have the address of the sender.
+    sources:
+      - url: https://docs.aws.amazon.com/mediaconnect/latest/ug/source-ports.html
+        quote: All MediaConnect protocols use UDP ports, except RTMP
+        checked: 2026-12-25
+  - traffic: tcp
+    conditions:
+      - Only for RTMP, always on port 1935.
+    default_port:
+      number: 1935
+      sources:
+        - url: https://docs.aws.amazon.com/mediaconnect/latest/ug/source-ports.html
+          quote: There is also an exception for sources that use RTMP Push. All RTMP Push sources use port 1935.
+          checked: 2026-12-25
+    sources:
+      - url: https://docs.aws.amazon.com/mediaconnect/latest/ug/protocols.html
+        quote: Real-Time Messaging Protocol (RTMP) Push receives content that a sender pushes to MediaConnect, and sends content to receivers that accept RTMP.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/mediaconnect/latest/api/API_CreateFlow.html
+        quote: Creates a new flow. The request must include one source.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: flow_to_medialive
+    summary: A flow delivers its video to a MediaLive channel.
+    to: ["aws_service:elemental-medialive"]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an input in MediaLive that names the flow. Both must be in the same Region.
+    sources:
+      - url: https://docs.aws.amazon.com/mediaconnect/latest/ug/distribution-to-medialive.html
+        quote: You can set up a flow in AWS Elemental MediaConnect so that it can distribute content to AWS Elemental MediaLive.
+        checked: 2026-12-25
+
+  - mechanism: flow_to_address
+    summary: A flow delivers its video to a server of yours.
+    to:
+      - aws_instance
+      - "aws_service:elemental-on-premises"
+    maybe_also: ["accepts:udp", "accepts:tcp"]
+    covers_ends_because: An output goes to any address you name, and a server has one.
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Add an output with the address and port of the server. For a server in a VPC, use a VPC interface of the flow.
+    sources:
+      - url: https://docs.aws.amazon.com/mediaconnect/latest/ug/outputs-add.html
+        quote: Sends compressed content to any destination that is not a virtual private cloud (VPC) that you configured using Amazon Virtual Private Cloud.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/mediaconnect/latest/ug/outputs-add-vpc.html
+        quote: For Destination IP address, enter the IP address or domain of the output
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/elemental-live/latest/ug/supported-inputs-live-types.html
+        quote: Receive an encrypted or unencrypted transport stream (TS) from an SRT listener output on AWS Elemental MediaConnect
+        checked: 2026-12-25
+
+  - mechanism: service_events
+    summary: MediaConnect says when a flow has a problem.
+    to: [aws_cloudwatch_event_bus]
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-mediaconnect.html
+        quote: MediaConnect sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: service_metrics
+    summary: MediaConnect sends metrics about flows to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/mediaconnect/latest/ug/monitor-with-cloudwatch.html
+        quote: You can monitor AWS Elemental MediaConnect using CloudWatch, which collects raw data and processes it into readable, near real-time metrics.
+        checked: 2026-12-25

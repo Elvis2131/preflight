@@ -1,0 +1,73 @@
+# Amazon Location Service: maps, addresses, routes, and following devices on a map. There are no surveys. CloudTrail's and
+# Config's own files say what they record of it.
+id: aws_service:location-service
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/location/latest/developerguide/what-is.html
+      quote: Amazon Location Service is a fully-managed service that makes it easy to add location functionality to your applications.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/location/latest/developerguide/send-location-updates.html
+        quote: Send location updates using the Amazon Location Trackers API, by using the AWS CLI, or the Amazon Location APIs.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/location/latest/developerguide/evaluate-geofences.html
+        quote: You can make a direct request to the geofence collection resource to evaluate one or more positions.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/location/latest/developerguide/privatelink-interface-endpoints.html
+        quote: You can use the AWS CLI or AWS SDKs to access Amazon Location API operations through Amazon Location interface endpoints.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: device_positions
+    summary: A rule in IoT Core passes the positions that devices send on to a tracker.
+    from: [aws_service:iot-core]
+    maybe_also: []
+    purpose: [request, event, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Create a rule with the Location action and a role that may update the tracker.
+    sources:
+      - url: https://docs.aws.amazon.com/iot/latest/developerguide/location-rule-action.html
+        quote: The Location (location) action sends your geographical location data to Amazon Location Service.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/location/latest/developerguide/send-location-updates.html
+        quote: Send MQTT updates to an AWS IoT Core resource and link it to your tracker resource.
+        checked: 2026-12-25
+
+  - mechanism: geofence_events
+    summary: Location sends an event when a device enters or leaves an area.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Events for every change of position are off until you turn them on for the tracker.
+    sources:
+      - url: https://docs.aws.amazon.com/location/latest/developerguide/location-events.html
+        quote: Only geofence events (ENTER and EXIT events, as devices enter or leave the geofenced areas) are sent to EventBridge by default.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/location/latest/developerguide/location-events.html
+        quote: You can also enable all filtered position update events for a tracker resource.
+        checked: 2026-12-25
+
+  - mechanism: usage_metrics
+    summary: Location sends numbers about the calls it gets to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/location/latest/developerguide/cloudwatch.html
+        quote: You can monitor Amazon Location resources using CloudWatch, which collects raw data and processes metrics into meaningful statistics in near-real time.
+        checked: 2026-12-25

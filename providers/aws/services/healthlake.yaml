@@ -1,0 +1,153 @@
+# AWS HealthLake stores patient records in the FHIR format. Any program with permission can read and write them, and a
+# subscription can call any web address, so there are no surveys here.
+id: aws_service:healthlake
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/healthlake/latest/devguide/what-is.html
+      quote: AWS HealthLake is a HIPAA eligible service for storing, analyzing, and sharing health data in the cloud using the Fast Healthcare Interoperability Resources (FHIR) R4 specification.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to call the API.
+    sources:
+      - url: https://docs.aws.amazon.com/healthlake/latest/devguide/managing-fhir-resources.html
+        quote: Use FHIR R4 RESTful API interactions to manage FHIR resources in a HealthLake data store.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/healthlake/latest/devguide/monitoring-cloudtrail.html
+        quote: CloudTrail captures all API calls for HealthLake as events.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: record_import
+    summary: HealthLake reads records from a bucket.
+    from: [aws_s3_bucket]
+    covers_ends_because: Amazon Simple Storage Service is Amazon S3.
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Start an import job, with a role that may read the bucket and a KMS key.
+    sources:
+      - url: https://docs.aws.amazon.com/healthlake/latest/devguide/importing-fhir-data.html
+        quote: After creating a HealthLake data store, the next step is to import files from an Amazon Simple Storage Service (S3) bucket.
+        checked: 2026-12-25
+
+  - mechanism: record_export
+    summary: HealthLake writes a copy of its records to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Start an export job, with a role that may write to the bucket and a KMS key.
+    sources:
+      - url: https://docs.aws.amazon.com/healthlake/latest/devguide/reference-fhir-operations-export.html
+        quote: All HealthLake export requests made using FHIR $export are returned in ndjson format and exported to an Amazon S3 bucket, where each Amazon S3 object contains only a single FHIR resource type.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/healthlake/latest/devguide/encryption-at-rest.html
+        quote: Customer-managed KMS keys are also supported and are required for both importing and exporting files from a data store.
+        checked: 2026-12-25
+
+  - mechanism: medical_terms
+    summary: HealthLake asks Comprehend Medical to find medical terms in notes.
+    to: [aws_service:comprehend-medical]
+    from: [aws_service:comprehend-medical]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on natural language processing for the data store.
+    sources:
+      - url: https://docs.aws.amazon.com/healthlake/latest/devguide/integrating-nlp.html
+        quote: HealthLake integrated NLP works by calling the Amazon Comprehend Medical DetectEntities-V2, InferICD10-CM, and InferRxNorm API actions.
+        checked: 2026-12-25
+
+  - mechanism: sql_queries
+    summary: Athena and Redshift read the tables of HealthLake with SQL.
+    to: [aws_redshift_cluster, aws_service:athena]
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Give the user or role that runs the query access in Lake Formation.
+    sources:
+      - url: https://docs.aws.amazon.com/healthlake/latest/devguide/integrating-athena.html
+        quote: Amazon Athena queries the HealthLake tables in place with standard SQL, with no export.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/healthlake/latest/devguide/integrating-redshift-spectrum.html
+        quote: Redshift Spectrum reads the HealthLake tables in place through the resource link that HealthLake shares into your account.
+        checked: 2026-12-25
+
+  - mechanism: record_events
+    summary: HealthLake sends an event when a record, a job or a data store changes.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - For changes to records, make a subscription that sends to EventBridge. Jobs and data stores send their events by themselves.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-healthlake.html
+        quote: HealthLake sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/healthlake/latest/devguide/managing-fhir-subscriptions.html
+        quote: EventBridge Enterprise integrations, serverless workflows, cross-AWS service orchestration
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about records and jobs to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The last page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - For changes to records, make a subscription that sends to EventBridge. Jobs and data stores send their events by themselves.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-healthlake.html
+        quote: HealthLake sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/healthlake/latest/devguide/managing-fhir-subscriptions.html
+        quote: EventBridge Enterprise integrations, serverless workflows, cross-AWS service orchestration
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: usage_metrics
+    summary: HealthLake sends metrics to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/healthlake/latest/devguide/monitoring-cloudwatch.html
+        quote: The following HealthLake metrics are reported to CloudWatch.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: HealthLake encrypts the data store with your KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the key when you create the data store.
+    sources:
+      - url: https://docs.aws.amazon.com/healthlake/latest/devguide/encryption-at-rest.html
+        quote: Customers can choose an AWS owned KMS key or a Customer-managed KMS key when creating a data store.
+        checked: 2026-12-25

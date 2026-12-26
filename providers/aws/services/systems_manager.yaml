@@ -1,0 +1,298 @@
+# AWS Systems Manager: many tools under one name. Parameter Store keeps settings, Run Command and Session Manager reach servers
+# through an agent on them, and Automation runs scripts and calls AWS. A script can call anything and nearly any program
+# can read a parameter, so there are no surveys.
+id: aws_service:systems-manager
+
+runs_customer_code:
+  answer: jobs
+  conditions:
+    - Only an Automation runbook with a script does this. Its role needs permission.
+  sources:
+    - url: https://docs.aws.amazon.com/systems-manager/latest/userguide/automation-action-executeScript.html
+      quote: Runs the Python or PowerShell script provided using the specified runtime and handler.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/systems-manager/latest/userguide/running-automations-event-bridge.html
+      quote: You can start automations according to a schedule, or when a specific AWS system event occurs.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to read the parameter, or to start the command or runbook.
+    sources:
+      - url: https://docs.aws.amazon.com/systems-manager/latest/userguide/secure-string-parameter-kms-encryption.html
+        quote: It also uses KMS keys to decrypt the parameter values when you access them.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/systems-manager/latest/userguide/monitoring-cloudtrail-logs.html
+        quote: CloudTrail captures all API calls for Systems Manager as events.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: parameter_read
+    summary: The service reads settings from Parameter Store.
+    to:
+      - aws_service:cloudformation
+      - aws_service:codebuild
+      - aws_service:codedeploy
+    from:
+      - aws_service:cloudformation
+      - aws_service:codebuild
+      - aws_service:codedeploy
+    maybe_also: []
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The role of the caller needs permission to read the parameter.
+    sources:
+      - url: https://docs.aws.amazon.com/systems-manager/latest/userguide/integration-ps-secretsmanager.html
+        quote: These services include Amazon Elastic Compute Cloud (Amazon EC2), Amazon Elastic Container Service (Amazon ECS), AWS Lambda, CloudFormation, AWS CodeBuild, AWS CodeDeploy, and other Systems Manager tools.
+        checked: 2026-12-25
+
+  - mechanism: parameter_read_by_code
+    summary: Your code reads settings from Parameter Store when it runs.
+    to: [runs:customer_code]
+    covers_ends_because: The first sentence is about scripts and programs, wherever they run.
+    maybe_also: []
+    purpose: [request, administration]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - The role of the code needs permission to read the parameter.
+      - In a VPC the code needs a route to Systems Manager, over the internet or a VPC endpoint.
+    sources:
+      - url: https://docs.aws.amazon.com/systems-manager/latest/userguide/systems-manager-parameter-store.html
+        quote: You can standardize how applications access critical data at runtime without hardcoding values or relying on fragmented storage solutions.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/systems-manager/latest/userguide/ps-integration-lambda-extensions.html
+        quote: To use Parameter Store parameters in AWS Lambda functions without using an SDK, you can use the AWS Parameters and Secrets Lambda Extension.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/systems-manager/latest/userguide/setup-create-vpc.html
+        quote: com.amazonaws.region.ssm – The endpoint for the Systems Manager service.
+        checked: 2026-12-25
+
+  - mechanism: server_management
+    summary: Systems Manager runs commands and sessions on servers, through an agent that calls it.
+    to: [aws_instance]
+    purpose: [request, administration, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - The agent must run on the server, and the role of the server must allow it.
+      - The server needs a way out to Systems Manager on port 443. It needs no open port.
+    sources:
+      - url: https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager.html
+        quote: Connect to both Amazon EC2 instances and non-EC2 managed nodes in hybrid and multicloud environments
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/systems-manager/latest/userguide/setup-create-vpc.html
+        quote: The security group attached to the VPC endpoint must allow incoming connections on port 443 from the private subnet of the managed instance.
+        checked: 2026-12-25
+
+  - mechanism: agent_reports_back
+    summary: An agent on the server asks Systems Manager for work and reports back.
+    from: [aws_instance]
+    purpose: [request, administration, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The agent must run on the server, and the role of the server must allow it.
+      - The server needs a way out to Systems Manager on port 443. It needs no open port.
+    sources:
+      - url: https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager.html
+        quote: Connect to both Amazon EC2 instances and non-EC2 managed nodes in hybrid and multicloud environments
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/systems-manager/latest/userguide/setup-create-vpc.html
+        quote: The security group attached to the VPC endpoint must allow incoming connections on port 443 from the private subnet of the managed instance.
+        checked: 2026-12-25
+
+  - mechanism: runbook_function
+    summary: A runbook or a maintenance window calls a Lambda function.
+    to:
+      - {service: aws_lambda_function, when: any}
+    purpose: [request, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The role of the runbook must be allowed to call it.
+    sources:
+      - url: https://docs.aws.amazon.com/systems-manager/latest/userguide/automation-action-lamb.html
+        quote: Invokes the specified AWS Lambda function.
+        checked: 2026-12-25
+
+  - mechanism: runbook_state_machine
+    summary: A runbook or a maintenance window starts a state machine.
+    to: [aws_sfn_state_machine]
+    purpose: [request, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - From a maintenance window only Standard workflows can be started.
+    sources:
+      - url: https://docs.aws.amazon.com/systems-manager/latest/userguide/maintenance-windows.html
+        quote: Maintenance window tasks support Step Functions Standard state machine workflows only.
+        checked: 2026-12-25
+
+  - mechanism: runbook_stack
+    summary: A runbook creates or deletes a CloudFormation stack.
+    to: [aws_service:cloudformation]
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/systems-manager/latest/userguide/automation-actions.html
+        quote: aws:createStack – Create an CloudFormation stack
+        checked: 2026-12-25
+
+  - mechanism: scripts_from_bucket
+    summary: Run Command fetches a script from a bucket and runs it on the server.
+    from: [aws_s3_bucket]
+    purpose: [request]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - The role of the server must be allowed to read the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/systems-manager/latest/userguide/integration-s3.html
+        quote: This section describes how to download and run scripts from Amazon Simple Storage Service (Amazon S3).
+        checked: 2026-12-25
+
+  - mechanism: logs_and_inventory_to_bucket
+    summary: Session logs, command output and inventory go to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Name the bucket in the settings of the tool.
+    sources:
+      - url: https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-logging-s3.html
+        quote: You can choose to store session log data in a specified Amazon Simple Storage Service (Amazon S3) bucket for debugging and troubleshooting purposes.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/systems-manager/latest/userguide/systems-manager-inventory.html
+        quote: You can store this metadata in a central Amazon Simple Storage Service (Amazon S3) bucket
+        checked: 2026-12-25
+
+  - mechanism: inventory_queries
+    summary: Athena runs SQL on the inventory.
+    to: [aws_service:athena]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Copy the inventory to a bucket first.
+    sources:
+      - url: https://docs.aws.amazon.com/systems-manager/latest/userguide/systems-manager-inventory.html
+        quote: You can also configure and view inventory data from multiple AWS Regions and AWS accounts by using Amazon Athena.
+        checked: 2026-12-25
+
+  - mechanism: session_logs
+    summary: Session logs and command output go to CloudWatch Logs.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn it on in the settings of the tool.
+    sources:
+      - url: https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-logging-cwl-streaming.html
+        quote: You can send a continual stream of session data logs to Amazon CloudWatch Logs.
+        checked: 2026-12-25
+
+  - mechanism: command_status
+    summary: Systems Manager tells a topic how a command ended.
+    to: [aws_sns_topic]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Name the topic when you send the command.
+    sources:
+      - url: https://docs.aws.amazon.com/systems-manager/latest/userguide/monitoring-sns-notifications.html
+        quote: You can configure Amazon Simple Notification Service (Amazon SNS) to send notifications about the status of commands that you send using Run Command or Maintenance Windows, which are tools in AWS Systems Manager.
+        checked: 2026-12-25
+
+  - mechanism: status_events
+    summary: Systems Manager sends events about commands, runbooks and parameters.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-ssm.html
+        quote: SSM sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: started_by_event
+    summary: An event starts a runbook or a command, or opens a work item.
+    from: [aws_cloudwatch_event_bus]
+    covers_ends_because: The page is about targets in Amazon EventBridge rules.
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Make the tool the target of a rule.
+    sources:
+      - url: https://docs.aws.amazon.com/systems-manager/latest/userguide/monitoring-systems-manager-targets.html
+        quote: Of the various targets, you can choose from Automation, OpsCenter, and Run Command, which are tools in AWS Systems Manager, as target actions when an EventBridge event occurs.
+        checked: 2026-12-25
+
+  - mechanism: secret_reference
+    summary: A parameter can point at a secret in Secrets Manager.
+    to: [aws_secretsmanager_secret]
+    from: [aws_secretsmanager_secret]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The caller needs permission to read the secret too.
+    sources:
+      - url: https://docs.aws.amazon.com/systems-manager/latest/userguide/integration-ps-secretsmanager.html
+        quote: Parameter Store is integrated with Secrets Manager so that you can retrieve Secrets Manager secrets when using other AWS services that already support references to Parameter Store parameters.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: A KMS key encrypts secret parameters and session data.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for SecureString parameters, and for sessions if you turn it on.
+    sources:
+      - url: https://docs.aws.amazon.com/systems-manager/latest/userguide/secure-string-parameter-kms-encryption.html
+        quote: Parameter Store uses AWS KMS to encrypt and decrypt the parameter values of SecureString parameters.
+        checked: 2026-12-25
+
+  - mechanism: operations_view
+    summary: Explorer shows what other AWS services found.
+    from:
+      - aws_service:compute-optimizer
+      - aws_service:config
+      - aws_service:trusted-advisor
+    maybe_also: [aws_service:security-hub]
+    purpose: [log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/systems-manager/latest/userguide/Explorer.html
+        quote: To further simplify how you access OpsData, Explorer displays information from supporting AWS services like AWS Config, AWS Trusted Advisor, AWS Compute Optimizer, and AWS Support (support cases).
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to Systems Manager.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/systems-manager/latest/userguide/monitoring-cloudtrail-logs.html
+        quote: CloudTrail captures all API calls for Systems Manager as events.
+        checked: 2026-12-25

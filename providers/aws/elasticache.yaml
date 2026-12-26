@@ -49,3 +49,34 @@ unresolved_matters:
   - attribute: security_group_ids
     affects: security_groups
 
+# Losing one availability zone. Automatic failover alone does not settle it: "While it is possible to have
+# automatic failover enabled without Multi-AZ, replicas are not guaranteed to be in different Availability
+# Zones in this configuration." (same page)
+zone_spread:
+  when_attribute: multi_az_enabled
+  label: replicas in another zone (Multi-AZ)
+  citation: >-
+    Amazon ElastiCache User Guide, "Minimizing downtime in ElastiCache by using Multi-AZ with Valkey and Redis
+    OSS": "When you enable Multi-AZ, ElastiCache distributes your replicas across different Availability Zones
+    and enables automatic failover."
+    docs.aws.amazon.com/AmazonElastiCache/latest/dg/AutoFailover.html (fetched 2026-12-25).
+
+# Settings that change what this service can connect to. A serverless cache is another Terraform resource
+# (aws_elasticache_serverless_cache, "Provides an ElastiCache Serverless Cache resource which manages memcached,
+# redis or valkey."). On the canvas one palette entry stands for both, so there it is not stated until chosen.
+service_settings:
+  - key: deployment
+    always: node_based
+    citation: >-
+      Terraform AWS provider docs, aws_elasticache_replication_group: "node_type - (Optional) Instance class to
+      be used."; a serverless cache is a separate resource, aws_elasticache_serverless_cache. Amazon ElastiCache
+      User Guide: "Amazon ElastiCache has two deployment options: serverless and node-based clusters."
+      docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.deployment.html (fetched 2026-12-25).
+  - key: engine
+    source_attribute: engine
+    default: redis
+    citation: >-
+      Terraform AWS provider docs, aws_elasticache_replication_group: "engine - (Optional) Name of the cache engine
+      to be used for the clusters in this replication group. Valid values are redis or valkey. Default is redis."
+      raw.githubusercontent.com/hashicorp/terraform-provider-aws/main/website/docs/r/elasticache_replication_group.html.markdown
+      (fetched 2026-12-25).

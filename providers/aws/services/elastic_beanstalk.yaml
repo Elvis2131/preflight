@@ -1,0 +1,316 @@
+# AWS Elastic Beanstalk environments. The program is the customer's, so it can call anything that accepts calls. This
+# file holds what Beanstalk does by itself: read the worker queue, deploy, send logs and notifications. There is no
+# inbound survey on purpose: a program can read data from anywhere.
+id: aws_elastic_beanstalk_environment
+
+runs_customer_code:
+  answer: true
+  conditions:
+    - The instance profile must allow the call if the other end is an AWS service.
+    - The environment's security groups and routes must let the connection out.
+  sources:
+    - url: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/Welcome.html
+      quote: With Elastic Beanstalk you can deploy web applications into the AWS Cloud on a variety of supported platforms.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: http
+    conditions:
+      - A worker environment takes its work from a queue, not from callers.
+    sources:
+      - url: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/environments-cfg-alb.html
+        quote: The default listener accepts HTTP requests on port 80 and distributes them to the instances in your environment.
+        checked: 2026-12-25
+  - traffic: https
+    conditions:
+      - Add an HTTPS listener and a certificate to the environment.
+    sources:
+      - url: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/configuring-https-elb.html
+        quote: you need to configure an HTTPS listener for the load balancer in your environment
+        checked: 2026-12-25
+  - traffic: tcp
+    conditions:
+      - The environment must use a Network Load Balancer.
+    sources:
+      - url: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/environments-cfg-nlb.html
+        quote: With a Network Load Balancer, the default listener accepts TCP requests on port 80 and distributes them to the instances in your environment.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/AWSHowTo.cloudtrail.html
+        quote: CloudTrail captures all API calls for Elastic Beanstalk as events, including calls from the Elastic Beanstalk console, from the EB CLI, and from your code to the Elastic Beanstalk APIs.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: worker_queue
+    summary: Beanstalk reads messages from the queue and hands them to your program.
+    from: [aws_sqs_queue]
+    maybe_also: []
+    purpose: [request, event]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Only for worker environments.
+      - The instance profile must allow reading the queue.
+    sources:
+      - url: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/using-features-managing-env-tiers.html
+        quote: Elastic Beanstalk worker environments simplify this process by managing the Amazon SQS queue and running a daemon process on each instance that reads from the queue for you.
+        checked: 2026-12-25
+
+  - mechanism: periodic_task_message
+    summary: Beanstalk puts a message in the environment's own queue when a periodic task is due.
+    to: [aws_sqs_queue]
+    purpose: [request, event]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Only for worker environments with periodic tasks. FIFO queues are not supported for this.
+    sources:
+      - url: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/using-features-managing-env-tiers.html
+        quote: When a task runs, the daemon posts a message to the environment's SQS queue with a header indicating the job that needs to be performed.
+        checked: 2026-12-25
+
+  - mechanism: periodic_task_leader
+    summary: The instances use a table to agree on which of them starts a periodic task.
+    to: [aws_dynamodb_table]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Only for worker environments with periodic tasks. Beanstalk creates this table itself.
+    sources:
+      - url: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/AWSHowTo.dynamoDB.html
+        quote: Elastic Beanstalk creates a DynamoDB table and uses it to perform leader election and store information about the task
+        checked: 2026-12-25
+
+  - mechanism: environment_notifications
+    summary: Beanstalk sends a message to the topic when the environment's health changes or something fails.
+    to: [aws_sns_topic]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on notifications for the environment.
+      - Only for Beanstalk Standard environments, not for Beanstalk Cluster.
+    sources:
+      - url: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/using-features.managing.sns.html
+        quote: To send messages to an Amazon SNS topic, Elastic Beanstalk must have the required permission.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/using-features.managing.sns.html
+        quote: Environment notifications are currently available only for Beanstalk Standard environments.
+        checked: 2026-12-25
+
+  - mechanism: environment_events
+    summary: Beanstalk sends an event to EventBridge when the environment changes state.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the environment, not about what your program does.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-elasticbeanstalk.html
+        quote: Elastic Beanstalk sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: application_bundle
+    summary: Beanstalk keeps each version of your program in its bucket and deploys from there.
+    to: [aws_s3_bucket]
+    from: [aws_s3_bucket]
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/AWSHowTo.S3.html
+        quote: When you create an environment or deploy your application code to an existing environment, Elastic Beanstalk stores an application version in Amazon S3 and associates it with the environment.
+        checked: 2026-12-25
+
+  - mechanism: log_upload
+    summary: The instances upload their log files to the bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Turn on log rotation to S3, or ask for the logs.
+    sources:
+      - url: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/using-features.logging.html
+        quote: To persist logs, you can configure your environment to publish logs to Amazon S3 automatically after they are rotated.
+        checked: 2026-12-25
+
+  - mechanism: log_streaming
+    summary: The instances send their logs, and the environment's health, to CloudWatch Logs.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Turn on log streaming for the environment.
+    sources:
+      - url: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/AWSHowTo.cloudwatchlogs.html
+        quote: Monitor and archive your Elastic Beanstalk application, system, and custom log files from the Amazon EC2 instances of your environments.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/AWSHowTo.cloudwatchlogs.envhealth.html
+        quote: you can configure the environment to stream health information to CloudWatch Logs
+        checked: 2026-12-25
+
+  - mechanism: environment_metrics
+    summary: Beanstalk sends health and request metrics to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Most metrics need enhanced health reporting.
+    sources:
+      - url: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/health-enhanced-cloudwatch.html
+        quote: You can publish the data gathered by AWS Elastic Beanstalk enhanced health reporting to Amazon CloudWatch as custom metrics.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls that administer the environment.
+    to: ["aws_service:cloudtrail"]
+    maybe_also: []
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/AWSHowTo.cloudtrail.html
+        quote: CloudTrail captures all API calls for Elastic Beanstalk as events, including calls from the Elastic Beanstalk console, from the EB CLI, and from your code to the Elastic Beanstalk APIs.
+        checked: 2026-12-25
+
+  - mechanism: traces
+    summary: Beanstalk runs the program that sends your traces to X-Ray.
+    to: ["aws_service:x-ray"]
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Turn on X-Ray for the environment, and make your program create traces.
+      - In a Beanstalk Standard environment that means the X-Ray daemon on the instances. In Beanstalk Cluster, choose X-Ray as the traces backend.
+    sources:
+      - url: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/environment-configuration-debugging.html
+        quote: You can use the AWS Elastic Beanstalk console or a configuration file to run the AWS X-Ray daemon on the instances in your environment.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/environment-configuration-debugging.html
+        quote: With Beanstalk Cluster, send your application's traces to AWS X-Ray by setting the traces-backend option
+        checked: 2026-12-25
+
+  - mechanism: secret_injection
+    summary: Beanstalk fetches the secret when an instance starts and gives it to the program.
+    to: [aws_secretsmanager_secret, "aws_service:systems-manager"]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The instance profile must allow reading the secret.
+    sources:
+      - url: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/AWSHowTo.secrets.env-vars.html
+        quote: Elastic Beanstalk can fetch values from AWS Secrets Manager and AWS Systems Manager Parameter Store during instance bootstrapping and assign them to environment variables for your application to use.
+        checked: 2026-12-25
+
+  - mechanism: secret_injection_received
+    summary: Beanstalk puts the secret into the program's environment when an instance starts.
+    from: [aws_secretsmanager_secret, "aws_service:systems-manager"]
+    purpose: [request]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - The instance profile must allow reading the secret.
+    sources:
+      - url: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/AWSHowTo.secrets.env-vars.html
+        quote: Elastic Beanstalk can fetch values from AWS Secrets Manager and AWS Systems Manager Parameter Store during instance bootstrapping and assign them to environment variables for your application to use.
+        checked: 2026-12-25
+
+  - mechanism: image_pull
+    summary: Beanstalk pulls the container image from the registry when it deploys.
+    to: [aws_ecr_repository]
+    purpose: [request, administration]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Only for environments that run containers.
+      - The instance profile must allow reading the repository.
+    sources:
+      - url: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/docker-configuration.remote-repo.html
+        quote: You can store your custom Docker images in AWS with Amazon Elastic Container Registry (Amazon ECR).
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/docker-configuration.remote-repo.html
+        quote: Once authentication is configured, Elastic Beanstalk can pull and deploy images from your private repository.
+        checked: 2026-12-25
+
+  - mechanism: image_pull_received
+    summary: The registry sends the container image to Beanstalk when it deploys.
+    from: [aws_ecr_repository]
+    purpose: [request, administration]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Only for environments that run containers.
+      - The instance profile must allow reading the repository.
+    sources:
+      - url: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/docker-configuration.remote-repo.html
+        quote: You can store your custom Docker images in AWS with Amazon Elastic Container Registry (Amazon ECR).
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/docker-configuration.remote-repo.html
+        quote: Once authentication is configured, Elastic Beanstalk can pull and deploy images from your private repository.
+        checked: 2026-12-25
+
+  - mechanism: shared_files
+    summary: The instances mount the file system and write files to it.
+    to: ["aws_service:elastic-file-system"]
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - Mount the file system with a configuration file.
+      - The file system's security group must let the instances in.
+    sources:
+      - url: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/services-efs.html
+        quote: you can use Amazon EFS to create a shared directory that stores files for your application that users upload and modify
+        checked: 2026-12-25
+
+  - mechanism: shared_files_received
+    summary: The instances mount the file system and read files from it.
+    from: ["aws_service:elastic-file-system"]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Mount the file system with a configuration file.
+      - The file system's security group must let the instances in.
+    sources:
+      - url: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/services-efs.html
+        quote: you can use Amazon EFS to create a shared directory that stores files for your application that users upload and modify
+        checked: 2026-12-25
+
+  - mechanism: certificate
+    summary: The environment's load balancer uses a certificate from Certificate Manager.
+    to: [aws_acm_certificate]
+    from: [aws_acm_certificate]
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only when the environment has an HTTPS listener.
+    sources:
+      - url: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/configuring-https-elb.html
+        quote: The certificate can be one that you created or uploaded in AWS Certificate Manager (ACM) (preferred), or one that you uploaded to IAM with the AWS CLI.
+        checked: 2026-12-25
+
+  - mechanism: health_analysis
+    summary: When you ask why an environment is unhealthy, Beanstalk sends its logs and events to Bedrock.
+    to: ["aws_service:bedrock"]
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only when you ask for an analysis.
+      - The instance profile must allow calling Bedrock models.
+    sources:
+      - url: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/health-ai-analysis.html
+        quote: When you request an AI analysis, Elastic Beanstalk collects your environment's recent events, health information, and logs, sends the data to Amazon Bedrock, and returns insights and recommended next steps.
+        checked: 2026-12-25

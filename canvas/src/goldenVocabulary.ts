@@ -47,15 +47,6 @@ export const EDGE_TYPE_LABELS: Record<EdgeType, string> = {
   contained_in: "Placed inside",
 };
 
-export const EDGE_TYPE_GUIDES: Record<EdgeType, string> = {
-  depends_on: "Connect a service to another service it needs to work.",
-  routes_to: "Connect the service sending traffic to the service receiving it.",
-  "reads/writes": "Connect an application to the database or storage it uses.",
-  authenticates_via: "Connect a service to the identity service it uses to sign in.",
-  replicates_to: "Connect the source database or store to its replica.",
-  contained_in: "Connect a resource to the subnet or VPC that contains it.",
-};
-
 // NODE_TYPE_LABELS: a human-readable label per node type, for the palette. Purely
 // presentational — never part of the serialized CanvasDocument (see types.ts).
 export const NODE_TYPE_LABELS: Record<NodeType, string> = {
@@ -71,5 +62,3 @@ export const NODE_TYPE_LABELS: Record<NodeType, string> = {
   identity: "Identity",
   external_dependency: "External Dependency",
 };
-
-export const DEFAULT_EDGE_TYPE: EdgeType = "depends_on";

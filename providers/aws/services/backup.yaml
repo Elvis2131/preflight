@@ -1,0 +1,434 @@
+# AWS Backup. What it can back up is a published list, so there is an inbound survey. S3, DynamoDB, RDS, EFS, EBS and
+# FSx say in their own files that AWS Backup backs them up; the rest of the list is here.
+# There is no outbound survey on purpose: a backup of a bucket can have an S3 access point, and then anything that reads
+# from S3 can read it.
+id: aws_service:backup
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/eventbridge.html
+      quote: AWS Backup sends events to Amazon EventBridge when the state of a backup or copy job changes.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions:
+      - The caller needs permission to use AWS Backup.
+    sources:
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/restoring-a-backup.html
+        quote: To restore a backup programmatically, use the StartRestoreJob API operation.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: backup_taken
+    summary: AWS Backup takes and keeps backups of the resource.
+    from:
+      - aws_docdb_cluster
+      - aws_dsql_cluster
+      - aws_eks_cluster
+      - aws_instance
+      - aws_neptune_cluster
+      - {service: aws_rds_cluster, when: any}
+      - aws_redshift_cluster
+      - aws_service:cloudformation
+      - aws_service:storage-gateway
+      - aws_timestreamwrite_table
+    purpose: [log_or_export, replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add the resource to a backup plan, and opt in to the service in AWS Backup.
+      - This is a copy of the data at one moment. It is not kept up to date.
+    conditions_for:
+      - ends: [aws_service:storage-gateway]
+        conditions:
+          - Only volumes are backed up.
+      - ends: [aws_timestreamwrite_table]
+        conditions:
+          - Only tables of Timestream for LiveAnalytics are backed up.
+    sources:
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+        quote: The following are AWS resources and third-party applications that you can back up and restore using AWS Backup
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+        quote: Amazon Aurora – Aurora clusters
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+        quote: Amazon Aurora DSQL – Single-Region clusters and multi-Region clusters
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+        quote: AWS CloudFormation – CloudFormation stacks
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+        quote: Amazon DocumentDB (with MongoDB compatibility) – Amazon DocumentDB instance-based clusters
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+        quote: Amazon Elastic Compute Cloud (Amazon EC2) – Amazon EC2 instances backed by Amazon EBS volumes
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+        quote: Amazon Elastic Kubernetes Service (Amazon EKS) – Amazon EKS clusters and persistent storage backups
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+        quote: Amazon Neptune – Amazon Neptune clusters
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+        quote: Amazon Redshift – Amazon Redshift clusters
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+        quote: AWS Storage Gateway (Volume Gateway) – AWS Storage Gateway volumes
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+        quote: Amazon Timestream for LiveAnalytics – Amazon Timestream for LiveAnalytics tables.
+        checked: 2026-12-25
+
+  - mechanism: continuous_backup
+    summary: AWS Backup keeps following the changes, so that you can go back to a chosen second.
+    from: [{service: aws_db_instance, when: any}, {service: aws_rds_cluster, when: any}, aws_s3_bucket]
+    covers_ends_because: The page has one part about S3 and one about RDS instances and Aurora.
+    purpose: [log_or_export, replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on continuous backup in the backup plan.
+    conditions_for:
+      - ends: [aws_db_instance, aws_rds_cluster]
+        conditions:
+          - RDS Multi-AZ clusters are not covered.
+    sources:
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/point-in-time-recovery.html
+        quote: To turn on PITR for Amazon S3 backups, continuous backups need to be part of the backup plan.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/point-in-time-recovery.html
+        quote: AWS Backup supports continuous backups and point-in-time recovery for all Amazon RDS instances and Aurora that are supported by the native Amazon RDS service.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/point-in-time-recovery.html
+        quote: Continuous backup works by first creating a full backup of your resource, and then constantly backing up your resource's transaction logs.
+        checked: 2026-12-25
+
+  - mechanism: bucket_change_events
+    summary: S3 tells AWS Backup about changed objects through EventBridge.
+    from: [aws_s3_bucket]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on EventBridge notifications for the bucket, and leave the rule that AWS Backup makes.
+      - Used by continuous backups of the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/point-in-time-recovery.html
+        quote: AWS Backup for Amazon S3 relies on receiving Amazon S3 events through Amazon EventBridge.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/s3-backups.html
+        quote: AWS Backup uses Amazon EventBridge to receive S3 object events that drive backup operations.
+        checked: 2026-12-25
+
+  - mechanism: restore
+    summary: AWS Backup restores a backup.
+    to:
+      - {service: aws_db_instance, when: any}
+      - aws_docdb_cluster
+      - aws_dsql_cluster
+      - aws_dynamodb_table
+      - aws_eks_cluster
+      - aws_instance
+      - aws_neptune_cluster
+      - {service: aws_rds_cluster, when: any}
+      - aws_redshift_cluster
+      - aws_s3_bucket
+      - aws_service:cloudformation
+      - aws_service:elastic-block-store
+      - aws_service:elastic-file-system
+      - aws_service:fsx
+      - aws_service:storage-gateway
+      - aws_timestreamwrite_table
+    covers_ends_because: The list also names Amazon Relational Database Service, whose line says that it includes all database engines.
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Most restores make a new resource and leave the old one as it is.
+    sources:
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+        quote: The following are AWS resources and third-party applications that you can back up and restore using AWS Backup
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+        quote: Amazon Aurora – Aurora clusters
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+        quote: Amazon Aurora DSQL – Single-Region clusters and multi-Region clusters
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+        quote: AWS CloudFormation – CloudFormation stacks
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+        quote: Amazon DocumentDB (with MongoDB compatibility) – Amazon DocumentDB instance-based clusters
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+        quote: Amazon Elastic Compute Cloud (Amazon EC2) – Amazon EC2 instances backed by Amazon EBS volumes
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+        quote: Amazon Elastic Kubernetes Service (Amazon EKS) – Amazon EKS clusters and persistent storage backups
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+        quote: Amazon Neptune – Amazon Neptune clusters
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+        quote: Amazon Redshift – Amazon Redshift clusters
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+        quote: AWS Storage Gateway (Volume Gateway) – AWS Storage Gateway volumes
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+        quote: Amazon Timestream for LiveAnalytics – Amazon Timestream for LiveAnalytics tables.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+        quote: Amazon DynamoDB – Amazon DynamoDB tables
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+        quote: Amazon Elastic Block Store (Amazon EBS) – Amazon EBS volumes
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+        quote: Amazon Elastic File System (Amazon EFS) – Amazon EFS file systems
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+        quote: Amazon FSx for Lustre – FSx for Lustre file systems
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+        quote: Amazon Simple Storage Service (Amazon S3) – Amazon S3 data
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/restoring-a-backup.html
+        quote: When you use AWS Backup to restore a backup, it creates a new resource with the backup that you are restoring.
+        checked: 2026-12-25
+
+  - mechanism: backup_copy
+    summary: AWS Backup copies a backup to a vault in another Region or account.
+    to: [aws_service:backup]
+    covers_ends_because: Both vaults are AWS Backup vaults.
+    purpose: [replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add a copy to the backup plan. Not every kind of resource can be copied.
+    sources:
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/recov-point-create-a-copy.html
+        quote: You can copy backups to multiple AWS accounts or AWS Regions on demand or automatically as part of a scheduled backup plan for most resource types
+        checked: 2026-12-25
+
+  - mechanism: backup_read_through_s3
+    summary: A program reads a backup of a bucket through an S3 access point.
+    to: [runs:customer_code]
+    maybe_also: []
+    covers_ends_because: The page says that familiar S3 APIs read the backup, so any program that uses S3 can.
+    purpose: [request]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Only backups of S3 buckets. Create a backup access point for the backup.
+    sources:
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/backup-access-points.html
+        quote: AWS Backup now lets you access Amazon S3 backup data directly through S3 access points, without initiating a restore.
+        checked: 2026-12-25
+
+  - mechanism: audit_reports
+    summary: AWS Backup Audit Manager writes its reports to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a report plan. The bucket must be in the same account.
+    sources:
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/working-with-audit-reports.html
+        quote: AWS Backup Audit Manager delivers reports only to Amazon S3 buckets that belong to the account in which the report plan or on-demand report is created.
+        checked: 2026-12-25
+
+  - mechanism: vault_notifications
+    summary: A vault tells a topic that a backup or restore started, finished or failed.
+    to: [aws_sns_topic]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on notifications for the vault, and let AWS Backup publish to the topic.
+      - A FIFO topic is not supported.
+    sources:
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/backup-notifications.html
+        quote: AWS Backup takes advantage of the robust notifications delivered by Amazon Simple Notification Service (Amazon SNS).
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/backup-notifications.html
+        quote: AWS Backup does not currently support SNS FIFO topics for Strict deduplication.
+        checked: 2026-12-25
+
+  - mechanism: job_events
+    summary: AWS Backup sends an event when a job changes state.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/eventbridge.html
+        quote: AWS Backup sends events to Amazon EventBridge when the state of a backup or copy job changes.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-backup.html
+        quote: AWS Backup sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about backup jobs to the target.
+    to:
+      - {service: "group:event_rule_targets", when: any}
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about backup jobs, not the backups themselves.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/eventbridge.html
+        quote: AWS Backup sends events to Amazon EventBridge when the state of a backup or copy job changes.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: event_rule_web_address
+    summary: An EventBridge rule sends events about backup jobs to a web address you choose.
+    to:
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - "group:load_balancer_targets"
+    maybe_also: ["accepts:https", "runs:customer_code"]
+    covers_ends_because: A program on a server or in a container can answer at a web address. The third quote names an application behind a load balancer.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about backup jobs, not the backups themselves.
+      - Create an EventBridge rule for these events, with an API destination as its target.
+      - The address must use HTTPS, with a certificate that is publicly trusted, and answer within 5 seconds.
+      - A private address needs a VPC Lattice resource configuration.
+    sources:
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/eventbridge.html
+        quote: AWS Backup sends events to Amazon EventBridge when the state of a backup or copy job changes.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-api-destinations.html
+        quote: EventBridge API destinations are HTTPS endpoints. You can invoke one as the target of an event bus rule or pipe
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html
+        quote: you can create a connection to access an HTTPS-based application behind an Amazon Elastic Load Balancer
+        checked: 2026-12-25
+
+  - mechanism: event_rule_api_action
+    summary: EventBridge calls an API action for each event about backup jobs, such as writing an item.
+    to:
+      - aws_dynamodb_global_table
+      - aws_dynamodb_table
+      - aws_s3_bucket
+      - aws_service:bedrock-agentcore
+    maybe_also: ["accepts:data_api"]
+    covers_ends_because: The third quote names a table and a bucket, and the fourth names AgentCore. AWS blocks some services and actions without listing them, so a service the page does not name is left open.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about backup jobs, not the backups themselves.
+      - Create a Custom Event Bus with an event source for this service, and a subscriber with a universal target that calls the API action. A rule on the default bus cannot do this.
+      - The delivery role must allow the action.
+    sources:
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/eventbridge.html
+        quote: AWS Backup sends events to Amazon EventBridge when the state of a backup or copy job changes.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-event-sources.html
+        quote: An AWS service event source ingests the events that one AWS service, such as aws.s3 or aws.ec2, emits for your account.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: A subscriber can write an item to a DynamoDB table, put an object in an Amazon S3 bucket, publish to an Amazon SNS topic, or start a Step Functions execution without a Lambda function in the path.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: 'Examples that work: sqs, sns, s3, dynamodb, bedrockagentcore.'
+        checked: 2026-12-25
+
+  - mechanism: malware_scan
+    summary: AWS Backup asks GuardDuty to scan a backup, and shows the result.
+    to: [aws_service:guardduty]
+    from: [aws_service:guardduty]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on malware scanning in the backup plan, or start a scan by hand.
+    sources:
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/malware-protection.html
+        quote: AWS Backup integrates with Amazon GuardDuty Malware Protection to provide threat detection for your recovery points.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: AWS Backup encrypts the vault with a KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the key when you create the vault.
+    sources:
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/encryption.html
+        quote: This encryption is controlled through the AWS KMS key configuration in the backup vault where your backup is stored.
+        checked: 2026-12-25
+
+  - mechanism: policy_audit
+    summary: AWS Config tracks backup plans and vaults, so that AWS Backup Audit Manager can check them.
+    to: [aws_service:config]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on resource tracking in AWS Config.
+    sources:
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/aws-backup-audit-manager.html
+        quote: Doing so allows AWS Config to track your AWS Backup resources.
+        checked: 2026-12-25
+
+  - mechanism: backup_metrics
+    summary: AWS Backup sends metrics to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/cloudwatch.html
+        quote: AWS Backup publishes metrics to Amazon CloudWatch so you can monitor the status of your backup, copy, and restore jobs.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to AWS Backup.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for AWS Backup as events
+        checked: 2026-12-25
+
+inbound_survey:
+  checked: 2026-12-25
+  found: [backup_taken, malware_scan, encryption_key, continuous_backup, bucket_change_events]
+  sources:
+    - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+      quote: The following are AWS resources and third-party applications that you can back up and restore using AWS Backup
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/backup-feature-availability.html
+      quote: Do not assume that AWS Backup supports a feature or service unless this guide explicitly states so.
+      checked: 2026-12-25

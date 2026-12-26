@@ -10,3 +10,10 @@ capability_level: CONFIGURATION
 # PC-178. Observed by a probe against the pinned Floci; see validate/locallab/probe/coverage.json.
 # Probe: real traffic flows through Floci (validate/locallab/probe).
 local_coverage: real_backend
+
+zone_spread:
+  always: true
+  citation: >-
+    Amazon SNS FAQs: "Upon receiving a publish request, SNS stores multiple copies (to disk) of the message
+    across multiple Availability Zones before acknowledging receipt of the request to the sender."
+    aws.amazon.com/sns/faqs/ (fetched 2026-12-25).

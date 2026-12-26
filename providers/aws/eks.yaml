@@ -46,3 +46,29 @@ unresolved_matters:
   - attribute: vpc_config.security_group_ids
     affects: security_groups
 
+# Losing one availability zone. The cluster's own subnets hold its control plane interfaces; its work runs in
+# the subnets of its node groups and Fargate profiles. An Auto Scaling group may hold self-managed nodes, and
+# nothing in Terraform says which cluster they join.
+workers:
+  from:
+    - resource_type: aws_eks_node_group
+      owner_attribute: cluster_name
+      subnets_attribute: subnet_ids
+    - resource_type: aws_eks_fargate_profile
+      owner_attribute: cluster_name
+      subnets_attribute: subnet_ids
+    - resource_type: aws_autoscaling_group
+  elsewhere: [compute_config.enabled]
+  citation: >-
+    Amazon EKS User Guide, "View Amazon EKS networking requirements for VPC and subnets": "When you create a
+    cluster, Amazon EKS creates 2–4 elastic network interfaces in the subnets that you specify." and "you can
+    also deploy nodes and Kubernetes resources to subnets that you didn't specify when you created the cluster."
+    docs.aws.amazon.com/eks/latest/userguide/network-reqs.html. Amazon EKS API Reference, CreateNodegroup,
+    subnets: "The subnets to use for the Auto Scaling group that is created for your node group."
+    docs.aws.amazon.com/eks/latest/APIReference/API_CreateNodegroup.html. User Guide, "Define which Pods use AWS
+    Fargate when launched", Subnets: "The IDs of subnets to launch Pods into that use this profile."
+    docs.aws.amazon.com/eks/latest/userguide/fargate-profile.html. User Guide, "Maintain nodes yourself with
+    self-managed nodes": "Each node group contains one or more nodes that are deployed in an Amazon EC2 Auto
+    Scaling group." docs.aws.amazon.com/eks/latest/userguide/worker.html. Terraform AWS provider docs,
+    aws_eks_cluster, compute_config: "If the compute capability is enabled, EKS Auto Mode will create and delete
+    EC2 Managed Instances". All fetched 2026-12-25.

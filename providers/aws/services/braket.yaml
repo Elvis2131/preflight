@@ -1,0 +1,107 @@
+# Amazon Braket runs programs on quantum computers. A hybrid job is code of yours in a container, so there are no
+# surveys here.
+id: aws_service:braket
+
+runs_customer_code:
+  answer: jobs
+  conditions:
+    - Only the code of a hybrid job. The role of the job must allow the call.
+  sources:
+    - url: https://docs.aws.amazon.com/braket/latest/developerguide/braket-jobs.html
+      quote: With Hybrid Jobs, after submitting your algorithm to run, Braket will run your algorithm in a scalable, containerized environment.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to call the API.
+    sources:
+      - url: https://docs.aws.amazon.com/braket/latest/developerguide/braket-privatelink.html
+        quote: Interface endpoints are powered by AWS PrivateLink, a technology that enables access to Braket APIs without an internet gateway, NAT device, VPN connection, or Direct Connect connection.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/braket/latest/developerguide/braket-ctlogs.html
+        quote: CloudTrail captures all API calls for Amazon Braket as events.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: task_results
+    summary: Braket writes the results of a task or job to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/braket/latest/developerguide/braket-how-it-works.html
+        quote: After processing your quantum task, Amazon Braket returns the results to an Amazon S3 bucket, where the data is stored in your AWS account
+        checked: 2026-12-25
+
+  - mechanism: image_pull
+    summary: Braket runs a hybrid job in an image of yours.
+    to: [aws_ecr_repository]
+    from: [aws_ecr_repository]
+    covers_ends_because: Amazon ECR is Amazon Elastic Container Registry.
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for hybrid jobs in a container of your own.
+    sources:
+      - url: https://docs.aws.amazon.com/braket/latest/developerguide/bring-own-container-recipe.html
+        quote: When using the BYOC feature, you specify an image URI hosted in a private Amazon ECR repository that you have Read access to.
+        checked: 2026-12-25
+
+  - mechanism: task_state_events
+    summary: Braket sends an event when a task changes state or a quantum computer becomes available.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-braket.html
+        quote: Braket sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/braket/latest/developerguide/status-change-notifications-in-email-or-sms.html
+        quote: Amazon Braket sends events to Amazon EventBridge when the availability of a QPU changes or when the state of your quantum task changes.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about tasks and devices to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The last page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about tasks and devices, not the results.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-braket.html
+        quote: Braket sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/braket/latest/developerguide/status-change-notifications-in-email-or-sms.html
+        quote: Amazon Braket sends events to Amazon EventBridge when the availability of a QPU changes or when the state of your quantum task changes.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: task_metrics
+    summary: Braket sends metrics to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/braket/latest/developerguide/braket-monitor-metrics.html
+        quote: You can monitor Amazon Braket using Amazon CloudWatch, which collects raw data and processes it into readable, near real-time metrics.
+        checked: 2026-12-25

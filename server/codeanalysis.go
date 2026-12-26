@@ -76,27 +76,27 @@ func (p remoteProvider) Destination() string            { return p.d.Destination
 func (p remoteProvider) Complete(ctx context.Context, req codeprivacy.ProviderRequest) (string, error) {
 	rw := p.store.reasonWorker
 	if rw == nil {
-		return "", errors.New("no reason worker")
+		return "", errors.New("no AI service")
 	}
 	body, _ := json.Marshal(req)
 	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, rw.url+"/v1/complete-code", bytes.NewReader(body))
 	if err != nil {
-		return "", errors.New("bad reason worker address")
+		return "", errors.New("bad AI service address")
 	}
 	hreq.Header.Set("Content-Type", "application/json")
 	resp, err := (&http.Client{Timeout: 3 * time.Minute}).Do(hreq)
 	if err != nil {
-		return "", errors.New("the reason worker is not reachable")
+		return "", errors.New("the AI service can't be reached")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", errors.New("the reason worker did not answer")
+		return "", errors.New("the AI service did not answer")
 	}
 	var out struct {
 		Answer string `json:"answer"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return "", errors.New("the reason worker's answer could not be read")
+		return "", errors.New("the AI service's answer could not be read")
 	}
 	return out.Answer, nil
 }
@@ -149,7 +149,7 @@ func (s *Store) RunCodeAnalysis(ctx context.Context, sessionID string, canvas co
 		}
 	}
 	if linked == 0 {
-		return CodeAnalysisState{}, newAPIError(http.StatusUnprocessableEntity, "no_linked_app", "server: no box has an app linked, so there is no code to analyse")
+		return CodeAnalysisState{}, newAPIError(http.StatusUnprocessableEntity, "no_linked_app", "server: no service has an app linked, so there is no code to analyze")
 	}
 	d, why := s.fetchDisclosure(ctx)
 	if d == nil {

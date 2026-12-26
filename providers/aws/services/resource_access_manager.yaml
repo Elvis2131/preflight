@@ -1,0 +1,115 @@
+# AWS Resource Access Manager (AWS RAM): lets other accounts use a resource of yours. It carries no traffic itself.
+id: aws_ram_resource_share
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/ram/latest/userguide/what-is.html
+      quote: AWS Resource Access Manager (AWS RAM) helps you securely share your resources across AWS accounts
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/ram/latest/APIReference/Welcome.html
+        quote: This documentation provides descriptions and syntax for each of the actions and data types in AWS RAM.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: resource_shared
+    summary: A resource share lets other accounts use the resource.
+    to:
+      - aws_acmpca_certificate_authority
+      - aws_appmesh_mesh
+      - aws_ec2_transit_gateway
+      - aws_glue_job
+      - aws_kms_key
+      - aws_networkfirewall_firewall
+      - aws_networkmanager_core_network
+      - {service: aws_rds_cluster, when: any}
+      - aws_route53_resolver_endpoint
+      - aws_security_group
+      - aws_service:appsync
+      - aws_service:backup
+      - aws_service:codebuild
+      - aws_service:datazone
+      - aws_service:ec2-image-builder
+      - aws_service:license-manager
+      - aws_service:oracle-database
+      - aws_service:outposts
+      - aws_service:resource-explorer
+      - aws_service:resource-groups
+      - aws_service:sagemaker-ai
+      - aws_service:systems-manager
+      - aws_service:systems-manager-incident-manager
+      - aws_subnet
+      - aws_verifiedaccess_instance
+      - aws_vpclattice_service
+    covers_ends_because: The page has a section for each of these services, with the kinds of resources that can be shared.
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only some kinds of resources of a service can be shared. The page lists them.
+      - An account outside your organization must accept the invitation first.
+    conditions_for:
+      - ends: [aws_verifiedaccess_instance]
+        conditions:
+          - You share a Verified Access group, not the instance.
+    sources:
+      - url: https://docs.aws.amazon.com/ram/latest/userguide/shareable.html
+        quote: With AWS Resource Access Manager (AWS RAM), you can share resources that are created and managed by other AWS services.
+        checked: 2026-12-25
+
+  - mechanism: organization_accounts
+    summary: Resources are shared with accounts of your organization, without invitations.
+    to: [aws_service:organizations]
+    from: [aws_service:organizations]
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on sharing with the organization.
+    sources:
+      - url: https://docs.aws.amazon.com/ram/latest/userguide/getting-started-sharing.html
+        quote: When your account is managed by AWS Organizations, you can take advantage of that to share resources more easily.
+        checked: 2026-12-25
+
+  - mechanism: share_events
+    summary: AWS RAM sends an event when a resource share changes.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-ram.html
+        quote: AWS RAM sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/ram/latest/userguide/using-eventbridge.html
+        quote: Events from AWS RAM are delivered to EventBridge in near-real time.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about resource shares to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about a resource share that changed or failed.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-ram.html
+        quote: AWS RAM sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25

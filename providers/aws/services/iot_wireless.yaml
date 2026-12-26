@@ -1,0 +1,70 @@
+# AWS IoT Wireless: connects LoRaWAN and Sidewalk devices, which use a radio instead of the internet. Their messages go on
+# to rules and topics of AWS IoT Core, and from there to other services.
+id: aws_service:iot-wireless
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/iot-wireless/latest/developerguide/what-is-iot-wireless.html
+      quote: AWS IoT Wireless is a managed cloud service that simplifies the process of connecting wireless devices to the cloud, enabling seamless data transmission and remote management.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to send messages to devices.
+    sources:
+      - url: https://docs.aws.amazon.com/iot-wireless/latest/apireference/API_SendDataToWirelessDevice.html
+        quote: Sends a decrypted application data frame to a device.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/iot-wireless/latest/developerguide/lorawan-downlink-queue.html
+        quote: Cloud-hosted applications and other AWS services can send downlink messages to your wireless devices.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/iot-wireless/latest/apireference/API_CreateDestination.html
+        quote: Creates a new destination that maps a device message to an AWS IoT rule.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: messages_to_rule
+    summary: IoT Wireless hands each message of a device to a rule or a topic of IoT Core.
+    to: [aws_service:iot-core]
+    covers_ends_because: The rules and the message broker of AWS IoT are AWS IoT Core.
+    purpose: [event, request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a destination that names the rule or the topic.
+    sources:
+      - url: https://docs.aws.amazon.com/iot-wireless/latest/developerguide/lorawan-create-destinations.html
+        quote: You can choose for the messages to be processed by either invoking an AWS IoT rule or by publishing to the AWS IoT message broker.
+        checked: 2026-12-25
+
+  - mechanism: firmware_files
+    summary: A gateway gets its new firmware from a bucket.
+    from: [aws_s3_bucket]
+    covers_ends_because: The CUPS server is the part of AWS IoT Wireless that updates gateways.
+    purpose: [request, administration]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Give IoT Wireless a role that can read the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/iot-wireless/latest/developerguide/lorawan-upload-firmware-s3bucket.html
+        quote: You can upload your file to the S3 bucket and add an IAM role that allows the CUPS server to read your update file from the bucket.
+        checked: 2026-12-25
+
+  - mechanism: service_logs
+    summary: IoT Wireless writes a log to CloudWatch Logs.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on logging for IoT Wireless.
+    sources:
+      - url: https://docs.aws.amazon.com/iot-wireless/latest/developerguide/cloud-watch-logs.html
+        quote: When you enable logging as described in Create logging role and policy for AWS IoT Wireless monitoring, you'll see messages in the CloudWatch console that have a default log level of ERROR.
+        checked: 2026-12-25

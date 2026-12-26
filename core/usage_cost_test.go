@@ -1,15 +1,9 @@
 package core_test
 
-// PC-132's own acceptance criteria, each cited below. GOLDEN-FIXTURE HONESTY NOTE,
-// investigated before writing these tests: golden/aws's own real subnet
-// availability_zone attributes are declared via a Terraform local value
-// (`local.az_a`, golden/aws/network.tf) rather than a static literal — CLAUDE.md
-// §15's own static-literal-only ingest scope does not resolve locals, so
-// availability_zone comes back genuinely absent for every real golden subnet (checked
-// directly: RawAttributes["availability_zone"] is nil for aws_subnet.public_a).
-// Cross-AZ transfer is therefore hand-verified on a synthetic fixture (literal AZ
-// strings), not golden — golden itself correctly reports not_assessable for it,
-// which IS this file's own hand-verified expected golden result. Separately, golden's
+// PC-132's own acceptance criteria, each cited below. Cross-AZ transfer is hand-verified on a
+// synthetic fixture with each side in one zone. golden/aws itself reads cost_unknown for it: the
+// ALB, the cluster and the database are each placed in three zones, so how much of their traffic
+// crosses between zones is not in the design. Separately, golden's
 // own real checkout journey is entirely INBOUND (internet -> ALB -> EKS -> RDS); NAT
 // gateway data processing only ever applies to a private-subnet resource's OWN
 // outbound egress to the internet, which no golden journey's own declared path
@@ -22,6 +16,7 @@ import (
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 // usageCostPriceTable holds rows shaped exactly like real AWS Bulk Price List rows
@@ -63,7 +58,7 @@ func TestComputeUsageBasedCost_MissingInput_NamesTheField(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			results := core.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{tc.j}}, usageCostPriceTable(), nil)
+			results := openservices.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{tc.j}}, usageCostPriceTable(), nil)
 			if len(results) != 1 {
 				t.Fatalf("got %d entries, want exactly 1 not_assessable entry", len(results))
 			}
@@ -84,7 +79,7 @@ func avgBytes(v float64) *float64  { return &v }
 // buildFlowTestIR's own "db" destination is deliberately internet-UNREACHABLE (its SG
 // only permits tcp/5432 from a specific internal CIDR, per its own doc comment), so
 // an internet-sentinel journey needs its own destination with a real permissive SG
-// (tcp/443 from 0.0.0.0/0) and NACL.
+// (tcp/443 from 0.0.0.0/0) and NACL, a public address and a route to an internet gateway.
 func buildInternetReachableIR() *core.IR {
 	prov := syntheticProv()
 	subnet := rt("subnetPub", core.NodeTypeNetworkBoundary)
@@ -99,13 +94,15 @@ func buildInternetReachableIR() *core.IR {
 		{"number": 100, "direction": "egress", "protocol": "-1", "cidr": "0.0.0.0/0", "allow": true},
 	}}
 	dest := rtCapable("edge", core.NodeTypeLoadBalancer, core.CapabilityRequestSimulation)
-	nodes := []core.Node{dest, subnet, sg, nacl}
+	nodes := []core.Node{dest, subnet, sg, nacl, rt("rtPub", core.NodeTypeNetworkBoundary)}
 	edges := []core.Edge{
 		{ID: "e1", Type: core.EdgeTypeContainedIn, From: "edge", To: "subnetPub", Resolution: core.ResolutionKnown, Provenance: prov},
 		{ID: "e2", Type: core.EdgeTypeDependsOn, From: "edge", To: "sgPub", Resolution: core.ResolutionKnown, Provenance: prov},
 		{ID: "e3", Type: core.EdgeTypeDependsOn, From: "subnetPub", To: "naclPub", Resolution: core.ResolutionKnown, Provenance: prov},
+		{ID: "e4", Type: core.EdgeTypeDependsOn, From: "subnetPub", To: "rtPub", Resolution: core.ResolutionKnown, Provenance: prov},
 	}
-	return &core.IR{SchemaVersion: "1.3.0", VersionNumber: 1, VersionHash: "h", Nodes: nodes, Edges: edges}
+	ir := inOneVPC(&core.IR{SchemaVersion: "1.3.0", VersionNumber: 1, VersionHash: "h", Nodes: nodes, Edges: edges}, "subnetPub")
+	return openToInternet(ir, "edge", "rtPub")
 }
 
 func TestComputeUsageBasedCost_InternetEgress_RealPricedAmount(t *testing.T) {
@@ -114,7 +111,7 @@ func TestComputeUsageBasedCost_InternetEgress_RealPricedAmount(t *testing.T) {
 		ID: "j1", Name: "j1", Path: []string{core.JourneyInternetSentinel, "edge"}, Protocol: "tcp", Port: 443, Criticality: "tier1",
 		SteadyRPS: steadyRPS(10), AvgRequestBytes: avgBytes(1000), AvgResponseBytes: avgBytes(4000),
 	}
-	results := core.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil)
+	results := openservices.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil)
 
 	var egress *core.UsageBasedCostEntry
 	for i := range results {
@@ -152,7 +149,7 @@ func TestComputeUsageBasedCost_NoMatchingPriceRow_CostUnknown(t *testing.T) {
 		SteadyRPS: steadyRPS(10), AvgRequestBytes: avgBytes(1000), AvgResponseBytes: avgBytes(4000),
 	}
 	empty := core.PriceTable{SnapshotID: "empty"}
-	results := core.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, empty, nil)
+	results := openservices.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, empty, nil)
 	for _, r := range results {
 		if r.Decision != core.CostUnknown {
 			t.Errorf("Decision = %q, want cost_unknown (no price rows at all): %+v", r.Decision, r)
@@ -178,12 +175,12 @@ func TestComputeUsageBasedCost_CrossAZ_SyntheticFixture(t *testing.T) {
 		SteadyRPS: steadyRPS(10), AvgRequestBytes: avgBytes(1000), AvgResponseBytes: avgBytes(4000),
 	}
 
-	multiResults := core.ComputeUsageBasedCost(multiAZ, core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil)
+	multiResults := openservices.ComputeUsageBasedCost(multiAZ, core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil)
 	if !hasKind(multiResults, core.UsageCostCrossAZTransfer, core.CostPriced) {
 		t.Errorf("multi-AZ fixture: expected a priced cross_az_transfer entry, got %+v", multiResults)
 	}
 
-	singleResults := core.ComputeUsageBasedCost(singleAZ, core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil)
+	singleResults := openservices.ComputeUsageBasedCost(singleAZ, core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil)
 	if hasKind(singleResults, core.UsageCostCrossAZTransfer, core.CostPriced) {
 		t.Errorf("single-AZ fixture: expected NO cross_az_transfer entry, got %+v", singleResults)
 	}
@@ -195,7 +192,7 @@ func TestComputeUsageBasedCost_CrossAZ_UnresolvableAZ_NotAssessable(t *testing.T
 		ID: "j1", Name: "j1", Path: []string{"app", "db"}, Protocol: "tcp", Port: 5432, Criticality: "tier1",
 		SteadyRPS: steadyRPS(10), AvgRequestBytes: avgBytes(1000), AvgResponseBytes: avgBytes(4000),
 	}
-	results := core.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil)
+	results := openservices.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil)
 	found := false
 	for _, r := range results {
 		if r.Kind == core.UsageCostCrossAZTransfer {
@@ -210,6 +207,35 @@ func TestComputeUsageBasedCost_CrossAZ_UnresolvableAZ_NotAssessable(t *testing.T
 	}
 }
 
+// A component placed in two zones has no single one. One of its zones matching the other side must not read as
+// "nothing crosses", and the first subnet found must not be priced as if it were the only one.
+func TestComputeUsageBasedCost_CrossAZ_ComponentInSeveralZones_CostUnknown(t *testing.T) {
+	ir := buildFlowTestIR(true, true)
+	setSubnetAZ(ir, "subnetA", "eu-west-1a")
+	setSubnetAZ(ir, "subnetB", "eu-west-1b")
+	ir.Edges = append(ir.Edges, core.Edge{ID: "app-second-zone", From: "app", To: "subnetB", Type: core.EdgeTypeContainedIn, Resolution: core.ResolutionKnown})
+	setAttr(ir, "sgDb", "security_group_rules", []map[string]any{ // the database admits both of the app's subnets
+		{"direction": "ingress", "protocol": "tcp", "from_port": 5432, "to_port": 5432, "cidr_blocks": []any{"10.0.0.0/16"}},
+	})
+	j := core.DeclaredJourney{
+		ID: "j1", Name: "j1", Path: []string{"app", "db"}, Protocol: "tcp", Port: 5432, Criticality: "tier1",
+		SteadyRPS: steadyRPS(10), AvgRequestBytes: avgBytes(1000), AvgResponseBytes: avgBytes(4000),
+	}
+	found := false
+	for _, r := range openservices.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil) {
+		if r.Kind != core.UsageCostCrossAZTransfer {
+			continue
+		}
+		found = true
+		if r.Decision != core.CostUnknown || r.MonthlyAmount != 0 || !containsSubstr(r.Reason, "eu-west-1a") || !containsSubstr(r.Reason, "eu-west-1b") {
+			t.Errorf("got %v $%.2f %q, want cost_unknown with a reason naming both zones", r.Decision, r.MonthlyAmount, r.Reason)
+		}
+	}
+	if !found {
+		t.Fatal("expected a cross_az_transfer entry (even if cost_unknown)")
+	}
+}
+
 func TestComputeUsageBasedCost_LBDataProcessed(t *testing.T) {
 	// buildInternetReachableIR's own "edge" node is already NodeTypeLoadBalancer.
 	ir := buildInternetReachableIR()
@@ -217,7 +243,7 @@ func TestComputeUsageBasedCost_LBDataProcessed(t *testing.T) {
 		ID: "j1", Name: "j1", Path: []string{core.JourneyInternetSentinel, "edge"}, Protocol: "tcp", Port: 443, Criticality: "tier1",
 		SteadyRPS: steadyRPS(10), AvgRequestBytes: avgBytes(1000), AvgResponseBytes: avgBytes(4000),
 	}
-	results := core.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil)
+	results := openservices.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil)
 	if !hasKind(results, core.UsageCostLBDataProcessed, core.CostPriced) {
 		t.Errorf("expected a priced lb_data_processed entry, got %+v", results)
 	}
@@ -252,13 +278,13 @@ func TestGoldenUsageCost_Checkout_HandVerified(t *testing.T) {
 	// responses (inbound is free): 10,025.02 GB, all in the first tier ($0.09/GB) =
 	// $902.25. The ALB's LCU processed-bytes lower bound uses the full volume:
 	// 12,531.28 LCU-hours x $0.008 = $100.25 on each hop the ALB touches. Cross-AZ is
-	// cost_unknown because golden's subnet AZs come from unresolved Terraform locals.
+	// cost_unknown because each side is placed in three zones.
 	type key struct {
 		from, to string
 		kind     core.UsageCostKind
 	}
 	got := map[key]core.UsageBasedCostEntry{}
-	for _, r := range core.ComputeUsageBasedCost(ir, workload, usageCostPriceTable(), nil) {
+	for _, r := range openservices.ComputeUsageBasedCost(ir, workload, usageCostPriceTable(), nil) {
 		if r.JourneyID == "checkout" {
 			got[key{r.HopFrom, r.HopTo, r.Kind}] = r
 		}
@@ -288,7 +314,7 @@ func TestGoldenUsageCost_Checkout_HandVerified(t *testing.T) {
 				t.Errorf("%+v = %v $%.2f, want priced $%.2f", w.k, r.Decision, r.MonthlyAmount, w.amount)
 			}
 		} else if r.Decision != core.CostUnknown || r.MonthlyAmount != 0 {
-			t.Errorf("%+v = %v $%.2f, want cost_unknown (no resolvable availability zone)", w.k, r.Decision, r.MonthlyAmount)
+			t.Errorf("%+v = %v $%.2f, want cost_unknown (each side is in several zones)", w.k, r.Decision, r.MonthlyAmount)
 		}
 	}
 }
@@ -335,7 +361,7 @@ func TestUsageCost_RealRowShapes_NegativeControls(t *testing.T) {
 		SteadyRPS: steadyRPS(10), AvgRequestBytes: avgBytes(1000), AvgResponseBytes: avgBytes(4000),
 	}
 	run := func(rows ...core.PriceRow) []core.UsageBasedCostEntry {
-		return core.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, core.PriceTable{SnapshotID: "s", Rows: rows}, nil)
+		return openservices.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, core.PriceTable{SnapshotID: "s", Rows: rows}, nil)
 	}
 	find := func(rs []core.UsageBasedCostEntry, k core.UsageCostKind) core.UsageBasedCostEntry {
 		for _, r := range rs {
@@ -373,8 +399,8 @@ func TestUsageCost_RealRowShapes_NegativeControls(t *testing.T) {
 	for i := len(tbl.Rows) - 1; i >= 0; i-- {
 		rev.Rows = append(rev.Rows, tbl.Rows[i])
 	}
-	a := core.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, tbl, nil)
-	b := core.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, rev, nil)
+	a := openservices.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, tbl, nil)
+	b := openservices.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, rev, nil)
 	if len(a) != len(b) {
 		t.Fatalf("entry counts differ by row order: %d vs %d", len(a), len(b))
 	}
@@ -394,7 +420,7 @@ func TestComputeUsageBasedCost_InternetEgress_SpansTiers(t *testing.T) {
 		ID: "j1", Name: "j1", Path: []string{core.JourneyInternetSentinel, "edge"}, Protocol: "tcp", Port: 443, Criticality: "tier1",
 		SteadyRPS: steadyRPS(6000), AvgRequestBytes: avgBytes(1000), AvgResponseBytes: avgBytes(4000),
 	}
-	results := core.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil)
+	results := openservices.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil)
 	for _, r := range results {
 		if r.Kind != core.UsageCostInternetEgress {
 			continue
@@ -407,4 +433,49 @@ func TestComputeUsageBasedCost_InternetEgress_SpansTiers(t *testing.T) {
 		return
 	}
 	t.Fatal("no internet_egress entry")
+}
+
+// A parallel member no traffic reaches must not hide the cost of the traffic its sibling carries on.
+func TestComputeUsageBasedCost_UnreachedParallelMemberDoesNotEndTheJourney(t *testing.T) {
+	const app2 = "aws_eks_cluster.app2" // placed and secured like the first, but connected to nothing
+	j := journeyOver(8080, ttLB, ttApp+"|"+app2, core.JourneyInternetSentinel)
+	j.SteadyRPS, j.AvgRequestBytes, j.AvgResponseBytes = steadyRPS(10), avgBytes(1000), avgBytes(4000)
+	results := openservices.ComputeUsageBasedCost(canvasIR(t, withSecondApp(threeTierDoc(t), app2)), core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil)
+	if !hasKind(results, core.UsageCostInternetEgress, core.CostPriced) {
+		t.Errorf("want the app's internet traffic priced, got %+v", results)
+	}
+}
+
+// A regional service drawn in a subnet still runs in several zones, so the subnet's zone is not its zone.
+func TestComputeUsageBasedCost_CrossAZ_RegionalServiceDrawnInASubnet_CostUnknown(t *testing.T) {
+	ir := buildFlowTestIR(true, true)
+	setSubnetAZ(ir, "subnetA", "eu-west-1a")
+	setSubnetAZ(ir, "subnetB", "eu-west-1b")
+	j := core.DeclaredJourney{
+		ID: "j1", Name: "j1", Path: []string{"app", "db"}, Protocol: "tcp", Port: 5432, Criticality: "tier1",
+		SteadyRPS: steadyRPS(10), AvgRequestBytes: avgBytes(1000), AvgResponseBytes: avgBytes(4000),
+	}
+	cost := func() core.UsageBasedCostEntry {
+		for _, r := range openservices.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil) {
+			if r.Kind == core.UsageCostCrossAZTransfer {
+				return r
+			}
+		}
+		t.Fatal("expected a cross_az_transfer entry")
+		return core.UsageBasedCostEntry{}
+	}
+	if r := cost(); r.Decision == core.CostUnknown {
+		t.Fatalf("without the service fact = %+v, want a price: the design states one zone for each side", r)
+	}
+	for i := range ir.Nodes {
+		if ir.Nodes[i].ID == "db" {
+			if ir.Nodes[i].RawAttributes == nil {
+				ir.Nodes[i].RawAttributes = map[string]any{}
+			}
+			ir.Nodes[i].RawAttributes[core.ZoneSpreadAttr] = core.ZoneSpreadRegional
+		}
+	}
+	if r := cost(); r.Decision != core.CostUnknown || !containsSubstr(r.Reason, "db runs in several zones") {
+		t.Errorf("regional service = %+v, want cost_unknown", r)
+	}
 }

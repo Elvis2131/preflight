@@ -1,0 +1,357 @@
+# Amazon FSx: one name for four file systems (Windows File Server, Lustre, NetApp ONTAP and OpenZFS). They do not
+# connect to the same things, so each condition names the kind of file system it is about.
+# There are no surveys here on purpose. An ONTAP or OpenZFS volume can have an S3 access point, and AWS says it then works
+# with any application or service that works with S3, for reading and for writing. That is not a list anybody can finish.
+id: aws_service:fsx
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/fsx/latest/LustreGuide/what-is.html
+      quote: an FSx for Lustre file system transparently presents S3 objects as files
+      checked: 2026-12-25
+
+accepts:
+  - traffic: tcp
+    conditions:
+      - The security group of the file system must let the caller in. The ports depend on the kind of file system.
+    sources:
+      - url: https://docs.aws.amazon.com/fsx/latest/WindowsGuide/what-is.html
+        quote: Amazon FSx is accessible from compute instances with the SMB protocol (supporting versions 2.0 to 3.1.1).
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/what-is-fsx-ontap.html
+        quote: Multi-protocol access to data using the Network File System (NFS), Server Message Block (SMB), Internet Small Computer Systems Interface (iSCSI), and Non-Volatile Memory Express (NVMe) protocols
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/fsx/latest/OpenZFSGuide/limit-access-security-groups.html
+        quote: can access the data in your file system over the NFS protocol
+        checked: 2026-12-25
+  - traffic: udp
+    conditions:
+      - Only an ONTAP or OpenZFS file system. NFS uses UDP next to TCP there.
+      - The security group of the file system must let the caller in.
+    sources:
+      - url: https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/limit-access-security-groups.html
+        quote: UDP 2049 NFS server daemon
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/fsx/latest/OpenZFSGuide/limit-access-security-groups.html
+        quote: UDP 2049 NFS server daemon
+        checked: 2026-12-25
+  - traffic: data_api
+    conditions:
+      - Only an ONTAP or OpenZFS volume with an S3 access point.
+    sources:
+      - url: https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/accessing-data-via-s3-access-points.html
+        quote: S3 access points attached to Amazon FSx for NetApp ONTAP volumes support read and write access to your file data using S3 object operations
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/fsx/latest/WindowsGuide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for Amazon FSx as events.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: files_read
+    summary: Programs open the file system and read files from it.
+    to:
+      - aws_appstream_fleet
+      - aws_batch_job_definition
+      - aws_ecs_service
+      - aws_ecs_task_definition
+      - aws_eks_cluster
+      - aws_eks_node_group
+      - aws_instance
+      - {service: aws_lambda_function, when: any}
+      - aws_workspaces_workspace
+    maybe_also:
+      - aws_service:elastic-vmware-service
+      - aws_service:rosa
+      - runs:customer_code
+    covers_ends_because: ECS runs its containers from services and task definitions, and EKS runs its containers in a cluster and its node groups.
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - The security group of the file system must let the caller in.
+    conditions_for:
+      - ends: [aws_lambda_function]
+        conditions:
+          - The function needs an ONTAP volume with an S3 access point, or code that speaks SMB.
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - Tasks on Fargate cannot mount FSx for Lustre.
+    sources:
+      - url: https://docs.aws.amazon.com/fsx/latest/LustreGuide/what-is.html
+        quote: Amazon FSx for Lustre file systems are accessible from compute workloads running on Amazon Elastic Compute Cloud (Amazon EC2) instances, on Amazon Elastic Container Service (Amazon ECS) Docker containers, and containers running on Amazon Elastic Kubernetes Service (Amazon EKS).
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/fsx/latest/LustreGuide/what-is.html
+        quote: FSx for Lustre integrates with AWS Batch using EC2 Launch Templates.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/fsx/latest/WindowsGuide/walkthrough04-fsx-with-appstream2.html
+        quote: Amazon FSx for Windows File Server supports accessing your file system from Amazon EC2, VMware Cloud on AWS, Amazon WorkSpaces, and Amazon WorkSpaces Applications instances.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/using-access-points-with-aws-services.html
+        quote: Trigger Lambda functions against files on your FSx for ONTAP volume to run serverless processing workloads.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/fsx/latest/LustreGuide/mounting-ecs.html
+        quote: Mounting FSx for Lustre on an AWS Fargate launch type isn't supported.
+        checked: 2026-12-25
+
+  - mechanism: files_written
+    summary: Programs open the file system and write files to it.
+    from:
+      - aws_appstream_fleet
+      - aws_batch_job_definition
+      - aws_ecs_service
+      - aws_ecs_task_definition
+      - aws_eks_cluster
+      - aws_eks_node_group
+      - aws_instance
+      - {service: aws_lambda_function, when: any}
+      - aws_workspaces_workspace
+    maybe_also:
+      - aws_service:elastic-vmware-service
+      - aws_service:rosa
+      - runs:customer_code
+    covers_ends_because: ECS runs its containers from services and task definitions, and EKS runs its containers in a cluster and its node groups.
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - The security group of the file system must let the caller in.
+    conditions_for:
+      - ends: [aws_lambda_function]
+        conditions:
+          - The function needs an ONTAP volume with an S3 access point, or code that speaks SMB.
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - Tasks on Fargate cannot mount FSx for Lustre.
+    sources:
+      - url: https://docs.aws.amazon.com/fsx/latest/LustreGuide/what-is.html
+        quote: Amazon FSx for Lustre file systems are accessible from compute workloads running on Amazon Elastic Compute Cloud (Amazon EC2) instances, on Amazon Elastic Container Service (Amazon ECS) Docker containers, and containers running on Amazon Elastic Kubernetes Service (Amazon EKS).
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/fsx/latest/LustreGuide/what-is.html
+        quote: FSx for Lustre integrates with AWS Batch using EC2 Launch Templates.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/fsx/latest/WindowsGuide/walkthrough04-fsx-with-appstream2.html
+        quote: Amazon FSx for Windows File Server supports accessing your file system from Amazon EC2, VMware Cloud on AWS, Amazon WorkSpaces, and Amazon WorkSpaces Applications instances.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/using-access-points-with-aws-services.html
+        quote: Trigger Lambda functions against files on your FSx for ONTAP volume to run serverless processing workloads.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/fsx/latest/LustreGuide/mounting-ecs.html
+        quote: Mounting FSx for Lustre on an AWS Fargate launch type isn't supported.
+        checked: 2026-12-25
+
+  # maybe_also is empty here, which means any other service: the last sentence says so.
+  - mechanism: files_read_through_s3
+    summary: A service that works with S3 reads the files through an S3 access point.
+    to:
+      - aws_cloudfront_distribution
+      - aws_emr_cluster
+      - aws_glue_job
+      - aws_service:athena
+      - aws_service:bedrock
+    maybe_also: []
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - FSx for ONTAP or OpenZFS only. Attach an S3 access point to the volume, and give the service the name of the access point.
+    sources:
+      - url: https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/using-access-points-with-aws-services.html
+        quote: Query files with SQL using Amazon Athena — Run ad-hoc SQL queries against files on your FSx for ONTAP volume using Amazon Athena and the AWS Glue Data Catalog.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/using-access-points-with-aws-services.html
+        quote: Build a RAG application using Amazon Bedrock Knowledge Bases — Build a retrieval-augmented generation (RAG) application that grounds foundation model responses in documents stored on your FSx for ONTAP volume.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/using-access-points-with-aws-services.html
+        quote: Run Spark jobs using Amazon EMR Serverless — Run PySpark and Spark SQL workloads against files on your FSx for ONTAP volume without provisioning clusters.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/using-access-points-with-aws-services.html
+        quote: Stream video using CloudFront — Deliver HLS adaptive-bitrate video from your FSx for ONTAP volume using CloudFront, with edge caching for performance.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/accessing-data-via-s3-access-points.html
+        quote: Amazon S3 access points simplify managing data access for any application or AWS service that works with S3.
+        checked: 2026-12-25
+
+  - mechanism: files_written_through_s3
+    summary: A service that works with S3 writes files through an S3 access point.
+    from: [aws_glue_job]
+    maybe_also: []
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - FSx for ONTAP or OpenZFS only. Attach an S3 access point to the volume, and give the service the name of the access point.
+    sources:
+      - url: https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/using-access-points-with-aws-services.html
+        quote: Read, transform, enrich, or partition data on your FSx for ONTAP volume using AWS Glue with Apache Spark, Python shell, or Ray, and write the results back to the same volume.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/accessing-data-via-s3-access-points.html
+        quote: Amazon S3 access points simplify managing data access for any application or AWS service that works with S3.
+        checked: 2026-12-25
+
+  - mechanism: exported_to_bucket
+    summary: FSx for Lustre copies changed files to the linked bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export, replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - FSx for Lustre only. Link the file system to the bucket and turn on automatic export.
+    sources:
+      - url: https://docs.aws.amazon.com/fsx/latest/LustreGuide/create-dra-linked-data-repo.html
+        quote: Choose an export policy that specifies the type of updated objects (any combination of new, changed, and deleted) that will be automatically exported to the S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: imported_from_bucket
+    summary: FSx for Lustre shows the objects in the linked bucket as files.
+    from: [aws_s3_bucket]
+    purpose: [log_or_export, replication]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - FSx for Lustre only. Link the file system to the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/fsx/latest/LustreGuide/what-is.html
+        quote: When linked to an Amazon S3 bucket, an FSx for Lustre file system transparently presents S3 objects as files.
+        checked: 2026-12-25
+
+  - mechanism: training_data
+    summary: SageMaker AI reads training data from the file system.
+    to: [aws_service:sagemaker-ai]
+    purpose: [request]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - FSx for Lustre only.
+    sources:
+      - url: https://docs.aws.amazon.com/fsx/latest/LustreGuide/what-is.html
+        quote: Amazon FSx for Lustre integrates with Amazon SageMaker AI as an input data source.
+        checked: 2026-12-25
+
+  - mechanism: search_index
+    summary: Kendra reads the files to build its search index.
+    to: [aws_service:kendra]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - FSx for Windows File Server. Add the file system to Kendra as a data source.
+    sources:
+      - url: https://docs.aws.amazon.com/fsx/latest/WindowsGuide/kendra-integration.html
+        quote: FSx for Windows File Server file systems can be used as data sources for Amazon Kendra, allowing you to index and intelligently search for information contained in documents stored on your file system.
+        checked: 2026-12-25
+
+  - mechanism: directory_sign_in
+    summary: The file system joins an Active Directory, which signs users in.
+    to: [aws_directory_service_directory]
+    from: [aws_directory_service_directory]
+    covers_ends_because: The page is about AWS Directory Service for Microsoft Active Directory, which AWS also calls AWS Managed Microsoft AD.
+    signs_in: true
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Windows and ONTAP file systems only. Join the file system to the directory.
+    sources:
+      - url: https://docs.aws.amazon.com/fsx/latest/WindowsGuide/fsx-aws-managed-ad.html
+        quote: When you create a new FSx for Windows File Server file system in the console, choose AWS Managed Active Directory under the Windows Authentication section.
+        checked: 2026-12-25
+
+  - mechanism: directory_password
+    summary: FSx reads the account that joins it to your own directory from Secrets Manager.
+    to: [aws_secretsmanager_secret]
+    from: [aws_secretsmanager_secret]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Give FSx the secret when you join the file system to an Active Directory you run yourself.
+    sources:
+      - url: https://docs.aws.amazon.com/fsx/latest/WindowsGuide/self-managed-AD.html
+        quote: You can provide these credentials as plaintext or store them in AWS Secrets Manager and provide the secret ARN (recommended).
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: FSx encrypts the file system with a KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the key when you create the file system.
+    sources:
+      - url: https://docs.aws.amazon.com/fsx/latest/WindowsGuide/encryption-at-rest.html
+        quote: Amazon FSx uses an AWS KMS key to encrypt your file system.
+        checked: 2026-12-25
+
+  - mechanism: file_system_replication
+    summary: One FSx file system copies its data to another.
+    to: [aws_service:fsx]
+    covers_ends_because: Both sentences are about copies between FSx file systems of the same kind.
+    purpose: [replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - ONTAP uses SnapMirror. OpenZFS uses on-demand replication.
+    sources:
+      - url: https://docs.aws.amazon.com/fsx/latest/OpenZFSGuide/on-demand-replication.html
+        quote: Amazon FSx for OpenZFS supports on-demand data replication, enabling you to transfer snapshots of data between file systems within and across AWS Regions and accounts.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/scheduled-replication.html
+        quote: You can use NetApp SnapMirror to schedule periodic replication of your FSx for ONTAP file system to or from another file system or an on-premises ONTAP cluster.
+        checked: 2026-12-25
+
+  - mechanism: aws_backup
+    summary: AWS Backup takes and keeps backups of the file system.
+    to: [aws_service:backup]
+    purpose: [log_or_export, replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add the file system to a backup plan.
+      - This is a copy of the data at one moment. It is not kept up to date.
+    sources:
+      - url: https://docs.aws.amazon.com/fsx/latest/WindowsGuide/using-backups.html
+        quote: You can also use AWS Backup as part of a centralized backup solution for your AWS resources.
+        checked: 2026-12-25
+
+  - mechanism: audit_log
+    summary: FSx for Windows writes who opened which file to CloudWatch Logs or Firehose.
+    to: [aws_kinesis_firehose_delivery_stream, aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - FSx for Windows File Server. Turn on file access auditing.
+    sources:
+      - url: https://docs.aws.amazon.com/fsx/latest/WindowsGuide/file-access-auditing.html
+        quote: You can send audit event logs to either an Amazon CloudWatch Logs log stream in a CloudWatch Logs log group or an Amazon Data Firehose delivery stream.
+        checked: 2026-12-25
+
+  - mechanism: file_system_metrics
+    summary: FSx sends metrics to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/fsx/latest/WindowsGuide/monitoring-cloudwatch.html
+        quote: By default, Amazon FSx for Windows File Server sends metric data to CloudWatch at 1-minute periods
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls that administer the file system.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/fsx/latest/WindowsGuide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for Amazon FSx as events.
+        checked: 2026-12-25

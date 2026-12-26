@@ -1,0 +1,163 @@
+# AWS Security Hub and Security Hub CSPM: gather security findings and check settings. What Config, GuardDuty, Inspector,
+# Macie, Firewall Manager, Control Tower and DNS Firewall send is in the files of those services.
+id: aws_service:security-hub
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/securityhub/latest/userguide/what-is-securityhub.html
+      quote: AWS Security Hub CSPM collects security data across AWS accounts, AWS services, and supported third-party products
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - Code can only send findings, in the AWS Security Finding Format.
+      - Turn on Security Hub CSPM first.
+    sources:
+      - url: https://docs.aws.amazon.com/securityhub/latest/userguide/securityhub-custom-providers.html
+        quote: You can send these findings to Security Hub CSPM by using the BatchImportFindings operation of the Security Hub CSPM API.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/securityhub/latest/userguide/securityhub-custom-providers.html
+        quote: Before you can successfully invoke the BatchImportFindings API operation, you must enable Security Hub CSPM.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/securityhub/latest/userguide/securityhub-findings-providers.html
+        quote: The Security Hub CSPM API also has operations for managing integrations.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: findings_received
+    summary: Security Hub gathers the findings of other services.
+    from:
+      - aws_service:health
+      - aws_service:iot-device-defender
+      - aws_service:systems-manager
+    purpose: [log_or_export, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on Security Hub CSPM and the other service.
+    conditions_for:
+      - ends: [aws_service:health, aws_service:iot-device-defender]
+        conditions:
+          - Accept the findings on the Integrations page of Security Hub.
+    sources:
+      - url: https://docs.aws.amazon.com/securityhub/latest/userguide/securityhub-internal-providers.html
+        quote: AWS Health sends findings that meet one or more of the listed specifications to Security Hub CSPM.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/securityhub/latest/userguide/securityhub-internal-providers.html
+        quote: AWS IoT Device Defender Audit and Detect begin to send all findings to Security Hub CSPM.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/securityhub/latest/userguide/securityhub-internal-providers.html
+        quote: AWS Systems Manager Patch Manager sends findings to Security Hub CSPM when instances in a customer's fleet go out of compliance with their patch compliance standard.
+        checked: 2026-12-25
+
+  - mechanism: findings_shared
+    summary: Security Hub sends its findings to other services.
+    to:
+      - aws_service:q-developer-in-chat-applications
+      - aws_service:security-lake
+      - aws_service:systems-manager
+      - aws_service:trusted-advisor
+    purpose: [log_or_export, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on Security Hub CSPM and the other service.
+    conditions_for:
+      - ends: [aws_service:security-lake]
+        conditions:
+          - Add Security Hub CSPM as a source in Security Lake.
+    sources:
+      - url: https://docs.aws.amazon.com/securityhub/latest/userguide/securityhub-internal-providers.html
+        quote: Once you complete these steps, Security Hub CSPM begins to send all findings to Security Lake.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/securityhub/latest/userguide/securityhub-internal-providers.html
+        quote: Security Hub CSPM sends the results of its AWS Foundational Security Best Practices checks to Trusted Advisor.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/securityhub/latest/userguide/securityhub-internal-providers.html
+        quote: AWS Systems Manager Explorer and OpsCenter receive findings from Security Hub CSPM, and update those findings in Security Hub CSPM.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/securityhub/latest/userguide/securityhub-internal-providers.html
+        quote: Amazon Q Developer in chat applications receives findings from Security Hub CSPM.
+        checked: 2026-12-25
+
+  - mechanism: finding_events
+    summary: Security Hub sends an event for each new or changed finding.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-securityhub.html
+        quote: Security Hub CSPM sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/securityhub/latest/userguide/securityhub-cloudwatch-events.html
+        quote: Security Hub CSPM sends findings as events to EventBridge in near-real time.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about findings to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about findings.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/securityhub/latest/userguide/securityhub-cloudwatch-events.html
+        quote: By creating rules in Amazon EventBridge, you can respond automatically to AWS Security Hub CSPM findings.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: findings_export
+    summary: Security Hub writes findings to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Somebody starts each export.
+      - The policies of the bucket and of the KMS key must let Security Hub write.
+    sources:
+      - url: https://docs.aws.amazon.com/securityhub/latest/userguide/securityhub-v2-findings-export.html
+        quote: You can export findings from AWS Security Hub to an Amazon Simple Storage Service (Amazon S3) bucket that you own.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: Security Hub encrypts an export with a KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/securityhub/latest/userguide/securityhub-v2-findings-export.html
+        quote: Security Hub writes the export to the Amazon S3 bucket and prefix you choose and encrypts every object with the AWS Key Management Service (AWS KMS) key you choose.
+        checked: 2026-12-25
+
+  - mechanism: organization_accounts
+    summary: One account runs Security Hub for the whole organization.
+    to: [aws_service:organizations]
+    from: [aws_service:organizations]
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/securityhub/latest/userguide/designate-orgs-admin-account.html
+        quote: To integrate AWS Security Hub CSPM and AWS Organizations, you create an organization in Organizations and use the organization management account to designate a delegated Security Hub CSPM administrator account.
+        checked: 2026-12-25

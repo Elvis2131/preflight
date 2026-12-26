@@ -1,0 +1,89 @@
+# AWS End User Messaging Social: it sends and receives WhatsApp messages. No surveys: nobody read every page of it.
+id: aws_service:end-user-messaging-social
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/social-messaging/latest/userguide/managing-event-destinations.html
+      quote: When you turn on event publishing, all of your send and receive events are sent to the message and event destination.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to send messages from the phone number.
+    sources:
+      - url: https://docs.aws.amazon.com/social-messaging/latest/APIReference/API_SendWhatsAppMessage.html
+        quote: Send a WhatsApp message. For examples of sending a message using the AWS CLI, see Sending messages
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/social-messaging/latest/APIReference/API_PutWhatsAppBusinessAccountEventDestinations.html
+        quote: Add an event destination to log event data from WhatsApp for a WhatsApp Business Account (WABA).
+        checked: 2026-12-25
+
+connections:
+  - mechanism: message_received
+    summary: Messages from customers, and what happened to yours, go to a topic or to the contact centre.
+    to: [aws_sns_topic, "aws_service:connect-customer"]
+    purpose: [event, request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add it as the event destination of the WhatsApp Business Account. An account has only one.
+    conditions_for:
+      - ends: [aws_sns_topic]
+        conditions:
+          - The topic must be a standard one, not FIFO.
+    sources:
+      - url: https://docs.aws.amazon.com/social-messaging/latest/userguide/managing-event-destinations.html
+        quote: An event destination is an Amazon SNS topic or Connect Customer instance that WhatsApp events are sent to.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/social-messaging/latest/userguide/managing-event-destinations-add.html
+        quote: Amazon SNS FIFO topics are not supported.
+        checked: 2026-12-25
+
+  - mechanism: media_received
+    summary: A picture or a file from WhatsApp is saved in a bucket.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: customer_code
+    conditions:
+      - Your code asks for the file and names the bucket. The bucket must be in the same account and Region.
+    sources:
+      - url: https://docs.aws.amazon.com/social-messaging/latest/userguide/receive-message-image.html
+        quote: To retrieve a media file and save it to an Amazon S3 bucket, use the get-whatsapp-message-media command.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/social-messaging/latest/userguide/managing-media-files-s3.html
+        quote: The Amazon S3 bucket must be in the same AWS account and AWS Region as your WhatsApp Business Account (WABA).
+        checked: 2026-12-25
+
+  - mechanism: media_sent
+    summary: A picture or a file for WhatsApp is read from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: customer_code
+    conditions:
+      - Your code names the file. The bucket must be in the same account and Region.
+    sources:
+      - url: https://docs.aws.amazon.com/social-messaging/latest/userguide/managing-media-files-s3.html
+        quote: When you send or receive a media file, it has to be stored in an Amazon S3 bucket and uploaded or retrieved from WhatsApp.
+        checked: 2026-12-25
+
+  - mechanism: message_events
+    summary: The service sends events about WhatsApp to EventBridge.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-social-messaging.html
+        quote: End User Messaging Social sends service events directly to EventBridge.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/social-messaging/latest/userguide/monitor-event-bridge.html
+        quote: AWS End User Messaging Social sends events to EventBridge for WhatsApp events.
+        checked: 2026-12-25

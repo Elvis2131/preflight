@@ -111,8 +111,7 @@ func SaveScenarioHandler(store *Store) http.HandlerFunc {
 			writeError(w, err)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(sc)
+		writeJSON(w, sc)
 	}
 }
 
@@ -124,8 +123,7 @@ func ListScenariosHandler(store *Store) http.HandlerFunc {
 			writeError(w, err)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(list)
+		writeJSON(w, list)
 	}
 }
 
@@ -165,7 +163,11 @@ func EvaluateSavedScenarios(store *Store, sessionID string, versionNumber int) (
 	if err != nil {
 		return nil, err
 	}
-	return core.EvaluateScenarios(stored.IR, stored.Workload, saved, core.NewProvenance(core.KindDerived, "server:scenarios")), nil
+	cat, err := serviceCatalogue()
+	if err != nil {
+		return nil, err
+	}
+	return core.EvaluateScenarios(stored.IR, cat, stored.Workload, saved, core.NewProvenance(core.KindDerived, "server:scenarios")), nil
 }
 
 // EvaluateScenariosHandler serves GET /sessions/{id}/versions/{n}/scenarios.
@@ -181,7 +183,6 @@ func EvaluateScenariosHandler(store *Store) http.HandlerFunc {
 			writeError(w, err)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(res)
+		writeJSON(w, res)
 	}
 }

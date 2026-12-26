@@ -51,7 +51,7 @@ func WithSGRuleRemoved(ir *IR, sgID string, rule SGRule) (*IR, bool) {
 	return mutateNodeRawRuleList(ir, sgID, "security_group_rules", func(raw []map[string]any) ([]map[string]any, bool) {
 		idx := -1
 		for i, r := range raw {
-			if reflect.DeepEqual(toSGRule(r), rule) {
+			if sameSGRule(r, rule) {
 				idx = i
 				break
 			}
@@ -77,7 +77,7 @@ func WithNACLRuleRemoved(ir *IR, naclID string, rule NACLRule) (*IR, bool) {
 	return mutateNodeRawRuleList(ir, naclID, "nacl_rules", func(raw []map[string]any) ([]map[string]any, bool) {
 		idx := -1
 		for i, r := range raw {
-			if reflect.DeepEqual(toNACLRule(r), rule) {
+			if sameNACLRule(r, rule) {
 				idx = i
 				break
 			}
@@ -97,8 +97,21 @@ func WithNACLRuleAdded(ir *IR, naclID string, rule NACLRule) (*IR, bool) {
 	})
 }
 
-// fromSGRule/fromNACLRule are toSGRule/toNACLRule's own inverses (core/
-// securitygroups.go, core/nacl.go) — building the same raw attribute shape
+// sameSGRule and sameNACLRule compare a rule of the design with one a fault names, whichever way either is spelled.
+func sameSGRule(raw map[string]any, rule SGRule) bool {
+	own, _ := readSGRule(raw)
+	rule.Protocol, _ = readProtocol(rule.Protocol)
+	return reflect.DeepEqual(own, rule)
+}
+
+func sameNACLRule(raw map[string]any, rule NACLRule) bool {
+	own, _ := readNACLRule(raw)
+	rule.Protocol, _ = readProtocol(rule.Protocol)
+	return own == rule
+}
+
+// fromSGRule/fromNACLRule are readSGRule/readNACLRule's own inverses (core/
+// rule_reading.go) — building the same raw attribute shape
 // ingest/securitygroups.go and ingest/nacl.go themselves produce, so a mutated node
 // is indistinguishable from one ingest built this way natively.
 func fromSGRule(r SGRule) map[string]any {
@@ -175,7 +188,8 @@ type registrationState int
 
 const (
 	// registrationUnmodelled: the IR carries no registration facts for this load balancer at all
-	// (an HCL bundle with no attachment resources, or controller-managed targets). No claim.
+	// (an HCL bundle with no attachment resources, or controller-managed targets), or the design sends the
+	// destination something by an arrow that does not say "target". No claim.
 	registrationUnmodelled registrationState = iota
 	registrationRegistered
 	// registrationDeregistered: the destination WAS registered and a deregistration fault removed it.
@@ -209,6 +223,9 @@ func targetRegistration(ir *IR, lbID, destID string) registrationState {
 		if e.To == removedRouteTargetPrefix+destID {
 			return registrationDeregistered
 		}
+	}
+	if hasArrow(ir, lbID, destID, carriesData) {
+		return registrationUnmodelled // drawn as an arrow of another type: the design does send traffic there
 	}
 	for _, e := range edges {
 		if e.RawAttributes["registration_scope"] != registrationAttachmentsOnly {

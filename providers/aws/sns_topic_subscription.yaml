@@ -1,0 +1,18 @@
+# aws_sns_topic_subscription: the topic delivers to the endpoint. An email address, phone number, mobile device or web
+# address is no service of the design, so a subscription to one states no connection.
+resource_type: aws_sns_topic_subscription
+states_connections:
+  - from: {attribute: topic_arn}
+    to:
+      attribute: endpoint
+      through: {aws_lambda_alias: function_name}
+    only_when:
+      attribute: protocol
+      values: [sqs, lambda, firehose]
+    purpose: event
+    citation: >-
+      Amazon SNS API Reference, Subscribe: "Endpoint The endpoint that you want to receive notifications. Endpoints
+      vary by protocol" and "For the firehose protocol, the endpoint is the ARN of an Amazon Data Firehose delivery
+      stream." docs.aws.amazon.com/sns/latest/api/API_Subscribe.html (fetched 2026-12-25).
+      Terraform names them topic_arn, protocol and endpoint: hashicorp/terraform-provider-aws v5.100.0,
+      website/docs/r/sns_topic_subscription.html.markdown (fetched 2026-12-25).

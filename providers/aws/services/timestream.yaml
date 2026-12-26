@@ -1,0 +1,317 @@
+# Amazon Timestream: tables of Timestream for LiveAnalytics. Data comes in by API, by batch load from S3 or through other
+# services. It leaves through UNLOAD, and scheduled queries report to SNS.
+#
+# There are no surveys, so nothing here ever warns. The canvas has one entry called "Amazon Timestream", and today that
+# is more likely to mean Timestream for InfluxDB: AWS closed LiveAnalytics to new customers in June 2025. InfluxDB is a
+# server with its own resource, its own events and logs, and any tool that works with InfluxDB. Nobody has listed those.
+id: aws_timestreamwrite_table
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/timestream/latest/developerguide/what-is-timestream.html
+      quote: Amazon Timestream for LiveAnalytics is a fast, scalable, fully managed, purpose-built time series database
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission for the table.
+      - AWS closed it to new customers in June 2025. Accounts that already used it can go on.
+      - From a private network, add an interface VPC endpoint or another way out.
+    sources:
+      - url: https://docs.aws.amazon.com/timestream/latest/developerguide/AmazonTimestreamForLiveAnalytics-availability-change.html
+        quote: Existing customers with an active payer account currently using the service may continue to add new users and linked accounts under that payer account.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/timestream/latest/APIReference/API_WriteRecords.html
+        quote: Enables you to write your time-series data into Timestream.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/timestream/latest/developerguide/queries.html
+        quote: You can use SQL to query data in Timestream for Live Analytics to retrieve time series data from one or more tables.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/timestream/latest/developerguide/accessing.html
+        quote: You can access Timestream for LiveAnalytics using the console, CLI or the API.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: query_from_function
+    summary: A Lambda function queries the Timestream for LiveAnalytics table and gets the rows back.
+    to: [{service: aws_lambda_function, when: any}]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - The function asks. Timestream never starts it, so run it on a schedule.
+    sources:
+      - url: https://docs.aws.amazon.com/timestream/latest/developerguide/Lambda.html
+        quote: you can create a Lambda function that runs at regular intervals to execute a query on Timestream and send an SNS notification
+        checked: 2026-12-25
+
+  - mechanism: unload
+    summary: A query in Timestream for LiveAnalytics writes its result to files in an S3 bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export, request, replication]
+    opened_by: service_side
+    sent_by: customer_code
+    conditions:
+      - Somebody runs an UNLOAD query. The files show the data at that moment.
+      - Whoever runs it needs permission to write to the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/timestream/latest/developerguide/export-unload.html
+        quote: Amazon Timestream for LiveAnalytics now enables you to export your query results to Amazon S3 in a cost-effective and secure way using the UNLOAD statement.
+        checked: 2026-12-25
+
+  - mechanism: error_reports
+    summary: Timestream for LiveAnalytics writes reports about failed loads, scheduled queries and late records to S3.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Name the bucket when you set up the batch load, the scheduled query or the table.
+    sources:
+      - url: https://docs.aws.amazon.com/timestream/latest/APIReference/API_query_S3Configuration.html
+        quote: Details on S3 location for error reports that result from running a query.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/timestream/latest/developerguide/batch-load-concepts.html
+        quote: You define the S3 location for batch load error reports as part of a batch load task.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/timestream/latest/APIReference/API_MagneticStoreRejectedDataLocation.html
+        quote: Configuration of an S3 location to write error reports for records rejected, asynchronously, during magnetic store writes.
+        checked: 2026-12-25
+
+  - mechanism: batch_load
+    summary: Timestream for LiveAnalytics loads CSV files from an S3 bucket.
+    from: [aws_s3_bucket]
+    purpose: [log_or_export, request, replication]
+    opened_by: service_side
+    sent_by: customer_code
+    conditions:
+      - Somebody starts a batch load task. New files are not picked up by themselves.
+      - This is a copy of the data at one moment. It is not kept up to date.
+    sources:
+      - url: https://docs.aws.amazon.com/timestream/latest/developerguide/batch-load.html
+        quote: With batch load for Amazon Timestream for LiveAnalytics, you can ingest CSV files stored in Amazon S3 into Timestream in batches.
+        checked: 2026-12-25
+
+  - mechanism: scheduled_query
+    summary: A scheduled query in Timestream for LiveAnalytics writes its result into another table.
+    to: [aws_timestreamwrite_table]
+    covers_ends_because: The page is about Timestream tables, at both ends.
+    purpose: [request, log_or_export, replication]
+    opened_by: service_side
+    sent_by: customer_code
+    conditions:
+      - Create a scheduled query. The other table is as fresh as the last run.
+    sources:
+      - url: https://docs.aws.amazon.com/timestream/latest/developerguide/scheduledqueries.html
+        quote: periodically and automatically runs these queries and reliably writes the query results into a separate table
+        checked: 2026-12-25
+
+  - mechanism: scheduled_query_notice
+    summary: Timestream for LiveAnalytics reports every run of a scheduled query to an SNS topic.
+    to: [aws_sns_topic]
+    purpose: [event, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a scheduled query and name the topic. The message is about the run, not about the data.
+    sources:
+      - url: https://docs.aws.amazon.com/timestream/latest/developerguide/scheduledqueries-concepts.html
+        quote: You receive a notification for every such query run on an SNS topic that you configure when you create a scheduled query.
+        checked: 2026-12-25
+
+  - mechanism: table_from_backup
+    summary: AWS Backup restores the data of one Timestream for LiveAnalytics table into a new one.
+    to: [aws_timestreamwrite_table]
+    covers_ends_because: The page is about Timestream tables, and the restored table is a new one.
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Use AWS Backup. The new table does not follow the old one.
+    sources:
+      - url: https://docs.aws.amazon.com/timestream/latest/developerguide/backups-restoring.html
+        quote: the restored table name should be different from the original source table name
+        checked: 2026-12-25
+
+  - mechanism: pipe_into_table
+    summary: An EventBridge pipe reads the queue or stream and writes to the Timestream for LiveAnalytics table.
+    from: [aws_sqs_queue, aws_kinesis_stream, aws_dynamodb_table]
+    maybe_also: [aws_dynamodb_global_table]
+    purpose: [event, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an EventBridge pipe with the table as its target.
+    conditions_for:
+      - ends: [aws_dynamodb_table]
+        conditions:
+          - Turn on the stream of the DynamoDB table.
+    sources:
+      - url: https://docs.aws.amazon.com/timestream/latest/developerguide/SQS.html
+        quote: You can use EventBridge Pipes to send data from a Amazon SQS queue to a Amazon Timestream for LiveAnalytics table.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/timestream/latest/developerguide/Kinesis.html
+        quote: You can use EventBridge Pipes to send data from a Kinesis stream to a Amazon Timestream for LiveAnalytics table.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/timestream/latest/developerguide/dynamodb.html
+        quote: You can use EventBridge Pipes to send data from a DynamoDB stream to a Amazon Timestream for LiveAnalytics table.
+        checked: 2026-12-25
+
+  - mechanism: pipe_from_broker
+    summary: An EventBridge pipe reads the message broker and writes to the Timestream for LiveAnalytics table.
+    from: [{service: aws_mq_broker, when: any}]
+    purpose: [event, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Create an EventBridge pipe with the broker as its source and the table as its target.
+      - The pipe connects to the broker, so a broker in a private network has to let it in.
+    sources:
+      - url: https://docs.aws.amazon.com/timestream/latest/developerguide/MQ.html
+        quote: You can use EventBridge Pipes to send data from a Amazon MQ broker to a Amazon Timestream for LiveAnalytics table.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-mq.html
+        quote: For private VPCs, your pipe needs access to the VPC to receive messages.
+        checked: 2026-12-25
+
+  - mechanism: kafka_connector
+    summary: A Kafka Connect connector writes topics into the Timestream for LiveAnalytics table.
+    from: [{service: aws_msk_cluster, when: any}]
+    purpose: [event, log_or_export]
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - Run a Kafka Connect connector for Timestream. AWS publishes a sample one.
+    sources:
+      - url: https://docs.aws.amazon.com/timestream/latest/developerguide/MSK.html
+        quote: You can use Kafka Connect to ingest your time series data from Amazon MSK directly into Timestream for LiveAnalytics.
+        checked: 2026-12-25
+
+  - mechanism: flink_connector
+    summary: A Flink application writes to the Timestream for LiveAnalytics table.
+    from: [aws_kinesisanalyticsv2_application]
+    purpose: [event, log_or_export, request]
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - Add a Timestream connector to the application. AWS publishes a sample one.
+    sources:
+      - url: https://docs.aws.amazon.com/timestream/latest/developerguide/ApacheFlink.html
+        quote: You can use Apache Flink to transfer your time series data from Amazon Managed Service for Apache Flink, Amazon MSK, Apache Kafka, and other streaming technologies directly into Amazon Timestream for LiveAnalytics.
+        checked: 2026-12-25
+    maybe_also: []
+
+  - mechanism: iot_rule
+    summary: An IoT rule writes device messages into the Timestream for LiveAnalytics table.
+    from: ["aws_service:iot-core"]
+    purpose: [event, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an IoT rule with a Timestream action.
+    sources:
+      - url: https://docs.aws.amazon.com/timestream/latest/developerguide/IOT-Core.html
+        quote: You can collect data from IoT devices using AWS IoT Core and route the data to Amazon Timestream through IoT Core rule actions.
+        checked: 2026-12-25
+
+  - mechanism: dashboards
+    summary: Amazon Quick reads the Timestream for LiveAnalytics table for dashboards.
+    to: ["aws_service:quick"]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Allow Quick to use Timestream. It only reads.
+    sources:
+      - url: https://docs.aws.amazon.com/timestream/latest/developerguide/Quicksight.html
+        quote: You can use AWS Quick to analyze and publish data dashboards that contain your Amazon Timestream data.
+        checked: 2026-12-25
+
+  - mechanism: notebook
+    summary: A SageMaker notebook reads the Timestream for LiveAnalytics table.
+    to: ["aws_service:sagemaker-ai"]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - The code in the notebook asks for the data.
+    sources:
+      - url: https://docs.aws.amazon.com/timestream/latest/developerguide/what-is-timestream.html
+        quote: You can also use Amazon SageMaker AI with Timestream for LiveAnalytics for machine learning.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/timestream/latest/developerguide/Sagemaker.html
+        quote: You can use Amazon SageMaker Notebooks to integrate your machine learning models with Amazon Timestream.
+        checked: 2026-12-25
+
+  - mechanism: table_metrics
+    summary: Timestream for LiveAnalytics sends metrics to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/timestream/latest/developerguide/monitoring-cloudwatch.html
+        quote: By default, Timestream for LiveAnalytics metric data is automatically sent to CloudWatch in 1-minute or 15-minute periods.
+        checked: 2026-12-25
+
+  - mechanism: api_call_events
+    summary: Calls to Timestream for LiveAnalytics reach EventBridge through CloudTrail.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on a CloudTrail trail.
+      - Writing records is not announced.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-timestream.html
+        quote: Timestream sends service events to EventBridge via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/timestream/latest/developerguide/logging-using-cloudtrail.html
+        quote: does not generate events for WriteRecords and DescribeEndpoints APIs
+        checked: 2026-12-25
+
+  - mechanism: aws_backup
+    summary: AWS Backup takes and keeps backups of the Timestream for LiveAnalytics table.
+    to: ["aws_service:backup"]
+    purpose: [log_or_export, replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on Timestream in AWS Backup and add the table to a backup plan.
+      - This is a copy of the data at one moment. It is not kept up to date.
+    sources:
+      - url: https://docs.aws.amazon.com/timestream/latest/developerguide/backups.html
+        quote: To use the functionality, you must opt-in to allow AWS Backup to protect your Timestream resources.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: Timestream for LiveAnalytics uses a KMS key to encrypt the data.
+    to: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose your own key, or let the service create one in your account.
+    sources:
+      - url: https://docs.aws.amazon.com/timestream/latest/developerguide/EncryptionAtRest.html
+        quote: AWS KMS is required for encryption at rest in Timestream for LiveAnalytics.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records administration calls and queries, but not writes.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/timestream/latest/developerguide/logging-using-cloudtrail.html
+        quote: Currently, Timestream for LiveAnalytics generates CloudTrail events for all management and Query API operations
+        checked: 2026-12-25

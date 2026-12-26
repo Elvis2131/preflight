@@ -1,0 +1,52 @@
+# Azure Event Grid, as a system topic: events that other Azure services publish about themselves. Which services do is
+# in their own files. No survey: a subscription can call any HTTPS address.
+id: azurerm_eventgrid_system_topic
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://learn.microsoft.com/en-us/azure/event-grid/overview
+      quote: Azure Event Grid is a highly scalable and fully managed publish-subscribe service for message distribution.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/event-grid/create-view-manage-system-topics
+        quote: You can create a system topic explicitly on the Event Grid System Topics page
+        checked: 2026-12-25
+
+connections:
+  - mechanism: push_delivery
+    summary: Event Grid delivers each event to the services that subscribed to it.
+    to: ["group:event_grid_handlers"]
+    covers_ends_because: The page lists the handlers directly under the quoted words. Logic Apps receive events as a webhook, and storage accounts in a queue.
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an event subscription with the other service as its handler, and give Event Grid permission to send to it.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/event-grid/event-handlers
+        quote: "Here are the supported event handlers:"
+        checked: 2026-12-25
+
+  - mechanism: webhook_delivery
+    summary: Event Grid calls a web address that your code answers.
+    to: [runs:customer_code]
+    maybe_also: ["accepts:https"]       # any address will do, but not every one has something behind it that answers
+    covers_ends_because: The page is about any HTTPS address, whichever service runs the code behind it.
+    purpose: [event]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The address must use HTTPS and be reachable from the internet, and your code must answer the validation request.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/event-grid/handler-webhooks
+        quote: You can use any webhook as an event handler for events that Event Grid forwards.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/event-grid/handler-webhooks
+        quote: Event Grid supports only HTTPS webhook endpoints.
+        checked: 2026-12-25

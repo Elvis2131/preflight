@@ -1,16 +1,15 @@
 package core
 
-import (
-	"time"
-
-	"preflight/core/internal/analyse"
-)
+import "preflight/core/internal/analyse"
 
 // ScorecardEntry is one control/finding's status within a single version's scorecard.
 type ScorecardEntry struct {
 	FindingID  string     `json:"finding_id" validate:"required" jsonschema:"required"`
 	Status     string     `json:"status" validate:"required" jsonschema:"required,description=A ComplianceStatus value for a compliance-shaped finding; this field stays a plain string rather than the ComplianceStatus type so a future non-compliance scorecard entry isn't forced into that vocabulary."`
 	Provenance Provenance `json:"provenance" validate:"required" jsonschema:"required"`
+
+	// Accepted is set when Status is "accepted": who accepted the warning, why and when.
+	Accepted *RiskAcceptance `json:"accepted,omitempty"`
 }
 
 // Scorecard is a version's full set of tracked findings' statuses — deliberately a
@@ -35,6 +34,10 @@ type Scorecard struct {
 	// "no numbers exist anywhere in the scorecard" (cost's own total is exactly as
 	// legitimate a number as a version_number is).
 	Cost *CostReport `json:"cost,omitempty"`
+
+	// Connections is the answer to every declared connection. Nil means the version was saved before connections
+	// were checked, which is why an empty list is written as one.
+	Connections []ConnectionStatus `json:"connections" validate:"dive"`
 }
 
 // Validate checks this Scorecard against the same struct tags it is generated from.
@@ -63,7 +66,7 @@ type DeltaEntry struct {
 	Kind       DeltaKind  `json:"kind" validate:"required,oneof=improvement regression new_risk unchanged not_assessable resolved_risk" jsonschema:"required"`
 	OldStatus  string     `json:"old_status,omitempty" jsonschema:"description=Empty if the finding did not exist in the old version."`
 	NewStatus  string     `json:"new_status,omitempty" jsonschema:"description=Empty if the finding no longer exists in the new version."`
-	Reason     string     `json:"reason,omitempty" jsonschema:"description=Populated when Kind is not_assessable."`
+	Reason     string     `json:"reason,omitempty" jsonschema:"description=Why when the kind alone does not say it. Always there when Kind is not_assessable."`
 	Provenance Provenance `json:"provenance" validate:"required" jsonschema:"required"`
 }
 
@@ -120,40 +123,23 @@ func BuildScorecard(findings []Finding, versionNumber int) Scorecard {
 	return sc
 }
 
-// ApplyWaivers is PC-20's second acceptance criterion, verbatim: "a waived finding
-// displays as accepted in the scorecard, not hidden entirely." Entries whose finding
-// has an applicable waiver (Waiver.Applies) get Status rewritten to "accepted" — every
-// entry stays present either way, only Status changes, so a waived finding is never
-// dropped from the list the way BuildScorecard's own PC-83 fix already refused to drop
-// not_assessable findings. Runs as a separate pass over an already-built Scorecard,
-// not folded into BuildScorecard itself, since BuildScorecard's job (finding -> raw
-// status) and this one (raw status -> displayed status, given accepted risk) are
-// genuinely different questions — the first is a plain projection, the second needs
-// waivers and a clock BuildScorecard's callers don't always have in hand.
-func ApplyWaivers(sc Scorecard, waivers []Waiver, now time.Time) Scorecard {
-	applicable := make(map[string]bool, len(waivers))
-	for _, w := range waivers {
-		if w.Applies(sc.VersionNumber, now) {
-			applicable[w.FindingID] = true
-		}
-	}
-
-	out := Scorecard{VersionNumber: sc.VersionNumber, Entries: make([]ScorecardEntry, len(sc.Entries))}
-	for i, e := range sc.Entries {
-		if applicable[e.FindingID] {
-			e.Status = "accepted"
-		}
-		out.Entries[i] = e
-	}
-	return out
-}
-
 // StatusMap extracts a plain finding-ID -> status map from a Scorecard, the shape
 // ComputeDelta actually consumes.
 func (s Scorecard) StatusMap() map[string]string {
 	m := make(map[string]string, len(s.Entries))
 	for _, e := range s.Entries {
 		m[e.FindingID] = e.Status
+	}
+	return m
+}
+
+// underlyingStatuses is StatusMap with every accepted warning read as the warning it still is.
+func (s Scorecard) underlyingStatuses() map[string]string {
+	m := s.StatusMap()
+	for _, e := range s.Entries {
+		if e.Accepted != nil {
+			m[e.FindingID] = e.Accepted.Status
+		}
 	}
 	return m
 }

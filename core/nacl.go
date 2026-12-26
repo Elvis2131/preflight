@@ -3,7 +3,11 @@
 // into it" split PC-111/112 already established.
 package core
 
-import "preflight/core/internal/analyse"
+import (
+	"strings"
+
+	"preflight/core/internal/analyse"
+)
 
 type NACLRule = analyse.NACLRule
 type NACLProfile = analyse.NACLProfile
@@ -40,55 +44,18 @@ func EvaluateNACLPath(sourceSubnetID, destSubnetID string, source, dest NACLProf
 // SecurityGroupProfile already established (a node's ROLE is found by what it
 // structurally IS in the graph, never a provider-specific ID check).
 func NACLProfileForSubnet(nodes []Node, edges []Edge, subnetID string) (NACLProfile, bool) {
-	byID := map[string]Node{}
-	for _, n := range nodes {
-		byID[n.ID] = n
-	}
-	for _, e := range edges {
-		if e.Type != EdgeTypeDependsOn || e.From != subnetID {
-			continue
-		}
-		n, ok := byID[e.To]
+	for e := range outgoing(edges, EdgeTypeDependsOn, subnetID) {
+		n, ok := nodeIn(nodes, e.To)
 		if !ok {
 			continue
 		}
 		if !hasRawRules(n.RawAttributes["nacl_rules"]) {
 			continue
 		}
-		rawRules := rawRuleMaps(n.RawAttributes["nacl_rules"])
-		profile := NACLProfile{NACLID: n.ID}
-		for _, raw := range rawRules {
-			profile.Rules = append(profile.Rules, toNACLRule(raw))
-		}
-		return profile, true
+		rules, _ := readNACLRules(n.RawAttributes["nacl_rules"])
+		return NACLProfile{NACLID: n.ID, Rules: rules}, true
 	}
 	return NACLProfile{}, false
-}
-
-func toNACLRule(raw map[string]any) NACLRule {
-	rule := NACLRule{}
-	rule.Direction, _ = raw["direction"].(string)
-	rule.Protocol, _ = raw["protocol"].(string)
-	rule.CIDR, _ = raw["cidr"].(string)
-	rule.Allow, _ = raw["allow"].(bool)
-	if n, ok := raw["number"].(float64); ok {
-		rule.Number = int(n)
-	} else if n, ok := raw["number"].(int); ok {
-		rule.Number = n
-	} else {
-		rule.Number = NACLCatchAll
-	}
-	if v, ok := raw["from_port"].(float64); ok {
-		rule.FromPort = int(v)
-	} else if v, ok := raw["from_port"].(int); ok {
-		rule.FromPort = v
-	}
-	if v, ok := raw["to_port"].(float64); ok {
-		rule.ToPort = int(v)
-	} else if v, ok := raw["to_port"].(int); ok {
-		rule.ToPort = v
-	}
-	return rule
 }
 
 // NACLSource says where a subnet's effective NACL came from (PC-149).
@@ -115,6 +82,28 @@ const NACLAssumedDefaultReason = "no NACL is associated with this subnet and the
 type NACLResolution struct {
 	Profile NACLProfile
 	Source  NACLSource
+	// Problem says which rule or association could not be read, when that is why the NACL is not known.
+	Problem string
+}
+
+// unreadableNACL is a NACL whose rules or associations could not all be read.
+func unreadableNACL(n Node) (NACLResolution, bool) {
+	problems := UnresolvedInputs(n, AffectsNACL)
+	if len(problems) == 0 {
+		_, problems = readNACLRules(n.RawAttributes["nacl_rules"])
+	}
+	if len(problems) == 0 {
+		return NACLResolution{}, false
+	}
+	return NACLResolution{Problem: "part of " + n.ID + " could not be read: " + strings.Join(problems, "; ")}, true
+}
+
+// unknownNACL is the reason a check gives when the network ACL of subnet is not known.
+func (r NACLResolution) unknownNACL(subnet string) string {
+	if r.Problem != "" {
+		return "the network ACL of " + subnet + " is not known, because " + r.Problem
+	}
+	return "the network ACL of " + subnet + " is not known"
 }
 
 // ResolveSubnetNACL applies AWS's association rule (VPC User Guide, "Control subnet
@@ -126,60 +115,57 @@ type NACLResolution struct {
 //  3. none, and nothing declared -> AWS's documented allow-all default, tagged assumed.
 //
 // ok is false (not_assessable, I4) when an explicit association cannot be ruled out —
-// an unresolved or dangling depends_on edge from the subnet — or when default NACLs
+// an unresolved or dangling depends_on edge from the subnet — when the subnet has two of
+// them, or when default NACLs
 // are declared but this subnet's VPC cannot be resolved to choose between them.
 func ResolveSubnetNACL(nodes []Node, edges []Edge, subnetID string) (NACLResolution, bool) {
 	// PC-158: an association or a rule ingest could not read puts this subnet's NACL in doubt.
-	for _, n := range nodes {
-		if n.ID == subnetID && len(UnresolvedInputs(n, AffectsNACL)) > 0 {
-			return NACLResolution{}, false
-		}
+	if n, ok := nodeIn(nodes, subnetID); ok && len(UnresolvedInputs(n, AffectsNACL)) > 0 {
+		unknown, _ := unreadableNACL(n)
+		return unknown, false
 	}
 	if p, ok := NACLProfileForSubnet(nodes, edges, subnetID); ok {
-		for _, n := range nodes {
-			if n.ID == p.NACLID && len(UnresolvedInputs(n, AffectsNACL)) > 0 {
-				return NACLResolution{}, false // a rule or association ingest could not read: the profile is incomplete
+		// "a subnet can be associated with only one network ACL at a time" (vpc-network-acls.html): with two in
+		// the design, often on different copies of a counted subnet, which one applies is not known.
+		for e := range outgoing(edges, EdgeTypeDependsOn, subnetID) {
+			if n, ok := nodeIn(nodes, e.To); ok && e.To != p.NACLID && hasRawRules(n.RawAttributes["nacl_rules"]) {
+				return NACLResolution{}, false
+			}
+		}
+		if n, ok := nodeIn(nodes, p.NACLID); ok {
+			if unknown, bad := unreadableNACL(n); bad {
+				return unknown, false // a rule or association that could not be read: the profile is incomplete
 			}
 		}
 		return NACLResolution{Profile: p, Source: NACLExplicit}, true
 	}
-	byID := map[string]Node{}
-	for _, n := range nodes {
-		byID[n.ID] = n
-	}
-	for _, e := range edges {
-		if e.Type == EdgeTypeDependsOn && e.From == subnetID {
-			if _, ok := byID[e.To]; !ok || e.Resolution != ResolutionKnown {
-				return NACLResolution{}, false
-			}
+	for e := range outgoing(edges, EdgeTypeDependsOn, subnetID) {
+		if _, ok := nodeIn(nodes, e.To); !ok || e.Resolution != ResolutionKnown {
+			return NACLResolution{}, false
 		}
 	}
 
 	var vpcID string
-	for _, e := range edges {
-		if e.Type == EdgeTypeContainedIn && e.From == subnetID && e.Resolution == ResolutionKnown {
-			if _, ok := byID[e.To]; ok {
-				vpcID = e.To
-				break
-			}
+	for e := range outgoing(edges, EdgeTypeContainedIn, subnetID) {
+		if _, ok := nodeIn(nodes, e.To); ok && e.Resolution == ResolutionKnown {
+			vpcID = e.To
+			break
 		}
 	}
 	declaredAny := false
-	for _, n := range nodes {
+	for i := range nodes {
+		n := &nodes[i]
 		if d, _ := n.RawAttributes["default_nacl"].(bool); !d || !hasRawRules(n.RawAttributes["nacl_rules"]) {
 			continue
 		}
 		declaredAny = true
-		if len(UnresolvedInputs(n, AffectsNACL)) > 0 {
-			return NACLResolution{}, false // the declared default has a rule ingest could not read
+		if unknown, bad := unreadableNACL(*n); bad {
+			return unknown, false // the declared default has a rule that could not be read
 		}
-		for _, e := range edges {
-			if e.Type == EdgeTypeContainedIn && e.From == n.ID && e.To == vpcID && vpcID != "" {
-				profile := NACLProfile{NACLID: n.ID}
-				for _, raw := range rawRuleMaps(n.RawAttributes["nacl_rules"]) {
-					profile.Rules = append(profile.Rules, toNACLRule(raw))
-				}
-				return NACLResolution{Profile: profile, Source: NACLDeclaredDefault}, true
+		for e := range outgoing(edges, EdgeTypeContainedIn, n.ID) {
+			if e.To == vpcID && vpcID != "" {
+				rules, _ := readNACLRules(n.RawAttributes["nacl_rules"])
+				return NACLResolution{Profile: NACLProfile{NACLID: n.ID, Rules: rules}, Source: NACLDeclaredDefault}, true
 			}
 		}
 	}

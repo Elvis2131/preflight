@@ -1,0 +1,278 @@
+# Amazon Cognito user pools. There is no outbound survey on purpose: a user pool calls the web addresses of any OpenID
+# Connect provider you add, so nobody can say what it cannot call. WAF and the load balancer's sign-in are in their files.
+id: aws_cognito_user_pool
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/cognito/latest/developerguide/what-is-amazon-cognito.html
+      quote: A user pool is a user directory that draws from the OpenID Connect (OIDC) standard to authenticate users and issue JSON web tokens (JWTs) to your app or API.
+      checked: 2026-12-25
+
+accepts:
+  # Not "https": a web hook or log subscription that can call any web address gets no useful answer from a user pool.
+  - traffic: data_api
+    conditions:
+      - The caller needs the ID of an app client.
+      - The sign-in pages and the token endpoint exist only when the user pool has a domain.
+    sources:
+      - url: https://docs.aws.amazon.com/cognito/latest/developerguide/token-endpoint.html
+        quote: The /oauth2/token endpoint only supports HTTPS POST.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-settings-client-apps.html
+        quote: These API requests must include self-identification with an app client ID, and authorization with an optional client secret.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/cognito-user-identity-pools/latest/APIReference/API_CreateUserPool.html
+        quote: Creates a new Amazon Cognito user pool.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: user_tokens
+    summary: Your application gets a token from the user pool that says who the user is.
+    to: [runs:customer_code]
+    covers_ends_because: The sentence is about your app or API, whatever it runs on.
+    signs_in: true
+    purpose: [request]
+    opened_by: target
+    sent_by: customer_code
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/cognito/latest/developerguide/what-is-amazon-cognito.html
+        quote: A user pool authenticates your users and issues JSON web tokens (JWTs) that your app or API verifies.
+        checked: 2026-12-25
+
+  - mechanism: lambda_triggers
+    summary: Cognito calls your function while a user signs up or signs in.
+    to:
+      - {service: aws_lambda_function, when: any}
+    maybe_also: []
+    purpose: [request, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add the function to the user pool as a trigger, and allow Cognito to invoke it.
+    sources:
+      - url: https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-working-with-lambda-triggers.html
+        quote: You can configure your user pool to automatically invoke Lambda functions before their first sign-up, after they complete authentication, and at several stages in between.
+        checked: 2026-12-25
+
+  - mechanism: email_through_ses
+    summary: Cognito sends its email to users through SES.
+    to: [aws_service:simple-email-service]
+    purpose: [request, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Verify your address with SES and choose it for the user pool.
+    sources:
+      - url: https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-email.html
+        quote: When Amazon Cognito sends email to a user, it calls Amazon SES for you and uses your email address.
+        checked: 2026-12-25
+
+  - mechanism: text_through_sns
+    summary: Cognito sends its text messages through SNS.
+    to: [aws_sns_topic]
+    purpose: [request, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Give Cognito an IAM role that may publish to SNS. This sends to a phone number, not to your topic.
+    sources:
+      - url: https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-sms-settings.html
+        quote: Amazon Cognito calls Amazon SNS, which routes SMS messages to AWS End User Messaging SMS.
+        checked: 2026-12-25
+
+  - mechanism: text_direct
+    summary: Cognito sends its text messages through End User Messaging SMS.
+    to: [aws_service:end-user-messaging-sms]
+    purpose: [request, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Give Cognito an IAM role that may send text messages.
+    sources:
+      - url: https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-sms-settings.html
+        quote: Amazon Cognito calls AWS End User Messaging SMS directly, without Amazon SNS as an intermediary.
+        checked: 2026-12-25
+
+  - mechanism: token_check
+    summary: The API only lets in requests that carry a token from the user pool.
+    to: [aws_api_gateway_rest_api, aws_service:appsync]
+    from: [aws_api_gateway_rest_api, aws_service:appsync]
+    signs_in: true
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the user pool as the authorizer of the API.
+    sources:
+      - url: https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-accessing-resources-api-gateway-and-lambda.html
+        quote: A common use of Amazon Cognito user pools tokens is to authorize requests to an API Gateway REST API.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-accessing-resources-api-gateway-and-lambda.html
+        quote: You can also authorize requests to an AWS AppSync GraphQL API with tokens from a user pool.
+        checked: 2026-12-25
+
+  - mechanism: token_check_at_the_edge
+    summary: A CloudFront function asks Cognito whether a visitor's token is good before passing on the request.
+    to: [aws_cloudfront_distribution]
+    from: [aws_cloudfront_distribution]
+    signs_in: true
+    covers_ends_because: CloudFront Functions run on a distribution, and the call goes through one of its origins.
+    purpose: [request]
+    opened_by: service_side
+    sent_by: customer_code
+    conditions:
+      - Write the check in a CloudFront function, and add the Cognito address to the distribution as an origin.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/example_cloudfront_functions_network_call_cognito_auth_section.html
+        quote: The following code example shows how to validate a bearer token with the Amazon Cognito GetUser API through cf.fetch and forward the user's identity headers, or deny the request.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/helper-functions-network-calls.html
+        quote: The destination of the network call must be an origin that is already configured on the same distribution.
+        checked: 2026-12-25
+
+  - mechanism: permission_identity_source
+    summary: Verified Permissions reads who the user is from the user pool's token.
+    to: [aws_verifiedpermissions_policy_store]
+    from: [aws_verifiedpermissions_policy_store]
+    covers_ends_because: The page is part of the Verified Permissions guide, about the identity source of a policy store.
+    signs_in: true
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add the user pool as the identity source of the policy store.
+    sources:
+      - url: https://docs.aws.amazon.com/verifiedpermissions/latest/userguide/identity-sources.html
+        quote: You can add an Amazon Cognito user pool or a custom OpenID Connect (OIDC) IdP as your identity source.
+        checked: 2026-12-25
+
+  - mechanism: user_pool_logs
+    summary: Cognito sends logs of messages and sign-ins to the place you choose.
+    to:
+      - aws_kinesis_firehose_delivery_stream
+      - aws_s3_bucket
+      - aws_service:cloudwatch
+    covers_ends_because: The log group in the quote is a CloudWatch Logs log group.
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on log export for the user pool. Sign-in logs need threat protection.
+    conditions_for:
+      - ends: [aws_kinesis_firehose_delivery_stream, aws_s3_bucket]
+        conditions:
+          - Logs of failed email and text messages cannot go there.
+    sources:
+      - url: https://docs.aws.amazon.com/cognito/latest/developerguide/exporting-quotas-and-usage.html
+        quote: When you want to stream logs of user sign-in activity, your user pool sends INFO-level logs to a log group, a Amazon Data Firehose stream, or an Amazon S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: user_pool_metrics
+    summary: Cognito reports sign-in metrics to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/cognito/latest/developerguide/tracking-quotas-and-usage-in-cloud-watch-and-service-quotas.html
+        quote: You can monitor Amazon Cognito user pools using Amazon CloudWatch or using Service Quotas.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to the user pool.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/cognito/latest/developerguide/logging-using-cloudtrail.html
+        quote: CloudTrail captures a subset of API calls for Amazon Cognito as events
+        checked: 2026-12-25
+
+  - mechanism: identity_sync_stream
+    summary: Cognito Sync sends each change of a user's data to a Kinesis stream.
+    to: [aws_kinesis_stream]
+    covers_ends_because: The page is Implementing Amazon Cognito Sync streams, about Kinesis Data Streams.
+    purpose: [event, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - This is for Cognito Sync, the older feature for identity pools.
+    sources:
+      - url: https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-streams.html
+        quote: Amazon Cognito can push each dataset change to a Kinesis stream you own in real time.
+        checked: 2026-12-25
+
+  - mechanism: user_pool_replica
+    summary: Cognito keeps a copy of the user pool in another Region.
+    to: [aws_cognito_user_pool]
+    covers_ends_because: Both ends are user pools.
+    purpose: [replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on multi-Region replication. It needs the Essentials or Plus plan and a multi-Region KMS key.
+    sources:
+      - url: https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-multi-region.html
+        quote: you can create a replica user pool in an additional AWS Region to provide business continuity and disaster recovery capabilities for your authentication infrastructure
+        checked: 2026-12-25
+
+  - mechanism: domain_certificate
+    summary: A custom sign-in domain uses a certificate from AWS Certificate Manager.
+    to: [aws_acm_certificate]
+    from: [aws_acm_certificate]
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The certificate must be in US East (N. Virginia).
+    sources:
+      - url: https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-add-custom-domain.html
+        quote: To add a custom domain to your user pool, you specify the domain name in the Amazon Cognito console, and you provide a certificate you manage with AWS Certificate Manager (ACM).
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: Cognito encrypts the user pool with a KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose a customer managed key for the user pool, or leave the one AWS owns.
+    sources:
+      - url: https://docs.aws.amazon.com/cognito/latest/developerguide/data-protection.html
+        quote: Amazon Cognito supports only symmetric KMS keys in the same AWS Region as your user pool for user pool encryption at rest.
+        checked: 2026-12-25
+
+  - mechanism: client_secret
+    summary: Cognito keeps the secret of an app client in Secrets Manager and rotates it.
+    to: [aws_secretsmanager_secret]
+    from: [aws_secretsmanager_secret]
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on managed secrets for the app client.
+    sources:
+      - url: https://docs.aws.amazon.com/secretsmanager/latest/userguide/rotate-secrets_managed.html
+        quote: Amazon Cognito offers managed rotation for user pool app client secrets. For more information, see Managing app client secrets with AWS Secrets Manager
+        checked: 2026-12-25
+
+not_supported:
+  - mechanism: pinpoint_analytics_ended
+    statement: Cognito no longer sends sign-in events or user data to Amazon Pinpoint.
+    to: [aws_service:pinpoint]
+    purpose: [event, log_or_export]
+    fix: Use the user pool's CloudWatch metrics and exported logs instead.
+    sources:
+      - url: https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-pinpoint-integration.html
+        quote: Amazon Cognito no longer sends analytics events or user attribute data to Amazon Pinpoint, and the analytics configuration of your app clients has no effect.
+        checked: 2026-12-25

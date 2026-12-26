@@ -1,0 +1,359 @@
+# Amazon DynamoDB. A table never calls an application. Changes leave through its stream (somebody reads it), through
+# Kinesis, or through exports. Lambda reading the stream is recorded in lambda.yaml, because Lambda does the work.
+id: aws_dynamodb_table
+also:
+  - id: aws_dynamodb_global_table
+    sources:
+      - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/GlobalTables.html
+        quote: Global tables automatically replicate your DynamoDB table data across AWS Regions
+        checked: 2026-12-25
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Introduction.html
+      quote: Amazon DynamoDB is a serverless, fully managed, distributed NoSQL database
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission for the table.
+    sources:
+      - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Programming.LowLevelAPI.html
+        quote: At this level, every HTTP(S) request must be correctly formatted and carry a valid digital signature.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_PutItem.html
+        quote: Creates a new item, or replaces an old item with a new item.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_CreateTable.html
+        quote: The CreateTable operation adds a new table to your account.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: stream_reader
+    summary: Code you run reads the table's change stream.
+    to: [runs:customer_code]
+    covers_ends_because: The adapter is a library, so it runs wherever your code runs.
+    purpose: [event]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Turn on the table's stream.
+    sources:
+      - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Streams.KCLAdapter.html
+        quote: Using the Amazon Kinesis Adapter is the recommended way to consume streams from Amazon DynamoDB.
+        checked: 2026-12-25
+
+  - mechanism: stream_to_flink
+    summary: Managed Service for Apache Flink reads the table's change stream.
+    to: [aws_kinesisanalyticsv2_application]
+    purpose: [event]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Turn on the table's stream.
+    sources:
+      - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/StreamsApacheFlink.xml.html
+        quote: With Amazon Managed Service for Apache Flink, you can transform and analyze streaming data in real time using Apache Flink.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/StreamsApacheFlink.xml.html
+        quote: You can consume Amazon DynamoDB Streams records with Apache Flink.
+        checked: 2026-12-25
+
+  - mechanism: changes_to_kinesis
+    summary: The table sends every change to a Kinesis data stream.
+    to: [aws_kinesis_stream]
+    purpose: [event, log_or_export, replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on Kinesis streaming for the table.
+    sources:
+      - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/kds.html
+        quote: When a Kinesis data stream is enabled for a DynamoDB table, the table sends out a data record that captures any changes to that table’s data.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/kds.html
+        quote: Kinesis Data Streams captures item-level modifications in any DynamoDB table and replicates them to a Kinesis data stream
+        checked: 2026-12-25
+
+  - mechanism: eventbridge_pipe
+    summary: An EventBridge pipe reads the table's change stream and passes the changes on.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Turn on the table's stream and create a pipe that reads it.
+    sources:
+      - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/eventbridge-for-dynamodb.html
+        quote: An EventBridge pipe consumes events from DynamoDB Streams and routes them to a target
+        checked: 2026-12-25
+
+  - mechanism: pipe_to_target
+    summary: An EventBridge pipe reads the table's change stream and passes each change to the target.
+    to:
+      - aws_api_gateway_rest_api
+      - aws_batch_job_definition
+      - aws_ecs_service
+      - aws_ecs_task_definition
+      - aws_kinesis_firehose_delivery_stream
+      - aws_redshift_cluster
+      - "aws_service:sagemaker-ai"
+      - aws_sfn_state_machine
+      - aws_sns_topic
+      - aws_sqs_queue
+    covers_ends_because: The first page lists these targets directly under the quoted words.
+    purpose: [request, event, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on the table's stream, and create an EventBridge pipe with the stream as its source and the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The pipe starts a separate task. It does not reach a service that is already running.
+      - ends: [aws_sns_topic]
+        conditions:
+          - The topic must be a standard one, not FIFO.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-target.html
+        quote: You can configure the following targets when setting up a pipe in EventBridge
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/eventbridge-for-dynamodb.html
+        quote: An EventBridge pipe consumes events from DynamoDB Streams and routes them to a target
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/pipes-get-started.html
+        quote: The template creates an EventBridge pipe that connects a stream from a DynamoDB table to an Amazon SQS queue.
+        checked: 2026-12-25
+
+  - mechanism: pipe_to_web_address
+    summary: An EventBridge pipe reads the table's change stream and sends each change to a web address you choose.
+    to:
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - "group:load_balancer_targets"
+    maybe_also: ["accepts:https", "runs:customer_code"]
+    covers_ends_because: A program on a server or in a container can answer at a web address. The third quote names an application behind a load balancer.
+    only_when_stated: [request, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on the table's stream, and create an EventBridge pipe with the stream as its source and an API destination as its target.
+      - The address must use HTTPS, with a certificate that is publicly trusted, and answer within 5 seconds.
+      - A private address needs a VPC Lattice resource configuration.
+    sources:
+      - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/eventbridge-for-dynamodb.html
+        quote: An EventBridge pipe consumes events from DynamoDB Streams and routes them to a target
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-api-destinations.html
+        quote: EventBridge API destinations are HTTPS endpoints. You can invoke one as the target of an event bus rule or pipe
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html
+        quote: you can create a connection to access an HTTPS-based application behind an Amazon Elastic Load Balancer
+        checked: 2026-12-25
+
+  - mechanism: export_to_s3
+    summary: DynamoDB exports the table to an S3 bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export, replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on point-in-time recovery for the table.
+      - Each export is one full copy or the changes in a period. Nothing keeps the bucket up to date by itself.
+    sources:
+      - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/S3DataExport.HowItWorks.html
+        quote: DynamoDB export to S3 is a fully managed solution for exporting your DynamoDB data to an Amazon S3 bucket at scale.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/S3DataExport.HowItWorks.html
+        quote: You need to enable PITR on your table to use the export functionality.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/S3DataExport.HowItWorks.html
+        quote: DynamoDB export to S3 allows you to export both full and incremental data from your DynamoDB table.
+        checked: 2026-12-25
+
+  - mechanism: import_from_s3
+    summary: DynamoDB creates a new table from files in an S3 bucket.
+    from: [aws_s3_bucket]
+    purpose: [log_or_export, replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The import creates a new table. It cannot add to an existing one.
+      - This is a copy of the data at one moment. It is not kept up to date.
+    sources:
+      - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/S3DataImport.HowItWorks.html
+        quote: To import data into DynamoDB, your data must be in an Amazon S3 bucket in CSV, DynamoDB JSON, or Amazon Ion format.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/S3DataImport.HowItWorks.html
+        quote: Import into existing tables is not currently supported by this feature.
+        checked: 2026-12-25
+
+  - mechanism: zero_etl_redshift
+    summary: DynamoDB keeps a copy of the table up to date in Redshift.
+    to: [aws_redshift_cluster]
+    purpose: [log_or_export, replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on point-in-time recovery for the table.
+    sources:
+      - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/RedshiftforDynamoDB-zero-etl.html
+        quote: This fully-managed feature automatically replicates DynamoDB tables into an Amazon Redshift database
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/RedshiftforDynamoDB-zero-etl.html
+        quote: requires your source DynamoDB table to have Point-in-time recovery (PITR) enabled
+        checked: 2026-12-25
+
+  - mechanism: zero_etl_opensearch
+    summary: An OpenSearch ingestion pipeline copies the table and its changes into OpenSearch.
+    to: [{service: aws_opensearch_domain, when: any}]
+    purpose: [log_or_export, replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on point-in-time recovery and the table's stream.
+    sources:
+      - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/OpenSearchIngestionForDynamoDB.html
+        quote: With the DynamoDB plugin for OpenSearch Ingestion, you can use one or more DynamoDB tables as a source for ingestion to one or more OpenSearch Service indexes.
+        checked: 2026-12-25
+
+  - mechanism: zero_etl_sagemaker_lakehouse
+    summary: A zero-ETL integration copies the table into a SageMaker lakehouse.
+    to: [aws_service:sagemaker]
+    purpose: [log_or_export, replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on point-in-time recovery for the table.
+    sources:
+      - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/amazon-sagemaker-lakehouse-for-DynamoDB-zero-etl.html
+        quote: Setting up an integration between the DynamoDB table and Amazon SageMaker Lakehouse require prerequisites
+        checked: 2026-12-25
+
+  - mechanism: global_table_replica
+    summary: A global table copies its data to replicas in other Regions.
+    to: [aws_dynamodb_table, aws_dynamodb_global_table]
+    purpose: [replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Both ends are replicas of the same global table.
+    sources:
+      - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/GlobalTables.html
+        quote: Amazon DynamoDB global tables is a fully managed, multi-Region, and multi-active database feature
+        checked: 2026-12-25
+
+  - mechanism: table_metrics
+    summary: DynamoDB sends table metrics to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Monitoring-metrics-with-Amazon-CloudWatch.html
+        quote: By default, DynamoDB metric data is sent to CloudWatch automatically.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: DynamoDB uses a KMS key to encrypt the table.
+    to: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose a KMS key for the table, or leave the one AWS owns.
+    sources:
+      - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/EncryptionAtRest.html
+        quote: Encryption at rest integrates with AWS KMS for managing the encryption keys that are used to encrypt your tables.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to the table.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for DynamoDB as events.
+        checked: 2026-12-25
+
+  - mechanism: aws_backup
+    summary: AWS Backup takes and keeps backups of the table.
+    to: [aws_service:backup]
+    purpose: [log_or_export, replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Opt in to AWS Backup for DynamoDB in the account and Region.
+      - This is a copy of the data at one moment. It is not kept up to date.
+    sources:
+      - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/backuprestore_HowItWorksAWS.html
+        quote: You can use AWS Backup to schedule, copy, tag, and manage the lifecycle of your DynamoDB backups automatically
+        checked: 2026-12-25
+
+outbound_survey:
+  checked: 2026-12-25
+  fix: Put a function or application between them that reads the table or its change stream.
+  covers:
+    requests:
+      found: [encryption_key, pipe_to_target, pipe_to_web_address]
+      sources:
+        - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/OtherServices.html
+          quote: Amazon DynamoDB is integrated with other AWS services, letting you automate repeating tasks or build applications that span multiple services.
+          checked: 2026-12-25
+    events:
+      found: [stream_reader, stream_to_flink, changes_to_kinesis, eventbridge_pipe, pipe_to_target, pipe_to_web_address]
+      sources:
+        - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/eventbridge-for-dynamodb.html
+          quote: Amazon DynamoDB offers DynamoDB Streams for change data capture, enabling the capture of item-level changes in DynamoDB tables.
+          checked: 2026-12-25
+    logs:
+      found: [table_metrics, api_call_audit]
+      sources:
+        - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Monitoring-metrics-with-Amazon-CloudWatch.html
+          quote: You can monitor DynamoDB using CloudWatch, which collects and processes raw data from DynamoDB into readable, near real-time metrics.
+          checked: 2026-12-25
+    notifications:
+      found: []
+      sources:
+        - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Streams.Lambda.html
+          quote: The Lambda function can send a notification, initiate a workflow, or perform many other actions that you specify.
+          checked: 2026-12-25
+    backup_export:
+      found: [export_to_s3, zero_etl_redshift, zero_etl_opensearch, aws_backup]
+      sources:
+        - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/S3DataExport.HowItWorks.html
+          quote: You can also export data to an S3 bucket owned by another AWS account and to a different AWS region.
+          checked: 2026-12-25
+    ml:
+      found: [zero_etl_sagemaker_lakehouse]
+      sources:
+        - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/ddb-and-amazon-bedrock.html
+          quote: You can use Amazon Bedrock with DynamoDB to provide serverless access to foundational models (FMs)
+          checked: 2026-12-25
+    replication:
+      found: [global_table_replica, export_to_s3]
+      sources:
+        - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/GlobalTables.html
+          quote: Global tables automatically replicate your DynamoDB table data across AWS Regions and optionally across AWS accounts
+          checked: 2026-12-25
+
+inbound_survey:
+  checked: 2026-12-25
+  found: [import_from_s3]
+  sources:
+    - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/OtherServices.html
+      quote: Amazon DynamoDB is integrated with other AWS services, letting you automate repeating tasks or build applications that span multiple services.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/msk-for-dynamodb.html
+      quote: An Integration between Amazon MSK and DynamoDB uses a Lambda function to consume records from Amazon MSK and write them to DynamoDB.
+      checked: 2026-12-25

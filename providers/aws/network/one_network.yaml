@@ -1,0 +1,106 @@
+# Services whose subnets all have to be in one VPC. A service of this list that stands in subnets of two VPCs is
+# something to fix. The first entry that fits counts, and when names the settings it is about.
+#
+# A service that is not here may stand in several, or its pages do not say. Nothing is claimed about either:
+#   aws_instance: "The network interface can reside in the same VPC as your instance or in a different VPC that you own,
+#     as long as the network interface is in the same Availability Zone as the instance."
+#     https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/network-interface-attachments.html, read 2026-12-26
+#   aws_eks_node_group: its pages say no more than "The subnets to use for the Auto Scaling group that is created for
+#     your node group." https://docs.aws.amazon.com/eks/latest/APIReference/API_CreateNodegroup.html, read 2026-12-26
+in_one_network:
+  # These pages say it outright.
+  - services: [aws_db_instance, aws_rds_cluster, aws_db_subnet_group]
+    source:
+      url: https://docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_CreateDBSubnetGroup.html
+      quote: The requested subnet is invalid, or multiple subnets were requested that are not all in a common VPC.
+      checked: 2026-12-26
+  - services: [aws_neptune_cluster]
+    source:
+      url: https://docs.aws.amazon.com/neptune/latest/apiref/API_CreateDBSubnetGroup.html
+      quote: The requested subnet is invalid, or multiple subnets were requested that are not all in a common VPC.
+      checked: 2026-12-26
+  - services: [aws_docdb_cluster]
+    source:
+      url: https://docs.aws.amazon.com/documentdb/latest/APIReference/API_CreateDBSubnetGroup.html
+      quote: The requested subnet is not valid, or multiple subnets were requested that are not all in a common virtual private cloud (VPC).
+      checked: 2026-12-26
+  - services: [aws_ecs_service]
+    source:
+      url: https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_AwsVpcConfiguration.html
+      quote: All specified subnets must be from the same VPC.
+      checked: 2026-12-26
+  - services: [aws_eks_cluster]
+    source:
+      url: https://docs.aws.amazon.com/eks/latest/APIReference/API_UpdateClusterConfig.html
+      quote: You can't change which VPC the subnets are from, the subnets must be in the same VPC as the subnets that the cluster was created with.
+      checked: 2026-12-26
+  - services: [aws_elasticache_serverless_cache]
+    source:
+      url: https://docs.aws.amazon.com/AmazonElastiCache/latest/APIReference/API_CreateServerlessCache.html
+      quote: All the subnetIds must belong to the same VPC.
+      checked: 2026-12-26
+  - services: ["aws_service:elastic-file-system"]
+    source:
+      url: https://docs.aws.amazon.com/efs/latest/ug/API_CreateMountTarget.html
+      quote: Note that you can create mount targets for a file system in only one VPC, and there can be only one mount target per Availability Zone.
+      checked: 2026-12-26
+
+  # These say it by giving the thing one VPC, which its subnets are chosen from.
+  - services: [aws_lb]
+    when: {load_balancer_type: application}
+    source:
+      url: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/create-application-load-balancer.html
+      quote: Configure the load balancer VPC with subnets in each of these Availability Zones.
+      checked: 2026-12-26
+  - services: [aws_lb]
+    when: {load_balancer_type: network}
+    source:
+      url: https://docs.aws.amazon.com/elasticloadbalancing/latest/network/create-network-load-balancer.html
+      quote: Configure your load balancer VPC with subnets in each of these Availability Zones.
+      checked: 2026-12-26
+  - services: [aws_lb]
+    source:
+      url: https://docs.aws.amazon.com/elasticloadbalancing/latest/APIReference/API_LoadBalancer.html
+      quote: The ID of the VPC for the load balancer.
+      checked: 2026-12-26
+  - services: [aws_autoscaling_group]
+    source:
+      url: https://docs.aws.amazon.com/autoscaling/ec2/APIReference/API_CreateAutoScalingGroup.html
+      quote: A comma-separated list of subnet IDs for a virtual private cloud (VPC) where instances in the Auto Scaling group can be created.
+      checked: 2026-12-26
+  - services: [aws_lambda_function]
+    source:
+      url: https://docs.aws.amazon.com/lambda/latest/dg/configuration-vpc.html
+      quote: Select Enable VPC, and then select the VPC you want to attach the function to.
+      checked: 2026-12-26
+  - services: [aws_vpc_endpoint]
+    when: {vpc_endpoint_type: Interface}
+    source:
+      url: https://docs.aws.amazon.com/vpc/latest/privatelink/create-interface-endpoint.html
+      quote: For each subnet that you specify from your VPC, we create an endpoint network interface in the subnet
+      checked: 2026-12-26
+  - services: [aws_elasticache_replication_group, aws_elasticache_subnet_group]
+    source:
+      url: https://docs.aws.amazon.com/AmazonElastiCache/latest/APIReference/API_CacheSubnetGroup.html
+      quote: The Amazon Virtual Private Cloud identifier (VPC ID) of the cache subnet group.
+      checked: 2026-12-26
+  - services: [aws_memorydb_cluster]
+    source:
+      url: https://docs.aws.amazon.com/memorydb/latest/APIReference/API_SubnetGroup.html
+      quote: The Amazon Virtual Private Cloud identifier (VPC ID) of the subnet group.
+      checked: 2026-12-26
+  - services: [aws_redshift_cluster]
+    source:
+      url: https://docs.aws.amazon.com/redshift/latest/APIReference/API_ClusterSubnetGroup.html
+      quote: The VPC ID of the cluster subnet group.
+      checked: 2026-12-26
+  - services: [aws_msk_cluster]
+    source:
+      url: https://docs.aws.amazon.com/msk/1.0/apireference/clusters.html
+      quote: The list of subnets to connect to in the client virtual private cloud (VPC).
+      checked: 2026-12-26
+  - services: [aws_opensearch_domain]
+    source:
+      url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/vpc.html
+      quote: To support VPCs, OpenSearch Service places an endpoint into one, two, or three subnets of your VPC.
+      checked: 2026-12-26

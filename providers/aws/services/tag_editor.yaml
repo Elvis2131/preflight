@@ -1,0 +1,60 @@
+# Tag Editor: a console page that puts tags on many resources at once. Code does the same with the Resource Groups
+# Tagging API. It carries no traffic.
+id: aws_service:tag-editor
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/tag-editor/latest/userguide/tagging.html
+      quote: Tag Editor enables you to effectively manage tags.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions:
+      - Code uses the Resource Groups Tagging API.
+    sources:
+      - url: https://docs.aws.amazon.com/tag-editor/latest/userguide/logging-monitoring.html
+        quote: CloudTrail captures all API calls for Tag Editor as events, including calls from the Tag Editor console and from code calls to the Resource Groups Tagging API.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: tag_events
+    summary: EventBridge receives an event when a tag changes.
+    to: [aws_cloudwatch_event_bus]
+    maybe_also: []
+    covers_ends_because: The page is about these events in Amazon EventBridge.
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/tag-editor/latest/userguide/tag-monitor.html
+        quote: any change to a tag including individual service APIs, Tag Editor, and the Tagging API will initiate the tag change on resource event
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-tag.html
+        quote: Tags sends service events directly to EventBridge.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about changed tags to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about a tag that changed on a resource.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-tag.html
+        quote: Tags sends service events directly to EventBridge.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25

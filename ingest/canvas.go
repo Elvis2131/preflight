@@ -56,12 +56,13 @@ import (
 //     produces a nil CapabilityModel field, and every compliance/failover check
 //     already treats that as not_assessable, never a fabricated default.
 func buildCanvasNodesAndEdges(doc core.CanvasDocument, registry providers.Registry) ([]core.Node, []core.Edge) {
+	doc = doc.Trimmed()
 	nodeExists := make(map[string]bool, len(doc.Nodes))
 	for _, n := range doc.Nodes {
 		nodeExists[n.ID] = true
 	}
 
-	prov := core.NewProvenance(core.KindStated, "canvas")
+	prov := core.NewProvenance(core.KindStated, core.DrawnDesignSource)
 
 	nodes := make([]core.Node, 0, len(doc.Nodes))
 	for _, n := range doc.Nodes {
@@ -69,12 +70,13 @@ func buildCanvasNodesAndEdges(doc core.CanvasDocument, registry providers.Regist
 			ID:         n.ID,
 			Type:       n.Type,
 			Resolution: core.ResolutionKnown,
-			Capability: buildCanvasCapability(n.Capability),
+			Capability: withCanvasFailover(buildCanvasCapability(n.Capability), n, registry),
+			Service:    canvasService(n, registry, prov),
 			Sizing:     buildCanvasSizing(n.Sizing),
 			RawAttributes: withCanvasNACLRules(
 				withCanvasPlacement(
 					withCanvasSecurityGroupRules(
-						resolveCanvasCapabilityLevel(canvasCapabilityToRawAttributes(n.Capability), registry, n.ServiceID, n.Type),
+						resolveCanvasCapabilityLevel(canvasCapabilityToRawAttributes(n.Capability), registry, n),
 						n.SecurityGroupRules,
 					),
 					n,
@@ -100,10 +102,12 @@ func buildCanvasNodesAndEdges(doc core.CanvasDocument, registry providers.Regist
 			To:         e.To,
 			Resolution: resolution,
 			Provenance: edgeProv,
+			Purpose:    e.Purpose,
 		})
 	}
 
 	edges = append(edges, canvasRouteEdges(doc, nodeExists, prov)...)
+	stampCanvasServiceEndpoints(nodes, edges, doc, registry)
 
 	return nodes, edges
 }
@@ -116,24 +120,29 @@ func IngestCanvas(doc core.CanvasDocument, registry providers.Registry, versionN
 	}
 
 	ir := &core.IR{
-		SchemaVersion: "1.4.0",
+		SchemaVersion: irSchemaVersion,
 		VersionNumber: versionNumber,
 		VersionHash:   contentHash(nodes, edges),
 		Nodes:         nodes,
 		Edges:         edges,
 	}
 
-	return Result{IR: ir}, nil
+	labels := make(map[string]string, len(doc.Nodes))
+	for _, n := range doc.Nodes {
+		labels[n.ID] = n.Label
+	}
+	return Result{IR: ir, Labels: labels}, nil
 }
 
 // DeriveCanvasIR builds the IR a canvas document WOULD produce, WITHOUT the Minimum Viable
 // Graph gate IngestCanvas applies. It exists for derived read-only views of a design that
 // is still being drawn (PC-105: Region/AZ groupings and the public/private badge): such a
-// view must work on a half-built canvas, which IngestCanvas would refuse. It is never a
-// source of assessment results — nothing is stored and no verdict is derived from it.
+// view must work on a half-built canvas, which IngestCanvas would refuse. Nothing is stored
+// and it is never a source of assessment results; the one judgement made from it is whether each
+// arrow is a documented connection (ADR-009), by the same evaluator an assessment uses.
 func DeriveCanvasIR(doc core.CanvasDocument, registry providers.Registry) *core.IR {
 	nodes, edges := buildCanvasNodesAndEdges(doc, registry)
-	return &core.IR{SchemaVersion: "1.4.0", VersionNumber: 0, VersionHash: contentHash(nodes, edges), Nodes: nodes, Edges: edges}
+	return &core.IR{SchemaVersion: irSchemaVersion, VersionNumber: 0, VersionHash: contentHash(nodes, edges), Nodes: nodes, Edges: edges}
 }
 
 // buildCanvasCapability reuses assignCapabilityField unchanged — see this file's own
@@ -213,9 +222,62 @@ func canvasCapabilityToRawAttributes(capability map[string]string) map[string]an
 	}
 	raw := make(map[string]any, len(capability))
 	for k, v := range capability {
-		raw[k] = v
+		switch k {
+		case core.ZoneSpreadAttr, core.ZoneSpreadReasonAttr, core.MoreRangesAttr: // ours to write, also for a service with no mapping
+		default:
+			raw[k] = v
+		}
 	}
 	return raw
+}
+
+// canvasServiceMapping is the registry entry a canvas node may rely on: its chosen service, when that
+// service is mapped as a node of the same type.
+func canvasServiceMapping(registry providers.Registry, serviceID string, nodeType core.NodeType) (providers.ResourceMapping, bool) {
+	mapping, ok := registry.Lookup(serviceID)
+	if serviceID == "" || !ok || mapping.IsEdgeMapping() || mapping.NodeType != nodeType {
+		return providers.ResourceMapping{}, false
+	}
+	// An ingest-only mapping is one the canvas cannot author (the palette already hides it,
+	// server/catalog.go). Honouring it here keeps a hand-built canvas node of that service
+	// unmapped, so it never claims a capability the canvas cannot back.
+	return mapping, !mapping.IngestOnly
+}
+
+// withCanvasFailover works out how a component replicates and fails over from its standby setting (e.g.
+// multi_az), using the same cited provider data as Terraform ingest (deriveFailover). A setting that is
+// blank, not exactly true or false, or given two different values leaves both unknown. A replication mode
+// or failover mechanism the user stated directly is kept.
+func withCanvasFailover(capability *core.CapabilityModel, n core.CanvasNode, registry providers.Registry) *core.CapabilityModel {
+	mapping, ok := canvasServiceMapping(registry, n.ServiceID, n.Type)
+	if capability == nil || !ok || mapping.Failover == nil || n.Capability["replication_mode"] != "" || n.Capability["failover_mechanism"] != "" {
+		return capability
+	}
+	// The canvas may use the provider's attribute name or the canonical field that maps to it.
+	source := mapping.Failover.SourceAttribute
+	names := []string{source}
+	for _, c := range mapping.Capabilities {
+		if c.SourceAttribute == source && c.Field != source {
+			names = append(names, c.Field)
+		}
+	}
+	stated := ""
+	for _, name := range names {
+		v := n.Capability[name]
+		if v == "" {
+			continue
+		}
+		if (v != "true" && v != "false") || (stated != "" && v != stated) {
+			return capability
+		}
+		stated = v
+	}
+	if stated == "" {
+		return capability
+	}
+	capability.ReplicationMode, capability.FailoverMechanism = deriveFailover(
+		ParsedResource{Attributes: map[string]any{source: stated == "true"}}, *mapping.Failover)
+	return capability
 }
 
 // resolveCanvasCapabilityLevel is PC-136's own addition: resolves a canvas node's
@@ -234,18 +296,12 @@ func canvasCapabilityToRawAttributes(capability map[string]string) map[string]an
 // existing capability gate, which already reports not_assessable naming the node —
 // the identical mechanism a real out-of-vocabulary Terraform resource already
 // produces, not a new one built for canvas.
-func resolveCanvasCapabilityLevel(raw map[string]any, registry providers.Registry, serviceID string, nodeType core.NodeType) map[string]any {
-	if serviceID == "" {
-		return raw
-	}
-	mapping, ok := registry.Lookup(serviceID)
-	if !ok || mapping.IsEdgeMapping() || mapping.NodeType != nodeType {
-		return raw
-	}
-	// An ingest-only mapping is one the canvas cannot author (the palette already hides it,
-	// server/catalog.go). Honouring it here keeps a hand-built canvas node of that service
-	// unmapped, so it never claims a capability the canvas cannot back (PC-156: aws_instance).
-	if mapping.IngestOnly {
+func resolveCanvasCapabilityLevel(raw map[string]any, registry providers.Registry, n core.CanvasNode) map[string]any {
+	mapping, ok := canvasServiceMapping(registry, n.ServiceID, n.Type)
+	// Which zones a service can run in, and whether it always encrypts, are facts about the service, not capabilities
+	// the canvas has to back, so they are kept for an ingest-only one too.
+	raw = withAlwaysEncrypted(withZoneSpread(raw, mapping), mapping)
+	if !ok {
 		return raw
 	}
 	if raw == nil {
@@ -258,7 +314,13 @@ func resolveCanvasCapabilityLevel(raw map[string]any, registry providers.Registr
 	if mapping.DefaultNACL {
 		raw["default_nacl"] = true
 	}
-	return raw
+	raw = withNoInternetAccess(raw, mapping)
+	// The canvas offers no launch-time address setting, on an instance or its subnet, so the launch model
+	// would read "cannot be said here" as "no public address". Left unset, the answer is not_assessable.
+	if mapping.PublicAddressModel == providers.PublicAddressLaunchAttribute {
+		return raw
+	}
+	return withPublicAddressModel(raw, mapping, func(name string) any { return n.Sizing[name] })
 }
 
 // withCanvasNACLRules is PC-139's own addition: stamps a canvas node's authored NACL

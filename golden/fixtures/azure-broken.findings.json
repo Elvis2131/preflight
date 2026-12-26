@@ -1,11 +1,17 @@
 [
   {
-    "id": "finding.zone-kill.public-a",
-    "title": "AZ loss: eu-west-1a public subnet",
+    "id": "finding.zone-kill.unknown-zone",
+    "title": "Loss of a zone the design does not name",
     "dimensions": {
       "trigger": "availability zone loss",
       "affected_components": [
-        "aws_subnet.public_a"
+        "azurerm_application_gateway.payments",
+        "azurerm_dns_a_record.api",
+        "azurerm_kubernetes_cluster.payments",
+        "azurerm_mssql_database.payments",
+        "azurerm_redis_cache.payments",
+        "azurerm_role_assignment.aks_to_rg",
+        "azurerm_servicebus_queue.settlement"
       ],
       "detection": "modeled",
       "existing_mitigation": "none stated",
@@ -14,7 +20,7 @@
         "reason": "blast radius is empty — either the failure is fully contained/redundant, or blast radius could not be computed",
         "provenance": {
           "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.public_a"
+          "source": "core/zone_loss:unknown"
         }
       },
       "likelihood": {
@@ -22,7 +28,7 @@
         "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
         "provenance": {
           "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.public_a"
+          "source": "core/zone_loss:unknown"
         }
       },
       "detectability": {
@@ -30,7 +36,7 @@
         "value": "high — this simulator models the failure directly",
         "provenance": {
           "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.public_a"
+          "source": "core/zone_loss:unknown"
         }
       },
       "recoverability": {
@@ -39,7 +45,7 @@
           "reason": "recoverability is evaluated per affected resource, not at the zone-kill level — see per-resource RTO/RPO findings",
           "provenance": {
             "kind": "derived",
-            "source": "core/analyse:zone-kill:aws_subnet.public_a"
+            "source": "core/zone_loss:unknown"
           }
         },
         "rpo_feasible": {
@@ -47,103 +53,38 @@
           "reason": "recoverability is evaluated per affected resource, not at the zone-kill level",
           "provenance": {
             "kind": "derived",
-            "source": "core/analyse:zone-kill:aws_subnet.public_a"
+            "source": "core/zone_loss:unknown"
           }
         }
       }
     },
     "evidence": [
       {
-        "node_id": "aws_subnet.public_a",
-        "description": "core.ContainmentBlastRadius over this bundle's real contained_in edges"
+        "description": "no availability zone is known for any subnet in this design"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "zone-kill impact could not be determined — either the failure is fully contained/redundant, or the affected substrate is not yet mapped (see golden/fixtures/README.md)",
+      "reason": "this design does not say which zone anything runs in (no subnet has an availability zone), so the loss of one zone cannot be worked out. Place the components in subnets and give each subnet its zone",
       "provenance": {
         "kind": "derived",
-        "source": "core/analyse:zone-kill:aws_subnet.public_a"
-      }
-    }
-  },
-  {
-    "id": "finding.zone-kill.data-a",
-    "title": "AZ loss: eu-west-1a data subnet",
-    "dimensions": {
-      "trigger": "availability zone loss",
-      "affected_components": [
-        "aws_subnet.data_a"
-      ],
-      "detection": "modeled",
-      "existing_mitigation": "none stated",
-      "impact": {
-        "state": "not_assessable",
-        "reason": "blast radius is empty — either the failure is fully contained/redundant, or blast radius could not be computed",
-        "provenance": {
-          "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.data_a"
-        }
-      },
-      "likelihood": {
-        "state": "not_assessable",
-        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
-        "provenance": {
-          "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.data_a"
-        }
-      },
-      "detectability": {
-        "state": "assessed",
-        "value": "high — this simulator models the failure directly",
-        "provenance": {
-          "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.data_a"
-        }
-      },
-      "recoverability": {
-        "failover_path_exists": {
-          "state": "not_assessable",
-          "reason": "recoverability is evaluated per affected resource, not at the zone-kill level — see per-resource RTO/RPO findings",
-          "provenance": {
-            "kind": "derived",
-            "source": "core/analyse:zone-kill:aws_subnet.data_a"
-          }
-        },
-        "rpo_feasible": {
-          "state": "not_assessable",
-          "reason": "recoverability is evaluated per affected resource, not at the zone-kill level",
-          "provenance": {
-            "kind": "derived",
-            "source": "core/analyse:zone-kill:aws_subnet.data_a"
-          }
-        }
-      }
-    },
-    "evidence": [
-      {
-        "node_id": "aws_subnet.data_a",
-        "description": "core.ContainmentBlastRadius over this bundle's real contained_in edges"
-      }
-    ],
-    "outcome": {
-      "state": "not_assessable",
-      "reason": "zone-kill impact could not be determined — either the failure is fully contained/redundant, or the affected substrate is not yet mapped (see golden/fixtures/README.md)",
-      "provenance": {
-        "kind": "derived",
-        "source": "core/analyse:zone-kill:aws_subnet.data_a"
+        "source": "core/zone_loss:unknown"
       }
     }
   },
   {
     "id": "finding.compliance.nat-gateway-redundancy",
-    "title": "NAT gateway redundancy across public subnets",
+    "title": "NAT gateway redundancy across availability zones",
     "dimensions": {
-      "trigger": "a single NAT gateway's AZ is lost, or the gateway itself fails",
+      "trigger": "the availability zone of a NAT gateway is lost",
       "affected_components": [
-        "aws_subnet.public_a",
-        "aws_subnet.public_b",
-        "aws_subnet.public_c"
+        "azurerm_application_gateway.payments",
+        "azurerm_dns_a_record.api",
+        "azurerm_kubernetes_cluster.payments",
+        "azurerm_mssql_database.payments",
+        "azurerm_redis_cache.payments",
+        "azurerm_role_assignment.aks_to_rg",
+        "azurerm_servicebus_queue.settlement"
       ],
       "detection": "modeled",
       "impact": {
@@ -191,12 +132,12 @@
     },
     "evidence": [
       {
-        "description": "no public subnets were found to check NAT gateway coverage against"
+        "description": "no subnet in this design sends its internet traffic through a NAT gateway, so there is nothing to check"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "no public subnets were found to check NAT gateway coverage against",
+      "reason": "no subnet in this design sends its internet traffic through a NAT gateway, so there is nothing to check",
       "provenance": {
         "kind": "derived",
         "source": "core/analyse:nat-gateway-redundancy"
@@ -273,7 +214,7 @@
   },
   {
     "id": "finding.compliance.sql-rpo-feasibility.azurerm_mssql_database.payments",
-    "title": "Azure SQL RPO feasibility against the declared workload requirement",
+    "title": "Azure SQL can meet the data loss you accept (RPO)",
     "dimensions": {
       "trigger": "primary database failure with an infeasible replication mode for the declared RPO",
       "affected_components": [
@@ -315,7 +256,7 @@
         },
         "rpo_feasible": {
           "state": "not_assessable",
-          "reason": "replication mode \"none\" has no known RPO feasibility rule",
+          "reason": "this database keeps no standby copy, so what a failure loses depends on how recent the last backup is, and a design does not show that",
           "provenance": {
             "kind": "derived",
             "source": "core/analyse:rpo-feasibility:azurerm_mssql_database.payments"
@@ -326,12 +267,12 @@
     "evidence": [
       {
         "node_id": "azurerm_mssql_database.payments",
-        "description": "replication mode \"none\" has no known RPO feasibility rule"
+        "description": "this database keeps no standby copy, so what a failure loses depends on how recent the last backup is, and a design does not show that"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "replication mode \"none\" has no known RPO feasibility rule",
+      "reason": "this database keeps no standby copy, so what a failure loses depends on how recent the last backup is, and a design does not show that",
       "provenance": {
         "kind": "derived",
         "source": "core/analyse:rpo-feasibility:azurerm_mssql_database.payments"
@@ -461,13 +402,13 @@
     "evidence": [
       {
         "node_id": "azurerm_role_assignment.aks_to_rg",
-        "description": "role \"azurerm_role_assignment.aks_to_rg\" has no trust policy captured in this IR",
+        "description": "the design does not show a trust policy for the role \"azurerm_role_assignment.aks_to_rg\"",
         "attribute": "iam_trust_policy"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "role \"azurerm_role_assignment.aks_to_rg\" has no trust policy captured in this IR",
+      "reason": "the design does not show a trust policy for the role \"azurerm_role_assignment.aks_to_rg\"",
       "provenance": {
         "kind": "derived",
         "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:azurerm_role_assignment.aks_to_rg"
@@ -476,7 +417,7 @@
   },
   {
     "id": "finding.resilience.configuration-blast-surface.checkout",
-    "title": "Journey \"Checkout: internet -\u003e ALB -\u003e EKS -\u003e RDS\": configuration blast surface (single rule changes that would break it)",
+    "title": "Journey \"Checkout: internet -\u003e ALB -\u003e EKS -\u003e RDS\": rules it depends on",
     "dimensions": {
       "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
       "affected_components": [
@@ -531,12 +472,12 @@
     },
     "evidence": [
       {
-        "description": "journey \"checkout\" does not structurally flow today (Blocked at aws_lb.payments (resolve_destination): destination node not found in the IR) — a configuration blast surface is not meaningful without a working baseline"
+        "description": "whether journey \"checkout\" flows today is not known (Couldn't check aws_lb.payments: aws_lb.payments is not in the design. Add it, or name a component the design has). Which rules it depends on can only be worked out for a journey that flows"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "journey \"checkout\" does not structurally flow today (Blocked at aws_lb.payments (resolve_destination): destination node not found in the IR) — a configuration blast surface is not meaningful without a working baseline",
+      "reason": "whether journey \"checkout\" flows today is not known (Couldn't check aws_lb.payments: aws_lb.payments is not in the design. Add it, or name a component the design has). Which rules it depends on can only be worked out for a journey that flows",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:checkout"
@@ -545,7 +486,7 @@
   },
   {
     "id": "finding.resilience.configuration-blast-surface.settlement",
-    "title": "Journey \"Settlement: EKS -\u003e SQS\": configuration blast surface (single rule changes that would break it)",
+    "title": "Journey \"Settlement: EKS -\u003e SQS\": rules it depends on",
     "dimensions": {
       "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
       "affected_components": [
@@ -598,12 +539,12 @@
     },
     "evidence": [
       {
-        "description": "journey \"settlement\" does not structurally flow today (Blocked at aws_sqs_queue.settlement (resolve_destination): destination node not found in the IR) — a configuration blast surface is not meaningful without a working baseline"
+        "description": "whether journey \"settlement\" flows today is not known (Couldn't check aws_sqs_queue.settlement: aws_sqs_queue.settlement is not in the design. Add it, or name a component the design has). Which rules it depends on can only be worked out for a journey that flows"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "journey \"settlement\" does not structurally flow today (Blocked at aws_sqs_queue.settlement (resolve_destination): destination node not found in the IR) — a configuration blast surface is not meaningful without a working baseline",
+      "reason": "whether journey \"settlement\" flows today is not known (Couldn't check aws_sqs_queue.settlement: aws_sqs_queue.settlement is not in the design. Add it, or name a component the design has). Which rules it depends on can only be worked out for a journey that flows",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:settlement"
@@ -612,7 +553,7 @@
   },
   {
     "id": "finding.resilience.configuration-blast-surface.payment-rail",
-    "title": "Journey \"Payment rail: EKS -\u003e NAT -\u003e internet\": configuration blast surface (single rule changes that would break it)",
+    "title": "Journey \"Payment rail: EKS -\u003e NAT -\u003e internet\": rules it depends on",
     "dimensions": {
       "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
       "affected_components": [
@@ -665,15 +606,194 @@
     },
     "evidence": [
       {
-        "description": "journey \"payment-rail\" does not structurally flow today (Blocked at aws_eks_cluster.payments (resolve_source): source node not found in the IR) — a configuration blast surface is not meaningful without a working baseline"
+        "description": "whether journey \"payment-rail\" flows today is not known (Couldn't check aws_eks_cluster.payments: aws_eks_cluster.payments is not in the design. Add it, or name a component the design has). Which rules it depends on can only be worked out for a journey that flows"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "journey \"payment-rail\" does not structurally flow today (Blocked at aws_eks_cluster.payments (resolve_source): source node not found in the IR) — a configuration blast surface is not meaningful without a working baseline",
+      "reason": "whether journey \"payment-rail\" flows today is not known (Couldn't check aws_eks_cluster.payments: aws_eks_cluster.payments is not in the design. Add it, or name a component the design has). Which rules it depends on can only be worked out for a journey that flows",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:payment-rail"
+      }
+    }
+  },
+  {
+    "id": "finding.input.resources-not-checked",
+    "title": "Resources in the files that Preflight does not check",
+    "dimensions": {
+      "trigger": "the files hold resources that are not part of what was checked",
+      "affected_components": [
+        "azurerm_dns_zone.payments",
+        "azurerm_mssql_server.payments",
+        "azurerm_network_security_group.appgw",
+        "azurerm_public_ip.appgw",
+        "azurerm_resource_group.payments",
+        "azurerm_servicebus_namespace.payments",
+        "azurerm_subnet.aks",
+        "azurerm_subnet.appgw",
+        "azurerm_subnet_network_security_group_association.appgw",
+        "azurerm_virtual_network.payments"
+      ],
+      "detection": "unknown",
+      "impact": {
+        "state": "not_assessable",
+        "reason": "what these resources do for the design is not known",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/not_checked"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/not_checked"
+        }
+      },
+      "detectability": {
+        "state": "not_assessable",
+        "reason": "no detection mechanism is known or declared for this failure",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/not_checked"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "what these resources do for the design is not known",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/not_checked"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "what these resources do for the design is not known",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/not_checked"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "description": "azurerm_dns_zone: payments"
+      },
+      {
+        "description": "azurerm_mssql_server: payments"
+      },
+      {
+        "description": "azurerm_network_security_group: appgw"
+      },
+      {
+        "description": "azurerm_public_ip: appgw"
+      },
+      {
+        "description": "azurerm_resource_group: payments"
+      },
+      {
+        "description": "azurerm_servicebus_namespace: payments"
+      },
+      {
+        "description": "azurerm_subnet: aks, appgw"
+      },
+      {
+        "description": "azurerm_subnet_network_security_group_association: appgw"
+      },
+      {
+        "description": "azurerm_virtual_network: payments"
+      }
+    ],
+    "outcome": {
+      "state": "not_assessable",
+      "reason": "10 resources in these files are of kinds Preflight does not check, so nothing here is about them: azurerm_dns_zone, azurerm_mssql_server, azurerm_network_security_group, azurerm_public_ip, azurerm_resource_group, azurerm_servicebus_namespace, azurerm_subnet, azurerm_subnet_network_security_group_association, azurerm_virtual_network",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/not_checked"
+      }
+    }
+  },
+  {
+    "id": "finding.connections.summary",
+    "title": "Every connection between services is documented",
+    "dimensions": {
+      "trigger": "the design declares a connection the provider does not document",
+      "affected_components": [
+        "azurerm_application_gateway.payments",
+        "azurerm_dns_a_record.api",
+        "azurerm_kubernetes_cluster.payments",
+        "azurerm_mssql_database.payments",
+        "azurerm_redis_cache.payments",
+        "azurerm_servicebus_queue.settlement"
+      ],
+      "detection": "modeled",
+      "impact": {
+        "state": "not_assessable",
+        "reason": "impact not evaluated by the connection check",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/connection_findings:summary"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/connection_findings:summary"
+        }
+      },
+      "detectability": {
+        "state": "assessed",
+        "value": "high — this simulator models the failure directly",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/connection_findings:summary"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by the connection check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/connection_findings:summary"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by the connection check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/connection_findings:summary"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "description": "3 connections declared: 3 could not be checked."
+      },
+      {
+        "description": "aws_eks_cluster.payments to aws_db_instance.payments could not be checked. The journey names \"aws_eks_cluster.payments\", which is not in this design."
+      },
+      {
+        "description": "aws_eks_cluster.payments to aws_sqs_queue.settlement could not be checked. The journey names \"aws_eks_cluster.payments\", which is not in this design."
+      },
+      {
+        "description": "aws_lb.payments to aws_eks_cluster.payments could not be checked. The journey names \"aws_lb.payments\", which is not in this design."
+      }
+    ],
+    "outcome": {
+      "state": "not_assessable",
+      "reason": "3 connections could not be checked. The evidence says which, and why.",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/connection_findings:summary"
       }
     }
   }

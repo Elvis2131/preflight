@@ -79,7 +79,7 @@ func unsatisfiedFindingIDs(resp server.AssessResponse) []string {
 // as proving the LOOP converges given correct fixes, not as proving an agent can
 // discover the fixes itself (that is what the real reason/ + runnerd loop, and PC-29's
 // live-agent demo, are for).
-func applyScriptedFix(t *testing.T, workDir, findingID string) (applied bool) {
+func applyScriptedFix(t *testing.T, workDir, workloadPath, findingID string) (applied bool) {
 	t.Helper()
 
 	switch findingID {
@@ -96,9 +96,26 @@ func applyScriptedFix(t *testing.T, workDir, findingID string) (applied bool) {
 		fixIAMWildcardAdmin(t, workDir)
 		return true
 
+	case "finding.load.bottleneck.aws_eks_cluster.payments":
+		declareCapacity(t, workloadPath, "container_workload_rps: 500", "container_workload_rps: 1000")
+		return true
+
+	case "finding.load.bottleneck.aws_db_instance.payments":
+		declareCapacity(t, workloadPath, "managed_database_rps: 300", "managed_database_rps: 1000")
+		return true
+
 	default:
 		return false
 	}
+}
+
+// declareCapacity stands in for an architect who resizes a component that declared peak traffic overloads
+// and declares what the resized one can carry. golden/workload.yaml declares 800 requests per second at
+// peak against 500 (EKS) and 300 (RDS). The engine never works out a capacity from the design, so the
+// workload, not the Terraform, is where this fix is stated.
+func declareCapacity(t *testing.T, workloadPath, old, new string) {
+	t.Helper()
+	writeFile(t, workloadPath, replaceExactlyOnce(t, readFile(t, workloadPath), old, new, old))
 }
 
 // fixIAMWildcardAdmin resolves golden/aws-broken's defect 7 (PC-157: detected since ingest reads
@@ -297,10 +314,9 @@ func TestAgentIterationLoop_ConvergesOnKnownBrokenBundle(t *testing.T) {
 	defer store.Close()
 
 	workDir := copyBundleToTempDir(t, "../golden/aws-broken")
-	workloadPath, err := filepath.Abs("../golden/workload.yaml")
-	if err != nil {
-		t.Fatalf("abs workload path: %v", err)
-	}
+	// Its own copy too: declaring a resized component's capacity is one of the fixes.
+	workloadPath := filepath.Join(t.TempDir(), "workload.yaml")
+	writeFile(t, workloadPath, readFile(t, filepath.Join("..", "golden", "workload.yaml")))
 
 	const sessionID = "pc-28-acceptance"
 	var last server.AssessResponse
@@ -324,7 +340,7 @@ func TestAgentIterationLoop_ConvergesOnKnownBrokenBundle(t *testing.T) {
 
 		fixedAny := false
 		for _, id := range unsatisfied {
-			if applyScriptedFix(t, workDir, id) {
+			if applyScriptedFix(t, workDir, workloadPath, id) {
 				fixedAny = true
 			}
 		}

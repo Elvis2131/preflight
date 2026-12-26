@@ -12,6 +12,7 @@ import (
 	"preflight/core"
 	"preflight/ingest"
 	azureprovider "preflight/providers/azure"
+	"preflight/tests/openservices"
 )
 
 func buildAllAzureFindings(t *testing.T, dir string) []core.Finding {
@@ -28,7 +29,7 @@ func buildAllAzureFindings(t *testing.T, dir string) []core.Finding {
 	if err != nil {
 		t.Fatalf("Ingest(%s): %v", dir, err)
 	}
-	return core.BuildFindings(result.IR, workload)
+	return openservices.BuildFindings(result.IR, workload)
 }
 
 func TestStorageEncryptionAndRPOFindings_AgainstGoldenAzureBundle(t *testing.T) {

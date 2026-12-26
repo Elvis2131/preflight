@@ -1,0 +1,316 @@
+# Amazon CloudFront. A distribution can fetch content from any web server, so there is no outbound survey. There is no
+# inbound survey either: not every page of the guide has been read. The small functions CloudFront runs can only change
+# requests and call the distribution's own origins, so this does not count as running the customer's code. The firewall
+# in front of a distribution is in waf.yaml.
+id: aws_cloudfront_distribution
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/Introduction.html
+      quote: Amazon CloudFront is a web service that speeds up distribution of your static and dynamic web content
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/helper-functions-network-calls.html
+      quote: The destination of the network call must be an origin that is already configured on the same distribution.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: http
+    conditions:
+      - The distribution's viewer settings must allow HTTP.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistValuesCacheBehavior.html
+        quote: "HTTP and HTTPS: Viewers can use both protocols."
+        checked: 2026-12-25
+  - traffic: https
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/using-https.html
+        quote: You can configure CloudFront to require that viewers use HTTPS so that connections are encrypted when CloudFront communicates with viewers.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/logging_using_cloudtrail.html
+        quote: The calls captured include calls from the CloudFront console and code calls to the CloudFront API operations.
+        checked: 2026-12-25
+
+accepts_if_turned_on:
+  - traffic: udp
+    port: 443
+    because: CloudFront takes HTTP/3, which runs over UDP, only when that is turned on for the distribution, and the design does not say.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistValuesGeneral.html
+        quote: Choose the HTTP versions that you want your distribution to support when viewers communicate with CloudFront.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistValuesGeneral.html
+        quote: For viewers and CloudFront to use HTTP/3, viewers must support TLSv1.3 and Server Name Indication (SNI).
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/cloudfront/latest/APIReference/API_DistributionConfig.html
+        quote: The default value for new web distributions is http2.
+        checked: 2026-12-25
+
+connections:
+  # Only services that run or front your own web server are in "to". Anything else that takes HTTP is in maybe_also: a
+  # private service or a DNS endpoint also takes HTTPS, but cannot answer this call.
+  - mechanism: origin_request
+    summary: CloudFront fetches content from the origin, or passes the visitor's request to it.
+    to:
+      - aws_s3_bucket
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - aws_instance
+      - aws_autoscaling_group
+      - aws_lightsail_instance
+      - aws_ecs_service
+      - aws_ecs_task_definition
+      - "aws_service:fargate"
+      - aws_eks_cluster
+      - aws_eks_node_group
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+      - {service: aws_lambda_function, when: any}
+      - aws_api_gateway_rest_api
+      - "aws_service:appsync"
+      - "aws_service:elemental-mediapackage"
+      - "aws_service:elemental-mediatailor"
+    maybe_also: ["accepts:http", "accepts:https"]
+    covers_ends_because: A custom origin is any public HTTP(S) web server. The services the quotes leave out run your own web server.
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The origin must be reachable from the internet, unless it is a VPC origin.
+      - The origin's permissions or security groups must let CloudFront in.
+    conditions_for:
+      - ends: [aws_lb, aws_instance]
+        conditions:
+          - A private one can be used as a VPC origin.
+      - ends: [aws_lambda_function]
+        conditions:
+          - The function needs a function URL.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistS3AndCustomOrigins.html
+        quote: you can use an Amazon S3 bucket, a MediaStore container, a MediaPackage channel, an Application Load Balancer, or an AWS Lambda function URL
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistS3AndCustomOrigins.html
+        quote: If you have an Application Load Balancer, Network Load Balancer, or EC2 instance in a private subnet, you can use it as a VPC origin.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistS3AndCustomOrigins.html
+        quote: You can use API Gateway as a custom origin for your CloudFront distribution.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistS3AndCustomOrigins.html
+        quote: A custom origin is an HTTP(S) web server with a publicly resolvable DNS name that routes requests from clients to targets over the internet.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/template-preconfigured-origin-settings.html
+        quote: Following are the origin settings that CloudFront preconfigures for your MediaTailor origin in a multi-tenant distribution.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/reference-architecture-diagrams/latest/multi-region-graphql-cloudfront/multi-region-graphql-cloudfront.html
+        quote: Deploy a GraphQL API in two or more AWS Regions using AWS AppSync
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/reference-architecture-diagrams/latest/multi-region-graphql-cloudfront/multi-region-graphql-cloudfront.html
+        quote: CloudFront seamlessly routes client requests to the API in the Region with the lowest latency to the client's location.
+        checked: 2026-12-25
+
+  - mechanism: origin_content
+    summary: The origin's content goes to CloudFront, which delivers it to visitors.
+    from:
+      - aws_s3_bucket
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - aws_instance
+      - {service: aws_lambda_function, when: any}
+      - aws_api_gateway_rest_api
+      - "aws_service:elemental-mediapackage"
+      - "aws_service:elemental-mediatailor"
+    maybe_also: ["accepts:http", "accepts:https"]
+    covers_ends_because: An HTTP(S) web server is anything that takes HTTP or HTTPS.
+    purpose: [request]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - The origin must be reachable from the internet, unless it is a VPC origin.
+      - The origin's permissions or security groups must let CloudFront in.
+    conditions_for:
+      - ends: [aws_lb, aws_instance]
+        conditions:
+          - A private one can be used as a VPC origin.
+      - ends: [aws_lambda_function]
+        conditions:
+          - The function needs a function URL.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistS3AndCustomOrigins.html
+        quote: you can use an Amazon S3 bucket, a MediaStore container, a MediaPackage channel, an Application Load Balancer, or an AWS Lambda function URL
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistS3AndCustomOrigins.html
+        quote: If you have an Application Load Balancer, Network Load Balancer, or EC2 instance in a private subnet, you can use it as a VPC origin.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistS3AndCustomOrigins.html
+        quote: You can use API Gateway as a custom origin for your CloudFront distribution.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistS3AndCustomOrigins.html
+        quote: A custom origin is an HTTP(S) web server with a publicly resolvable DNS name that routes requests from clients to targets over the internet.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/template-preconfigured-origin-settings.html
+        quote: Following are the origin settings that CloudFront preconfigures for your MediaTailor origin in a multi-tenant distribution.
+        checked: 2026-12-25
+
+  - mechanism: lambda_at_edge
+    summary: CloudFront runs your Lambda function on requests and answers as they pass.
+    to:
+      - {service: aws_lambda_function, when: {vpc_attached: ["false"]}}
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create the function in US East (N. Virginia) and add a trigger for the distribution.
+      - The function must not be attached to a VPC.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/lambda-at-the-edge.html
+        quote: Lambda@Edge is a compute service that you can use to execute functions that customize the content that Amazon CloudFront delivers.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/lambda-at-edge-function-restrictions.html
+        quote: Configuration of your Lambda function to access resources inside your VPC
+        checked: 2026-12-25
+
+  - mechanism: certificate
+    summary: CloudFront uses a certificate from Certificate Manager for your domain name, or to prove itself to the origin.
+    to: [aws_acm_certificate]
+    from: [aws_acm_certificate]
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The certificate must be in US East (N. Virginia).
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cnames-and-https-requirements.html
+        quote: To use an ACM certificate with a CloudFront distribution, make sure you request (or import) the certificate in the US East (N. Virginia) Region (us-east-1).
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/origin-certificate-management-certificate-manager.html
+        quote: AWS Certificate Manager (ACM) stores the client certificates that CloudFront presents to your origin servers during origin mutual TLS authentication.
+        checked: 2026-12-25
+
+  - mechanism: origin_encryption_key
+    summary: CloudFront uses the KMS key that encrypts the bucket behind it.
+    to: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only when the objects in the bucket are encrypted with a KMS key. The key's policy must allow the distribution.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-s3.html
+        quote: you must make sure that the CloudFront distribution has permission to use the AWS KMS key.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-s3.html
+        quote: To give the CloudFront distribution permission to use the KMS key, add a statement to the KMS key policy.
+        checked: 2026-12-25
+
+  - mechanism: stored_file_import
+    summary: "CloudFront reads a file from the bucket once: the certificate authorities it should trust, or key-value pairs for its functions."
+    from: [aws_s3_bucket]
+    purpose: [request, administration]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - CloudFront does not follow later changes to the file.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/trust-stores-certificate-management.html
+        quote: The CA certificate bundle is only read once from S3 when creating a trust store.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/kvs-with-functions-create.html
+        quote: Run the following command to create a key value store and import the key-value pairs from an Amazon S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: access_logs
+    summary: CloudFront sends a log of the requests it answered.
+    to: ["aws_service:cloudwatch", aws_kinesis_firehose_delivery_stream, aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on standard logging for the distribution.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/standard-logging.html
+        quote: Send access logs to Amazon CloudWatch Logs, Amazon Data Firehose, and Amazon Simple Storage Service (Amazon S3).
+        checked: 2026-12-25
+
+  - mechanism: real_time_logs
+    summary: CloudFront sends a log record to a data stream seconds after each request.
+    to: [aws_kinesis_stream]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a real-time log configuration. Its role must allow writing to the stream.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/real-time-logs.html
+        quote: CloudFront real-time access logs are delivered to the data stream of your choice in Amazon Kinesis Data Streams.
+        checked: 2026-12-25
+
+  - mechanism: connection_logs
+    summary: CloudFront sends a log of the encrypted connections visitors open.
+    to: ["aws_service:cloudwatch", aws_kinesis_firehose_delivery_stream, aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Works when visitors must show a certificate, or for tenants on fixed Anycast addresses.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/connection-logs.html
+        quote: For CloudWatch Logs, enter the Log group name
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/connection-logs.html
+        quote: For Firehose, select the Firehose delivery stream
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/connection-logs.html
+        quote: For Amazon S3, enter the Bucket name
+        checked: 2026-12-25
+
+  - mechanism: function_logs
+    summary: The functions that run at the edge write their logs to CloudWatch Logs.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/edge-functions-logs.html
+        quote: You can use Amazon CloudWatch Logs to get logs for your edge functions, both Lambda@Edge and CloudFront Functions.
+        checked: 2026-12-25
+
+  - mechanism: distribution_metrics
+    summary: CloudFront sends request counts, errors and other metrics to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/monitoring-using-cloudwatch.html
+        quote: Amazon CloudFront is integrated with Amazon CloudWatch and automatically publishes operational metrics for distributions and edge functions
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls that administer CloudFront.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Visitors' requests go to the access logs instead.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/logging_using_cloudtrail.html
+        quote: CloudTrail captures all API calls for CloudFront as events.
+        checked: 2026-12-25
+
+  - mechanism: api_call_events
+    summary: EventBridge receives the calls that administer CloudFront, by way of CloudTrail.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are calls that change a distribution, not visitors' requests.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-cloudfront.html
+        quote: CloudFront sends service events to EventBridge via AWS CloudTrail.
+        checked: 2026-12-25

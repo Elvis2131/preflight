@@ -1,0 +1,87 @@
+# AWS Health: tells you about problems and planned changes in AWS that touch your account.
+id: aws_service:health
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/health/latest/ug/what-is-aws-health.html
+      quote: AWS Health provides ongoing visibility into your resource performance and the availability of your AWS services and accounts.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions:
+      - The API needs a paid AWS Support plan. Without one, use EventBridge.
+    sources:
+      - url: https://docs.aws.amazon.com/health/latest/ug/health-api.html
+        quote: Your application code can make requests directly to the AWS Health API.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/health/latest/ug/health-api.html
+        quote: You must have an AWS Business Support+, AWS Enterprise Support, or AWS Unified Operations plan from AWS Support to use the AWS Health API.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: health_events
+    summary: Health sends an event when something in AWS touches your account.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create the rule in each Region that you use.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-health.html
+        quote: AWS Health sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/health/latest/ug/cloudwatch-events-health.html
+        quote: AWS Health delivers events on a durable basis and attempts to successfully deliver events to EventBridge at least once.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about AWS problems and planned changes to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about problems and planned changes in AWS.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/health/latest/ug/cloudwatch-events-health.html
+        quote: You can use Amazon EventBridge to detect and react to AWS Health events.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: user_notifications
+    summary: User Notifications tells people about Health events by email, chat or phone.
+    to: [aws_service:user-notifications]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/health/latest/ug/manage-user-notifications.html
+        quote: 'You can choose the following additional channels to receive your AWS Health events through AWS User Notifications:'
+        checked: 2026-12-25
+
+  - mechanism: organization_accounts
+    summary: Health can show the events of every account in the organization.
+    to: [aws_service:organizations]
+    from: [aws_service:organizations]
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on the organizational view.
+    sources:
+      - url: https://docs.aws.amazon.com/health/latest/ug/aggregate-events.html
+        quote: If you use AWS Organizations, you can also view AWS Health events centrally across your organization.
+        checked: 2026-12-25

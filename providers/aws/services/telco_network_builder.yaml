@@ -1,0 +1,34 @@
+# AWS Telco Network Builder: sets up 5G networks from a description. The network functions run on EKS clusters in your
+# account, which are in eks.yaml, so the service itself runs none of your code.
+id: aws_service:telco-network-builder
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/tnb/latest/ug/what-is-tnb.html
+      quote: AWS Telco Network Builder (AWS TNB) is an AWS service that provides communication service providers (CSPs) with an efficient way to deploy, manage, and scale 5G networks on AWS infrastructure.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions:
+      - The caller needs permission to manage networks.
+    sources:
+      - url: https://docs.aws.amazon.com/tnb/latest/APIReference/API_InstantiateSolNetworkInstance.html
+        quote: A network instance is a single network created in AWS TNB that can be deployed and on which life-cycle operations (like terminate, update, and delete) can be performed.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: cluster_setup
+    summary: Telco Network Builder creates the clusters and installs the network functions on them.
+    to: [aws_eks_cluster]
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Describe the cluster in the network package, then start the network.
+    sources:
+      - url: https://docs.aws.amazon.com/tnb/latest/ug/how-tnb-works.html
+        quote: Amazon Elastic Kubernetes Service (Amazon EKS) to set up clusters.
+        checked: 2026-12-25

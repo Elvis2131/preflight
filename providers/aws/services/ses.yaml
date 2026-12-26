@@ -1,0 +1,390 @@
+# Amazon SES: sending email, receiving email, and Mail Manager. There is no outbound survey on purpose: email goes to any
+# mail server, and a Mail Manager relay can name one of yours. Amazon Q Business is a target of Mail Manager too, but it
+# has no entry in the directory.
+id: aws_service:simple-email-service
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/ses/latest/dg/Welcome.html
+      quote: an email platform that provides an easy, cost-effective way for you to send and receive email using your own email addresses and domains
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - Verify the address or domain you send from, and move the account out of the sandbox.
+    sources:
+      - url: https://docs.aws.amazon.com/ses/latest/APIReference-V2/API_SendEmail.html
+        quote: Sends an email message. You can use the Amazon SES API v2 to send the following types of messages
+        checked: 2026-12-25
+  - traffic: tcp
+    conditions:
+      - This is SMTP. The caller needs SMTP credentials.
+    default_port:
+      number: 587
+      sources:
+        - url: https://docs.aws.amazon.com/ses/latest/dg/send-email-smtp-software-package.html
+          quote: Use port 587 from Amazon EC2 unless you have removed the restriction.
+          checked: 2026-12-25
+    sources:
+      - url: https://docs.aws.amazon.com/ses/latest/dg/send-email-smtp.html
+        quote: SMTP is a standard protocol for sending email that many applications and email servers support.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/ses/latest/APIReference-V2/API_CreateEmailIdentity.html
+        quote: Starts the process of verifying an email identity.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: sending_events
+    summary: "SES reports what happened to each email it sent: delivered, bounced, opened and so on."
+    to:
+      - aws_cloudwatch_event_bus
+      - aws_kinesis_firehose_delivery_stream
+      - "aws_service:cloudwatch"
+      - aws_sns_topic
+    covers_ends_because: The page lists these four under the quoted words. It lists Amazon Pinpoint too, but AWS closed Pinpoint in October 2026.
+    purpose: [event, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add an event destination to a configuration set, and use that set when you send.
+    conditions_for:
+      - ends: [aws_cloudwatch_event_bus]
+        conditions:
+          - The events arrive on the default bus.
+    sources:
+      - url: https://docs.aws.amazon.com/ses/latest/dg/event-publishing-add-event-destination.html
+        quote: When you set up an event destination, you can choose to send events to one of the following AWS services
+        checked: 2026-12-25
+
+  - mechanism: feedback_notifications
+    summary: SES tells a topic about bounces, complaints and deliveries.
+    to: [aws_sns_topic]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Set the topic on the address or domain you send from.
+    sources:
+      - url: https://docs.aws.amazon.com/ses/latest/dg/configure-sns-notifications.html
+        quote: Amazon SES can notify you of your bounces, complaints, and deliveries through Amazon Simple Notification Service (Amazon SNS).
+        checked: 2026-12-25
+
+  - mechanism: service_events
+    summary: SES puts warnings about your domains and reputation on the default event bus.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add a rule on the default bus to pass them on.
+    sources:
+      - url: https://docs.aws.amazon.com/ses/latest/dg/monitoring-eventbridge.html
+        quote: By default, SES sends events to the EventBridge default event bus.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about your email domains to the target.
+    to:
+      - {service: "group:event_rule_targets", when: any}
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about your domains and sending reputation.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/ses/latest/dg/monitoring-eventbridge.html
+        quote: By default, SES sends events to the EventBridge default event bus.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: event_rule_web_address
+    summary: An EventBridge rule sends events about your email domains to a web address you choose.
+    to:
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - "group:load_balancer_targets"
+    maybe_also: ["accepts:https", "runs:customer_code"]
+    covers_ends_because: A program on a server or in a container can answer at a web address. The third quote names an application behind a load balancer.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about your domains and sending reputation.
+      - Create an EventBridge rule for these events, with an API destination as its target.
+      - The address must use HTTPS, with a certificate that is publicly trusted, and answer within 5 seconds.
+      - A private address needs a VPC Lattice resource configuration.
+    sources:
+      - url: https://docs.aws.amazon.com/ses/latest/dg/monitoring-eventbridge.html
+        quote: By default, SES sends events to the EventBridge default event bus.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-api-destinations.html
+        quote: EventBridge API destinations are HTTPS endpoints. You can invoke one as the target of an event bus rule or pipe
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html
+        quote: you can create a connection to access an HTTPS-based application behind an Amazon Elastic Load Balancer
+        checked: 2026-12-25
+
+  - mechanism: event_rule_api_action
+    summary: EventBridge calls an API action for each event about your email domains, such as writing an item.
+    to:
+      - aws_dynamodb_global_table
+      - aws_dynamodb_table
+      - aws_s3_bucket
+      - aws_service:bedrock-agentcore
+    maybe_also: ["accepts:data_api"]
+    covers_ends_because: The third quote names a table and a bucket, and the fourth names AgentCore. AWS blocks some services and actions without listing them, so a service the page does not name is left open.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about your domains and sending reputation.
+      - Create a Custom Event Bus with an event source for this service, and a subscriber with a universal target that calls the API action. A rule on the default bus cannot do this.
+      - The delivery role must allow the action.
+    sources:
+      - url: https://docs.aws.amazon.com/ses/latest/dg/monitoring-eventbridge.html
+        quote: By default, SES sends events to the EventBridge default event bus.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-event-sources.html
+        quote: An AWS service event source ingests the events that one AWS service, such as aws.s3 or aws.ec2, emits for your account.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: A subscriber can write an item to a DynamoDB table, put an object in an Amazon S3 bucket, publish to an Amazon SNS topic, or start a Step Functions execution without a Lambda function in the path.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: 'Examples that work: sqs, sns, s3, dynamodb, bedrockagentcore.'
+        checked: 2026-12-25
+
+  - mechanism: receive_to_bucket
+    summary: SES stores an email it received in a bucket.
+    to: [aws_s3_bucket]
+    maybe_also: []
+    purpose: [event, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Set up email receiving for your domain, with a rule that stores the email.
+      - The bucket must allow SES to write to it.
+    sources:
+      - url: https://docs.aws.amazon.com/ses/latest/dg/receiving-email-action-s3.html
+        quote: The Deliver to S3 bucket action delivers the mail to an S3 bucket and can optionally notify you through SNS and more.
+        checked: 2026-12-25
+
+  - mechanism: receive_to_function
+    summary: SES calls a function for an email it received.
+    to:
+      - {service: aws_lambda_function, when: any}
+    purpose: [event, request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Set up email receiving for your domain, with a rule that calls the function.
+    sources:
+      - url: https://docs.aws.amazon.com/ses/latest/dg/receiving-email-action-lambda.html
+        quote: The Lambda action calls your code through a Lambda function and, optionally, notifies you through Amazon SNS.
+        checked: 2026-12-25
+
+  - mechanism: receive_to_topic
+    summary: SES publishes an email it received to a topic.
+    to: [aws_sns_topic]
+    purpose: [event]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Set up email receiving for your domain, with a rule that publishes the email.
+    sources:
+      - url: https://docs.aws.amazon.com/ses/latest/dg/receiving-email-action-sns.html
+        quote: The SNS action publishes the mail using an Amazon SNS notification.
+        checked: 2026-12-25
+
+  - mechanism: receive_to_workmail
+    summary: SES passes an email it received to WorkMail.
+    to: ["aws_service:workmail"]
+    purpose: [event, request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - WorkMail normally sets this rule up by itself. Both must be in the same Region.
+    sources:
+      - url: https://docs.aws.amazon.com/ses/latest/dg/receiving-email-action-workmail.html
+        quote: The WorkMail action integrates with Amazon WorkMail.
+        checked: 2026-12-25
+
+  - mechanism: automatic_reply
+    summary: An agent or a function writes the reply to an email that SES received.
+    to:
+      - {service: aws_lambda_function, when: any}
+      - "aws_service:bedrock-agentcore"
+    purpose: [request, event]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Set up automatic replies in Mail Manager.
+    sources:
+      - url: https://docs.aws.amazon.com/ses/latest/dg/eb-rules-actions.html
+        quote: Sends an automatic response generated by an AWS Lambda function, an Amazon Bedrock AgentCore Runtime, or an Amazon Bedrock AgentCore harness.
+        checked: 2026-12-25
+
+  - mechanism: smtp_relay
+    summary: SES passes an email on to another mail server.
+    to: [aws_instance]
+    maybe_also: ["accepts:tcp", "runs:customer_code"]
+    covers_ends_because: The mail server can be one you run on a server of your own.
+    purpose: [request, event]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Create a relay in Mail Manager. The mail server needs a public name that SES can reach.
+    sources:
+      - url: https://docs.aws.amazon.com/ses/latest/dg/eb-relay.html
+        quote: It specifies the public SMTP server hostname, port, and authentication that a rule action uses to deliver email.
+        checked: 2026-12-25
+
+  - mechanism: archive_export
+    summary: Mail Manager saves the messages in an archive to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Start the export yourself. It needs an email archive.
+    sources:
+      - url: https://docs.aws.amazon.com/ses/latest/dg/eb-archiving.html
+        quote: export matching messages to an S3 bucket
+        checked: 2026-12-25
+
+  - mechanism: mail_manager_logs
+    summary: Mail Manager writes logs of the email it handled.
+    to: [aws_kinesis_firehose_delivery_stream, aws_s3_bucket, "aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Set up log delivery for the Mail Manager resource.
+    sources:
+      - url: https://docs.aws.amazon.com/ses/latest/dg/eb-logging.html
+        quote: "Mail Manager delivers logs using the Amazon CloudWatch Logs service and the logs can be delivered to any of the following destinations: CloudWatch Logs, Amazon S3, or Amazon Data Firehose."
+        checked: 2026-12-25
+
+  - mechanism: sending_metrics
+    summary: SES sends metrics about your sending to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/ses/latest/dg/reputationdashboard-cloudwatch-alarm.html
+        quote: Amazon SES automatically publishes a series of reputation-related metrics to Amazon CloudWatch.
+        checked: 2026-12-25
+
+  - mechanism: bulk_import
+    summary: SES loads a list of contacts or blocked addresses from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Start the import yourself. SES reads the file once and does not follow later changes.
+    sources:
+      - url: https://docs.aws.amazon.com/ses/latest/dg/sending-email-list-management.html
+        quote: To add many contacts at once, upload them to an Amazon S3 object, and then use the CreateImportJob operation in the SES API v2.
+        checked: 2026-12-25
+
+  - mechanism: database_email
+    summary: The database sends email through the SMTP endpoint of SES.
+    from:
+      - {service: aws_db_instance, when: {engine: [oracle, sqlserver]}}
+    maybe_also: []
+    covers_ends_because: Database Mail in SQL Server sends through an SMTP server that you name, and SES offers one.
+    purpose: [request, event, log_or_export]
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - The database needs SMTP credentials for SES and a way to reach its endpoint. Use port 587, because AWS blocks port 25 by default.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Oracle.Concepts.ONA.html
+        quote: You can adapt the following tasks for UTL_SMTP, which enables you to send emails over SSL/TLS (including Amazon Simple Email Service).
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/SQLServer.DBMail.html
+        quote: You can use Database Mail to send email messages to users from your Amazon RDS on SQL Server database instance.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/SQLServer.DBMail.html
+        quote: The messages can contain files and query results.
+        checked: 2026-12-25
+
+  - mechanism: dns_records
+    summary: SES creates the DNS records that prove a domain is yours.
+    to: [aws_route53_record]
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only when Route 53 holds the DNS records of the domain.
+    sources:
+      - url: https://docs.aws.amazon.com/ses/latest/dg/send-email-authentication-dkim-easy.html
+        quote: If you use Route 53 as your DNS provider, Amazon SES can automatically create the appropriate records for you.
+        checked: 2026-12-25
+
+  - mechanism: incoming_password
+    summary: Mail Manager checks the password of a sender against a secret.
+    to: [aws_secretsmanager_secret]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for an endpoint that asks senders to sign in.
+    sources:
+      - url: https://docs.aws.amazon.com/ses/latest/dg/eb-ingress-auth.html
+        quote: You can store the password in AWS Secrets Manager or provide a Mail Manager-managed SMTP password.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: SES uses your key to encrypt an email archive.
+    to: [aws_kms_key]
+    covers_ends_because: Customer managed keys are KMS keys, and the page has the steps to create one.
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose your own key when you create the archive. Otherwise AWS uses one of its own.
+    sources:
+      - url: https://docs.aws.amazon.com/ses/latest/dg/encryption-rest.html
+        quote: SES supports the use of symmetric customer managed keys that you create, own, and manage.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to SES.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/ses/latest/dg/logging-using-cloudtrail.html
+        quote: CloudTrail captures API calls for SES as events.
+        checked: 2026-12-25
+
+inbound_survey:
+  checked: 2026-12-25
+  found: [bulk_import, database_email]
+  sources:
+    - url: https://docs.aws.amazon.com/ses/latest/dg/sending-email-list-management.html
+      quote: You can import your existing contact lists to SES using the CreateImportJob API.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/ses/latest/dg/Welcome.html
+      quote: Amazon SES integrates seamlessly with other AWS products.
+      checked: 2026-12-25

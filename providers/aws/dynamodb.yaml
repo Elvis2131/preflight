@@ -12,11 +12,24 @@ capabilities:
     source_attribute: server_side_encryption.enabled
     on_absent: not_assessable
     # PC-164 / ADR-008 §1: the reverse mapping the generator emits a canvas-stated
-    # server_side_encryption value through. Absence is left not_assessable: the at-rest
-    # default for a table with no server_side_encryption block was not checked against
-    # AWS documentation this pass, so it is not asserted.
+    # server_side_encryption value through. It chooses the key and nothing else: see always_encrypted.
 capability_level: CONFIGURATION
 
 # PC-178. Observed by a probe against the pinned Floci; see validate/locallab/probe/coverage.json.
 # Probe: real traffic flows through Floci (validate/locallab/probe).
 local_coverage: real_backend
+
+# server_side_encryption with enabled = false means the key AWS owns, not a table in plain text. Which key is used is
+# another question, and this does not answer it.
+always_encrypted:
+  url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/encryption.usagenotes.html
+  quote: Server-side encryption at rest is enabled on all DynamoDB table data and cannot be disabled.
+  checked: 2026-12-25
+
+zone_spread:
+  always: true
+  citation: >-
+    Amazon DynamoDB Developer Guide, "Resilience and disaster recovery in Amazon DynamoDB": "All of your data
+    is stored on solid-state disks (SSDs) and is automatically replicated across multiple Availability Zones
+    in an AWS Region". docs.aws.amazon.com/amazondynamodb/latest/developerguide/disaster-recovery-resiliency.html
+    (fetched 2026-12-25).

@@ -1,0 +1,70 @@
+/* Everything that can be pressed is one kind of button, in two sizes. The numbers are tokens in theme.css. No other file
+   says how high a button is or what padding it has. canvas/e2e/43 measures every screen.
+
+   A button is of the regular size by itself, and small in the places listed below. A class says what it is for:
+     primary-action   the one thing to do here, at most one in a panel
+     danger-action    it removes something
+     quiet-action     one of many in a card or a list
+     icon-action      only a sign, on a square; it always has an aria-label
+     row-action       a whole row that is pressed; its text may take more lines
+     button-link      an <a> that looks like a button (PageLink.tsx for a page that opens in a new tab)
+   A <summary> is a small quiet button with a chevron. button-row puts buttons next to each other. */
+
+:root, .configuration-actions, .lab-save, .journey-choice, .ask-port, .flow-trace-ends {
+  --button-height: var(--button-regular-height); --button-padding: var(--button-regular-padding); --button-text: var(--button-regular-text);
+}
+/* Panels, cards, lists, and what lies on the drawing. The rows named above have a field in them, which is as high as a
+   regular button. */
+.service-library, .inspector-panel, .workload-drawer, .test-results, .analyze-page, .report-view, .connection-picker,
+.local-run-panel, .local-toast, .settings-dialog section, .endpoint-dialog-body, .traffic-player, .canvas-stage > :not(.canvas-empty), summary {
+  --button-height: var(--button-small-height); --button-padding: var(--button-small-padding); --button-text: var(--button-small-text);
+}
+
+:where(button, summary, .button-link, .row-action, .react-flow__attribution a) {
+  box-sizing: border-box; display: inline-block; position: relative; flex: none; width: fit-content; height: fit-content; max-width: 100%; margin: 0; padding: var(--button-padding);
+  overflow: hidden; border: 1px solid var(--line-strong); border-radius: var(--button-radius); background: var(--surface); color: var(--ink);
+  font: inherit; font-size: var(--button-text); font-weight: 500; line-height: 18px; letter-spacing: normal; text-align: center; text-decoration: none; text-overflow: ellipsis;
+  white-space: nowrap; vertical-align: middle; cursor: pointer; transition: border-color 140ms ease, background 140ms ease, box-shadow 140ms ease;
+}
+:where(button, summary, .button-link, .row-action, .react-flow__attribution a):hover:not(:disabled, [aria-disabled="true"]) { border-color: var(--subtle); box-shadow: 0 2px 6px #18203314; }
+:where(button, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:is(button:disabled, [aria-disabled="true"]) { opacity: .5; cursor: not-allowed; }
+
+.primary-action { border-color: var(--strong-surface); background: var(--strong-surface); color: var(--on-accent); font-weight: 600; }
+.primary-action:hover:not(:disabled, [aria-disabled="true"]) { border-color: var(--strong-surface); box-shadow: 0 2px 8px #18203340; }
+.danger-action { color: var(--danger-ink); }
+.quiet-action, summary { border-color: transparent; background: var(--button-quiet); }
+.icon-action { display: inline-grid; place-items: center; flex: none; width: var(--button-height); height: var(--button-height); padding: 0; font-size: 16px; }
+.row-action { display: block; width: 100%; padding: var(--button-regular-padding); overflow: visible; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+
+/* The browser draws this one itself. */
+input[type="file"]::file-selector-button { margin: 0 8px 0 0; padding: var(--button-regular-padding); border: 1px solid var(--line-strong); border-radius: var(--button-radius); background: var(--surface); color: var(--ink); font: inherit; font-weight: 500; cursor: pointer; }
+
+/* What is on, chosen, or here now. */
+button:is([aria-pressed="true"], [aria-selected="true"], [aria-current]) { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }
+
+summary { list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: ""; display: inline-block; flex: none; width: 5px; height: 5px; margin: 0 8px 2px 1px; border: solid; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+details[open] > summary { margin-bottom: 8px; }
+details[open] > summary::before { transform: rotate(45deg); }
+:is(.button-link, .react-flow__attribution a)[target="_blank"]::after { content: "↗\FE0E" / ""; margin-left: 5px; }
+
+/* Buttons next to each other: one row that wraps. What a fold in it holds opens under the row, so that no button moves. */
+.button-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--button-space); }
+.button-row > details { display: contents; }
+.button-row > details > summary { margin: 0; }
+.button-row > details::details-content { order: 1; flex-basis: 100%; min-width: 0; }
+.button-row > details:not([open])::details-content { display: none; }
+
+[role^="menuitem"] { display: flex; justify-content: space-between; width: 100%; border-color: transparent; background: transparent; }
+[role^="menuitem"]:is(:hover, :focus-visible):not([aria-disabled]) { background: var(--accent-soft); }
+
+/* React Flow's own buttons and its credit */
+.react-flow .react-flow__controls { flex-direction: row; gap: var(--button-space); box-shadow: none; }
+.react-flow .react-flow__controls .react-flow__controls-button { display: grid; place-items: center; width: var(--button-height); height: var(--button-height); padding: 0; border: 1px solid var(--line-strong); }
+.react-flow { --xy-controls-button-background-color: var(--surface); --xy-controls-button-background-color-hover: var(--button-quiet); --xy-controls-button-color: var(--ink); --xy-controls-button-color-hover: var(--ink); }
+.react-flow .react-flow__attribution a { border-color: var(--line); color: var(--muted); font-size: 11px; }
+
+/* A choice with a box to tick is pressed on its words too. */
+:where(label:has(> :is(input[type="checkbox"], input[type="radio"]))) { display: inline-flex; align-items: center; gap: 8px; box-sizing: border-box; min-height: 28px; cursor: pointer; }

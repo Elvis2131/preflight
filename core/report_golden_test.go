@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"preflight/core"
+	"preflight/providers/catalogue"
 )
 
 // goldenReportGraphSVG is the report diagram the golden fixtures use: a FIXED placeholder, the
@@ -24,17 +25,36 @@ import (
 // everywhere, plus byte-for-byte where the checked-in fixture applies.
 const goldenReportGraphPlaceholder = `<svg xmlns="http://www.w3.org/2000/svg"><title>golden report diagram placeholder: the real diagram is checked in render/ (structure and determinism in any environment, bytes where the fixture applies)</title></svg>`
 
+// realServices is the catalogue the server answers with. A test that compares bytes with a generated fixture uses it.
+func realServices(t *testing.T) core.ServiceCatalogue {
+	t.Helper()
+	cat, err := catalogue.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cat
+}
+
 func goldenReportGraphSVG(t *testing.T, _ *core.IR) string {
 	t.Helper()
 	return goldenReportGraphPlaceholder
 }
 
+// goldenReportFindings is every finding cmd/gen-golden-fixtures puts in the report.
+func goldenReportFindings(t *testing.T, ir *core.IR, cat core.ServiceCatalogue, workload core.Workload) []core.Finding {
+	t.Helper()
+	findings := append(core.BuildFindings(ir, cat, workload), core.BuildResourcesNotCheckedFindings(realGolden(t).NotChecked())...)
+	findings = append(findings, core.LoadFindingsFor(ir, cat, workload)...)
+	return append(findings, core.ReviewConnections(ir, cat, workload, nil).Findings()...)
+}
+
 func TestGoldenReport_ByteIdentical(t *testing.T) {
 	ir := realGoldenIR(t)
 	workload := loadGoldenWorkload(t)
-	findings := core.BuildFindings(ir, workload)
+	cat := realServices(t)
+	findings := goldenReportFindings(t, ir, cat, workload)
 	scorecard := core.BuildScorecard(findings, 1)
-	report := core.BuildReport("golden", 1, goldenReportGraphSVG(t, ir), ir, workload, findings, scorecard, nil, core.PriceTable{}, nil)
+	report := core.BuildReport("golden", 1, goldenReportGraphSVG(t, ir), ir, cat, workload, findings, scorecard, nil, core.PriceTable{}, nil)
 
 	got, err := json.MarshalIndent(report, "", "  ")
 	if err != nil {
@@ -60,9 +80,10 @@ func TestGoldenReport_ByteIdentical(t *testing.T) {
 func TestGoldenReport_ByteIdentical_NegativeControl(t *testing.T) {
 	ir := realGoldenIR(t)
 	workload := loadGoldenWorkload(t)
-	findings := core.BuildFindings(ir, workload)
+	cat := realServices(t)
+	findings := goldenReportFindings(t, ir, cat, workload)
 	scorecard := core.BuildScorecard(findings, 1)
-	report := core.BuildReport("deliberately-different-session-id", 1, goldenReportGraphSVG(t, ir), ir, workload, findings, scorecard, nil, core.PriceTable{}, nil)
+	report := core.BuildReport("deliberately-different-session-id", 1, goldenReportGraphSVG(t, ir), ir, cat, workload, findings, scorecard, nil, core.PriceTable{}, nil)
 
 	got, err := json.MarshalIndent(report, "", "  ")
 	if err != nil {

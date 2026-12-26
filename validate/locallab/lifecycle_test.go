@@ -3,6 +3,7 @@ package locallab
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -545,5 +546,33 @@ func TestLab_Live_GoldenTemplates(t *testing.T) {
 				t.Errorf("container %s still exists after Down", ContainerName(l.RunID))
 			}
 		})
+	}
+}
+
+// noTofu is a machine without OpenTofu: the command never starts, so there is no output to show.
+type noTofu struct{ fakeRunner }
+
+func (r *noTofu) Run(ctx context.Context, dir string, env []string, stdout io.Writer, name string, args ...string) error {
+	if name == "tofu" {
+		return ExecRunner{}.Run(ctx, "", env, stdout, "tofu-that-is-not-installed", args...)
+	}
+	return r.fakeRunner.Run(ctx, dir, env, stdout, name, args...)
+}
+
+func TestUp_WithoutOpenTofu_SaysThatItIsMissing(t *testing.T) {
+	l, events := newTestLab(t, &fakeRunner{}, fakeFloci(t, validate.FlociVersion(), "000000000000"))
+	l.Runner = &noTofu{}
+	if _, err := l.Up(context.Background(), testBundle(s3Bundle)); err == nil {
+		t.Fatal("want an error")
+	}
+	last := (*events)[len(*events)-1]
+	if last.Error == nil || last.Error.Code != CodeTofuMissing || !strings.Contains(last.Error.Detail, "not found") {
+		t.Errorf("last event = %+v; want %s and a reason", last.Error, CodeTofuMissing)
+	}
+}
+
+func TestStderrOf_IsNeverEmpty(t *testing.T) {
+	if got := stderrOf(&CommandError{Name: "tofu", Err: errors.New("exit status 1"), Stderr: " \n"}); got != "tofu: exit status 1" {
+		t.Errorf("got %q", got)
 	}
 }

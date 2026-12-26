@@ -1,0 +1,16 @@
+# Amazon Neptune -> managed_database, for its network only. User Guide (fetched 2026-12-26), "Securing your Amazon Neptune
+# database with Amazon VPC": "An Amazon Neptune DB cluster can only be created in an Amazon Virtual Private Cloud (Amazon
+# VPC), and its endpoints are accessible within that VPC". "Set up the Amazon VPC": "The VPC must have a VPC security group
+# to allows access to your DB cluster."
+#
+# The same pages say it can also have a public endpoint. Terraform states that on an instance, so it stays unknown here.
+resource_type: aws_neptune_cluster
+node_type: managed_database
+capability_level: REQUEST_SIMULATION
+local_coverage_unprobed: no probe has asked the local lab for a Neptune cluster
+
+unresolved_matters:
+  - attribute: neptune_subnet_group_name
+    affects: placement
+  - attribute: vpc_security_group_ids
+    affects: security_groups

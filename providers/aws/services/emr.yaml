@@ -1,0 +1,256 @@
+# Amazon EMR: a cluster of servers that runs your Spark, Hive, Flink or Hadoop programs. Your programs can call anything,
+# so there is no outbound survey, and other programs can send work to the cluster, so there is no inbound one.
+id: aws_emr_cluster
+
+runs_customer_code:
+  answer: jobs
+  conditions:
+    - The role of the cluster needs permission. The cluster runs in your VPC, so the store must be reachable from its subnet.
+  sources:
+    - url: https://docs.aws.amazon.com/emr/latest/ManagementGuide/emr-overview.html
+      quote: Submitting jobs directly to applications
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/emr/latest/ManagementGuide/emr-work-with-steps.html
+      quote: To submit work, you can add steps, or you can interactively submit Hadoop jobs to the primary node.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: tcp
+    conditions:
+      - The security group of the cluster must let the caller in. The port depends on the program that answers.
+    sources:
+      - url: https://docs.aws.amazon.com/emr/latest/ManagementGuide/emr-overview.html
+        quote: connect to the primary node and other nodes as required using SSH, and use the interfaces that the installed applications provide
+        checked: 2026-12-25
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to add steps or start jobs.
+    sources:
+      - url: https://docs.aws.amazon.com/emr/latest/ManagementGuide/emr-work-with-steps.html
+        quote: To submit work, you can add steps, or you can interactively submit Hadoop jobs to the primary node.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/emr/latest/ManagementGuide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for AWS EMR as events.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: data_read
+    summary: Programs on the cluster read data from the store.
+    from:
+      - aws_dynamodb_table
+      - aws_kinesis_stream
+      - aws_redshift_cluster
+      - aws_s3_bucket
+    maybe_also: []
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - The role of the cluster needs permission to use the store.
+    sources:
+      - url: https://docs.aws.amazon.com/emr/latest/ManagementGuide/emr-what-is-emr.html
+        quote: Amazon EMR also lets you transform and move large amounts of data into and out of other AWS data stores and databases, such as Amazon Simple Storage Service (Amazon S3) and Amazon DynamoDB.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-spark-redshift.html
+        quote: Using Amazon Redshift integration for Apache Spark with Amazon EMR
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-kinesis.html
+        quote: Amazon EMR clusters can read and process Amazon Kinesis streams directly, using familiar tools in the Hadoop ecosystem such as Hive, Pig, MapReduce, the Hadoop Streaming API, and Cascading.
+        checked: 2026-12-25
+
+  - mechanism: kafka_topic_read
+    summary: A streaming program on EMR reads the topic.
+    from: [{service: aws_msk_cluster, when: any}]
+    maybe_also: []
+    purpose: [event, request, log_or_export]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Submit a program that reads the topic, for example with the Kafka connector of Flink or Spark.
+      - The security group of the Kafka cluster must let EMR in, and the sign-in must match what the cluster asks for.
+    sources: # the first page is about clusters, the other names Amazon MSK and is about EMR Serverless
+      - url: https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-flink.html
+        quote: "Additionally, Flink has connectors for third-party data sources, such as the following: Amazon Kinesis Data Streams Apache Kafka"
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/emr/latest/EMR-Serverless-UserGuide/jobs-spark-streaming-connectors.html
+        quote: facilitates Spark structured streaming applications to read data from and write data to self-managed Apache Kafka and Amazon Managed Streaming for Apache Kafka.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/emr/latest/EMR-Serverless-UserGuide/jobs-spark-streaming-connectors.html
+        quote: must have network connectivity to access the Kafka cluster. This is true regardless of whether your Kafka cluster is self-managed or if you use Amazon Managed Streaming for Apache Kafka.
+        checked: 2026-12-25
+
+  - mechanism: data_written
+    summary: Programs on the cluster write data to the store.
+    to:
+      - aws_dynamodb_table
+      - aws_redshift_cluster
+      - aws_s3_bucket
+    maybe_also: []
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - The role of the cluster needs permission to use the store.
+    sources:
+      - url: https://docs.aws.amazon.com/emr/latest/ManagementGuide/emr-what-is-emr.html
+        quote: Amazon EMR also lets you transform and move large amounts of data into and out of other AWS data stores and databases, such as Amazon Simple Storage Service (Amazon S3) and Amazon DynamoDB.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-spark-redshift.html
+        quote: Using Amazon Redshift integration for Apache Spark with Amazon EMR
+        checked: 2026-12-25
+
+  - mechanism: cluster_logs
+    summary: EMR copies the log files of the cluster to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose a bucket for logs when you create the cluster.
+    sources:
+      - url: https://docs.aws.amazon.com/emr/latest/ManagementGuide/emr-plan-debugging.html
+        quote: Amazon EMR releases 6.9.0 and later archive logs to Amazon S3 during cluster scale-down, so log files generated on the cluster persist even after the node is terminated.
+        checked: 2026-12-25
+
+  - mechanism: table_catalog
+    summary: Hive and Spark keep table definitions in the Glue Data Catalog.
+    to: [aws_glue_job]
+    from: [aws_glue_job]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn it on when you create the cluster.
+    sources:
+      - url: https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-hive-metastore-glue.html
+        quote: Using Amazon EMR release 5.8.0 or later, you can configure Hive to use the AWS Glue Data Catalog as its metastore.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-spark-glue.html
+        quote: Using Amazon EMR release 5.8.0 or later, you can configure Spark to use the AWS Glue Data Catalog as its Apache Hive metastore.
+        checked: 2026-12-25
+
+  - mechanism: table_catalog_in_database
+    summary: Hive keeps table definitions in a database of yours.
+    to:
+      - {service: aws_db_instance, when: {engine: [mysql]}}
+      - {service: aws_rds_cluster, when: any}
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Set the address and password of the database in the Hive settings.
+    conditions_for:
+      - ends: [aws_db_instance]
+        conditions:
+          - The database must run MySQL.
+    sources:
+      - url: https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-hive-metastore-external.html
+        quote: you override the default configuration values for the metastore in Hive to specify the external database location, either on an Amazon RDS MySQL instance or an Amazon Aurora PostgreSQLinstance
+        checked: 2026-12-25
+
+  - mechanism: image_pull
+    summary: Programs run in container images that the cluster pulls.
+    to: [aws_ecr_repository]
+    covers_ends_because: Amazon ECR is Amazon Elastic Container Registry.
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The role of the cluster needs permission to pull.
+    sources:
+      - url: https://docs.aws.amazon.com/emr/latest/ManagementGuide/emr-plan-docker.html
+        quote: For Amazon EMR we recommend that you use Amazon ECR, which is a fully managed Docker container registry
+        checked: 2026-12-25
+
+  - mechanism: table_permissions
+    summary: Lake Formation decides which tables a job may read.
+    to: [aws_service:lake-formation]
+    purpose: [request, administration]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Only if you turn it on for the cluster.
+    sources:
+      - url: https://docs.aws.amazon.com/emr/latest/ManagementGuide/emr-lake-formation.html
+        quote: Integrate Amazon EMR with AWS Lake Formation
+        checked: 2026-12-25
+
+  - mechanism: node_storage
+    summary: The servers of the cluster keep temporary data on EBS volumes.
+    to: [aws_service:elastic-block-store]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The volumes are deleted with the cluster.
+    sources:
+      - url: https://docs.aws.amazon.com/emr/latest/ManagementGuide/emr-plan-storage.html
+        quote: "Amazon EBS volumes attached to Amazon EMR clusters are ephemeral: the volumes are deleted upon cluster and instance termination"
+        checked: 2026-12-25
+
+  - mechanism: secret_settings
+    summary: EMR reads secret settings from Secrets Manager.
+    to: [aws_secretsmanager_secret]
+    from: [aws_secretsmanager_secret]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Put the name of the secret in the settings.
+    sources:
+      - url: https://docs.aws.amazon.com/emr/latest/ReleaseGuide/storing-sensitive-data.html
+        quote: Amazon EMR integrates with AWS Secrets Manager so that you can store your data in Secrets Manager and use the secret ARN in your configurations.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: EMR encrypts data and volumes with a KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the key in a security configuration.
+    sources:
+      - url: https://docs.aws.amazon.com/emr/latest/ManagementGuide/emr-data-encryption-options.html
+        quote: you can use a security configuration option to encrypt EBS root device and storage volumes when you specify AWS KMS as your key provider
+        checked: 2026-12-25
+
+  - mechanism: cluster_events
+    summary: EMR sends an event when a cluster or step changes state.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-emr.html
+        quote: Amazon EMR sends service events directly to EventBridge.
+        checked: 2026-12-25
+
+  - mechanism: cluster_metrics
+    summary: EMR sends metrics to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/emr/latest/ManagementGuide/UsingEMR_ViewingMetrics.html
+        quote: Metrics are updated every five minutes and automatically collected and pushed to CloudWatch for every Amazon EMR cluster.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to EMR.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/emr/latest/ManagementGuide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for AWS EMR as events.
+        checked: 2026-12-25

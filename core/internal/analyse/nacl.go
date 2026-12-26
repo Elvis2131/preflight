@@ -117,6 +117,7 @@ func EvaluateNACLDirectional(profile NACLProfile, direction, cidr, protocol stri
 		return ni < nj
 	})
 
+	way := directionWord(direction)
 	for i := range directional {
 		rule := directional[i]
 		if !naclProtocolMatches(rule, protocol) || !naclPortMatches(rule, port) {
@@ -125,15 +126,15 @@ func EvaluateNACLDirectional(profile NACLProfile, direction, cidr, protocol stri
 		match, ambiguous := cidrMatch(rule.CIDR, cidr)
 		if ambiguous {
 			return NACLDecision{Allowed: false, NotAssessable: true, NACLID: profile.NACLID, MatchedRuleNumber: ruleNumberLabel(rule.Number),
-				Reason: "not_assessable: CIDR partially overlaps rule " + ruleNumberLabel(rule.Number) + "'s range without being fully contained — cannot determine whether the real address is covered"}
+				Reason: "only part of the address range is covered by " + way + " network ACL rule " + ruleNumberLabel(rule.Number) + ", so whether the real address is covered is not known"}
 		}
 		if !match {
 			continue
 		}
-		reason := "rule " + ruleNumberLabel(rule.Number) + " (" + allowDenyLabel(rule.Allow) + ") matched"
+		reason := way + " network ACL rule " + ruleNumberLabel(rule.Number) + " " + allowDenyLabel(rule.Allow) + " it"
 		return NACLDecision{Allowed: rule.Allow, NACLID: profile.NACLID, MatchedRuleNumber: ruleNumberLabel(rule.Number), Reason: reason}
 	}
-	return NACLDecision{Allowed: false, NACLID: profile.NACLID, MatchedRuleNumber: "", Reason: "no rule matched at all, not even a catch-all — denied per AWS's own default-deny behavior"}
+	return NACLDecision{Allowed: false, NACLID: profile.NACLID, MatchedRuleNumber: "", Reason: "no " + way + " network ACL rule matches, so it is denied"}
 }
 
 func ruleNumberLabel(n int) string {
@@ -143,11 +144,19 @@ func ruleNumberLabel(n int) string {
 	return itoa(n)
 }
 
+// directionWord is a rule's direction in the words the AWS console uses.
+func directionWord(direction string) string {
+	if direction == "egress" {
+		return "outbound"
+	}
+	return "inbound"
+}
+
 func allowDenyLabel(allow bool) string {
 	if allow {
-		return "ALLOW"
+		return "allows"
 	}
-	return "DENY"
+	return "denies"
 }
 
 // itoa avoids importing strconv for one call site's single int-to-string need in this
@@ -201,22 +210,37 @@ func EvaluateNACLConnection(source, dest NACLProfile, sourceCIDR, destCIDR, prot
 	return retOut.Allowed && retIn.Allowed, forward, returnLeg
 }
 
+// systemPorts are the narrower ranges from which some callers pick the port an answer comes back on: "Many Linux kernels
+// (including the Amazon Linux kernel) use ports 32768-61000", "Windows operating systems through Windows Server 2003 use
+// ports 1025-5000", "Windows Server 2008 and later versions use ports 49152-65535" (VPC User Guide, "Custom network ACLs",
+// docs.aws.amazon.com/vpc/latest/userguide/custom-network-acl.html, fetched 2026-12-25).
+var systemPorts = [][2]int{{32768, 61000}, {49152, 65535}, {1025, 5000}}
+
+// evaluateNACLEphemeral checks an answer can come back on the ports from-to. Both ends open counts as all of it: a rule
+// that closes single ports in between does not stop a connection. Rules that open only what one kind of caller uses decide
+// nothing, because the design does not say which system the caller runs.
 func evaluateNACLEphemeral(profile NACLProfile, direction, cidr, protocol string, from, to int, label string) NACLDecision {
-	// The return leg is checked against the FULL ephemeral range (a real client can
-	// use any port in it) — checked at both ends of the range plus the midpoint as a
-	// pragmatic proxy for "the whole range must be covered by one matching rule,"
-	// honest about what it verifies rather than iterating 64511 individual ports.
-	d := EvaluateNACLDirectional(profile, direction, cidr, protocol, from)
-	d.EphemeralPortsUsed = label
-	if !d.Allowed {
+	at := func(port int) NACLDecision {
+		d := EvaluateNACLDirectional(profile, direction, cidr, protocol, port)
+		d.EphemeralPortsUsed = label
 		return d
 	}
-	d2 := EvaluateNACLDirectional(profile, direction, cidr, protocol, to)
-	if !d2.Allowed {
-		d2.EphemeralPortsUsed = label
-		return d2
+	first, last := at(from), at(to)
+	if first.Allowed && last.Allowed {
+		return first
 	}
-	return d
+	refused := first
+	if first.Allowed {
+		refused = last
+	}
+	mayPass := func(port int) bool { d := at(port); return d.Allowed || d.NotAssessable }
+	for _, r := range systemPorts {
+		if !refused.NotAssessable && r[0] >= from && r[1] <= to && mayPass(r[0]) && mayPass(r[1]) {
+			refused.NotAssessable = true
+			refused.Reason = "the " + directionWord(direction) + " network ACL rules let an answer through on only a part of the ports " + label + ", and which of them the caller uses is not known"
+		}
+	}
+	return refused
 }
 
 func rangeLabel(from, to int) string {

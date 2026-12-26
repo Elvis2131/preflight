@@ -1,0 +1,38 @@
+# AWS End User Messaging Push, which used to be a part of Amazon Pinpoint: it sends notifications to mobile
+# applications. No surveys: nobody read every page of it.
+id: aws_service:end-user-messaging-push
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/push-notifications/latest/userguide/what-is-service.html
+      quote: With AWS End User Messaging Push, you can engage users of your apps by sending push notifications through a push notification channel.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to send messages for the application.
+    sources:
+      - url: https://docs.aws.amazon.com/pinpoint/latest/apireference/apps-application-id-messages.html
+        quote: The message can be a push notification for users of your mobile app
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/push-notifications/latest/userguide/vpc-interface-endpoints.html
+        quote: AWS End User Messaging Push supports making calls to all of its API actions through the interface endpoint.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: service_metrics
+    summary: You see metrics about messages in CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/push-notifications/latest/userguide/monitoring-cloudwatch.html
+        quote: You can monitor AWS End User Messaging Push using CloudWatch, which collects raw data and processes it into readable, near real-time metrics.
+        checked: 2026-12-25

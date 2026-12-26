@@ -6,10 +6,10 @@ package core_test
 
 import (
 	"reflect"
-	"strings"
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 // buildFlowTestIR mirrors core/trace_test.go's own two-subnet fixture: app (compute,
@@ -81,13 +81,13 @@ func buildFlowTestIR(allowSG, allowNACL bool) *core.IR {
 		{ID: "e9", Type: core.EdgeTypeDependsOn, From: "subnetA", To: "naclA", Resolution: core.ResolutionKnown, Provenance: prov},
 		{ID: "e10", Type: core.EdgeTypeDependsOn, From: "subnetB", To: "naclB", Resolution: core.ResolutionKnown, Provenance: prov},
 	}
-	return &core.IR{SchemaVersion: "1.2.0", VersionNumber: 1, VersionHash: "h", Nodes: nodes, Edges: edges}
+	return inOneVPC(&core.IR{SchemaVersion: "1.2.0", VersionNumber: 1, VersionHash: "h", Nodes: nodes, Edges: edges}, "subnetA", "subnetB")
 }
 
 func TestComputeJourneyFlow_FullyFlows(t *testing.T) {
 	ir := buildFlowTestIR(true, true)
 	j := core.DeclaredJourney{ID: "j1", Path: []string{"app", "db"}, Protocol: "tcp", Port: 5432}
-	flow := core.ComputeJourneyFlow(ir, j, nil)
+	flow := openservices.ComputeJourneyFlow(ir, j, nil)
 	if !flow.Flows {
 		t.Fatalf("got Flows=false, want true: %+v", flow)
 	}
@@ -102,24 +102,24 @@ func TestComputeJourneyFlow_FullyFlows(t *testing.T) {
 func TestComputeJourneyFlow_BlockedBySG_CitesTraceStep(t *testing.T) {
 	ir := buildFlowTestIR(false, true) // SG denies, NACL allows
 	j := core.DeclaredJourney{ID: "j1", Path: []string{"app", "db"}, Protocol: "tcp", Port: 5432}
-	flow := core.ComputeJourneyFlow(ir, j, nil)
+	flow := openservices.ComputeJourneyFlow(ir, j, nil)
 	if flow.Flows {
 		t.Fatal("got Flows=true, want false (SG denies this port)")
 	}
-	if !strings.Contains(flow.BlockedReason, "sg_dest_ingress") {
-		t.Errorf("BlockedReason = %q, want it to cite the sg_dest_ingress trace step", flow.BlockedReason)
+	if want := "Blocked at db: no inbound security group rule allows it"; flow.BlockedReason != want || stoppedStep(flow) != "sg_dest_ingress" {
+		t.Errorf("got %+v, want %q at the sg_dest_ingress trace step", flow, want)
 	}
 }
 
 func TestComputeJourneyFlow_BlockedByNACL_CitesTraceStep(t *testing.T) {
 	ir := buildFlowTestIR(true, false) // SG allows, NACL denies
 	j := core.DeclaredJourney{ID: "j1", Path: []string{"app", "db"}, Protocol: "tcp", Port: 5432}
-	flow := core.ComputeJourneyFlow(ir, j, nil)
+	flow := openservices.ComputeJourneyFlow(ir, j, nil)
 	if flow.Flows {
 		t.Fatal("got Flows=true, want false (dest NACL denies)")
 	}
-	if !strings.Contains(flow.BlockedReason, "nacl_dest_ingress") {
-		t.Errorf("BlockedReason = %q, want it to cite the nacl_dest_ingress trace step", flow.BlockedReason)
+	if want := "Blocked at naclB: inbound network ACL rule * denies it"; flow.BlockedReason != want || stoppedStep(flow) != "nacl_dest_ingress" {
+		t.Errorf("got %+v, want %q at the nacl_dest_ingress trace step", flow, want)
 	}
 }
 
@@ -129,7 +129,7 @@ func TestComputeJourneyFlow_StopsUnderFault(t *testing.T) {
 	ir := buildFlowTestIR(true, true)
 	j := core.DeclaredJourney{ID: "j1", Path: []string{"app", "db"}, Protocol: "tcp", Port: 5432}
 	killed := map[string]bool{"db": true} // e.g. db's own AZ/subnet was killed
-	flow := core.ComputeJourneyFlow(ir, j, killed)
+	flow := openservices.ComputeJourneyFlow(ir, j, killed)
 	if flow.Flows {
 		t.Fatal("got Flows=true, want false (db is in the killed set)")
 	}
@@ -142,14 +142,17 @@ func TestComputeJourneyFlow_StopsUnderFault(t *testing.T) {
 }
 
 func TestComputeJourneyFlow_InternetSentinel(t *testing.T) {
-	ir := buildFlowTestIR(true, true)
+	ir := openToInternet(buildFlowTestIR(true, true), "db", "rtB") // so the security group is what decides
 	j := core.DeclaredJourney{ID: "j1", Path: []string{core.JourneyInternetSentinel, "db"}, Protocol: "tcp", Port: 5432}
-	flow := core.ComputeJourneyFlow(ir, j, nil)
+	flow := openservices.ComputeJourneyFlow(ir, j, nil)
 	// db's SG only allows 10.0.1.0/24 (subnetA's own range) — an internet source
 	// (0.0.0.0/0) does not match a CIDR-restricted rule, so this must NOT silently
 	// flow; the real, honest result here is a deny/not_assessable, never a guess.
 	if flow.Flows {
 		t.Fatalf("got Flows=true — an internet source should not match a rule restricted to 10.0.1.0/24, got %+v", flow)
+	}
+	if stoppedStep(flow) != "sg_dest_ingress" {
+		t.Errorf("got %+v, want the security group to be what stops it", flow)
 	}
 }
 
@@ -176,7 +179,7 @@ func TestComputeJourneyFlow_RealAZLossViaContainmentBlastRadius(t *testing.T) {
 	}
 
 	j := core.DeclaredJourney{ID: "j1", Path: []string{"app", "db"}, Protocol: "tcp", Port: 5432}
-	flow := core.ComputeJourneyFlow(ir, j, killed)
+	flow := openservices.ComputeJourneyFlow(ir, j, killed)
 	if flow.Flows {
 		t.Fatal("got Flows=true, want false — db's own subnet was killed")
 	}
@@ -191,8 +194,8 @@ func TestComputeAllJourneyFlows_DeterministicOrder(t *testing.T) {
 		{ID: "j1", Path: []string{"app", "db"}, Protocol: "tcp", Port: 5432},
 		{ID: "j2", Path: []string{"app", "db"}, Protocol: "tcp", Port: 22},
 	}}
-	r1 := core.ComputeAllJourneyFlows(ir, workload, nil)
-	r2 := core.ComputeAllJourneyFlows(ir, workload, nil)
+	r1 := openservices.ComputeAllJourneyFlows(ir, workload, nil)
+	r2 := openservices.ComputeAllJourneyFlows(ir, workload, nil)
 	if len(r1) != 2 || r1[0].JourneyID != "j1" || r1[1].JourneyID != "j2" {
 		t.Fatalf("got %+v, want [j1, j2] in declared order", r1)
 	}

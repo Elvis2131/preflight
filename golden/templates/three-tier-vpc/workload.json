@@ -51,6 +51,17 @@
       "protocol": "tcp",
       "port": 5432,
       "criticality": "tier1"
+    },
+    {
+      "id": "cache",
+      "name": "App to cache",
+      "path": [
+        "aws_eks_cluster.app",
+        "aws_elasticache_replication_group.cache"
+      ],
+      "protocol": "tcp",
+      "port": 6379,
+      "criticality": "tier1"
     }
   ]
 }

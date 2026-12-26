@@ -1,0 +1,339 @@
+# Amazon EC2 Auto Scaling groups. The instances in the group run whatever the customer installs, so they can call
+# anything that accepts calls. What Auto Scaling does by itself, such as notifications when an instance starts or stops,
+# is marked as sent by the service. There is no inbound survey on purpose: a program on an instance can read data from
+# anywhere.
+id: aws_autoscaling_group
+
+runs_customer_code:
+  answer: true
+  conditions:
+    - The instances' role must allow the call if the other end is an AWS service.
+    - The instances' security groups and routes must let the connection out.
+  sources:
+    - url: https://docs.aws.amazon.com/autoscaling/ec2/userguide/what-is-amazon-ec2-auto-scaling.html
+      quote: You create collections of EC2 instances, called Auto Scaling groups.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/concepts.html
+      quote: An EC2 instance is a virtual server in the AWS Cloud.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: http
+    conditions:
+      - A program on the instances must listen on the port.
+      - The instances' security groups must let the caller in.
+      - The instances come and go, so callers normally go through a load balancer.
+    sources:
+      - url: https://docs.aws.amazon.com/autoscaling/ec2/userguide/what-is-amazon-ec2-auto-scaling.html
+        quote: You create collections of EC2 instances, called Auto Scaling groups.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/security-group-rules-reference.html
+        quote: The following inbound rules allow HTTP and HTTPS access from any IP address.
+        checked: 2026-12-25
+  - traffic: https
+    conditions:
+      - A program on the instances must listen on the port.
+      - The instances' security groups must let the caller in.
+      - The instances come and go, so callers normally go through a load balancer.
+    sources:
+      - url: https://docs.aws.amazon.com/autoscaling/ec2/userguide/what-is-amazon-ec2-auto-scaling.html
+        quote: You create collections of EC2 instances, called Auto Scaling groups.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/security-group-rules-reference.html
+        quote: The following inbound rules allow HTTP and HTTPS access from any IP address.
+        checked: 2026-12-25
+  - traffic: tcp
+    conditions:
+      - A program on the instances must listen on the port.
+      - The instances' security groups must let the caller in.
+      - The instances come and go, so callers normally go through a load balancer.
+    sources:
+      - url: https://docs.aws.amazon.com/autoscaling/ec2/userguide/what-is-amazon-ec2-auto-scaling.html
+        quote: You create collections of EC2 instances, called Auto Scaling groups.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/concepts.html
+        quote: A virtual firewall that allows you to specify the protocols, ports, and source IP ranges that can reach your instances, and the destination IP ranges to which your instances can connect.
+        checked: 2026-12-25
+  - traffic: udp
+    conditions:
+      - A program on the instances must listen on the port.
+      - The instances' security groups must let the caller in.
+      - The instances come and go, so callers normally go through a load balancer.
+    sources:
+      - url: https://docs.aws.amazon.com/autoscaling/ec2/userguide/what-is-amazon-ec2-auto-scaling.html
+        quote: You create collections of EC2 instances, called Auto Scaling groups.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/security-group-rules-reference.html
+        quote: If you've set up your EC2 instance as a DNS server, you must ensure that TCP and UDP traffic can reach your DNS server over port 53.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/autoscaling/ec2/userguide/logging-using-cloudtrail.html
+        quote: The calls captured include calls from the AWS Management Console and code calls to the Auto Scaling API operations.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: launch_notifications
+    summary: Auto Scaling sends a message to the topic when it starts or stops an instance.
+    to: [aws_sns_topic]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on notifications for the group and choose the topic.
+    sources:
+      - url: https://docs.aws.amazon.com/autoscaling/ec2/userguide/ec2-auto-scaling-sns-notifications.html
+        quote: Amazon SNS can notify you when your Auto Scaling group launches or terminates instances.
+        checked: 2026-12-25
+
+  - mechanism: lifecycle_hook
+    summary: Auto Scaling pauses a new or ending instance and tells the target, so that something else can act first.
+    to:
+      - aws_sns_topic
+      - aws_sqs_queue
+      - {service: aws_lambda_function, when: any}
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add a lifecycle hook to the group. The console offers EventBridge only, so set these targets with the command line or a template.
+      - The target must be in the same Region as the group.
+    conditions_for:
+      - ends: [aws_sns_topic, aws_sqs_queue]
+        conditions:
+          - Give the hook a role that lets Auto Scaling send there.
+    sources:
+      - url: https://docs.aws.amazon.com/autoscaling/ec2/userguide/adding-lifecycle-hooks.html
+        quote: To create a lifecycle hook that sends notifications directly to Amazon SNS, Amazon SQS, or AWS Lambda you can use the put-lifecycle-hook command, as shown in the examples in this topic.
+        checked: 2026-12-25
+
+  - mechanism: termination_policy_function
+    summary: Auto Scaling asks your function which instances may be stopped.
+    to:
+      - {service: aws_lambda_function, when: any}
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Set the function as the group's termination policy.
+    sources:
+      - url: https://docs.aws.amazon.com/autoscaling/ec2/userguide/lambda-custom-termination-policy.html
+        quote: you learn how to create a custom termination policy using an AWS Lambda function that Amazon EC2 Auto Scaling invokes in response to certain events
+        checked: 2026-12-25
+
+  - mechanism: group_events
+    summary: Auto Scaling sends an event to EventBridge when it starts or stops an instance, or a lifecycle hook waits.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the group, not about what your program does.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-autoscaling.html
+        quote: Auto Scaling sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: group_metrics
+    summary: The group and its instances send their metrics to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    covers_ends_because: The page is titled Monitor CloudWatch metrics for your Auto Scaling groups and instances.
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on group metrics for the group. Logs need the CloudWatch agent on the instances.
+    sources:
+      - url: https://docs.aws.amazon.com/autoscaling/ec2/userguide/ec2-auto-scaling-cloudwatch-monitoring.html
+        quote: Amazon EC2 Auto Scaling metrics that collect information about Auto Scaling groups are in the AWS/AutoScaling namespace.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/autoscaling/ec2/userguide/ec2-auto-scaling-cloudwatch-monitoring.html
+        quote: You can use these metrics to verify that your system is performing as expected.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls that administer the group.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/autoscaling/ec2/userguide/logging-using-cloudtrail.html
+        quote: CloudTrail captures API calls for Auto Scaling as events.
+        checked: 2026-12-25
+
+  - mechanism: volume_encryption_key
+    summary: New instances get volumes encrypted with your KMS key.
+    to: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The key's policy must allow the Auto Scaling role to use it.
+    sources:
+      - url: https://docs.aws.amazon.com/autoscaling/ec2/userguide/key-policy-requirements-EBS-encryption.html
+        quote: This topic describes how to set up the key policy that you need to launch Auto Scaling instances when you specify a customer managed key for Amazon EBS encryption.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/ebs/latest/userguide/ebs-encryption.html
+        quote: Amazon EBS encryption uses AWS KMS keys when creating encrypted volumes and snapshots.
+        checked: 2026-12-25
+
+  - mechanism: image_parameter
+    summary: Auto Scaling asks Parameter Store which machine image to start.
+    to: ["aws_service:systems-manager"]
+    purpose: [request, administration]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Name the parameter in the launch template.
+    sources:
+      - url: https://docs.aws.amazon.com/autoscaling/ec2/userguide/using-systems-manager-parameters.html
+        quote: With Systems Manager parameters, you can update your Auto Scaling groups to use new AMI IDs without needing to create new launch templates or new versions of launch templates each time an AMI ID changes.
+        checked: 2026-12-25
+
+  - mechanism: image_parameter_received
+    summary: Parameter Store tells Auto Scaling which machine image to start.
+    from: ["aws_service:systems-manager"]
+    purpose: [request, administration]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Name the parameter in the launch template.
+    sources:
+      - url: https://docs.aws.amazon.com/autoscaling/ec2/userguide/using-systems-manager-parameters.html
+        quote: With Systems Manager parameters, you can update your Auto Scaling groups to use new AMI IDs without needing to create new launch templates or new versions of launch templates each time an AMI ID changes.
+        checked: 2026-12-25
+
+  - mechanism: zonal_shift
+    summary: A zonal shift tells the group to stop starting instances in a failing zone.
+    from: ["aws_service:application-recovery-controller-arc"]
+    purpose: [administration, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on zonal shift for the group.
+    sources:
+      - url: https://docs.aws.amazon.com/autoscaling/ec2/userguide/ec2-auto-scaling-zonal-shift.html
+        quote: Zonal shift is a capability in the Amazon Application Recovery Controller (ARC).
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/autoscaling/ec2/userguide/ec2-auto-scaling-zonal-shift.html
+        quote: When you enable zonal shift for an Auto Scaling group, the group is registered with the ARC zonal shift service.
+        checked: 2026-12-25
+
+  - mechanism: object_download
+    summary: A program on the instances copies files from the bucket.
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - The instances' role must allow it.
+    sources:
+      - url: https://docs.aws.amazon.com/autoscaling/ec2/userguide/what-is-amazon-ec2-auto-scaling.html
+        quote: You create collections of EC2 instances, called Auto Scaling groups.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/AmazonS3.html
+        quote: You can copy files from Amazon S3 to your instance, copy files from your instance to Amazon S3, and copy files from one Amazon S3 location to another.
+        checked: 2026-12-25
+
+  - mechanism: shared_files
+    summary: The instances mount the file system and write files to it.
+    to: ["aws_service:elastic-file-system", "aws_service:fsx"]
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - Mount the file system when an instance starts.
+      - The file system's security group must let the instances in.
+    conditions_for:
+      - ends: [aws_service:elastic-file-system]
+        conditions:
+          - The instances must run Linux.
+    sources:
+      - url: https://docs.aws.amazon.com/autoscaling/ec2/userguide/what-is-amazon-ec2-auto-scaling.html
+        quote: You create collections of EC2 instances, called Auto Scaling groups.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/AmazonEFS.html
+        quote: You can use an EFS file system as a common data source for workloads and applications running on multiple instances.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/AmazonEFS.html
+        quote: Amazon EFS provides scalable file storage for use with Amazon EC2.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/storage_fsx.html
+        quote: You can use the new launch instance wizard to automatically attach the following types of Amazon FSx file systems to your Amazon EC2 instances at launch
+        checked: 2026-12-25
+
+  - mechanism: shared_files_received
+    summary: The instances mount the file system and read files from it.
+    from: ["aws_service:elastic-file-system", "aws_service:fsx"]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Mount the file system when an instance starts.
+      - The file system's security group must let the instances in.
+    conditions_for:
+      - ends: [aws_service:elastic-file-system]
+        conditions:
+          - The instances must run Linux.
+    sources:
+      - url: https://docs.aws.amazon.com/autoscaling/ec2/userguide/what-is-amazon-ec2-auto-scaling.html
+        quote: You create collections of EC2 instances, called Auto Scaling groups.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/AmazonEFS.html
+        quote: You can use an EFS file system as a common data source for workloads and applications running on multiple instances.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/AmazonEFS.html
+        quote: Amazon EFS provides scalable file storage for use with Amazon EC2.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/storage_fsx.html
+        quote: You can use the new launch instance wizard to automatically attach the following types of Amazon FSx file systems to your Amazon EC2 instances at launch
+        checked: 2026-12-25
+
+  - mechanism: block_storage
+    summary: The instances keep their disks on EBS volumes.
+    to: ["aws_service:elastic-block-store"]
+    from: ["aws_service:elastic-block-store"]
+    maybe_also: []
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Name the volumes in the launch template, and choose whether they are kept when an instance ends.
+    sources:
+      - url: https://docs.aws.amazon.com/autoscaling/ec2/userguide/what-is-amazon-ec2-auto-scaling.html
+        quote: You create collections of EC2 instances, called Auto Scaling groups.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/ebs/latest/userguide/what-is-ebs.html
+        quote: Amazon EBS volumes — These are storage volumes that you attach to Amazon EC2 instances.
+        checked: 2026-12-25
+
+  - mechanism: management_agent
+    summary: An agent on each instance asks Systems Manager for work and reports back.
+    to: ["aws_service:systems-manager"]
+    purpose: [administration, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The agent must be running and must reach Systems Manager over HTTPS.
+      - The instances' role must allow it.
+    sources:
+      - url: https://docs.aws.amazon.com/systems-manager/latest/userguide/ssm-agent.html
+        quote: The agent processes requests from the Systems Manager service in the AWS Cloud, and then runs them as specified in the request.
+        checked: 2026-12-25
+
+  - mechanism: managed_by_agent
+    summary: Systems Manager runs commands on the instances through the agent.
+    from: ["aws_service:systems-manager"]
+    purpose: [administration]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - The agent must be running and must reach Systems Manager over HTTPS.
+      - The instances' role must allow it.
+    sources:
+      - url: https://docs.aws.amazon.com/systems-manager/latest/userguide/ssm-agent.html
+        quote: SSM Agent makes it possible for Systems Manager to update, manage, and configure these resources.
+        checked: 2026-12-25

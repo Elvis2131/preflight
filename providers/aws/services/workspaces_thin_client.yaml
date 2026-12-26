@@ -1,0 +1,51 @@
+# Amazon WorkSpaces Thin Client: a small device on a desk that opens a desktop in the cloud, and the console to look
+# after many of them. AWS ends support for it on 31 March 2027. No surveys: nobody read every page of it.
+id: aws_service:workspaces-thin-client
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/workspaces-thin-client/latest/ag/what-is-thin-client.html
+      quote: administrators can create environments, manage devices, and set parameters for WorkSpaces Thin Client users within their network
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions:
+      - AWS takes no new Thin Client customers since 20 April 2026, and ends support on 31 March 2027.
+    sources:
+      - url: https://docs.aws.amazon.com/workspaces-thin-client/latest/api/API_CreateEnvironment.html
+        quote: Creates an environment for your thin client devices.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/workspaces-thin-client/latest/ag/workspacesthinclient-end-of-support.html
+        quote: Amazon WorkSpaces Thin Client will no longer accept new customers beginning April 20, 2026.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/workspaces-thin-client/latest/ag/workspacesthinclient-end-of-support.html
+        quote: 'End of support notice: On March 31, 2027, AWS will end support for Amazon WorkSpaces Thin Client.'
+        checked: 2026-12-25
+
+connections:
+  - mechanism: opens_desktop
+    summary: The device opens a desktop or a browser that runs in the cloud.
+    to:
+      - aws_workspaces_workspace
+      - aws_appstream_fleet
+      - "aws_service:workspaces-secure-browser"
+    covers_ends_because: 'The sentence names the three services by their short names: WorkSpaces, WorkSpaces Applications and WorkSpaces Secure Browser.'
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - AWS takes no new Thin Client customers since 20 April 2026, and ends support on 31 March 2027.
+      - Create an environment that names the desktop, and register the device with its code.
+    sources:
+      - url: https://docs.aws.amazon.com/workspaces-thin-client/latest/ag/architecture.html
+        quote: information for your WorkSpaces Thin Client is accessed and managed either via directories for WorkSpaces, stacks for WorkSpaces Applications, and web portal endpoints for WorkSpaces Secure Browser
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/workspaces-thin-client/latest/ag/workspacesthinclient-end-of-support.html
+        quote: Amazon WorkSpaces Thin Client will no longer accept new customers beginning April 20, 2026.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/workspaces-thin-client/latest/ag/workspacesthinclient-end-of-support.html
+        quote: 'End of support notice: On March 31, 2027, AWS will end support for Amazon WorkSpaces Thin Client.'
+        checked: 2026-12-25

@@ -1,0 +1,111 @@
+# AWS Compute Optimizer: looks at how much servers, functions and databases are used, and recommends a better size.
+id: aws_service:compute-optimizer
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/compute-optimizer/latest/ug/what-is-compute-optimizer.html
+      quote: With AWS Compute Optimizer, you can analyze the configuration and utilization metrics of your AWS resources to get rightsizing recommendations and find idle resources.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/compute-optimizer/latest/ug/what-is-compute-optimizer.html
+        quote: With Compute Optimizer, you can use the Compute Optimizer console or a set of APIs to view findings and recommendations for your resources.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: metrics_read
+    summary: Compute Optimizer reads the metrics of your resources.
+    from: [aws_service:cloudwatch]
+    maybe_also: []
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Opt in to Compute Optimizer.
+    sources:
+      - url: https://docs.aws.amazon.com/compute-optimizer/latest/ug/metrics.html
+        quote: After you opt in, AWS Compute Optimizer analyzes the specifications, such as vCPUs, memory, or storage, and the Amazon CloudWatch metrics of your running resources from a period over the last 14 days.
+        checked: 2026-12-25
+
+  - mechanism: resource_analyzed
+    summary: Compute Optimizer looks at how the resource is used and recommends a better size.
+    to:
+      - aws_autoscaling_group
+      - {service: aws_db_instance, when: {engine: [mysql, postgres]}}
+      - aws_dynamodb_table
+      - aws_ecs_service
+      - aws_instance
+      - {service: aws_lambda_function, when: any}
+      - aws_nat_gateway
+      - {service: aws_rds_cluster, when: any}
+      - aws_service:elastic-block-store
+    from:
+      - aws_autoscaling_group
+      - {service: aws_db_instance, when: {engine: [mysql, postgres]}}
+      - aws_dynamodb_table
+      - aws_ecs_service
+      - aws_instance
+      - {service: aws_lambda_function, when: any}
+      - aws_nat_gateway
+      - {service: aws_rds_cluster, when: any}
+      - aws_service:elastic-block-store
+    covers_ends_because: The list under this sentence names each of these resources.
+    purpose: [log_or_export, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Opt in to Compute Optimizer. Not every type and size of a resource is supported.
+    conditions_for:
+      - ends: [aws_ecs_service]
+        conditions:
+          - The service must run on Fargate.
+      - ends: [aws_dynamodb_table, aws_nat_gateway]
+        conditions:
+          - It only says whether the resource is idle.
+    sources:
+      - url: https://docs.aws.amazon.com/compute-optimizer/latest/ug/supported-resources.html
+        quote: AWS Compute Optimizer generates recommendations for the following AWS resources
+        checked: 2026-12-25
+
+  - mechanism: recommendation_export
+    summary: Compute Optimizer writes recommendations to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Let the service write to the bucket. The bucket must not be public.
+    sources:
+      - url: https://docs.aws.amazon.com/compute-optimizer/latest/ug/exporting-recommendations.html
+        quote: Recommendations are exported in a CSV file, and its metadata in a JSON file, to an existing Amazon Simple Storage Service (Amazon S3) bucket that you specify.
+        checked: 2026-12-25
+
+  - mechanism: api_call_events
+    summary: EventBridge receives an event when somebody calls Compute Optimizer.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These events are records of API calls, which CloudTrail passes on. They are not the recommendations.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-compute-optimizer.html
+        quote: Compute Optimizer sends service events to EventBridge via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to Compute Optimizer Automation.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/compute-optimizer/latest/ug/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for Compute Optimizer Automation as events.
+        checked: 2026-12-25

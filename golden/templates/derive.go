@@ -3,6 +3,7 @@ package templates
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"preflight/core"
 	"preflight/ingest"
@@ -34,47 +35,48 @@ type Derived struct {
 }
 
 // Derive runs a template through the production canvas path — ingest.IngestCanvas, then
-// core.BuildFindings and core.Simulate — and returns the exact bytes a fixture holds.
-// registry is the provider mapping registry the server itself would load.
-func Derive(id string, registry providers.Registry) (Derived, error) {
+// core.BuildFindings, core.ReviewConnections and core.Simulate — and returns the exact bytes a fixture holds.
+// registry and cat are the provider mappings and the service catalogue the server itself would load.
+func Derive(id string, registry providers.Registry, cat core.ServiceCatalogue) (Derived, error) {
 	t, err := Load(id)
 	if err != nil {
 		return Derived{}, err
 	}
-	return DeriveFrom(t, registry)
+	return DeriveFrom(t, registry, cat)
 }
 
 // DeriveFrom is Derive over an already-loaded Template — the seam that lets a test
 // tamper with an input and prove the byte comparison against the fixture really bites.
-func DeriveFrom(t Template, registry providers.Registry) (Derived, error) {
+func DeriveFrom(t Template, registry providers.Registry, cat core.ServiceCatalogue) (Derived, error) {
 	id := t.Meta.ID
 	res, err := ingest.IngestCanvas(t.Canvas, registry, 1)
 	if err != nil {
 		return Derived{}, err
 	}
 	if res.IR == nil {
-		return Derived{}, fmt.Errorf("template %q is below the Minimum Viable Graph threshold: %+v", id, res.Insufficient)
+		return Derived{}, fmt.Errorf("template %q is too small to check: it is missing %s", id, strings.Join(res.Insufficient.Missing, ", "))
 	}
-	return DeriveFromIR(id, res.IR, t.Workload)
+	return DeriveFromIR(id, res.IR, cat, t.Workload)
 }
 
 // DeriveFromIR runs the findings and failure-mode half of the pipeline over an IR that
 // came from anywhere — PC-164's round trip feeds it the IR of a generated bundle
 // re-ingested through ingest.Ingest, and compares the bytes against the same fixtures.
-func DeriveFromIR(id string, ir *core.IR, workload core.Workload) (Derived, error) {
+func DeriveFromIR(id string, ir *core.IR, cat core.ServiceCatalogue, workload core.Workload) (Derived, error) {
 	target, ok := failureTargets[id]
 	if !ok {
 		return Derived{}, fmt.Errorf("template %q has no failure-mode target registered", id)
 	}
 	prov := core.NewProvenance(core.KindDerived, "template-fixture")
-	failure := core.Simulate(ir, workload, []core.Fault{{Type: "node_loss", Target: target}}, prov)
+	failure := core.Simulate(ir, cat, workload, []core.Fault{{Type: "node_loss", Target: target}}, prov)
 
 	var err error
 	d := Derived{}
 	if d.IR, err = marshal(ir); err != nil {
 		return d, err
 	}
-	if d.Findings, err = marshal(core.BuildFindings(ir, workload)); err != nil {
+	findings := append(core.BuildFindings(ir, cat, workload), core.ReviewConnections(ir, cat, workload, nil).Findings()...)
+	if d.Findings, err = marshal(findings); err != nil {
 		return d, err
 	}
 	if d.Failure, err = marshal(failure); err != nil {

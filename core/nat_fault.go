@@ -38,7 +38,7 @@ import (
 func EvaluateEgressRoute(ir *IR, subnetID string) (allowed bool, targetKind string, reason string) {
 	routeTableID, _, ok := ResolveSubnetRouteTable(ir, subnetID)
 	if !ok {
-		return false, "", "subnet has no resolvable effective route table"
+		return false, "", "the route table of " + subnetID + " is not known"
 	}
 
 	routesByTableID, _ := routesByTable(ir.Edges)
@@ -51,7 +51,7 @@ func EvaluateEgressRoute(ir *IR, subnetID string) (allowed bool, targetKind stri
 	}
 
 	if !nodeExists(ir, match.TargetNodeID) {
-		return false, "", "the default route's target (" + match.TargetNodeID + ") no longer exists — egress is broken"
+		return false, "", "the default route's target (" + strings.TrimPrefix(match.TargetNodeID, removedRouteTargetPrefix) + ") no longer exists, so nothing can leave through it"
 	}
 
 	kind := ""
@@ -60,7 +60,7 @@ func EvaluateEgressRoute(ir *IR, subnetID string) (allowed bool, targetKind stri
 			kind, _ = e.RawAttributes["target_kind"].(string)
 		}
 	}
-	return true, kind, "default route resolves to a reachable " + kind
+	return true, kind, "the default route leads to " + kindWords(kind)
 }
 
 // removedRouteTargetPrefix marks a route whose target has been faulted away — the
@@ -154,7 +154,7 @@ func BuildNATSharedAcrossAZsFindings(ir *IR) []Finding {
 }
 
 func buildSharedNATFinding(natID string, routeTables []string, prov Provenance) Finding {
-	reason := fmt.Sprintf("NAT gateway %s is the default-route target for %d route tables (%v) — a single point of failure for every subnet that shares it", natID, len(routeTables), routeTables)
+	reason := fmt.Sprintf("NAT gateway %s is the default-route target for %d route tables (%s): a single point of failure for every subnet that shares it", natID, len(routeTables), strings.Join(routeTables, ", "))
 	return Finding{
 		ID:    "finding.routing.nat-shared-across-azs." + natID,
 		Title: "NAT gateway shared across multiple route tables/AZs (single point of failure)",

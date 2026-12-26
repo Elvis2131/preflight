@@ -1,0 +1,79 @@
+# Amazon Monitron watches machines with sensors of its own and says when one may break. It is closed to new customers.
+# Its data comes only from those sensors, and people read it in its app. It has no surveys here.
+id: aws_service:monitron
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/Monitron/latest/user-guide/what-is-monitron.html
+      quote: Amazon Monitron includes purpose-built sensors to capture vibration and temperature data, and gateways to automatically transfer data to the AWS Cloud.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions:
+      - Only if you already use Monitron. Amazon Monitron is closed to new customers.
+    sources:
+      - url: https://docs.aws.amazon.com/Monitron/latest/user-guide/logging-using-cloudtrail.html
+        quote: CloudTrail captures API calls for Amazon Monitron as events.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/Monitron/latest/user-guide/what-is-monitron.html
+        quote: Amazon Monitron is no longer open to new customers.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: live_export
+    summary: Monitron sends measurements and warnings to a stream as they come in.
+    to: [aws_kinesis_stream]
+    covers_ends_because: The pages of this export set up a Kinesis data stream.
+    purpose: [event, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Turn on the live export and name the stream.
+    sources:
+      - url: https://docs.aws.amazon.com/Monitron/latest/user-guide/monitron-kinesis-export-v2.html
+        quote: You can export incoming measurement data and the corresponding inference results from Amazon Monitron and perform real-time analysis.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/Monitron/latest/user-guide/monitron-kinesis-export-v2.html
+        quote: Data export streams live data to Kinesis.
+        checked: 2026-12-25
+
+  - mechanism: export_errors
+    summary: Monitron writes failed exports to CloudWatch Logs.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/Monitron/latest/user-guide/data-export-cloudwatch-logs-v2.html
+        quote: When a measurement fails to export, Amazon Monitron will send a log event to your CloudWatch Logs.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to Monitron.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/Monitron/latest/user-guide/logging-using-cloudtrail.html
+        quote: CloudTrail captures API calls for Amazon Monitron as events.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: Monitron encrypts a project with your KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the key when you set up the project.
+    sources:
+      - url: https://docs.aws.amazon.com/Monitron/latest/user-guide/kms-data-encrypt.html
+        quote: You can use an existing key in your AWS account or create a key in the AWS KMS console or using the API.
+        checked: 2026-12-25

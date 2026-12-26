@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 func syntheticProv() core.Provenance {
@@ -26,6 +27,38 @@ func rtCapable(id string, typ core.NodeType, level core.CapabilityLevel) core.No
 	n := rt(id, typ)
 	n.RawAttributes = map[string]any{"capability_level": string(level)}
 	return n
+}
+
+// inOneVPC places subnets in one VPC. Two subnets exchange traffic only when the design shows they share
+// one, so a fixture whose hop should flow has to say so.
+func inOneVPC(ir *core.IR, subnets ...string) *core.IR {
+	vpc := rt("vpc", core.NodeTypeNetworkBoundary)
+	vpc.RawAttributes = map[string]any{"network_role": "vpc", "cidr_block": "10.0.0.0/16"}
+	ir.Nodes = append(ir.Nodes, vpc)
+	for _, s := range subnets {
+		ir.Edges = append(ir.Edges, core.Edge{ID: s + "-in-vpc", Type: core.EdgeTypeContainedIn, From: s, To: "vpc", Resolution: core.ResolutionKnown, Provenance: syntheticProv()})
+	}
+	return ir
+}
+
+// openToInternet gives dest a declared public address and its subnet's route table a route to an internet
+// gateway attached to the fixture's VPC: what a request from the internet needs before any rule is evaluated.
+func openToInternet(ir *core.IR, dest, table string) *core.IR {
+	for i, n := range ir.Nodes {
+		if n.ID == dest {
+			attrs := map[string]any{"public": true, "public_address_model": "declared_flag", "public_address_flag": map[string]any{"attribute": "public", "public_when": true}}
+			for k, v := range n.RawAttributes {
+				attrs[k] = v
+			}
+			ir.Nodes[i].RawAttributes = attrs
+		}
+	}
+	ir.Nodes = append(ir.Nodes, rt("igw", core.NodeTypeNetworkBoundary))
+	ir.Edges = append(ir.Edges,
+		core.Edge{ID: "igw-in-vpc", Type: core.EdgeTypeContainedIn, From: "igw", To: "vpc", Resolution: core.ResolutionKnown, Provenance: syntheticProv()},
+		core.Edge{ID: table + "-igw", Type: core.EdgeTypeRoutesTo, From: table, To: "igw", Resolution: core.ResolutionKnown, Provenance: syntheticProv(),
+			RawAttributes: map[string]any{"destination_cidr": "0.0.0.0/0", "target_kind": "internet_gateway"}})
+	return ir
 }
 
 // buildTwoSubnetIR builds: app (compute, subnet A) -> db (managed_database, subnet B).
@@ -100,7 +133,7 @@ func buildTwoSubnetIR(allowSG, allowNACL bool) *core.IR {
 		{ID: "e10", Type: core.EdgeTypeDependsOn, From: "subnetB", To: "naclB", Resolution: core.ResolutionKnown, Provenance: prov},
 	}
 
-	return &core.IR{SchemaVersion: "1.1.0", VersionNumber: 1, VersionHash: "h", Nodes: nodes, Edges: edges}
+	return inOneVPC(&core.IR{SchemaVersion: "1.1.0", VersionNumber: 1, VersionHash: "h", Nodes: nodes, Edges: edges}, "subnetA", "subnetB")
 }
 
 func lastStep(tr core.Trace) core.TraceStep {
@@ -109,11 +142,11 @@ func lastStep(tr core.Trace) core.TraceStep {
 
 func TestBuildTrace_FullPathAllowed(t *testing.T) {
 	ir := buildTwoSubnetIR(true, true)
-	tr := core.BuildTrace(ir, "app", "db", "", "tcp", 5432)
+	tr := openservices.BuildTrace(ir, "app", "db", "", "tcp", 5432)
 	if !tr.Allowed {
 		t.Fatalf("got denied, want allowed: %+v", tr)
 	}
-	wantOrder := []string{"resolve_destination", "resolve_source", "capability_check", "route_selection",
+	wantOrder := []string{"resolve_destination", "resolve_source", "connection_documented", "protocol_accepted", "capability_check", "route_selection",
 		"nacl_source_egress", "nacl_dest_ingress", "sg_dest_ingress", "target_health"}
 	if len(tr.Steps) != len(wantOrder) {
 		t.Fatalf("got %d steps, want %d: %+v", len(tr.Steps), len(wantOrder), tr.Steps)
@@ -145,7 +178,7 @@ func TestBuildTrace_NoSGAttached_NotAssessable(t *testing.T) {
 	}
 	ir.Edges = edges
 
-	tr := core.BuildTrace(ir, "app", "db", "", "tcp", 5432)
+	tr := openservices.BuildTrace(ir, "app", "db", "", "tcp", 5432)
 	if tr.Allowed {
 		t.Fatalf("got allowed, want not_assessable: %+v", tr)
 	}
@@ -160,7 +193,7 @@ func TestBuildTrace_NoSGAttached_NotAssessable(t *testing.T) {
 
 func TestBuildTrace_DeniedBySG(t *testing.T) {
 	ir := buildTwoSubnetIR(false, true)
-	tr := core.BuildTrace(ir, "app", "db", "", "tcp", 5432)
+	tr := openservices.BuildTrace(ir, "app", "db", "", "tcp", 5432)
 	if tr.Allowed {
 		t.Fatalf("got allowed, want denied by SG: %+v", tr)
 	}
@@ -172,7 +205,7 @@ func TestBuildTrace_DeniedBySG(t *testing.T) {
 
 func TestBuildTrace_DeniedByNACL(t *testing.T) {
 	ir := buildTwoSubnetIR(true, false)
-	tr := core.BuildTrace(ir, "app", "db", "", "tcp", 5432)
+	tr := openservices.BuildTrace(ir, "app", "db", "", "tcp", 5432)
 	if tr.Allowed {
 		t.Fatalf("got allowed, want denied by NACL: %+v", tr)
 	}
@@ -184,11 +217,11 @@ func TestBuildTrace_DeniedByNACL(t *testing.T) {
 
 func TestBuildTrace_DestinationNotFound(t *testing.T) {
 	ir := buildTwoSubnetIR(true, true)
-	tr := core.BuildTrace(ir, "app", "nonexistent", "", "tcp", 5432)
+	tr := openservices.BuildTrace(ir, "app", "nonexistent", "", "tcp", 5432)
 	if tr.Allowed {
-		t.Fatalf("got allowed, want denied: %+v", tr)
+		t.Fatalf("got allowed, want not_assessable: %+v", tr)
 	}
-	if len(tr.Steps) != 1 || tr.Steps[0].Step != "resolve_destination" {
+	if len(tr.Steps) != 1 || tr.Steps[0].Step != "resolve_destination" || tr.Steps[0].Decision != core.TraceNotAssessable {
 		t.Fatalf("got steps %+v, want exactly one resolve_destination step", tr.Steps)
 	}
 }
@@ -202,7 +235,7 @@ func TestBuildTrace_CapabilityGate_NotAssessable(t *testing.T) {
 			ir.Nodes[i].RawAttributes = map[string]any{"capability_level": string(core.CapabilityConfiguration)}
 		}
 	}
-	tr := core.BuildTrace(ir, "app", "db", "", "tcp", 5432)
+	tr := openservices.BuildTrace(ir, "app", "db", "", "tcp", 5432)
 	if tr.Allowed {
 		t.Fatalf("got allowed, want not_assessable: %+v", tr)
 	}
@@ -220,7 +253,7 @@ func TestBuildTrace_SameSubnet_SkipsNACL(t *testing.T) {
 			ir.Edges[i].To = "subnetA"
 		}
 	}
-	tr := core.BuildTrace(ir, "app", "db", "", "tcp", 5432)
+	tr := openservices.BuildTrace(ir, "app", "db", "", "tcp", 5432)
 	for _, s := range tr.Steps {
 		if s.Step == "nacl_source_egress" || s.Step == "nacl_dest_ingress" {
 			t.Fatalf("got a NACL step for same-subnet traffic, want none: %+v", tr.Steps)
@@ -232,8 +265,8 @@ func TestBuildTrace_SameSubnet_SkipsNACL(t *testing.T) {
 }
 
 func TestBuildTrace_InternetOriginated_NACLStillApplies(t *testing.T) {
-	ir := buildTwoSubnetIR(true, false) // dest NACL denies everything
-	tr := core.BuildTrace(ir, "", "db", "0.0.0.0/0", "tcp", 5432)
+	ir := openToInternet(buildTwoSubnetIR(true, false), "db", "rtB") // dest NACL denies everything
+	tr := openservices.BuildTrace(ir, "", "db", "0.0.0.0/0", "tcp", 5432)
 	found := false
 	for _, s := range tr.Steps {
 		if s.Step == "nacl_dest_ingress" {
@@ -242,7 +275,8 @@ func TestBuildTrace_InternetOriginated_NACLStillApplies(t *testing.T) {
 				t.Errorf("nacl_dest_ingress: got %s, want deny", s.Decision)
 			}
 		}
-		if s.Step == "resolve_source" || s.Step == "route_selection" {
+		// route_selection does run: it checks the way in from the internet gateway.
+		if s.Step == "resolve_source" {
 			t.Errorf("got step %q for an internet-originated request, want none", s.Step)
 		}
 	}
@@ -255,7 +289,7 @@ func TestBuildTrace_InternetOriginated_NACLStillApplies(t *testing.T) {
 }
 
 func TestBuildTrace_InternetOriginated_AllowedWhenPermitted(t *testing.T) {
-	ir := buildTwoSubnetIR(true, true)
+	ir := openToInternet(buildTwoSubnetIR(true, true), "db", "rtB")
 	// buildTwoSubnetIR's own allowSG=true fixture only opens sgDb to the internal
 	// subnet range (10.0.1.0/24) — a real internet source, correctly, wouldn't match
 	// that. This test is about the internet-open case, so widen sgDb's rule to
@@ -267,7 +301,7 @@ func TestBuildTrace_InternetOriginated_AllowedWhenPermitted(t *testing.T) {
 			}}
 		}
 	}
-	tr := core.BuildTrace(ir, "", "db", "0.0.0.0/0", "tcp", 5432)
+	tr := openservices.BuildTrace(ir, "", "db", "0.0.0.0/0", "tcp", 5432)
 	if !tr.Allowed {
 		t.Fatalf("got denied, want allowed: %+v", tr)
 	}
@@ -283,7 +317,7 @@ func TestBuildTrace_NoResolvableSubnet_NotAssessable(t *testing.T) {
 		}
 	}
 	ir.Edges = filtered
-	tr := core.BuildTrace(ir, "app", "db", "", "tcp", 5432)
+	tr := openservices.BuildTrace(ir, "app", "db", "", "tcp", 5432)
 	if tr.Allowed {
 		t.Fatalf("got allowed, want not_assessable: %+v", tr)
 	}
@@ -295,7 +329,7 @@ func TestBuildTrace_NoResolvableSubnet_NotAssessable(t *testing.T) {
 
 func TestBuildTrace_ConciseSummaryMatchesSteps(t *testing.T) {
 	ir := buildTwoSubnetIR(false, true)
-	tr := core.BuildTrace(ir, "app", "db", "", "tcp", 5432)
+	tr := openservices.BuildTrace(ir, "app", "db", "", "tcp", 5432)
 	if tr.Concise == "" {
 		t.Fatal("Concise summary must not be empty")
 	}

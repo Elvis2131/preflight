@@ -1,0 +1,309 @@
+# AWS Database Migration Service: copies a database into another store, once or continuously.
+# There are no surveys. A database is given to DMS by its address, so it can sit behind a proxy or a load balancer, and the
+# page with all targets leaves out two (MemoryDB and Timestream) that have pages of their own.
+id: aws_service:database-migration-service
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Introduction.Targets.html
+      quote: You can use the following data stores as target endpoints for data migration using AWS DMS.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions:
+      - The caller needs permission to start tasks.
+    sources:
+      - url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Monitoring.html
+        quote: CloudTrail captures all API calls for AWS DMS as events, including calls from the AWS DMS console and from code calls to the AWS DMS API operations.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: source_read
+    summary: DMS reads the source, and then follows its changes.
+    from:
+      - {service: aws_db_instance, when: {engine: [postgres, mysql, mariadb, oracle, sqlserver, db2]}}
+      - aws_docdb_cluster
+      - aws_instance
+      - {service: aws_rds_cluster, when: any}
+      - aws_s3_bucket
+    maybe_also: []
+    covers_ends_because: The page heads the list of engines with Amazon RDS instance databases, and has the same list for databases on EC2 instances.
+    purpose: [replication, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions: []
+    conditions_for:
+      - ends: [aws_db_instance, aws_docdb_cluster, aws_instance, aws_rds_cluster]
+        conditions:
+          - The replication instance must be able to reach the database. Check its subnet, its route and the security group of the database.
+      - ends: [aws_s3_bucket]
+        conditions:
+          - The replication instance must be able to reach the bucket. Check its subnet and its route.
+    sources:
+      - url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Introduction.Sources.html
+        quote: You can use the following data stores as source endpoints for data migration using AWS DMS.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Introduction.Sources.html
+        quote: Amazon RDS instance databases, and Amazon Simple Storage Service (Amazon S3)
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Introduction.Sources.html
+        quote: Amazon Aurora with PostgreSQL compatibility (supported as a PostgreSQL-compatible data source)
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Source.DocumentDB.html
+        quote: Using Amazon DocumentDB as a source, you can migrate data from one Amazon DocumentDB cluster to another Amazon DocumentDB cluster.
+        checked: 2026-12-25
+
+  - mechanism: target_database_written
+    summary: DMS writes the rows to the target database.
+    to:
+      - {service: aws_db_instance, when: {engine: [postgres, mysql, mariadb, oracle, sqlserver, db2]}}
+      - aws_docdb_cluster
+      - {service: aws_elasticache_replication_group, when: any}
+      - aws_instance
+      - aws_memorydb_cluster
+      - aws_neptune_cluster
+      - {service: aws_rds_cluster, when: any}
+      - aws_redshift_cluster
+    maybe_also: []
+    covers_ends_because: The page heads the list of engines with Amazon RDS instance databases, and has the same list for databases on EC2 instances.
+    purpose: [replication, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The replication instance must be able to reach the database. Check its subnet, its route and the security group of the database.
+    sources:
+      - url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Introduction.Targets.html
+        quote: You can use the following data stores as target endpoints for data migration using AWS DMS.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Introduction.Targets.html
+        quote: Amazon RDS instance databases, Amazon Redshift, Amazon Redshift Serverless, Amazon DynamoDB, Amazon S3, Amazon OpenSearch Service, Amazon ElastiCache (Redis OSS), Amazon Kinesis Data Streams, Amazon DocumentDB, Amazon Neptune, and Apache Kafka
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Target.html
+        quote: Amazon Aurora PostgreSQL Limitless is available as a target for AWS Database Migration Service (AWS DMS).
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Target.Redis.html
+        quote: MemoryDB is compatible with Redis OSS and enables you to build applications using all the Redis OSS data structures, APIs, and commands in use today.
+        checked: 2026-12-25
+
+  - mechanism: target_store_written
+    summary: DMS writes the rows, or the changes, to the target store.
+    to:
+      - aws_dynamodb_table
+      - aws_kinesis_stream
+      - {service: aws_msk_cluster, when: any}
+      - {service: aws_opensearch_domain, when: any}
+      - aws_s3_bucket
+      - aws_timestreamwrite_table
+    maybe_also: []
+    covers_ends_because: AWS writes that the Kafka target can be a cluster of Amazon Managed Streaming for Apache Kafka.
+    purpose: [replication, log_or_export, event]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - DMS needs a role that may use the store.
+    sources:
+      - url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Target.S3.html
+        quote: You can migrate data to Amazon S3 using AWS DMS from any of the supported database sources.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Target.DynamoDB.html
+        quote: You can use AWS DMS to migrate data to an Amazon DynamoDB table.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Target.Kinesis.html
+        quote: You can use AWS DMS to migrate data to an Amazon Kinesis data stream.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Introduction.Targets.html
+        quote: Apache Kafka – Amazon Managed Streaming for Apache Kafka (Amazon MSK)
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Target.Elasticsearch.html
+        quote: You can use AWS DMS to migrate data to Amazon OpenSearch Service (OpenSearch Service).
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Target.Timestream.html
+        quote: You can use AWS Database Migration Service to migrate data from your source database to a Amazon Timestream target endpoint, with support for Full Load and CDC data migrations.
+        checked: 2026-12-25
+
+  - mechanism: files_on_the_way
+    summary: DMS puts files in a bucket on the way to Redshift, and keeps its debug logs in one.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - DMS needs a role that may use the store.
+    sources:
+      - url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Target.Redshift.html
+        quote: During a database migration to Amazon Redshift, AWS DMS first moves data to an Amazon S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: table_definitions
+    summary: DMS writes a Glue Data Catalog for the files it puts in a bucket.
+    to: [aws_glue_job]
+    maybe_also: []
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Only for an S3 target, and only if you turn it on.
+    sources:
+      - url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Target.S3.html
+        quote: You can integrate AWS Glue Data Catalog with your Amazon S3 target endpoint and query Amazon S3 data through other AWS services such as Amazon Athena.
+        checked: 2026-12-25
+
+  - mechanism: database_password
+    summary: DMS reads the password of a database from Secrets Manager.
+    to: [aws_secretsmanager_secret]
+    from: [aws_secretsmanager_secret]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Name the secret in the endpoint, with a role that may read it.
+    sources:
+      - url: https://docs.aws.amazon.com/dms/latest/userguide/security_iam_secretsmanager.html
+        quote: You can create the secret or secrets that AWS DMS requires for secret authentication using AWS Secrets Manager
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: DMS encrypts its storage with a KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_ReplicationInstance.EncryptionKey.html
+        quote: To encrypt the storage used by a replication instance, AWS DMS uses a AWS KMS key that is unique to your AWS account.
+        checked: 2026-12-25
+
+  - mechanism: task_events
+    summary: DMS sends an event when a task or an instance changes state.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-dms.html
+        quote: AWS DMS sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about DMS tasks to the target.
+    to:
+      - {service: "group:event_rule_targets", when: any}
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about a task or an instance, not the data being moved.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-dms.html
+        quote: AWS DMS sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: event_rule_web_address
+    summary: An EventBridge rule sends events about DMS tasks to a web address you choose.
+    to:
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - "group:load_balancer_targets"
+    maybe_also: ["accepts:https", "runs:customer_code"]
+    covers_ends_because: A program on a server or in a container can answer at a web address. The third quote names an application behind a load balancer.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about a task or an instance, not the data being moved.
+      - Create an EventBridge rule for these events, with an API destination as its target.
+      - The address must use HTTPS, with a certificate that is publicly trusted, and answer within 5 seconds.
+      - A private address needs a VPC Lattice resource configuration.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-dms.html
+        quote: AWS DMS sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-api-destinations.html
+        quote: EventBridge API destinations are HTTPS endpoints. You can invoke one as the target of an event bus rule or pipe
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html
+        quote: you can create a connection to access an HTTPS-based application behind an Amazon Elastic Load Balancer
+        checked: 2026-12-25
+
+  - mechanism: event_rule_api_action
+    summary: EventBridge calls an API action for each event about DMS tasks, such as writing an item.
+    to:
+      - aws_dynamodb_global_table
+      - aws_dynamodb_table
+      - aws_s3_bucket
+      - aws_service:bedrock-agentcore
+    maybe_also: ["accepts:data_api"]
+    covers_ends_because: The third quote names a table and a bucket, and the fourth names AgentCore. AWS blocks some services and actions without listing them, so a service the page does not name is left open.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about a task or an instance, not the data being moved.
+      - Create a Custom Event Bus with an event source for this service, and a subscriber with a universal target that calls the API action. A rule on the default bus cannot do this.
+      - The delivery role must allow the action.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-dms.html
+        quote: AWS DMS sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-event-sources.html
+        quote: An AWS service event source ingests the events that one AWS service, such as aws.s3 or aws.ec2, emits for your account.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: A subscriber can write an item to a DynamoDB table, put an object in an Amazon S3 bucket, publish to an Amazon SNS topic, or start a Step Functions execution without a Lambda function in the path.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: 'Examples that work: sqs, sns, s3, dynamodb, bedrockagentcore.'
+        checked: 2026-12-25
+
+  - mechanism: task_notifications
+    summary: DMS publishes a message about a task.
+    to: [aws_sns_topic]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - AWS recommends EventBridge instead since DMS version 3.4.5.
+    sources:
+      - url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Events.html
+        quote: AWS Database Migration Service (AWS DMS) can use Amazon Simple Notification Service (Amazon SNS) to provide notifications when an AWS DMS event occurs
+        checked: 2026-12-25
+
+  - mechanism: task_logs
+    summary: DMS writes task logs and metrics to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Monitoring.html
+        quote: AWS DMS also uses CloudWatch to log task information during the migration process.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to DMS.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Monitoring.html
+        quote: CloudTrail captures all API calls for AWS DMS as events
+        checked: 2026-12-25

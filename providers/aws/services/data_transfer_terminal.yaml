@@ -1,0 +1,51 @@
+# AWS Data Transfer Terminal: a building of AWS where you plug in your own storage devices and copy data to AWS. Its API only
+# manages reservations.
+id: aws_service:data-transfer-terminal
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/datatransferterminal/latest/userguide/what-is-dtt.html
+      quote: AWS Data Transfer Terminal is a network-ready, physical location you can bring your data storage devices for fast data transfer to and from your AWS Cloud service.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions:
+      - The API manages reservations. It does not move data.
+      - AWS offers the service to customers with Enterprise Support only.
+    sources:
+      - url: https://docs.aws.amazon.com/datatransferterminal/latest/userguide/logging-using-cloudtrail.html
+        quote: The calls captured include calls from the Data Transfer Terminal console and code calls to the Data Transfer Terminal API operations.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/datatransferterminal/latest/userguide/what-is-dtt.html
+        quote: AWS Data Transfer Terminal is available only to AWS Enterprise Support customers at this time.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: upload_at_terminal
+    summary: You copy data from your own devices to a bucket while you are at the terminal.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export, replication]
+    opened_by: service_side
+    sent_by: customer_code
+    conditions:
+      - Somebody brings the devices to the terminal. Nothing is copied over the network of your design.
+      - AWS offers the service to customers with Enterprise Support only.
+    sources:
+      - url: https://docs.aws.amazon.com/datatransferterminal/latest/userguide/relatedservices.html
+        quote: Bring your own device to a Data Transfer Terminal to quickly and securely upload your data to your Amazon S3 service.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to Data Transfer Terminal.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/datatransferterminal/latest/userguide/logging-using-cloudtrail.html
+        quote: AWS Data Transfer Terminal is integrated with AWS CloudTrail, a service that provides a record of actions taken by a user, role, or an AWS service in Data Transfer Terminal.
+        checked: 2026-12-25

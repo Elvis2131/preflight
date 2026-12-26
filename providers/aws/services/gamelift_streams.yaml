@@ -1,0 +1,83 @@
+# Amazon GameLift Streams: it runs a game or another program in the cloud and streams it to a browser. No surveys: the
+# program is your own, so it can call anything that takes calls.
+id: aws_service:gamelift-streams
+
+runs_customer_code:
+  answer: jobs
+  conditions:
+    - The stream session needs credentials to call AWS services.
+    - To reach something private in your VPC, turn on VPC connectivity.
+  sources:
+    - url: https://docs.aws.amazon.com/gameliftstreams/latest/developerguide/session-credentials-in-your-app.html
+      quote: After the session starts, your application or launch script can call AWS services using the credentials you configured.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/gameliftstreams/latest/developerguide/vpc-connectivity.html
+      quote: By default, Amazon GameLift Streams runs your streaming applications on compute resources that have access to the public internet but not to resources in your private Amazon VPCs.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller, usually your own backend, needs permission to start stream sessions.
+    sources:
+      - url: https://docs.aws.amazon.com/gameliftstreams/latest/apireference/API_StartStreamSession.html
+        quote: This action initiates a new stream session and outputs connection information that clients can use to access the stream.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/gameliftstreams/latest/apireference/API_CreateApplication.html
+        quote: Creates an application resource in Amazon GameLift Streams, which specifies the application content you want to stream
+        checked: 2026-12-25
+
+accepts_from_named_callers:
+  - traffic: udp
+    because: Only the browser of a player can join a stream.
+    conditions:
+      - The network of the player must allow UDP ports 33435 to 33465.
+    sources:
+      - url: https://docs.aws.amazon.com/gameliftstreams/latest/developerguide/required-ports.html
+        quote: The following is a list of the ports you should plan to have open on your network to communicate with Amazon GameLift Streams.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: application_files
+    summary: GameLift Streams copies your program from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The bucket must be in the same Region as the application. The files are copied once, when you create the application.
+    sources:
+      - url: https://docs.aws.amazon.com/gameliftstreams/latest/developerguide/applications.html
+        quote: When you create an Amazon GameLift Streams application, you provide the Amazon S3 URI to the application folder you uploaded to your Amazon S3 bucket
+        checked: 2026-12-25
+
+  - mechanism: session_files
+    summary: GameLift Streams writes the logs and files of a session to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Ask for the export, or name a path for the log files. The bucket policy must allow it.
+    sources:
+      - url: https://docs.aws.amazon.com/gameliftstreams/latest/developerguide/stream-sessions-export-files.html
+        quote: At the end of the session, Amazon GameLift Streams exports the files to your bucket in Amazon Simple Storage Service (Amazon S3).
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/gameliftstreams/latest/developerguide/applications.html
+        quote: To save log files on your behalf, Amazon GameLift Streams must be given permission to your S3 bucket for saving.
+        checked: 2026-12-25
+
+  - mechanism: service_metrics
+    summary: You see metrics about streams in CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/gameliftstreams/latest/developerguide/monitoring-cloudwatch.html
+        quote: You can monitor Amazon GameLift Streams using CloudWatch, which collects raw data and processes it into readable, near real-time metrics.
+        checked: 2026-12-25

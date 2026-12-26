@@ -102,8 +102,8 @@ func componentsByID(report *CostReport) map[string]ComponentCost {
 func classifyCostDelta(nodeID string, oldC ComponentCost, hadOld bool, newC ComponentCost, hasNew bool, snapshotChanged bool, prov Provenance) CostDeltaEntry {
 	entry := CostDeltaEntry{NodeID: nodeID, Currency: "USD", Provenance: prov}
 
-	oldPriced := hadOld && oldC.Decision == CostPriced
-	newPriced := hasNew && newC.Decision == CostPriced
+	oldPriced := hadOld && oldC.Decision != CostUnknown // no charge is a price of zero, not an unknown one
+	newPriced := hasNew && newC.Decision != CostUnknown
 	if oldPriced {
 		entry.OldMonthlyAmount = oldC.MonthlyAmount
 	}
@@ -120,6 +120,8 @@ func classifyCostDelta(nodeID string, oldC ComponentCost, hadOld bool, newC Comp
 		entry.Kind = CostDeltaBecameUnknown
 	case !oldPriced && newPriced:
 		entry.Kind = CostDeltaBecamePriced
+	case oldC.Decision == CostNoCharge && newC.Decision == CostNoCharge:
+		entry.Kind = CostDeltaUnchanged // also with prices of another day: there is no price that could have moved
 	case oldPriced && newPriced:
 		entry.ChangeAmount = newC.MonthlyAmount - oldC.MonthlyAmount
 		switch {

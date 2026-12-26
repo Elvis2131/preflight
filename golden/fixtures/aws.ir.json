@@ -1,7 +1,7 @@
 {
-  "schema_version": "1.4.0",
+  "schema_version": "1.5.0",
   "version_number": 1,
-  "version_hash": "sha256:153fd960c3f67b9a3d3bff2c25ea85a392f44dae3cc468515cf83ca58f0328ef",
+  "version_hash": "sha256:0265a9906d0471b04b838d2c4a22b969dfcb7bfe10e772dec369e6fd4c27c59d",
   "nodes": [
     {
       "id": "aws_db_instance.payments",
@@ -13,6 +13,23 @@
         "backup_semantics": "14",
         "encryption_mechanism": "true",
         "multi_az_implementation": "true"
+      },
+      "service": {
+        "id": "aws_db_instance",
+        "settings": [
+          {
+            "key": "engine",
+            "value": "postgres",
+            "provenance": {
+              "kind": "stated",
+              "source": "golden/aws/rds.tf:30:aws_db_instance.payments"
+            }
+          }
+        ],
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/rds.tf:30:aws_db_instance.payments"
+        }
       },
       "sizing": {
         "instance_class": "db.r6g.xlarge",
@@ -42,6 +59,13 @@
         "max_allocated_storage": 1000,
         "multi_az": true,
         "performance_insights_enabled": true,
+        "public_address_flag": {
+          "attribute": "publicly_accessible",
+          "public_when": true,
+          "rule": "Amazon RDS API Reference, CreateDBInstance: a DB instance that isn't publicly accessible has a DNS name that resolves to a private IP address",
+          "when_undeclared": "AWS's own default depends on how the database is created (\"The default behavior when PubliclyAccessible is not specified depends on whether a DBSubnetGroup is specified\")"
+        },
+        "public_address_model": "declared_flag",
         "skip_final_snapshot": false,
         "storage_encrypted": true,
         "storage_type": "gp3",
@@ -49,17 +73,25 @@
           "Compliance": "PCI",
           "Name": "payments-db",
           "Tier": "tier1"
-        }
+        },
+        "zone_spread": "multi_zone"
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/rds.tf:30:aws_db_instance.payments"
+        "source": "golden/aws/rds.tf:30:aws_db_instance.payments"
       }
     },
     {
       "id": "aws_db_subnet_group.payments",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_db_subnet_group",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/rds.tf:6:aws_db_subnet_group.payments"
+        }
+      },
       "raw_attributes": {
         "capability_level": "CONNECTIVITY",
         "name": "payments-db-subnets",
@@ -69,13 +101,20 @@
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/rds.tf:6:aws_db_subnet_group.payments"
+        "source": "golden/aws/rds.tf:6:aws_db_subnet_group.payments"
       }
     },
     {
       "id": "aws_eip.nat_a",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_eip",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/network.tf:139:aws_eip.nat_a"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "domain": "vpc",
@@ -86,13 +125,20 @@
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:139:aws_eip.nat_a"
+        "source": "golden/aws/network.tf:139:aws_eip.nat_a"
       }
     },
     {
       "id": "aws_eip.nat_b",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_eip",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/network.tf:147:aws_eip.nat_b"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "domain": "vpc",
@@ -103,13 +149,20 @@
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:147:aws_eip.nat_b"
+        "source": "golden/aws/network.tf:147:aws_eip.nat_b"
       }
     },
     {
       "id": "aws_eip.nat_c",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_eip",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/network.tf:155:aws_eip.nat_c"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "domain": "vpc",
@@ -120,7 +173,7 @@
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:155:aws_eip.nat_c"
+        "source": "golden/aws/network.tf:155:aws_eip.nat_c"
       }
     },
     {
@@ -128,6 +181,13 @@
       "type": "container_workload",
       "resolution": "known",
       "capability": {},
+      "service": {
+        "id": "aws_eks_cluster",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/eks.tf:5:aws_eks_cluster.payments"
+        }
+      },
       "sizing": {
         "instance_type": "m6i.large",
         "count": 3
@@ -145,11 +205,16 @@
         },
         "version": "1.31",
         "vpc_config.endpoint_private_access": true,
-        "vpc_config.endpoint_public_access": false
+        "vpc_config.endpoint_public_access": false,
+        "worker_subnets": [
+          "aws_subnet.private_a",
+          "aws_subnet.private_b",
+          "aws_subnet.private_c"
+        ]
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/eks.tf:5:aws_eks_cluster.payments"
+        "source": "golden/aws/eks.tf:5:aws_eks_cluster.payments"
       }
     },
     {
@@ -161,6 +226,32 @@
         "failover_mechanism": "automatic promotion of a replica to primary on primary failure",
         "encryption_mechanism": "true",
         "multi_az_implementation": "true"
+      },
+      "service": {
+        "id": "aws_elasticache_replication_group",
+        "settings": [
+          {
+            "key": "deployment",
+            "value": "node_based",
+            "provenance": {
+              "kind": "derived",
+              "source": "golden/aws/cache.tf:11:aws_elasticache_replication_group.payments",
+              "reason": "Terraform AWS provider docs, aws_elasticache_replication_group: \"node_type - (Optional) Instance class to be used.\"; a serverless cache is a separate resource, aws_elasticache_serverless_cache. Amazon ElastiCache User Guide: \"Amazon ElastiCache has two deployment options: serverless and node-based clusters.\" docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.deployment.html (fetched 2026-12-25)."
+            }
+          },
+          {
+            "key": "engine",
+            "value": "redis",
+            "provenance": {
+              "kind": "stated",
+              "source": "golden/aws/cache.tf:11:aws_elasticache_replication_group.payments"
+            }
+          }
+        ],
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/cache.tf:11:aws_elasticache_replication_group.payments"
+        }
       },
       "sizing": {
         "count": 3,
@@ -186,24 +277,32 @@
           "Name": "payments-cache",
           "Tier": "tier1"
         },
-        "transit_encryption_enabled": true
+        "transit_encryption_enabled": true,
+        "zone_spread": "multi_zone"
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/cache.tf:11:aws_elasticache_replication_group.payments"
+        "source": "golden/aws/cache.tf:11:aws_elasticache_replication_group.payments"
       }
     },
     {
       "id": "aws_elasticache_subnet_group.payments",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_elasticache_subnet_group",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/cache.tf:6:aws_elasticache_subnet_group.payments"
+        }
+      },
       "raw_attributes": {
         "capability_level": "CONNECTIVITY",
         "name": "payments-cache-subnets"
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/cache.tf:6:aws_elasticache_subnet_group.payments"
+        "source": "golden/aws/cache.tf:6:aws_elasticache_subnet_group.payments"
       }
     },
     {
@@ -211,6 +310,13 @@
       "type": "identity",
       "resolution": "known",
       "capability": {},
+      "service": {
+        "id": "aws_iam_role",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/iam.tf:7:aws_iam_role.eks_cluster"
+        }
+      },
       "iam_trust_policy": {
         "id": "aws_iam_role.eks_cluster",
         "version": "2012-10-17",
@@ -227,7 +333,7 @@
         ],
         "provenance": {
           "kind": "stated",
-          "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/iam.tf:7:aws_iam_role.eks_cluster"
+          "source": "golden/aws/iam.tf:7:aws_iam_role.eks_cluster"
         }
       },
       "raw_attributes": {
@@ -239,11 +345,12 @@
         },
         "unresolved_identity_policies": [
           "arn:aws:iam::aws:policy/AmazonEKSClusterPolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled"
-        ]
+        ],
+        "zone_spread": "regional"
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/iam.tf:7:aws_iam_role.eks_cluster"
+        "source": "golden/aws/iam.tf:7:aws_iam_role.eks_cluster"
       }
     },
     {
@@ -251,6 +358,13 @@
       "type": "identity",
       "resolution": "known",
       "capability": {},
+      "service": {
+        "id": "aws_iam_role",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/iam.tf:33:aws_iam_role.eks_node"
+        }
+      },
       "iam_trust_policy": {
         "id": "aws_iam_role.eks_node",
         "version": "2012-10-17",
@@ -267,7 +381,7 @@
         ],
         "provenance": {
           "kind": "stated",
-          "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/iam.tf:33:aws_iam_role.eks_node"
+          "source": "golden/aws/iam.tf:33:aws_iam_role.eks_node"
         }
       },
       "raw_attributes": {
@@ -281,11 +395,12 @@
           "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled",
           "arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled",
           "arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled"
-        ]
+        ],
+        "zone_spread": "regional"
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/iam.tf:33:aws_iam_role.eks_node"
+        "source": "golden/aws/iam.tf:33:aws_iam_role.eks_node"
       }
     },
     {
@@ -293,6 +408,13 @@
       "type": "identity",
       "resolution": "known",
       "capability": {},
+      "service": {
+        "id": "aws_iam_role",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/iam.tf:73:aws_iam_role.payments_app"
+        }
+      },
       "iam_identity_policies": [
         {
           "id": "aws_iam_policy.payments_app",
@@ -347,7 +469,7 @@
         ],
         "provenance": {
           "kind": "stated",
-          "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/iam.tf:73:aws_iam_role.payments_app"
+          "source": "golden/aws/iam.tf:73:aws_iam_role.payments_app"
         }
       },
       "raw_attributes": {
@@ -357,17 +479,25 @@
         "tags": {
           "Compliance": "PCI",
           "Name": "payments-app-role"
-        }
+        },
+        "zone_spread": "regional"
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/iam.tf:73:aws_iam_role.payments_app"
+        "source": "golden/aws/iam.tf:73:aws_iam_role.payments_app"
       }
     },
     {
       "id": "aws_internet_gateway.payments",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_internet_gateway",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/network.tf:21:aws_internet_gateway.payments"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "tags": {
@@ -376,7 +506,7 @@
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:21:aws_internet_gateway.payments"
+        "source": "golden/aws/network.tf:21:aws_internet_gateway.payments"
       }
     },
     {
@@ -384,6 +514,23 @@
       "type": "load_balancer",
       "resolution": "known",
       "capability": {},
+      "service": {
+        "id": "aws_lb",
+        "settings": [
+          {
+            "key": "load_balancer_type",
+            "value": "application",
+            "provenance": {
+              "kind": "stated",
+              "source": "golden/aws/alb.tf:5:aws_lb.payments"
+            }
+          }
+        ],
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/alb.tf:5:aws_lb.payments"
+        }
+      },
       "sizing": {
         "load_balancer_type": "application"
       },
@@ -394,6 +541,14 @@
         "internal": false,
         "load_balancer_type": "application",
         "name": "payments-alb",
+        "public_address_flag": {
+          "attribute": "internal",
+          "default_public": true,
+          "public_when": false,
+          "rule": "Elastic Load Balancing API Reference, CreateLoadBalancer: internal load balancers can route requests only from clients with access to the VPC for the load balancer",
+          "when_undeclared": "AWS makes a load balancer internet-facing unless it is told otherwise (\"The default is an Internet-facing load balancer\")"
+        },
+        "public_address_model": "declared_flag",
         "tags": {
           "Compliance": "PCI",
           "Name": "payments-alb",
@@ -402,52 +557,76 @@
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/alb.tf:5:aws_lb.payments"
+        "source": "golden/aws/alb.tf:5:aws_lb.payments"
       }
     },
     {
       "id": "aws_nat_gateway.nat_a",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_nat_gateway",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/network.tf:163:aws_nat_gateway.nat_a"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "tags": {
           "Name": "payments-nat-a"
-        }
+        },
+        "zone_spread": "single_zone"
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:163:aws_nat_gateway.nat_a"
+        "source": "golden/aws/network.tf:163:aws_nat_gateway.nat_a"
       }
     },
     {
       "id": "aws_nat_gateway.nat_b",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_nat_gateway",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/network.tf:173:aws_nat_gateway.nat_b"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "tags": {
           "Name": "payments-nat-b"
-        }
+        },
+        "zone_spread": "single_zone"
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:173:aws_nat_gateway.nat_b"
+        "source": "golden/aws/network.tf:173:aws_nat_gateway.nat_b"
       }
     },
     {
       "id": "aws_nat_gateway.nat_c",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_nat_gateway",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/network.tf:183:aws_nat_gateway.nat_c"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "tags": {
           "Name": "payments-nat-c"
-        }
+        },
+        "zone_spread": "single_zone"
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:183:aws_nat_gateway.nat_c"
+        "source": "golden/aws/network.tf:183:aws_nat_gateway.nat_c"
       }
     },
     {
@@ -455,21 +634,37 @@
       "type": "dns",
       "resolution": "known",
       "capability": {},
+      "service": {
+        "id": "aws_route53_record",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/dns.tf:29:aws_route53_record.api"
+        }
+      },
       "raw_attributes": {
         "alias.evaluate_target_health": true,
         "capability_level": "REQUEST_SIMULATION",
         "name": "api.payments.example.com",
-        "type": "A"
+        "network_role": "name_resolution",
+        "type": "A",
+        "zone_spread": "regional"
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/dns.tf:29:aws_route53_record.api"
+        "source": "golden/aws/dns.tf:29:aws_route53_record.api"
       }
     },
     {
       "id": "aws_route_table.private_a",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_route_table",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/network.tf:223:aws_route_table.private_a"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "network_role": "route_table",
@@ -480,13 +675,20 @@
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:223:aws_route_table.private_a"
+        "source": "golden/aws/network.tf:223:aws_route_table.private_a"
       }
     },
     {
       "id": "aws_route_table.private_b",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_route_table",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/network.tf:236:aws_route_table.private_b"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "network_role": "route_table",
@@ -497,13 +699,20 @@
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:236:aws_route_table.private_b"
+        "source": "golden/aws/network.tf:236:aws_route_table.private_b"
       }
     },
     {
       "id": "aws_route_table.private_c",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_route_table",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/network.tf:249:aws_route_table.private_c"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "network_role": "route_table",
@@ -514,13 +723,20 @@
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:249:aws_route_table.private_c"
+        "source": "golden/aws/network.tf:249:aws_route_table.private_c"
       }
     },
     {
       "id": "aws_route_table.public",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_route_table",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/network.tf:195:aws_route_table.public"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "network_role": "route_table",
@@ -531,13 +747,20 @@
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:195:aws_route_table.public"
+        "source": "golden/aws/network.tf:195:aws_route_table.public"
       }
     },
     {
       "id": "aws_security_group.alb",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_security_group",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/security.tf:21:aws_security_group.alb"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "description": "Public ingress to the payments ALB. HTTPS only.",
@@ -577,13 +800,20 @@
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/security.tf:21:aws_security_group.alb"
+        "source": "golden/aws/security.tf:21:aws_security_group.alb"
       }
     },
     {
       "id": "aws_security_group.cache",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_security_group",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/security.tf:113:aws_security_group.cache"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "description": "Payments ElastiCache. Reachable only from the workload security group.",
@@ -607,13 +837,20 @@
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/security.tf:113:aws_security_group.cache"
+        "source": "golden/aws/security.tf:113:aws_security_group.cache"
       }
     },
     {
       "id": "aws_security_group.database",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_security_group",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/security.tf:95:aws_security_group.database"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "description": "Payments RDS. Reachable only from the workload security group.",
@@ -637,13 +874,20 @@
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/security.tf:95:aws_security_group.database"
+        "source": "golden/aws/security.tf:95:aws_security_group.database"
       }
     },
     {
       "id": "aws_security_group.workload",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_security_group",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/security.tf:47:aws_security_group.workload"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "description": "EKS payments workload.",
@@ -693,7 +937,7 @@
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/security.tf:47:aws_security_group.workload"
+        "source": "golden/aws/security.tf:47:aws_security_group.workload"
       }
     },
     {
@@ -701,6 +945,13 @@
       "type": "queue/stream",
       "resolution": "known",
       "capability": {},
+      "service": {
+        "id": "aws_sqs_queue",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/queue.tf:16:aws_sqs_queue.settlement"
+        }
+      },
       "raw_attributes": {
         "capability_level": "REQUEST_SIMULATION",
         "kms_data_key_reuse_period_seconds": 300,
@@ -712,17 +963,25 @@
           "Name": "payments-settlement",
           "Tier": "tier1"
         },
-        "visibility_timeout_seconds": 60
+        "visibility_timeout_seconds": 60,
+        "zone_spread": "regional"
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/queue.tf:16:aws_sqs_queue.settlement"
+        "source": "golden/aws/queue.tf:16:aws_sqs_queue.settlement"
       }
     },
     {
       "id": "aws_sqs_queue.settlement_dlq",
       "type": "queue/stream",
       "resolution": "known",
+      "service": {
+        "id": "aws_sqs_queue",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/queue.tf:5:aws_sqs_queue.settlement_dlq"
+        }
+      },
       "raw_attributes": {
         "capability_level": "REQUEST_SIMULATION",
         "message_retention_seconds": 1209600,
@@ -730,18 +989,27 @@
         "tags": {
           "Compliance": "PCI",
           "Name": "payments-settlement-dlq"
-        }
+        },
+        "zone_spread": "regional"
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/queue.tf:5:aws_sqs_queue.settlement_dlq"
+        "source": "golden/aws/queue.tf:5:aws_sqs_queue.settlement_dlq"
       }
     },
     {
       "id": "aws_subnet.data_a",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_subnet",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/network.tf:104:aws_subnet.data_a"
+        }
+      },
       "raw_attributes": {
+        "availability_zone": "eu-west-1a",
         "capability_level": "NETWORK_BEHAVIOR",
         "cidr_block": "10.0.20.0/24",
         "network_role": "subnet",
@@ -752,14 +1020,22 @@
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:104:aws_subnet.data_a"
+        "source": "golden/aws/network.tf:104:aws_subnet.data_a"
       }
     },
     {
       "id": "aws_subnet.data_b",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_subnet",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/network.tf:115:aws_subnet.data_b"
+        }
+      },
       "raw_attributes": {
+        "availability_zone": "eu-west-1b",
         "capability_level": "NETWORK_BEHAVIOR",
         "cidr_block": "10.0.21.0/24",
         "network_role": "subnet",
@@ -770,14 +1046,22 @@
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:115:aws_subnet.data_b"
+        "source": "golden/aws/network.tf:115:aws_subnet.data_b"
       }
     },
     {
       "id": "aws_subnet.data_c",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_subnet",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/network.tf:126:aws_subnet.data_c"
+        }
+      },
       "raw_attributes": {
+        "availability_zone": "eu-west-1c",
         "capability_level": "NETWORK_BEHAVIOR",
         "cidr_block": "10.0.22.0/24",
         "network_role": "subnet",
@@ -788,14 +1072,22 @@
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:126:aws_subnet.data_c"
+        "source": "golden/aws/network.tf:126:aws_subnet.data_c"
       }
     },
     {
       "id": "aws_subnet.private_a",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_subnet",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/network.tf:69:aws_subnet.private_a"
+        }
+      },
       "raw_attributes": {
+        "availability_zone": "eu-west-1a",
         "capability_level": "NETWORK_BEHAVIOR",
         "cidr_block": "10.0.10.0/24",
         "network_role": "subnet",
@@ -806,14 +1098,22 @@
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:69:aws_subnet.private_a"
+        "source": "golden/aws/network.tf:69:aws_subnet.private_a"
       }
     },
     {
       "id": "aws_subnet.private_b",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_subnet",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/network.tf:80:aws_subnet.private_b"
+        }
+      },
       "raw_attributes": {
+        "availability_zone": "eu-west-1b",
         "capability_level": "NETWORK_BEHAVIOR",
         "cidr_block": "10.0.11.0/24",
         "network_role": "subnet",
@@ -824,14 +1124,22 @@
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:80:aws_subnet.private_b"
+        "source": "golden/aws/network.tf:80:aws_subnet.private_b"
       }
     },
     {
       "id": "aws_subnet.private_c",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_subnet",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/network.tf:91:aws_subnet.private_c"
+        }
+      },
       "raw_attributes": {
+        "availability_zone": "eu-west-1c",
         "capability_level": "NETWORK_BEHAVIOR",
         "cidr_block": "10.0.12.0/24",
         "network_role": "subnet",
@@ -842,14 +1150,22 @@
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:91:aws_subnet.private_c"
+        "source": "golden/aws/network.tf:91:aws_subnet.private_c"
       }
     },
     {
       "id": "aws_subnet.public_a",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_subnet",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/network.tf:31:aws_subnet.public_a"
+        }
+      },
       "raw_attributes": {
+        "availability_zone": "eu-west-1a",
         "capability_level": "NETWORK_BEHAVIOR",
         "cidr_block": "10.0.0.0/24",
         "map_public_ip_on_launch": false,
@@ -861,14 +1177,22 @@
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:31:aws_subnet.public_a"
+        "source": "golden/aws/network.tf:31:aws_subnet.public_a"
       }
     },
     {
       "id": "aws_subnet.public_b",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_subnet",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/network.tf:43:aws_subnet.public_b"
+        }
+      },
       "raw_attributes": {
+        "availability_zone": "eu-west-1b",
         "capability_level": "NETWORK_BEHAVIOR",
         "cidr_block": "10.0.1.0/24",
         "map_public_ip_on_launch": false,
@@ -880,14 +1204,22 @@
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:43:aws_subnet.public_b"
+        "source": "golden/aws/network.tf:43:aws_subnet.public_b"
       }
     },
     {
       "id": "aws_subnet.public_c",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_subnet",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/network.tf:55:aws_subnet.public_c"
+        }
+      },
       "raw_attributes": {
+        "availability_zone": "eu-west-1c",
         "capability_level": "NETWORK_BEHAVIOR",
         "cidr_block": "10.0.2.0/24",
         "map_public_ip_on_launch": false,
@@ -899,13 +1231,20 @@
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:55:aws_subnet.public_c"
+        "source": "golden/aws/network.tf:55:aws_subnet.public_c"
       }
     },
     {
       "id": "aws_vpc.payments",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_vpc",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/network.tf:8:aws_vpc.payments"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "enable_dns_hostnames": true,
@@ -920,7 +1259,7 @@
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:8:aws_vpc.payments"
+        "source": "golden/aws/network.tf:8:aws_vpc.payments"
       }
     },
     {
@@ -928,6 +1267,13 @@
       "type": "network_boundary",
       "resolution": "known",
       "capability": {},
+      "service": {
+        "id": "aws_wafv2_web_acl",
+        "provenance": {
+          "kind": "stated",
+          "source": "golden/aws/waf.tf:5:aws_wafv2_web_acl.payments"
+        }
+      },
       "raw_attributes": {
         "capability_level": "CONNECTIVITY",
         "name": "payments-api-waf",
@@ -945,7 +1291,7 @@
       },
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/waf.tf:5:aws_wafv2_web_acl.payments"
+        "source": "golden/aws/waf.tf:5:aws_wafv2_web_acl.payments"
       }
     }
   ],
@@ -958,7 +1304,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/rds.tf:30:aws_db_instance.payments"
+        "source": "golden/aws/rds.tf:30:aws_db_instance.payments"
       }
     },
     {
@@ -969,7 +1315,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/rds.tf:30:aws_db_instance.payments"
+        "source": "golden/aws/rds.tf:30:aws_db_instance.payments"
       }
     },
     {
@@ -980,7 +1326,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/rds.tf:6:aws_db_subnet_group.payments"
+        "source": "golden/aws/rds.tf:6:aws_db_subnet_group.payments"
       }
     },
     {
@@ -991,7 +1337,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/rds.tf:6:aws_db_subnet_group.payments"
+        "source": "golden/aws/rds.tf:6:aws_db_subnet_group.payments"
       }
     },
     {
@@ -1002,7 +1348,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/rds.tf:6:aws_db_subnet_group.payments"
+        "source": "golden/aws/rds.tf:6:aws_db_subnet_group.payments"
       }
     },
     {
@@ -1013,7 +1359,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/eks.tf:5:aws_eks_cluster.payments"
+        "source": "golden/aws/eks.tf:5:aws_eks_cluster.payments"
       }
     },
     {
@@ -1024,7 +1370,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/eks.tf:5:aws_eks_cluster.payments"
+        "source": "golden/aws/eks.tf:5:aws_eks_cluster.payments"
       }
     },
     {
@@ -1035,7 +1381,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/eks.tf:5:aws_eks_cluster.payments"
+        "source": "golden/aws/eks.tf:5:aws_eks_cluster.payments"
       }
     },
     {
@@ -1046,7 +1392,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/eks.tf:5:aws_eks_cluster.payments"
+        "source": "golden/aws/eks.tf:5:aws_eks_cluster.payments"
       }
     },
     {
@@ -1057,7 +1403,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/eks.tf:5:aws_eks_cluster.payments"
+        "source": "golden/aws/eks.tf:5:aws_eks_cluster.payments"
       }
     },
     {
@@ -1068,7 +1414,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/cache.tf:11:aws_elasticache_replication_group.payments"
+        "source": "golden/aws/cache.tf:11:aws_elasticache_replication_group.payments"
       }
     },
     {
@@ -1079,7 +1425,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/cache.tf:11:aws_elasticache_replication_group.payments"
+        "source": "golden/aws/cache.tf:11:aws_elasticache_replication_group.payments"
       }
     },
     {
@@ -1090,7 +1436,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/cache.tf:6:aws_elasticache_subnet_group.payments"
+        "source": "golden/aws/cache.tf:6:aws_elasticache_subnet_group.payments"
       }
     },
     {
@@ -1101,7 +1447,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/cache.tf:6:aws_elasticache_subnet_group.payments"
+        "source": "golden/aws/cache.tf:6:aws_elasticache_subnet_group.payments"
       }
     },
     {
@@ -1112,7 +1458,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/cache.tf:6:aws_elasticache_subnet_group.payments"
+        "source": "golden/aws/cache.tf:6:aws_elasticache_subnet_group.payments"
       }
     },
     {
@@ -1123,7 +1469,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:21:aws_internet_gateway.payments"
+        "source": "golden/aws/network.tf:21:aws_internet_gateway.payments"
       }
     },
     {
@@ -1134,7 +1480,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/alb.tf:5:aws_lb.payments"
+        "source": "golden/aws/alb.tf:5:aws_lb.payments"
       }
     },
     {
@@ -1145,7 +1491,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/alb.tf:5:aws_lb.payments"
+        "source": "golden/aws/alb.tf:5:aws_lb.payments"
       }
     },
     {
@@ -1156,7 +1502,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/alb.tf:5:aws_lb.payments"
+        "source": "golden/aws/alb.tf:5:aws_lb.payments"
       }
     },
     {
@@ -1167,7 +1513,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/alb.tf:5:aws_lb.payments"
+        "source": "golden/aws/alb.tf:5:aws_lb.payments"
       }
     },
     {
@@ -1178,7 +1524,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/waf.tf:69:aws_wafv2_web_acl_association.payments"
+        "source": "golden/aws/waf.tf:69:aws_wafv2_web_acl_association.payments"
       }
     },
     {
@@ -1189,7 +1535,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:163:aws_nat_gateway.nat_a"
+        "source": "golden/aws/network.tf:163:aws_nat_gateway.nat_a"
       }
     },
     {
@@ -1200,7 +1546,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:163:aws_nat_gateway.nat_a"
+        "source": "golden/aws/network.tf:163:aws_nat_gateway.nat_a"
       }
     },
     {
@@ -1211,7 +1557,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:163:aws_nat_gateway.nat_a"
+        "source": "golden/aws/network.tf:163:aws_nat_gateway.nat_a"
       }
     },
     {
@@ -1222,7 +1568,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:173:aws_nat_gateway.nat_b"
+        "source": "golden/aws/network.tf:173:aws_nat_gateway.nat_b"
       }
     },
     {
@@ -1233,7 +1579,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:173:aws_nat_gateway.nat_b"
+        "source": "golden/aws/network.tf:173:aws_nat_gateway.nat_b"
       }
     },
     {
@@ -1244,7 +1590,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:173:aws_nat_gateway.nat_b"
+        "source": "golden/aws/network.tf:173:aws_nat_gateway.nat_b"
       }
     },
     {
@@ -1255,7 +1601,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:183:aws_nat_gateway.nat_c"
+        "source": "golden/aws/network.tf:183:aws_nat_gateway.nat_c"
       }
     },
     {
@@ -1266,7 +1612,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:183:aws_nat_gateway.nat_c"
+        "source": "golden/aws/network.tf:183:aws_nat_gateway.nat_c"
       }
     },
     {
@@ -1277,7 +1623,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:183:aws_nat_gateway.nat_c"
+        "source": "golden/aws/network.tf:183:aws_nat_gateway.nat_c"
       }
     },
     {
@@ -1288,7 +1634,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/dns.tf:29:aws_route53_record.api"
+        "source": "golden/aws/dns.tf:29:aws_route53_record.api"
       }
     },
     {
@@ -1299,7 +1645,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:223:aws_route_table.private_a"
+        "source": "golden/aws/network.tf:223:aws_route_table.private_a"
       }
     },
     {
@@ -1310,7 +1656,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:223:aws_route_table.private_a"
+        "source": "golden/aws/network.tf:223:aws_route_table.private_a"
       },
       "raw_attributes": {
         "destination_cidr": "0.0.0.0/0",
@@ -1325,7 +1671,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:236:aws_route_table.private_b"
+        "source": "golden/aws/network.tf:236:aws_route_table.private_b"
       }
     },
     {
@@ -1336,7 +1682,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:236:aws_route_table.private_b"
+        "source": "golden/aws/network.tf:236:aws_route_table.private_b"
       },
       "raw_attributes": {
         "destination_cidr": "0.0.0.0/0",
@@ -1351,7 +1697,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:249:aws_route_table.private_c"
+        "source": "golden/aws/network.tf:249:aws_route_table.private_c"
       }
     },
     {
@@ -1362,7 +1708,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:249:aws_route_table.private_c"
+        "source": "golden/aws/network.tf:249:aws_route_table.private_c"
       },
       "raw_attributes": {
         "destination_cidr": "0.0.0.0/0",
@@ -1377,7 +1723,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:195:aws_route_table.public"
+        "source": "golden/aws/network.tf:195:aws_route_table.public"
       }
     },
     {
@@ -1388,7 +1734,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:195:aws_route_table.public"
+        "source": "golden/aws/network.tf:195:aws_route_table.public"
       },
       "raw_attributes": {
         "destination_cidr": "0.0.0.0/0",
@@ -1403,7 +1749,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/security.tf:21:aws_security_group.alb"
+        "source": "golden/aws/security.tf:21:aws_security_group.alb"
       }
     },
     {
@@ -1414,7 +1760,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/security.tf:21:aws_security_group.alb"
+        "source": "golden/aws/security.tf:21:aws_security_group.alb"
       }
     },
     {
@@ -1425,7 +1771,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/security.tf:113:aws_security_group.cache"
+        "source": "golden/aws/security.tf:113:aws_security_group.cache"
       }
     },
     {
@@ -1436,7 +1782,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/security.tf:113:aws_security_group.cache"
+        "source": "golden/aws/security.tf:113:aws_security_group.cache"
       }
     },
     {
@@ -1447,7 +1793,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/security.tf:95:aws_security_group.database"
+        "source": "golden/aws/security.tf:95:aws_security_group.database"
       }
     },
     {
@@ -1458,7 +1804,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/security.tf:95:aws_security_group.database"
+        "source": "golden/aws/security.tf:95:aws_security_group.database"
       }
     },
     {
@@ -1469,7 +1815,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/security.tf:47:aws_security_group.workload"
+        "source": "golden/aws/security.tf:47:aws_security_group.workload"
       }
     },
     {
@@ -1480,7 +1826,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/queue.tf:16:aws_sqs_queue.settlement"
+        "source": "golden/aws/queue.tf:16:aws_sqs_queue.settlement"
       }
     },
     {
@@ -1491,7 +1837,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:104:aws_subnet.data_a"
+        "source": "golden/aws/network.tf:104:aws_subnet.data_a"
       }
     },
     {
@@ -1502,7 +1848,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:115:aws_subnet.data_b"
+        "source": "golden/aws/network.tf:115:aws_subnet.data_b"
       }
     },
     {
@@ -1513,7 +1859,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:126:aws_subnet.data_c"
+        "source": "golden/aws/network.tf:126:aws_subnet.data_c"
       }
     },
     {
@@ -1524,7 +1870,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:262:aws_route_table_association.private_a"
+        "source": "golden/aws/network.tf:262:aws_route_table_association.private_a"
       }
     },
     {
@@ -1535,7 +1881,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:69:aws_subnet.private_a"
+        "source": "golden/aws/network.tf:69:aws_subnet.private_a"
       }
     },
     {
@@ -1546,7 +1892,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:267:aws_route_table_association.private_b"
+        "source": "golden/aws/network.tf:267:aws_route_table_association.private_b"
       }
     },
     {
@@ -1557,7 +1903,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:80:aws_subnet.private_b"
+        "source": "golden/aws/network.tf:80:aws_subnet.private_b"
       }
     },
     {
@@ -1568,7 +1914,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:272:aws_route_table_association.private_c"
+        "source": "golden/aws/network.tf:272:aws_route_table_association.private_c"
       }
     },
     {
@@ -1579,7 +1925,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:91:aws_subnet.private_c"
+        "source": "golden/aws/network.tf:91:aws_subnet.private_c"
       }
     },
     {
@@ -1590,7 +1936,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:208:aws_route_table_association.public_a"
+        "source": "golden/aws/network.tf:208:aws_route_table_association.public_a"
       }
     },
     {
@@ -1601,7 +1947,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:31:aws_subnet.public_a"
+        "source": "golden/aws/network.tf:31:aws_subnet.public_a"
       }
     },
     {
@@ -1612,7 +1958,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:213:aws_route_table_association.public_b"
+        "source": "golden/aws/network.tf:213:aws_route_table_association.public_b"
       }
     },
     {
@@ -1623,7 +1969,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:43:aws_subnet.public_b"
+        "source": "golden/aws/network.tf:43:aws_subnet.public_b"
       }
     },
     {
@@ -1634,7 +1980,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:218:aws_route_table_association.public_c"
+        "source": "golden/aws/network.tf:218:aws_route_table_association.public_c"
       }
     },
     {
@@ -1645,7 +1991,7 @@
       "resolution": "known",
       "provenance": {
         "kind": "stated",
-        "source": "/Users/larteyelvis/Documents/Developer/preflight/golden/aws/network.tf:55:aws_subnet.public_c"
+        "source": "golden/aws/network.tf:55:aws_subnet.public_c"
       }
     }
   ]

@@ -1,0 +1,120 @@
+# Amazon Security Lake: collects security logs in buckets of your account, all in one form. Its API sets it up; the data
+# goes in and out through those buckets. There are no surveys. The files of WAF, CloudTrail and OpenSearch say how those
+# three work with it, and CloudTrail's own file says what it records of it.
+id: aws_service:security-lake
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/security-lake/latest/userguide/what-is-security-lake.html
+      quote: Amazon Security Lake is a fully managed security data lake service.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/security-lake/latest/userguide/security-vpc-endpoints.html
+        quote: Security Lake supports making calls to all of its API actions from your VPC.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: log_collection
+    summary: Security Lake collects security logs straight from the service that makes them.
+    from: [aws_eks_cluster, aws_route53_record, aws_route53_zone, aws_service:security-hub, aws_vpc]
+    covers_ends_because: The second quote is about Route 53 as a whole, and a design can show Route 53 as a record or as a hosted zone.
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add the service as a source in Security Lake. You do not have to turn on its own logging for this.
+    conditions_for:
+      - ends: [aws_eks_cluster]
+        conditions:
+          - Only the audit logs of the cluster, not what your programs in it write.
+      - ends: [aws_route53_record, aws_route53_zone]
+        conditions:
+          - Only the log of the names that resources in your VPCs look up.
+    sources:
+      - url: https://docs.aws.amazon.com/security-lake/latest/userguide/eks-audit-logs.html
+        quote: Security Lake consumes EKS Audit Log events directly from the Amazon EKS control plane logging feature through an independent and duplicative stream of audit logs.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/security-lake/latest/userguide/route-53-logs.html
+        quote: Security Lake immediately starts collecting your resolver query logs directly from Route 53 through an independent and duplicated stream of events
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/security-lake/latest/userguide/security-hub-findings.html
+        quote: Security Lake immediately starts collecting your findings directly from Security Hub CSPM through an independent and duplicated stream of events
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/security-lake/latest/userguide/vpc-flow-logs.html
+        quote: It consumes VPC Flow Logs directly from Amazon VPC through an independent and duplicate stream of Flow Logs.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/security-lake/latest/userguide/internal-sources.html
+        quote: you don't need to separately configure logging in these services, except CloudTrail management events
+        checked: 2026-12-25
+
+  - mechanism: custom_source
+    summary: Another source writes its logs into the bucket of Security Lake.
+    from: [aws_kinesis_firehose_delivery_stream]
+    maybe_also: ["runs:customer_code"]
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Add the sender as a custom source. The data has to be Parquet files in the OCSF form, in the folder that Security Lake gives it.
+    sources:
+      - url: https://docs.aws.amazon.com/security-lake/latest/userguide/appfabric-integration.html
+        quote: You can then configure Kinesis Data Firehose to send the output to your Security Lake Amazon S3 bucket.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/security-lake/latest/userguide/custom-sources.html
+        quote: The custom source must be able to write data to Security Lake as a set of S3 objects underneath the prefix assigned to the source.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/security-lake/latest/userguide/custom-sources.html
+        quote: Before sending the data, the custom source must convert the logs and events to the Open Cybersecurity Schema Framework (OCSF)
+        checked: 2026-12-25
+
+  - mechanism: lake_storage
+    summary: Security Lake keeps what it collects in buckets of your account.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Security Lake makes these buckets itself, one in each Region where you turn it on.
+    sources:
+      - url: https://docs.aws.amazon.com/security-lake/latest/userguide/what-is-security-lake.html
+        quote: The data lake is backed by Amazon Simple Storage Service (Amazon S3) buckets, and you retain ownership over your data.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/security-lake/latest/userguide/manage-regions.html
+        quote: For each Region, your data is stored in a different Amazon S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: new_data_message
+    summary: Security Lake puts a message in a queue when there are new files to read.
+    to: [aws_sqs_queue]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Security Lake makes the queue when you add a subscriber and choose this. The files stay in the bucket, and the subscriber needs access to them.
+    sources:
+      - url: https://docs.aws.amazon.com/security-lake/latest/userguide/create-subscriber-data-access.html
+        quote: if you want Security Lake to create an Amazon SQS queue that the subscriber can poll for object notifications, select SQS queue
+        checked: 2026-12-25
+
+  - mechanism: lake_queries
+    summary: Other services read the collected logs with queries.
+    to: [aws_redshift_cluster, aws_service:athena, aws_service:detective]
+    maybe_also: [aws_emr_cluster, aws_glue_job]
+    purpose: [log_or_export, request]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Whoever queries needs permission in Lake Formation to read the tables.
+    sources:
+      - url: https://docs.aws.amazon.com/security-lake/latest/userguide/subscriber-query-access.html
+        quote: Although the primary query engine for Security Lake is Athena you can also use other services, such as Amazon Redshift Spectrum and Spark SQL, that integrate with the AWS Glue Data Catalog.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/security-lake/latest/userguide/detective-integration.html
+        quote: When you integrate Security Lake and Detective, you can query the raw log data stored by Security Lake from Detective.
+        checked: 2026-12-25

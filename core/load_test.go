@@ -5,9 +5,11 @@ package core_test
 // (real per-property behavior needs a scenario built to exercise it).
 
 import (
+	"strings"
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 func TestComputeComponentLoad_HandVerified_SingleJourney(t *testing.T) {
@@ -21,7 +23,7 @@ func TestComputeComponentLoad_HandVerified_SingleJourney(t *testing.T) {
 			core.JourneyCapacityKey(core.NodeTypeManagedDatabase): 150,
 		},
 	}
-	loads := core.ComputeComponentLoad(ir, workload, nil)
+	loads := openservices.ComputeComponentLoad(ir, workload, nil)
 
 	byID := map[string]core.ComponentLoad{}
 	for _, l := range loads {
@@ -58,7 +60,7 @@ func TestComputeComponentLoad_SumsAcrossMultipleJourneys(t *testing.T) {
 			core.JourneyCapacityKey(core.NodeTypeManagedDatabase): 500,
 		},
 	}
-	loads := core.ComputeComponentLoad(ir, workload, nil)
+	loads := openservices.ComputeComponentLoad(ir, workload, nil)
 	for _, l := range loads {
 		if l.NodeID == "db" && l.OfferedRPS != 150 {
 			t.Errorf("db: OfferedRPS = %v, want 150 (100+50, hand-verified sum across two journeys)", l.OfferedRPS)
@@ -74,7 +76,7 @@ func TestComputeComponentLoad_MissingCapacity_NotAssessable(t *testing.T) {
 		},
 		// No declared capacity at all.
 	}
-	loads := core.ComputeComponentLoad(ir, workload, nil)
+	loads := openservices.ComputeComponentLoad(ir, workload, nil)
 	for _, l := range loads {
 		if l.Utilization != nil {
 			t.Errorf("%s: Utilization = %v, want nil (no declared capacity)", l.NodeID, l.Utilization)
@@ -96,7 +98,7 @@ func TestComputeComponentLoad_JourneyMissingPeakRPS_ContributesNoLoad(t *testing
 			core.JourneyCapacityKey(core.NodeTypeManagedDatabase): 500,
 		},
 	}
-	loads := core.ComputeComponentLoad(ir, workload, nil)
+	loads := openservices.ComputeComponentLoad(ir, workload, nil)
 	if len(loads) != 0 {
 		t.Fatalf("got %+v, want no components at all — a journey with no declared peak_rps must never contribute a guessed load", loads)
 	}
@@ -113,7 +115,7 @@ func TestComputeComponentLoad_BlockedHop_ContributesNoLoadPastTheBlock(t *testin
 			core.JourneyCapacityKey(core.NodeTypeManagedDatabase): 500,
 		},
 	}
-	loads := core.ComputeComponentLoad(ir, workload, nil)
+	loads := openservices.ComputeComponentLoad(ir, workload, nil)
 	for _, l := range loads {
 		if l.NodeID == "db" {
 			t.Fatalf("db must not receive any load — the only hop reaching it is blocked by SG, got %+v", l)
@@ -136,7 +138,7 @@ func TestComputeComponentLoad_FaultRecompute_HandVerified(t *testing.T) {
 		},
 	}
 
-	before := core.ComputeComponentLoad(ir, workload, nil)
+	before := openservices.ComputeComponentLoad(ir, workload, nil)
 	var dbBefore *core.ComponentLoad
 	for i := range before {
 		if before[i].NodeID == "db" {
@@ -148,7 +150,7 @@ func TestComputeComponentLoad_FaultRecompute_HandVerified(t *testing.T) {
 	}
 
 	// db's own subnet is killed — the journey can no longer reach it at all.
-	after := core.ComputeComponentLoad(ir, workload, map[string]bool{"db": true})
+	after := openservices.ComputeComponentLoad(ir, workload, map[string]bool{"db": true})
 	for _, l := range after {
 		if l.NodeID == "db" {
 			t.Fatalf("db is in the killed set — it must not appear in the load report at all (a dead component has no utilisation), got %+v", l)
@@ -156,19 +158,22 @@ func TestComputeComponentLoad_FaultRecompute_HandVerified(t *testing.T) {
 	}
 }
 
-func TestRankBottlenecks_SortedDescendingAndOnlyAssessed(t *testing.T) {
+func TestRankBottlenecks_AssessedDescendingThenUnassessed(t *testing.T) {
 	loads := []core.ComponentLoad{
 		{NodeID: "low", Utilization: floatPtr(0.2)},
 		{NodeID: "high", Utilization: floatPtr(1.5)},
 		{NodeID: "unassessed"}, // nil Utilization
 		{NodeID: "mid", Utilization: floatPtr(0.8)},
+		{NodeID: "unassessed-too"},
 	}
 	ranked := core.RankBottlenecks(loads)
-	if len(ranked) != 3 {
-		t.Fatalf("got %d ranked components, want 3 (unassessed excluded)", len(ranked))
+	var got []string
+	for _, l := range ranked {
+		got = append(got, l.NodeID)
 	}
-	if ranked[0].NodeID != "high" || ranked[1].NodeID != "mid" || ranked[2].NodeID != "low" {
-		t.Fatalf("got order %v, want [high, mid, low] (descending utilisation)", []string{ranked[0].NodeID, ranked[1].NodeID, ranked[2].NodeID})
+	want := "high,mid,low,unassessed,unassessed-too"
+	if strings.Join(got, ",") != want {
+		t.Fatalf("got order %v, want %s (descending utilisation, then the ones that could not be assessed)", got, want)
 	}
 }
 
@@ -208,4 +213,68 @@ func TestBuildLoadFindings_NoCapacity_NotAssessable(t *testing.T) {
 	if findings[0].Outcome.State != core.AssessmentStateNotAssessable {
 		t.Errorf("State = %v, want not_assessable", findings[0].Outcome.State)
 	}
+}
+
+// A component whose traffic could not be followed is listed with an unknown load. Leaving it out reads as "no
+// load reaches it".
+func TestSimulate_ListsAComponentWhoseLoadIsUnknown(t *testing.T) {
+	ir := buildTwoSubnetIR(true, true)
+	for i := range ir.Nodes {
+		if ir.Nodes[i].ID == "db" {
+			ir.Nodes[i].RawAttributes = map[string]any{"capability_level": string(core.CapabilityConfiguration)}
+		}
+	}
+	peak := 100.0
+	w := core.Workload{
+		Journeys: []core.DeclaredJourney{{ID: "web", Path: []string{"app", "db"}, Protocol: "tcp", Port: 5432, PeakRPS: &peak}},
+		Capacity: map[string]float64{"managed_database_rps": 400},
+	}
+	res := openservices.Simulate(ir, w, nil, core.NewProvenance(core.KindDerived, "test"))
+	if !res.FlowDetail[0].NotAssessable {
+		t.Fatalf("flow = %+v, want not_assessable", res.FlowDetail[0])
+	}
+	for _, l := range res.Load {
+		if l.NodeID != "db" {
+			continue
+		}
+		if l.Utilization != nil || l.OfferedRPS != 0 || !strings.Contains(l.NotAssessableReason, "the load is unknown") || !strings.Contains(l.NotAssessableReason, "web") {
+			t.Errorf("load on db = %+v, want an unknown load naming the journey", l)
+		}
+		if l.Capacity == nil || *l.Capacity != 400 {
+			t.Errorf("capacity of db = %v, want the declared 400: only its load is unknown", l.Capacity)
+		}
+		return
+	}
+	t.Errorf("load = %+v, want db listed", res.Load)
+}
+
+// An undeclared capacity is not the only gap when more traffic may arrive than the figure given.
+func TestSimulate_UnknownCapacityStillSaysThatMoreMayArrive(t *testing.T) {
+	ir := buildTwoSubnetIR(true, true)
+	for i := range ir.Nodes {
+		if ir.Nodes[i].ID == "db" {
+			ir.Nodes[i].RawAttributes = map[string]any{"capability_level": string(core.CapabilityConfiguration)}
+		}
+	}
+	peak := 100.0
+	w := core.Workload{Journeys: []core.DeclaredJourney{
+		{ID: "web", Path: []string{"app", "db"}, Protocol: "tcp", Port: 5432, PeakRPS: &peak},
+		{ID: "export", Path: []string{"db", "app"}, Protocol: "tcp", Port: 443, PeakRPS: &peak},
+		{ID: "unrated", Path: []string{"db", "app"}, Protocol: "tcp", Port: 443},
+	}}
+	for _, l := range openservices.Simulate(ir, w, nil, core.NewProvenance(core.KindDerived, "test")).Load {
+		if l.NodeID != "db" {
+			continue
+		}
+		if l.OfferedRPS != 100 || l.Capacity != nil || l.Utilization != nil {
+			t.Fatalf("load on db = %+v, want the 100 that start there and no capacity", l)
+		}
+		for _, want := range []string{"no capacity is declared for db", "More may arrive: ", `whether all the traffic of "web" reaches this component could not be checked`, `no peak rate is declared for "unrated"`} {
+			if !strings.Contains(l.NotAssessableReason, want) {
+				t.Errorf("reason %q does not say %q", l.NotAssessableReason, want)
+			}
+		}
+		return
+	}
+	t.Error("db is not listed")
 }

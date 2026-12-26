@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 func TestHopPorts_DefaultAndOverride(t *testing.T) {
@@ -59,19 +60,19 @@ func TestComputeJourneyFlow_UsesPerHopPorts_OnGolden(t *testing.T) {
 	ir := realGoldenIR(t)
 	path := []string{core.JourneyInternetSentinel, "aws_lb.payments", "aws_eks_cluster.payments", "aws_db_instance.payments"}
 	single := core.DeclaredJourney{ID: "c", Name: "c", Path: path, Protocol: "tcp", Port: 443, Criticality: "tier1"}
-	if f := core.ComputeJourneyFlow(ir, single, nil); f.Flows || f.BlockedAt != "aws_eks_cluster.payments" {
+	if f := openservices.ComputeJourneyFlow(ir, single, nil); f.Flows || f.BlockedAt != "aws_eks_cluster.payments" {
 		t.Fatalf("one port (443) for every hop must still block at the workload SG: %+v", f)
 	}
 	perHop := single
 	perHop.HopPorts = map[string]int{"aws_lb.payments": 443, "aws_eks_cluster.payments": 8080, "aws_db_instance.payments": 5432}
-	f := core.ComputeJourneyFlow(ir, perHop, nil)
+	f := openservices.ComputeJourneyFlow(ir, perHop, nil)
 	if !f.Flows || len(f.Hops) != 3 {
 		t.Fatalf("with each hop's real port the golden checkout path must flow end to end: %+v", f)
 	}
 	// And the override is load-bearing per hop: a wrong port on ONE hop blocks exactly there.
 	wrong := perHop
 	wrong.HopPorts = map[string]int{"aws_lb.payments": 443, "aws_eks_cluster.payments": 8080, "aws_db_instance.payments": 3306}
-	if g := core.ComputeJourneyFlow(ir, wrong, nil); g.Flows || g.BlockedAt != "aws_db_instance.payments" {
+	if g := openservices.ComputeJourneyFlow(ir, wrong, nil); g.Flows || g.BlockedAt != "aws_db_instance.payments" {
 		t.Errorf("a wrong port on the database hop must block at the database: %+v", g)
 	}
 }

@@ -19,6 +19,7 @@ import (
 	"preflight/golden/templates"
 	"preflight/ingest"
 	awsprovider "preflight/providers/aws"
+	"preflight/providers/catalogue"
 )
 
 // pluginDir is the AWS provider golden/aws already pins (5.100.0), so validate runs
@@ -49,6 +50,8 @@ func terraform(t *testing.T, dir string, args ...string) {
 func TestGenerate_ServerlessAPI_RoundTrips(t *testing.T) { roundTrip(t, "serverless-api") }
 
 func TestGenerate_EventDriven_RoundTrips(t *testing.T) { roundTrip(t, "event-driven") }
+
+func TestGenerate_LocalOrdersAPI_RoundTrips(t *testing.T) { roundTrip(t, "local-orders-api") }
 
 func roundTrip(t *testing.T, id string) {
 	if _, err := exec.LookPath("terraform"); err != nil {
@@ -93,7 +96,11 @@ func roundTrip(t *testing.T, id string) {
 		t.Fatalf("generated bundle is below the Minimum Viable Graph threshold: %+v", res.Insufficient)
 	}
 
-	got, err := templates.DeriveFromIR(id, res.IR, tpl.Workload)
+	cat, err := catalogue.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := templates.DeriveFromIR(id, res.IR, cat, tpl.Workload)
 	if err != nil {
 		t.Fatalf("derive: %v", err)
 	}

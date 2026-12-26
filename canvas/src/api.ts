@@ -3,8 +3,11 @@
 // mirrors a real Go response shape by field name, not guessed — cross-checked against
 // server/canvas.go's AssessResponse and core/simulate.go's SimulateResponse/
 // AssessmentEnvelope before being typed here.
-import type { CanvasDocument } from "./types";
+import type { CanvasDocument, CanvasEdge, CanvasNode, ConnectionPurpose } from "./types";
+import type { EdgeType } from "./goldenVocabulary";
+import type { Provenance } from "./analyze/api";
 import type { Workload } from "./workloadTypes";
+import type { DrawnEndpoint, PrivateWay } from "./vpcEndpointsApi";
 
 // Overridable for a dev machine where 8080 is taken (VITE_ASSESSD_URL=http://localhost:8099).
 export const ASSESSD_BASE_URL: string = import.meta.env.VITE_ASSESSD_URL ?? "http://localhost:8080";
@@ -18,6 +21,8 @@ export interface AssessmentEnvelope {
 export interface AssessResponse {
   session_id: string;
   version_number: number;
+  // Present when the latest version already held this very design and workload, so no new one was made.
+  reused_version?: boolean;
   findings: unknown[];
   scorecard: unknown;
   assurance_delta?: unknown[];
@@ -25,10 +30,77 @@ export interface AssessResponse {
   degraded: boolean;
 }
 
+export type DestinationStatus = "survives" | "lost" | "never_connected" | "not_assessable";
+
+// Journey is one (entry point, data store) pair of the structural answer: is the store still joined to the
+// entry point after the fault. survives is true only for status "survives". status is optional so an older
+// server's response still parses; without it, survives alone does not show that the store was ever connected.
 export interface Journey {
   entry_point: string;
   target: string;
   survives: boolean;
+  status?: DestinationStatus;
+}
+
+// Is this arrow a connection the provider documents? These mirror core.ConnectionCheck and what it is made of. The
+// server decides (ADR-009); the canvas shows the answer and never works one out.
+export type ConnectionVerdict = "possible" | "no_documented_path" | "not_supported" | "not_assessable" | "not_traffic";
+
+export type ConnectionOpener = "source" | "target" | "service_side" | "unknown";
+
+export interface ConnectionEvidence {
+  url: string;
+  quote: string;
+  checked: string;
+}
+
+export interface ConnectionCheck {
+  verdict: ConnectionVerdict;
+  reason: string;
+  conditions?: string[];
+  fix?: string;
+  checked?: string;
+  evidence?: ConnectionEvidence[];
+  purposes?: ConnectionPurpose[];
+  opener?: ConnectionOpener;
+  ways?: ConnectionWay[];
+  ports?: SuggestedPort[];
+  hint?: string;
+  missing_settings?: MissingSetting[];
+  provenance: Provenance;
+}
+
+export interface ConnectionWay {
+  mechanism: string;
+  summary: string;
+  purposes: ConnectionPurpose[];
+  opener: ConnectionOpener;
+  sender: "customer_code" | "service";
+  conditions?: string[];
+  only_if?: string;
+  evidence: ConnectionEvidence[];
+}
+
+// SuggestedPort is a documented default, tagged assumed. It is shown and editable, never applied silently.
+export interface SuggestedPort {
+  number: number;
+  protocol: "tcp" | "udp";
+  evidence: ConnectionEvidence[];
+  provenance: Provenance;
+}
+
+export interface MissingSetting {
+  end: "source" | "target";
+  service_id: string;
+  key: string;
+  label: string;
+  values: MissingSettingChoice[];
+}
+
+export interface MissingSettingChoice {
+  value: string;
+  label: string;
+  verdict?: ConnectionVerdict;
 }
 
 // JourneyHopFlow/JourneyFlowResult mirror core.JourneyHopFlow/core.JourneyFlowResult
@@ -43,12 +115,29 @@ export interface JourneyHopFlow {
   Allowed: boolean;
   Reason: string;
   GroupIndex: number;
+  // Set when the server could not decide this hop. Allowed is false then too, but it is not a deny.
+  NotAssessable?: boolean;
+  // The name of the check that stopped the hop. A detail, never shown as part of the answer.
+  Step?: string;
+  // Two separate answers. Connection: do these two services connect at all (absent when the internet is at one
+  // end). Network: what the routes, network ACLs, security groups and permissions say, whatever Connection says.
+  // An older server sends neither, which means "not reported", never "open".
+  Connection?: ConnectionCheck;
+  // The two services Connection is about, when the hop goes through a part of the network.
+  ConnectionFrom?: string;
+  ConnectionTo?: string;
+  Network?: NetworkAnswer;
+  NetworkReason?: string;
 }
+
+// NetworkAnswer mirrors core.NetworkAnswer. not_reached: an earlier step stopped the request, or a DNS name is followed to what it leads to.
+export type NetworkAnswer = "open" | "blocked" | "could_not_check" | "not_reached";
 
 export interface JourneyFlowResult {
   JourneyID: string;
   Flows: boolean;
-  Hops: JourneyHopFlow[];
+  // null when the journey stopped before its first hop: its starting component is gone.
+  Hops: JourneyHopFlow[] | null;
   ReachedByGroup: string[][];
   BlockedAt: string;
   BlockedReason: string;
@@ -56,6 +145,8 @@ export interface JourneyFlowResult {
   // declared fallback does (omitted from the wire otherwise). Never computed here.
   Degraded?: boolean;
   DegradedVia?: string;
+  // Set when the hop this journey stopped at could not be decided: "could not check", never "blocked".
+  NotAssessable?: boolean;
 }
 
 // ComponentLoad mirrors core.ComponentLoad (core/load.go, PC-126) — again no json
@@ -85,12 +176,21 @@ export interface SimulateResponse {
   // guard against a bug this codebase still has).
   severed_paths: string[] | null;
   cascade: string[] | null;
+  // verdict is the STRUCTURAL answer only: which services are still joined up after the fault. It says
+  // nothing about whether traffic flows; that is traffic, below.
   verdict: AssessmentEnvelope;
+  // traffic: what the fault did to the declared journeys that flowed before it (all_journeys_flow,
+  // some_journeys_broken, all_journeys_broken), or not_assessable with a reason. Optional so an older
+  // server's response still parses; absent means "not reported", never "flows".
+  traffic?: AssessmentEnvelope;
   // flow_detail/load (PC-127): PC-125/126's own real per-journey flow and
   // per-component utilization, exposed so this UI never recomputes either
   // client-side — see core/simulate.go's own SimulateResponse doc comment.
+  // load lists components with a known utilisation first, then those without one and why
+  // (NotAssessableReason): the capacity is unknown, or OfferedRPS is only the part of the traffic that
+  // could be counted. An older server drops the second kind and can send null.
   flow_detail: JourneyFlowResult[];
-  load: ComponentLoad[];
+  load: ComponentLoad[] | null;
   // latency (PC-128): Layer 3 per-journey latency/saturation, assessed (a conditional
   // statement + the declared inputs it was computed from) or not_assessable naming
   // what is missing. Shown verbatim — never recomputed here.
@@ -98,6 +198,19 @@ export interface SimulateResponse {
   // baseline (PC-161): did traffic flow BEFORE the fault, per declared journey. Shown verbatim, never
   // recomputed here. Optional so an older server's response still parses.
   baseline?: BaselineValidity;
+  // What the fault does to each connection that is drawn, whether or not the workload describes traffic over it.
+  // Optional so an older server's response still parses.
+  connections?: ConnectionUnderFault[];
+}
+
+export interface ConnectionUnderFault {
+  edge_id: string;
+  from: string;
+  to: string;
+  status: JourneyBaselineStatus;
+  // Why it stops, or why nobody can tell.
+  reason?: string;
+  provenance: Provenance;
 }
 
 export type JourneyBaselineStatus =
@@ -110,6 +223,8 @@ export type JourneyBaselineStatus =
 export interface JourneyBaseline {
   journey_id: string;
   status: JourneyBaselineStatus;
+  // For not_assessable: baseline_reason says the design as drawn could not be decided; after_fault_reason
+  // alone says it flowed before and only the result under the fault could not be.
   baseline_blocked_at?: string;
   baseline_reason?: string;
   after_fault_blocked_at?: string;
@@ -146,15 +261,15 @@ export class APIError extends Error {
   code: string;
   status: number;
   constructor(status: number, code: string, message: string) {
-    super(message);
+    super(message.replace(/^server: /, "")); // the server's own prefix for its log
     this.name = "APIError";
     this.status = status;
     this.code = code;
   }
 }
 
-// describeSimError (PC-95) is the ONE function that turns anything killSelectedNode's
-// try/catch might throw into display text — the same "one function, unit-tested,
+// describeSimError (PC-95) is the ONE function that turns anything a failure that
+// was tried might throw into display text — the same "one function, unit-tested,
 // negative-controlled" discipline serialize.ts/buildWorkload already established,
 // rather than inlining this branch directly in App.tsx where only a live browser
 // click could ever exercise it. session_not_found gets a distinct, actionable
@@ -164,7 +279,7 @@ export class APIError extends Error {
 // falls back to its own message text unchanged, exactly as before PC-95 existed.
 export function describeSimError(err: unknown): string {
   if (err instanceof APIError && err.code === "session_not_found") {
-    return `This session no longer exists on the server (it may have restarted). Click "Kill selected node" again to start a fresh one. [${err.code}]`;
+    return `This design no longer exists on the server (it may have restarted). Try again to send it once more.`;
   }
   return err instanceof Error ? err.message : String(err);
 }
@@ -190,8 +305,12 @@ export interface PricingSnapshot {
   active: boolean;
 }
 
-async function getJSON<T>(url: string): Promise<T> {
-  const res = await fetch(url);
+// NO_ANSWER is what a person reads when no answer came at all. The browser's own words, "Failed to fetch", say nothing.
+export const NO_ANSWER = "The server did not answer. See that it is running, then try again.";
+const request = (url: string, init?: RequestInit) => fetch(url, init).catch((cause) => { throw new Error(NO_ANSWER, { cause }); });
+
+export async function getJSON<T>(url: string): Promise<T> {
+  const res = await request(url);
   if (!res.ok) {
     const text = await res.text();
     try {
@@ -220,26 +339,80 @@ export function getPricingSnapshot(id: string, baseURL: string = ASSESSD_BASE_UR
   return getJSON(`${baseURL}/pricing/snapshots/${id}`);
 }
 
-// ServiceCatalogEntry mirrors server.ServiceCatalogEntry (server/catalog.go, PC-136)
-// field-for-field — the real merged providers.Registry's own node mappings (edge
-// mappings excluded server-side), never an invented list of services.
-export interface ServiceCatalogEntry {
+// ServedCatalogEntry mirrors server.ServiceCatalogEntry (server/catalog.go): one service a design can name, and what
+// Preflight knows about it. node_type, capability_level and local_coverage are absent for a service with no resource
+// mapping the canvas can author.
+export interface ServedCatalogEntry {
+  resource_type: string;
+  node_type?: string;
+  capability_level?: string;
+  // PC-178: how much of this service the local lab (Floci) can exercise — not_emulated,
+  // api_only or real_backend. The UI shows nothing when absent rather than guess.
+  local_coverage?: string;
+  // listed: only the name. reviewed: what it can connect to is written down, with sources. simulated: faults can be
+  // applied to it, which says nothing about its connections: read connections_reviewed for those.
+  coverage: "listed" | "reviewed" | "simulated";
+  connections_reviewed: boolean;
+  settings: ServiceSettingOption[];
+  // Other names of the service, so that a search finds it under an old one.
+  also_called?: string[];
+  // Words people look for it with, such as "bucket". They are not names of it.
+  searched_as?: string[];
+  availability?: ServiceAvailability;
+  // The pages that show AWS runs this service outside the design's network, so that it is in no subnet. Absent when
+  // nothing is known about that.
+  outside_network?: ConnectionEvidence[];
+}
+
+// ServiceAvailability is what AWS says about a service that it has ended, will end or has closed to new customers, in
+// the server's words. It is information: no answer about a design changes with it.
+export interface ServiceAvailability {
+  ended_on?: string;
+  summary: string;
+  note?: string;
+  sources: ConnectionEvidence[];
+}
+
+// ServiceSettingOption is a design choice that changes what the service can connect to. It is stated in the node's
+// service_settings, or in its sizing under sizing_field when that is set. Older designs state one with a
+// capability_field among the node's capabilities, which counts as well. With in_capability that is its only place.
+export interface ServiceSettingOption {
+  key: string;
+  label: string;
+  values: ServiceSettingValue[];
+  sizing_field?: string;
+  capability_field?: string;
+  in_capability?: boolean;
+}
+
+export interface ServiceSettingValue {
+  value: string;
+  label: string;
+}
+
+// ServiceCatalogEntry is a service the palette can offer: what the server says, completed from the AWS directory
+// (awsCatalog.ts). The server's part is missing while it cannot be reached.
+export interface ServiceCatalogEntry extends Partial<Omit<ServedCatalogEntry, "resource_type">> {
   resource_type: string;
   node_type: string;
   capability_level: string;
-  // PC-178: how much of this service the local lab (Floci) can exercise — not_emulated,
-  // api_only or real_backend. Absent for entries the server did not describe (the offline
-  // fallback, directory-only services); the UI shows nothing then rather than guess.
-  local_coverage?: string;
 }
 
-// listServiceCatalog (PC-136) backs the Inspector's own Service picker: GET
-// /catalog/services returns every real node mapping so a canvas node's ServiceID can
-// be chosen from services this engine actually resolves, filtered client-side by the
-// selected node's own NodeType (Inspector.tsx) — never a second copy of the registry
-// data, only a read of what the server already computed from it.
-export function listServiceCatalog(baseURL: string = ASSESSD_BASE_URL): Promise<ServiceCatalogEntry[]> {
+// listServiceCatalog: GET /catalog/services — every service the server can name, never a second copy of its data.
+export function listServiceCatalog(baseURL: string = ASSESSD_BASE_URL): Promise<ServedCatalogEntry[]> {
   return getJSON(`${baseURL}/catalog/services`);
+}
+
+// CloudCoverage counts one cloud's services. One service can be in all three counts.
+export interface CloudCoverage {
+  cloud: string;
+  listed: number;
+  reviewed: number;
+  simulated: number;
+}
+
+export function listCatalogCoverage(baseURL: string = ASSESSD_BASE_URL): Promise<CloudCoverage[]> {
+  return getJSON(`${baseURL}/catalog/coverage`);
 }
 
 // listLocalCoverage (PC-178): GET /catalog/local-coverage — every node mapping's local-lab
@@ -256,9 +429,10 @@ export function listLocalCoverage(baseURL: string = ASSESSD_BASE_URL): Promise<L
 
 // listVersions (PC-123) backs the Report mode's own version picker — GET
 // /sessions/{id}/versions (PC-92) returns one AssessResponse-shaped entry per stored
-// version; only version_number is actually read by the picker today.
+// version. The picker reads version_number, and the change table the titles of findings a later version no longer has.
 export interface VersionSummary {
   version_number: number;
+  findings?: { id: string; title: string; dimensions?: { affected_components?: unknown } }[];
 }
 export function listVersions(sessionID: string, baseURL: string = ASSESSD_BASE_URL): Promise<VersionSummary[]> {
   return getJSON(`${baseURL}/sessions/${sessionID}/versions`);
@@ -313,15 +487,24 @@ export interface ReportComplianceFrameworkSection {
     Rationale: string;
   }>;
 }
+// RiskAcceptance mirrors core.RiskAcceptance: a person living with a warning. status is that warning, and it is still there.
+export interface RiskAcceptance {
+  accepted_by: string;
+  reason: string;
+  accepted_at: string;
+  expires_at?: string;
+  status: string;
+}
 export interface ReportFailureModesSection {
   available: boolean;
   unavailable_reason?: string;
-  findings?: Array<{ id: string; title: string; dimensions: Record<string, unknown>; outcome: { state: string; value?: unknown; reason?: string } }>;
+  findings?: Array<{ id: string; title: string; dimensions: Record<string, unknown>; outcome: { state: string; value?: unknown; reason?: string }; evidence?: { description: string }[] }>;
+  accepted_risks?: Array<RiskAcceptance & { finding_id: string }>;
 }
 export interface ReportTrafficSection {
   available: boolean;
   unavailable_reason?: string;
-  flows?: Array<{ JourneyID: string; Flows: boolean; BlockedAt?: string; BlockedReason?: string }>;
+  flows?: JourneyFlowResult[];
   load?: unknown[];
 }
 export interface UsageBasedCostEntry {
@@ -351,6 +534,8 @@ export interface ReportCostSection {
       // it (component | workload) — absent when no region resolved.
       Region?: string;
       RegionSource?: string;
+      // The page that says there is no charge, when Decision is "no_charge".
+      SourceURL?: string;
     }>;
   };
   usage_based_charges: UsageBasedCostEntry[];
@@ -370,6 +555,8 @@ export interface ReportAssumption {
 export interface Report {
   session_id: string;
   version_number: number;
+  // project is what the project is called now, what it is for and whose it is. Left out when it has no name.
+  project?: { name: string; description?: string; owner?: string };
   graph: string;
   executive_summary: ReportExecutiveSummary;
   inventory: Array<{ node_id: string; type: string; resolution: string }>;
@@ -394,17 +581,19 @@ export function getReport(sessionID: string, versionNumber: number, baseURL: str
   return getJSON(`${baseURL}/sessions/${sessionID}/versions/${versionNumber}/report`);
 }
 
-// reportExportURL (PC-123) builds the URL for the HTML/PDF export links — a plain
-// string, not a fetch: the browser's own "open in new tab" / native download handling
-// is the export mechanism, this app performs no client-side rendering of either
-// format (that would duplicate PC-122's own server-side renderer).
+// reportExportURL (PC-123) builds the URL for the HTML/PDF export links. The server
+// renders both formats (PC-122); the browser only opens the page or saves the file.
 export function reportExportURL(sessionID: string, versionNumber: number, format: "html" | "pdf", baseURL: string = ASSESSD_BASE_URL): string {
   return `${baseURL}/sessions/${sessionID}/versions/${versionNumber}/report?format=${format}`;
 }
 
-async function postJSON<T>(url: string, body: unknown): Promise<T> {
-  const res = await fetch(url, {
-    method: "POST",
+export async function postJSON<T>(url: string, body: unknown): Promise<T> {
+  return (await sendJSON("POST", url, body)).json() as Promise<T>;
+}
+
+async function sendJSON(method: "POST" | "PUT" | "DELETE", url: string, body?: unknown): Promise<Response> {
+  const res = await request(url, {
+    method,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
@@ -428,7 +617,7 @@ async function postJSON<T>(url: string, body: unknown): Promise<T> {
     }
     throw new Error(`${res.status} ${res.statusText}: ${text}`);
   }
-  return res.json() as Promise<T>;
+  return res;
 }
 
 // assessCanvas posts the current CanvasDocument to POST /sessions/{id}/canvas
@@ -436,32 +625,19 @@ async function postJSON<T>(url: string, body: unknown): Promise<T> {
 // server/canvas.go's AssessCanvasRequest.Workload) rather than a server-filesystem
 // path: a browser has no meaningful way to hand assessd a WorkloadPath, since there is
 // no client-writable path on the SERVER's own disk that would mean anything.
+// An unchanged design keeps the version it has, so a simulation or a check of one path adds nothing to the version list.
+// again: make a new version all the same, as pricing the design again does.
 export function assessCanvas(
   sessionID: string,
   canvas: CanvasDocument,
   workload: Workload,
+  again = false,
   baseURL: string = ASSESSD_BASE_URL,
 ): Promise<AssessResponse> {
   return postJSON(`${baseURL}/sessions/${sessionID}/canvas`, {
     canvas,
     workload,
-  });
-}
-
-// simulateNodeLoss posts {session_id, version_number, faults: [{type: "node_loss",
-// target}]} to POST /simulate (core.Simulate's node_loss fault type, added for this
-// ticket — see core/simulate.go). No client-side fault logic: the canvas only ever
-// names WHICH node, never decides what breaks.
-export function simulateNodeLoss(
-  sessionID: string,
-  versionNumber: number,
-  targetNodeID: string,
-  baseURL: string = ASSESSD_BASE_URL,
-): Promise<SimulateResponse> {
-  return postJSON(`${baseURL}/simulate`, {
-    session_id: sessionID,
-    version_number: versionNumber,
-    faults: [{ type: "node_loss", target: targetNodeID }],
+    ...(again ? {} : { reuse_unchanged: true }),
   });
 }
 
@@ -489,6 +665,9 @@ export interface TemplateMeta {
   id: string;
   name: string;
   description: string;
+  // The server's words for a design it can only check in part; absent when it checks all of it.
+  label?: string;
+  note?: string;
 }
 
 export interface Template {
@@ -500,7 +679,7 @@ export interface Template {
 }
 
 export async function listTemplates(): Promise<TemplateMeta[]> {
-  const res = await fetch(`${ASSESSD_BASE_URL}/templates`);
+  const res = await request(`${ASSESSD_BASE_URL}/templates`);
   if (!res.ok) throw new Error(res.status === 404
     ? "This server does not support templates. Connect to an updated backend and retry."
     : `Could not load templates (HTTP ${res.status}). Please retry.`);
@@ -508,7 +687,7 @@ export async function listTemplates(): Promise<TemplateMeta[]> {
 }
 
 export async function getTemplate(id: string): Promise<Template> {
-  const res = await fetch(`${ASSESSD_BASE_URL}/templates/${encodeURIComponent(id)}`);
+  const res = await request(`${ASSESSD_BASE_URL}/templates/${encodeURIComponent(id)}`);
   if (!res.ok) throw new Error(`getTemplate(${id}): HTTP ${res.status}`);
   return res.json();
 }
@@ -539,7 +718,9 @@ export interface SavedScenario {
 }
 
 export interface ScenarioResult extends SavedScenario {
+  // Structural answer only, as in SimulateResponse. traffic is optional: absent means "not reported".
   verdict: AssessmentEnvelope;
+  traffic?: AssessmentEnvelope;
   severed_paths: string[];
   cascade: string[];
   failed_journeys: string[];
@@ -564,7 +745,7 @@ export function listScenarios(sessionID: string, baseURL: string = ASSESSD_BASE_
 }
 
 export async function saveScenario(sessionID: string, sc: SavedScenario, baseURL: string = ASSESSD_BASE_URL): Promise<SavedScenario> {
-  const res = await fetch(`${baseURL}/sessions/${sessionID}/scenarios/${encodeURIComponent(sc.name)}`, {
+  const res = await request(`${baseURL}/sessions/${sessionID}/scenarios/${encodeURIComponent(sc.name)}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ faults: sc.faults }),
@@ -574,7 +755,7 @@ export async function saveScenario(sessionID: string, sc: SavedScenario, baseURL
 }
 
 export async function deleteScenario(sessionID: string, name: string, baseURL: string = ASSESSD_BASE_URL): Promise<void> {
-  const res = await fetch(`${baseURL}/sessions/${sessionID}/scenarios/${encodeURIComponent(name)}`, { method: "DELETE" });
+  const res = await request(`${baseURL}/sessions/${sessionID}/scenarios/${encodeURIComponent(name)}`, { method: "DELETE" });
   if (!res.ok && res.status !== 404) throw new Error(`deleteScenario: ${res.status} ${await res.text()}`);
 }
 
@@ -584,20 +765,195 @@ export function evaluateScenarios(sessionID: string, versionNumber: number, base
   return getJSON(`${baseURL}/sessions/${sessionID}/versions/${versionNumber}/scenarios`);
 }
 
-// Derived, read-only facts about a canvas document (PC-105): each subnet's AZ, region and
-// route-derived public/private classification. The browser draws exactly what the server
+// Derived, read-only facts about a canvas document: each subnet's AZ, region and route-derived
+// public/private classification (PC-105), and an answer for each arrow. The browser draws exactly what the server
 // returns and derives none of it. POST /canvas/derive stores nothing and works on a
 // half-drawn design.
 export interface SubnetFact {
   node_id: string;
   availability_zone?: string;
   region?: string;
-  visibility: "public" | "private" | "not_assessable";
+  visibility: "public" | "private" | "isolated" | "not_assessable";
   reason?: string;
 }
 
-export async function deriveCanvas(doc: CanvasDocument, baseURL: string = ASSESSD_BASE_URL): Promise<{ subnets: SubnetFact[] }> {
-  return postJSON(`${baseURL}/canvas/derive`, { canvas: doc });
+// AcceptedRisk mirrors core.Waiver: who accepted a warning, and why. The warning stays.
+export interface AcceptedRisk {
+  accepted_by: string;
+  finding_id: string;
+  accepted_at: string;
+  reason: string;
+  against_version: number;
+  expires_at?: string;
+}
+
+// DrawnCall is a call that is drawn through a private endpoint. An arrow that is a part of one has the answer of the
+// call, and several arrows may be about the same one.
+export interface DrawnCall {
+  from: string;
+  to: string;
+  through: string;
+}
+
+export interface DerivedConnection {
+  edge_id: string;
+  from: string;
+  to: string;
+  check: ConnectionCheck;
+  // What a warning about this arrow is accepted by.
+  finding_id: string;
+  call?: DrawnCall;
+  accepted?: AcceptedRisk;
+}
+
+// ConnectionOption is one arrow that could be drawn between the candidate's ends. The server puts the documented ones
+// first and marks the likely ones recommended. purpose is absent when the option leaves it unstated.
+export interface ConnectionOption {
+  edge_type: EdgeType;
+  purpose?: ConnectionPurpose;
+  verdict: ConnectionVerdict;
+  reason: string;
+  conditions?: string[];
+  recommended: boolean;
+  hint?: string;
+  fix?: string;
+  checked?: string;
+  evidence?: ConnectionEvidence[];
+  provenance: Provenance;
+}
+
+export interface DeriveResult {
+  subnets: SubnetFact[];
+  connections: DerivedConnection[];
+  // How many addresses each VPC and subnet has, in the server's words.
+  ranges: RangeWords[];
+  // What is wrong with the design, the worst first, and one change that puts all of it right.
+  problems: DesignProblem[];
+  fix_all: DesignFix | null;
+  options?: ConnectionOption[];
+  // Set when none of the options is documented: the server's own sentence about it.
+  options_note?: string;
+  // One per arrow to a service that can be reached privately, and one per private endpoint of the design.
+  private_ways: PrivateWay[];
+  endpoints: DrawnEndpoint[];
+}
+
+export interface RangeWords {
+  id: string;
+  says: string;
+}
+
+export interface DeriveQuestion {
+  sessionID?: string;
+  // Only read for the regions and the range of the project, so it may be incomplete.
+  workload?: Partial<Workload>;
+  candidate?: { from: string; to: string };
+}
+
+export async function deriveCanvas(doc: CanvasDocument, ask: DeriveQuestion = {}, baseURL: string = ASSESSD_BASE_URL): Promise<DeriveResult> {
+  return postJSON(`${baseURL}/canvas/derive`, { canvas: doc, session_id: ask.sessionID, workload: ask.workload, candidate: ask.candidate });
+}
+
+// ---- Addresses, zones and repairs -------------------------------------------------------------
+// These mirror core/design_problem.go, core/network_facts.go, core/address_plan.go and server/network.go. The server
+// finds what is wrong and works out every range and zone; the page shows them and applies the fix somebody presses.
+export interface DesignProblem {
+  id: string;
+  code: string;
+  level: "must_fix" | "advice";
+  // The parts it is about, the one to look at first in front, and the connections it stops.
+  about: string[];
+  arrows: string[];
+  title: string;
+  why: string;
+  // What is wrong with each part, for the place where it is set, when the problem is about more than one.
+  parts?: { id: string; says: string }[];
+  source: ConnectionEvidence | null;
+  // The best one first. Empty when only a person can decide.
+  fixes: DesignFix[];
+  // Nothing in the design says which of the fixes is meant, so each is offered like the others.
+  choose?: boolean;
+  provenance: Provenance;
+}
+
+export interface DesignFix {
+  label: string;
+  says: string;
+  change: CanvasChange;
+}
+
+// A replaced node keeps its id and its arrows.
+export interface CanvasChange {
+  replace_nodes: CanvasNode[];
+  add_nodes: CanvasNode[];
+  add_edges: CanvasEdge[];
+  remove_edges: string[];
+}
+
+export interface Region {
+  id: string;
+  name: string;
+  zones: string[];
+  // What the provider does not say about these zones. Empty when it names them.
+  zones_note: string;
+}
+
+export function listRegions(baseURL: string = ASSESSD_BASE_URL): Promise<{ regions: Region[]; source: ConnectionEvidence }> {
+  return getJSON(`${baseURL}/catalog/regions`);
+}
+
+export interface StarterNetwork {
+  region: string;
+  range: string;
+  zones: 2 | 3;
+  database_subnets: boolean;
+}
+
+export function starterNetwork(ask: StarterNetwork, baseURL: string = ASSESSD_BASE_URL): Promise<{ canvas: CanvasDocument }> {
+  return postJSON(`${baseURL}/canvas/starter-network`, ask);
+}
+
+// A change the server worked out, and one line that says what it does. The line comes without a change when something
+// could not be worked out.
+export interface DesignChange {
+  says: string;
+  change: CanvasChange;
+}
+
+export interface PlaceQuestion {
+  ids: string[];
+  // The VPC a service was let go on, beside its subnets.
+  vpc_id?: string;
+  // Nobody pointed at a place.
+  anywhere?: boolean;
+}
+
+// placeParts asks what new parts of a drawing need: a range, a zone, their subnets and their security group.
+export function placeParts(canvas: CanvasDocument, workload: Partial<Workload> | undefined, ask: PlaceQuestion, baseURL: string = ASSESSD_BASE_URL): Promise<DesignChange> {
+  return postJSON(`${baseURL}/canvas/place`, { canvas, workload, ...ask });
+}
+
+// addZone asks for the subnets of a VPC once more, in the next zone.
+export function addZone(canvas: CanvasDocument, workload: Partial<Workload> | undefined, vpcID: string, baseURL: string = ASSESSD_BASE_URL): Promise<DesignChange> {
+  return postJSON(`${baseURL}/canvas/add-zone`, { canvas, workload, vpc_id: vpcID });
+}
+
+// AcceptRiskRequest: a person lives with the warning that a connection has no documented way (ADR-009). The server
+// needs a stored version that has the warning, and refuses anything else with a reason.
+export interface AcceptRiskRequest {
+  finding_id: string;
+  accepted_by: string;
+  reason: string;
+  expires_at?: string;
+  version_number?: number;
+}
+
+export async function acceptRisk(sessionID: string, risk: AcceptRiskRequest, baseURL: string = ASSESSD_BASE_URL): Promise<void> {
+  await sendJSON("PUT", `${baseURL}/sessions/${sessionID}/accepted-risks`, risk);
+}
+
+export async function withdrawRisk(sessionID: string, findingID: string, baseURL: string = ASSESSD_BASE_URL): Promise<void> {
+  await sendJSON("DELETE", `${baseURL}/sessions/${sessionID}/accepted-risks?finding_id=${encodeURIComponent(findingID)}`);
 }
 
 // ---- PC-170: code-analysis privacy (consent, disclosure, sent-code log) ----------------------
@@ -685,7 +1041,7 @@ export function getCodePrivacy(sessionID: string, baseURL: string = ASSESSD_BASE
 // setCodeConsent grants (naming the disclosure version the user read) or withdraws. Withdrawing
 // never needs a version and is never refused for a changed disclosure.
 export async function setCodeConsent(sessionID: string, granted: boolean, disclosureVersion?: string, baseURL: string = ASSESSD_BASE_URL): Promise<CodePrivacyState> {
-  const res = await fetch(`${baseURL}/sessions/${sessionID}/code-privacy/consent`, {
+  const res = await request(`${baseURL}/sessions/${sessionID}/code-privacy/consent`, {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(granted ? { granted, disclosureVersion } : { granted }),
   });
   if (!res.ok) {
@@ -760,7 +1116,7 @@ export function getFlociSettings(baseURL: string = ASSESSD_BASE_URL): Promise<Fl
 }
 
 export async function putFlociSettings(s: { mode: "managed" | "external"; endpoint?: string }, baseURL: string = ASSESSD_BASE_URL): Promise<FlociSettings> {
-  const res = await fetch(`${baseURL}/settings/floci`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(s) });
+  const res = await request(`${baseURL}/settings/floci`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(s) });
   if (!res.ok) {
     const text = await res.text();
     let message = `${res.status} ${res.statusText}`;
@@ -774,7 +1130,7 @@ export async function putFlociSettings(s: { mode: "managed" | "external"; endpoi
 }
 
 export async function checkFlociConnection(endpoint?: string, baseURL: string = ASSESSD_BASE_URL): Promise<FlociCheck> {
-  const res = await fetch(`${baseURL}/settings/floci/check`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(endpoint ? { endpoint } : {}) });
+  const res = await request(`${baseURL}/settings/floci/check`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(endpoint ? { endpoint } : {}) });
   if (!res.ok) {
     const text = await res.text();
     let message = `${res.status} ${res.statusText}`;
@@ -857,14 +1213,14 @@ async function localError(res: Response): Promise<Error> {
 }
 
 export async function submitLocalDesign(sessionID: string, canvas: CanvasDocument, region?: string, baseURL: string = ASSESSD_BASE_URL): Promise<void> {
-  const res = await fetch(`${baseURL}/sessions/${sessionID}/local/design`, {
+  const res = await request(`${baseURL}/sessions/${sessionID}/local/design`, {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ canvas, ...(region ? { region } : {}) }),
   });
   if (!res.ok) throw await localError(res);
 }
 
 async function postLocal(path: string, sessionID: string, baseURL: string): Promise<void> {
-  const res = await fetch(`${baseURL}/sessions/${sessionID}/local/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  const res = await request(`${baseURL}/sessions/${sessionID}/local/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
   if (!res.ok) throw await localError(res);
 }
 export const cancelLocalRun = (sessionID: string, baseURL: string = ASSESSD_BASE_URL) => postLocal("cancel", sessionID, baseURL);
@@ -929,7 +1285,7 @@ export function getCodeAnalysis(sessionID: string, baseURL: string = ASSESSD_BAS
 }
 
 export async function runCodeAnalysis(sessionID: string, canvas: CanvasDocument, baseURL: string = ASSESSD_BASE_URL): Promise<CodeAnalysisState> {
-  const res = await fetch(`${baseURL}/sessions/${sessionID}/code-analysis`, {
+  const res = await request(`${baseURL}/sessions/${sessionID}/code-analysis`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ canvas }),
   });
   if (!res.ok) throw await localError(res);
@@ -966,7 +1322,7 @@ export interface LiveJourney {
 }
 
 export async function runLiveJourneys(sessionID: string, versionNumber: number, journeys: { id: string; request: LiveRequest }[], baseURL: string = ASSESSD_BASE_URL): Promise<{ journeys: LiveJourney[] }> {
-  const res = await fetch(`${baseURL}/sessions/${sessionID}/journeys/live`, {
+  const res = await request(`${baseURL}/sessions/${sessionID}/journeys/live`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version_number: versionNumber, journeys }),
   });
   if (!res.ok) throw await localError(res);
@@ -1007,7 +1363,7 @@ export function getFaultCatalog(baseURL: string = ASSESSD_BASE_URL): Promise<Fau
 }
 
 export async function runLocalFault(sessionID: string, body: { nodeId?: string; fault: LocalFault; request: LiveRequest; hypothesisId?: string }, baseURL: string = ASSESSD_BASE_URL): Promise<LocalFaultReport> {
-  const res = await fetch(`${baseURL}/sessions/${sessionID}/faults/local`, {
+  const res = await request(`${baseURL}/sessions/${sessionID}/faults/local`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   });
   if (!res.ok) throw await localError(res);
@@ -1050,7 +1406,7 @@ export interface LoadResult {
 }
 
 export async function startLocalLoad(sessionID: string, body: { nodeId?: string; plan: LoadPlan; hypothesisId?: string; declaredConnectionLimit?: number }, baseURL: string = ASSESSD_BASE_URL): Promise<string> {
-  const res = await fetch(`${baseURL}/sessions/${sessionID}/loadtests/local`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const res = await request(`${baseURL}/sessions/${sessionID}/loadtests/local`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   if (!res.ok) throw await localError(res);
   return (await res.json()).runId as string;
 }
@@ -1060,12 +1416,12 @@ export function getLocalLoad(sessionID: string, runID: string, baseURL: string =
 }
 
 export async function cancelLocalLoad(sessionID: string, runID: string, baseURL: string = ASSESSD_BASE_URL): Promise<void> {
-  const res = await fetch(`${baseURL}/sessions/${sessionID}/loadtests/local/${runID}/cancel`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  const res = await request(`${baseURL}/sessions/${sessionID}/loadtests/local/${runID}/cancel`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
   if (!res.ok) throw await localError(res);
 }
 
 export async function acceptLocalCosts(sessionID: string, runID: string, baseURL: string = ASSESSD_BASE_URL): Promise<void> {
-  const res = await fetch(`${baseURL}/sessions/${sessionID}/loadtests/local/${runID}/accept-costs`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  const res = await request(`${baseURL}/sessions/${sessionID}/loadtests/local/${runID}/accept-costs`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
   if (!res.ok) throw await localError(res);
 }
 
@@ -1080,7 +1436,8 @@ export interface ExportStep { id: string; label: string; tool?: string; status: 
 export interface ExportView {
   id?: string;
   status: ExportStatus;
-  omitted: { node_id: string; service_id?: string; reason: string; dropped_edges?: string[] }[];
+  // incomplete: the component is in the repository, and reason lists what it still needs.
+  omitted: { node_id: string; service_id?: string; reason: string; dropped_edges?: string[]; incomplete?: boolean }[];
   steps: ExportStep[];
   unverified: string[];
   checks: string[];
@@ -1088,7 +1445,7 @@ export interface ExportView {
 }
 
 export async function startExport(sessionID: string, body: { canvas: CanvasDocument; name?: string; version_number?: number; acknowledgeOmitted?: boolean }, baseURL: string = ASSESSD_BASE_URL): Promise<ExportView> {
-  const res = await fetch(`${baseURL}/sessions/${sessionID}/export/repo`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const res = await request(`${baseURL}/sessions/${sessionID}/export/repo`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   if (!res.ok) throw await localError(res);
   return res.json();
 }
@@ -1098,12 +1455,12 @@ export function getExport(sessionID: string, exportID: string, baseURL: string =
 }
 
 export async function acknowledgeExport(sessionID: string, exportID: string, baseURL: string = ASSESSD_BASE_URL): Promise<void> {
-  const res = await fetch(`${baseURL}/sessions/${sessionID}/export/repo/${exportID}/acknowledge`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  const res = await request(`${baseURL}/sessions/${sessionID}/export/repo/${exportID}/acknowledge`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
   if (!res.ok) throw await localError(res);
 }
 
 export async function pushExport(sessionID: string, exportID: string, repo: string, branch: string, baseURL: string = ASSESSD_BASE_URL): Promise<void> {
-  const res = await fetch(`${baseURL}/sessions/${sessionID}/export/repo/${exportID}/push`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repo, branch }) });
+  const res = await request(`${baseURL}/sessions/${sessionID}/export/repo/${exportID}/push`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repo, branch }) });
   if (!res.ok) throw await localError(res);
 }
 
@@ -1146,13 +1503,13 @@ export interface LLMSettingsView { settings: LLMSettings; kind: "nvidia" | "loca
 export interface LLMCheck { ok: boolean; kind?: string; destination?: string; model?: string; message: string }
 
 async function putSettings<T>(path: string, body: unknown, baseURL: string): Promise<T> {
-  const res = await fetch(`${baseURL}${path}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const res = await request(`${baseURL}${path}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   if (!res.ok) throw await localError(res);
   return res.json();
 }
 
 async function postCheck<T>(path: string, baseURL: string): Promise<T> {
-  const res = await fetch(`${baseURL}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  const res = await request(`${baseURL}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
   if (!res.ok) throw await localError(res);
   return res.json();
 }
@@ -1164,3 +1521,194 @@ export const checkK6Image = (baseURL: string = ASSESSD_BASE_URL) => postCheck<K6
 export const getLLMSettings = (baseURL: string = ASSESSD_BASE_URL): Promise<LLMSettingsView> => getJSON(`${baseURL}/settings/llm`);
 export const putLLMSettings = (s: LLMSettings, baseURL: string = ASSESSD_BASE_URL) => putSettings<LLMSettingsView>("/settings/llm", s, baseURL);
 export const checkLLMEndpoint = (baseURL: string = ASSESSD_BASE_URL) => postCheck<LLMCheck>("/settings/llm/check", baseURL);
+
+// Check a flow you pick yourself (no declared journey). The server finds which connections the design
+// draws between a start and an end, and gives the same per-hop verdict a declared journey gets. The browser
+// never searches or decides anything: it names two components and shows what comes back.
+export interface FlowHop {
+  from: string;
+  to: string;
+  // False when no port is checked on this hop; no_port_reason says why.
+  needs_port: boolean;
+  no_port_reason?: string;
+  // Asks for the port in a sentence, when the default depends on something the design leaves open.
+  port_question?: string;
+  // A hop into a DNS record: a name is looked up there, no traffic is sent to it.
+  name_lookup?: boolean;
+  // A port to pre-fill. "stated": a declared journey (suggested_from) already uses it for this destination.
+  // "assumed": the provider's documented default, whose source is in default_ports.
+  suggested_port?: number;
+  suggested_source?: "stated" | "assumed";
+  suggested_from?: string;
+  default_ports?: SuggestedPort[];
+}
+
+export interface FlowPath {
+  nodes: string[];
+  hops: FlowHop[];
+}
+
+export interface FlowPathsResponse {
+  paths: FlowPath[];
+  reason?: string;
+  // Present when the design draws more paths than are listed, or may.
+  paths_truncated?: PathsTruncated;
+  provenance: Provenance;
+}
+
+export interface PathsTruncated {
+  shown: number;
+  limit: number;
+}
+
+// PortUsed says where a checked port came from: the caller (stated), or a documented default (assumed).
+export interface PortUsed {
+  number: number;
+  protocol: string;
+  source: "stated" | "assumed";
+  evidence?: ConnectionEvidence[];
+  provenance: Provenance;
+}
+
+export interface FlowCheckResponse {
+  path: string[];
+  protocol: string;
+  ports: Record<string, number>;
+  port_sources: Record<string, PortUsed>;
+  // Every port nobody stated, in words.
+  assumptions?: string[];
+  flow: JourneyFlowResult;
+  // stated, or assumed when any port is a documented default.
+  ports_provenance: Provenance;
+  provenance: Provenance;
+}
+
+export function findFlowPaths(
+  sessionID: string,
+  versionNumber: number,
+  start: string,
+  end: string,
+  baseURL: string = ASSESSD_BASE_URL,
+): Promise<FlowPathsResponse> {
+  return postJSON(`${baseURL}/sessions/${encodeURIComponent(sessionID)}/flow/paths`, { version_number: versionNumber, start, end });
+}
+
+export function checkFlow(
+  sessionID: string,
+  versionNumber: number,
+  path: string[],
+  protocol: string,
+  ports: Record<string, number>,
+  baseURL: string = ASSESSD_BASE_URL,
+): Promise<FlowCheckResponse> {
+  return postJSON(`${baseURL}/sessions/${encodeURIComponent(sessionID)}/flow/check`, { version_number: versionNumber, path, protocol, ports });
+}
+
+// ---- Test design: POST /sessions/{id}/test --------------------------------------------------
+// These mirror server/designtest.go and core/design_check.go. The server tests every connection, every path and every
+// declared journey in one go, and stores the design as a version. The page shows the answers and works out none.
+export type DesignStatus = "problems_found" | "could_not_check_everything" | "all_connections_work";
+export type HopStatus = "works" | "makes_sense_network_not_checked" | "blocked" | "no_documented_way" | "not_supported" | "could_not_check";
+
+export interface CheckedPort {
+  number?: number;
+  protocol?: string;
+  source: "stated" | "assumed" | "unknown";
+  evidence?: ConnectionEvidence[];
+  // The settings that decide which default port an unknown one is.
+  missing_settings?: MissingSetting[];
+  // Ports to offer when nobody says which one it is, the most likely first.
+  suggestions?: SuggestedPort[];
+  provenance: Provenance;
+}
+
+// What is missing for an answer, and who can do something about it: port, purpose, setting, place and design can be put
+// right in the design; for preflight nothing in the design would change the answer.
+export type GapKind = "port" | "purpose" | "setting" | "place" | "design" | "preflight";
+
+export interface ConnectionGap {
+  kind: GapKind;
+  // The parts it is about.
+  about: string[];
+  // The same text for every connection with the same gap.
+  reason: string;
+}
+
+export interface CheckedConnection {
+  edge_id: string;
+  from: string;
+  to: string;
+  purpose?: ConnectionPurpose;
+  status: HopStatus;
+  reason: string;
+  call?: DrawnCall;
+  // Absent when the design does not have one of the two components.
+  check?: ConnectionCheck;
+  // at: the part where it is blocked, or could not be checked.
+  network: { answer: NetworkAnswer; step?: string; at?: string; reason: string };
+  // Absent when no port plays a part.
+  port?: CheckedPort;
+  // Only for a connection without an answer. An older server leaves it out.
+  gap?: ConnectionGap;
+  accepted?: AcceptedRisk;
+  provenance: Provenance;
+}
+
+export interface CheckedPath {
+  nodes: string[];
+  // The answer of the first connection that stops the traffic; when none does, the weakest one.
+  status: HopStatus;
+  stopped_at?: string;
+  reason?: string;
+}
+
+export interface UncheckedArrow {
+  edge_id: string;
+  from: string;
+  to: string;
+  type: EdgeType;
+  reason: string;
+}
+
+// DesignAssessment says whether the design was also stored and assessed. When it was not, version_number is 0 and the
+// connection answers are still there. An older server leaves it out, which means it was stored.
+export interface DesignAssessment {
+  status: "stored" | "too_small" | "workload_incomplete" | "must_fix_first";
+  reason?: string;
+  missing: string[];
+  guidance: string[];
+}
+
+// JourneyNote is said of a described path, or its fallback, that ends at a DNS name. It reads as flowing, because a
+// lookup sends nothing through the network. That is not checked traffic.
+export interface JourneyNote {
+  journey_id: string;
+  fallback?: boolean;
+  reason: string;
+}
+
+export interface DesignTestResponse {
+  session_id: string;
+  version_number: number;
+  reused_version: boolean;
+  assessment?: DesignAssessment;
+  // What is wrong with the design, the worst first: the same list as while drawing. An older server leaves it out.
+  problems?: DesignProblem[];
+  // One change that puts all of it right, when every problem that must be fixed has a fix.
+  fix_all?: DesignFix | null;
+  status: DesignStatus;
+  counts: Record<HopStatus, number>;
+  connections: CheckedConnection[];
+  paths: CheckedPath[];
+  paths_truncated?: PathsTruncated & { reason: string };
+  not_checked_as_traffic: UncheckedArrow[];
+  unconnected: string[];
+  journeys: JourneyFlowResult[];
+  journey_fallbacks?: JourneyFlowResult[];
+  journey_notes?: JourneyNote[];
+  provenance: Provenance;
+}
+
+export function testDesign(sessionID: string, canvas: CanvasDocument, workload: Workload, baseURL: string = ASSESSD_BASE_URL): Promise<DesignTestResponse> {
+  return postJSON(`${baseURL}/sessions/${encodeURIComponent(sessionID)}/test`, { canvas, workload });
+}

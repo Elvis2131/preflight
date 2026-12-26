@@ -194,13 +194,13 @@ func TestAnnotations_Degraded_Cases(t *testing.T) {
 		wantReason string
 		wantStored bool
 	}{
-		{"worker not configured", func(*testing.T) string { return "" }, "no reason worker is configured", false},
+		{"worker not configured", func(*testing.T) string { return "" }, "no AI service is configured", false},
 		{"worker unreachable (down)", func(t *testing.T) string {
 			s := httptest.NewServer(http.NotFoundHandler())
 			url := s.URL
 			s.Close()
 			return url
-		}, "unreachable", false},
+		}, "the AI service can't be reached", false},
 		{"key absent (503 no_api_key)", func(t *testing.T) string { var c int32; return stubWorker(t, "nokey", &c).URL }, "no API key", false},
 		{"provider rate-limited (429 on every call)", func(t *testing.T) string { var c int32; return stubWorker(t, "rate_limited", &c).URL }, "could not be annotated", false},
 		{"stream cut before done", func(t *testing.T) string { var c int32; return stubWorker(t, "truncated", &c).URL }, "ended before it finished", true},
@@ -336,8 +336,8 @@ func TestReport_NarrativesAreASeparateLabelledEscapedSection(t *testing.T) {
 	}
 
 	html := renderHTML(t, with)
-	if !strings.Contains(html, "written by a language model") || !strings.Contains(html, "LLM-written") {
-		t.Error("the HTML must label the section as LLM-written")
+	if !strings.Contains(html, "(written by AI)</span></h2>") || !strings.Contains(html, "Explanation (written by AI)") || !strings.Contains(html, "A language model wrote these") {
+		t.Error("the HTML must label the section as written by AI")
 	}
 
 	// Untrusted text is escaped.
@@ -347,7 +347,7 @@ func TestReport_NarrativesAreASeparateLabelledEscapedSection(t *testing.T) {
 	}
 	// And a degraded set says so without hiding the findings.
 	with.Narratives.Status, with.Narratives.Reason = core.LLMStatusDegraded, "3 of 16 findings could not be annotated"
-	if h := renderHTML(t, with); !strings.Contains(h, "Narratives are incomplete") || !strings.Contains(h, "3 of 16 findings could not be annotated") {
+	if h := renderHTML(t, with); !strings.Contains(h, "Explanations are incomplete") || !strings.Contains(h, "3 of 16 findings could not be annotated") {
 		t.Error("a degraded set must say it is incomplete and why")
 	}
 	if h := renderHTML(t, plain); strings.Contains(h, "written by a language model") {

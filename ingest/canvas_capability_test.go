@@ -12,6 +12,7 @@ import (
 	"preflight/core"
 	"preflight/ingest"
 	"preflight/providers"
+	"preflight/tests/openservices"
 )
 
 // canvasDBWithEntryPoint pairs the ServiceID-under-test managed_database node with a
@@ -180,17 +181,17 @@ func TestParity_CanvasVsTerraform_SameServiceYieldsIdenticalCapabilityLevel(t *t
 	}
 }
 
-// PC-156: aws_instance is mapped for HCL ingest only (the canvas cannot author a launch-time
-// public-address setting or an Elastic IP). A hand-built canvas node naming that service must
-// stay unmapped, never claiming a capability the canvas cannot back.
+// A service mapped for HCL ingest only is one the canvas cannot author. A hand-built canvas node naming it must stay
+// unmapped, never claiming a capability the canvas cannot back. (aws_instance was the example until the owner decided
+// that a drawn EC2 instance takes part in traffic checks; TestIngestCanvas_DrawnInstance_TakesPartInTraffic.)
 func TestIngestCanvas_IngestOnlyService_IsNotResolved(t *testing.T) {
 	reg := loadRegistry(t)
-	if m, ok := reg["aws_instance"]; !ok || !m.IngestOnly {
-		t.Fatal("test premise: aws_instance must be an ingest-only mapping")
+	if m, ok := reg["aws_eip"]; !ok || !m.IngestOnly {
+		t.Fatal("test premise: aws_eip must be an ingest-only mapping")
 	}
 	doc := core.CanvasDocument{Nodes: []core.CanvasNode{
 		{ID: "lb", Type: "load_balancer", Label: "LB", Capability: map[string]string{}},
-		{ID: "ec2", Type: "compute", ServiceID: "aws_instance", Label: "EC2", Capability: map[string]string{}},
+		{ID: "address", Type: reg["aws_eip"].NodeType, ServiceID: "aws_eip", Label: "Address", Capability: map[string]string{}},
 		{ID: "db", Type: "managed_database", Label: "DB", Capability: map[string]string{}},
 	}}
 	result, err := ingest.IngestCanvas(doc, providers.Registry(reg), 1)
@@ -198,12 +199,49 @@ func TestIngestCanvas_IngestOnlyService_IsNotResolved(t *testing.T) {
 		t.Fatalf("IngestCanvas: %v", err)
 	}
 	for _, n := range result.IR.Nodes {
-		if n.ID == "ec2" {
+		if n.ID == "address" {
 			if v, ok := n.RawAttributes["capability_level"]; ok {
 				t.Errorf("capability_level = %v, want absent for an ingest-only service", v)
 			}
 			return
 		}
 	}
-	t.Fatal("no node ec2")
+	t.Fatal("no node address")
+}
+
+// A drawn EC2 instance takes part in traffic checks like any other service in a subnet. The canvas has no setting
+// for its public address, so that alone stays unknown.
+func TestIngestCanvas_DrawnInstance_TakesPartInTraffic(t *testing.T) {
+	doc := openDatabase(core.CanvasDocument{
+		Nodes: []core.CanvasNode{
+			{ID: "db", Type: "managed_database", Label: "DB", ServiceID: "aws_db_instance"},
+			{ID: "lb", Type: "load_balancer", Label: "LB", ServiceID: "aws_lb", Sizing: map[string]string{"load_balancer_type": "application"}},
+			{ID: "vm", Type: "compute", Label: "VM", ServiceID: "aws_instance"},
+			{ID: "sg", Type: "network_boundary", Label: "SG", ServiceID: "aws_security_group", SecurityGroupRules: []core.CanvasSecurityGroupRule{
+				{Direction: "ingress", Protocol: "tcp", FromPort: 5432, ToPort: 5432, CIDRBlocks: []string{"0.0.0.0/0"}},
+				{Direction: "egress", Protocol: "-1", CIDRBlocks: []string{"0.0.0.0/0"}},
+			}},
+		},
+		Edges: []core.CanvasEdge{
+			{ID: "s1", Type: "depends_on", From: "vm", To: "sg"}, {ID: "s2", Type: "depends_on", From: "lb", To: "sg"}, {ID: "s3", Type: "depends_on", From: "db", To: "sg"},
+			{ID: "p1", Type: "contained_in", From: "vm", To: "subnet"}, {ID: "p2", Type: "contained_in", From: "lb", To: "subnet"},
+			{ID: "t1", Type: "routes_to", From: "lb", To: "vm"}, {ID: "t2", Type: "reads/writes", From: "vm", To: "db"},
+		},
+	})
+	res, err := ingest.IngestCanvas(doc, loadRegistry(t), 1)
+	if err != nil || res.IR == nil {
+		t.Fatalf("ingest: %v %+v", err, res.Insufficient)
+	}
+	flow := openservices.ComputeJourneyFlow(res.IR, core.DeclaredJourney{ID: "j", Path: []string{"lb", "vm", "db"}, Protocol: "tcp", Port: 5432}, nil)
+	if len(flow.Hops) != 2 || !flow.Flows {
+		t.Errorf("load balancer -> instance -> database = %+v, want both hops decided and open", flow)
+	}
+	shut := openservices.BuildTrace(res.IR, "vm", "db", "", "tcp", 3306)
+	if shut.Allowed || shut.Network != core.NetworkBlocked {
+		t.Errorf("a port the database's group does not let in = %s (%s), want blocked", shut.Network, shut.NetworkReason)
+	}
+	in := openservices.BuildTrace(res.IR, "", "vm", "0.0.0.0/0", "tcp", 443)
+	if in.Allowed || in.Network != core.NetworkCouldNotCheck || in.NetworkStep != "public_address" {
+		t.Errorf("internet -> instance = %s at %q (%s), want its public address unknown", in.Network, in.NetworkStep, in.NetworkReason)
+	}
 }

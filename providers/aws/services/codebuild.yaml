@@ -1,0 +1,131 @@
+# AWS CodeBuild runs the commands of a build. Those can call anything that accepts calls, so it has no survey. Images from
+# ECR, secrets, parameters and starting a build from Step Functions or EventBridge are in the records of those services.
+id: aws_service:codebuild
+
+runs_customer_code:
+  answer: jobs
+  conditions:
+    - It runs only while a build runs. The service role of the project must allow the call when the other end is an AWS service.
+    - A build reaches private addresses only if the project has VPC settings. With them it runs in your private subnets and needs a NAT gateway to reach public addresses.
+  sources:
+    - url: https://docs.aws.amazon.com/codebuild/latest/userguide/welcome.html
+      quote: CodeBuild compiles your source code, runs unit tests, and produces artifacts that are ready to deploy.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/codebuild/latest/userguide/vpc-support.html
+      quote: Typically, AWS CodeBuild cannot access resources in a VPC.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/codebuild/latest/userguide/vpc-support.html
+      quote: You need a NAT gateway or NAT instance to use CodeBuild with your VPC so that CodeBuild can reach public endpoints
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - This starts a build or asks how it went. The caller needs permission for that.
+    sources:
+      - url: https://docs.aws.amazon.com/codebuild/latest/userguide/welcome.html
+        quote: You can also automate the running of CodeBuild by using the AWS Command Line Interface (AWS CLI) or the AWS SDKs.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/codebuild/latest/userguide/cloudtrail.html
+        quote: CloudTrail captures all API calls for CodeBuild as events, including calls from the CodeBuild console and from code calls to the CodeBuild APIs.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: source_files
+    summary: A build downloads its source code from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Choose the bucket as the source of the project.
+    sources:
+      - url: https://docs.aws.amazon.com/codebuild/latest/userguide/create-project.html
+        quote: Enter a forward slash (/) to download everything in the S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: build_output
+    summary: A build uploads its output to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Choose the bucket for the artifacts of the project.
+    sources:
+      - url: https://docs.aws.amazon.com/codebuild/latest/userguide/concepts.html
+        quote: If there is any build output, the build environment uploads its output to an S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: build_log
+    summary: A build writes its log to CloudWatch Logs.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/codebuild/latest/userguide/concepts.html
+        quote: While the build is running, the build environment sends information to CodeBuild and Amazon CloudWatch Logs.
+        checked: 2026-12-25
+
+  - mechanism: mounted_files
+    summary: A build mounts an EFS file system and writes files there.
+    to: [aws_service:elastic-file-system]
+    purpose: [request]
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - Name the file system in the project, and attach the project to the VPC of the file system.
+    sources:
+      - url: https://docs.aws.amazon.com/codebuild/latest/userguide/sample-efs.html
+        quote: configure a CodeBuild project so that it mounts and then builds a Java application to an Amazon EFS file system.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/codebuild/latest/userguide/sample-efs.html
+        quote: Create and build a CodeBuild project that uses the VPC.
+        checked: 2026-12-25
+
+  - mechanism: mounted_files_read
+    summary: A build mounts an EFS file system and reads files from it.
+    from: [aws_service:elastic-file-system]
+    purpose: [request]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Name the file system in the project, and attach the project to the VPC of the file system.
+    sources:
+      - url: https://docs.aws.amazon.com/codebuild/latest/userguide/sample-efs.html
+        quote: configure a CodeBuild project so that it mounts and then builds a Java application to an Amazon EFS file system.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/codebuild/latest/userguide/sample-efs.html
+        quote: Create and build a CodeBuild project that uses the VPC.
+        checked: 2026-12-25
+
+  - mechanism: build_notice
+    summary: A notification rule tells an SNS topic how builds went.
+    to: [aws_sns_topic]
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are notices about builds, such as one that failed. Create a notification rule for the project.
+    sources:
+      - url: https://docs.aws.amazon.com/codebuild/latest/userguide/notification-rule-create.html
+        quote: Notification rules specify both the events and the Amazon SNS topic that is used to send notifications.
+        checked: 2026-12-25
+
+  - mechanism: build_events
+    summary: CodeBuild sends events about builds to EventBridge.
+    to: [aws_cloudwatch_event_bus]
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about builds, not events of your application. The default event bus gets them.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-codebuild.html
+        quote: CodeBuild sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25

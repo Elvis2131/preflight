@@ -1,0 +1,107 @@
+# AWS Transform MGN, which AWS also calls Application Migration Service: copies servers to AWS and starts them there. The
+# copies are EBS volumes and snapshots, which are in ebs.yaml.
+id: aws_service:transform-mgn
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/mgn/latest/ug/what-is-mgn.html
+      quote: MGN performs continuous block-level replication of your source servers and converts them for launch on AWS
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions:
+      - The caller needs permission to manage source servers and cutovers.
+    sources:
+      - url: https://docs.aws.amazon.com/mgn/latest/APIReference/API_StartCutover.html
+        quote: Launches a Cutover Instance for specific Source Servers.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: cutover_launch
+    summary: MGN starts the migrated server as an instance.
+    to: [aws_instance]
+    covers_ends_because: A cutover instance is an EC2 instance in your account.
+    purpose: [replication, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Start a test or a cutover. The new server runs in the subnet named in the launch template.
+    sources:
+      - url: https://docs.aws.amazon.com/mgn/latest/APIReference/API_StartCutover.html
+        quote: Launches a Cutover Instance for specific Source Servers.
+        checked: 2026-12-25
+
+  - mechanism: inventory_export
+    summary: MGN writes the list of your servers, applications and waves to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Start the export and choose the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/mgn/latest/ug/export-s3.html
+        quote: Choose Browse S3 to choose the Amazon S3 storage target to which you want to export the data.
+        checked: 2026-12-25
+
+  - mechanism: inventory_import
+    summary: MGN reads a list of servers, applications and waves from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [log_or_export, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Start the import and choose the file.
+    sources:
+      - url: https://docs.aws.amazon.com/mgn/latest/ug/import-s3.html
+        quote: Choose Browse to choose the Amazon S3 storage source from which you want to import the data.
+        checked: 2026-12-25
+
+  - mechanism: service_events
+    summary: MGN sends an event when the state of a source server changes.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-mgn.html
+        quote: MGN sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about the migration of source servers to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the migration of source servers, not your data.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-mgn.html
+        quote: MGN sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to MGN.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/mgn/latest/ug/logging-using-cloudtrail.html
+        quote: AWS Transform MGN is integrated with AWS CloudTrail, a service that provides a record of actions taken by a user, role, or an AWS service in AWS Transform MGN.
+        checked: 2026-12-25

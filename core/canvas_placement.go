@@ -16,6 +16,8 @@ package core
 import (
 	"fmt"
 	"sort"
+	"strconv"
+	"strings"
 )
 
 // Placement rule IDs — also the conformance tests' IDs' stems.
@@ -95,7 +97,7 @@ func ValidateCanvasPlacement(doc CanvasDocument) []PlacementViolation {
 			// A subnet belongs to exactly one VPC.
 			if vpcs := parentsOfService(n.ID, serviceIDVPC); len(vpcs) != 1 {
 				add(PlaceSubnetOneVPC, n.ID,
-					fmt.Sprintf("a subnet must be contained in exactly one VPC, but this one is in %d", len(vpcs)),
+					"a subnet belongs to one VPC, and this one is in "+noneOr(len(vpcs)),
 					"https://docs.aws.amazon.com/vpc/latest/userguide/configure-subnets.html")
 			}
 
@@ -105,7 +107,7 @@ func ValidateCanvasPlacement(doc CanvasDocument) []PlacementViolation {
 			// one VPC; the engine uses it for that VPC's subnets with no explicit association.
 			if vpcs := parentsOfService(n.ID, serviceIDVPC); len(vpcs) != 1 {
 				add(PlaceDefaultNACLOneVPC, n.ID,
-					fmt.Sprintf("a default network ACL belongs to exactly one VPC, but this one is in %d", len(vpcs)),
+					"a default network ACL belongs to one VPC, and this one is in "+noneOr(len(vpcs)),
 					"https://docs.aws.amazon.com/vpc/latest/userguide/default-network-acl.html")
 			}
 
@@ -113,7 +115,7 @@ func ValidateCanvasPlacement(doc CanvasDocument) []PlacementViolation {
 			// A (zonal) NAT gateway is created in exactly one subnet.
 			if subs := parentsOfService(n.ID, serviceIDSubnet); len(subs) != 1 {
 				add(PlaceNATGatewayOneSubnet, n.ID,
-					fmt.Sprintf("a NAT gateway is created in exactly one subnet, but this one is in %d", len(subs)),
+					"a NAT gateway is in one subnet, and this one is in "+noneOr(len(subs)),
 					"https://docs.aws.amazon.com/vpc/latest/userguide/nat-gateway-working-with.html")
 			}
 
@@ -154,7 +156,7 @@ func ValidateCanvasPlacement(doc CanvasDocument) []PlacementViolation {
 		sort.Strings(ids)
 		for _, id := range ids {
 			add(PlaceDefaultNACLOnePerVPC, id,
-				fmt.Sprintf("a VPC has one default network ACL, but %s has %d (%v)", vpcID, len(ids), ids),
+				fmt.Sprintf("a VPC has one default network ACL, and %s has %d: %s", vpcID, len(ids), strings.Join(ids, ", ")),
 				"https://docs.aws.amazon.com/vpc/latest/userguide/default-network-acl.html")
 		}
 	}
@@ -168,6 +170,13 @@ func ValidateCanvasPlacement(doc CanvasDocument) []PlacementViolation {
 	return out
 }
 
+func noneOr(n int) string {
+	if n == 0 {
+		return "none"
+	}
+	return strconv.Itoa(n)
+}
+
 // needTwoAZs reports why subnets do not cover two distinct Availability Zones, or ""
 // if they do, or if the answer is not yet knowable. Fewer than two subnets is a
 // violation regardless of AZ values; with two or more, the rule is decided only when
@@ -175,7 +184,7 @@ func ValidateCanvasPlacement(doc CanvasDocument) []PlacementViolation {
 // second zone, so claiming a violation would be a guess).
 func needTwoAZs(subnets []CanvasNode, what string) string {
 	if len(subnets) < 2 {
-		return fmt.Sprintf("%s requires subnets in at least two Availability Zones, but this one is in %d subnet(s)", what, len(subnets))
+		return fmt.Sprintf("%s needs subnets in at least two Availability Zones, and this one has %s", what, []string{"no subnet", "one subnet"}[len(subnets)])
 	}
 	zones := map[string]bool{}
 	for _, s := range subnets {
@@ -185,7 +194,7 @@ func needTwoAZs(subnets []CanvasNode, what string) string {
 		zones[s.AvailabilityZone] = true
 	}
 	if len(zones) < 2 {
-		return fmt.Sprintf("%s requires subnets in at least two Availability Zones, but all %d of this one's subnets are in a single zone", what, len(subnets))
+		return fmt.Sprintf("%s needs subnets in at least two Availability Zones, and the %d subnets of this one are all in the same zone", what, len(subnets))
 	}
 	return ""
 }

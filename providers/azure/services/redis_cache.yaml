@@ -1,0 +1,254 @@
+# Azure Cache for Redis in the Basic, Standard and Premium tiers, which is what this resource type can be. Microsoft
+# retires all three on 30 September 2028 and points to Azure Managed Redis, which is another service with other
+# answers. The tier is not a setting here, so what only Premium can do is a condition.
+id: azurerm_redis_cache
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-overview
+      quote: Azure Cache for Redis provides an in-memory data store based on the Redis software.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: tcp
+    conditions:
+      - The caller must be able to reach the cache, through its firewall rules, private endpoint or virtual network.
+      - The caller needs an access key or a Microsoft Entra identity the cache lets in.
+    default_port:
+      number: 6380                      # with TLS. Port 6379 is for connections without it and is off by default
+      sources:
+        - url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-development-faq
+          quote: Basic, Standard, and Premium tier caches use either port 6380 for Transport Layer Security (TLS) connections or port 6379 for non-TLS connections.
+          checked: 2026-12-25
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-overview
+        quote: Microsoft operates the service, hosted on Azure, and usable by any application within or outside of Azure.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://learn.microsoft.com/en-us/rest/api/redis/redis/create
+        quote: Create or replace (overwrite/recreate, with potential downtime) an existing Redis cache.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: keyspace_notifications
+    summary: Your program subscribes to the cache and hears about changes to its keys.
+    to: [runs:customer_code]
+    covers_ends_because: A client is any program of yours that is connected to the cache, wherever it runs.
+    purpose: [event]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - The cache must be in the Standard or Premium tier, with keyspace notifications turned on.
+      - A program that is not connected at that moment misses the notification.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-configure
+        quote: Keyspace notifications allow clients to receive notifications when certain events occur.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-configure
+        quote: Keyspace notifications and the notify-keyspace-events setting are only available for Standard and Premium caches.
+        checked: 2026-12-25
+
+  - mechanism: persistence
+    summary: The cache saves its data to a storage account.
+    to: [azurerm_storage_account]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The cache must be in the Premium tier, with data persistence turned on.
+      - The storage account must be in the same region. The files are for restoring this cache.
+      - It does not work together with geo-replication.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-how-to-premium-persistence
+        quote: On the Premium tier, data is persisted directly to an Azure Storage account that you own and manage.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-how-to-premium-persistence
+        quote: The storage account for Premium-tier data persistence must be in the same region as the cache instance.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-how-to-premium-persistence
+        quote: Persistence isn't supported with caches that use passive geo-replication or active geo-replication.
+        checked: 2026-12-25
+
+  - mechanism: rdb_export
+    summary: The cache writes a copy of its data to a blob in a storage account.
+    to: [azurerm_storage_account]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: &rdb
+      - The cache must be in the Premium tier.
+      - The file is a copy of the data at one moment. It is not kept up to date.
+    sources: &rdb_pages
+      - url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-how-to-import-export-data
+        quote: The snapshots are imported or exported using a blob in an Azure Storage account.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-how-to-import-export-data
+        quote: Import and export are supported in the Premium, Enterprise, and Enterprise Flash tiers.
+        checked: 2026-12-25
+
+  - mechanism: rdb_import
+    summary: The cache loads a copy of Redis data from a blob in a storage account.
+    from: [azurerm_storage_account]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: *rdb
+    sources: *rdb_pages
+
+  - mechanism: rdb_migration
+    summary: One cache writes a copy of its data to a storage account, and the other cache loads it.
+    to: [azurerm_redis_cache]
+    covers_ends_because: The sentence is about moving data between caches of this service.
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Both caches must be in the Premium tier. You start the export and then the import, through a storage account.
+      - Importing deletes what the second cache held, and nobody can use that cache until it is done.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-how-to-import-export-data
+        quote: You can use Azure Redis import and export functionality for data management, to migrate between different cache instances, or to populate a cache with data before use.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-how-to-import-export-data
+        quote: Import and export are supported in the Premium, Enterprise, and Enterprise Flash tiers.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-how-to-import-export-data
+        quote: Importing data deletes preexisting cache data, and the cache isn't accessible by cache clients during the import process.
+        checked: 2026-12-25
+
+  - mechanism: geo_replication
+    summary: A second cache follows this one and takes over when you say so.
+    to: [azurerm_redis_cache]
+    purpose: [replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Both caches must be in the Premium tier.
+      - The second cache cannot be written to, and it does not take over by itself.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-how-to-geo-replication
+        quote: Passive geo-replication links together two Premium tier Azure Cache for Redis instances and creates an active-passive data replication relationship.
+        checked: 2026-12-25
+
+  - mechanism: cache_events
+    summary: The cache tells Event Grid when it was patched, scaled, imported or exported.
+    to: [azurerm_eventgrid_system_topic]
+    maybe_also: []
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the cache, not changes to its data.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-event-grid
+        quote: Azure Cache for Redis events, such as patching, scaling, import/export (RDB) events are pushed using Azure Event Grid to subscribers such as Azure Functions, Azure Logic Apps, or even to your own http listener.
+        checked: 2026-12-25
+
+  - mechanism: event_grid_notification
+    summary: Event Grid passes on that the cache was patched, scaled, imported or exported.
+    to: ["group:event_grid_handlers", runs:customer_code]
+    maybe_also: ["accepts:https"]       # Event Grid can call any HTTPS address
+    covers_ends_because: Event Grid delivers events from every source to the same handlers, which the second page lists, or to an address where your code listens.
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an Event Grid subscription for the cache, with the other service as its handler.
+      - These are events about the cache, not changes to its data.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-event-grid
+        quote: Azure Cache for Redis events, such as patching, scaling, import/export (RDB) events are pushed using Azure Event Grid to subscribers such as Azure Functions, Azure Logic Apps, or even to your own http listener.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/event-grid/event-handlers
+        quote: "Here are the supported event handlers:"
+        checked: 2026-12-25
+
+  - mechanism: diagnostic_logs
+    summary: The cache sends its connection logs and metrics where a diagnostic setting says.
+    to: ["group:diagnostic_destinations"]
+    covers_ends_because: Each quoted sentence names one of the three.
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a diagnostic setting for the cache. These are records about the cache, not its data.
+    conditions_for:
+      - ends: [azurerm_storage_account, azurerm_eventhub]
+        conditions:
+          - It must be in the same region as the cache.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-monitor-diagnostic-settings
+        quote: Send to Log Analytics workspace.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-monitor-diagnostic-settings
+        quote: The storage account must be in the same region as the cache.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-monitor-diagnostic-settings
+        quote: Stream to an event hub. The event hub must be in the same region as the cache.
+        checked: 2026-12-25
+
+outbound_survey:
+  checked: 2026-12-25
+  fix: Put a function or application between them that reads the cache and calls the other service.
+  covers:
+    requests:
+      found: []
+      sources:
+        # What this page lists, such as Key Vault and Azure Monitor, is Azure's own and not a service in the design.
+        - url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-how-to-premium-vnet
+          quote: "Azure Cache for Redis requires all the following outbound connectivity items to function properly when used within a virtual network:"
+          checked: 2026-12-25
+        # The commands that would make a cache call another server, such as MIGRATE and REPLICAOF, are on this list.
+        - url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-configure
+          quote: Configuration and management of Azure Cache for Redis instances is managed by Microsoft, which disables the following commands.
+          checked: 2026-12-25
+    logs:
+      found: [diagnostic_logs]
+      sources:
+        - url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-monitor-diagnostic-settings
+          quote: "Azure Cache for Redis offers two monitoring options in Diagnostic settings:"
+          checked: 2026-12-25
+    events:
+      found: [cache_events, event_grid_notification, keyspace_notifications]
+      sources:
+        - url: https://learn.microsoft.com/en-us/azure/event-grid/event-schema-azure-cache
+          quote: These events are triggered when a client exports, imports, or scales by calling Azure Cache for Redis REST APIs.
+          checked: 2026-12-25
+    notifications:
+      found: [event_grid_notification, keyspace_notifications]
+      sources:
+        - url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-configure
+          quote: Keyspace notifications allow clients to receive notifications when certain events occur.
+          checked: 2026-12-25
+    backup_export:
+      found: [persistence, rdb_export, rdb_migration]
+      sources:
+        - url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-high-availability
+          quote: Azure cache for Redis supports the option to import and export Redis Database (RDB) files to provide data portability.
+          checked: 2026-12-25
+    ml:
+      found: []
+      sources:
+        - url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-overview
+          quote: Azure Cache for Redis can be used as a distributed data or content cache, a session store, a message broker, and more.
+          checked: 2026-12-25
+    replication:
+      found: [geo_replication]
+      sources:
+        - url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-configure
+          quote: Azure cache for Redis instances don't allow customers to add external replicas.
+          checked: 2026-12-25
+
+inbound_survey:
+  checked: 2026-12-25
+  found: [rdb_import]
+  sources:
+    - url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-migration-guide
+      quote: How you migrate from one cache to another depends on where your cache exists and how your application interacts with it.
+      checked: 2026-12-25
+    - url: https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-how-to-import-export-data
+      quote: During the import process, Azure Redis loads the RDB files from Azure Storage into memory and then inserts the keys into the cache.
+      checked: 2026-12-25

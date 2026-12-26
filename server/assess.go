@@ -6,6 +6,8 @@ package server
 import (
 	"fmt"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"preflight/core"
@@ -14,7 +16,6 @@ import (
 	"preflight/providers"
 	awsprovider "preflight/providers/aws"
 	azureprovider "preflight/providers/azure"
-	"preflight/render"
 )
 
 // AssessRequest is what a caller (an HTTP body or an MCP tool call — see http.go/
@@ -46,8 +47,10 @@ type AssessRequest struct {
 
 // AssessResponse is /assess's full response shape (PRD §6, Design §2.1).
 type AssessResponse struct {
-	SessionID     string         `json:"session_id"`
-	VersionNumber int            `json:"version_number"`
+	SessionID     string `json:"session_id"`
+	VersionNumber int    `json:"version_number"`
+	// ReusedVersion is true when nothing was stored because the latest version holds this very design and workload.
+	ReusedVersion bool           `json:"reused_version,omitempty"`
 	Findings      []core.Finding `json:"findings"`
 	Scorecard     core.Scorecard `json:"scorecard"`
 	// AssuranceDelta is nil for a session's first version (nothing to diff against —
@@ -107,6 +110,8 @@ func Assess(store *Store, req AssessRequest) (AssessResponse, error) {
 		return AssessResponse{}, newAPIError(http.StatusBadRequest, "invalid_request_body", "server: session_id is required")
 	}
 
+	unlock := store.lockVersions(req.SessionID)
+	defer unlock()
 	versionNumber, hadPrev, prev, err := nextVersion(store, req.SessionID)
 	if err != nil {
 		return AssessResponse{}, err
@@ -125,7 +130,12 @@ func Assess(store *Store, req AssessRequest) (AssessResponse, error) {
 		return AssessResponse{}, newAPIError(http.StatusUnprocessableEntity, "invalid_bundle", "server: ingest: %s", err)
 	}
 
-	return assessFromResult(store, req.SessionID, versionNumber, hadPrev, prev, workload, result, start, req.PriceSnapshotID)
+	resp, err := assessFromResult(store, req.SessionID, versionNumber, hadPrev, prev, workload, result, start, req.PriceSnapshotID)
+	if err != nil {
+		return AssessResponse{}, err
+	}
+	unlock()
+	return withGraph(resp, result.IR, start), nil
 }
 
 // loadMergedRegistry is the ONE place both IR producers (Assess's HCL path,
@@ -184,20 +194,47 @@ func toUnsupportedRouteInfos(routes []ingest.UnsupportedRoute) []core.Unsupporte
 	return infos
 }
 
+// notCounted names the kinds of resource the files hold that did not count towards the size of the design.
+func notCounted(resources []core.ResourceNotChecked) string {
+	var kinds []string
+	for _, r := range resources {
+		if !slices.Contains(kinds, r.Kind) {
+			kinds = append(kinds, r.Kind)
+		}
+	}
+	if len(kinds) == 0 {
+		return ""
+	}
+	slices.Sort(kinds)
+	return " Preflight does not check these kinds of resource, so they did not count: " + strings.Join(kinds, ", ") + "."
+}
+
 func assessFromResult(store *Store, sessionID string, versionNumber int, hadPrev bool, prev StoredVersion, workload core.Workload, result ingest.Result, start time.Time, priceSnapshotID string) (AssessResponse, error) {
 	if result.Insufficient != nil {
 		return AssessResponse{}, newAPIError(http.StatusUnprocessableEntity, "insufficient_model",
-			"server: bundle below the Minimum Viable Graph threshold: %+v", result.Insufficient)
+			"This design is too small to check. %s%s", strings.Join(result.Insufficient.Guidance, " "), notCounted(result.NotChecked()))
+	}
+	if err := workload.ValidateAgainst(result.IR); err != nil {
+		return AssessResponse{}, newAPIError(http.StatusUnprocessableEntity, "invalid_workload", "server: %s", err)
 	}
 
-	findings := core.BuildFindings(result.IR, workload)
+	cat, err := serviceCatalogue()
+	if err != nil {
+		return AssessResponse{}, err
+	}
+	findings := core.BuildFindings(result.IR, cat, workload)
 	findings = append(findings, core.BuildUnsupportedRouteFindings(toUnsupportedRouteInfos(result.UnsupportedRoutes))...)
+	findings = append(findings, core.BuildResourcesNotCheckedFindings(result.NotChecked())...)
+	findings = append(findings, core.LoadFindingsFor(result.IR, cat, workload)...)
+
+	connections := core.ReviewConnections(result.IR, cat, workload, result.StatedConnections)
+	findings = append(findings, connections.Findings()...)
 
 	// PC-118: cost is computed and budget-checked BEFORE the scorecard is built, so a
 	// declared hard-budget finding is just one more entry in the same scorecard the
 	// existing compliance delta mechanism already diffs — no separate cost-compliance
 	// delta path needed for the budget-finding case specifically.
-	cost, err := computeCostIfAvailable(store, result.IR, workload.Regions, priceSnapshotID)
+	cost, err := computeCostIfAvailable(store, result, workload.Regions, priceSnapshotID)
 	if err != nil {
 		return AssessResponse{}, err
 	}
@@ -209,11 +246,12 @@ func assessFromResult(store *Store, sessionID string, versionNumber int, hadPrev
 
 	scorecard := core.BuildScorecard(findings, versionNumber)
 	scorecard.Cost = cost
+	scorecard.Connections = connections.Statuses()
 
 	var delta []core.DeltaEntry
 	if hadPrev {
 		prov := core.NewProvenance(core.KindDerived, "server:assess:assurance-delta")
-		delta = core.ComputeDelta(prev.Scorecard.StatusMap(), scorecard.StatusMap(), prov)
+		delta = core.ComputeScorecardDelta(prev.Scorecard, scorecard, prov)
 	}
 
 	var costDelta []core.CostDeltaEntry
@@ -225,19 +263,15 @@ func assessFromResult(store *Store, sessionID string, versionNumber int, hadPrev
 
 	if err := store.StoreVersion(StoredVersion{
 		SessionID: sessionID, VersionNumber: versionNumber,
-		IR: result.IR, Findings: findings, Scorecard: scorecard, Workload: workload, Cost: cost,
+		IR: result.IR, Findings: findings, Scorecard: scorecard, Workload: workload, Cost: cost, Labels: result.Labels,
 	}); err != nil {
 		return AssessResponse{}, err
 	}
 
-	// Graph (PC-81): core.RenderDOT (pure, deterministic) -> render.SVG (the one place
-	// this codebase shells out to Graphviz). A render failure — Graphviz not
-	// installed being the realistic case — never fails the whole assessment
-	// (findings/scorecard are the load-bearing result); it produces an honest,
-	// specific message instead, the same "never omitted, never silently guessed"
-	// contract this field has always had, now describing a real attempted-and-failed
-	// state rather than "not built yet".
-	graph := graphOrFailureMessage(result.IR)
+	// Laid over the answer only: what was stored, and the delta above, are about the design.
+	if scorecard, err = store.withAcceptedRisks(sessionID, scorecard); err != nil {
+		return AssessResponse{}, err
+	}
 
 	return AssessResponse{
 		SessionID:           sessionID,
@@ -245,7 +279,6 @@ func assessFromResult(store *Store, sessionID string, versionNumber int, hadPrev
 		Findings:            findings,
 		Scorecard:           scorecard,
 		AssuranceDelta:      delta,
-		Graph:               &graph,
 		Degraded:            true,
 		DegradedReason:      "LLM narratives are not part of this response: they arrive separately on the annotations stream (GET /sessions/{id}/versions/{n}/annotations) when a reason worker is configured, and never delay or change these findings",
 		ComputeDurationMS:   time.Since(start).Milliseconds(),
@@ -255,6 +288,23 @@ func assessFromResult(store *Store, sessionID string, versionNumber int, hadPrev
 	}, nil
 }
 
+// withGraph adds the picture to a stored assessment. It is not part of assessFromResult because drawing can take seconds:
+// a session's next version does not wait for it, and a caller who shows no picture does not either.
+//
+// Graph (PC-81): core.RenderDOT (pure, deterministic) -> render.SVG (the one place
+// this codebase shells out to Graphviz). A render failure — Graphviz not
+// installed being the realistic case — never fails the whole assessment
+// (findings/scorecard are the load-bearing result); it produces an honest,
+// specific message instead, the same "never omitted, never silently guessed"
+// contract this field has always had, now describing a real attempted-and-failed
+// state rather than "not built yet".
+func withGraph(resp AssessResponse, ir *core.IR, start time.Time) AssessResponse {
+	graph := graphOrFailureMessage(ir)
+	resp.Graph = &graph
+	resp.ComputeDurationMS = time.Since(start).Milliseconds()
+	return resp
+}
+
 // computeCostIfAvailable is PC-117's own resolution rule: no pricing store attached ->
 // nil, nil (pricing is additive, never load-bearing for the rest of the assessment).
 // A pinned snapshot ID that doesn't resolve to a real, stored snapshot IS a real
@@ -262,7 +312,7 @@ func assessFromResult(store *Store, sessionID string, versionNumber int, hadPrev
 // an APIError, not silently ignored. No pin and no active snapshot either -> nil, nil
 // (nothing to price against yet, not an error: a fresh deployment may not have run
 // the pricing fetcher at all).
-func computeCostIfAvailable(store *Store, ir *core.IR, workloadRegions []string, priceSnapshotID string) (*core.CostReport, error) {
+func computeCostIfAvailable(store *Store, result ingest.Result, workloadRegions []string, priceSnapshotID string) (*core.CostReport, error) {
 	if store.pricingStore == nil {
 		return nil, nil
 	}
@@ -288,24 +338,27 @@ func computeCostIfAvailable(store *Store, ir *core.IR, workloadRegions []string,
 		}
 	}
 
-	table := core.PriceTable{SnapshotID: snap.ID}
-	for _, e := range snap.Entries {
-		table.Rows = append(table.Rows, core.PriceRow{
-			Service: e.Service, Region: e.Region, SKUAttributes: e.SKUAttributes, Unit: e.Unit, Price: e.Price, Currency: e.Currency,
-		})
+	table, err := priceTable(snap)
+	if err != nil {
+		return nil, err
 	}
 	prov := core.NewProvenance(core.KindDerived, "server:assess:cost").WithReason("snapshot " + snap.ID)
-	report := core.ComputeCost(ir, table, workloadRegions, prov)
+	report := core.ComputeCost(result.IR, table, workloadRegions, prov).WithUnread(result.NotPriced(), table, prov)
 	return &report, nil
+}
+
+// priceTable is a stored snapshot as core reads it, with what the provider says it does not charge for.
+func priceTable(snap pricing.Snapshot) (core.PriceTable, error) {
+	noCharge, err := pricing.LoadNoCharge()
+	if err != nil {
+		return core.PriceTable{}, err
+	}
+	return snap.Table(noCharge), nil
 }
 
 // graphOrFailureMessage renders result.IR to SVG (PC-81) or, if that fails, returns a
 // specific message naming why — never a blank string, never a silently swallowed
 // error.
 func graphOrFailureMessage(ir *core.IR) string {
-	svg, err := render.SVG(core.RenderDOT(ir))
-	if err != nil {
-		return "graph rendering failed: " + err.Error()
-	}
-	return svg
+	return pictures.of(ir)
 }

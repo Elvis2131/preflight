@@ -1,0 +1,23 @@
+# Amazon Pinpoint. AWS ended support for it on 30 October 2026: campaigns, segments, journeys and analytics are gone.
+# The calls that send messages still work and now belong to AWS End User Messaging, so those are all this file has. No
+# surveys.
+id: aws_service:pinpoint
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/pinpoint/latest/userguide/welcome.html
+      quote: Amazon Pinpoint is an AWS service that you can use to engage with your customers across multiple messaging channels.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - AWS ended support for Pinpoint on 30 October 2026. Only calls for text, voice and push messages, one-time passwords and phone number checks still work. Use AWS End User Messaging for new designs.
+    sources:
+      - url: https://docs.aws.amazon.com/pinpoint/latest/userguide/welcome.html
+        quote: On October 30, 2026, AWS ended support for Amazon Pinpoint. You can no longer access the Amazon Pinpoint console or Amazon Pinpoint resources (endpoints, segments, campaigns, journeys, and analytics).
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/pinpoint/latest/userguide/welcome.html
+        quote: APIs related to SMS, voice, mobile push, OTP, and phone number validate are not impacted by this change and are supported by AWS End User Messaging.
+        checked: 2026-12-25

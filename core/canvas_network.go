@@ -62,23 +62,27 @@ func ValidateCanvasNetworkControls(doc CanvasDocument) []PlacementViolation {
 	for _, n := range doc.Nodes {
 		for i, r := range n.Routes {
 			if _, err := netip.ParsePrefix(r.DestinationCIDR); err != nil {
-				add(NetCtlRouteCIDR, n.ID, fmt.Sprintf("route %d destination %q is not a valid CIDR", i+1, r.DestinationCIDR), "well-formedness")
+				add(NetCtlRouteCIDR, n.ID, fmt.Sprintf("route %d has the destination %q, which is not a range of addresses such as 0.0.0.0/0", i+1, r.DestinationCIDR), "well-formedness")
 			}
 			target, ok := byID[r.Target]
 			if !ok {
-				add(NetCtlRouteTarget, n.ID, fmt.Sprintf("route %d targets %q, which is not a node in this design", i+1, r.Target), engineScopeSource)
+				msg := fmt.Sprintf("route %d goes to %q, which is not in this design", i+1, r.Target)
+				if r.Target == "" {
+					msg = fmt.Sprintf("route %d does not say which gateway it goes to", i+1)
+				}
+				add(NetCtlRouteTarget, n.ID, msg, engineScopeSource)
 				continue
 			}
 			if _, supported := routeTargetKind(target.ServiceID); !supported {
-				add(NetCtlRouteTarget, n.ID, fmt.Sprintf("route %d targets %q, which is not an internet gateway or NAT gateway — other target kinds are not modelled and are never treated as a blackhole or as success", i+1, r.Target), engineScopeSource)
+				add(NetCtlRouteTarget, n.ID, fmt.Sprintf("route %d goes to %q, and Preflight can only follow a route to an internet gateway or a NAT gateway", i+1, r.Target), engineScopeSource)
 			}
 		}
 		for i, r := range n.NACLRules {
 			if r.Number < NACLRuleNumberMin || r.Number > NACLRuleNumberMax {
-				add(NetCtlNACLRange, n.ID, fmt.Sprintf("NACL rule %d has rule number %d; authorable rule numbers are %d-%d (32767-65535 is reserved for internal use, and the catch-all deny is engine-owned)", i+1, r.Number, NACLRuleNumberMin, NACLRuleNumberMax), naclRangeSource)
+				add(NetCtlNACLRange, n.ID, fmt.Sprintf("network ACL rule %d has the number %d, and a rule number is from %d to %d", i+1, r.Number, NACLRuleNumberMin, NACLRuleNumberMax), naclRangeSource)
 			}
 			if _, err := netip.ParsePrefix(r.CIDRBlock); err != nil {
-				add(NetCtlNACLCIDR, n.ID, fmt.Sprintf("NACL rule %d (number %d) cidr_block %q is not a valid CIDR", i+1, r.Number, r.CIDRBlock), "well-formedness")
+				add(NetCtlNACLCIDR, n.ID, fmt.Sprintf("network ACL rule %d (number %d) has the IP range %q, which is not one such as 0.0.0.0/0", i+1, r.Number, r.CIDRBlock), "well-formedness")
 			}
 		}
 	}

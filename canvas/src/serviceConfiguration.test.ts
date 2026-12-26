@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arrangeServiceView, attachedResources, changeCanvasView, configurationSpecs, configurationSummary, replaceAttachment, visibleServiceNodes, type ServiceNode, type ServiceEdge } from "./serviceConfiguration";
+import { attachedResources, configurationSpecs, outsideIn, replaceAttachment, settableSpecs, visibleServiceNodes, type ServiceNode, type ServiceEdge } from "./serviceConfiguration";
 import { serialize } from "./serialize";
 
 const node = (id: string, serviceID: string, nodeType: ServiceNode["data"]["nodeType"]): ServiceNode => ({ id, type: "golden", position: { x: 500, y: 500 }, data: { label: id, serviceID, nodeType, capability: {} } });
@@ -32,11 +32,6 @@ describe("service attributes backed by graph relationships", () => {
     expect(serialize(nodes, next).edges).toContainEqual(expect.objectContaining({ type: "authenticates_via", from: "app", to: "role" }));
   });
 
-  it("resolves network placement through a subnet group without flattening the graph", () => {
-    const edges = [edge("db", "group", "contained_in"), edge("group", "subnet", "contained_in"), edge("db", "sg", "depends_on")];
-    expect(configurationSummary(db, nodes, edges)).toEqual(["1 subnet", "1 security group"]);
-  });
-
   it("replaces network controls without disturbing other subnet dependencies", () => {
     const table = node("table", "aws_route_table", "network_boundary");
     const acl = node("acl", "aws_network_acl", "network_boundary");
@@ -54,21 +49,39 @@ describe("service attributes backed by graph relationships", () => {
     expect(attachedResources(vpc.id, spec, [vpc, gateway], next)).toEqual([gateway]);
   });
 
-  it("retains the entire backend document while switching between clean and infrastructure views", () => {
-    const edges = [edge("app", "db", "depends_on"), edge("app", "sg", "depends_on"), edge("app", "role", "authenticates_via")];
-    const original = serialize(nodes, edges);
-    const clean = arrangeServiceView(nodes, edges);
-    expect(visibleServiceNodes(clean, false).map((n) => n.id)).toEqual(["app", "other", "db"]);
-    expect(serialize(clean, edges)).toEqual(original);
-    const full = changeCanvasView(clean, true);
-    expect(full.map((n) => n.position)).toEqual(nodes.map((n) => n.position));
-    expect(serialize(full, edges)).toEqual(original);
-    expect(changeCanvasView(full, false).map((n) => n.position)).toEqual(clean.map((n) => n.position));
+  it("puts a private endpoint in route tables or in subnets, whichever its type uses", () => {
+    const table = node("table", "aws_route_table", "network_boundary");
+    const endpoint = (type?: string): ServiceNode => {
+      const n = node("endpoint", "aws_vpc_endpoint", "network_boundary");
+      return { ...n, data: { ...n.data, serviceSettings: type ? { vpc_endpoint_type: type } : undefined } };
+    };
+    const ids = (type?: string) => configurationSpecs(endpoint(type)).map((s) => s.id);
+    expect(ids("Gateway")).toEqual(["vpc", "route_tables"]);
+    expect(ids("Interface")).toEqual(["subnets", "security_groups"]);
+    expect(ids()).toEqual(["vpc", "route_tables", "subnets", "security_groups"]);
+
+    const spec = configurationSpecs(endpoint("Gateway")).find((s) => s.id === "route_tables")!;
+    const next = replaceAttachment("endpoint", spec, [table.id], [endpoint("Gateway"), table], []);
+    expect(serialize([endpoint("Gateway"), table], next).edges).toEqual([{ id: "setting:route_tables:endpoint:table", from: "endpoint", to: "table", type: "depends_on" }]);
   });
 
-  it("keeps explicitly dropped configuration resources visible and handles cyclic flows without hanging", () => {
-    expect(visibleServiceNodes([{ ...sg, data: { ...sg.data, placedOnCanvas: true } }], false)).toHaveLength(1);
-    const cyc = arrangeServiceView([app, other], [edge("app", "other", "depends_on"), edge("other", "app", "depends_on")]);
-    expect(cyc[0].position).not.toEqual(cyc[1].position);
+  it("asks for no subnet and no security group where a service has none, and still shows one the design gives", () => {
+    const table = node("table", "aws_dynamodb_table", "managed_database");
+    // Which services these are is what the server's catalogue says. Without it nothing is claimed.
+    const page = { url: "https://docs.aws.amazon.com/a", quote: "a", checked: "2026-12-25" };
+    const outside = outsideIn([{ resource_type: "aws_dynamodb_table", node_type: "managed_database", capability_level: "UNMODELED", outside_network: [page] }]);
+    expect(settableSpecs(table, [table, sg], [], outside)).toEqual([]);
+    expect(settableSpecs(table, [table, sg], [edge("table", "sg", "depends_on")], outside).map((s) => s.id)).toEqual(["security_groups"]);
+    expect(settableSpecs(db, nodes, [], outside)).toEqual(configurationSpecs(db));
+    expect(settableSpecs(table, [table, sg], [], outsideIn([]))).toEqual(configurationSpecs(table));
+  });
+
+  it("shows the network while it is switched on, and of the other parts the ones that were put on the drawing", () => {
+    const seen = (list: ServiceNode[], network: boolean) => visibleServiceNodes(list, network).map((n) => n.id);
+    expect(seen(nodes, false)).toEqual(["app", "other", "db"]);
+    expect(seen(nodes, true)).toEqual(["app", "other", "subnet", "db"]);
+    const put = nodes.map((n) => ({ ...n, data: { ...n.data, placedOnCanvas: true } }));
+    expect(seen(put, true)).toEqual(nodes.map((n) => n.id));
+    expect(seen(put, false)).not.toContain("subnet");
   });
 });

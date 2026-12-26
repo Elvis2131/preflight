@@ -1,0 +1,44 @@
+/* VPC endpoints: the question which service one is for, the offer beside an arrow, and the settings. */
+.endpoint-dialog { display: flex; flex-direction: column; width: 480px; overflow: hidden; }
+.endpoint-dialog:not([open]) { display: none; }
+.endpoint-dialog h2 { margin-top: 0; }
+.endpoint-dialog form { display: flex; flex-direction: column; min-height: 0; }
+.endpoint-dialog-body { display: grid; gap: 12px; min-height: 0; margin: 0 -6px; padding: 5px 6px; overflow-y: auto; }
+.endpoint-dialog p { margin: 0; color: var(--ink-secondary); font-size: 12px; line-height: 1.55; }
+.endpoint-dialog input[type="search"] { box-sizing: border-box; width: 100%; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; }
+.endpoint-services { max-height: 212px; padding: 4px 10px 8px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; }
+.endpoint-services h3 { margin: 8px 0 2px; color: var(--ink-secondary); font-size: 11px; font-weight: 600; }
+.endpoint-services label { display: flex; width: 100%; font-size: 13px; }
+.endpoint-services label > [aria-hidden] { display: grid; flex: none; }
+.endpoint-services label:has(:checked) { font-weight: 600; }
+.endpoint-kinds { display: grid; gap: 6px; justify-items: start; min-width: 0; margin: 0; padding: 0; border: 0; font-size: 12px; }
+.endpoint-kinds legend { padding: 0; margin-bottom: 4px; font-size: 12px; font-weight: 600; }
+.endpoint-kind label { align-items: flex-start; }
+.endpoint-kind input { margin-top: 3px; }
+.endpoint-kinds small { display: block; color: var(--ink-secondary); font-size: 12px; font-weight: 400; line-height: 1.5; }
+.endpoint-kinds p { margin: 0; }
+.endpoint-kinds p small { display: inline; }
+.endpoint-fills { display: grid; gap: 6px; }
+.endpoint-fills:empty { display: none; }
+.endpoint-dialog .template-confirmation-actions { margin-top: 18px; }
+.private-way { display: grid; gap: 6px; padding: 11px 13px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.private-way[data-state="no_way_out"] { border-color: var(--accent-line); background: var(--accent-soft); }
+.private-way p { margin: 0; }
+.private-way-about { color: var(--ink-secondary); }
+.connection-picker .private-way { margin: 2px 18px 12px; }
+.private-way details > :not(summary) { margin-bottom: 6px; }
+.private-way .button-row { margin-top: 2px; }
+.endpoint-settings { display: grid; gap: 4px; }
+.endpoint-settings .setting-label { margin: 8px 0 2px; }
+.endpoint-settings .setting-label small { font-weight: 400; color: var(--muted); }
+.endpoint-state { display: grid; gap: 8px; justify-items: start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-soft); font-size: 12px; line-height: 1.5; }
+.endpoint-state[data-unfinished="true"] { border-color: var(--accent-line); background: var(--accent-soft); }
+.endpoint-state[data-refused="true"] { border-color: var(--danger-line); background: var(--danger-soft); }
+.endpoint-state p { margin: 0; }
+.endpoint-settings .endpoint-kinds { margin-top: 8px; }
+.endpoint-policy textarea { margin-top: 4px; box-sizing: border-box; width: 100%; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--ink); font: 11px/1.5 ui-monospace, monospace; resize: vertical; }
+.endpoint-policy textarea[aria-invalid="true"] { border-color: var(--danger-ink); }
+.endpoint-policy .endpoint-policy-problem { color: var(--danger-ink); }
+.part-card-open { color: var(--accent); font-size: 11px; font-weight: 600; }
+.part-card-open[data-refused="true"] { color: var(--danger-ink); }
+[data-testid="box-endpoints"] .button-row { margin-bottom: 8px; }

@@ -1,59 +1,45 @@
 {
   "journeys": [
     {
-      "entry_point": "aws_lb.production",
-      "target": "aws_db_instance.production",
-      "survives": false
-    },
-    {
       "entry_point": "aws_route53_record.production",
       "target": "aws_db_instance.production",
-      "survives": false
+      "survives": false,
+      "status": "lost"
     },
     {
       "entry_point": "aws_route53_resolver_endpoint.inbound",
       "target": "aws_db_instance.production",
-      "survives": false
+      "survives": false,
+      "status": "never_connected"
     },
     {
       "entry_point": "aws_route53_resolver_endpoint.outbound",
       "target": "aws_db_instance.production",
-      "survives": false
-    },
-    {
-      "entry_point": "aws_route53_zone.private",
-      "target": "aws_db_instance.production",
-      "survives": false
-    },
-    {
-      "entry_point": "aws_lb.production",
-      "target": "aws_s3_bucket.network_logs",
-      "survives": true
+      "survives": false,
+      "status": "never_connected"
     },
     {
       "entry_point": "aws_route53_record.production",
       "target": "aws_s3_bucket.network_logs",
-      "survives": true
+      "survives": false,
+      "status": "never_connected"
     },
     {
       "entry_point": "aws_route53_resolver_endpoint.inbound",
       "target": "aws_s3_bucket.network_logs",
-      "survives": true
+      "survives": false,
+      "status": "never_connected"
     },
     {
       "entry_point": "aws_route53_resolver_endpoint.outbound",
       "target": "aws_s3_bucket.network_logs",
-      "survives": true
-    },
-    {
-      "entry_point": "aws_route53_zone.private",
-      "target": "aws_s3_bucket.network_logs",
-      "survives": true
+      "survives": false,
+      "status": "never_connected"
     }
   ],
   "capacity": {
     "state": "not_assessable",
-    "reason": "capacity_unknown: \"app_node_rps\" was not declared in workload.yaml — surviving instance count alone is never treated as a capacity value (CLAUDE.md §9)",
+    "reason": "capacity_unknown: \"app_node_rps\" is not declared in the workload, and the number of instances does not say how much they can carry",
     "provenance": {
       "kind": "derived",
       "source": "template-fixture"
@@ -64,26 +50,19 @@
   ],
   "cascade": [
     "aws_eks_cluster.production",
-    "aws_db_instance.production",
-    "aws_iam_role.production_cluster",
-    "aws_security_group.prod_app",
-    "aws_subnet.prod_app_a",
-    "aws_subnet.prod_app_b",
-    "aws_db_subnet_group.production",
-    "aws_network_acl.prod_app",
-    "aws_route_table.prod_app_a",
-    "aws_route_table.prod_app_b",
-    "aws_security_group.prod_data",
-    "aws_nat_gateway.prod_a",
-    "aws_nat_gateway.prod_b",
-    "aws_subnet.prod_data_a",
-    "aws_subnet.prod_data_b",
-    "aws_network_acl.prod_data",
-    "aws_route_table.prod_data"
+    "aws_db_instance.production"
   ],
   "verdict": {
     "state": "assessed",
-    "value": "degraded",
+    "value": "total_outage",
+    "provenance": {
+      "kind": "derived",
+      "source": "template-fixture"
+    }
+  },
+  "traffic": {
+    "state": "not_assessable",
+    "reason": "the declared journeys cannot be judged as a whole: whether journey \"hybrid_dns\" flowed before the fault could not be decided (Couldn't check aws_vpn_connection.hybrid_a: the network traffic of aws_vpn_connection.hybrid_a is not modelled); whether journey \"nonproduction_shared\" flowed before the fault could not be decided (Couldn't check aws_ec2_transit_gateway.hub: the network traffic of aws_ec2_transit_gateway.hub is not modelled). The fault does stop \"production_request\", \"production_api\", \"production_data\"",
     "provenance": {
       "kind": "derived",
       "source": "template-fixture"
@@ -99,14 +78,74 @@
           "To": "aws_lb.production",
           "Allowed": true,
           "Reason": "Allowed: internet -\u003e aws_lb.production:443/tcp reaches its destination.",
-          "GroupIndex": 1
+          "GroupIndex": 1,
+          "Network": "open",
+          "NetworkReason": "the routes, network ACLs and security groups in the design let it through"
         },
         {
           "From": "aws_lb.production",
           "To": "aws_eks_cluster.production",
           "Allowed": false,
-          "Reason": "component aws_eks_cluster.production is unreachable under the declared fault",
-          "GroupIndex": 2
+          "Reason": "Blocked at aws_eks_cluster.production: it is lost in this fault",
+          "GroupIndex": 2,
+          "Connection": {
+            "verdict": "possible",
+            "reason": "The load balancer forwards each web request to a registered server or container.",
+            "conditions": [
+              "Register it in a target group.",
+              "Its security group must allow the load balancer in."
+            ],
+            "evidence": [
+              {
+                "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html",
+                "quote": "The following are the possible target types: instance The targets are specified by instance ID. ip The targets are IP addresses. lambda The target is a Lambda function.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/userguide/what-is-load-balancing.html",
+                "quote": "Elastic Load Balancing automatically distributes your incoming traffic across multiple targets, such as EC2 instances, containers, and IP addresses, in one or more Availability Zones.",
+                "checked": "2026-12-25"
+              }
+            ],
+            "purposes": [
+              "request"
+            ],
+            "opener": "source",
+            "ways": [
+              {
+                "mechanism": "application_target",
+                "summary": "The load balancer forwards each web request to a registered server or container.",
+                "purposes": [
+                  "request"
+                ],
+                "opener": "source",
+                "sender": "service",
+                "conditions": [
+                  "Register it in a target group.",
+                  "Its security group must allow the load balancer in."
+                ],
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html",
+                    "quote": "The following are the possible target types: instance The targets are specified by instance ID. ip The targets are IP addresses. lambda The target is a Lambda function.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/userguide/what-is-load-balancing.html",
+                    "quote": "Elastic Load Balancing automatically distributes your incoming traffic across multiple targets, such as EC2 instances, containers, and IP addresses, in one or more Availability Zones.",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              }
+            ],
+            "hint": "This arrow can also stand for events: An EventBridge rule sends records of calls that change the load balancer to a web address you choose. Set the purpose of the connection to events if you mean that.",
+            "provenance": {
+              "kind": "derived",
+              "source": "connection_check:aws_lb-\u003eaws_eks_cluster"
+            }
+          },
+          "Network": "not_reached",
+          "NetworkReason": "not checked, because aws_eks_cluster.production is lost in this fault"
         }
       ],
       "ReachedByGroup": [
@@ -119,7 +158,7 @@
         []
       ],
       "BlockedAt": "aws_eks_cluster.production",
-      "BlockedReason": "component aws_eks_cluster.production is unreachable under the declared fault"
+      "BlockedReason": "Blocked at aws_eks_cluster.production: it is lost in this fault"
     },
     {
       "JourneyID": "production_web",
@@ -130,7 +169,9 @@
           "To": "aws_lb.production",
           "Allowed": true,
           "Reason": "Allowed: internet -\u003e aws_lb.production:443/tcp reaches its destination.",
-          "GroupIndex": 1
+          "GroupIndex": 1,
+          "Network": "open",
+          "NetworkReason": "the routes, network ACLs and security groups in the design let it through"
         }
       ],
       "ReachedByGroup": [
@@ -152,8 +193,66 @@
           "From": "aws_lb.production",
           "To": "aws_eks_cluster.production",
           "Allowed": false,
-          "Reason": "component aws_eks_cluster.production is unreachable under the declared fault",
-          "GroupIndex": 1
+          "Reason": "Blocked at aws_eks_cluster.production: it is lost in this fault",
+          "GroupIndex": 1,
+          "Connection": {
+            "verdict": "possible",
+            "reason": "The load balancer forwards each web request to a registered server or container.",
+            "conditions": [
+              "Register it in a target group.",
+              "Its security group must allow the load balancer in."
+            ],
+            "evidence": [
+              {
+                "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html",
+                "quote": "The following are the possible target types: instance The targets are specified by instance ID. ip The targets are IP addresses. lambda The target is a Lambda function.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/userguide/what-is-load-balancing.html",
+                "quote": "Elastic Load Balancing automatically distributes your incoming traffic across multiple targets, such as EC2 instances, containers, and IP addresses, in one or more Availability Zones.",
+                "checked": "2026-12-25"
+              }
+            ],
+            "purposes": [
+              "request"
+            ],
+            "opener": "source",
+            "ways": [
+              {
+                "mechanism": "application_target",
+                "summary": "The load balancer forwards each web request to a registered server or container.",
+                "purposes": [
+                  "request"
+                ],
+                "opener": "source",
+                "sender": "service",
+                "conditions": [
+                  "Register it in a target group.",
+                  "Its security group must allow the load balancer in."
+                ],
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html",
+                    "quote": "The following are the possible target types: instance The targets are specified by instance ID. ip The targets are IP addresses. lambda The target is a Lambda function.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/userguide/what-is-load-balancing.html",
+                    "quote": "Elastic Load Balancing automatically distributes your incoming traffic across multiple targets, such as EC2 instances, containers, and IP addresses, in one or more Availability Zones.",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              }
+            ],
+            "hint": "This arrow can also stand for events: An EventBridge rule sends records of calls that change the load balancer to a web address you choose. Set the purpose of the connection to events if you mean that.",
+            "provenance": {
+              "kind": "derived",
+              "source": "connection_check:aws_lb-\u003eaws_eks_cluster"
+            }
+          },
+          "Network": "not_reached",
+          "NetworkReason": "not checked, because aws_eks_cluster.production is lost in this fault"
         }
       ],
       "ReachedByGroup": [
@@ -163,17 +262,17 @@
         []
       ],
       "BlockedAt": "aws_eks_cluster.production",
-      "BlockedReason": "component aws_eks_cluster.production is unreachable under the declared fault"
+      "BlockedReason": "Blocked at aws_eks_cluster.production: it is lost in this fault"
     },
     {
       "JourneyID": "production_data",
       "Flows": false,
-      "Hops": null,
+      "Hops": [],
       "ReachedByGroup": [
         []
       ],
       "BlockedAt": "aws_eks_cluster.production",
-      "BlockedReason": "component aws_eks_cluster.production is unreachable under the declared fault"
+      "BlockedReason": "Blocked at aws_eks_cluster.production: it is lost in this fault"
     },
     {
       "JourneyID": "hybrid_dns",
@@ -183,17 +282,43 @@
           "From": "external.corporate_network",
           "To": "aws_vpn_connection.hybrid_a",
           "Allowed": false,
-          "Reason": "Blocked at aws_vpn_connection.hybrid_a (capability_check): service aws_vpn_connection.hybrid_a (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION",
+          "Reason": "Couldn't check aws_vpn_connection.hybrid_a: the network traffic of aws_vpn_connection.hybrid_a is not modelled",
           "GroupIndex": 1,
-          "NotAssessable": true
+          "NotAssessable": true,
+          "Step": "capability_check",
+          "Connection": {
+            "verdict": "not_assessable",
+            "reason": "Preflight cannot check this: it starts at a part that names no service.",
+            "provenance": {
+              "kind": "derived",
+              "source": "connection_check:-\u003eaws_route53_resolver_endpoint"
+            }
+          },
+          "ConnectionFrom": "external.corporate_network",
+          "ConnectionTo": "aws_route53_resolver_endpoint.inbound",
+          "Network": "could_not_check",
+          "NetworkReason": "if external.corporate_network opens the connection: the network traffic of aws_vpn_connection.hybrid_a is not modelled"
         },
         {
           "From": "external.corporate_network",
           "To": "aws_vpn_connection.hybrid_b",
           "Allowed": false,
-          "Reason": "Blocked at aws_vpn_connection.hybrid_b (capability_check): service aws_vpn_connection.hybrid_b (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION",
+          "Reason": "Couldn't check aws_vpn_connection.hybrid_b: the network traffic of aws_vpn_connection.hybrid_b is not modelled",
           "GroupIndex": 1,
-          "NotAssessable": true
+          "NotAssessable": true,
+          "Step": "capability_check",
+          "Connection": {
+            "verdict": "not_assessable",
+            "reason": "Preflight cannot check this: it starts at a part that names no service.",
+            "provenance": {
+              "kind": "derived",
+              "source": "connection_check:-\u003eaws_route53_resolver_endpoint"
+            }
+          },
+          "ConnectionFrom": "external.corporate_network",
+          "ConnectionTo": "aws_route53_resolver_endpoint.inbound",
+          "Network": "could_not_check",
+          "NetworkReason": "if external.corporate_network opens the connection: the network traffic of aws_vpn_connection.hybrid_b is not modelled"
         }
       ],
       "ReachedByGroup": [
@@ -203,7 +328,7 @@
         []
       ],
       "BlockedAt": "aws_vpn_connection.hybrid_a",
-      "BlockedReason": "Blocked at aws_vpn_connection.hybrid_a (capability_check): service aws_vpn_connection.hybrid_a (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION",
+      "BlockedReason": "Couldn't check aws_vpn_connection.hybrid_a: the network traffic of aws_vpn_connection.hybrid_a is not modelled",
       "NotAssessable": true
     },
     {
@@ -214,9 +339,20 @@
           "From": "aws_eks_cluster.nonproduction",
           "To": "aws_ec2_transit_gateway.hub",
           "Allowed": false,
-          "Reason": "Blocked at aws_ec2_transit_gateway.hub (capability_check): service aws_ec2_transit_gateway.hub (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION",
+          "Reason": "Couldn't check aws_ec2_transit_gateway.hub: the network traffic of aws_ec2_transit_gateway.hub is not modelled",
           "GroupIndex": 1,
-          "NotAssessable": true
+          "NotAssessable": true,
+          "Step": "capability_check",
+          "Connection": {
+            "verdict": "not_traffic",
+            "reason": "Transit Gateway is part of the network. Routing and firewall rules are checked separately.",
+            "provenance": {
+              "kind": "derived",
+              "source": "connection_check:aws_eks_cluster-\u003eaws_ec2_transit_gateway"
+            }
+          },
+          "Network": "could_not_check",
+          "NetworkReason": "if aws_eks_cluster.nonproduction opens the connection: the network traffic of aws_ec2_transit_gateway.hub is not modelled"
         }
       ],
       "ReachedByGroup": [
@@ -226,17 +362,17 @@
         []
       ],
       "BlockedAt": "aws_ec2_transit_gateway.hub",
-      "BlockedReason": "Blocked at aws_ec2_transit_gateway.hub (capability_check): service aws_ec2_transit_gateway.hub (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION",
+      "BlockedReason": "Couldn't check aws_ec2_transit_gateway.hub: the network traffic of aws_ec2_transit_gateway.hub is not modelled",
       "NotAssessable": true
     }
   ],
-  "load": null,
+  "load": [],
   "latency": [
     {
       "journey_id": "production_request",
       "result": {
         "state": "not_assessable",
-        "reason": "journey \"production_request\" has no declared peak_rps",
+        "reason": "no peak rate (peak_rps) is declared for journey \"production_request\"",
         "provenance": {
           "kind": "derived",
           "source": "template-fixture"
@@ -247,7 +383,7 @@
       "journey_id": "production_web",
       "result": {
         "state": "not_assessable",
-        "reason": "journey \"production_web\" has no declared peak_rps",
+        "reason": "no peak rate (peak_rps) is declared for journey \"production_web\"",
         "provenance": {
           "kind": "derived",
           "source": "template-fixture"
@@ -258,7 +394,7 @@
       "journey_id": "production_api",
       "result": {
         "state": "not_assessable",
-        "reason": "journey \"production_api\" has no declared peak_rps",
+        "reason": "no peak rate (peak_rps) is declared for journey \"production_api\"",
         "provenance": {
           "kind": "derived",
           "source": "template-fixture"
@@ -269,7 +405,7 @@
       "journey_id": "production_data",
       "result": {
         "state": "not_assessable",
-        "reason": "journey \"production_data\" has no declared peak_rps",
+        "reason": "no peak rate (peak_rps) is declared for journey \"production_data\"",
         "provenance": {
           "kind": "derived",
           "source": "template-fixture"
@@ -280,7 +416,7 @@
       "journey_id": "hybrid_dns",
       "result": {
         "state": "not_assessable",
-        "reason": "journey \"hybrid_dns\" has no declared peak_rps",
+        "reason": "no peak rate (peak_rps) is declared for journey \"hybrid_dns\"",
         "provenance": {
           "kind": "derived",
           "source": "template-fixture"
@@ -291,7 +427,7 @@
       "journey_id": "nonproduction_shared",
       "result": {
         "state": "not_assessable",
-        "reason": "journey \"nonproduction_shared\" has no declared peak_rps",
+        "reason": "no peak rate (peak_rps) is declared for journey \"nonproduction_shared\"",
         "provenance": {
           "kind": "derived",
           "source": "template-fixture"
@@ -302,7 +438,7 @@
   "baseline": {
     "summary": {
       "state": "not_assessable",
-      "reason": "the baseline of 4 declared journey(s) could not be decided: [production_request (Blocked at aws_db_instance.production (route_selection): destination has no resolvable effective route table) production_data (Blocked at aws_db_instance.production (route_selection): destination has no resolvable effective route table) hybrid_dns (Blocked at aws_vpn_connection.hybrid_a (capability_check): service aws_vpn_connection.hybrid_a (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION) nonproduction_shared (Blocked at aws_ec2_transit_gateway.hub (capability_check): service aws_ec2_transit_gateway.hub (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION)]",
+      "reason": "whether every declared journey flows without a fault is not known: journey \"hybrid_dns\" (Couldn't check aws_vpn_connection.hybrid_a: the network traffic of aws_vpn_connection.hybrid_a is not modelled); journey \"nonproduction_shared\" (Couldn't check aws_ec2_transit_gateway.hub: the network traffic of aws_ec2_transit_gateway.hub is not modelled)",
       "provenance": {
         "kind": "derived",
         "source": "template-fixture"
@@ -311,9 +447,9 @@
     "journeys": [
       {
         "journey_id": "production_request",
-        "status": "not_assessable",
-        "baseline_blocked_at": "aws_db_instance.production",
-        "baseline_reason": "Blocked at aws_db_instance.production (route_selection): destination has no resolvable effective route table"
+        "status": "broken_by_fault",
+        "after_fault_blocked_at": "aws_eks_cluster.production",
+        "after_fault_reason": "Blocked at aws_eks_cluster.production: it is lost in this fault"
       },
       {
         "journey_id": "production_web",
@@ -323,25 +459,25 @@
         "journey_id": "production_api",
         "status": "broken_by_fault",
         "after_fault_blocked_at": "aws_eks_cluster.production",
-        "after_fault_reason": "component aws_eks_cluster.production is unreachable under the declared fault"
+        "after_fault_reason": "Blocked at aws_eks_cluster.production: it is lost in this fault"
       },
       {
         "journey_id": "production_data",
-        "status": "not_assessable",
-        "baseline_blocked_at": "aws_db_instance.production",
-        "baseline_reason": "Blocked at aws_db_instance.production (route_selection): destination has no resolvable effective route table"
+        "status": "broken_by_fault",
+        "after_fault_blocked_at": "aws_eks_cluster.production",
+        "after_fault_reason": "Blocked at aws_eks_cluster.production: it is lost in this fault"
       },
       {
         "journey_id": "hybrid_dns",
         "status": "not_assessable",
         "baseline_blocked_at": "aws_vpn_connection.hybrid_a",
-        "baseline_reason": "Blocked at aws_vpn_connection.hybrid_a (capability_check): service aws_vpn_connection.hybrid_a (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION"
+        "baseline_reason": "Couldn't check aws_vpn_connection.hybrid_a: the network traffic of aws_vpn_connection.hybrid_a is not modelled"
       },
       {
         "journey_id": "nonproduction_shared",
         "status": "not_assessable",
         "baseline_blocked_at": "aws_ec2_transit_gateway.hub",
-        "baseline_reason": "Blocked at aws_ec2_transit_gateway.hub (capability_check): service aws_ec2_transit_gateway.hub (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION"
+        "baseline_reason": "Couldn't check aws_ec2_transit_gateway.hub: the network traffic of aws_ec2_transit_gateway.hub is not modelled"
       }
     ]
   }

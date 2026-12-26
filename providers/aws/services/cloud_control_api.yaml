@@ -1,0 +1,36 @@
+# AWS Cloud Control API creates and changes resources of other services. It carries no data of an application, so an arrow
+# into it is always administration, and what it creates is not a connection. No survey for that reason.
+id: aws_service:cloud-control-api
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/cloudcontrolapi/latest/userguide/how-it-works.html
+      quote: It provides a uniform programmatic interface for making calls directly to the various resource types available in your AWS account.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions:
+      - The caller needs permission for Cloud Control API and for the resource it changes.
+    sources:
+      - url: https://docs.aws.amazon.com/cloudcontrolapi/latest/userguide/what-is-cloudcontrolapi.html
+        quote: Use AWS Cloud Control API to create, read, update, delete, and list (CRUD-L) your cloud resources that belong to AWS and third-party services.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/cloudcontrolapi/latest/userguide/security.html
+        quote: permission to call the Cloud Control API API actions they need.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to Cloud Control API.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/cloudcontrolapi/latest/userguide/security.html
+        quote: When activity occurs in Cloud Control API and is recorded in AWS CloudTrail, the event source is listed as cloudcontrolapi.amazonaws.com.
+        checked: 2026-12-25

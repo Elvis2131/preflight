@@ -30,32 +30,56 @@ import (
 	"preflight/providers"
 	awsprovider "preflight/providers/aws"
 	azureprovider "preflight/providers/azure"
+	"preflight/providers/catalogue"
 )
 
 // goldenReportGraphPlaceholder must stay identical to the one in core/report_golden_test.go.
 const goldenReportGraphPlaceholder = `<svg xmlns="http://www.w3.org/2000/svg"><title>golden report diagram placeholder: the real diagram is checked in render/ (structure and determinism in any environment, bytes where the fixture applies)</title></svg>`
 
 func main() {
-	root, err := os.Getwd()
+	files, err := generate()
 	if err != nil {
 		fail(err)
 	}
-	outDir := filepath.Join(root, "golden", "fixtures")
-	if err := os.MkdirAll(outDir, 0o755); err != nil {
-		fail(err)
+	for _, f := range files {
+		if err := os.WriteFile(filepath.Join(fixtureDir, f.name), f.data, 0o644); err != nil {
+			fail(err)
+		}
+		fmt.Printf("wrote %s%s\n", filepath.Join(fixtureDir, f.name), f.note)
 	}
+}
 
+var fixtureDir = filepath.Join("golden", "fixtures")
+
+// fixture is one generated file, relative to fixtureDir.
+type fixture struct {
+	name string
+	data []byte
+	note string
+}
+
+// generate builds every fixture in memory, so main_test.go can byte-compare them with the committed files.
+//
+// It must run from the repository root and passes ingest RELATIVE bundle paths on purpose: every
+// provenance source is the path as given ("golden/aws/rds.tf:30:..."), and version_hash is computed over
+// the nodes including that source. An absolute path would write the home directory of whoever ran this into
+// the fixtures and make the hash differ on every machine.
+func generate() ([]fixture, error) {
 	awsRegistry, err := awsprovider.Load()
 	if err != nil {
-		fail(fmt.Errorf("load AWS provider mappings: %w", err))
+		return nil, fmt.Errorf("load AWS provider mappings: %w", err)
 	}
 	azureRegistry, err := azureprovider.Load()
 	if err != nil {
-		fail(fmt.Errorf("load Azure provider mappings: %w", err))
+		return nil, fmt.Errorf("load Azure provider mappings: %w", err)
 	}
-	workload, err := ingest.LoadWorkload(filepath.Join(root, "golden", "workload.yaml"))
+	cat, err := catalogue.Load()
 	if err != nil {
-		fail(fmt.Errorf("load workload: %w", err))
+		return nil, err
+	}
+	workload, err := ingest.LoadWorkload(filepath.Join("golden", "workload.yaml"))
+	if err != nil {
+		return nil, fmt.Errorf("load workload: %w", err)
 	}
 
 	bundles := []struct {
@@ -70,24 +94,38 @@ func main() {
 		{"golden/azure-broken", "azure-broken.ir.json", "azure-broken.findings.json", azureRegistry},
 	}
 
-	for _, b := range bundles {
-		result, err := ingest.Ingest(filepath.Join(root, b.dir), b.registry, 1)
+	var out []fixture
+	add := func(name, note string, v any) error {
+		buf, err := json.MarshalIndent(v, "", "  ")
 		if err != nil {
-			fail(fmt.Errorf("ingest %s: %w", b.dir, err))
+			return fmt.Errorf("marshal %s: %w", name, err)
+		}
+		out = append(out, fixture{name: name, data: append(buf, '\n'), note: note})
+		return nil
+	}
+
+	for _, b := range bundles {
+		result, err := ingest.Ingest(filepath.FromSlash(b.dir), b.registry, 1)
+		if err != nil {
+			return nil, fmt.Errorf("ingest %s: %w", b.dir, err)
 		}
 		if result.Insufficient != nil {
-			fail(fmt.Errorf("%s unexpectedly failed the MVG check: %+v", b.dir, result.Insufficient))
+			return nil, fmt.Errorf("%s unexpectedly failed the MVG check: %+v", b.dir, result.Insufficient)
 		}
 
-		writeJSON(outDir, b.irName, result.IR)
-		fmt.Printf("wrote %s (%d nodes, %d edges, %d out-of-vocabulary, %d edge-only)\n",
-			filepath.Join("golden", "fixtures", b.irName),
-			len(result.IR.Nodes), len(result.IR.Edges), len(result.OutOfVocabulary), len(result.EdgeOnlyResources))
+		if err := add(b.irName, fmt.Sprintf(" (%d nodes, %d edges, %d out-of-vocabulary, %d edge-only)",
+			len(result.IR.Nodes), len(result.IR.Edges), len(result.OutOfVocabulary), len(result.EdgeOnlyResources)), result.IR); err != nil {
+			return nil, err
+		}
 
-		findings := core.BuildFindings(result.IR, workload)
+		findings := core.BuildFindings(result.IR, cat, workload)
 		findings = append(findings, core.BuildUnsupportedRouteFindings(toUnsupportedRouteInfos(result.UnsupportedRoutes))...)
-		writeJSON(outDir, b.findName, findings)
-		fmt.Printf("wrote %s (%d findings)\n", filepath.Join("golden", "fixtures", b.findName), len(findings))
+		findings = append(findings, core.BuildResourcesNotCheckedFindings(result.NotChecked())...)
+		findings = append(findings, core.LoadFindingsFor(result.IR, cat, workload)...)
+		findings = append(findings, core.ReviewConnections(result.IR, cat, workload, result.StatedConnections).Findings()...)
+		if err := add(b.findName, fmt.Sprintf(" (%d findings)", len(findings)), findings); err != nil {
+			return nil, err
+		}
 
 		if b.dir == "golden/aws" {
 			// PC-120: one golden report fixture, byte-compared in CI
@@ -103,34 +141,37 @@ func main() {
 			// fixture that embedded them could only ever be true on the machine that made it
 			// (the first CI run failed exactly that way). The real diagram is covered in render/.
 			graphSVG := goldenReportGraphPlaceholder
-			report := core.BuildReport("golden", 1, graphSVG, result.IR, workload, findings, scorecard, nil, core.PriceTable{}, nil)
-			writeJSON(outDir, "aws.report.json", report)
-			fmt.Printf("wrote %s\n", filepath.Join("golden", "fixtures", "aws.report.json"))
+			report := core.BuildReport("golden", 1, graphSVG, result.IR, cat, workload, findings, scorecard, nil, core.PriceTable{}, nil)
+			if err := add("aws.report.json", "", report); err != nil {
+				return nil, err
+			}
 
 			// PC-122: the same report, rendered to HTML — golden-fixture byte-compared
 			// in CI (core/report_html_golden_test.go).
 			html, err := core.RenderReportHTML(report)
 			if err != nil {
-				fail(fmt.Errorf("render golden report to HTML: %w", err))
+				return nil, fmt.Errorf("render golden report to HTML: %w", err)
 			}
-			if err := os.WriteFile(filepath.Join(outDir, "aws.report.html"), []byte(html), 0o644); err != nil {
-				fail(err)
-			}
-			fmt.Printf("wrote %s\n", filepath.Join("golden", "fixtures", "aws.report.html"))
+			out = append(out, fixture{name: "aws.report.html", data: []byte(html)})
 
 			// PC-176: the same report with a fixed local-run section (golden/localrun), JSON and HTML.
 			withLocal := report.WithLocalRun(localrun.Sample())
-			writeJSON(outDir, "aws.report.localrun.json", withLocal)
+			if err := add("aws.report.localrun.json", "", withLocal); err != nil {
+				return nil, err
+			}
 			lhtml, err := core.RenderReportHTML(withLocal)
 			if err != nil {
-				fail(fmt.Errorf("render golden local-run report to HTML: %w", err))
+				return nil, fmt.Errorf("render golden local-run report to HTML: %w", err)
 			}
-			if err := os.WriteFile(filepath.Join(outDir, "aws.report.localrun.html"), []byte(lhtml), 0o644); err != nil {
-				fail(err)
-			}
-			fmt.Printf("wrote %s (+ .html)\n", filepath.Join("golden", "fixtures", "aws.report.localrun.json"))
+			out = append(out, fixture{name: "aws.report.localrun.html", data: []byte(lhtml)})
 		}
 	}
+	// The canvas has no YAML reader, so its own tests read the golden workload from here.
+	if err := add("workload.json", "", workload); err != nil {
+		return nil, err
+	}
+
+	return out, nil
 }
 
 // toUnsupportedRouteInfos converts ingest's own UnsupportedRoute into core's
@@ -142,17 +183,6 @@ func toUnsupportedRouteInfos(routes []ingest.UnsupportedRoute) []core.Unsupporte
 		infos[i] = core.UnsupportedRouteInfo{RouteTableID: r.RouteTableKey, TargetKind: r.TargetKind, Source: r.Source}
 	}
 	return infos
-}
-
-func writeJSON(outDir, name string, v any) {
-	buf, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		fail(fmt.Errorf("marshal %s: %w", name, err))
-	}
-	buf = append(buf, '\n')
-	if err := os.WriteFile(filepath.Join(outDir, name), buf, 0o644); err != nil {
-		fail(err)
-	}
 }
 
 func fail(err error) {

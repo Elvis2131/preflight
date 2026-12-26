@@ -1,0 +1,125 @@
+# AWS Billing and Cost Management: bills, budgets, Cost Explorer, Data Exports and the Pricing Calculator of the console.
+id: aws_service:billing-and-cost-management
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/billing-what-is.html
+      quote: AWS Billing and Cost Management provides a suite of features to help you set up your billing, retrieve and pay invoices, and analyze, organize, plan, and optimize your costs.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/aws-cost-management/latest/APIReference/Welcome.html
+        quote: You can use the Cost Explorer API to programmatically query your cost and usage data.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/logging-using-cloudtrail.html
+        quote: CloudTrail captures API calls for Billing and Cost Management as events
+        checked: 2026-12-25
+
+connections:
+  - mechanism: cost_export
+    summary: Data Exports writes cost and usage data to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an export, and let the service write to the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/cur/latest/userguide/dataexports-s3-bucket.html
+        quote: To receive and store your data exports, you must have an Amazon S3 bucket in your AWS account or in a designated destination AWS account.
+        checked: 2026-12-25
+
+  - mechanism: cost_alert
+    summary: A budget or an unusual cost sends a message to a topic.
+    to: [aws_sns_topic]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a budget or a cost monitor with the topic as recipient. The topic must be in the same account as the budget.
+    sources:
+      - url: https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-sns-policy.html
+        quote: Your budget must have permissions to send a notification to your topic.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-sns-policy.html
+        quote: When you create a budget that sends notifications to an Amazon Simple Notification Service (Amazon SNS) topic, you need to either have a preexisting Amazon SNS topic or create one.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/cost-management/latest/userguide/ad-SNS.html
+        quote: AWS Cost Anomaly Detection must have permissions to send a notification to your topic.
+        checked: 2026-12-25
+
+  - mechanism: budget_action
+    summary: A budget action stops the server or database, or limits what people may do, when costs go over the budget.
+    to:
+      - {service: aws_db_instance, when: any}
+      - aws_iam_role
+      - aws_instance
+    maybe_also: []
+    covers_ends_because: An IAM policy is applied to users, groups and roles.
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a budget action. It can wait for somebody to approve it.
+    sources:
+      - url: https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-controls.html
+        quote: Your available actions include applying an IAM policy or a service control policy (SCP).
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-controls.html
+        quote: They also include targeting specific Amazon EC2 or Amazon RDS instances in your account.
+        checked: 2026-12-25
+
+  - mechanism: cost_events
+    summary: Cost Anomaly Detection sends an event about an unusual cost.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-ce.html
+        quote: Cost Explorer sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/cost-management/latest/userguide/cad-eventbridge.html
+        quote: AWS Cost Anomaly Detection is integrated with EventBridge, an event bus service that you can use to connect your applications with data from a variety of sources.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about unusual costs to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about an unusual cost.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-ce.html
+        quote: Cost Explorer sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: estimate_events
+    summary: The Pricing Calculator of the console sends an event about a bill estimate.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for the Pricing Calculator in the console, not the public website.
+    sources:
+      - url: https://docs.aws.amazon.com/cost-management/latest/userguide/pc-event-bridge.html
+        quote: The in-console AWS Pricing Calculator can send events to Amazon EventBridge whenever certain events happen in your bill estimate.
+        checked: 2026-12-25

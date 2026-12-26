@@ -1,0 +1,390 @@
+# AWS Transfer Family: an SFTP, FTPS, FTP or AS2 server (and a web page) in front of a bucket or a file system, and connectors
+# that fetch files from other people's servers. There are no surveys: any client can connect to a server, and a connector can
+# call any address.
+id: aws_service:transfer-family
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/transfer/latest/userguide/what-is-aws-transfer-family.html
+      quote: AWS Transfer Family is a secure transfer service that enables you to transfer files into and out of AWS storage services.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: tcp
+    conditions:
+      - The caller must speak SFTP, FTPS, FTP or AS2.
+      - A server inside a VPC has a security group that must let the caller in.
+    default_port:
+      number: 22
+      sources:
+        - url: https://docs.aws.amazon.com/transfer/latest/userguide/create-server-in-vpc.html
+          quote: enter the same CIDR range that you have for your SSH port 22 rule
+          checked: 2026-12-25
+    sources:
+      - url: https://docs.aws.amazon.com/transfer/latest/userguide/create-server-in-vpc.html
+        quote: you can configure SSH traffic to use port 22, 2222, 22000, or any combination
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions:
+      - The caller needs permission to start transfers or change servers.
+    sources:
+      - url: https://docs.aws.amazon.com/transfer/latest/userguide/cloudtrail-logging.html
+        quote: calls to the CreateServer, ListUsers and StopServer actions generate entries in the CloudTrail log files
+        checked: 2026-12-25
+
+connections:
+  - mechanism: files_stored
+    summary: Transfer Family stores the files that users upload or connectors fetch.
+    to:
+      - aws_s3_bucket
+      - aws_service:elastic-file-system
+      - aws_service:fsx
+    purpose: [request, log_or_export, replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Each user has a role that must be allowed to use the storage.
+    conditions_for:
+      - ends: [aws_service:fsx]
+        conditions:
+          - Only file systems for NetApp ONTAP, through an S3 access point.
+    sources:
+      - url: https://docs.aws.amazon.com/transfer/latest/userguide/what-is-aws-transfer-family.html
+        quote: AWS Transfer Family is a secure transfer service that enables you to transfer files into and out of AWS storage services.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/transfer/latest/userguide/what-is-aws-transfer-family.html
+        quote: Amazon Simple Storage Service (Amazon S3) storage.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/transfer/latest/userguide/what-is-aws-transfer-family.html
+        quote: Amazon Elastic File System (Amazon EFS) Network File System (NFS) file systems.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/transfer/latest/userguide/fsx-s3-access-points.html
+        quote: Transfer Family supports Amazon FSx for NetApp ONTAP through S3 access points.
+        checked: 2026-12-25
+
+  - mechanism: files_fetched
+    summary: Transfer Family reads the files that users download or connectors send.
+    from:
+      - aws_s3_bucket
+      - aws_service:elastic-file-system
+      - aws_service:fsx
+    purpose: [request, log_or_export, replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Each user has a role that must be allowed to use the storage.
+    conditions_for:
+      - ends: [aws_service:fsx]
+        conditions:
+          - Only file systems for NetApp ONTAP, through an S3 access point.
+    sources:
+      - url: https://docs.aws.amazon.com/transfer/latest/userguide/what-is-aws-transfer-family.html
+        quote: AWS Transfer Family is a secure transfer service that enables you to transfer files into and out of AWS storage services.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/transfer/latest/userguide/what-is-aws-transfer-family.html
+        quote: Amazon Simple Storage Service (Amazon S3) storage.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/transfer/latest/userguide/what-is-aws-transfer-family.html
+        quote: Amazon Elastic File System (Amazon EFS) Network File System (NFS) file systems.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/transfer/latest/userguide/fsx-s3-access-points.html
+        quote: Transfer Family supports Amazon FSx for NetApp ONTAP through S3 access points.
+        checked: 2026-12-25
+
+  - mechanism: sign_in_function
+    summary: Transfer Family asks a Lambda function whether a user may sign in.
+    to:
+      - {service: aws_lambda_function, when: any}
+    from:
+      - {service: aws_lambda_function, when: any}
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose Lambda as the identity provider of the server, and let Transfer Family call the function.
+    sources:
+      - url: https://docs.aws.amazon.com/transfer/latest/userguide/custom-lambda-idp.html
+        quote: Before you create a Transfer Family server that uses Lambda as the identity provider, you must create the function.
+        checked: 2026-12-25
+
+  - mechanism: file_step
+    summary: A workflow calls a Lambda function for each file that arrives.
+    to:
+      - {service: aws_lambda_function, when: any}
+    maybe_also: []
+    purpose: [request, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add a custom step to the workflow of the server.
+    sources:
+      - url: https://docs.aws.amazon.com/transfer/latest/userguide/custom-step-details.html
+        quote: Upon file arrival, a Transfer Family server invokes a Lambda function that contains custom file-processing logic, such as encrypting files, scanning for malware, or checking for incorrect file types.
+        checked: 2026-12-25
+
+  - mechanism: sign_in_api
+    summary: Transfer Family asks an API whether a user may sign in.
+    to: [aws_api_gateway_rest_api]
+    from: [aws_api_gateway_rest_api]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Give Transfer Family a role that may call the API.
+    sources:
+      - url: https://docs.aws.amazon.com/transfer/latest/userguide/authentication-api-gateway.html
+        quote: You can create an API Gateway method for use as an identity provider for Transfer Family.
+        checked: 2026-12-25
+
+  - mechanism: directory_sign_in
+    summary: Users sign in with accounts from AWS Managed Microsoft AD.
+    to: [aws_directory_service_directory]
+    from: [aws_directory_service_directory]
+    signs_in: true
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Give access to a group of the directory.
+    sources:
+      - url: https://docs.aws.amazon.com/transfer/latest/userguide/directory-services-users.html
+        quote: You can use AWS Transfer Family to authenticate your file transfer end users using AWS Directory Service for Microsoft Active Directory.
+        checked: 2026-12-25
+
+  - mechanism: web_sign_in
+    summary: The web app signs people in with IAM Identity Center.
+    to: [aws_ssoadmin_permission_set]
+    from: [aws_ssoadmin_permission_set]
+    signs_in: true
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for web apps.
+    sources:
+      - url: https://docs.aws.amazon.com/transfer/latest/userguide/webapp-identity-center.html
+        quote: Transfer Family uses IAM Identity Center as a federated identity provider, which is a system that stores user credentials and authenticates users across multiple organizations.
+        checked: 2026-12-25
+
+  - mechanism: web_address
+    summary: CloudFront stands in front of a web app that has an address of your own.
+    from: [aws_cloudfront_distribution]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Only for web apps.
+    sources:
+      - url: https://docs.aws.amazon.com/transfer/latest/userguide/web-app.html
+        quote: Amazon CloudFront if you configure a custom URL for your web app.
+        checked: 2026-12-25
+
+  - mechanism: sftp_load_balancer
+    summary: A Network Load Balancer passes SFTP connections to a server in a VPC.
+    from:
+      - {service: aws_lb, when: {load_balancer_type: [network]}}
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - AWS advises against it where you can avoid it.
+    sources:
+      - url: https://docs.aws.amazon.com/transfer/latest/userguide/working-with-nlb.html
+        quote: An NLB is supported for servers that use a VPC-hosted endpoint, though we recommend avoiding an NLB where possible.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/transfer/latest/userguide/working-with-nlb.html
+        quote: Whether you should place a Network Load Balancer (NLB) in front of an AWS Transfer Family server depends on the protocol that your server uses.
+        checked: 2026-12-25
+
+  - mechanism: remote_server
+    summary: A connector sends files to, or fetches them from, an SFTP server you run.
+    to: [aws_instance]
+    maybe_also: []
+    covers_ends_because: A remote server can be any computer with an address, and a server on EC2 is one.
+    purpose: [replication, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Give the connector the address of the server and its host key.
+    sources:
+      - url: https://docs.aws.amazon.com/transfer/latest/userguide/creating-connectors.html
+        quote: An AWS Transfer Family SFTP connector establishes a connection with a remote SFTP server to transfer files between Amazon storage and a remote server, using the SFTP protocol.
+        checked: 2026-12-25
+
+  - mechanism: connector_network
+    summary: A connector reaches servers in your VPC through VPC Lattice.
+    to: [aws_vpclattice_service]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Choose VPC egress for the connector.
+      - Make a resource gateway in the VPC and a resource configuration for the server. A Lattice service is not enough.
+    sources:
+      - url: https://docs.aws.amazon.com/transfer/latest/userguide/sftp-connectors-vpc-overview.html
+        quote: AWS Transfer Family SFTP connectors support connectivity to remote SFTP servers through your VPC environments using Amazon VPC Lattice.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/transfer/latest/userguide/sftp-connectors-vpc-overview.html
+        quote: Resource Configuration specifying the target SFTP server
+        checked: 2026-12-25
+
+  - mechanism: server_certificate
+    summary: An FTPS server shows a certificate from ACM.
+    from: [aws_acm_certificate]
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for FTPS.
+    sources:
+      - url: https://docs.aws.amazon.com/transfer/latest/userguide/create-server-ftps.html
+        quote: choose a certificate stored in AWS Certificate Manager (ACM) which will be used to identify your server when clients connect to it over FTPS
+        checked: 2026-12-25
+
+  - mechanism: stored_credentials
+    summary: Connectors keep their passwords in Secrets Manager, and servers can keep their host keys there.
+    to: [aws_secretsmanager_secret]
+    from: [aws_secretsmanager_secret]
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/transfer/latest/userguide/sftp-connector-secret-procedure.html
+        quote: You can use Secrets Manager to store user credentials for your SFTP connectors.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/transfer/latest/userguide/server-host-key-storage.html
+        quote: With Secrets Manager storage, Transfer Family stores the host key in a secret that you can encrypt with your own AWS Key Management Service (AWS KMS) key.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: Transfer Family uses a KMS key for encrypted buckets and for host keys.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The role of the user must be allowed to use the key.
+    sources:
+      - url: https://docs.aws.amazon.com/transfer/latest/userguide/server-host-key-storage.html
+        quote: With Secrets Manager storage, Transfer Family stores the host key in a secret that you can encrypt with your own AWS Key Management Service (AWS KMS) key.
+        checked: 2026-12-25
+
+  - mechanism: file_events
+    summary: Transfer Family sends an event when a file transfer ends.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-transfer.html
+        quote: Transfer Family sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about file transfers to the target.
+    to:
+      - {service: "group:event_rule_targets", when: any}
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about a file transfer, not the file itself.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-transfer.html
+        quote: Transfer Family sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: event_rule_web_address
+    summary: An EventBridge rule sends events about file transfers to a web address you choose.
+    to:
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - "group:load_balancer_targets"
+    maybe_also: ["accepts:https", "runs:customer_code"]
+    covers_ends_because: A program on a server or in a container can answer at a web address. The third quote names an application behind a load balancer.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about a file transfer, not the file itself.
+      - Create an EventBridge rule for these events, with an API destination as its target.
+      - The address must use HTTPS, with a certificate that is publicly trusted, and answer within 5 seconds.
+      - A private address needs a VPC Lattice resource configuration.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-transfer.html
+        quote: Transfer Family sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-api-destinations.html
+        quote: EventBridge API destinations are HTTPS endpoints. You can invoke one as the target of an event bus rule or pipe
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html
+        quote: you can create a connection to access an HTTPS-based application behind an Amazon Elastic Load Balancer
+        checked: 2026-12-25
+
+  - mechanism: event_rule_api_action
+    summary: EventBridge calls an API action for each event about file transfers, such as writing an item.
+    to:
+      - aws_dynamodb_global_table
+      - aws_dynamodb_table
+      - aws_s3_bucket
+      - aws_service:bedrock-agentcore
+    maybe_also: ["accepts:data_api"]
+    covers_ends_because: The third quote names a table and a bucket, and the fourth names AgentCore. AWS blocks some services and actions without listing them, so a service the page does not name is left open.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about a file transfer, not the file itself.
+      - Create a Custom Event Bus with an event source for this service, and a subscriber with a universal target that calls the API action. A rule on the default bus cannot do this.
+      - The delivery role must allow the action.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-transfer.html
+        quote: Transfer Family sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-event-sources.html
+        quote: An AWS service event source ingests the events that one AWS service, such as aws.s3 or aws.ec2, emits for your account.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: A subscriber can write an item to a DynamoDB table, put an object in an Amazon S3 bucket, publish to an Amazon SNS topic, or start a Step Functions execution without a Lambda function in the path.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: 'Examples that work: sqs, sns, s3, dynamodb, bedrockagentcore.'
+        checked: 2026-12-25
+
+  - mechanism: server_logs
+    summary: Transfer Family sends logs and metrics to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/transfer/latest/userguide/structured-logging.html
+        quote: CloudWatch monitors Transfer Family resources and applications in real-time, allowing you to track and analyze their performance.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to Transfer Family.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/transfer/latest/userguide/cloudtrail-logging.html
+        quote: calls to the CreateServer, ListUsers and StopServer actions generate entries in the CloudTrail log files
+        checked: 2026-12-25

@@ -1,0 +1,69 @@
+/* The tools of the drawing: the bar and the menu for parts, the lines while something is dragged, and the rulers. */
+
+/* Shift and the mouse pick parts here, no words. The drawing itself is no control: it only holds the keys for a moment. */
+.canvas-stage { --ruler: 0px; user-select: none; -webkit-user-select: none; }
+.canvas-stage:focus { outline: none; }
+.canvas-stage > pre { user-select: text; -webkit-user-select: text; }
+.canvas-stage[data-rulers="true"] { --ruler: 20px; box-sizing: border-box; padding: var(--ruler) 0 0 var(--ruler); }
+/* What stands in a corner of the drawing stands clear of the rulers. */
+.canvas-stage[data-rulers="true"] :is(.canvas-view-hint, .parts-bar) { top: calc(var(--ruler) + 6px); left: calc(var(--ruler) + 8px); }
+
+/* The line that says what was done begins beside the view buttons, and stands above them where the drawing is narrow. */
+.canvas-stage { container: drawing / inline-size; }
+@container drawing (min-width: 761px) { .canvas-stage[data-rulers="true"] .undo-offer { inset-inline-start: 176px; } }
+@container drawing (max-width: 760px) { .canvas-stage .undo-offer { inset-inline: calc(var(--ruler) + 12px) 12px; bottom: calc(var(--canvas-line, 38px) + 48px); } }
+.undo-offer { flex-wrap: wrap; justify-content: flex-end; }
+/* It is about the last step. In the next one it would lie over the boxes that something is dragged to. */
+.canvas-stage:has(.drop-hint, .react-flow__node.dragging) .undo-offer { visibility: hidden; }
+/* A few words stand in one row with the buttons, more of them in two rows beside them. */
+.undo-offer > span { flex: 1 1 180px; max-width: max-content; }
+/* With room for both, a long sentence takes more rows and the buttons stay together. */
+@container drawing (min-width: 520px) { .undo-offer { flex-wrap: nowrap; } .undo-offer > span { min-width: 0; } .undo-offer > button { flex-shrink: 0; } }
+
+/* ---- several parts */
+.parts-bar { position: absolute; top: 16px; left: 16px; z-index: 12; display: flex; flex-wrap: wrap; align-items: center; gap: var(--button-space); max-width: calc(100% - var(--ruler) - 32px); box-sizing: border-box; padding: 6px 8px 6px 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); box-shadow: 0 8px 24px #20243022; font-size: 12px; }
+.parts-bar > strong { font-weight: 600; white-space: nowrap; margin-right: 4px; }
+/* The six that line up and the two that space out are two groups. */
+.parts-bar > [aria-label="Same gaps across"], .parts-bar > [aria-label="Same gaps down"] + button { margin-left: 8px; }
+
+.parts-menu { position: fixed; top: 0; left: 0; right: auto; z-index: 60; width: 200px; min-width: 0; }
+.parts-menu kbd { color: var(--muted); font: inherit; }
+.parts-menu-align { display: grid; grid-template-columns: repeat(4, 28px); gap: 8px; justify-content: space-between; margin-top: 5px; padding: 8px 6px 4px; border-top: 1px solid var(--line); }
+.parts-menu-align > [role="menuitem"] { display: grid; place-items: center; width: 28px; height: 28px; min-height: 0; padding: 0; }
+
+/* ---- while something is dragged */
+.snap-lines { position: absolute; inset: 0; z-index: 5; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
+.snap-lines path { fill: none; stroke: var(--purple-ink); stroke-width: 1; shape-rendering: crispEdges; }
+.snap-lines rect { fill: var(--surface); stroke: var(--purple-line); }
+.snap-lines text { fill: var(--purple-ink); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.canvas-stage[data-copying="true"] :is(.react-flow__pane, .react-flow__node, .react-flow__nodesselection-rect) { cursor: copy !important; }
+
+/* ---- the rulers */
+.rulers { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+.ruler { position: absolute; top: 0; left: 0; overflow: hidden; background: var(--surface); pointer-events: auto; touch-action: none; user-select: none; }
+.ruler[data-along="x"] { right: 0; height: 20px; border-bottom: 1px solid var(--line); cursor: row-resize; }
+.ruler[data-along="y"] { bottom: 0; width: 20px; border-right: 1px solid var(--line); cursor: col-resize; }
+.ruler svg { position: absolute; inset: 0; }
+/* The upright ruler goes on behind the line under the drawing. Its last number fades, or half of it would be read as another one. */
+.ruler[data-along="y"] svg { mask-image: linear-gradient(to top, transparent var(--canvas-line, 38px), #000 calc(var(--canvas-line, 38px) + 34px)); }
+.ruler path { stroke: var(--line-strong); shape-rendering: crispEdges; }
+.ruler text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.ruler-corner { position: absolute; top: 0; left: 0; width: 20px; height: 20px; border: solid var(--line); border-width: 0 1px 1px 0; background: var(--surface); pointer-events: auto; }
+.ruler-extent { position: absolute; background: var(--accent-soft); }
+.ruler[data-along="x"] .ruler-extent { top: 0; bottom: 0; }
+.ruler[data-along="y"] .ruler-extent { left: 0; right: 0; }
+.ruler-pointer { position: absolute; top: 0; left: 0; visibility: hidden; background: var(--accent); }
+.ruler[data-along="x"] .ruler-pointer { width: 1px; height: 100%; }
+.ruler[data-along="y"] .ruler-pointer { width: 100%; height: 1px; }
+.ruler-place { position: absolute; z-index: 1; }
+.ruler[data-along="x"] .ruler-place { top: 9px; }
+.ruler[data-along="y"] .ruler-place { left: 9px; }
+.ruler-place > span { position: absolute; transform: translate(-50%, -50%); padding: 0 5px; border-radius: 4px; background: var(--cyan-ink); color: var(--surface); font-size: 11px; font-weight: 600; line-height: 15px; font-variant-numeric: tabular-nums; }
+.ruler[data-along="y"] .ruler-place > span { transform: translate(-50%, -50%) rotate(-90deg); }
+
+.ruler-line { position: absolute; z-index: -1; display: flex; justify-content: center; align-items: stretch; pointer-events: all; cursor: col-resize; touch-action: none; }
+.ruler-line[data-axis="y"] { flex-direction: column; cursor: row-resize; }
+.ruler-line > span { flex: none; background: var(--cyan-ink); opacity: .75; }
+.ruler-line:is(:hover, :focus) > span { opacity: 1; box-shadow: 0 0 0 .5px var(--cyan-ink); }
+.ruler-line:focus-visible { outline: solid var(--accent); }
+.ruler-line[data-out] > span { opacity: .25; }

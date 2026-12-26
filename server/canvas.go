@@ -7,6 +7,7 @@
 package server
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -31,7 +32,7 @@ type AssessCanvasRequest struct {
 	// browser posts exactly what canvas/src/serialize.ts produces.
 	Canvas core.CanvasDocument `json:"canvas"`
 
-	WorkloadPath string `json:"workload_path"`
+	WorkloadPath string `json:"workload_path,omitempty" jsonschema:"description=A workload file on the server. Leave it out when workload is sent."`
 
 	// Workload (PC-87) is an inline core.Workload — the NFR form's own output, posted
 	// directly rather than as a server-filesystem path. A browser has no meaningful
@@ -48,6 +49,10 @@ type AssessCanvasRequest struct {
 	// PriceSnapshotID mirrors AssessRequest's own field (server/assess.go) — see its
 	// doc comment for the full resolution rule.
 	PriceSnapshotID string `json:"price_snapshot_id,omitempty"`
+
+	// ReuseUnchanged answers from the latest version when the design and workload are the ones it holds. Whoever only
+	// needs a version to simulate against sends it, so the version list keeps to real changes of the design.
+	ReuseUnchanged bool `json:"reuse_unchanged,omitempty" jsonschema:"description=Do not store a new version when the design and workload are those of the latest one: answer from that one (reused_version is then true). Send it before a simulation so the version list only has real changes."`
 }
 
 // AssessCanvas builds an IR directly from a posted canvas document
@@ -67,24 +72,61 @@ func AssessCanvas(store *Store, req AssessCanvasRequest) (AssessResponse, error)
 		return AssessResponse{}, newAPIError(http.StatusBadRequest, "invalid_request_body", "server: session_id is required")
 	}
 
+	unlock := store.lockVersions(req.SessionID)
+	defer unlock()
 	versionNumber, hadPrev, prev, err := nextVersion(store, req.SessionID)
 	if err != nil {
 		return AssessResponse{}, err
 	}
+	workload, result, err := readCanvas(req, versionNumber)
+	if err != nil {
+		return AssessResponse{}, err
+	}
+	if req.ReuseUnchanged && hadPrev && result.Insufficient == nil && store.holds(prev, result.IR, workload, req.PriceSnapshotID) {
+		if err := store.Rename(req.SessionID, prev.VersionNumber, result.Labels, workload); err != nil {
+			return AssessResponse{}, err
+		}
+		unlock()
+		resp, err := GetStoredVersion(store, req.SessionID, prev.VersionNumber)
+		resp.ReusedVersion = err == nil
+		return resp, err
+	}
+	resp, err := assessFromResult(store, req.SessionID, versionNumber, hadPrev, prev, workload, result, start, req.PriceSnapshotID)
+	if err != nil {
+		return AssessResponse{}, err
+	}
+	unlock()
+	return withGraph(resp, result.IR, start), nil
+}
 
+// readCanvas checks a posted design and its workload, and builds the design's IR. Nothing is stored.
+func readCanvas(req AssessCanvasRequest, versionNumber int) (core.Workload, ingest.Result, error) {
 	workload, err := loadOrValidateWorkload(req.Workload, req.WorkloadPath)
 	if err != nil {
-		return AssessResponse{}, newAPIError(http.StatusUnprocessableEntity, "invalid_workload", "server: load workload: %s", err)
+		return core.Workload{}, ingest.Result{}, newAPIError(http.StatusUnprocessableEntity, "invalid_workload", "server: load workload: %s", err)
 	}
+	result, err := readDrawing(req.Canvas, versionNumber)
+	return workload, result, err
+}
 
+// Why readDrawing refuses a design whose network the provider would not build.
+const (
+	codeInvalidPlacement       = "invalid_placement"
+	codeInvalidNetworkControls = "invalid_network_controls"
+	codeInvalidNACLRuleNumber  = "invalid_nacl_rule_number"
+)
+
+// readDrawing checks a posted design and builds its IR.
+func readDrawing(canvas core.CanvasDocument, versionNumber int) (ingest.Result, error) {
+	canvas = canvas.Trimmed()
 	// PC-105: placement is decided here, on the server — the browser may highlight a
 	// violation but never decides one. Every violation is named (rule + resource).
-	if violations := core.ValidateCanvasPlacement(req.Canvas); len(violations) > 0 {
+	if violations := core.ValidateCanvasPlacement(canvas); len(violations) > 0 {
 		msgs := make([]string, len(violations))
 		for i, v := range violations {
 			msgs[i] = v.String()
 		}
-		return AssessResponse{}, newAPIError(http.StatusUnprocessableEntity, "invalid_placement",
+		return ingest.Result{}, newAPIError(http.StatusUnprocessableEntity, codeInvalidPlacement,
 			"server: invalid placement (%d violation(s)): %s", len(violations), strings.Join(msgs, "; "))
 	}
 
@@ -92,41 +134,60 @@ func AssessCanvas(store *Store, req AssessCanvasRequest) (AssessResponse, error)
 	// well-formedness), with the same naming of each broken rule and resource. A NACL
 	// rule number outside 1-32766 gets its OWN error code (PC-113's decision) so a caller
 	// can tell "bad number" from every other network-control problem.
-	if violations := core.ValidateCanvasNetworkControls(req.Canvas); len(violations) > 0 {
-		code := "invalid_network_controls"
+	if violations := core.ValidateCanvasNetworkControls(canvas); len(violations) > 0 {
+		code := codeInvalidNetworkControls
 		var msgs []string
 		for _, v := range violations {
 			if v.Rule == core.NetCtlNACLRange {
-				code = "invalid_nacl_rule_number"
+				code = codeInvalidNACLRuleNumber
 			}
 			msgs = append(msgs, v.String())
 		}
-		return AssessResponse{}, newAPIError(http.StatusUnprocessableEntity, code,
+		return ingest.Result{}, newAPIError(http.StatusUnprocessableEntity, code,
 			"server: invalid network controls (%d violation(s)): %s", len(violations), strings.Join(msgs, "; "))
+	}
+
+	if err := refuseServiceFacts(canvas); err != nil {
+		return ingest.Result{}, err
 	}
 
 	// PC-168: an app link is shape-checked here, and rejected as a whole if any value could be a
 	// credential. The message names the box and the rule, never the value, and nothing has been
 	// stored yet, so a pasted token cannot end up in storage.
-	if violations := core.ValidateCanvasAppLinks(req.Canvas); len(violations) > 0 {
+	if violations := core.ValidateCanvasAppLinks(canvas); len(violations) > 0 {
 		msgs := make([]string, len(violations))
 		for i, v := range violations {
 			msgs[i] = v.String()
 		}
-		return AssessResponse{}, newAPIError(http.StatusUnprocessableEntity, "invalid_app_link",
+		return ingest.Result{}, newAPIError(http.StatusUnprocessableEntity, "invalid_app_link",
 			"server: invalid app link (%d violation(s)): %s", len(violations), strings.Join(msgs, "; "))
 	}
 
 	registry, err := loadMergedRegistry()
 	if err != nil {
-		return AssessResponse{}, err
+		return ingest.Result{}, err
 	}
-	result, err := ingest.IngestCanvas(req.Canvas, registry, versionNumber)
+	result, err := ingest.IngestCanvas(canvas, registry, versionNumber)
 	if err != nil {
-		return AssessResponse{}, fmt.Errorf("server: ingest canvas: %w", err)
+		return ingest.Result{}, fmt.Errorf("server: ingest canvas: %w", err)
 	}
 
-	return assessFromResult(store, req.SessionID, versionNumber, hadPrev, prev, workload, result, start, req.PriceSnapshotID)
+	return result, nil
+}
+
+// refuseServiceFacts refuses a drawing with a connection purpose nobody knows, or with settings it cannot place: neither
+// can be judged. Drawing and assessing refuse it alike.
+func refuseServiceFacts(doc core.CanvasDocument) error {
+	violations := core.ValidateCanvasServiceFacts(doc)
+	if len(violations) == 0 {
+		return nil
+	}
+	msgs := make([]string, len(violations))
+	for i, v := range violations {
+		msgs[i] = v.String()
+	}
+	return newAPIError(http.StatusUnprocessableEntity, "invalid_service_facts",
+		"server: invalid connection purpose or service settings (%d violation(s)): %s", len(violations), strings.Join(msgs, "; "))
 }
 
 // loadOrValidateWorkload resolves AssessCanvasRequest's two mutually-exclusive
@@ -140,6 +201,9 @@ func loadOrValidateWorkload(inline *core.Workload, path string) (core.Workload, 
 			return core.Workload{}, fmt.Errorf("inline workload does not satisfy the frozen workload schema: %w", err)
 		}
 		return *inline, nil
+	}
+	if path == "" {
+		return core.Workload{}, errors.New("no workload was sent. Send one in workload, or the path of a file in workload_path")
 	}
 	return ingest.LoadWorkload(path)
 }

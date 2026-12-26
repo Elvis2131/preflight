@@ -1,0 +1,80 @@
+# AWS CloudHSM: hardware for keys inside your own VPC. Programs talk to it through a client library, over a network
+# interface in your subnet. The key store of KMS is in kms.yaml.
+id: aws_cloudhsm_v2_cluster
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/cloudhsm/latest/userguide/introduction.html
+      quote: A hardware security module (HSM) is a computing device that processes cryptographic operations and provides secure storage for cryptographic keys.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: tcp
+    conditions:
+      - The program needs the CloudHSM client library and a user of the cluster.
+      - The program must be able to reach the VPC of the cluster.
+      - The security group of the cluster must allow TCP ports 2223 to 2225.
+    sources:
+      - url: https://docs.aws.amazon.com/cloudhsm/latest/userguide/cluster-architecture.html
+        quote: The client communicates with the individual HSMs in your cluster through their ENIs.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/cloudhsm/latest/userguide/configure-sg.html
+        quote: This security group contains a preconfigured TCP rule that allows inbound and outbound communication within the cluster security group over ports 2223-2225.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/cloudhsm/latest/userguide/cloudhsm-vpc-endpoint.html
+        quote: AWS CloudHSM supports making calls to all of its API actions from your VPC.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: client_library
+    summary: Code in the function or container uses the keys in the cluster through the client library.
+    from:
+      - {service: aws_lambda_function, when: any}
+      - aws_ecs_service
+      - aws_ecs_task_definition
+    covers_ends_because: The list under this sentence has two items, AWS Lambda and Docker/ECS.
+    purpose: [request]
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - The program needs Client SDK 5 and a user of the cluster.
+      - The security group of the cluster must allow TCP ports 2223 to 2225.
+    conditions_for:
+      - ends: [aws_lambda_function]
+        conditions:
+          - Connect the function to a VPC that can reach the cluster.
+    sources:
+      - url: https://docs.aws.amazon.com/cloudhsm/latest/userguide/sdk8-serverless.html
+        quote: AWS CloudHSM Client SDK 5 supports the following AWS serverless services.
+        checked: 2026-12-25
+
+  - mechanism: audit_logs
+    summary: The cluster writes its audit logs to CloudWatch Logs.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/cloudhsm/latest/userguide/get-audit-logs-from-cloudwatch.html
+        quote: Audit logging is automatically enabled in all AWS CloudHSM clusters.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/cloudhsm/latest/userguide/get-audit-logs-from-cloudwatch.html
+        quote: AWS CloudHSM collects the logs and posts them to CloudWatch Logs in your account.
+        checked: 2026-12-25
+
+  - mechanism: cluster_metrics
+    summary: The cluster sends metrics to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/cloudhsm/latest/userguide/hsm-metrics-cw.html
+        quote: Use CloudWatch to monitor your AWS CloudHSM cluster in real time.
+        checked: 2026-12-25

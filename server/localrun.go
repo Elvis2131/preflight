@@ -588,12 +588,6 @@ func (s *Store) LocalViewFor(sessionID string) (LocalView, error) {
 
 // ---- handlers ------------------------------------------------------------------------
 
-func writeJSONStatus(w http.ResponseWriter, code int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
 // PutLocalDesignHandler serves PUT /sessions/{id}/local/design.
 func PutLocalDesignHandler(store *Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -665,21 +659,29 @@ func StreamLocalHandler(store *Store) http.HandlerFunc {
 			delete(ls.subs, ch)
 			ls.mu.Unlock()
 		}()
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.Header().Set("Cache-Control", "no-cache")
-		send := func() bool {
+		view := func() ([]byte, error) {
 			v, err := store.LocalViewFor(id)
 			if err != nil {
-				return false
+				return nil, err
 			}
-			b, _ := json.Marshal(v)
+			b, err := json.Marshal(v)
+			if err != nil {
+				return nil, errEncoding(err)
+			}
+			return b, nil
+		}
+		send := func(b []byte) {
 			fmt.Fprintf(w, "event: view\ndata: %s\n\n", b)
 			flusher.Flush()
-			return true
 		}
-		if !send() {
+		b, err := view()
+		if err != nil {
+			writeError(w, err) // nothing is sent yet, so the caller still gets a real error
 			return
 		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Cache-Control", "no-cache")
+		send(b)
 		heartbeat := time.NewTicker(15 * time.Second)
 		defer heartbeat.Stop()
 		for {
@@ -692,9 +694,11 @@ func StreamLocalHandler(store *Store) http.HandlerFunc {
 				case <-ch:
 				default:
 				}
-				if !send() {
+				b, err := view()
+				if err != nil {
 					return
 				}
+				send(b)
 			case <-heartbeat.C:
 				fmt.Fprint(w, ": heartbeat\n\n")
 				flusher.Flush()

@@ -1,0 +1,183 @@
+# AWS Storage Gateway: a gateway machine that shows storage in AWS as files, disks or tapes. The machine runs in your own
+# building or on an EC2 instance. Its snapshots are in ebs.yaml and AWS Backup is in backup.yaml.
+id: aws_service:storage-gateway
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/storagegateway/latest/vgw/WhatIsStorageGateway.html
+      quote: AWS Storage Gateway connects an on-premises software appliance with cloud-based storage to provide seamless integration with data security features between your on-premises IT environment and the AWS storage infrastructure.
+      checked: 2026-12-25
+
+accepts_from_named_callers:
+  - traffic: tcp
+    because: A server has to connect to the file share, volume or tape of the gateway first, so code cannot simply call it.
+    conditions:
+      - 'The gateway can run on an EC2 instance or in your own building. Its security group or firewall must let the server in: port 2049 for NFS, 445 for SMB, 3260 for iSCSI.'
+    sources:
+      - url: https://docs.aws.amazon.com/storagegateway/latest/vgw/WhatIsStorageGateway.html
+        quote: You can use gateways hosted on EC2 instances for disaster recovery, data mirroring, and providing storage for applications hosted on Amazon EC2.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/storagegateway/latest/vgw/Requirements.html
+        quote: If you need to allow instances to connect to the gateway from outside its security group, we recommend that you allow connections only on ports 3260 (for iSCSI connections) and 80 (for activation).
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/filegateway/latest/files3/Requirements.html
+        quote: TCP or UDP NFS 2049
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/filegateway/latest/files3/Requirements.html
+        quote: TCP or UDP SMBv3 445
+        checked: 2026-12-25
+
+accepts:
+  - traffic: management_api
+    conditions:
+      - The caller needs permission to create gateways, shares, volumes or tapes.
+    sources:
+      - url: https://docs.aws.amazon.com/storagegateway/latest/APIReference/API_CreateNFSFileShare.html
+        quote: Creates a Network File System (NFS) file share on an existing S3 File Gateway.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: storage_read
+    summary: A server reads files, disks or tapes from the gateway.
+    to: [aws_instance]
+    maybe_also: []
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Connect the server to the file share, volume or tape first.
+      - 'The gateway can run on an EC2 instance or in your own building. Its security group or firewall must let the server in: port 2049 for NFS, 445 for SMB, 3260 for iSCSI.'
+    sources:
+      - url: https://docs.aws.amazon.com/storagegateway/latest/vgw/WhatIsStorageGateway.html
+        quote: You can use gateways hosted on EC2 instances for disaster recovery, data mirroring, and providing storage for applications hosted on Amazon EC2.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/storagegateway/latest/vgw/Requirements.html
+        quote: If you need to allow instances to connect to the gateway from outside its security group, we recommend that you allow connections only on ports 3260 (for iSCSI connections) and 80 (for activation).
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/filegateway/latest/files3/Requirements.html
+        quote: TCP or UDP NFS 2049
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/filegateway/latest/files3/Requirements.html
+        quote: TCP or UDP SMBv3 445
+        checked: 2026-12-25
+
+  - mechanism: storage_written
+    summary: A server writes files, disks or tapes to the gateway.
+    from: [aws_instance]
+    maybe_also: []
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - Connect the server to the file share, volume or tape first.
+      - 'The gateway can run on an EC2 instance or in your own building. Its security group or firewall must let the server in: port 2049 for NFS, 445 for SMB, 3260 for iSCSI.'
+    sources:
+      - url: https://docs.aws.amazon.com/storagegateway/latest/vgw/WhatIsStorageGateway.html
+        quote: You can use gateways hosted on EC2 instances for disaster recovery, data mirroring, and providing storage for applications hosted on Amazon EC2.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/storagegateway/latest/vgw/Requirements.html
+        quote: If you need to allow instances to connect to the gateway from outside its security group, we recommend that you allow connections only on ports 3260 (for iSCSI connections) and 80 (for activation).
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/filegateway/latest/files3/Requirements.html
+        quote: TCP or UDP NFS 2049
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/filegateway/latest/files3/Requirements.html
+        quote: TCP or UDP SMBv3 445
+        checked: 2026-12-25
+
+  - mechanism: files_to_bucket
+    summary: The gateway stores the files of a share as objects in your bucket.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export, replication]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - This is an S3 File Gateway. Give the file share a role that may write to the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/filegateway/latest/files3/what-is-file-s3.html
+        quote: The gateway provides access to objects in S3 as files or file share mount points.
+        checked: 2026-12-25
+
+  - mechanism: files_from_bucket
+    summary: The gateway reads the objects of your bucket and shows them as files.
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export, replication]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - This is an S3 File Gateway. Give the file share a role that may read the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/filegateway/latest/files3/what-is-file-s3.html
+        quote: The gateway provides access to objects in S3 as files or file share mount points.
+        checked: 2026-12-25
+
+  - mechanism: directory_sign_in
+    summary: The gateway signs in the users of an SMB file share with an Active Directory.
+    to: [aws_directory_service_directory]
+    covers_ends_because: AWS Managed Microsoft AD is a directory of AWS Directory Service.
+    signs_in: true
+    purpose: [request, administration]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Join the gateway to the directory. It must reach the directory over the network.
+    sources:
+      - url: https://docs.aws.amazon.com/filegateway/latest/files3/enable-ad-settings.html
+        quote: To use your corporate Active Directory or AWS Managed Microsoft AD for user authenticated access to your SMB file share, edit the SMB settings for your gateway with your Microsoft AD domain credentials.
+        checked: 2026-12-25
+
+  - mechanism: gateway_metrics
+    summary: The gateway sends metrics and audit logs to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on audit logs on the file share. Metrics need nothing.
+    sources:
+      - url: https://docs.aws.amazon.com/filegateway/latest/files3/monitoring-file-gateway.html
+        quote: You can monitor your S3 File Gateway and associated resources in AWS Storage Gateway by using Amazon CloudWatch metrics and audit logs.
+        checked: 2026-12-25
+
+  - mechanism: service_events
+    summary: Storage Gateway sends an event when it has uploaded a file or refreshed its cache.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - An upload is only reported when you ask for it, with NotificationPolicy or NotifyWhenUploaded.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-storagegateway.html
+        quote: Storage Gateway sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/filegateway/latest/files3/monitoring-file-gateway.html
+        quote: Use the NotificationPolicy parameter to request a file upload notification.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about uploads and the cache of the gateway to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about uploads and the cache of the gateway, not your data.
+      - Create an EventBridge rule for these events, with the other service as its target.
+      - An upload is only reported when you ask for it, with NotificationPolicy or NotifyWhenUploaded.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-storagegateway.html
+        quote: Storage Gateway sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/filegateway/latest/files3/monitoring-file-gateway.html
+        quote: Use the NotificationPolicy parameter to request a file upload notification.
+        checked: 2026-12-25

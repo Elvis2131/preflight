@@ -3,46 +3,376 @@
     {
       "entry_point": "aws_route53_record.ingest",
       "target": "aws_dynamodb_table.results",
-      "survives": true
+      "survives": false,
+      "status": "lost"
     },
     {
       "entry_point": "aws_route53_record.ingest",
       "target": "aws_sqs_queue.jobs",
-      "survives": true
+      "survives": true,
+      "status": "survives"
     }
   ],
   "capacity": {
     "state": "not_assessable",
-    "reason": "capacity_unknown: \"app_node_rps\" was not declared in workload.yaml — surviving instance count alone is never treated as a capacity value (CLAUDE.md §9)",
+    "reason": "capacity_unknown: \"app_node_rps\" is not declared in the workload, and the number of instances does not say how much they can carry",
     "provenance": {
       "kind": "derived",
       "source": "template-fixture"
     }
   },
-  "severed_paths": [],
+  "severed_paths": [
+    "aws_dynamodb_table.results"
+  ],
   "cascade": [
-    "aws_lambda_function.consumer"
+    "aws_lambda_function.consumer",
+    "aws_dynamodb_table.results"
   ],
   "verdict": {
     "state": "assessed",
-    "value": "unaffected",
+    "value": "degraded",
     "provenance": {
       "kind": "derived",
       "source": "template-fixture"
     }
   },
-  "flow_detail": [],
+  "traffic": {
+    "state": "assessed",
+    "value": "some_journeys_broken",
+    "provenance": {
+      "kind": "derived",
+      "source": "template-fixture"
+    }
+  },
+  "flow_detail": [
+    {
+      "JourneyID": "ingest",
+      "Flows": true,
+      "Hops": [
+        {
+          "From": "internet",
+          "To": "aws_lb.ingest",
+          "Allowed": true,
+          "Reason": "Allowed: internet -\u003e aws_lb.ingest:443/tcp reaches its destination.",
+          "GroupIndex": 2,
+          "Network": "open",
+          "NetworkReason": "the routes, network ACLs and security groups in the design let it through"
+        },
+        {
+          "From": "aws_lb.ingest",
+          "To": "aws_lambda_function.producer",
+          "Allowed": true,
+          "Reason": "Allowed: aws_lb.ingest -\u003e aws_lambda_function.producer reaches its destination, delivered by the provider.",
+          "GroupIndex": 3,
+          "Connection": {
+            "verdict": "possible",
+            "reason": "The load balancer calls the function for each web request.",
+            "conditions": [
+              "Register the function in a target group of type lambda and allow the load balancer to invoke it.",
+              "The function and the target group must be in the same account and Region."
+            ],
+            "evidence": [
+              {
+                "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/lambda-functions.html",
+                "quote": "The load balancer invokes the Lambda function directly instead of using a network connection.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html",
+                "quote": "When the load balancer receives a request for the Lambda function, it invokes the Lambda function.",
+                "checked": "2026-12-25"
+              }
+            ],
+            "purposes": [
+              "request"
+            ],
+            "opener": "service_side",
+            "ways": [
+              {
+                "mechanism": "application_lambda_target",
+                "summary": "The load balancer calls the function for each web request.",
+                "purposes": [
+                  "request"
+                ],
+                "opener": "service_side",
+                "sender": "service",
+                "conditions": [
+                  "Register the function in a target group of type lambda and allow the load balancer to invoke it.",
+                  "The function and the target group must be in the same account and Region."
+                ],
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/lambda-functions.html",
+                    "quote": "The load balancer invokes the Lambda function directly instead of using a network connection.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html",
+                    "quote": "When the load balancer receives a request for the Lambda function, it invokes the Lambda function.",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              }
+            ],
+            "hint": "This arrow can also stand for events: An EventBridge rule passes records of calls that change the load balancer to the target. Set the purpose of the connection to events if you mean that.",
+            "provenance": {
+              "kind": "derived",
+              "source": "connection_check:aws_lb-\u003eaws_lambda_function"
+            }
+          },
+          "Network": "open",
+          "NetworkReason": "the provider delivers this on its own network, so the routes, network ACLs and security groups in the design play no part"
+        },
+        {
+          "From": "aws_lambda_function.producer",
+          "To": "aws_sqs_queue.jobs",
+          "Allowed": true,
+          "Reason": "Allowed: aws_lambda_function.producer -\u003e aws_sqs_queue.jobs reaches its destination, at the address the provider runs.",
+          "GroupIndex": 4,
+          "Connection": {
+            "verdict": "possible",
+            "reason": "Code you run in AWS Lambda can reach Amazon SQS with calls to its API.",
+            "conditions": [
+              "The function's execution role must allow the call.",
+              "To reach a private address, attach the function to the VPC. Otherwise it reaches only public ones.",
+              "The caller needs permission to send messages to the queue."
+            ],
+            "evidence": [
+              {
+                "url": "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/APIReference/API_SendMessage.html",
+                "quote": "Delivers a message to the specified queue.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/welcome.html",
+                "quote": "It provides a generic web services API that you can access using any programming language that the AWS SDK supports.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/lambda/latest/dg/configuration-vpc-internet.html",
+                "quote": "By default, Lambda functions run in a Lambda-managed VPC that has internet access.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/lambda/latest/dg/welcome.html",
+                "quote": "With Lambda, you can run code without provisioning or managing servers.",
+                "checked": "2026-12-25"
+              }
+            ],
+            "purposes": [
+              "event",
+              "log_or_export",
+              "request"
+            ],
+            "opener": "source",
+            "ways": [
+              {
+                "mechanism": "customer_code_data_api",
+                "summary": "Code you run in AWS Lambda can reach Amazon SQS with calls to its API.",
+                "purposes": [
+                  "event",
+                  "log_or_export",
+                  "request"
+                ],
+                "opener": "source",
+                "sender": "customer_code",
+                "conditions": [
+                  "The function's execution role must allow the call.",
+                  "To reach a private address, attach the function to the VPC. Otherwise it reaches only public ones.",
+                  "The caller needs permission to send messages to the queue."
+                ],
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/APIReference/API_SendMessage.html",
+                    "quote": "Delivers a message to the specified queue.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/welcome.html",
+                    "quote": "It provides a generic web services API that you can access using any programming language that the AWS SDK supports.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/lambda/latest/dg/configuration-vpc-internet.html",
+                    "quote": "By default, Lambda functions run in a Lambda-managed VPC that has internet access.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/lambda/latest/dg/welcome.html",
+                    "quote": "With Lambda, you can run code without provisioning or managing servers.",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              }
+            ],
+            "hint": "This pair is documented for another purpose: events and logs or exports.",
+            "provenance": {
+              "kind": "derived",
+              "source": "connection_check:aws_lambda_function-\u003eaws_sqs_queue"
+            }
+          },
+          "Network": "open",
+          "NetworkReason": "aws_lambda_function.producer runs in the provider's own network, which reaches the public address of Amazon SQS. Whether aws_lambda_function.producer may use it is not checked, because no permission is given for this call"
+        }
+      ],
+      "ReachedByGroup": [
+        [
+          "internet"
+        ],
+        [
+          "aws_route53_record.ingest"
+        ],
+        [
+          "aws_lb.ingest"
+        ],
+        [
+          "aws_lambda_function.producer"
+        ],
+        [
+          "aws_sqs_queue.jobs"
+        ]
+      ],
+      "BlockedAt": "",
+      "BlockedReason": ""
+    },
+    {
+      "JourneyID": "process",
+      "Flows": false,
+      "Hops": [
+        {
+          "From": "aws_sqs_queue.jobs",
+          "To": "aws_lambda_function.consumer",
+          "Allowed": false,
+          "Reason": "Blocked at aws_lambda_function.consumer: it is lost in this fault",
+          "GroupIndex": 1,
+          "Connection": {
+            "verdict": "possible",
+            "reason": "Lambda reads the queue or stream and passes the records to your function.",
+            "conditions": [
+              "Create an event source mapping for the function.",
+              "The function's execution role must allow reading from the source."
+            ],
+            "evidence": [
+              {
+                "url": "https://docs.aws.amazon.com/lambda/latest/dg/invocation-eventsourcemapping.html",
+                "quote": "The following services use event source mappings to invoke Lambda Event Functions",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/lambda/latest/dg/with-ddb.html",
+                "quote": "Lambda polls shards in your DynamoDB stream for records at a base rate of 4 times per second.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/lambda/latest/dg/with-sqs.html",
+                "quote": "With Amazon SQS event source mappings, Lambda polls the queue and invokes your function synchronously with an event.",
+                "checked": "2026-12-25"
+              }
+            ],
+            "purposes": [
+              "event",
+              "log_or_export",
+              "request"
+            ],
+            "opener": "target",
+            "ways": [
+              {
+                "mechanism": "event_source_mapping",
+                "summary": "Lambda reads the queue or stream and passes the records to your function.",
+                "purposes": [
+                  "event",
+                  "log_or_export",
+                  "request"
+                ],
+                "opener": "target",
+                "sender": "service",
+                "conditions": [
+                  "Create an event source mapping for the function.",
+                  "The function's execution role must allow reading from the source."
+                ],
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/lambda/latest/dg/invocation-eventsourcemapping.html",
+                    "quote": "The following services use event source mappings to invoke Lambda Event Functions",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/lambda/latest/dg/with-ddb.html",
+                    "quote": "Lambda polls shards in your DynamoDB stream for records at a base rate of 4 times per second.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/lambda/latest/dg/with-sqs.html",
+                    "quote": "With Amazon SQS event source mappings, Lambda polls the queue and invokes your function synchronously with an event.",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              }
+            ],
+            "provenance": {
+              "kind": "derived",
+              "source": "connection_check:aws_sqs_queue-\u003eaws_lambda_function"
+            }
+          },
+          "Network": "not_reached",
+          "NetworkReason": "not checked, because aws_lambda_function.consumer is lost in this fault"
+        }
+      ],
+      "ReachedByGroup": [
+        [
+          "aws_sqs_queue.jobs"
+        ],
+        []
+      ],
+      "BlockedAt": "aws_lambda_function.consumer",
+      "BlockedReason": "Blocked at aws_lambda_function.consumer: it is lost in this fault"
+    }
+  ],
   "load": [],
-  "latency": [],
+  "latency": [
+    {
+      "journey_id": "ingest",
+      "result": {
+        "state": "not_assessable",
+        "reason": "no peak rate (peak_rps) is declared for journey \"ingest\"",
+        "provenance": {
+          "kind": "derived",
+          "source": "template-fixture"
+        }
+      }
+    },
+    {
+      "journey_id": "process",
+      "result": {
+        "state": "not_assessable",
+        "reason": "no peak rate (peak_rps) is declared for journey \"process\"",
+        "provenance": {
+          "kind": "derived",
+          "source": "template-fixture"
+        }
+      }
+    }
+  ],
   "baseline": {
     "summary": {
-      "state": "not_assessable",
-      "reason": "no journey is declared, so whether traffic flows through this design was not checked; the verdict reports graph reachability only and says nothing about ports, security groups, network ACLs or routes",
+      "state": "assessed",
+      "value": "all_declared_journeys_flow",
       "provenance": {
         "kind": "derived",
         "source": "template-fixture"
       }
     },
-    "journeys": []
+    "journeys": [
+      {
+        "journey_id": "ingest",
+        "status": "flows_before_and_after"
+      },
+      {
+        "journey_id": "process",
+        "status": "broken_by_fault",
+        "after_fault_blocked_at": "aws_lambda_function.consumer",
+        "after_fault_reason": "Blocked at aws_lambda_function.consumer: it is lost in this fault"
+      }
+    ]
   }
 }

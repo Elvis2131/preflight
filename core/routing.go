@@ -9,6 +9,8 @@ package core
 import (
 	"fmt"
 	"net/netip"
+	"slices"
+	"strings"
 
 	"preflight/core/internal/analyse"
 )
@@ -75,18 +77,67 @@ func routesByTable(edges []Edge) (routesByTableID map[string][]analyse.Route, ig
 // ResolveSubnetRouteTable (PC-151), which uses a DECLARED main table and otherwise stays
 // honestly unresolved rather than assuming a default table.
 func EffectiveRouteTableID(edges []Edge, subnetID string) (string, bool) {
-	routeTableIDs := map[string]bool{}
-	for _, e := range edges {
-		if e.Type == EdgeTypeRoutesTo {
-			routeTableIDs[e.From] = true
-		}
-	}
-	for _, e := range edges {
-		if e.Type == EdgeTypeDependsOn && e.From == subnetID && routeTableIDs[e.To] {
+	for e := range outgoing(edges, EdgeTypeDependsOn, subnetID) {
+		if hasRoutes(edges, e.To) {
 			return e.To, true
 		}
 	}
 	return "", false
+}
+
+func hasRoutes(edges []Edge, id string) bool {
+	for range outgoing(edges, EdgeTypeRoutesTo, id) {
+		return true
+	}
+	return false
+}
+
+// LocalOnlyRouteTableReason states the one real assumption behind treating a subnet that is
+// explicitly associated with a route table holding no declared route as reaching its whole VPC.
+const LocalOnlyRouteTableReason = "every route table has a local route covering the VPC (VPC User Guide, \"Route table concepts\"), and this table declares no other route; ASSUMED unmodified — the local route's target can be replaced outside the design, and only the intra-VPC path is decided from it"
+
+// explicitRouteTable returns the route table a subnet is explicitly associated with. It first asks
+// EffectiveRouteTableID (a table that declares at least one route), and otherwise accepts a known
+// association to a node whose provider mapping gave it the route_table role even though it declares
+// no route: AWS gives every route table a local route, so a table with only that route (an isolated
+// database subnet) is real, and it has no routes_to edge to be recognised by. An association that is
+// unresolved or points at a node that is not a route table is not accepted (I4).
+func explicitRouteTable(ir *IR, subnetID string) (string, bool) {
+	if n, ok := findNode(ir, subnetID); ok && n.RawAttributes["network_role"] == NetworkRoleServiceEndpoint {
+		return "", false // it adds a route to the table, it does not use it
+	}
+	if id, ok := EffectiveRouteTableID(ir.Edges, subnetID); ok {
+		return id, true
+	}
+	for e := range outgoing(ir.Edges, EdgeTypeDependsOn, subnetID) {
+		if e.Resolution != ResolutionKnown {
+			continue
+		}
+		if n, ok := findNode(ir, e.To); ok && n.RawAttributes["network_role"] == "route_table" {
+			return e.To, true
+		}
+	}
+	return "", false
+}
+
+// severalRouteTables says that a subnet is associated with more than one route table, or "". AWS allows one
+// at a time, so with two (often on different copies of a counted subnet) which one applies is not known.
+func severalRouteTables(ir *IR, subnetID string) string {
+	var tables []string
+	for e := range outgoing(ir.Edges, EdgeTypeDependsOn, subnetID) {
+		if slices.Contains(tables, e.To) {
+			continue
+		}
+		n, _ := findNode(ir, e.To)
+		if n.RawAttributes["network_role"] == "route_table" || hasRoutes(ir.Edges, e.To) {
+			tables = append(tables, e.To)
+		}
+	}
+	if len(tables) < 2 {
+		return ""
+	}
+	slices.Sort(tables)
+	return subnetID + " is associated with more than one route table (" + strings.Join(tables, ", ") + "), so which routes apply is not known"
 }
 
 // UnsupportedRouteInfo is the plain-data mirror of ingest.UnsupportedRoute — core
@@ -157,17 +208,40 @@ func IsPublicSubnet(edges []Edge, subnetID string) (isPublic bool, hasRouteTable
 const ImplicitMainRouteTableReason = "AWS associates a subnet that has no explicit route table with the VPC's main route table, and every route table has a local route covering the VPC (VPC User Guide, \"Subnet route tables\"); ASSUMED unmodified — the local route's target can be replaced outside the design, and only the intra-VPC path is decided from it"
 
 // containingVPC returns the node a subnet is contained_in and that carries the "vpc"
-// network role, if exactly such a containment is known.
+// network role, if exactly one such containment is known.
 func containingVPC(ir *IR, subnetID string) (string, bool) {
-	for _, e := range ir.Edges {
-		if e.Type != EdgeTypeContainedIn || e.From != subnetID || e.Resolution != ResolutionKnown {
+	vpc := ""
+	for e := range outgoing(ir.Edges, EdgeTypeContainedIn, subnetID) {
+		if e.Resolution != ResolutionKnown || e.To == vpc {
 			continue
 		}
 		if n, ok := findNode(ir, e.To); ok && n.RawAttributes["network_role"] == "vpc" {
-			return e.To, true
+			if vpc != "" {
+				return "", false // a subnet is in one VPC only, so the design contradicts itself
+			}
+			vpc = e.To
 		}
 	}
-	return "", false
+	return vpc, vpc != ""
+}
+
+// routeTableVPC is the VPC a route table belongs to: the one it is drawn in, or else the one of every subnet that uses it.
+func routeTableVPC(ir *IR, tableID string) (string, bool) {
+	if vpc, known := containingVPC(ir, tableID); known {
+		return vpc, true
+	}
+	vpc := ""
+	for _, e := range ir.Edges {
+		if e.Type != EdgeTypeDependsOn || e.To != tableID || !isSubnet(ir, e.From) {
+			continue
+		}
+		own, known := containingVPC(ir, e.From)
+		if !known || (vpc != "" && own != vpc) {
+			return "", false
+		}
+		vpc = own
+	}
+	return vpc, vpc != ""
 }
 
 // hasExplicitRouteTableAssociation reports whether the subnet has ANY association that
@@ -175,10 +249,7 @@ func containingVPC(ir *IR, subnetID string) (string, bool) {
 // role (even one with no routes yet), or one that is unresolved/dangling — an explicit
 // association cannot be ruled out, so the implicit-main-table rule must not fire (I4).
 func hasExplicitRouteTableAssociation(ir *IR, subnetID string) bool {
-	for _, e := range ir.Edges {
-		if e.Type != EdgeTypeDependsOn || e.From != subnetID {
-			continue
-		}
+	for e := range outgoing(ir.Edges, EdgeTypeDependsOn, subnetID) {
 		n, ok := findNode(ir, e.To)
 		if !ok || e.Resolution != ResolutionKnown || n.RawAttributes["network_role"] == "route_table" {
 			return true
@@ -209,8 +280,8 @@ const (
 //     decides intra-VPC reachability (the trace's route_selection step) but says nothing
 //     about internet egress, and an undeclared main table is not assumed to be one.
 //
-// ok is also false when an explicit association cannot be ruled out, when the subnet's VPC is
-// unknown, or when more than one main route table is declared for the VPC (ambiguous).
+// ok is also false when an explicit association cannot be ruled out, when there are two of them, when
+// the subnet's VPC is unknown, or when more than one main route table is declared for the VPC (ambiguous).
 func ResolveSubnetRouteTable(ir *IR, subnetID string) (tableID string, source RouteTableSource, ok bool) {
 	// PC-158: an association ingest could not read may concern this subnet, and a route table with a route
 	// it could not read has unknown routes: neither may be answered as if complete.
@@ -227,7 +298,14 @@ func ResolveSubnetRouteTable(ir *IR, subnetID string) (tableID string, source Ro
 }
 
 func resolveSubnetRouteTable(ir *IR, subnetID string) (tableID string, source RouteTableSource, ok bool) {
+	// Deliberately EffectiveRouteTableID, not explicitRouteTable: this answers for public/private and
+	// egress, where a table with no declared route is indistinguishable from one whose routes were
+	// removed or not modelled, so it must stay unresolved (never "private"). Only the intra-VPC hop
+	// decision (trace route_selection) may rely on the local route of a table with no declared route.
 	if id, found := EffectiveRouteTableID(ir.Edges, subnetID); found {
+		if severalRouteTables(ir, subnetID) != "" {
+			return "", "", false
+		}
 		return id, RouteTableExplicit, true
 	}
 	if hasExplicitRouteTableAssociation(ir, subnetID) {

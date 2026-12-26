@@ -1,0 +1,118 @@
+# AWS Elemental MediaTailor: it puts advertisements into video and builds channels from video files. No surveys:
+# nobody read every page of it. CloudFront and Secrets Manager say in their own files how they connect with it.
+id: aws_service:elemental-mediatailor
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/mediatailor/latest/ug/what-is.html
+      quote: MediaTailor never touches your content segments, which are served directly from your origin server.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: https
+    conditions:
+      - The player uses the address of a playback configuration or a channel.
+    sources:
+      - url: https://docs.aws.amazon.com/mediatailor/latest/ug/getting-started-ad-insertion.html
+        quote: The player request URL is some variation of the following HLS and DASH examples. https://777788889999.mediatailor.us-east-1.amazonaws.com
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/mediatailor/latest/apireference/API_PutPlaybackConfiguration.html
+        quote: Creates a playback configuration. For information about MediaTailor configurations, see Working with configurations in AWS Elemental MediaTailor
+        checked: 2026-12-25
+
+connections:
+  - mechanism: video_source
+    summary: MediaTailor reads the playlist of the video from where it is stored.
+    from:
+      - aws_s3_bucket
+      - "aws_service:elemental-mediapackage"
+      - aws_cloudfront_distribution
+    maybe_also: ["accepts:http", "accepts:https"]
+    purpose: [request]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Everybody on the internet must be able to reach the source, on port 80 or 443.
+    conditions_for:
+      - ends: [aws_s3_bucket, aws_service:elemental-mediapackage]
+        conditions:
+          - 'It need not be open to everybody: MediaTailor can sign its requests, and the policy lets it in.'
+    sources:
+      - url: https://docs.aws.amazon.com/mediatailor/latest/ug/channel-assembly-source-locations.html
+        quote: A source location can be Amazon S3, a standard web server, a content delivery network (CDN) such as Amazon CloudFront, or a packaging origin such as AWS Elemental MediaPackage.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/mediatailor/latest/ug/stream-reqmts.html
+        quote: Be accessible on the public internet and have a public IP address
+        checked: 2026-12-25
+
+  - mechanism: video_source_request
+    summary: MediaTailor asks the place where the video is stored for its playlist.
+    to:
+      - aws_s3_bucket
+      - "aws_service:elemental-mediapackage"
+      - aws_cloudfront_distribution
+    maybe_also: ["accepts:http", "accepts:https"]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Everybody on the internet must be able to reach the source, on port 80 or 443.
+    conditions_for:
+      - ends: [aws_s3_bucket, aws_service:elemental-mediapackage]
+        conditions:
+          - 'It need not be open to everybody: MediaTailor can sign its requests, and the policy lets it in.'
+    sources:
+      - url: https://docs.aws.amazon.com/mediatailor/latest/ug/channel-assembly-source-locations.html
+        quote: A source location can be Amazon S3, a standard web server, a content delivery network (CDN) such as Amazon CloudFront, or a packaging origin such as AWS Elemental MediaPackage.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/mediatailor/latest/ug/stream-reqmts.html
+        quote: Be accessible on the public internet and have a public IP address
+        checked: 2026-12-25
+
+  - mechanism: what_is_in_the_video
+    summary: A function of MediaTailor asks Elemental Inference what is in the video.
+    to: ["aws_service:elemental-inference"]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The policy of the feed must let MediaTailor in.
+    sources:
+      - url: https://docs.aws.amazon.com/mediatailor/latest/ug/monetization-functions-types-aws-service-request.html
+        quote: You can currently call Elemental Inference GetMetadata for contextual ad targeting.
+        checked: 2026-12-25
+
+  - mechanism: logs
+    summary: MediaTailor writes a log of what it did for each viewer.
+    to:
+      - "aws_service:cloudwatch"
+      - aws_s3_bucket
+      - aws_kinesis_firehose_delivery_stream
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    conditions_for:
+      - ends: [aws_s3_bucket, aws_kinesis_firehose_delivery_stream]
+        conditions:
+          - Set up vended logs with this destination.
+    sources:
+      - url: https://docs.aws.amazon.com/mediatailor/latest/ug/vended-logs.html
+        quote: Supported destinations are an Amazon CloudWatch Logs log group, Amazon S3 bucket, or Amazon Data Firehose stream.
+        checked: 2026-12-25
+
+  - mechanism: service_metrics
+    summary: MediaTailor sends metrics to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/mediatailor/latest/ug/monitoring-cloudwatch-metrics.html
+        quote: You can monitor AWS Elemental MediaTailor metrics using CloudWatch.
+        checked: 2026-12-25

@@ -1,0 +1,111 @@
+# Amazon WorkSpaces Secure Browser, which used to be called WorkSpaces Web: a web browser that runs in the cloud. AWS
+# takes no new customers since 29 October 2026. No surveys: nobody read every page of it. IAM Identity Center says in
+# its own file how people sign in.
+id: aws_service:workspaces-secure-browser
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/workspaces-web/latest/adminguide/what-is-workspaces-secure-browser.html
+      quote: Amazon WorkSpaces Secure Browser is a fully managed, cloud-native, hosted browser service used to securely access private websites
+      checked: 2026-12-25
+
+accepts:
+  - traffic: management_api
+    conditions:
+      - AWS takes no new Secure Browser customers since 29 October 2026.
+    sources:
+      - url: https://docs.aws.amazon.com/workspaces-web/latest/APIReference/API_CreatePortal.html
+        quote: Creates a web portal. Request Syntax
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/workspaces-web/latest/adminguide/what-is-workspaces-secure-browser.html
+        quote: Amazon WorkSpaces Secure Browser will no longer be open to new customers starting October 29, 2026.
+        checked: 2026-12-25
+
+accepts_from_named_callers:
+  - traffic: https
+    because: Only the browser of a user can open a session.
+    conditions:
+      - AWS takes no new Secure Browser customers since 29 October 2026.
+    default_port:
+      number: 443
+      sources:
+        - url: https://docs.aws.amazon.com/workspaces-web/latest/adminguide/address.html
+          quote: Port 443 is used for HTTPS communication between user devices and streaming instances when using the internet endpoints.
+          checked: 2026-12-25
+    sources:
+      - url: https://docs.aws.amazon.com/workspaces-web/latest/adminguide/address.html
+        quote: Port 443 is used for HTTPS communication between user devices and streaming instances when using the internet endpoints.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/workspaces-web/latest/adminguide/what-is-workspaces-secure-browser.html
+        quote: Amazon WorkSpaces Secure Browser will no longer be open to new customers starting October 29, 2026.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: opens_web_pages
+    summary: People open web pages in the browser that runs in your VPC.
+    to:
+      - aws_instance
+      - {service: aws_lb, when: {load_balancer_type: [application]}}
+      - aws_cloudfront_distribution
+    maybe_also: ["accepts:http", "accepts:https"]
+    covers_ends_because: A browser opens any web address its network can reach. These three serve web pages.
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - AWS takes no new Secure Browser customers since 29 October 2026.
+      - The security groups and routes of the portal must let it reach the page.
+    sources:
+      - url: https://docs.aws.amazon.com/workspaces-web/latest/adminguide/vpc-connection.html
+        quote: Each WorkSpaces Secure Browser streaming instance has a customer network interface that provides connectivity to the resources within your VPC
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/workspaces-web/latest/adminguide/what-is-workspaces-secure-browser.html
+        quote: Amazon WorkSpaces Secure Browser will no longer be open to new customers starting October 29, 2026.
+        checked: 2026-12-25
+
+  - mechanism: session_log
+    summary: The service writes what people did in the browser to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - AWS takes no new Secure Browser customers since 29 October 2026.
+      - Turn on Session Logger. The policy of the bucket must let the service write.
+    sources:
+      - url: https://docs.aws.amazon.com/workspaces-web/latest/adminguide/session-logger.html
+        quote: you must first identify the Amazon S3 bucket where session events will be collected
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/workspaces-web/latest/adminguide/what-is-workspaces-secure-browser.html
+        quote: Amazon WorkSpaces Secure Browser will no longer be open to new customers starting October 29, 2026.
+        checked: 2026-12-25
+
+  - mechanism: access_log
+    summary: The service sends the addresses people opened to a stream.
+    to: [aws_kinesis_stream]
+    purpose: [log_or_export, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - AWS takes no new Secure Browser customers since 29 October 2026.
+      - Turn on user access logging. The name of the stream must start with amazon-workspaces-web-.
+    sources:
+      - url: https://docs.aws.amazon.com/workspaces-web/latest/adminguide/user-access-logging.html
+        quote: In order to receive logs from WorkSpaces Secure Browser, you must have an Amazon Kinesis Data Stream that starts with "amazon-workspaces-web-*".
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/workspaces-web/latest/adminguide/what-is-workspaces-secure-browser.html
+        quote: Amazon WorkSpaces Secure Browser will no longer be open to new customers starting October 29, 2026.
+        checked: 2026-12-25
+
+  - mechanism: service_metrics
+    summary: The service sends metrics about sessions to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/workspaces-web/latest/adminguide/monitoring-cloudwatch.html
+        quote: You can monitor Amazon WorkSpaces Secure Browser using CloudWatch, which collects raw data and processes it into readable, near real-time metrics.
+        checked: 2026-12-25

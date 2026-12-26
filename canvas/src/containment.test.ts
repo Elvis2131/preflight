@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
-import type { Node, Edge } from "@xyflow/react";
-import type { CanvasNodeData, CanvasEdgeData } from "./types";
-import { AUTO_EDGE_PREFIX, innermostContainer, reevaluate, withAutoContainment } from "./containment";
+import type { Node } from "@xyflow/react";
+import type { CanvasNodeData } from "./types";
+import { boxesAt, boxesUnder } from "./containment";
 import { serialize } from "./serialize";
 
 function node(id: string, x: number, y: number, serviceID?: string, w?: number, h?: number): Node<CanvasNodeData> {
@@ -18,57 +18,58 @@ const vpc = node("vpc", 0, 0, "aws_vpc", 600, 400);
 const subnet = node("sub", 20, 40, "aws_subnet", 260, 190);
 const otherSubnet = node("sub2", 320, 40, "aws_subnet", 260, 190);
 
-describe("innermostContainer (PC-105 geometry only)", () => {
-  it("a resource dropped inside a subnet inside a VPC is contained by the SUBNET, the innermost", () => {
-    const db = node("db", 60, 100);
-    expect(innermostContainer(db, [vpc, subnet, otherSubnet, db])).toBe("sub");
+describe("which boxes a part lies in", () => {
+  const card = (x: number, y: number) => ({ ...node("card", x, y), measured: { width: 220, height: 120 } });
+  const under = (n: Node<CanvasNodeData>, drawn = [vpc, subnet, otherSubnet]) => boxesUnder(n, [...drawn, n]);
+
+  it("a card inside a subnet inside a VPC lies in both", () => {
+    expect(under(card(40, 80))).toEqual({ subnets: ["sub"], vpc: "vpc" });
   });
 
-  it("a resource inside the VPC but outside every subnet is not auto-linked to the VPC", () => {
-    const lb = node("lb", 100, 300);
-    expect(innermostContainer(lb, [vpc, subnet, otherSubnet, lb])).toBeNull();
+  it("a card beside the subnets lies in the VPC only, and one outside in nothing", () => {
+    expect(under(card(100, 250))).toEqual({ subnets: [], vpc: "vpc" });
+    expect(under(card(900, 900))).toEqual({ subnets: [], vpc: null });
   });
 
-  it("a default network ACL inside a VPC (even over a subnet) is contained by the VPC, never the subnet (PC-153)", () => {
-    const dflt = node("dnacl", 60, 100, "aws_default_network_acl");
-    expect(innermostContainer(dflt, [vpc, subnet, dflt])).toBe("vpc");
-    const outside = node("dnacl2", 900, 900, "aws_default_network_acl");
-    expect(innermostContainer(outside, [vpc, subnet, outside])).toBeNull();
+  it("a card laid across two subnets lies in both, the one with more of it first", () => {
+    expect(under(card(180, 80)).subnets).toEqual(["sub", "sub2"]);
+    expect(under(card(200, 80)).subnets).toEqual(["sub2", "sub"]);
   });
 
-  it("a resource outside every container is contained by none", () => {
-    const lb = node("lb", 900, 900);
-    expect(innermostContainer(lb, [vpc, subnet, lb])).toBeNull();
+  it("counts from exactly a third of the card, on every side", () => {
+    // sub is 20..280 by 40..230. A third of 220 is 73.33 and of 120 is 40.
+    for (const [x, y, inside] of [[206.6, 80, true], [207, 80, false], [-126.6, 80, true], [-127, 80, false], [40, -40, true], [40, -41, false], [40, 190, true], [40, 191, false]] as const) {
+      expect(under(card(x, y), [subnet]).subnets, `${x}, ${y}`).toEqual(inside ? ["sub"] : []);
+    }
   });
 
-  it("a subnet is contained by a VPC, never by another subnet; a VPC by nothing", () => {
-    const inner = node("inner", 40, 60, "aws_subnet", 100, 80); // geometrically inside `sub`
-    expect(innermostContainer(inner, [vpc, subnet, inner])).toBe("vpc");
-    expect(innermostContainer(vpc, [vpc, subnet])).toBeNull();
-  });
-});
-
-describe("auto containment edges", () => {
-  it("replaces only the auto edge, never a hand-drawn contained_in edge", () => {
-    const hand: Edge<CanvasEdgeData> = {
-      id: "hand-1", source: "alb", target: "sub2", data: { edgeType: "contained_in" },
-    };
-    let edges = withAutoContainment([hand], "alb", "sub");
-    expect(edges.map((e) => e.id).sort()).toEqual([AUTO_EDGE_PREFIX + "alb", "hand-1"].sort());
-    edges = withAutoContainment(edges, "alb", null); // moved out of every container
-    expect(edges.map((e) => e.id)).toEqual(["hand-1"]);
+  it("a corner needs a third of the area, not of the sides", () => {
+    // Two thirds of the width on two thirds of the height is four ninths of the card; half on half is a quarter.
+    expect(under(card(20 - 73, 0), [subnet]).subnets).toEqual(["sub"]);
+    expect(under(card(20 - 110, 40 - 60), [subnet]).subnets).toEqual([]);
   });
 
-  it("moving a node re-points its auto edge, and the document carries exactly that contained_in edge", () => {
-    const db = node("db", 60, 100);
-    const nodes = [vpc, subnet, otherSubnet, db];
-    let edges = reevaluate(nodes, [], ["db"]);
-    expect(serialize(nodes, edges).edges).toEqual([
-      { id: AUTO_EDGE_PREFIX + "db", type: "contained_in", from: "db", to: "sub" },
-    ]);
-    const moved = nodes.map((n) => (n.id === "db" ? { ...n, position: { x: 360, y: 100 } } : n));
-    edges = reevaluate(moved, edges, ["db"]);
-    expect(serialize(moved, edges).edges.map((e) => e.to)).toEqual(["sub2"]);
+  it("a part is in one VPC: the one that most of it lies on", () => {
+    const next = node("next", 600, 0, "aws_vpc", 600, 400);
+    expect(under(card(480, 250), [vpc, next]).vpc).toBe("vpc");
+    expect(under(card(500, 250), [next, vpc]).vpc).toBe("next");
+  });
+
+  it("a box is never in itself, and only what is drawn takes anything in", () => {
+    expect(boxesUnder(subnet, [vpc, subnet])).toEqual({ subnets: [], vpc: "vpc" });
+    expect(boxesUnder(vpc, [vpc])).toEqual({ subnets: [], vpc: null });
+    expect(under(card(40, 80), [])).toEqual({ subnets: [], vpc: null });
+  });
+
+  it("something new goes where the mouse points, however much of the card would stick out", () => {
+    expect(boxesAt({ x: 275, y: 225 }, [vpc, subnet, otherSubnet])).toEqual({ subnets: ["sub"], vpc: "vpc" });
+    expect(boxesAt({ x: 300, y: 100 }, [vpc, subnet, otherSubnet])).toEqual({ subnets: [], vpc: "vpc" });
+    expect(boxesAt({ x: -5, y: 100 }, [vpc, subnet, otherSubnet])).toEqual({ subnets: [], vpc: null });
+  });
+
+  it("the size a box was drawn with wins over a stale measured size", () => {
+    const stale = { ...vpc, measured: { width: 150, height: 60 } };
+    expect(boxesUnder(otherSubnet, [stale]).vpc).toBe("vpc");
   });
 });
 
@@ -86,14 +87,6 @@ describe("serialize: placement fields (PC-105)", () => {
     const blank = serialize([node("sub", 0, 0, "aws_subnet", 260, 190)], []).nodes[0];
     expect(Object.keys(blank)).not.toContain("availability_zone");
     expect(Object.keys(blank)).not.toContain("cidr_block");
-  });
-});
-
-describe("container size", () => {
-  it("an explicit container size wins over a stale measured size", () => {
-    const staleVpc = { ...vpc, measured: { width: 150, height: 60 } };
-    const staleSubnet = { ...subnet, measured: { width: 150, height: 60 } };
-    expect(innermostContainer(staleSubnet, [staleVpc, staleSubnet])).toBe("vpc");
   });
 });
 

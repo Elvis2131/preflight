@@ -104,5 +104,9 @@
   "aws_security_group.db": {
     "x": -250,
     "y": 640
+  },
+  "aws_security_group.cache": {
+    "x": -250,
+    "y": 740
   }
 }

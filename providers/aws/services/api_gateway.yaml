@@ -1,0 +1,443 @@
+# Amazon API Gateway. REST, HTTP and WebSocket APIs differ in what they can call, so the conditions say which kind of
+# API a connection needs. There is no outbound survey: an API can call any web address. There is no inbound survey
+# either: the answer of any backend comes back through the API, so an arrow into it can be right for nearly every
+# service.
+id: aws_api_gateway_rest_api
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/welcome.html
+      quote: Amazon API Gateway is an AWS service for creating, publishing, maintaining, monitoring, and securing REST, HTTP, and WebSocket APIs at any scale.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: https
+    conditions:
+      - The caller must use HTTPS. API Gateway takes no unencrypted calls.
+      - A private API can only be called through a VPC endpoint.
+    sources:
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/data-protection-encryption.html
+        quote: The APIs created with Amazon API Gateway expose HTTPS endpoints only.
+        checked: 2026-12-25
+  - traffic: data_api
+    conditions:
+      - "For WebSocket APIs: your backend can send messages to connected clients. The caller's role must allow it."
+    sources:
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-how-to-call-websocket-api-connections.html
+        quote: Your backend service can use the following WebSocket connection HTTP requests to send a callback message to a connected client, get connection information, or disconnect the client.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/welcome.html
+        quote: Amazon API Gateway is an AWS service for creating, publishing, maintaining, monitoring, and securing REST, HTTP, and WebSocket APIs at any scale.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: function_call
+    summary: The API calls a Lambda function and returns its answer to the caller.
+    to:
+      - {service: aws_lambda_function, when: any}
+    from:
+      - {service: aws_lambda_function, when: any}
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The function must allow API Gateway to invoke it.
+    sources:
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/set-up-lambda-integrations.html
+        quote: You can integrate an API method with a Lambda function using Lambda proxy integration or Lambda non-proxy (custom) integration.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-integrations-lambda.html
+        quote: A Lambda proxy integration enables you to integrate an API route with a Lambda function.
+        checked: 2026-12-25
+
+  - mechanism: function_authorizer
+    summary: The API asks a Lambda function whether the caller may use the API.
+    to:
+      - {service: aws_lambda_function, when: any}
+    signs_in: true
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The function must allow API Gateway to invoke it.
+    sources:
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-use-lambda-authorizer.html
+        quote: When a client makes a request to your API's method, API Gateway calls your Lambda authorizer.
+        checked: 2026-12-25
+
+  - mechanism: user_pool_authorizer
+    summary: The API checks that the caller signed in to the Cognito user pool.
+    to: [aws_cognito_user_pool]
+    from: [aws_cognito_user_pool]
+    signs_in: true
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - "REST API: use a Cognito or JWT authorizer. HTTP API: use a JWT authorizer."
+      - The caller signs in to the user pool first and sends the token with each call.
+    sources:
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-integrate-with-cognito.html
+        quote: you can use an Amazon Cognito user pool to control who can access your API in Amazon API Gateway
+        checked: 2026-12-25
+
+  - mechanism: aws_service_call
+    summary: The API calls the AWS service by itself, with no Lambda function in between.
+    to:
+      - aws_dynamodb_table
+      - aws_dynamodb_global_table
+      - aws_sns_topic
+      - aws_s3_bucket
+      - aws_kinesis_stream
+      - aws_sfn_state_machine
+      - aws_sqs_queue
+      - aws_cloudwatch_event_bus
+      - "aws_service:appconfig"
+    maybe_also: ["accepts:data_api"]
+    covers_ends_because: A global table is a DynamoDB table with copies in other Regions. Kinesis in the tutorial means Kinesis Data Streams. It creates streams and puts records in them.
+    purpose: [request, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The API needs a role that allows the call.
+    conditions_for:
+      - ends: [aws_dynamodb_table, aws_dynamodb_global_table, aws_sns_topic, aws_s3_bucket]
+        conditions:
+          - Use a REST or WebSocket API. An HTTP API can call only a few services, and not this one.
+    sources:
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/set-up-data-transformations-in-api-gateway.html
+        quote: The POST method will allow the user to POST pet information to a Amazon DynamoDB table using a mapping template.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/set-up-data-transformations-in-api-gateway.html
+        quote: The AWS service is DynamoDB.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/getting-started-aws-proxy.html
+        quote: In this walkthrough, we create an API to expose Amazon SNS.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/integrating-api-with-aws-services-s3.html
+        quote: As an example to showcase using a REST API in API Gateway to proxy Amazon S3, this section describes how to create and configure a REST API to expose the following Amazon S3 operations
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/integrating-api-with-aws-services-kinesis.html
+        quote: This page describes how to create and configure a REST API with an integration of the AWS type to access Kinesis.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/step-functions/latest/dg/tutorial-api-gateway.html
+        quote: When an HTTPS request is sent to an API method, API Gateway invokes your Step Functions API actions.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-integrations-aws-services-reference.html
+        quote: Sends custom events to Amazon EventBridge so that they can be matched to rules.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-integrations-aws-services-reference.html
+        quote: To learn more, see SendMessage in the Amazon Simple Queue Service API Reference.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-integrations-aws-services-reference.html
+        quote: To learn more, see GetConfiguration in the AWS AppConfig API Reference.
+        checked: 2026-12-25
+
+  - mechanism: aws_service_answer
+    summary: The API asks the AWS service for data and returns it to the caller.
+    from: [aws_s3_bucket, aws_kinesis_stream, aws_sqs_queue, "aws_service:appconfig"]
+    maybe_also: ["accepts:data_api"]
+    covers_ends_because: The stream is a Kinesis data stream. The queue sentence belongs to the action SQS-ReceiveMessage in the list of actions an HTTP API can call.
+    purpose: [request]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - The API needs a role that allows the call.
+    conditions_for:
+      - ends: [aws_s3_bucket, aws_kinesis_stream]
+        conditions:
+          - Reading from it needs a REST API.
+    sources:
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/integrating-api-with-aws-services-s3.html
+        quote: Expose GET on a Folder/Item resource to view or download an object from an Amazon S3 bucket.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/integrating-api-with-aws-services-kinesis.html
+        quote: Read data records from or write data records into the specified stream
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-integrations-aws-services-reference.html
+        quote: Retrieves one or more messages (up to 10), from the specified queue.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-integrations-aws-services-reference.html
+        quote: To learn more, see GetConfiguration in the AWS AppConfig API Reference.
+        checked: 2026-12-25
+
+  # Only services that run or front your own web server are in "to". Anything else that takes HTTP is in maybe_also: a
+  # private service or a DNS endpoint also takes HTTPS, but cannot answer this call.
+  - mechanism: http_backend
+    summary: The API passes the request to a web address and returns the answer.
+    to:
+      - aws_instance
+      - aws_autoscaling_group
+      - aws_lightsail_instance
+      - aws_ecs_service
+      - aws_ecs_task_definition
+      - "aws_service:fargate"
+      - aws_eks_cluster
+      - aws_eks_node_group
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - aws_cloudfront_distribution
+      - aws_api_gateway_rest_api
+    maybe_also: ["accepts:http", "accepts:https"]
+    covers_ends_because: The page asks for the web address of any public HTTP endpoint. These services run or front your own web server.
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The address must be reachable from the internet. For a private address, use a VPC link.
+    sources:
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-integrations-http.html
+        quote: An HTTP proxy integration enables you to connect an API route to a publicly routable HTTP endpoint.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/setup-http-integrations.html
+        quote: You can integrate an API method with an HTTP endpoint using the HTTP proxy integration or the HTTP custom integration.
+        checked: 2026-12-25
+
+  - mechanism: private_backend
+    summary: The API reaches a load balancer inside your VPC through a VPC link.
+    to:
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - aws_service_discovery_service
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Create a VPC link.
+    conditions_for:
+      - ends: [aws_lb]
+        conditions:
+          - The API, the link and the load balancer must be in the same AWS account.
+      - ends: [aws_service_discovery_service]
+        conditions:
+          - This works only with HTTP APIs.
+    sources:
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-integrations-private.html
+        quote: you can set up private integrations that connect to an Application Load Balancer, Network Load Balancer, or resources registered with an AWS Cloud Map service
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/private-integration.html
+        quote: VPC links V2 let you create private integrations that connect your REST API to Application Load Balancers without using an Network Load Balancer.
+        checked: 2026-12-25
+
+  - mechanism: private_api_access
+    summary: Callers inside a VPC reach a private API through the VPC endpoint.
+    from: [aws_vpc_endpoint]
+    covers_ends_because: The page names an interface VPC endpoint.
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Only for a private REST API. Its resource policy must allow the endpoint or the VPC.
+    sources:
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-private-apis.html
+        quote: A private API is a REST API that is only callable from within an Amazon VPC.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-private-apis.html
+        quote: You can access your API using an interface VPC endpoint, which is an endpoint network interface that you create in your VPC.
+        checked: 2026-12-25
+
+  - mechanism: certificate
+    summary: The API uses a certificate from Certificate Manager, for its own domain name or to prove itself to your backend.
+    to: [aws_acm_certificate]
+    from: [aws_acm_certificate]
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Needed when the API has its own domain name.
+      - Showing a certificate from Certificate Manager to your backend works for REST APIs.
+    sources:
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/how-to-specify-certificate-for-custom-domain-name.html
+        quote: Before setting up a custom domain name for an API, you must have an SSL/TLS certificate ready in AWS Certificate Manager.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/rest-api-acm-client-certificates.html
+        quote: You can configure API Gateway to present your own CA-signed certificate to backend services.
+        checked: 2026-12-25
+
+  - mechanism: client_trust_list
+    summary: The API reads the list of certificate authorities it trusts from a file in the bucket.
+    from: [aws_s3_bucket]
+    purpose: [request, administration]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Only when callers must show their own certificate (mutual TLS). Needs a custom domain name.
+    sources:
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/rest-api-mutual-tls.html
+        quote: After you've uploaded your truststore to Amazon S3, you can configure your custom domain name to use mutual TLS.
+        checked: 2026-12-25
+
+  - mechanism: access_logs
+    summary: API Gateway writes who called the API to CloudWatch Logs or Firehose.
+    to: ["aws_service:cloudwatch", aws_kinesis_firehose_delivery_stream]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on access logs for the stage.
+      - A stage can send its access logs to one place only.
+    conditions_for:
+      - ends: [aws_kinesis_firehose_delivery_stream]
+        conditions:
+          - This works for REST APIs.
+    sources:
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-logging-to-kinesis.html
+        quote: For access logging, you can only enable CloudWatch or Firehose
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-logging.html
+        quote: You can turn on logging to write logs to CloudWatch Logs.
+        checked: 2026-12-25
+
+  - mechanism: execution_logs
+    summary: API Gateway writes how it handled each call.
+    to: ["aws_service:cloudwatch", aws_s3_bucket, aws_kinesis_firehose_delivery_stream]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - For REST APIs, turn on execution logging for the stage.
+    conditions_for:
+      - ends: [aws_s3_bucket, aws_kinesis_firehose_delivery_stream]
+        conditions:
+          - Create a log delivery as well.
+    sources:
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/rest-api-create-log-delivery.html
+        quote: You can route execution logs to your own CloudWatch Logs log groups, Amazon S3 buckets, or Firehose streams.
+        checked: 2026-12-25
+
+  - mechanism: api_metrics
+    summary: API Gateway sends call counts, errors and delays to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/monitoring-cloudwatch.html
+        quote: By default, API Gateway metric data is automatically sent to CloudWatch in one-minute periods.
+        checked: 2026-12-25
+
+  - mechanism: traces
+    summary: API Gateway sends a trace of each call to X-Ray.
+    to: ["aws_service:x-ray"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for REST APIs. Turn on tracing for the stage.
+    sources:
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-xray.html
+        quote: You can use AWS X-Ray to trace and analyze user requests as they travel through your Amazon API Gateway REST APIs to the underlying services.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls that administer the API.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Calls that your own users make to the API go to the access logs instead.
+    sources:
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/cloudtrail.html
+        quote: CloudTrail captures all REST API calls for API Gateway service as events.
+        checked: 2026-12-25
+
+  - mechanism: service_events
+    summary: API Gateway tells EventBridge about its own work, for example with certificates.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about API Gateway itself. For your own events, let the API call EventBridge.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-apigateway.html
+        quote: API Gateway sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about API Gateway itself to the target.
+    to:
+      - {service: "group:event_rule_targets", when: any}
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about API Gateway itself, not the requests your API receives.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-apigateway.html
+        quote: API Gateway sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: event_rule_web_address
+    summary: An EventBridge rule sends events about API Gateway itself to a web address you choose.
+    to:
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - "group:load_balancer_targets"
+    maybe_also: ["accepts:https", "runs:customer_code"]
+    covers_ends_because: A program on a server or in a container can answer at a web address. The third quote names an application behind a load balancer.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about API Gateway itself, not the requests your API receives.
+      - Create an EventBridge rule for these events, with an API destination as its target.
+      - The address must use HTTPS, with a certificate that is publicly trusted, and answer within 5 seconds.
+      - A private address needs a VPC Lattice resource configuration.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-apigateway.html
+        quote: API Gateway sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-api-destinations.html
+        quote: EventBridge API destinations are HTTPS endpoints. You can invoke one as the target of an event bus rule or pipe
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html
+        quote: you can create a connection to access an HTTPS-based application behind an Amazon Elastic Load Balancer
+        checked: 2026-12-25
+
+  - mechanism: event_rule_api_action
+    summary: EventBridge calls an API action for each event about API Gateway itself, such as writing an item.
+    to:
+      - aws_dynamodb_global_table
+      - aws_dynamodb_table
+      - aws_s3_bucket
+      - aws_service:bedrock-agentcore
+    maybe_also: ["accepts:data_api"]
+    covers_ends_because: The third quote names a table and a bucket, and the fourth names AgentCore. AWS blocks some services and actions without listing them, so a service the page does not name is left open.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about API Gateway itself, not the requests your API receives.
+      - Create a Custom Event Bus with an event source for this service, and a subscriber with a universal target that calls the API action. A rule on the default bus cannot do this.
+      - The delivery role must allow the action.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-apigateway.html
+        quote: API Gateway sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-event-sources.html
+        quote: An AWS service event source ingests the events that one AWS service, such as aws.s3 or aws.ec2, emits for your account.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: A subscriber can write an item to a DynamoDB table, put an object in an Amazon S3 bucket, publish to an Amazon SNS topic, or start a Step Functions execution without a Lambda function in the path.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: 'Examples that work: sqs, sns, s3, dynamodb, bedrockagentcore.'
+        checked: 2026-12-25
+

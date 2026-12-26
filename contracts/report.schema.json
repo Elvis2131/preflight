@@ -170,6 +170,9 @@
         },
         "RegionSource": {
           "type": "string"
+        },
+        "SourceURL": {
+          "type": "string"
         }
       },
       "additionalProperties": false,
@@ -200,10 +203,24 @@
           "type": "string"
         },
         "Capacity": {
-          "type": "number"
+          "oneOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "Utilization": {
-          "type": "number"
+          "oneOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "NotAssessableReason": {
           "type": "string"
@@ -223,6 +240,155 @@
         "Utilization",
         "NotAssessableReason",
         "LoadDivisionNote"
+      ]
+    },
+    "ConnectionCheck": {
+      "properties": {
+        "verdict": {
+          "type": "string",
+          "enum": [
+            "possible",
+            "no_documented_path",
+            "not_supported",
+            "not_assessable",
+            "not_traffic"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "conditions": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "fix": {
+          "type": "string"
+        },
+        "checked": {
+          "type": "string"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/ConnectionEvidence"
+          },
+          "type": "array"
+        },
+        "purposes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "opener": {
+          "type": "string",
+          "enum": [
+            "source",
+            "target",
+            "service_side",
+            "unknown"
+          ],
+          "description": "Who opens the connection. unknown: the documented ways differ."
+        },
+        "ways": {
+          "items": {
+            "$ref": "#/$defs/ConnectionWay"
+          },
+          "type": "array"
+        },
+        "ports": {
+          "items": {
+            "$ref": "#/$defs/SuggestedPort"
+          },
+          "type": "array"
+        },
+        "hint": {
+          "type": "string"
+        },
+        "missing_settings": {
+          "items": {
+            "$ref": "#/$defs/MissingSetting"
+          },
+          "type": "array"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "verdict",
+        "reason",
+        "provenance"
+      ]
+    },
+    "ConnectionEvidence": {
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "quote": {
+          "type": "string"
+        },
+        "checked": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "url",
+        "quote",
+        "checked"
+      ]
+    },
+    "ConnectionWay": {
+      "properties": {
+        "mechanism": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "purposes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "opener": {
+          "type": "string"
+        },
+        "sender": {
+          "type": "string"
+        },
+        "conditions": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "only_if": {
+          "type": "string"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/ConnectionEvidence"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "mechanism",
+        "summary",
+        "purposes",
+        "opener",
+        "sender",
+        "evidence"
       ]
     },
     "CostReport": {
@@ -287,7 +453,7 @@
         },
         "reason": {
           "type": "string",
-          "description": "Populated when Kind is not_assessable."
+          "description": "Why when the kind alone does not say it. Always there when Kind is not_assessable."
         },
         "provenance": {
           "$ref": "#/$defs/Provenance"
@@ -322,6 +488,18 @@
         "attribute": {
           "type": "string",
           "description": "The specific attribute this evidence concerns"
+        },
+        "url": {
+          "type": "string",
+          "description": "The provider page this evidence cites."
+        },
+        "quote": {
+          "type": "string",
+          "description": "The provider's own words on that page."
+        },
+        "checked": {
+          "type": "string",
+          "description": "The day the page was last read (YYYY-MM-DD)."
         }
       },
       "additionalProperties": false,
@@ -397,10 +575,12 @@
     "Fault": {
       "properties": {
         "type": {
-          "type": "string"
+          "type": "string",
+          "description": "One of: zone_loss; region_loss; node_loss; nat_gateway_loss; external_dependency_outage; route_removal; sg_rule_change; nacl_rule_change; target_deregistration; iam_policy_change. Any other type gives not_assessable."
         },
         "target": {
-          "type": "string"
+          "type": "string",
+          "description": "What the fault hits. zone_loss: an availability zone that the design's subnets use (e.g. eu-west-1a). region_loss: the workload's region. Every other type: the ID of a component in the design (for iam_policy_change a policy document ID)."
         },
         "destination_cidr": {
           "type": "string",
@@ -546,6 +726,32 @@
         },
         "NotAssessable": {
           "type": "boolean"
+        },
+        "Step": {
+          "type": "string"
+        },
+        "Connection": {
+          "$ref": "#/$defs/ConnectionCheck"
+        },
+        "ConnectionFrom": {
+          "type": "string"
+        },
+        "ConnectionTo": {
+          "type": "string"
+        },
+        "Network": {
+          "type": "string",
+          "enum": [
+            "open",
+            "blocked",
+            "could_not_check",
+            "not_reached"
+          ],
+          "description": "What the routes"
+        },
+        "NetworkReason": {
+          "type": "string",
+          "description": "Why"
         }
       },
       "additionalProperties": false,
@@ -555,7 +761,9 @@
         "To",
         "Allowed",
         "Reason",
-        "GroupIndex"
+        "GroupIndex",
+        "Network",
+        "NetworkReason"
       ]
     },
     "LLMAnnotation": {
@@ -639,6 +847,56 @@
         "finding_id",
         "reason",
         "kind"
+      ]
+    },
+    "MissingSetting": {
+      "properties": {
+        "end": {
+          "type": "string"
+        },
+        "service_id": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "values": {
+          "items": {
+            "$ref": "#/$defs/MissingSettingChoice"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "end",
+        "service_id",
+        "key",
+        "label",
+        "values"
+      ]
+    },
+    "MissingSettingChoice": {
+      "properties": {
+        "value": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "verdict": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "value",
+        "label"
       ]
     },
     "NACLRule": {
@@ -788,6 +1046,44 @@
         "rpo_feasible"
       ]
     },
+    "ReportAcceptedRisk": {
+      "properties": {
+        "finding_id": {
+          "type": "string"
+        },
+        "accepted_by": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "accepted_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "status": {
+          "type": "string",
+          "description": "The warning that was accepted. It is still there."
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "finding_id",
+        "accepted_by",
+        "reason",
+        "accepted_at",
+        "status",
+        "provenance"
+      ]
+    },
     "ReportAssumption": {
       "properties": {
         "kind": {
@@ -912,6 +1208,13 @@
             "$ref": "#/$defs/Finding"
           },
           "type": "array"
+        },
+        "accepted_risks": {
+          "items": {
+            "$ref": "#/$defs/ReportAcceptedRisk"
+          },
+          "type": "array",
+          "description": "The findings above that a person accepted. Each is still a warning and never counts as satisfied."
         }
       },
       "additionalProperties": false,
@@ -1485,6 +1788,28 @@
         "evaluated"
       ]
     },
+    "ReportProject": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "owner": {
+          "type": "string"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name",
+        "provenance"
+      ]
+    },
     "ReportTrafficSection": {
       "properties": {
         "available": {
@@ -1561,6 +1886,9 @@
         "verdict": {
           "$ref": "#/$defs/AssessmentEnvelope"
         },
+        "traffic": {
+          "$ref": "#/$defs/AssessmentEnvelope"
+        },
         "severed_paths": {
           "items": {
             "type": "string"
@@ -1604,12 +1932,44 @@
         "name",
         "faults",
         "verdict",
+        "traffic",
         "severed_paths",
         "cascade",
         "failed_journeys",
         "degraded_journeys",
         "already_blocked_journeys",
         "unchecked_journeys"
+      ]
+    },
+    "SuggestedPort": {
+      "properties": {
+        "number": {
+          "type": "integer"
+        },
+        "protocol": {
+          "type": "string",
+          "enum": [
+            "tcp",
+            "udp"
+          ]
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/ConnectionEvidence"
+          },
+          "type": "array"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "number",
+        "protocol",
+        "evidence",
+        "provenance"
       ]
     },
     "UsageBasedCostEntry": {
@@ -1673,6 +2033,9 @@
     "version_number": {
       "type": "integer",
       "minimum": 1
+    },
+    "project": {
+      "$ref": "#/$defs/ReportProject"
     },
     "graph": {
       "type": "string",
@@ -1755,5 +2118,5 @@
     "provenance"
   ],
   "x-changelog": "contracts/CHANGELOG.md",
-  "x-schema-version": "1.10.0"
+  "x-schema-version": "1.16.0"
 }

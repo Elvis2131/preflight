@@ -1,46 +1,47 @@
-// This file is a real output-shape fix, found while starting PC-28: driving the
-// agent-iteration harness off /assess's existing findings revealed that only ONE of
-// the three findings core.BuildFindings produced was actually delta-visible (the RDS
-// compliance check) — the zone-kill findings either didn't differ between the broken
-// and clean golden bundles at all, or used a free-form Outcome value ComputeDelta
-// cannot rank by design (PC-19's own stated scope boundary). Per PC-28's Card: "treat
-// any agent failure to converge as a signal to fix the output shape, not the agent."
-// This is that fix, not a workaround around it.
+// NAT gateway redundancy: does each subnet that reaches the internet through a NAT gateway use one in its own
+// availability zone?
 //
-// NATGatewayRedundancyCheck answers a purely topological question — no AWS-behavior
-// claim needing external doc verification, unlike PC-18's RDS check: does every
-// declared public subnet retain independent NAT gateway coverage? This directly
-// detects golden/aws-broken's defect 1 (network.tf: only one NAT gateway serves three
-// subnets) as a real, ComplianceStatus-shaped, delta-rankable finding — something no
-// existing finding did.
+// Amazon VPC User Guide, "NAT gateway basics": "If you have resources in multiple Availability Zones and they
+// share one NAT gateway, and if the NAT gateway's Availability Zone is down, resources in the other
+// Availability Zones lose internet access. To improve resiliency, create a NAT gateway in each Availability
+// Zone, and configure your routing to ensure that resources use the NAT gateway in the same Availability Zone."
+// (docs.aws.amazon.com/vpc/latest/userguide/nat-gateway-basics.html, fetched 2026-12-25)
+//
+// This detects golden/aws-broken's defect 1 (network.tf: one NAT gateway serves subnets in three zones) as a
+// ComplianceStatus-shaped finding a delta can rank (PC-28).
 //
 // Same package rule as everywhere else here: no dependency on preflight/core.
 package analyse
 
 import (
 	"fmt"
-	"sort"
+	"strings"
 )
 
-// NATGatewayRedundancyCheck takes, for each declared public subnet, how many NAT
-// gateways are reachable from it (via ContainmentBlastRadius, counted by the caller —
-// see core/findings_builder.go). satisfied only if every subnet has at least one;
-// otherwise unsatisfied, naming exactly which subnet(s) lack coverage.
-func NATGatewayRedundancyCheck(natGatewayCountBySubnet map[string]int) (status string, rationale string) {
-	if len(natGatewayCountBySubnet) == 0 {
-		return "not_assessable", "no public subnets were found to check NAT gateway coverage against"
-	}
+// NATUse is one subnet whose internet traffic leaves through a NAT gateway.
+type NATUse struct {
+	Subnet, SubnetZone   string
+	Gateway, GatewayZone string // GatewayZone is "" for a gateway that runs in every zone
+}
 
-	var uncovered []string
-	for subnet, count := range natGatewayCountBySubnet {
-		if count == 0 {
-			uncovered = append(uncovered, subnet)
+// NATGatewayRedundancyCheck is satisfied when every use stays in its own zone and unsatisfied when one does
+// not. unknown says what could not be worked out: it leaves the answer open unless a use is already known to
+// cross zones. uses must be in a stable order.
+func NATGatewayRedundancyCheck(uses []NATUse, unknown []string) (status string, rationale string) {
+	var crossing []string
+	for _, u := range uses {
+		if u.GatewayZone != "" && u.GatewayZone != u.SubnetZone {
+			crossing = append(crossing, fmt.Sprintf("%s (%s) uses %s in %s", u.Subnet, u.SubnetZone, u.Gateway, u.GatewayZone))
 		}
 	}
-	sort.Strings(uncovered) // determinism (I1)
-
-	if len(uncovered) == 0 {
-		return "satisfied", fmt.Sprintf("all %d public subnet(s) have independent NAT gateway coverage", len(natGatewayCountBySubnet))
+	switch {
+	case len(crossing) > 0:
+		return "unsatisfied", "losing one availability zone also cuts off internet access for subnets in another: " + strings.Join(crossing, "; ") +
+			". Put a NAT gateway in each zone and route each subnet to the one in its own zone"
+	case len(unknown) > 0:
+		return "not_assessable", "whether each subnet uses a NAT gateway in its own zone could not be worked out: " + strings.Join(unknown, "; ")
+	case len(uses) == 0:
+		return "not_assessable", "no subnet in this design sends its internet traffic through a NAT gateway, so there is nothing to check"
 	}
-	return "unsatisfied", fmt.Sprintf("subnet(s) %v have no NAT gateway of their own — losing their AZ's gateway (or the single shared one) leaves them with no egress path", uncovered)
+	return "satisfied", fmt.Sprintf("losing one availability zone does not cut off internet access for subnets in another: the %d subnet(s) that use a NAT gateway each use one in their own zone", len(uses))
 }

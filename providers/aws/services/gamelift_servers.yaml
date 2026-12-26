@@ -1,0 +1,98 @@
+# Amazon GameLift Servers: it runs the servers of multiplayer games. No surveys: the game server is your own program,
+# so it can call anything that takes calls.
+id: aws_gamelift_fleet
+
+runs_customer_code:
+  answer: true
+  conditions:
+    - Give the fleet an IAM role to call AWS services. To reach something private in your VPC, set up VPC peering.
+  sources:
+    - url: https://docs.aws.amazon.com/gameliftservers/latest/developerguide/gamelift-howitworks.html
+      quote: You build your game server software.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/gameliftservers/latest/developerguide/vpc-peering.html
+      quote: Use Amazon Virtual Private Cloud (VPC) peering connections to enable your game servers to communicate directly and privately with your other AWS resources, such as a web service or a repository.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller, usually your own backend, needs permission to start game sessions.
+    sources:
+      - url: https://docs.aws.amazon.com/gameliftservers/latest/apireference/API_CreateGameSession.html
+        quote: Creates a multiplayer game session for players in a specific fleet location.
+        checked: 2026-12-25
+  - traffic: tcp
+    conditions:
+      - The port must be in the ranges the fleet opens. You choose the ports, so AWS has no default.
+    sources:
+      - url: https://docs.aws.amazon.com/gameliftservers/latest/apireference/API_IpPermission.html
+        quote: A range of IP addresses and port settings that allow inbound traffic to connect to processes on an instance in a fleet.
+        checked: 2026-12-25
+  - traffic: udp
+    conditions:
+      - The port must be in the ranges the fleet opens. You choose the ports, so AWS has no default.
+    sources:
+      - url: https://docs.aws.amazon.com/gameliftservers/latest/apireference/API_IpPermission.html
+        quote: A range of IP addresses and port settings that allow inbound traffic to connect to processes on an instance in a fleet.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/gameliftservers/latest/developerguide/gamelift-howitworks.html
+        quote: The game client uses the connection information to connect directly to the game server and begin gameplay.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/gameliftservers/latest/apireference/API_CreateFleet.html
+        quote: Creates a fleet of compute resources to host your game servers.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: placement_notice
+    summary: A game session queue tells a topic how each request for a session went.
+    to: [aws_sns_topic]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Name the topic in the game session queue. Its policy must let GameLift Servers publish.
+    sources:
+      - url: https://docs.aws.amazon.com/gameliftservers/latest/developerguide/queue-notification.html
+        quote: Have Amazon GameLift Servers publish event notifications to an Amazon Simple Notification Service (Amazon SNS) topic using a queue.
+        checked: 2026-12-25
+
+  - mechanism: service_events
+    summary: GameLift Servers sends events about game sessions and matches to EventBridge.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-gamelift.html
+        quote: Amazon GameLift Servers sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: build_files
+    summary: GameLift Servers copies the files of your game server from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Give GameLift Servers a role that may read the bucket. It copies the files once, when you create the build.
+    sources:
+      - url: https://docs.aws.amazon.com/gameliftservers/latest/developerguide/gamelift-build-cli-uploading-create-build.html
+        quote: When you create your build, you specify the S3 bucket location, and Amazon GameLift Servers retrieves the build files directly from Amazon S3.
+        checked: 2026-12-25
+
+  - mechanism: service_metrics
+    summary: GameLift Servers sends metrics about fleets and sessions to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/gameliftservers/latest/developerguide/monitoring-cloudwatch.html
+        quote: The Amazon GameLift Servers service sends metrics to CloudWatch every minute.
+        checked: 2026-12-25

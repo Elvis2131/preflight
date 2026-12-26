@@ -1,12 +1,12 @@
-import { open, check, done, loadTemplate, mode, select, baseline, flowOf, fit } from "./lib.mjs";
+import { open, check, done, loadTemplate, mode, select, baseline, flowOf, fit, tool } from "./lib.mjs";
 
 const { page, close } = await open();
 await loadTemplate(page, "three-tier-vpc");
 
 const document = async () => {
-  await page.getByTestId("canvas-json-toggle").click();
+  await tool(page, "canvas-json-toggle");
   const doc = JSON.parse(await page.locator("pre").innerText());
-  await page.getByTestId("canvas-json-toggle").click();
+  await tool(page, "canvas-json-toggle");
   return doc;
 };
 const node = (id) => page.locator(`.react-flow__node[data-id="${id}"]`);
@@ -29,19 +29,19 @@ const resize = async (id) => {
   return after;
 };
 // Explicitly authored containers remain usable; template infrastructure stays hidden.
-const drop = async (serviceID) => {
-  await page.locator(".canvas-stage").evaluate((stage, serviceID) => {
+const drop = async (serviceID, x, y) => {
+  await page.locator(".canvas-stage").evaluate((stage, { serviceID, x, y }) => {
     const rect = stage.getBoundingClientRect();
     const data = new DataTransfer();
     data.setData("application/preflight-node-type", "network_boundary");
     data.setData("application/preflight-service-id", serviceID);
-    stage.dispatchEvent(new DragEvent("drop", { bubbles: true, dataTransfer: data, clientX: rect.x + 100, clientY: rect.y + 100 }));
-  }, serviceID);
+    stage.dispatchEvent(new DragEvent("drop", { bubbles: true, dataTransfer: data, clientX: rect.x + x, clientY: rect.y + y }));
+  }, { serviceID, x, y });
   const current = await document();
   return current.nodes.find((n) => n.service_id === serviceID && !n.id.startsWith("aws_")).id;
 };
-const vpcID = await drop("aws_vpc");
-const subnetID = await drop("aws_subnet");
+const vpcID = await drop("aws_vpc", 20, 100);
+const subnetID = await drop("aws_subnet", 20, 500);
 const original = await document();
 const vpcSize = await resize(vpcID);
 const subnetSize = await resize(subnetID);
@@ -62,6 +62,6 @@ for (const id of [subnetID, vpcID]) {
 }
 await mode(page, "simulate");
 await baseline(page);
-check("the configured template still simulates without an expanded graph view", await flowOf(page, "web") === "Flows end-to-end" && await flowOf(page, "api") === "Flows end-to-end" && await flowOf(page, "data") === "Flows end-to-end");
+check("the configured template still simulates without an expanded graph view", await flowOf(page, "web") === "Works" && await flowOf(page, "api") === "Works" && await flowOf(page, "data") === "Works");
 await close();
 done("13-container-resizing");

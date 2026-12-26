@@ -10,6 +10,8 @@
 // instance, the same call FIS's aws:ec2:stop-instances makes; FIS itself is denied in this account). It is not an availability-zone failure. Preflight's zone-kill findings are written
 // for the golden bundle's own subnets (core/findings_builder.go) and report not_assessable for
 // any other bundle, so they predict nothing here; the node_loss simulation is what applies.
+// That was true when the prediction was recorded. Zone loss has since become a fault for any design whose
+// subnets have zones; the recorded text below is kept as it was written.
 package rung3
 
 import (

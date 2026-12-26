@@ -116,4 +116,4 @@ linters:
       # checked for anyway) — this list errs toward that direction, not the reverse.
       - linters:
           - forbidigo
-        path: "^(cmd|contracts_test|exporters|ingest|pricing|providers|reason|server|ui|validate)/"
+        path: "^(applyerr|cmd|codeanalysis|codeprivacy|contracts_test|exporters|generate|golden|ingest|llmendpoint|pricing|providers|reason|render|server|tests|ui|validate)/"

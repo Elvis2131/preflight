@@ -1,0 +1,43 @@
+# AWS Migration Hub: shows the progress of moves to AWS in one place. AWS ends it on March 31, 2027. What Application Discovery
+# Service sends it is in application_discovery_service.yaml, and the secrets it reads are in secrets_manager.yaml.
+id: aws_service:migration-hub
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/migrationhub/latest/ug/whatishub.html
+      quote: AWS Migration Hub (Migration Hub) provides a single place to discover your existing servers, plan migrations, and track the status of each application migration.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions:
+      - The caller needs permission to report or read the progress of a migration.
+      - AWS takes no new customers for Migration Hub and Application Discovery Service, and ends both on March 31, 2027.
+    sources:
+      - url: https://docs.aws.amazon.com/migrationhub/latest/ug/API_ImportMigrationTask.html
+        quote: Registers a new migration task which represents a server, database, etc., being migrated to AWS by a migration tool.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/migrationhub/latest/ug/migrationhub-availability-change.html
+        quote: March 31, 2027 – Migration Hub and AWS Application Discovery Service retire.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: migration_status
+    summary: A migration tool reports its progress to Migration Hub.
+    from: [aws_service:transform-mgn, aws_service:database-migration-service]
+    covers_ends_because: The page lists AWS Application Migration Service, now called AWS Transform MGN, and AWS DMS directly under the quoted words.
+    purpose: [event, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Connect the tool to Migration Hub first.
+      - AWS takes no new customers for Migration Hub and Application Discovery Service, and ends both on March 31, 2027.
+    sources:
+      - url: https://docs.aws.amazon.com/migrationhub/latest/ug/whatishub.html
+        quote: 'Migration Hub supports migration status updates from the following tools:'
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/migrationhub/latest/ug/migrationhub-availability-change.html
+        quote: March 31, 2027 – Migration Hub and AWS Application Discovery Service retire.
+        checked: 2026-12-25

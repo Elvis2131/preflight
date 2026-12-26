@@ -4,11 +4,12 @@
       "id": "aws_vpc.simple",
       "type": "network_boundary",
       "label": "Simple VPC",
-      "capability": {
+      "capability": {},
+      "service_id": "aws_vpc",
+      "service_settings": {
         "enable_dns_support": "true",
         "enable_dns_hostnames": "true"
       },
-      "service_id": "aws_vpc",
       "cidr_block": "10.20.0.0/16"
     },
     {

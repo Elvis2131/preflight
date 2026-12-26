@@ -1,0 +1,110 @@
+# Amazon Chime SDK: parts to build meetings, chat and phone calls into your own application. No surveys: nobody read
+# every page of it.
+id: aws_service:chime-sdk
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/chime-sdk/latest/dg/what-is-chime-sdk.html
+      quote: The Amazon Chime SDK is a set of real-time communications components that you can use to quickly add messaging, audio, video, and screen sharing capabilities to your web or mobile applications.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller, usually your own backend, needs permission to start meetings or send messages.
+    sources:
+      - url: https://docs.aws.amazon.com/chime-sdk/latest/APIReference/API_meeting-chime_CreateMeeting.html
+        quote: Creates a new Amazon Chime SDK meeting in the specified media Region with no initial attendees.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/chime-sdk/latest/APIReference/API_messaging-chime_SendChannelMessage.html
+        quote: Sends a message to a particular channel that the member is a part of.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/chime-sdk/latest/APIReference/API_voice-chime_CreateVoiceConnector.html
+        quote: Creates an Amazon Chime SDK Voice Connector.
+        checked: 2026-12-25
+
+accepts_from_named_callers:
+  - traffic: https
+    because: Only the application of somebody in the meeting can send sound and pictures.
+    conditions:
+      - If UDP is blocked, sound and pictures use TCP port 443.
+    sources:
+      - url: https://docs.aws.amazon.com/chime-sdk/latest/dg/network-config.html
+        quote: If UDP is blocked, the Amazon Chime SDK tries to establish a Transport Layer Security (TLS) connection for bidirectional media transport.
+        checked: 2026-12-25
+  - traffic: udp
+    because: Only the application of somebody in the meeting can send sound and pictures.
+    conditions: []
+    default_port:
+      number: 3478
+      sources:
+        - url: https://docs.aws.amazon.com/chime-sdk/latest/dg/network-config.html
+          quote: '*.chime.aws 99.77.128.0/18 2600:f0f0:4100::/40 TCP:443 UDP:3478'
+          checked: 2026-12-25
+    sources:
+      - url: https://docs.aws.amazon.com/chime-sdk/latest/dg/network-config.html
+        quote: Amazon Chime SDK audio, video, and content use User Datagram Protocol (UDP) transport whenever possible.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: meeting_notice
+    summary: The service says that a meeting started, or that somebody joined or left.
+    to: [aws_cloudwatch_event_bus, aws_sns_topic, aws_sqs_queue]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    conditions_for:
+      - ends: [aws_sns_topic, aws_sqs_queue]
+        conditions:
+          - Name it when you create the meeting. A meeting takes one topic and one queue.
+    sources:
+      - url: https://docs.aws.amazon.com/chime-sdk/latest/dg/mtgs-sdk-notifications.html
+        quote: The Amazon Chime SDK supports sending meeting event notifications to Amazon EventBridge, Amazon Simple Queue Service (SQS), and Amazon Simple Notification Service (SNS).
+        checked: 2026-12-25
+
+  - mechanism: meeting_recording
+    summary: A media capture pipeline saves the sound and pictures of a meeting in a bucket.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a media capture pipeline. The bucket must be in the same account, and its policy must let the service write.
+    sources:
+      - url: https://docs.aws.amazon.com/chime-sdk/latest/dg/capture-pipe-config.html
+        quote: All media capture pipelines save their data to an Amazon Simple Storage Service (S3) bucket that you create.
+        checked: 2026-12-25
+
+  - mechanism: message_stream
+    summary: The service sends a copy of chat messages to a Kinesis stream.
+    to: [aws_kinesis_stream]
+    purpose: [event, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The stream must be in the same account, and its name must start with chime-messaging-.
+    sources:
+      - url: https://docs.aws.amazon.com/chime-sdk/latest/dg/streaming-export.html
+        quote: Currently, Amazon Chime SDK messaging only accepts Kinesis streams as stream destinations.
+        checked: 2026-12-25
+
+  - mechanism: call_and_message_handler
+    summary: The service asks a function what to do with a phone call or a chat message.
+    to: [{service: aws_lambda_function, when: any}]
+    purpose: [request, event]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - For calls, name the function in a SIP media application. For messages, name it in a channel flow.
+    sources:
+      - url: https://docs.aws.amazon.com/chime-sdk/latest/dg/route-calls-events.html
+        quote: Once the necessary SIP rules and SIP media applications are provisioned, the PSTN audio service routes incoming calls to your AWS Lambda function.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/chime-sdk/latest/dg/using-channel-flows.html
+        quote: An AWS Lambda function that runs preprocessing logic on channel messages.
+        checked: 2026-12-25

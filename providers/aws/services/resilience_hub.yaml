@@ -1,0 +1,72 @@
+# AWS Resilience Hub checks how well applications would survive a failure. It looks at them and sends them no traffic. No
+# survey: only what its pages say it reports or starts is here.
+id: aws_service:resilience-hub
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/resilience-hub/latest/userguide/what-is.html
+      quote: AWS Resilience Hub is a central location for you to manage and improve the resilience posture of your applications on AWS.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/resilience-hub/latest/userguide/using-api.html
+        quote: AWS Resilience Hub allows you to describe and manage applications using AWS Resilience Hub APIs.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: resilience_test
+    summary: Resilience Hub starts experiments of AWS FIS.
+    to: [aws_service:fault-injection-service]
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/resilience-hub/latest/userguide/next-gen-related-services.html
+        quote: AWS Fault Injection Service (AWS FIS) – Resilience tests use AWS FIS to inject controlled faults into your service, to help you validate it operates and recovers as expected.
+        checked: 2026-12-25
+
+  - mechanism: resilience_test_report
+    summary: Resilience Hub writes the report of a test to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the bucket for reports. This is part of the next generation of Resilience Hub.
+    sources:
+      - url: https://docs.aws.amazon.com/resilience-hub/latest/userguide/next-gen-resilience-testing-runs-and-report.html
+        quote: A test report is auto-generated after each test run completes, if a report destination (Amazon S3 bucket) is configured on your service.
+        checked: 2026-12-25
+
+  - mechanism: resilience_notice
+    summary: Resilience Hub publishes notices about an application to an SNS topic.
+    to: [aws_sns_topic]
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are notices about its assessments. The policy of the topic must let Resilience Hub publish.
+    sources:
+      - url: https://docs.aws.amazon.com/resilience-hub/latest/userguide/enabling-sns-in-arh.html
+        quote: 'To enable AWS Resilience Hub to publish notifications to your Amazon SNS topic, you must update the access policy of the Amazon SNS topic with the following:'
+        checked: 2026-12-25
+
+  - mechanism: resilience_events
+    summary: Resilience Hub sends events about its assessments to EventBridge.
+    to: [aws_cloudwatch_event_bus]
+    maybe_also: []
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about assessments, not events of your application. This is part of the next generation of Resilience Hub.
+    sources:
+      - url: https://docs.aws.amazon.com/resilience-hub/latest/userguide/next-gen-related-services.html
+        quote: Use Amazon EventBridge to receive notification events from the next generation of Resilience Hub for assessment completion, finding resolution, and dependency discovery.
+        checked: 2026-12-25

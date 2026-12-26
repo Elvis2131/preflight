@@ -1,0 +1,124 @@
+# AWS AppConfig hands configuration and feature flags to programs that ask for them. It has no survey: a custom extension
+# is a function of the customer, which can fetch configuration from anywhere.
+id: aws_service:appconfig
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/appconfig/latest/userguide/what-is-appconfig.html
+      quote: AWS AppConfig helps you safely change application behavior in production without redeploying code.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to read the configuration.
+    sources:
+      - url: https://docs.aws.amazon.com/appconfig/latest/userguide/about-data-plane.html
+        quote: Your application retrieves configuration data by first establishing a configuration session using the StartConfigurationSession API operation.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/appconfig/latest/userguide/logging-using-cloudtrail.html
+        quote: The calls captured include calls from the AWS AppConfig console and code calls to the AWS AppConfig API operations.
+        checked: 2026-12-25
+
+connections:
+  # Secrets Manager's own record has the same thing for a secret.
+  - mechanism: stored_configuration
+    summary: AppConfig deploys configuration that is kept in a bucket or in Parameter Store.
+    from: [aws_s3_bucket, aws_service:systems-manager]
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Name the place in the configuration profile, with a role that lets AppConfig read it.
+    conditions_for:
+      - ends: [aws_s3_bucket]
+        conditions:
+          - The bucket must have versioning on, and the file can be at most 1 MB.
+    sources:
+      - url: https://docs.aws.amazon.com/appconfig/latest/userguide/what-is-appconfig.html
+        quote: AWS AppConfig can deploy configuration from the AWS AppConfig hosted configuration store, AWS Secrets Manager, Systems Manager Parameter Store, or Amazon S3.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/appconfig/latest/userguide/appconfig-creating-configuration-and-profile-S3-source.html
+        quote: AWS AppConfig requires that the S3 object use versioning.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/appconfig/latest/userguide/appconfig-creating-configuration-and-profile-S3-source.html
+        quote: Configurations stored as S3 objects can be a maximum of 1 MB in size.
+        checked: 2026-12-25
+
+  - mechanism: extension_function
+    summary: AppConfig calls a Lambda function at a step of a deployment.
+    to:
+      - {service: aws_lambda_function, when: any}
+    purpose: [request, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a custom extension that names the function, with a role that may invoke it.
+    sources:
+      - url: https://docs.aws.amazon.com/appconfig/latest/userguide/appconfig-creating-configuration-profile-other-data-sources.html
+        quote: Create a custom AWS AppConfig extension that invokes your Lambda function.
+        checked: 2026-12-25
+
+  - mechanism: deployment_message
+    summary: AppConfig sends a message whenever a configuration is deployed.
+    to: [aws_sns_topic, aws_sqs_queue]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These messages are about deployments. They do not hold the configuration for a program to read.
+      - Attach the extension for these messages, and let AppConfig send them in the policy of the topic or queue.
+    sources:
+      - url: https://docs.aws.amazon.com/appconfig/latest/userguide/working-with-appconfig-extensions-about-predefined-notification-sns.html
+        quote: The extension publishes messages to an Amazon SNS topic whenever a configuration is deployed.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/appconfig/latest/userguide/working-with-appconfig-extensions-about-predefined-notification-sqs.html
+        quote: The extension enqueues messages into your Amazon Simple Queue Service (Amazon SQS) queue whenever a configuration is deployed.
+        checked: 2026-12-25
+
+  - mechanism: deployment_events
+    summary: AppConfig sends an event to EventBridge whenever a configuration is deployed.
+    to: [aws_cloudwatch_event_bus]
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about deployments, not the configuration itself. Attach the extension for them.
+      - Only the default event bus gets them.
+    sources:
+      - url: https://docs.aws.amazon.com/appconfig/latest/userguide/working-with-appconfig-extensions-about-predefined-notification-eventbridge.html
+        quote: The extension sends event notifications to the EventBridge default events bus whenever a configuration is deployed.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/appconfig/latest/userguide/working-with-appconfig-extensions-about-predefined-notification-eventbridge.html
+        quote: This extension supports only the EventBridge default events bus.
+        checked: 2026-12-25
+
+  - mechanism: alarm_rollback
+    summary: AppConfig undoes a deployment when a CloudWatch alarm goes off.
+    from: [aws_service:cloudwatch]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Name the alarm in the AppConfig environment.
+    sources:
+      - url: https://docs.aws.amazon.com/appconfig/latest/userguide/monitoring-deployments.html
+        quote: Once configured, if one or more CloudWatch alarms go into the ALARM or INSUFFICIENT_DATA state during a deployment, AWS AppConfig automatically rolls back your configuration data to the previous version
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to AppConfig.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Programs reading their configuration are data events, which you must turn on in a trail.
+    sources:
+      - url: https://docs.aws.amazon.com/appconfig/latest/userguide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for AWS AppConfig as events.
+        checked: 2026-12-25

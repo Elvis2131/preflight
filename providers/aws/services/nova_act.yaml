@@ -1,0 +1,64 @@
+# Amazon Nova Act lets an agent work in a web browser. The script of the agent is code of yours, and it runs on
+# AgentCore or on a computer of yours: draw that component for what the script calls. Any program with permission can
+# use Nova Act, so there are no surveys here.
+id: aws_service:nova-act
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/nova-act/latest/userguide/interfaces.html
+      quote: The Nova Act CLI automates the deployment process by turning your local scripts into remote workflows on Amazon Bedrock AgentCore Runtime.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to call the API.
+    sources:
+      - url: https://docs.aws.amazon.com/nova-act/latest/userguide/infrastructure-security.html
+        quote: You use AWS published API calls to access Amazon Nova Act through the network.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/nova-act/latest/userguide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for Nova Act as events.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: run_records
+    summary: Nova Act writes a record of what the agent did to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Name the bucket when you create the workflow. It must be in the same account.
+    sources:
+      - url: https://docs.aws.amazon.com/nova-act/latest/userguide/security-iam-s3-export-permissions.html
+        quote: When you use the exportConfig parameter in the CreateWorkflowDefinition API operation, Nova Act exports Agent Trajectory Data to an Amazon S3 bucket that you specify.
+        checked: 2026-12-25
+
+  - mechanism: usage_metrics
+    summary: Nova Act sends metrics to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/nova-act/latest/userguide/monitoring-overview.html
+        quote: When deployed to AWS, you can monitor Nova Act using Amazon CloudWatch, which collects raw data and processes it into readable, near real-time metrics.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to Nova Act.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/nova-act/latest/userguide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for Nova Act as events.
+        checked: 2026-12-25

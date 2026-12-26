@@ -8,10 +8,10 @@ const hop = (over: Partial<HopComparison["static"]>): HopComparison => ({
 
 describe("staticLabel", () => {
   it("says what the design side was, including when it could not decide", () => {
-    expect(staticLabel(hop({}))).toBe("Flows");
+    expect(staticLabel(hop({}))).toBe("Gets through");
     expect(staticLabel(hop({ allowed: false }))).toBe("Blocked");
-    expect(staticLabel(hop({ notAssessable: true, allowed: false }))).toBe("Could not be decided");
-    expect(staticLabel(hop({ evaluated: false }))).toBe("Not evaluated");
+    expect(staticLabel(hop({ notAssessable: true, allowed: false }))).toBe("Couldn't check");
+    expect(staticLabel(hop({ evaluated: false }))).toBe("Not checked");
   });
 });
 

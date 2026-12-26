@@ -1,0 +1,128 @@
+# AWS Data Exchange: buying, selling and sharing data sets. AWS ends it in 2028. There are no surveys.
+id: aws_service:data-exchange
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/data-exchange/latest/userguide/what-is.html
+      quote: For data senders, AWS Data Exchange eliminates the need to build and maintain any data delivery and entitlement infrastructure.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions: &ending
+      - AWS takes no new subscribers after January 15, 2027 and ends Data Exchange on February 28, 2028.
+    sources:
+      - url: https://docs.aws.amazon.com/data-exchange/latest/apireference/Welcome.html
+        quote: You can use the API operations to download (export) or copy your entitled data sets to Amazon Simple Storage Service (Amazon S3) for use across a variety of AWS analytics and machine learning services.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/data-exchange/latest/userguide/import-API-asset.html
+        quote: AWS Data Exchange subscribers can use their IAM credentials and AWS SDKs to call APIs from data providers.
+        checked: 2026-12-25
+      - &end_notice
+        url: https://docs.aws.amazon.com/data-exchange/latest/userguide/what-is.html
+        quote: On February 28, 2028, AWS will end support for AWS Data Exchange. AWS Data Exchange will not accept new subscribers after January 15, 2027.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: *ending
+    sources:
+      - url: https://docs.aws.amazon.com/data-exchange/latest/apireference/Welcome.html
+        quote: As a provider, you can create and manage your data sets that you want to publish to a product.
+        checked: 2026-12-25
+      - *end_notice
+
+connections:
+  - mechanism: provider_import
+    summary: A provider takes files from a bucket, or tables that Redshift shares, into a data set.
+    from: [aws_redshift_cluster, aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Somebody has to start an import job for each revision.
+    conditions_for:
+      - ends: [aws_redshift_cluster]
+        conditions:
+          - Only as a Redshift datashare. Its tables are read in place, not copied.
+    sources:
+      - url: https://docs.aws.amazon.com/data-exchange/latest/apireference/Welcome.html
+        quote: Providers can import assets locally, from an Amazon Simple Storage Service (Amazon S3) bucket, an Amazon API Gateway API, from an Amazon Redshift datashare, or from an AWS Lake Formation data permission (Preview).
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/data-exchange/latest/userguide/what-is.html
+        quote: Data recipients can get read-only access to query the data in Amazon Redshift without extracting, transforming, and loading data.
+        checked: 2026-12-25
+
+  - mechanism: subscriber_export
+    summary: Data Exchange copies new revisions of a data set to a bucket of the subscriber.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for data sets made of files. Turn on automatic export, or start an export job for each revision.
+      - The bucket policy must let Data Exchange write.
+    sources:
+      - url: https://docs.aws.amazon.com/data-exchange/latest/userguide/auto-export-rev-s3-console-sub.html
+        quote: When the provider publishes new revisions, you can select to automatically export new revisions to your Amazon S3 bucket.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/data-exchange/latest/userguide/auto-export-rev-s3-console-sub.html
+        quote: your S3 bucket must have a bucket policy with permissions set to allow AWS Data Exchange to export data into it
+        checked: 2026-12-25
+
+  - mechanism: subscriber_datashare
+    summary: A subscriber queries the provider's tables in Redshift.
+    to: [aws_redshift_cluster]
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for data sets made of Redshift datashares. The tables are read in place, not copied.
+    sources:
+      - url: https://docs.aws.amazon.com/data-exchange/latest/userguide/subscribing-to-Redshift-product.html
+        quote: After your subscription starts, you get access to query the data in Amazon Redshift without extracting, transforming, and loading data.
+        checked: 2026-12-25
+
+  - mechanism: provider_api_call
+    summary: Data Exchange passes a subscriber's request on to the provider's API.
+    to: [aws_api_gateway_rest_api]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The API must be a public REST API that uses IAM to check who calls. Its resource policy must let Data Exchange in.
+    sources:
+      - url: https://docs.aws.amazon.com/data-exchange/latest/userguide/publish-API-product.html
+        quote: Creating and publishing an API asset allows subscriber requests to an AWS Data Exchange endpoint to proxy through to your API Gateway API.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/data-exchange/latest/userguide/publish-API-product.html
+        quote: Only public API Gateway APIs are supported.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/data-exchange/latest/userguide/publish-API-product.html
+        quote: Your API Gateway REST API must be able to authenticate and authorize calls from the AWS Data Exchange service principal.
+        checked: 2026-12-25
+
+  - mechanism: revision_events
+    summary: Data Exchange sends an event when a provider publishes or withdraws data.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The events go to the default bus in the Region of the data set. They tell you that there is new data and do not hold it.
+    sources:
+      - url: https://docs.aws.amazon.com/data-exchange/latest/userguide/configuring-provider-generated-notifications-using-amazon-eventbridge.html
+        quote: AWS Data Exchange events are published to your default Amazon EventBridge event bus in the same AWS Region as where your data set is located.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to Data Exchange.
+    to: [aws_service:cloudtrail]
+    maybe_also: []
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/data-exchange/latest/userguide/logging-api-calls-with-cloudtrail.html
+        quote: AWS CloudTrail captures all calls to AWS Data Exchange API operations as events, including calls from the AWS Data Exchange console and from code calls to the AWS Data Exchange API operations.
+        checked: 2026-12-25

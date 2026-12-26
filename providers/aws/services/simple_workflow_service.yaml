@@ -1,0 +1,260 @@
+# Amazon Simple Workflow Service (SWF): keeps the state of a workflow and hands out tasks. The deciders and activity
+# workers are programs you run somewhere else. They ask SWF for work, so nothing of yours runs inside SWF.
+id: aws_service:simple-workflow-service
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/amazonswf/latest/developerguide/swf-dg-develop-activity.html
+      quote: A worker can be run anywhere, as long as it can communicate with Amazon SWF through the API.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to start or signal the workflow.
+    sources:
+      - url: https://docs.aws.amazon.com/amazonswf/latest/developerguide/swf-dg-start-workflow-exec.html
+        quote: You can start a workflow execution of a registered workflow type from any application using the StartWorkflowExecution action.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/amazonswf/latest/developerguide/UsingJSON-swf.html
+        quote: you can perform Amazon Simple Workflow Service (Amazon SWF) operations over HTTP using the POST request method
+        checked: 2026-12-25
+
+connections:
+  - mechanism: task_polling
+    summary: Deciders and activity workers ask SWF for tasks and get the data of each task.
+    to: ["runs:customer_code"]
+    covers_ends_because: Deciders and activity workers are programs that you write and run.
+    purpose: [request, event]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - The program must keep asking SWF for tasks, and must be able to reach the SWF endpoint.
+    sources:
+      - url: https://docs.aws.amazon.com/amazonswf/latest/developerguide/swf-dev-comm-proto.html
+        quote: Deciders and activity workers communicate with Amazon SWF using long polling.
+        checked: 2026-12-25
+
+  - mechanism: lambda_task
+    summary: SWF runs a function as a step of the workflow.
+    to:
+      - {service: aws_lambda_function, when: any}
+    purpose: [request, event]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The workflow needs a role that lets SWF run the function.
+    sources:
+      - url: https://docs.aws.amazon.com/amazonswf/latest/developerguide/lambda-task.html
+        quote: Lambda functions are called directly by Amazon SWF; there is no need for you to implement a worker program to execute them as you must do with traditional activities.
+        checked: 2026-12-25
+
+  - mechanism: child_workflow
+    summary: One workflow starts another, or sends it a signal.
+    to: ["aws_service:simple-workflow-service"]
+    covers_ends_because: A workflow is what SWF runs.
+    purpose: [request, event]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Both workflows must be in the same domain.
+    sources:
+      - url: https://docs.aws.amazon.com/amazonswf/latest/developerguide/swf-dev-adv-child-workflows.html
+        quote: A child workflow is a workflow execution that is initiated by another (parent) workflow execution.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/amazonswf/latest/developerguide/intro.html
+        quote: An AWS account can have multiple domains, each of which can contain multiple workflows, but workflows in different domains can't interact.
+        checked: 2026-12-25
+
+  - mechanism: status_events
+    summary: SWF puts an event on the default bus when a workflow changes state.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add a rule on the default bus to pass the events on.
+    sources:
+      - url: https://docs.aws.amazon.com/amazonswf/latest/developerguide/ev-events.html
+        quote: When Amazon SWF emits an event, it always goes to the default EventBridge event bus for your account.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about workflows to the target.
+    to:
+      - {service: "group:event_rule_targets", when: any}
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the state of a workflow.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/amazonswf/latest/developerguide/ev-events.html
+        quote: When Amazon SWF emits an event, it always goes to the default EventBridge event bus for your account.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: event_rule_web_address
+    summary: An EventBridge rule sends events about workflows to a web address you choose.
+    to:
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - "group:load_balancer_targets"
+    maybe_also: ["accepts:https", "runs:customer_code"]
+    covers_ends_because: A program on a server or in a container can answer at a web address. The third quote names an application behind a load balancer.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the state of a workflow.
+      - Create an EventBridge rule for these events, with an API destination as its target.
+      - The address must use HTTPS, with a certificate that is publicly trusted, and answer within 5 seconds.
+      - A private address needs a VPC Lattice resource configuration.
+    sources:
+      - url: https://docs.aws.amazon.com/amazonswf/latest/developerguide/ev-events.html
+        quote: When Amazon SWF emits an event, it always goes to the default EventBridge event bus for your account.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-api-destinations.html
+        quote: EventBridge API destinations are HTTPS endpoints. You can invoke one as the target of an event bus rule or pipe
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html
+        quote: you can create a connection to access an HTTPS-based application behind an Amazon Elastic Load Balancer
+        checked: 2026-12-25
+
+  - mechanism: event_rule_api_action
+    summary: EventBridge calls an API action for each event about workflows, such as writing an item.
+    to:
+      - aws_dynamodb_global_table
+      - aws_dynamodb_table
+      - aws_s3_bucket
+      - aws_service:bedrock-agentcore
+    maybe_also: ["accepts:data_api"]
+    covers_ends_because: The third quote names a table and a bucket, and the fourth names AgentCore. AWS blocks some services and actions without listing them, so a service the page does not name is left open.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the state of a workflow.
+      - Create a Custom Event Bus with an event source for this service, and a subscriber with a universal target that calls the API action. A rule on the default bus cannot do this.
+      - The delivery role must allow the action.
+    sources:
+      - url: https://docs.aws.amazon.com/amazonswf/latest/developerguide/ev-events.html
+        quote: When Amazon SWF emits an event, it always goes to the default EventBridge event bus for your account.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-event-sources.html
+        quote: An AWS service event source ingests the events that one AWS service, such as aws.s3 or aws.ec2, emits for your account.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: A subscriber can write an item to a DynamoDB table, put an object in an Amazon S3 bucket, publish to an Amazon SNS topic, or start a Step Functions execution without a Lambda function in the path.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: 'Examples that work: sqs, sns, s3, dynamodb, bedrockagentcore.'
+        checked: 2026-12-25
+
+  - mechanism: user_notifications
+    summary: User Notifications tells people about SWF events by email, chat or phone.
+    to: ["aws_service:user-notifications"]
+    purpose: [event]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Choose the events in User Notifications.
+    sources:
+      - url: https://docs.aws.amazon.com/amazonswf/latest/developerguide/using-user-notifications-swf.html
+        quote: You can use AWS User Notifications to set up delivery channels to get notified about Amazon Simple Workflow Service events.
+        checked: 2026-12-25
+
+  - mechanism: workflow_metrics
+    summary: SWF sends metrics about workflows and tasks to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/amazonswf/latest/developerguide/cw-metrics.html
+        quote: Amazon SWF now provides metrics for CloudWatch that you can use to track your workflows and activities and set alarms on threshold values that you choose.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to SWF.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/amazonswf/latest/developerguide/ct-logging.html
+        quote: CloudTrail captures all API calls for Amazon SWF as events.
+        checked: 2026-12-25
+
+outbound_survey:
+  checked: 2026-12-25
+  fix: Do this in an activity worker or a Lambda task, which SWF gives the work to.
+  covers:
+    requests:
+      found: [task_polling, lambda_task, child_workflow]
+      sources:
+        - url: https://docs.aws.amazon.com/amazonswf/latest/apireference/API_Decision.html
+          quote: "A decision can be one of these types:"
+          checked: 2026-12-25
+        - url: https://docs.aws.amazon.com/amazonswf/latest/developerguide/lambda-task.html
+          quote: Amazon Simple Workflow Service provides a Lambda task so that you can run Lambda functions in place of, or alongside traditional Amazon SWF activities.
+          checked: 2026-12-25
+        - url: https://docs.aws.amazon.com/amazonswf/latest/developerguide/security-encryption.html
+          quote: Data in Amazon Simple Workflow Service is encrypted at rest using transparent server-side encryption.
+          checked: 2026-12-25
+    logs:
+      found: [workflow_metrics, api_call_audit]
+      sources:
+        - url: https://docs.aws.amazon.com/amazonswf/latest/developerguide/logging-monitoring.html
+          quote: This section provides information about logging and monitoring Amazon SWF.
+          checked: 2026-12-25
+    events:
+      found: [status_events, event_rule, event_rule_web_address, event_rule_api_action]
+      sources:
+        - url: https://docs.aws.amazon.com/amazonswf/latest/developerguide/ev-events.html
+          quote: When Amazon SWF emits an event, it always goes to the default EventBridge event bus for your account.
+          checked: 2026-12-25
+    notifications:
+      found: [user_notifications]
+      sources:
+        - url: https://docs.aws.amazon.com/amazonswf/latest/developerguide/using-user-notifications-swf.html
+          quote: You can use AWS User Notifications to set up delivery channels to get notified about Amazon Simple Workflow Service events.
+          checked: 2026-12-25
+    backup_export:
+      found: []
+      sources:
+        - url: https://docs.aws.amazon.com/amazonswf/latest/developerguide/swf-dev-about-workflow-history.html
+          quote: Amazon SWF stores the complete history of all workflow executions for a configurable number of days after the execution closes.
+          checked: 2026-12-25
+        - url: https://docs.aws.amazon.com/amazonswf/latest/developerguide/disaster-recovery-resiliency.html
+          quote: Amazon SWF offers several features to help support your data resiliency and backup needs.
+          checked: 2026-12-25
+    ml:
+      found: []
+      sources:
+        - url: https://docs.aws.amazon.com/amazonswf/latest/apireference/API_Decision.html
+          quote: "A decision can be one of these types:"
+          checked: 2026-12-25
+
+inbound_survey:
+  checked: 2026-12-25
+  found: []
+  sources:
+    - url: https://docs.aws.amazon.com/amazonswf/latest/developerguide/swf-dev-actors.html
+      quote: Actors can be workflow starters, deciders, or activity workers. These actors communicate with Amazon SWF through its API.
+      checked: 2026-12-25

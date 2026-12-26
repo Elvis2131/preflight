@@ -1,0 +1,524 @@
+# Developer tools and deployment. Written from the AWS page in each row before its record.
+
+# amplify
+- from: aws_amplify_app
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/amplify/hosting/userguide/amplify-SSR-compute-role.html
+  why: The server part of an app can use other AWS services with the role of the app.
+- from: aws_lambda_function
+  to: aws_amplify_app
+  want: possible
+  url: https://docs.aws.amazon.com/amplify/hosting/userguide/custom-domains.html
+  why: An app answers at a web address.
+- from: aws_s3_bucket
+  to: aws_amplify_app
+  want: possible
+  url: https://docs.aws.amazon.com/amplify/hosting/userguide/deploy-website-from-s3.html
+  why: A static site is published from a bucket.
+- from: aws_amplify_app
+  to: aws_service:cloudwatch
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/amplify/latest/userguide/monitoring-runtime-logs.html
+  why: The log of the server part goes to CloudWatch Logs.
+- from: aws_amplify_app
+  to: aws_sns_topic
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/amplify/hosting/userguide/notifications.html
+  why: Build notices go through a topic.
+- from: aws_service:athena
+  to: aws_amplify_app
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/amplify/hosting/userguide/welcome.html
+  why: Nothing says so, and nobody looked for every way in.
+
+# app studio
+- from: aws_service:app-studio
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/appstudio/latest/userguide/connectors-lambda.html
+  why: An app calls a function through a connector.
+- from: aws_dynamodb_table
+  to: aws_service:app-studio
+  want: possible
+  url: https://docs.aws.amazon.com/appstudio/latest/userguide/connectors-dynamodb.html
+  why: An app reads a table through a connector.
+- from: aws_lambda_function
+  to: aws_service:app-studio
+  want: not_assessable
+  url: https://docs.aws.amazon.com/appstudio/latest/userguide/supported-browsers.html
+  why: People open these apps in a browser. No page read says that a program calls one.
+
+# appconfig
+- from: aws_lambda_function
+  to: aws_service:appconfig
+  want: possible
+  url: https://docs.aws.amazon.com/appconfig/latest/userguide/about-data-plane.html
+  why: Any program with permission can ask for its configuration.
+- from: aws_s3_bucket
+  to: aws_service:appconfig
+  want: possible
+  url: https://docs.aws.amazon.com/appconfig/latest/userguide/appconfig-creating-configuration-and-profile-S3-source.html
+  why: The configuration can be a file in a bucket.
+- from: aws_service:appconfig
+  to: aws_sqs_queue
+  want: possible
+  url: https://docs.aws.amazon.com/appconfig/latest/userguide/working-with-appconfig-extensions-about-predefined-notification-sqs.html
+  why: An extension AWS wrote sends a message for each deployment.
+- from: aws_service:appconfig
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/appconfig/latest/userguide/working-with-appconfig-extensions-about-predefined-notification-eventbridge.html
+  why: Another extension sends the same as events.
+- from: aws_service:appconfig
+  to: aws_dynamodb_table
+  want: not_assessable
+  url: https://docs.aws.amazon.com/appconfig/latest/userguide/appconfig-creating-configuration-profile-other-data-sources.html
+  why: The page fetches from a table with a function in between, so it is neither shown nor ruled out.
+
+# cloud control api
+- from: aws_lambda_function
+  to: aws_service:cloud-control-api
+  want: possible
+  url: https://docs.aws.amazon.com/cloudcontrolapi/latest/userguide/what-is-cloudcontrolapi.html
+  why: Code with permission can create and change resources.
+- from: aws_service:cloud-control-api
+  to: aws_s3_bucket
+  want: not_assessable
+  url: https://docs.aws.amazon.com/cloudcontrolapi/latest/userguide/how-it-works.html
+  why: It can create the bucket. Nothing says that it sends data to one.
+
+# events api
+- from: aws_lambda_function
+  to: aws_service:events-api
+  want: possible
+  url: https://docs.aws.amazon.com/events/latest/devguide/rest-api.html
+  why: It is a web API, and public catalogs need no sign-in.
+- from: aws_service:events-api
+  to: aws_sqs_queue
+  want: not_assessable
+  url: https://docs.aws.amazon.com/events/latest/devguide/what-is-events-api.html
+  why: The page describes calls to the API and nothing that it sends.
+
+# cloud9
+- from: aws_service:cloud9
+  to: aws_dynamodb_table
+  want: possible
+  url: https://docs.aws.amazon.com/cloud9/latest/user-guide/credentials.html
+  why: Code in an environment can call AWS services.
+- from: aws_service:cloud9
+  to: aws_db_instance
+  want: possible
+  url: https://docs.aws.amazon.com/cloud9/latest/user-guide/welcome.html
+  why: An environment is a server that runs what you write.
+- from: aws_lambda_function
+  to: aws_service:cloud9
+  want: possible
+  url: https://docs.aws.amazon.com/cloud9/latest/user-guide/app-preview-share.html
+  why: An app running in the environment can be shared at the address of the server.
+
+# cloudshell
+- from: aws_service:cloudshell
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/cloudshell/latest/userguide/getting-started.html
+  why: The guide uploads a file to a bucket from the shell.
+- from: aws_lambda_function
+  to: aws_service:cloudshell
+  purpose: request
+  want: not_assessable
+  url: https://docs.aws.amazon.com/cloudshell/latest/userguide/limits.html
+  why: Nothing can call into a shell. Its API only opens and closes one.
+
+# cloudformation
+- from: aws_lambda_function
+  to: aws_service:cloudformation
+  want: possible
+  url: https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/cfn-api-logging-cloudtrail.html
+  why: Code with permission can create and change stacks.
+- from: aws_service:cloudformation
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/template-custom-resources-lambda.html
+  why: A custom resource calls a function.
+- from: aws_service:cloudformation
+  to: aws_sns_topic
+  want: possible
+  url: https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/cfn-console-create-stack.html
+  why: A stack can report its events to a topic.
+- from: aws_s3_bucket
+  to: aws_service:cloudformation
+  want: possible
+  url: https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/cfn-console-create-stack.html
+  why: The template is a file in a bucket.
+- from: aws_service:cloudformation
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/eventbridge-integration.html
+  why: CloudFormation sends events about stacks.
+- from: aws_service:cloudformation
+  to: aws_kinesis_stream
+  want: not_assessable
+  url: https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/Welcome.html
+  why: It can create the stream. Nothing says that it writes to one.
+
+# codeartifact
+- from: aws_service:codebuild
+  to: aws_service:codeartifact
+  want: possible
+  url: https://docs.aws.amazon.com/codeartifact/latest/ug/codebuild.html
+  why: A build publishes and fetches packages.
+- from: aws_service:codeartifact
+  to: aws_service:codebuild
+  want: possible
+  url: https://docs.aws.amazon.com/codeartifact/latest/ug/codebuild.html
+  why: The packages go to the build. People draw the arrow that way.
+- from: aws_service:codeartifact
+  to: aws_service:codepipeline
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/codeartifact/latest/ug/monitoring-events.html
+  why: A new package version can start a pipeline.
+- from: aws_service:codeartifact
+  to: aws_service:athena
+  want: possible
+  url: https://docs.aws.amazon.com/codeartifact/latest/ug/welcome.html
+  why: Athena runs Python code of the customer, which installs packages with pip.
+- from: aws_service:codeartifact
+  to: aws_dynamodb_table
+  want: not_assessable
+  url: https://docs.aws.amazon.com/codeartifact/latest/ug/welcome.html
+  why: Nothing says that packages go to a table.
+
+# codebuild
+- from: aws_lambda_function
+  to: aws_service:codebuild
+  want: possible
+  url: https://docs.aws.amazon.com/codebuild/latest/userguide/welcome.html
+  why: Code can start a build with the SDK.
+- from: aws_service:codebuild
+  to: aws_db_instance
+  want: possible
+  url: https://docs.aws.amazon.com/codebuild/latest/userguide/vpc-support.html
+  why: The page names tests against a private database.
+- from: aws_s3_bucket
+  to: aws_service:codebuild
+  want: possible
+  url: https://docs.aws.amazon.com/codebuild/latest/userguide/create-project.html
+  why: The source can be in a bucket.
+- from: aws_service:codebuild
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/codebuild/latest/userguide/concepts.html
+  why: The output goes to a bucket.
+- from: aws_service:codebuild
+  to: aws_service:elastic-file-system
+  want: possible
+  url: https://docs.aws.amazon.com/codebuild/latest/userguide/sample-efs.html
+  why: A build can mount a file system.
+- from: aws_service:codebuild
+  to: aws_sns_topic
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/codebuild/latest/userguide/notification-rule-create.html
+  why: A notification rule sends build results to a topic.
+- from: aws_service:codebuild
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-codebuild.html
+  why: CodeBuild sends events about builds.
+
+# codecatalyst
+- from: aws_service:codecatalyst
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/codecatalyst/latest/userguide/lam-invoke-action.html
+  why: A workflow has an action that calls a function.
+- from: aws_service:codecatalyst
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/codecatalyst/latest/userguide/s3-pub-action.html
+  why: A workflow has an action that publishes files.
+- from: aws_lambda_function
+  to: aws_service:codecatalyst
+  want: possible
+  url: https://docs.aws.amazon.com/general/latest/gr/codecatalyst.html
+  why: It has an API, which administers it.
+
+# codedeploy
+- from: aws_lambda_function
+  to: aws_service:codedeploy
+  want: possible
+  url: https://docs.aws.amazon.com/codedeploy/latest/userguide/tutorial-ecs-with-hooks-create-hooks.html
+  why: A function that checks a deployment reports its result to CodeDeploy.
+- from: aws_service:codedeploy
+  to: aws_instance
+  want: possible
+  url: https://docs.aws.amazon.com/codedeploy/latest/userguide/codedeploy-agent.html
+  why: The agent on a server fetches the deployment.
+- from: aws_service:codedeploy
+  to: aws_ecs_service
+  want: possible
+  url: https://docs.aws.amazon.com/codedeploy/latest/userguide/deployment-steps-ecs.html
+  why: CodeDeploy replaces the tasks of a service.
+- from: aws_service:codedeploy
+  to: aws_sns_topic
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/codedeploy/latest/userguide/monitoring-sns-event-notifications.html
+  why: A trigger sends deployment events to a topic.
+- from: aws_service:codedeploy
+  to: aws_db_instance
+  want: not_assessable
+  url: https://docs.aws.amazon.com/codedeploy/latest/userguide/welcome.html
+  why: The page lists what it deploys to, and a database is not in the list.
+
+# codepipeline
+- from: aws_service:codepipeline
+  to: aws_service:codebuild
+  want: possible
+  url: https://docs.aws.amazon.com/codepipeline/latest/userguide/action-reference-CodeBuild.html
+  why: A pipeline runs builds.
+- from: aws_service:codepipeline
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/codepipeline/latest/userguide/actions-invoke-lambda-function.html
+  why: A pipeline can call a function.
+- from: aws_s3_bucket
+  to: aws_service:codepipeline
+  want: possible
+  url: https://docs.aws.amazon.com/codepipeline/latest/userguide/integrations-action-type.html
+  why: The source of a pipeline can be a bucket.
+- from: aws_lambda_function
+  to: aws_service:codepipeline
+  want: possible
+  url: https://docs.aws.amazon.com/codepipeline/latest/userguide/actions-invoke-lambda-function.html
+  why: The function sends its result back.
+- from: aws_service:codepipeline
+  to: aws_sns_topic
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/codepipeline/latest/userguide/approvals.html
+  why: An approval step tells a topic.
+
+# device farm
+- from: aws_lambda_function
+  to: aws_service:device-farm
+  want: possible
+  url: https://docs.aws.amazon.com/devicefarm/latest/developerguide/api-ref.html
+  why: The page says programs can schedule a run.
+- from: aws_service:codepipeline
+  to: aws_service:device-farm
+  want: possible
+  url: https://docs.aws.amazon.com/devicefarm/latest/developerguide/codepipeline.html
+  why: A pipeline can run the tests.
+- from: aws_service:device-farm
+  to: aws_lb
+  to_with: {load_balancer_type: application}
+  want: possible
+  url: https://docs.aws.amazon.com/devicefarm/latest/developerguide/vpc-eni.html
+  why: The tests call the app they test, also a private one.
+
+# image builder
+- from: aws_lambda_function
+  to: aws_service:ec2-image-builder
+  want: possible
+  url: https://docs.aws.amazon.com/imagebuilder/latest/APIReference/API_StartImagePipelineExecution.html
+  why: Code can start a build.
+- from: aws_service:ec2-image-builder
+  to: aws_sns_topic
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/imagebuilder/latest/userguide/integ-sns.html
+  why: It publishes the state of an image to a topic.
+- from: aws_service:ec2-image-builder
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/imagebuilder/latest/userguide/manage-infra-config.html
+  why: The logs can go to a bucket.
+
+# fault injection service
+- from: aws_lambda_function
+  to: aws_service:fault-injection-service
+  want: possible
+  url: https://docs.aws.amazon.com/fis/latest/userguide/what-is.html
+  why: The page names the SDKs and the HTTPS API.
+- from: aws_service:fault-injection-service
+  to: aws_instance
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/fis/latest/userguide/fis-actions-reference.html
+  why: It can stop, reboot and terminate servers.
+- from: aws_service:fault-injection-service
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/fis/latest/userguide/monitoring-logging.html
+  why: The log of an experiment can go to a bucket.
+- from: aws_service:fault-injection-service
+  to: aws_sqs_queue
+  want: not_assessable
+  url: https://docs.aws.amazon.com/fis/latest/userguide/fis-actions-reference.html
+  why: There is no action for a queue.
+
+# devops agent, which AWS now calls Ops Agent
+- from: aws_lambda_function
+  to: aws_service:devops-agent
+  want: possible
+  url: https://docs.aws.amazon.com/devopsagent/latest/userguide/configuring-integrations-and-knowledge-invoking-devops-agent-through-webhook.html
+  why: Whatever can send an HTTP request can start an investigation.
+- from: aws_service:devops-agent
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/devopsagent/latest/userguide/configuring-integrations-and-knowledge-integrating-devops-agent-into-event-driven-applications-using-amazon-eventbridge-index.html
+  why: It sends events when an investigation changes its state.
+- from: aws_service:devops-agent
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/devopsagent/latest/userguide/configuring-integrations-and-knowledge-vended-logs-and-metrics.html
+  why: The page names Firehose as a place for its logs.
+- from: aws_service:devops-agent
+  to: aws_db_instance
+  want: not_assessable
+  url: https://docs.aws.amazon.com/devopsagent/latest/userguide/about-aws-devops-agent.html
+  why: It looks at resources through AWS APIs. Nothing says that it opens a database connection.
+
+# launch wizard
+- from: aws_lambda_function
+  to: aws_service:launch-wizard
+  want: possible
+  url: https://docs.aws.amazon.com/launchwizard/latest/APIReference/API_CreateDeployment.html
+  why: It has an API that creates deployments.
+- from: aws_service:launch-wizard
+  to: aws_sns_topic
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/launchwizard/latest/userguide/launch-wizard-sql.html
+  why: It can tell a topic the state of a deployment.
+- from: aws_lambda_function
+  to: aws_service:launch-wizard
+  purpose: event
+  want: not_assessable
+  url: https://docs.aws.amazon.com/launchwizard/latest/APIReference/API_CreateDeployment.html
+  why: Its API administers deployments. It takes no events.
+
+# resilience hub
+- from: aws_lambda_function
+  to: aws_service:resilience-hub
+  want: possible
+  url: https://docs.aws.amazon.com/resilience-hub/latest/userguide/using-api.html
+  why: The page says applications can be managed with the API.
+- from: aws_service:resilience-hub
+  to: aws_sns_topic
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/resilience-hub/latest/userguide/enabling-sns-in-arh.html
+  why: It can publish notices to a topic.
+- from: aws_service:resilience-hub
+  to: aws_service:fault-injection-service
+  want: possible
+  url: https://docs.aws.amazon.com/resilience-hub/latest/userguide/next-gen-related-services.html
+  why: Its tests use AWS FIS.
+
+# serverless application repository
+- from: aws_lambda_function
+  to: aws_service:serverless-application-repository
+  want: possible
+  url: https://docs.aws.amazon.com/serverlessrepo/latest/devguide/logging-using-cloudtrail.html
+  why: The page speaks of code calls to its API.
+- from: aws_s3_bucket
+  to: aws_service:serverless-application-repository
+  want: possible
+  url: https://docs.aws.amazon.com/serverlessrepo/latest/devguide/serverlessrepo-how-to-publish.html
+  why: The parts of a published application lie in a bucket that the service reads.
+- from: aws_service:serverless-application-repository
+  to: aws_dynamodb_table
+  want: not_assessable
+  url: https://docs.aws.amazon.com/serverlessrepo/latest/devguide/what-is-serverlessrepo.html
+  why: An application from it may contain a table. The repository itself does not call it.
+
+# service catalog
+- from: aws_lambda_function
+  to: aws_service:service-catalog
+  want: possible
+  url: https://docs.aws.amazon.com/servicecatalog/latest/adminguide/service-catalog-api-overview.html
+  why: The page says programs can use the API instead of the console.
+- from: aws_service:service-catalog
+  to: aws_service:cloudformation
+  want: possible
+  url: https://docs.aws.amazon.com/servicecatalog/latest/adminguide/what-is_concepts.html
+  why: A product is launched as a stack.
+- from: aws_service:service-catalog
+  to: aws_sqs_queue
+  want: possible
+  url: https://docs.aws.amazon.com/servicecatalog/latest/adminguide/external-engine.html
+  why: For products of the EXTERNAL type it sends a message to a queue.
+
+# signer
+- from: aws_lambda_function
+  to: aws_service:signer
+  want: possible
+  url: https://docs.aws.amazon.com/signer/latest/api/API_SignPayload.html
+  why: Code can have a payload signed.
+- from: aws_s3_bucket
+  to: aws_service:signer
+  want: possible
+  url: https://docs.aws.amazon.com/signer/latest/developerguide/s3-source-lambda.html
+  why: The unsigned code is read from a bucket.
+- from: aws_service:signer
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/signer/latest/developerguide/s3-destination-lambda.html
+  why: The signed code goes to a bucket.
+- from: aws_service:signer
+  to: aws_sqs_queue
+  want: not_assessable
+  url: https://docs.aws.amazon.com/signer/latest/developerguide/monitoring-overview.html
+  why: Its events go to EventBridge. Nothing names a queue.
+
+# well-architected tool
+- from: aws_lambda_function
+  to: aws_service:well-architected-tool
+  want: possible
+  url: https://docs.aws.amazon.com/wellarchitected/latest/userguide/logging-using-cloudtrail.html
+  why: The page speaks of code calls to its API.
+- from: aws_service:well-architected-tool
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/wellarchitected/latest/userguide/eventbridge.html
+  why: It sends events when a workload changes.
+- from: aws_service:well-architected-tool
+  to: aws_lambda_function
+  want: not_assessable
+  url: https://docs.aws.amazon.com/wellarchitected/latest/userguide/eventbridge.html
+  why: Only its events can reach a function, through a rule. This arrow does not say it means events.
+
+# Calls that CloudTrail records. For the other services here cloudtrail.yaml says it.
+- from: aws_service:signer
+  to: aws_service:cloudtrail
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/signer/latest/developerguide/Welcome.html
+  why: The page says CloudTrail can record its API calls.
+- from: aws_service:devops-agent
+  to: aws_service:cloudtrail
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/devopsagent/latest/userguide/aws-devops-agent-security.html
+  why: The page says CloudTrail captures all its API calls.
+- from: aws_service:cloud-control-api
+  to: aws_service:cloudtrail
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/cloudcontrolapi/latest/userguide/security.html
+  why: The page says how its activity appears in CloudTrail.

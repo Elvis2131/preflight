@@ -12,5 +12,21 @@
       "value": 99.9,
       "priority": "hard"
     }
+  ],
+  "journeys": [
+    {
+      "id": "request",
+      "name": "API request",
+      "path": [
+        "internet",
+        "aws_route53_record.api",
+        "aws_lb.api",
+        "aws_lambda_function.handler",
+        "aws_dynamodb_table.items"
+      ],
+      "protocol": "tcp",
+      "port": 443,
+      "criticality": "tier2"
+    }
   ]
 }

@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { open, check, done, loadTemplate, select, mode } from "./lib.mjs";
+import { open, check, done, loadTemplate, select, mode, tool } from "./lib.mjs";
 
 // PC-175 against the REAL stack: k6 in a container on the apps' private network driving a real app
 // container that talks to a real Floci. The oversized-pool sample opens a connection per request in
@@ -15,7 +15,7 @@ const control = process.env.STUB_CONTROL;
 if (!control) throw new Error("STUB_CONTROL is not set — run this spec through e2e/run.mjs");
 writeFileSync(control, "ok");
 
-const { page, close } = await open({ initScript: () => { crypto.randomUUID = () => "e2e-load-tests"; } });
+const { page, close } = await open({ id: "e2e-load-tests" });
 await loadTemplate(page, "local-orders-api");
 const closePanel = async () => { if (await page.getByTestId("local-run-close").count()) await page.getByTestId("local-run-close").click(); };
 const linkTo = async (dir) => {
@@ -55,7 +55,7 @@ await mode(page, "analyze");
 await page.getByTestId("code-privacy-grant").click();
 await page.waitForSelector('[data-testid="code-privacy-state"][data-state="on"]');
 await mode(page, "design");
-await page.getByTestId("open-local-run").click();
+await tool(page, "open-local-run");
 await page.getByTestId("local-run-build").click();
 await waitReady();
 check("the oversized-pool sample is built and running", (await page.getByTestId("local-step-connect_apps").getAttribute("data-status")) === "done");
@@ -89,7 +89,7 @@ if (costsAvail) {
 // ---- the control: a sized pool stays within it ---------------------------------------------
 await mode(page, "design");
 await linkTo(SIZED);
-await page.getByTestId("open-local-run").click().catch(() => undefined);
+await tool(page, "open-local-run").catch(() => undefined);
 await page.waitForTimeout(2500); // the edit is sent on after a pause
 await waitReady();
 await analyseAndOpenTest();
@@ -101,7 +101,7 @@ check("the control opened far fewer connections than the seeded app", (await car
 
 // ---- the other shapes, and cancelling, from the environment panel ---------------------------
 await mode(page, "design");
-await page.getByTestId("open-local-run").click().catch(() => undefined);
+await tool(page, "open-local-run").catch(() => undefined);
 const loads = page.getByTestId("local-loads");
 await loads.locator("summary").click();
 const gen = loads.getByTestId("load-tester");

@@ -12,5 +12,8 @@
   ],
   "capacity": {
     "app_node_rps": 500
+  },
+  "node_capacity_rps": {
+    "aws_db_instance.payments": 300
   }
 }

@@ -7,9 +7,11 @@ package core_test
 // real engine change (core/journey_flow.go), not a synthetic stand-in.
 
 import (
+	"reflect"
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 // addParallelAppReplicas extends buildFlowTestIR's own "app" fixture with two more
@@ -31,7 +33,7 @@ func addParallelAppReplicas(ir *core.IR) *core.IR {
 func TestComputeJourneyFlow_ParallelGroup_AllHealthy_FlowsWithAllThreeReached(t *testing.T) {
 	ir := addParallelAppReplicas(buildFlowTestIR(true, true))
 	j := core.DeclaredJourney{ID: "j1", Path: []string{"app|app2|app3", "db"}, Protocol: "tcp", Port: 5432}
-	flow := core.ComputeJourneyFlow(ir, j, nil)
+	flow := openservices.ComputeJourneyFlow(ir, j, nil)
 
 	if !flow.Flows {
 		t.Fatalf("got Flows=false, want true: %+v", flow)
@@ -64,7 +66,7 @@ func TestComputeJourneyFlow_ParallelGroup_OneReplicaKilled_ReroutesToSurvivors(t
 	ir := addParallelAppReplicas(buildFlowTestIR(true, true))
 	j := core.DeclaredJourney{ID: "j1", Path: []string{"app|app2|app3", "db"}, Protocol: "tcp", Port: 5432}
 
-	flow := core.ComputeJourneyFlow(ir, j, map[string]bool{"app": true})
+	flow := openservices.ComputeJourneyFlow(ir, j, map[string]bool{"app": true})
 	if !flow.Flows {
 		t.Fatalf("got Flows=false, want true — 2 of 3 replicas survive: %+v", flow)
 	}
@@ -77,7 +79,7 @@ func TestComputeJourneyFlow_ParallelGroup_AllReplicasKilled_Stops(t *testing.T) 
 	ir := addParallelAppReplicas(buildFlowTestIR(true, true))
 	j := core.DeclaredJourney{ID: "j1", Path: []string{"app|app2|app3", "db"}, Protocol: "tcp", Port: 5432}
 
-	flow := core.ComputeJourneyFlow(ir, j, map[string]bool{"app": true, "app2": true, "app3": true})
+	flow := openservices.ComputeJourneyFlow(ir, j, map[string]bool{"app": true, "app2": true, "app3": true})
 	if flow.Flows {
 		t.Fatal("got Flows=true, want false — every parallel member is killed")
 	}
@@ -89,13 +91,13 @@ func TestComputeJourneyFlow_ParallelGroup_AllReplicasKilled_Stops(t *testing.T) 
 func TestComputeJourneyFlow_ParallelGroup_DeterministicAcrossRuns(t *testing.T) {
 	ir := addParallelAppReplicas(buildFlowTestIR(true, true))
 	j := core.DeclaredJourney{ID: "j1", Path: []string{"app3|app|app2", "db"}, Protocol: "tcp", Port: 5432} // declared out of alphabetical order
-	first := core.ComputeJourneyFlow(ir, j, nil)
-	second := core.ComputeJourneyFlow(ir, j, nil)
+	first := openservices.ComputeJourneyFlow(ir, j, nil)
+	second := openservices.ComputeJourneyFlow(ir, j, nil)
 	if len(first.Hops) != len(second.Hops) {
 		t.Fatalf("hop count differs between runs: %d vs %d", len(first.Hops), len(second.Hops))
 	}
 	for i := range first.Hops {
-		if first.Hops[i] != second.Hops[i] {
+		if !reflect.DeepEqual(first.Hops[i], second.Hops[i]) {
 			t.Fatalf("hop %d differs between runs: %+v vs %+v (NFR-1 violation)", i, first.Hops[i], second.Hops[i])
 		}
 	}
@@ -109,7 +111,7 @@ func TestComputeJourneyFlow_ParallelGroup_DeterministicAcrossRuns(t *testing.T) 
 func TestComputeJourneyFlow_SingletonPath_Unaffected(t *testing.T) {
 	ir := buildFlowTestIR(true, true)
 	j := core.DeclaredJourney{ID: "j1", Path: []string{"app", "db"}, Protocol: "tcp", Port: 5432}
-	flow := core.ComputeJourneyFlow(ir, j, nil)
+	flow := openservices.ComputeJourneyFlow(ir, j, nil)
 	if !flow.Flows || len(flow.Hops) != 1 || flow.Hops[0].From != "app" || flow.Hops[0].To != "db" || !flow.Hops[0].Allowed {
 		t.Fatalf("got %+v, want a single allowed app->db hop", flow)
 	}

@@ -161,13 +161,11 @@ func TestPlacement_ViolationsCiteSourceAndAreDeterministic(t *testing.T) {
 	}
 }
 
-const defaultNACLDoc = "https://docs.aws.amazon.com/vpc/latest/userguide/default-network-acl.html"
-
 func TestPlacement_DefaultNACLBelongsToOneVPC_001(t *testing.T) {
 	spec := harness.Verify(t, harness.Spec{
 		ID:            "PLACE-DEFAULT-NACL-ONE-VPC-001",
 		Rule:          "A VPC automatically comes with a default network ACL, so a default network ACL belongs to exactly one VPC.",
-		Source:        defaultNACLDoc,
+		Source:        "https://docs.aws.amazon.com/vpc/latest/userguide/default-network-acl.html",
 		Scenario:      "A default network ACL drawn inside no VPC, inside one VPC, and inside two VPCs.",
 		Configuration: "d-none (no contained_in), d-one (in vpc1), d-two (in vpc1 and vpc2)",
 		Request:       "ValidateCanvasPlacement over the document.",
@@ -192,7 +190,7 @@ func TestPlacement_VPCHasOneDefaultNACL_001(t *testing.T) {
 	spec := harness.Verify(t, harness.Spec{
 		ID:            "PLACE-DEFAULT-NACL-ONE-PER-VPC-001",
 		Rule:          "A VPC automatically comes with a default network ACL (singular), so two default network ACLs declared for one VPC leave no way to know which one its unassociated subnets use.",
-		Source:        defaultNACLDoc,
+		Source:        "https://docs.aws.amazon.com/vpc/latest/userguide/default-network-acl.html",
 		Scenario:      "Two default network ACLs in one VPC, and one each in another.",
 		Configuration: "da and db in vpc1; dc in vpc2",
 		Request:       "ValidateCanvasPlacement over the document.",

@@ -331,7 +331,7 @@ func (g *Gate) applyToFloci(ctx context.Context, files map[string][]byte, o Opti
 	switch code {
 	case locallab.CodeApplyFailed, locallab.CodeInitFailed:
 		g.end(i, Failed, detail, time.Since(began))
-	case locallab.CodeInputsMissing, locallab.CodeStaticCheckFailed, locallab.CodeFlociUnavailable, locallab.CodeGuardRefused:
+	case locallab.CodeTofuMissing, locallab.CodeInputsMissing, locallab.CodeStaticCheckFailed, locallab.CodeFlociUnavailable, locallab.CodeGuardRefused:
 		g.end(i, NotVerified, "This design could not be applied to a local AWS here: "+detail, time.Since(began))
 	default:
 		g.end(i, NotVerified, "The apply to a local AWS did not complete: "+detail, time.Since(began))

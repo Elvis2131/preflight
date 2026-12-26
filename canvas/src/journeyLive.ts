@@ -15,9 +15,9 @@ export const VERDICT_LABEL: Record<HopComparison["verdict"], string> = {
 };
 
 export function staticLabel(h: HopComparison): string {
-  if (!h.static.evaluated) return "Not evaluated";
-  if (h.static.notAssessable) return "Could not be decided";
-  return h.static.allowed ? "Flows" : "Blocked";
+  if (!h.static.evaluated) return "Not checked";
+  if (h.static.notAssessable) return "Couldn't check";
+  return h.static.allowed ? "Gets through" : "Blocked";
 }
 
 export function timing(ms: number | undefined): string {

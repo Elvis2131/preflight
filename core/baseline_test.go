@@ -13,6 +13,7 @@ import (
 	"preflight/ingest"
 
 	awsprovider "preflight/providers/aws"
+	"preflight/tests/openservices"
 )
 
 func rung3Design(t *testing.T) (*core.IR, core.Workload) {
@@ -33,7 +34,7 @@ func rung3Design(t *testing.T) (*core.IR, core.Workload) {
 }
 
 func loseWebA(ir *core.IR, w core.Workload) core.SimulateResponse {
-	return core.Simulate(ir, w, []core.Fault{{Type: "node_loss", Target: "aws_instance.web_a"}}, core.NewProvenance(core.KindDerived, "test"))
+	return openservices.Simulate(ir, w, []core.Fault{{Type: "node_loss", Target: "aws_instance.web_a"}}, core.NewProvenance(core.KindDerived, "test"))
 }
 
 func baselineOf(t *testing.T, r core.SimulateResponse, id string) core.JourneyBaseline {
@@ -76,13 +77,13 @@ func TestBaseline_BrokenBaseline_IsNeverCountedAsSurvived(t *testing.T) {
 	}
 	r := loseWebA(ir, w)
 	b := baselineOf(t, r, "via-b")
-	if b.Status != core.BaselineAlreadyBlocked || b.BaselineBlockedAt != "aws_lb.main" || !strings.Contains(b.BaselineReason, "sg_dest_ingress") {
+	if b.Status != core.BaselineAlreadyBlocked || b.BaselineBlockedAt != "aws_lb.main" || !strings.Contains(b.BaselineReason, "no inbound security group rule allows it") {
 		t.Fatalf("via-b = %+v, want already_blocked at aws_lb.main (sg_dest_ingress)", b)
 	}
 	if r.Baseline.Summary.Value != core.BaselineSomeDeclaredJourneysBlocked {
 		t.Errorf("summary = %+v", r.Baseline.Summary)
 	}
-	if r.Verdict.State != core.AssessmentStateNotAssessable || !strings.Contains(r.Verdict.Reason, `journey "via-b" was already blocked`) {
+	if r.Verdict.State != core.AssessmentStateNotAssessable || !strings.Contains(r.Verdict.Reason, `journey "via-b" did not work before the fault`) {
 		t.Errorf("the headline must not say unaffected for a design that never carried the journey: %+v", r.Verdict)
 	}
 	// Structural facts stay available on a design that does not work yet.
@@ -112,10 +113,10 @@ func TestBaseline_NoJourneysDeclared_SaysNothingWasValidated(t *testing.T) {
 func TestBaseline_UndecidableHop_IsNotAssessableNotBlocked(t *testing.T) {
 	ir := realGoldenIR(t)
 	w := loadGoldenWorkload(t)
-	r := core.Simulate(ir, w, []core.Fault{{Type: "node_loss", Target: "aws_eks_cluster.payments"}}, core.NewProvenance(core.KindDerived, "test"))
+	r := openservices.Simulate(ir, w, []core.Fault{{Type: "node_loss", Target: "aws_eks_cluster.payments"}}, core.NewProvenance(core.KindDerived, "test"))
 	s := baselineOf(t, r, "settlement")
-	if s.Status != core.BaselineNotAssessable || !strings.Contains(s.BaselineReason, "no resolvable effective route table") {
-		t.Errorf("settlement = %+v, want not_assessable (no resolvable route table), not already_blocked", s)
+	if s.Status != core.BaselineNotAssessable || !strings.Contains(s.BaselineReason, "is not placed in a subnet") {
+		t.Errorf("settlement = %+v, want not_assessable (a queue is not in a subnet), not already_blocked", s)
 	}
 }
 

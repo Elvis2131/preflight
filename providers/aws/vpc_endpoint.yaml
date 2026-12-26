@@ -1,0 +1,68 @@
+# VPC endpoint -> network_boundary: a private way from a VPC to one AWS service, without an internet or NAT gateway
+# (ADR-012). Its subnets, security groups, VPC and route tables are ordinary references, so they become edges like any
+# other. An endpoint for somebody else's service (PrivateLink) keeps its node, and no call is decided by it.
+resource_type: aws_vpc_endpoint
+node_type: network_boundary
+network_role: service_endpoint
+capability_level: NETWORK_BEHAVIOR
+
+# PC-178: a level is something a probe saw, and no probe has seen this one.
+local_coverage_unprobed: >-
+  No probe for it has run against the pinned Floci. Write one, run it, and replace this with the level it records.
+
+# The attribute meanings are the Terraform AWS provider's, "aws_vpc_endpoint" (registry.terraform.io, fetched
+# 2026-12-25). service_name: "For AWS services the service name is usually in the form
+# `com.amazonaws.<region>.<service>`". vpc_endpoint_type: "Defaults to `Gateway`". private_dns_enabled: "Defaults to
+# `false`". private_dns_only_for_inbound_resolver_endpoint: "Traffic originating from the VPC is routed to the gateway
+# endpoint, while traffic originating from on-premises is routed to the interface endpoint. Defaults to `false`."
+# policy: "Defaults to full access." service_region: "If specified, the VPC endpoint will connect to the service in the
+# provided region."
+service_endpoint:
+  service:
+    attribute: service_name
+    label: service the endpoint is for
+    prefix: com.amazonaws.
+  kind:
+    attribute: vpc_endpoint_type
+    label: endpoint type
+    values: {Gateway: route, Interface: address}
+    default: Gateway
+  usual_name:
+    attribute: private_dns_enabled
+    label: private DNS names
+    default: false
+    outside_only: dns_options.private_dns_only_for_inbound_resolver_endpoint
+    # What Terraform leaves out it does not send, and then AWS decides. Its page on S3 says: "If you don't specify a
+    # value for PrivateDnsOnlyForInboundResolverEndpoint, it will default to true. However, before your VPC applies your
+    # settings, it performs a check to make sure that you have a gateway endpoint present in the VPC." (docs.aws.amazon.com/
+    # AmazonS3/latest/userguide/privatelink-interface-endpoints.html, fetched 2026-12-26). The provider sends the setting
+    # as false when the block is there and leaves it out (internal/service/ec2/vpc_endpoint.go, read 2026-12-26).
+    outside_only_unless_stated: [s3]
+  other_region: service_region
+  policy: policy
+  policy_resource: {type: aws_vpc_endpoint_policy, endpoint: vpc_endpoint_id, policy: policy}
+  made_with: {security_group: aws_security_group, route_table: aws_route_table}
+  citation: >-
+    AWS PrivateLink Guide, "Access AWS services through AWS PrivateLink": "With private DNS, you can continue to make
+    requests to a service using the DNS name for its public endpoint, while leveraging private connectivity through the
+    interface VPC endpoint." docs.aws.amazon.com/vpc/latest/privatelink/privatelink-access-aws-services.html
+    (fetched 2026-12-25).
+
+unresolved_matters:
+  - attribute: vpc_id
+    affects: placement
+  - attribute: subnet_ids
+    affects: placement
+  - attribute: security_group_ids
+    affects: security_groups
+  - attribute: route_table_ids
+    affects: service_endpoint
+  - attribute: vpc_endpoint_type
+    affects: service_endpoint
+    value: true
+  - attribute: private_dns_enabled
+    affects: service_endpoint
+    value: true
+  - attribute: dns_options.private_dns_only_for_inbound_resolver_endpoint
+    affects: service_endpoint
+    value: true

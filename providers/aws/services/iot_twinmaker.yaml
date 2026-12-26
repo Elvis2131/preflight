@@ -1,0 +1,117 @@
+# AWS IoT TwinMaker: digital twins of buildings and plants. It keeps the model and fetches the measurements from where they
+# are. Video comes from Kinesis Video Streams, which nobody has reviewed yet.
+id: aws_service:iot-twinmaker
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/iot-twinmaker/latest/guide/what-is-twinmaker.html
+      quote: AWS IoT TwinMaker is an AWS IoT service that you can use to build operational digital twins of physical and digital systems.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to read the workspace.
+    sources:
+      - url: https://docs.aws.amazon.com/iot-twinmaker/latest/apireference/API_GetPropertyValue.html
+        quote: Gets the property values for a component, component type, entity, or workspace.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/iot-twinmaker/latest/guide/logging-using-cloudtrail.html
+        quote: The calls captured include calls from the AWS IoT TwinMaker console and code calls to the AWS IoT TwinMaker API operations.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: connector_function
+    summary: TwinMaker calls a Lambda function that fetches data from another store.
+    to: [{service: aws_lambda_function, when: any}]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Write the function to the connector interface of TwinMaker, and let the workspace role call it.
+    sources:
+      - url: https://docs.aws.amazon.com/iot-twinmaker/latest/guide/data-connector-interface.html
+        quote: you must implement AWS Lambda connectors with the AWS IoT TwinMaker data connector interface so that AWS IoT TwinMaker can invoke your connector when necessary.
+        checked: 2026-12-25
+
+  - mechanism: sitewise_connector
+    summary: TwinMaker reads models and measurements from SiteWise.
+    from: [aws_service:iot-sitewise]
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Let the workspace role read SiteWise.
+    sources:
+      - url: https://docs.aws.amazon.com/iot-twinmaker/latest/guide/data-connector-interface.html
+        quote: Currently, AWS IoT TwinMaker supports first-party connectors for AWS IoT SiteWise.
+        checked: 2026-12-25
+
+  - mechanism: sitewise_request
+    summary: TwinMaker asks SiteWise for models and measurements.
+    to: [aws_service:iot-sitewise]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Let the workspace role read SiteWise.
+    sources:
+      - url: https://docs.aws.amazon.com/iot-twinmaker/latest/guide/data-connector-interface.html
+        quote: Currently, AWS IoT TwinMaker supports first-party connectors for AWS IoT SiteWise.
+        checked: 2026-12-25
+
+  - mechanism: athena_connector
+    summary: TwinMaker reads tables through Athena.
+    from: [aws_service:athena]
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Let the workspace role use Athena.
+    sources:
+      - url: https://docs.aws.amazon.com/iot-twinmaker/latest/guide/athena-tabular-data-connector.html
+        quote: With the Athena tabular data connector, you can access and use your Athena data stores in AWS IoT TwinMaker.
+        checked: 2026-12-25
+
+  - mechanism: athena_request
+    summary: TwinMaker asks for tables through Athena.
+    to: [aws_service:athena]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Let the workspace role use Athena.
+    sources:
+      - url: https://docs.aws.amazon.com/iot-twinmaker/latest/guide/athena-tabular-data-connector.html
+        quote: With the Athena tabular data connector, you can access and use your Athena data stores in AWS IoT TwinMaker.
+        checked: 2026-12-25
+
+  - mechanism: workspace_bucket
+    summary: A workspace keeps its scenes and models in a bucket.
+    to: [aws_s3_bucket]
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Each workspace needs a bucket of its own.
+    sources:
+      - url: https://docs.aws.amazon.com/iot-twinmaker/latest/guide/twinmaker-gs-workspace.html
+        quote: This option creates an Amazon S3 bucket where AWS IoT TwinMaker stores information and resources related to the workspace.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to TwinMaker.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/iot-twinmaker/latest/guide/logging-using-cloudtrail.html
+        quote: CloudTrail captures API calls for AWS IoT TwinMaker as events.
+        checked: 2026-12-25

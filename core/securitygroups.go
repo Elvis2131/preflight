@@ -29,23 +29,15 @@ func EvaluateConnection(initiator, responder SGProfile, initiatorCIDR, responder
 // core/routing.go's EffectiveRouteTableID already established (a node's ROLE is found
 // by what it structurally IS in the graph, never by a provider-specific ID check).
 func SecurityGroupProfile(nodes []Node, edges []Edge, resourceID string) SGProfile {
-	byID := map[string]Node{}
-	for _, n := range nodes {
-		byID[n.ID] = n
-	}
-
 	var sgIDs []string
 	var unresolved []string
-	if self, ok := byID[resourceID]; ok {
+	if self, ok := nodeIn(nodes, resourceID); ok {
 		for _, u := range UnresolvedInputs(self, AffectsSecurityGroups) {
 			unresolved = append(unresolved, resourceID+": "+u)
 		}
 	}
-	for _, e := range edges {
-		if e.Type != EdgeTypeDependsOn || e.From != resourceID {
-			continue
-		}
-		if n, ok := byID[e.To]; ok {
+	for e := range outgoing(edges, EdgeTypeDependsOn, resourceID) {
+		if n, ok := nodeIn(nodes, e.To); ok {
 			_, hasRules := n.RawAttributes["security_group_rules"]
 			if hasRules || len(UnresolvedInputs(n, AffectsSGRules)) > 0 {
 				sgIDs = append(sgIDs, n.ID)
@@ -55,40 +47,16 @@ func SecurityGroupProfile(nodes []Node, edges []Edge, resourceID string) SGProfi
 
 	profile := SGProfile{SGIDs: sgIDs, Unresolved: unresolved}
 	for _, sgID := range sgIDs {
-		node := byID[sgID]
-		for _, u := range UnresolvedInputs(node, AffectsSGRules) {
-			profile.Unresolved = append(profile.Unresolved, sgID+": "+u)
+		node, _ := nodeIn(nodes, sgID)
+		rules, problems := readSGRules(node.RawAttributes["security_group_rules"])
+		profile.Rules = append(profile.Rules, rules...)
+		// What could not be read in the files is the reason, not what the rule then lacks.
+		if unread := UnresolvedInputs(node, AffectsSGRules); len(unread) > 0 {
+			problems = unread
 		}
-		for _, raw := range rawRuleMaps(node.RawAttributes["security_group_rules"]) {
-			profile.Rules = append(profile.Rules, toSGRule(raw))
+		for _, p := range problems {
+			profile.Unresolved = append(profile.Unresolved, sgID+": "+p)
 		}
 	}
 	return profile
-}
-
-func toSGRule(raw map[string]any) SGRule {
-	rule := SGRule{}
-	rule.Direction, _ = raw["direction"].(string)
-	rule.Protocol, _ = raw["protocol"].(string)
-	if v, ok := raw["from_port"].(float64); ok {
-		rule.FromPort = int(v)
-	} else if v, ok := raw["from_port"].(int); ok {
-		rule.FromPort = v
-	}
-	if v, ok := raw["to_port"].(float64); ok {
-		rule.ToPort = int(v)
-	} else if v, ok := raw["to_port"].(int); ok {
-		rule.ToPort = v
-	}
-	if cidrs, ok := raw["cidr_blocks"].([]any); ok {
-		for _, c := range cidrs {
-			if s, ok := c.(string); ok {
-				rule.CIDRs = append(rule.CIDRs, s)
-			}
-		}
-	} else if cidrs, ok := raw["cidr_blocks"].([]string); ok {
-		rule.CIDRs = cidrs
-	}
-	rule.SourceSG, _ = raw["source_security_group"].(string)
-	return rule
 }

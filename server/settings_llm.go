@@ -78,7 +78,7 @@ func llmView(st LLMSettings) LLMSettingsView {
 	}
 	switch kind {
 	case llmendpoint.KindNVIDIA:
-		v.Notes = append(v.Notes, "Uses the default provider's key, held by the reason worker and sent only to that provider.")
+		v.Notes = append(v.Notes, "Uses the default provider's key, held by the AI service and sent only to that provider.")
 	case llmendpoint.KindLocal:
 		v.Notes = append(v.Notes, "On this machine: code snippets and findings sent for analysis do not leave it.")
 	case llmendpoint.KindCustom:
@@ -114,26 +114,26 @@ type LLMCheck struct {
 
 func (s *Store) checkLLM(ctx context.Context) (LLMCheck, error) {
 	if s.reasonWorker == nil {
-		return LLMCheck{}, newAPIError(http.StatusServiceUnavailable, "reason_worker_unavailable", "server: no reason worker is configured (PREFLIGHT_REASOND_URL), so the endpoint cannot be tested")
+		return LLMCheck{}, newAPIError(http.StatusServiceUnavailable, "reason_worker_unavailable", "server: no AI service is configured (PREFLIGHT_REASOND_URL), so the endpoint cannot be tested")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.reasonWorker.url+"/v1/llm/check", bytes.NewReader([]byte("{}")))
 	if err != nil {
-		return LLMCheck{}, newAPIError(http.StatusServiceUnavailable, "reason_worker_unavailable", "server: the reason worker address is not valid")
+		return LLMCheck{}, newAPIError(http.StatusServiceUnavailable, "reason_worker_unavailable", "server: the AI service address is not valid")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	resp, err := s.reasonWorker.client.Do(req.WithContext(ctx))
 	if err != nil {
-		return LLMCheck{}, newAPIError(http.StatusServiceUnavailable, "reason_worker_unavailable", "server: the reason worker is not reachable")
+		return LLMCheck{}, newAPIError(http.StatusServiceUnavailable, "reason_worker_unavailable", "server: the AI service can't be reached")
 	}
 	defer resp.Body.Close()
 	var out LLMCheck
 	if json.NewDecoder(resp.Body).Decode(&out) != nil {
-		return LLMCheck{}, newAPIError(http.StatusBadGateway, "reason_worker_error", "server: the reason worker did not give a usable answer")
+		return LLMCheck{}, newAPIError(http.StatusBadGateway, "reason_worker_error", "server: the AI service did not give a usable answer")
 	}
 	if resp.StatusCode == http.StatusBadRequest {
-		out = LLMCheck{OK: false, Message: "The reason worker refused this endpoint setting."}
+		out = LLMCheck{OK: false, Message: "The AI service refused this endpoint setting."}
 	}
 	return out, nil
 }

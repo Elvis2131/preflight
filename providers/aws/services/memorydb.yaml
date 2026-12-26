@@ -1,0 +1,238 @@
+# Amazon MemoryDB. Unlike ElastiCache it has no log delivery and no online migration.
+id: aws_memorydb_cluster
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/memorydb/latest/devguide/what-is-memorydb.html
+      quote: Amazon MemoryDB is a durable, in-memory database service that delivers ultra-fast performance.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: tcp
+    except: [memorydb_needs_a_function_in_the_vpc]
+    conditions:
+      - The cluster's security group must let the caller in, and the caller must be able to reach the cluster's VPC.
+    default_port:
+      number: 6379
+      sources:
+        - url: https://docs.aws.amazon.com/memorydb/latest/devguide/accessing-memorydb.html
+          quote: The default port for both Valkey and Redis OSS is 6379.
+          checked: 2026-12-25
+    sources:
+      - url: https://docs.aws.amazon.com/memorydb/latest/devguide/accessing-memorydb.html
+        quote: You can access your MemoryDB node from an Amazon EC2 instance in the same Amazon VPC.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/memorydb/latest/APIReference/API_CreateCluster.html
+        quote: Creates a cluster. All nodes in the cluster run the same protocol-compliant engine software.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: snapshot_export
+    summary: MemoryDB copies a snapshot to an S3 bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export, replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The file is a copy of the data at one moment. It is not kept up to date.
+      - The bucket must be in the same Region and let MemoryDB write to it.
+      - Clusters with data tiering cannot do this.
+    sources:
+      - url: https://docs.aws.amazon.com/memorydb/latest/devguide/snapshots-exporting.html
+        quote: MemoryDB supports exporting your MemoryDB snapshot to an Amazon Simple Storage Service (Amazon S3) bucket
+        checked: 2026-12-25
+
+  - mechanism: seeded_from_file
+    summary: MemoryDB fills a new cluster from a snapshot file in an S3 bucket.
+    from: [aws_s3_bucket]
+    purpose: [log_or_export, replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - This creates a new cluster. It cannot add to an existing one.
+      - The file must be in a bucket that MemoryDB may read.
+      - This is a copy of the data at one moment. It is not kept up to date.
+    sources:
+      - url: https://docs.aws.amazon.com/memorydb/latest/devguide/snapshots-restoring.html
+        quote: The .rdb files must be put in S3 to perform the restore.
+        checked: 2026-12-25
+
+  - mechanism: restored_from_snapshot
+    summary: MemoryDB fills a new cluster from a snapshot of a MemoryDB cluster or an ElastiCache cache.
+    from:
+      - aws_memorydb_cluster
+      - {service: aws_elasticache_replication_group, when: any}
+    maybe_also:
+      - {service: aws_elasticache_serverless_cache, when: any}
+    purpose: [log_or_export, replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - This creates a new cluster. It cannot add to an existing one.
+      - The file must be in a bucket that MemoryDB may read.
+      - This is a copy of the data at one moment. It is not kept up to date.
+    sources:
+      - url: https://docs.aws.amazon.com/memorydb/latest/devguide/snapshots-restoring.html
+        quote: You can restore the data from a MemoryDB or ElastiCache (Redis OSS) .rdb snapshot file to a new cluster at any time.
+        checked: 2026-12-25
+
+  - mechanism: multi_region
+    summary: The clusters of a Multi-Region cluster copy their changes to each other.
+    to: [aws_memorydb_cluster]
+    purpose: [replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Both ends must run Valkey, be in different Regions and belong to the same Multi-Region cluster.
+    sources:
+      - url: https://docs.aws.amazon.com/memorydb/latest/devguide/multi-region.prereq.html
+        quote: you will be able to automatically replicate MemoryDB cluster data between up to five AWS Regions
+        checked: 2026-12-25
+
+  - mechanism: cluster_event_topic
+    summary: MemoryDB publishes events about the cluster to an SNS topic.
+    to: [aws_sns_topic]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The topic must be in the same account, and it must not be encrypted.
+      - These are events about the cluster, not changes to its data.
+    sources:
+      - url: https://docs.aws.amazon.com/memorydb/latest/devguide/monitoring-events.html
+        quote: When significant events happen for a cluster, MemoryDB sends notification to a specific Amazon SNS topic.
+        checked: 2026-12-25
+
+  - mechanism: api_call_events
+    summary: Calls that administer the cluster reach EventBridge through CloudTrail.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on a CloudTrail trail.
+      - These are calls such as creating a cluster. Events like a failover go to an SNS topic instead.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-memorydb.html
+        quote: MemoryDB sends service events to EventBridge via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: cluster_metrics
+    summary: MemoryDB sends metrics about the cluster to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/memorydb/latest/devguide/monitoring-cloudwatch.html
+        quote: You can monitor MemoryDB using CloudWatch, which collects raw data and processes it into readable, near real-time metrics.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: MemoryDB uses a KMS key to encrypt what it keeps on disk.
+    to: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose your own key when you create the cluster, or let the service manage one.
+    sources:
+      - url: https://docs.aws.amazon.com/memorydb/latest/devguide/at-rest-encryption.html
+        quote: MemoryDB allows you to integrate with AWS KMS.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls that administer the cluster.
+    to: ["aws_service:cloudtrail"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/memorydb/latest/devguide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for MemoryDB as events
+        checked: 2026-12-25
+
+not_supported:
+  - mechanism: memorydb_needs_a_function_in_the_vpc
+    statement: A Lambda function that is not attached to your VPC cannot reach a MemoryDB cluster.
+    from: [{service: aws_lambda_function, when: {vpc_attached: ["false"]}}]
+    purpose: [request, event, log_or_export]
+    fix: Attach the function to the cluster's VPC.
+    sources:
+      - url: https://docs.aws.amazon.com/memorydb/latest/devguide/accessing-memorydb.html
+        quote: Opening up the MemoryDB cluster to 0.0.0.0/0 does not expose the cluster to the Internet because it has no public IP address and therefore cannot be accessed from outside the VPC
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/lambda/latest/dg/configuration-vpc-internet.html
+        quote: By default, Lambda functions run in a Lambda-managed VPC that has internet access.
+        checked: 2026-12-25
+
+outbound_survey:
+  checked: 2026-12-25
+  fix: Put a function or application between them that reads the cluster.
+  covers:
+    requests:
+      found: [encryption_key]
+      sources:
+        - url: https://docs.aws.amazon.com/memorydb/latest/devguide/restrictedcommands.html
+          quote: To deliver a managed service experience, MemoryDB restricts access to certain commands that require advanced privileges.
+          checked: 2026-12-25
+        - url: https://docs.aws.amazon.com/memorydb/latest/devguide/managing-memorydb.html
+          quote: In this section, you can find details about how to manage the various components of your MemoryDB implementation.
+          checked: 2026-12-25
+    logs:
+      found: [cluster_metrics, api_call_audit]
+      sources:
+        - url: https://docs.aws.amazon.com/memorydb/latest/devguide/monitoring-overview.html
+          quote: AWS provides the following monitoring tools to watch MemoryDB, report when something is wrong, and take automatic actions when appropriate
+          checked: 2026-12-25
+    events:
+      found: [api_call_events]
+      sources:
+        - url: https://docs.aws.amazon.com/memorydb/latest/devguide/monitoring-events.html
+          quote: By monitoring for key events, you can know the current state of your clusters
+          checked: 2026-12-25
+    notifications:
+      found: [cluster_event_topic]
+      sources:
+        - url: https://docs.aws.amazon.com/memorydb/latest/devguide/memorydbsns.html
+          quote: MemoryDB can publish messages using Amazon Simple Notification Service (SNS) when significant events happen on a cluster.
+          checked: 2026-12-25
+    backup_export:
+      found: [snapshot_export]
+      sources:
+        - url: https://docs.aws.amazon.com/memorydb/latest/devguide/snapshots.html
+          quote: With MemoryDB, you can manage snapshots using the AWS Management Console, the AWS Command Line Interface (AWS CLI), and the MemoryDB API.
+          checked: 2026-12-25
+        # The list of what AWS Backup protects does not have MemoryDB.
+        - url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+          quote: The following are AWS resources and third-party applications that you can back up and restore using AWS Backup
+          checked: 2026-12-25
+    ml:
+      found: []
+      sources:
+        - url: https://docs.aws.amazon.com/memorydb/latest/devguide/vector-search.html
+          quote: Vector search can be used in conjunction with existing MemoryDB functionality.
+          checked: 2026-12-25
+    replication:
+      found: [multi_region, snapshot_export]
+      sources:
+        - url: https://docs.aws.amazon.com/memorydb/latest/devguide/multi-region.html
+          quote: It offers active-active replication so you can serve reads and writes locally from the Regions closest to your customers
+          checked: 2026-12-25
+
+inbound_survey:
+  checked: 2026-12-25
+  found: [seeded_from_file, restored_from_snapshot]
+  sources:
+    - url: https://docs.aws.amazon.com/memorydb/latest/devguide/snapshots-seeding-redis.html
+      quote: When you create a new MemoryDB cluster, you can seed it with data from a Valkey or Redis OSS .rdb snapshot file.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/memorydb/latest/devguide/multi-region.prereq.html
+      quote: You can choose to restore any MemoryDB or Redis OSS/Valkey RDB format backups.
+      checked: 2026-12-25

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 func testWorkloadWithRegion(region string) core.Workload {
@@ -57,7 +58,7 @@ func TestSimulate_RegionLoss_MatchingRegion_KillsEverything(t *testing.T) {
 	workload := testWorkloadWithRegion("eu-west-1")
 	prov := core.NewProvenance(core.KindDerived, "test")
 
-	resp := core.Simulate(ir, workload, []core.Fault{{Type: "region_loss", Target: "eu-west-1"}}, prov)
+	resp := openservices.Simulate(ir, workload, []core.Fault{{Type: "region_loss", Target: "eu-west-1"}}, prov)
 
 	if resp.Verdict.Value != "total_outage" {
 		t.Errorf("Verdict.Value = %v, want total_outage", resp.Verdict.Value)
@@ -82,7 +83,7 @@ func TestSimulate_RegionLoss_NonMatchingRegion_IsNotAssessable(t *testing.T) {
 	workload := testWorkloadWithRegion("eu-west-1")
 	prov := core.NewProvenance(core.KindDerived, "test")
 
-	resp := core.Simulate(ir, workload, []core.Fault{{Type: "region_loss", Target: "us-east-1"}}, prov)
+	resp := openservices.Simulate(ir, workload, []core.Fault{{Type: "region_loss", Target: "us-east-1"}}, prov)
 
 	if resp.Verdict.State != core.AssessmentStateNotAssessable {
 		t.Errorf("Verdict.State = %q, want not_assessable — this workload never declared us-east-1", resp.Verdict.State)
@@ -100,7 +101,7 @@ func TestSimulate_RegionLoss_MultiRegionWorkload_IsNotAssessable(t *testing.T) {
 	}
 	prov := core.NewProvenance(core.KindDerived, "test")
 
-	resp := core.Simulate(ir, workload, []core.Fault{{Type: "region_loss", Target: "eu-west-1"}}, prov)
+	resp := openservices.Simulate(ir, workload, []core.Fault{{Type: "region_loss", Target: "eu-west-1"}}, prov)
 
 	if resp.Verdict.State != core.AssessmentStateNotAssessable {
 		t.Errorf("Verdict.State = %q, want not_assessable — a partial regional kill against a multi-region workload cannot be honestly computed (no per-node region attribute)", resp.Verdict.State)
@@ -118,7 +119,7 @@ func TestSimulate_NoFaults_SeveredPathsAndJourneysAreNeverJSONNull(t *testing.T)
 	workload := testWorkloadWithRegion("eu-west-1")
 	prov := core.NewProvenance(core.KindDerived, "test")
 
-	resp := core.Simulate(ir, workload, nil, prov)
+	resp := openservices.Simulate(ir, workload, nil, prov)
 
 	buf, err := json.Marshal(resp)
 	if err != nil {
@@ -157,7 +158,7 @@ func TestSimulate_NodeLoss_KillsOnlyTheNamedNode(t *testing.T) {
 	workload := testWorkloadWithRegion("eu-west-1")
 	prov := core.NewProvenance(core.KindDerived, "test")
 
-	resp := core.Simulate(ir, workload, []core.Fault{{Type: "node_loss", Target: "compute.a"}}, prov)
+	resp := openservices.Simulate(ir, workload, []core.Fault{{Type: "node_loss", Target: "compute.a"}}, prov)
 
 	if resp.Verdict.Value != "degraded" {
 		t.Errorf("Verdict.Value = %v, want degraded (one of two paths severed)", resp.Verdict.Value)
@@ -188,7 +189,7 @@ func TestSimulate_NodeLoss_UnknownTarget_IsNotAssessable(t *testing.T) {
 	workload := testWorkloadWithRegion("eu-west-1")
 	prov := core.NewProvenance(core.KindDerived, "test")
 
-	resp := core.Simulate(ir, workload, []core.Fault{{Type: "node_loss", Target: "compute.nonexistent"}}, prov)
+	resp := openservices.Simulate(ir, workload, []core.Fault{{Type: "node_loss", Target: "compute.nonexistent"}}, prov)
 
 	if resp.Verdict.State != core.AssessmentStateNotAssessable {
 		t.Errorf("Verdict.State = %q, want not_assessable — target node doesn't exist in this IR", resp.Verdict.State)
@@ -203,7 +204,7 @@ func TestSimulate_UnknownFaultType_IsNotAssessable(t *testing.T) {
 	workload := testWorkloadWithRegion("eu-west-1")
 	prov := core.NewProvenance(core.KindDerived, "test")
 
-	resp := core.Simulate(ir, workload, []core.Fault{{Type: "az_loss", Target: "eu-west-1a"}}, prov)
+	resp := openservices.Simulate(ir, workload, []core.Fault{{Type: "az_loss", Target: "eu-west-1a"}}, prov)
 
 	if resp.Verdict.State != core.AssessmentStateNotAssessable {
 		t.Errorf("Verdict.State = %q, want not_assessable — only region_loss is implemented in this version", resp.Verdict.State)
@@ -225,7 +226,7 @@ func TestSimulate_NoFaults_Unaffected(t *testing.T) {
 	workload := testWorkloadWithRegion("eu-west-1")
 	prov := core.NewProvenance(core.KindDerived, "test")
 
-	resp := core.Simulate(ir, workload, nil, prov)
+	resp := openservices.Simulate(ir, workload, nil, prov)
 
 	if resp.Verdict.Value != "unaffected" {
 		t.Errorf("Verdict.Value = %v, want unaffected", resp.Verdict.Value)

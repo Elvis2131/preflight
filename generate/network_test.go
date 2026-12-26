@@ -16,8 +16,7 @@ import (
 // TestGenerate_NetworkTemplates_Partial pins the network slices of PC-164: every
 // primitive, load balancer, database, subnet group and IAM role node generates, the
 // partial bundle passes terraform validate, generation is deterministic, and exactly the
-// nodes with no emitter yet are reported. aws_instance stays ingest_only by decision
-// (PC-149/156). No round trip yet:
+// nodes with no emitter yet are reported (aws_instance has none). No round trip yet:
 // the unsupported nodes' edges are dropped, so findings cannot match.
 func TestGenerate_NetworkTemplates_Partial(t *testing.T) {
 	if _, err := exec.LookPath("terraform"); err != nil {
@@ -34,7 +33,7 @@ func TestGenerate_NetworkTemplates_Partial(t *testing.T) {
 		unsupported []string
 	}{
 		{"simple-aws-network", 21, []string{"aws_instance.simple"}},
-		{"three-tier-vpc", 21, []string{"aws_eks_cluster.app", "aws_elasticache_replication_group.cache"}},
+		{"three-tier-vpc", 22, []string{"aws_eks_cluster.app", "aws_elasticache_replication_group.cache"}},
 	} {
 		t.Run(tc.template, func(t *testing.T) {
 			tpl, err := templates.Load(tc.template)
@@ -239,5 +238,44 @@ func TestGenerate_Route53Record_StatedArgs(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The load balancer itself is written, so it is not one of the parts left out. What it needs before it works is listed
+// beside them, and only for load balancers that are written.
+func TestGenerate_ALoadBalancerWithoutAListenerIsIncomplete(t *testing.T) {
+	registry, err := awsprovider.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	node := func(id string, kind core.NodeType, service string, sizing map[string]string) core.CanvasNode {
+		return core.CanvasNode{ID: id, Label: "Box " + id, Type: kind, ServiceID: service, Capability: map[string]string{}, Sizing: sizing}
+	}
+	b, err := generate.Generate(core.CanvasDocument{
+		Nodes: []core.CanvasNode{
+			node("web", core.NodeTypeLoadBalancer, "aws_lb", nil), node("plain", core.NodeTypeLoadBalancer, "aws_lb", nil),
+			node("odd", core.NodeTypeLoadBalancer, "aws_lb", map[string]string{"instance_type": "t3.micro"}),
+			node("fn", core.NodeTypeCompute, "aws_lambda_function", nil), node("jobs", core.NodeTypeQueueStream, "aws_sqs_queue", nil),
+		},
+		Edges: []core.CanvasEdge{{ID: "e", From: "web", To: "fn", Type: core.EdgeTypeRoutesTo}, {ID: "f", From: "fn", To: "jobs", Type: core.EdgeTypeRoutesTo}},
+	}, registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b.Unsupported) != 1 || b.Unsupported[0].NodeID != "odd" || b.Unsupported[0].Incomplete {
+		t.Errorf("left out: %+v, want only the one that is not written", b.Unsupported)
+	}
+	want := map[string]bool{"web": true, "plain": false} // whether it calls a function
+	if len(b.Incomplete) != len(want) {
+		t.Fatalf("incomplete: %+v, want web and plain", b.Incomplete)
+	}
+	for _, m := range b.Incomplete {
+		callsFunction, ok := want[m.NodeID]
+		if !ok || !m.Incomplete || !strings.Contains(m.Reason, "listener") || !strings.Contains(m.Reason, "target group") || strings.Contains(m.Reason, "permission to call Box fn") != callsFunction {
+			t.Errorf("incomplete: %+v", m)
+		}
+	}
+	if b.Incomplete[0].NodeID != "plain" {
+		t.Errorf("the list is not sorted: %+v", b.Incomplete)
 	}
 }

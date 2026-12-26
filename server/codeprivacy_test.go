@@ -74,7 +74,7 @@ func TestCodePrivacy_OffByDefault_AndUnavailableWithoutAWorker(t *testing.T) {
 	if rec.Code != 200 || st["available"] != false || st["covered"] != false {
 		t.Fatalf("state = %d %v; want unavailable and not covered", rec.Code, st)
 	}
-	if !strings.Contains(st["unavailableReason"].(string), "no reason worker") {
+	if !strings.Contains(st["unavailableReason"].(string), "no AI service") {
 		t.Errorf("unavailableReason = %v", st["unavailableReason"])
 	}
 	if c, ok := st["consent"]; !ok || c != nil {

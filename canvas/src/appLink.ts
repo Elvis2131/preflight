@@ -32,21 +32,21 @@ export function isLinkable(nodeType: string): boolean {
   return (LINKABLE_NODE_TYPES as readonly string[]).includes(nodeType);
 }
 
-// "Unlinked" is a neutral state, never an error: a box with no app attached is valid.
+// "Unlinked" is a neutral state, never an error: a box with no app linked is valid.
 export function appLinkState(link?: AppLink, build?: AppBuild): AppLinkState {
   if (!link) return "unlinked";
   return build?.status ?? "linked";
 }
 
 export const APP_LINK_STATE_LABELS: Record<AppLinkState, string> = {
-  unlinked: "No app attached",
+  unlinked: "No app linked",
   linked: "App linked",
   building: "Building…",
   built: "Image built",
   failed: "Build failed",
 };
 
-const SECRET_SHAPES = [/ghp_[A-Za-z0-9]{10,}/, /github_pat_[A-Za-z0-9_]{10,}/, /gh[ousr]_[A-Za-z0-9]{10,}/, /\/\/[^/\s@]+:[^/\s@]+@/, /\/\/[^/\s@]{20,}@/];
+const SECRET_SHAPES = [/ghp_[A-Za-z0-9]{10,}/, /github_pat_[A-Za-z0-9_]{10,}/, /gh[ousr]_[A-Za-z0-9]{10,}/, /\/\/[^/\s@]+:[^/\s@]+@/, /\/\/[^/\s@]{20,}@/, /AKIA[A-Z0-9]{16}/, /bearer\s+[A-Za-z0-9._~+/=-]{10,}/i];
 const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
 
 export interface AppLinkErrors {
@@ -57,7 +57,7 @@ export interface AppLinkErrors {
   context?: string;
 }
 
-function looksLikeSecret(value: string): boolean {
+export function looksLikeSecret(value: string): boolean {
   return SECRET_SHAPES.some((re) => re.test(value));
 }
 

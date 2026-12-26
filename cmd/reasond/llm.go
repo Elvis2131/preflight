@@ -165,7 +165,7 @@ func checkHandler(set *llmSet) http.Handler {
 		}
 		base := map[string]any{"kind": string(set.kind), "destination": set.destination, "model": set.model}
 		if set.client == nil {
-			base["ok"], base["message"] = false, "No key is available to this endpoint: the reason worker does not have the environment variable it needs, or no model is set."
+			base["ok"], base["message"] = false, "No key is available to this endpoint: the AI service does not have the environment variable it needs, or no model is set."
 			reply(http.StatusOK, base)
 			return
 		}

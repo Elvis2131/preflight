@@ -1,0 +1,86 @@
+# Amazon Lightsail: small servers with a fixed monthly price, in a network that AWS manages. A server runs whatever you
+# install, so it can call anything that accepts calls. Container images are in ecr.yaml.
+id: aws_lightsail_instance
+
+runs_customer_code:
+  answer: true
+  conditions:
+    - An address in your own VPC needs VPC peering, which works with the default VPC of the Region.
+  sources:
+    - url: https://docs.aws.amazon.com/lightsail/latest/userguide/what-is-amazon-lightsail.html
+      quote: You can launch your website, web application, or project in minutes, and manage your instance from the intuitive Lightsail console or API.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/lightsail/latest/userguide/lightsail-how-to-set-up-vpc-peering-with-aws-resources.html
+      quote: The peering relationship will be between your resources in Lightsail and those in your default VPC for the Region you enable VPC peering for.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: http
+    conditions:
+      - A program on the instance must listen on the port.
+      - The firewall of the instance must let the caller in.
+      - The caller uses the public address. The private address works only from Lightsail or through VPC peering.
+    sources:
+      - url: https://docs.aws.amazon.com/lightsail/latest/userguide/understanding-firewall-and-port-mappings-in-amazon-lightsail.html
+        quote: Hypertext Transfer Protocol (HTTP) used by web browsers to connect to websites uses port 80.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/lightsail/latest/userguide/understanding-firewall-and-port-mappings-in-amazon-lightsail.html
+        quote: which can originate from Lightsail resources in your account, in the same AWS Region, or resources in a peered virtual private cloud (VPC), in the same AWS Region.
+        checked: 2026-12-25
+  - traffic: https
+    conditions:
+      - A program on the instance must listen on the port.
+      - The firewall of the instance must let the caller in.
+      - The caller uses the public address. The private address works only from Lightsail or through VPC peering.
+    sources:
+      - url: https://docs.aws.amazon.com/lightsail/latest/userguide/understanding-firewall-and-port-mappings-in-amazon-lightsail.html
+        quote: HTTP Secure (HTTPS) HTTP over TLS/SSL used by web browsers to establish an encrypted connection to websites uses port 443.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/lightsail/latest/userguide/understanding-firewall-and-port-mappings-in-amazon-lightsail.html
+        quote: which can originate from Lightsail resources in your account, in the same AWS Region, or resources in a peered virtual private cloud (VPC), in the same AWS Region.
+        checked: 2026-12-25
+  - traffic: tcp
+    conditions:
+      - A program on the instance must listen on the port.
+      - The firewall of the instance must let the caller in.
+      - The caller uses the public address. The private address works only from Lightsail or through VPC peering.
+    sources:
+      - url: https://docs.aws.amazon.com/lightsail/latest/userguide/understanding-firewall-and-port-mappings-in-amazon-lightsail.html
+        quote: Transmission Control Protocol (TCP) is primarily used for establishing and maintaining a connection between clients and the application running on your instance, until the exchange of data is complete.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/lightsail/latest/userguide/understanding-firewall-and-port-mappings-in-amazon-lightsail.html
+        quote: which can originate from Lightsail resources in your account, in the same AWS Region, or resources in a peered virtual private cloud (VPC), in the same AWS Region.
+        checked: 2026-12-25
+  - traffic: udp
+    conditions:
+      - A program on the instance must listen on the port.
+      - The firewall of the instance must let the caller in.
+      - The caller uses the public address. The private address works only from Lightsail or through VPC peering.
+    sources:
+      - url: https://docs.aws.amazon.com/lightsail/latest/userguide/understanding-firewall-and-port-mappings-in-amazon-lightsail.html
+        quote: User Datagram Protocol (UDP) is primarily used for establishing low-latency and loss-tolerating connections between clients and the application running on your instance.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/lightsail/latest/userguide/understanding-firewall-and-port-mappings-in-amazon-lightsail.html
+        quote: which can originate from Lightsail resources in your account, in the same AWS Region, or resources in a peered virtual private cloud (VPC), in the same AWS Region.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions:
+      - The caller needs permission to manage Lightsail.
+    sources:
+      - url: https://docs.aws.amazon.com/lightsail/2016-11-28/api-reference/API_CreateInstances.html
+        quote: Creates one or more Amazon Lightsail instances.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: snapshot_export
+    summary: Lightsail copies a snapshot to EC2, where you can start an instance from it.
+    to: [aws_instance]
+    purpose: [replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Export the snapshot, then start an EC2 instance from the image it makes.
+    sources:
+      - url: https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-exporting-snapshots-to-amazon-ec2.html
+        quote: You can export Amazon Lightsail instance and block storage disk snapshots to Amazon Elastic Compute Cloud (Amazon EC2).
+        checked: 2026-12-25

@@ -1,0 +1,438 @@
+# Amazon Bedrock. Any program can ask a model, and agents, flows and knowledge bases call other things on your behalf.
+# No outbound survey: a knowledge base can crawl web pages, and agents use tools you choose. No inbound survey: every
+# service that can call the API can call it, and AWS has no list of those.
+id: aws_service:bedrock
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/bedrock/latest/userguide/what-is-bedrock.html
+      quote: Amazon Bedrock is a fully managed service that provides secure, enterprise-grade access to high-performing foundation models from leading AI companies, enabling you to build and scale generative AI applications.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to use the model, or a Bedrock API key.
+    sources:
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/what-is-bedrock.html
+        quote: Read the Quickstart to write your first API call using Amazon Bedrock in under five minutes.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for Amazon Bedrock as events.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: function_as_tool
+    summary: An agent, a flow or a model calls a Lambda function and uses its answer.
+    to:
+      - {service: aws_lambda_function, when: any}
+    maybe_also: []
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Bedrock must be allowed to call the function.
+      - Agents Classic is in maintenance mode. New agents use other kinds of agents.
+    sources:
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/tool-use-server-side.html
+        quote: You can either submit your own custom Lambda function to run the tool or use existing pre-defined tools, such as notes and tasks.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/flows-nodes.html
+        quote: A Lambda function node lets you call a Lambda function in which you can define code to carry out business logic.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/agents-classic-maintenance-mode.html
+        quote: Amazon Bedrock continues to be available, but the Agents Classic service will be in maintenance mode.
+        checked: 2026-12-25
+
+  - mechanism: gateway_tools
+    summary: A Claude managed agent uses the tools of an AgentCore gateway.
+    to: [aws_service:bedrock-agentcore]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Name the gateway in the agent.
+    sources:
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-tools.html
+        quote: MCP tools come from an Amazon Bedrock AgentCore Gateway, which the service calls as the session role.
+        checked: 2026-12-25
+
+  - mechanism: knowledge_index_written
+    summary: A knowledge base writes its index to the store and searches it.
+    to:
+      - aws_neptune_cluster
+      - {service: aws_opensearch_domain, when: {vpc_attached: ["false"]}}
+      - {service: aws_rds_cluster, when: {engine: [aurora-postgresql]}}
+      - aws_s3_bucket
+    maybe_also: []
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for a knowledge base that keeps its own index. Give Bedrock permission to use the store.
+    conditions_for:
+      - ends: [aws_opensearch_domain]
+        conditions:
+          - The domain must have public access. A domain inside a VPC does not work.
+      - ends: [aws_rds_cluster]
+        conditions:
+          - Use PostgreSQL with the RDS Data API turned on, and a password in Secrets Manager.
+      - ends: [aws_neptune_cluster]
+        conditions:
+          - Use Neptune Analytics.
+    sources:
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-setup.html
+        quote: OpenSearch Serverless and Amazon OpenSearch Managed clusters are the only vector stores that support storing binary vectors.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-setup.html
+        quote: OpenSearch domains that are behind a VPC are not supported for your Knowledge Base.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-setup.html
+        quote: Configure an AWS Secrets Manager secret for your Aurora DB cluster
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraPostgreSQL.VectorDB.html
+        quote: RDS Data API enabled on the DB cluster
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-setup.html
+        quote: You do not have to configure public connectivity or private endpoints for your graph.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-build-graphs.html
+        quote: Amazon Bedrock Knowledge Bases offers a fully managed GraphRAG feature with Amazon Neptune.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-setup.html
+        quote: Amazon S3 Vectors provides cost-effective vector storage in Amazon S3 that can be used to store and query vector data.
+        checked: 2026-12-25
+
+  - mechanism: knowledge_index_read
+    summary: A knowledge base searches the index in the store.
+    from:
+      - aws_neptune_cluster
+      - {service: aws_opensearch_domain, when: {vpc_attached: ["false"]}}
+      - {service: aws_rds_cluster, when: {engine: [aurora-postgresql]}}
+      - aws_s3_bucket
+    maybe_also: []
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for a knowledge base that keeps its own index. Give Bedrock permission to use the store.
+    conditions_for:
+      - ends: [aws_opensearch_domain]
+        conditions:
+          - The domain must have public access. A domain inside a VPC does not work.
+      - ends: [aws_rds_cluster]
+        conditions:
+          - Use PostgreSQL with the RDS Data API turned on, and a password in Secrets Manager.
+      - ends: [aws_neptune_cluster]
+        conditions:
+          - Use Neptune Analytics.
+    sources:
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-setup.html
+        quote: OpenSearch Serverless and Amazon OpenSearch Managed clusters are the only vector stores that support storing binary vectors.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-setup.html
+        quote: OpenSearch domains that are behind a VPC are not supported for your Knowledge Base.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-setup.html
+        quote: Configure an AWS Secrets Manager secret for your Aurora DB cluster
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraPostgreSQL.VectorDB.html
+        quote: RDS Data API enabled on the DB cluster
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-setup.html
+        quote: You do not have to configure public connectivity or private endpoints for your graph.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-build-graphs.html
+        quote: Amazon Bedrock Knowledge Bases offers a fully managed GraphRAG feature with Amazon Neptune.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-setup.html
+        quote: Amazon S3 Vectors provides cost-effective vector storage in Amazon S3 that can be used to store and query vector data.
+        checked: 2026-12-25
+
+  - mechanism: documents_read
+    summary: A knowledge base reads your documents.
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Connect the bucket to the knowledge base as a data source.
+    sources:
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/s3-data-source-connector.html
+        quote: You can connect to your Amazon S3 bucket for your Amazon Bedrock knowledge base
+        checked: 2026-12-25
+
+  - mechanism: question_to_other_index
+    summary: A knowledge base passes the question on to Redshift or to a Kendra index and uses the answer.
+    to: [aws_redshift_cluster, aws_service:kendra]
+    from: [aws_redshift_cluster, aws_service:kendra]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    conditions_for:
+      - ends: [aws_redshift_cluster]
+        conditions:
+          - Build the knowledge base on a structured data store.
+      - ends: [aws_service:kendra]
+        conditions:
+          - Build the knowledge base on a Kendra GenAI index.
+    sources:
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-prereq-structured.html
+        quote: Amazon Bedrock Knowledge Bases uses Amazon Redshift as the query engine for querying your data store.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-build-kendra-genai-index.html
+        quote: With Amazon Bedrock Knowledge Bases, you can build a knowledge base from an Amazon Kendra GenAI index
+        checked: 2026-12-25
+
+  - mechanism: files_in_bucket
+    summary: Batch inference and data automation read their input from a bucket and write their results to one.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Give Bedrock permission to read and write the buckets.
+    sources:
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/batch-inference.html
+        quote: Batch inference helps you process a large number of requests efficiently by sending a single request and generating the responses in an Amazon S3 bucket.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/bda-using-api.html
+        quote: This API call initiates the asynchronous processing of your files in a specified S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: job_input
+    summary: Batch inference and data automation read their input from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Give Bedrock permission to read the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/batch-inference.html
+        quote: After defining model inputs in files you create, you upload the files to an S3 bucket.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/bda-using-api.html
+        quote: This API call initiates the asynchronous processing of your files in a specified S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: marketplace_model
+    summary: A model from the Bedrock Marketplace runs on a SageMaker AI endpoint.
+    to: [aws_service:sagemaker-ai]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Only for models from the Bedrock Marketplace.
+    sources:
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/bedrock-marketplace-deploy-a-model.html
+        quote: After you've subscribed to a model, you deploy it to a SageMaker AI endpoint.
+        checked: 2026-12-25
+
+  - mechanism: lex_in_flow
+    summary: A flow asks an Amazon Lex bot.
+    to: [aws_service:lex]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Add a Lex node to the flow.
+    sources:
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/flows-nodes.html
+        quote: The Lex node relies on the Amazon Lex service
+        checked: 2026-12-25
+
+  - mechanism: store_password
+    summary: Bedrock reads the password of a knowledge base store from Secrets Manager.
+    to: [aws_secretsmanager_secret]
+    from: [aws_secretsmanager_secret]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for a store that asks for a password, for example Aurora.
+    sources:
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-setup.html
+        quote: Credentials secret ARN – The Amazon Resource Name (ARN) of the secret that you created in AWS Secrets Manager that contains the username and password for a database user.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: Bedrock encrypts models, agents and knowledge bases with a KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the key for the resource.
+    sources:
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/data-encryption.html
+        quote: You can encrypt the following resources with a KMS key.
+        checked: 2026-12-25
+
+  - mechanism: invocation_log
+    summary: Bedrock writes the text of each model call to CloudWatch Logs or a bucket.
+    to: [aws_s3_bucket, aws_service:cloudwatch]
+    maybe_also: []
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on model invocation logging.
+    sources:
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/model-invocation-logging.html
+        quote: Supported destinations include Amazon CloudWatch Logs and Amazon Simple Storage Service (Amazon S3).
+        checked: 2026-12-25
+
+  - mechanism: knowledge_base_log
+    summary: A knowledge base writes its log to CloudWatch Logs, S3 or Firehose.
+    to:
+      - aws_kinesis_firehose_delivery_stream
+      - aws_s3_bucket
+      - aws_service:cloudwatch
+    maybe_also: []
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Set up log delivery for the knowledge base.
+    sources:
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-bases-logging.html
+        quote: Follow the IAM role/permission policy example for your logging destination, including allowing updates to your specific logging destination resource (whether CloudWatch Logs, Amazon S3, or Amazon Data Firehose).
+        checked: 2026-12-25
+
+  - mechanism: job_state_events
+    summary: Bedrock sends an event when a job changes state.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-bedrock.html
+        quote: Amazon Bedrock sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/monitoring-eventbridge.html
+        quote: Monitor Amazon Bedrock job state changes using Amazon EventBridge
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about Bedrock jobs to the target.
+    to:
+      - {service: "group:event_rule_targets", when: any}
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about jobs, such as a job that ends, not answers from a model.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-bedrock.html
+        quote: Amazon Bedrock sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: event_rule_web_address
+    summary: An EventBridge rule sends events about Bedrock jobs to a web address you choose.
+    to:
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - "group:load_balancer_targets"
+    maybe_also: ["accepts:https", "runs:customer_code"]
+    covers_ends_because: A program on a server or in a container can answer at a web address. The third quote names an application behind a load balancer.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about jobs, such as a job that ends, not answers from a model.
+      - Create an EventBridge rule for these events, with an API destination as its target.
+      - The address must use HTTPS, with a certificate that is publicly trusted, and answer within 5 seconds.
+      - A private address needs a VPC Lattice resource configuration.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-bedrock.html
+        quote: Amazon Bedrock sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-api-destinations.html
+        quote: EventBridge API destinations are HTTPS endpoints. You can invoke one as the target of an event bus rule or pipe
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html
+        quote: you can create a connection to access an HTTPS-based application behind an Amazon Elastic Load Balancer
+        checked: 2026-12-25
+
+  - mechanism: event_rule_api_action
+    summary: EventBridge calls an API action for each event about Bedrock jobs, such as writing an item.
+    to:
+      - aws_dynamodb_global_table
+      - aws_dynamodb_table
+      - aws_s3_bucket
+      - aws_service:bedrock-agentcore
+    maybe_also: ["accepts:data_api"]
+    covers_ends_because: The third quote names a table and a bucket, and the fourth names AgentCore. AWS blocks some services and actions without listing them, so a service the page does not name is left open.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about jobs, such as a job that ends, not answers from a model.
+      - Create a Custom Event Bus with an event source for this service, and a subscriber with a universal target that calls the API action. A rule on the default bus cannot do this.
+      - The delivery role must allow the action.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-bedrock.html
+        quote: Amazon Bedrock sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-event-sources.html
+        quote: An AWS service event source ingests the events that one AWS service, such as aws.s3 or aws.ec2, emits for your account.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: A subscriber can write an item to a DynamoDB table, put an object in an Amazon S3 bucket, publish to an Amazon SNS topic, or start a Step Functions execution without a Lambda function in the path.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: 'Examples that work: sqs, sns, s3, dynamodb, bedrockagentcore.'
+        checked: 2026-12-25
+
+  - mechanism: model_metrics
+    summary: Bedrock sends metrics to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/monitoring-runtime-metrics.html
+        quote: Monitor bedrock-runtime inference using CloudWatch metrics
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to Bedrock.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for Amazon Bedrock as events.
+        checked: 2026-12-25
+
+not_supported:
+  - mechanism: no_domain_inside_a_vpc
+    statement: A Bedrock knowledge base cannot use an OpenSearch domain that is inside a VPC.
+    to: [{service: aws_opensearch_domain, when: {vpc_attached: ["true"]}}]
+    purpose: [request, log_or_export]
+    fix: Use a domain with a public endpoint.
+    sources:
+      - url: https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-setup.html
+        quote: OpenSearch domains that are behind a VPC are not supported for your Knowledge Base.
+        checked: 2026-12-25

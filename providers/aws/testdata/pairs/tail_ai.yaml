@@ -1,0 +1,654 @@
+# AI, machine learning and health services. Each row was written from the AWS page it names, before its record was run.
+
+# comprehend
+- from: aws_lambda_function
+  to: aws_service:comprehend
+  want: possible
+  url: https://docs.aws.amazon.com/comprehend/latest/dg/using-the-api.html
+  why: Any code with permission can call the Comprehend API.
+- from: aws_s3_bucket
+  to: aws_service:comprehend
+  want: possible
+  url: https://docs.aws.amazon.com/comprehend/latest/dg/analysis-jobs.html
+  why: An analysis job reads documents stored in S3.
+- from: aws_service:comprehend
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/comprehend/latest/dg/analysis-jobs.html
+  why: Comprehend stores the results where the job says.
+- from: aws_service:comprehend
+  to: aws_dynamodb_table
+  want: not_assessable
+  why: No page was found that says Comprehend writes to a table. Nobody looked everywhere either.
+
+# comprehend-medical
+- from: aws_lambda_function
+  to: aws_service:comprehend-medical
+  want: possible
+  url: https://docs.aws.amazon.com/comprehend-medical/latest/dev/comprehendmedical-welcome.html
+  why: Any code with permission can call the API.
+- from: aws_s3_bucket
+  to: aws_service:comprehend-medical
+  want: possible
+  url: https://docs.aws.amazon.com/comprehend-medical/latest/dev/textanalysis-batchapi.html
+  why: A batch job reads medical text from a bucket.
+- from: aws_service:comprehend-medical
+  to: aws_sns_topic
+  want: not_assessable
+  why: The batch pages tell you to look in the output bucket. They mention no notification.
+
+# translate
+- from: aws_lambda_function
+  to: aws_service:translate
+  want: possible
+  url: https://docs.aws.amazon.com/translate/latest/dg/sync-api.html
+  why: TranslateText returns the translation to the caller.
+- from: aws_service:translate
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/translate/latest/dg/encryption-at-rest.html
+  why: A batch job puts its output in a bucket.
+- from: aws_service:translate
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/translate/latest/dg/monitoring-with-eventbridge.html
+  why: Translate tells EventBridge about its jobs.
+- from: aws_service:translate
+  to: aws_sqs_queue
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-translate.html
+  why: A queue is a target for a rule on those events.
+- from: aws_service:translate
+  to: aws_sqs_queue
+  want: not_assessable
+  why: Without a purpose this would be translated text, which goes to the caller or a bucket.
+
+# textract
+- from: aws_instance
+  to: aws_service:textract
+  want: possible
+  url: https://docs.aws.amazon.com/textract/latest/dg/what-is.html
+  why: An application calls the API.
+- from: aws_s3_bucket
+  to: aws_service:textract
+  want: possible
+  url: https://docs.aws.amazon.com/textract/latest/dg/api-async.html
+  why: Textract processes a document stored in a bucket.
+- from: aws_service:textract
+  to: aws_sns_topic
+  want: possible
+  url: https://docs.aws.amazon.com/textract/latest/dg/api-async.html
+  why: The completion status goes to a topic.
+- from: aws_service:textract
+  to: aws_lambda_function
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/textract/latest/dg/insights-running-monitoring.html
+  why: The page names a function as the target of a rule for finished jobs.
+- from: aws_service:textract
+  to: aws_sqs_queue
+  want: not_assessable
+  why: The status goes to a topic, which passes it on. Textract itself does not write to a queue.
+- from: aws_service:textract
+  to: aws_service:a2i
+  want: possible
+  url: https://docs.aws.amazon.com/sagemaker/latest/dg/a2i-start-human-loop.html
+  why: A human loop starts from the Textract API.
+
+# transcribe
+- from: aws_lambda_function
+  to: aws_service:transcribe
+  want: possible
+  url: https://docs.aws.amazon.com/transcribe/latest/dg/what-is.html
+  why: Code sends a stream or starts a job.
+- from: aws_s3_bucket
+  to: aws_service:transcribe
+  want: possible
+  url: https://docs.aws.amazon.com/transcribe/latest/dg/how-input.html
+  why: A batch job reads its recording from a bucket.
+- from: aws_service:transcribe
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/transcribe/latest/dg/how-input.html
+  why: Transcripts can be stored in your own bucket.
+- from: aws_service:transcribe
+  to: aws_lambda_function
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/transcribe/latest/dg/monitoring-events.html
+  why: EventBridge gets the state changes of jobs, and a function is a target for a rule.
+- from: aws_service:transcribe
+  to: aws_dynamodb_table
+  want: not_assessable
+  why: No page was found that says Transcribe writes to a table.
+
+# polly
+- from: aws_lambda_function
+  to: aws_service:polly
+  want: possible
+  url: https://docs.aws.amazon.com/polly/latest/APIReference/API_SynthesizeSpeech.html
+  why: The caller gets the speech back.
+- from: aws_service:polly
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/polly/latest/dg/asynchronous.html
+  why: A synthesis task uploads the recording to a bucket.
+- from: aws_service:polly
+  to: aws_sns_topic
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/polly/latest/dg/asynchronous.html
+  why: A topic can be told when the recording is ready.
+- from: aws_service:polly
+  to: aws_sqs_queue
+  want: not_assessable
+  why: The page names a topic, not a queue.
+
+# rekognition
+- from: aws_lambda_function
+  to: aws_service:rekognition
+  want: possible
+  url: https://docs.aws.amazon.com/rekognition/latest/dg/stored-video-lambda.html
+  why: The function starts the analysis of a video.
+- from: aws_s3_bucket
+  to: aws_service:rekognition
+  want: possible
+  url: https://docs.aws.amazon.com/rekognition/latest/dg/images-s3.html
+  why: Rekognition analyses images stored in a bucket.
+- from: aws_service:rekognition
+  to: aws_sns_topic
+  want: possible
+  url: https://docs.aws.amazon.com/rekognition/latest/dg/api-video.html
+  why: The result of a video request is published to a topic.
+- from: aws_service:rekognition
+  to: aws_kinesis_stream
+  want: possible
+  url: https://docs.aws.amazon.com/rekognition/latest/dg/collections-streaming.html
+  why: Face search on a live video writes to a data stream.
+- from: aws_service:rekognition
+  to: aws_kinesis_firehose_delivery_stream
+  want: not_assessable
+  why: The pages name a Kinesis data stream, not Firehose.
+
+# a2i
+- from: aws_lambda_function
+  to: aws_service:a2i
+  want: possible
+  url: https://docs.aws.amazon.com/sagemaker/latest/dg/a2i-permissions-security.html
+  why: A program can start a review with the runtime API.
+- from: aws_service:a2i
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/sagemaker/latest/dg/a2i-output-data.html
+  why: The answers of the reviewers are stored in a bucket.
+- from: aws_service:a2i
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/sagemaker/latest/dg/a2i-monitor-humanloop-results.html
+  why: EventBridge hears when a review ends.
+- from: aws_service:a2i
+  to: aws_sns_topic
+  want: not_assessable
+  why: The page about results names a bucket and EventBridge, not a topic.
+
+# kendra
+- from: aws_service:kendra
+  to: aws_secretsmanager_secret
+  want: possible
+  url: https://docs.aws.amazon.com/kendra/latest/dg/data-source-v2-confluence.html
+  why: A data source such as Confluence signs in with a secret. The database connectors that did so are not supported any more.
+- from: aws_db_instance
+  to: aws_service:kendra
+  with: {engine: postgres}
+  never: [possible]
+  url: https://docs.aws.amazon.com/kendra/latest/dg/data-source-rds-postgresql.html
+  why: AWS supported this connector until May 31, 2026.
+- from: aws_lambda_function
+  to: aws_service:kendra
+  want: possible
+  url: https://docs.aws.amazon.com/kendra/latest/dg/what-is-kendra.html
+  why: Client applications use the search API.
+- from: aws_s3_bucket
+  to: aws_service:kendra
+  want: possible
+  url: https://docs.aws.amazon.com/kendra/latest/dg/data-source-s3.html
+  why: Kendra indexes a bucket of documents.
+- from: aws_service:kendra
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/kendra/latest/dg/custom-document-enrichment.html
+  why: Kendra has a function change the documents.
+- from: aws_service:kendra
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-kendra.html
+  why: Kendra sends document state changes to EventBridge.
+- from: aws_db_instance
+  to: aws_service:kendra
+  want: not_assessable
+  why: AWS supported the connector until May 31, 2026, and Kendra also takes documents from connectors of your own.
+
+# lex
+- from: aws_lambda_function
+  to: aws_service:lex
+  want: possible
+  url: https://docs.aws.amazon.com/lexv2/latest/dg/streaming.html
+  why: An application talks to a bot through the API.
+- from: aws_service:lex
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/lexv2/latest/dg/lambda.html
+  why: A bot calls a function at chosen stages of the conversation.
+- from: aws_service:lex
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/lexv2/latest/dg/conversation-logs.html
+  why: Sound from the conversation is kept in a bucket.
+- from: aws_service:lex
+  to: aws_service:kendra
+  want: possible
+  url: https://docs.aws.amazon.com/lexv2/latest/dg/built-in-intent-kendra-search.html
+  why: A bot can search a Kendra index.
+- from: aws_service:lex
+  to: aws_dynamodb_table
+  want: not_assessable
+  why: A bot reaches a table through a function. No page was found that says it does so itself.
+
+# personalize
+- from: aws_lambda_function
+  to: aws_service:personalize
+  want: possible
+  url: https://docs.aws.amazon.com/personalize/latest/dg/getting-real-time-item-recommendations.html
+  why: An application asks for recommendations with the SDK.
+- from: aws_s3_bucket
+  to: aws_service:personalize
+  want: possible
+  url: https://docs.aws.amazon.com/personalize/latest/dg/bulk-data-import-step.html
+  why: An import job reads data from a bucket.
+- from: aws_service:personalize
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/personalize/latest/dg/create-dataset-export-job.html
+  why: An export job writes data to a bucket.
+- from: aws_service:personalize
+  to: aws_sns_topic
+  want: not_assessable
+  why: No page was found that says Personalize tells a topic anything.
+
+# forecast
+- from: aws_lambda_function
+  to: aws_service:forecast
+  want: possible
+  url: https://docs.aws.amazon.com/forecast/latest/dg/API_forecastquery_QueryForecast.html
+  why: Code asks for one forecast through the API.
+- from: aws_s3_bucket
+  to: aws_service:forecast
+  want: possible
+  url: https://docs.aws.amazon.com/forecast/latest/dg/API_CreateDatasetImportJob.html
+  why: The training data must be in a bucket.
+- from: aws_service:forecast
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/forecast/latest/dg/API_CreateForecastExportJob.html
+  why: A forecast can be exported to a bucket.
+- from: aws_service:forecast
+  to: aws_db_instance
+  want: not_assessable
+  why: The export page names a bucket, not a database.
+
+# fraud-detector
+- from: aws_lambda_function
+  to: aws_service:fraud-detector
+  want: possible
+  url: https://docs.aws.amazon.com/frauddetector/latest/ug/real-time-fraud-prediction.html
+  why: Code asks for a prediction through the API.
+- from: aws_s3_bucket
+  to: aws_service:fraud-detector
+  want: possible
+  url: https://docs.aws.amazon.com/frauddetector/latest/ug/batch-predictions.html
+  why: A batch job reads a file from a bucket.
+- from: aws_service:fraud-detector
+  to: aws_lambda_function
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/frauddetector/latest/ug/event-orchestration.html
+  why: Judged events go to EventBridge, and a function is a target for a rule.
+- from: aws_service:fraud-detector
+  to: aws_service:sagemaker-ai
+  want: possible
+  url: https://docs.aws.amazon.com/frauddetector/latest/ug/import-an-amazon-sagemaker-model.html
+  why: Fraud Detector invokes your endpoint for the score.
+- from: aws_service:fraud-detector
+  to: aws_dynamodb_table
+  want: not_assessable
+  why: No page was found that says Fraud Detector writes to a table.
+
+# entity-resolution
+- from: aws_lambda_function
+  to: aws_service:entity-resolution
+  want: possible
+  url: https://docs.aws.amazon.com/entityresolution/latest/userguide/what-is-service.html
+  why: Code looks up a match with the API.
+- from: aws_s3_bucket
+  to: aws_service:entity-resolution
+  want: possible
+  url: https://docs.aws.amazon.com/entityresolution/latest/userguide/what-is-service.html
+  why: It reads tables made over files in a bucket.
+- from: aws_service:entity-resolution
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/entityresolution/latest/userguide/what-is-service.html
+  why: The matches are written to a bucket.
+- from: aws_service:entity-resolution
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/entityresolution/latest/userguide/cloudwatch-logs.html
+  why: Workflow logs can go to Firehose.
+- from: aws_service:entity-resolution
+  to: aws_dynamodb_table
+  want: not_assessable
+  why: The output pages name a bucket and customer profiles, not a table.
+
+# healthimaging
+- from: aws_lambda_function
+  to: aws_service:healthimaging
+  want: possible
+  url: https://docs.aws.amazon.com/healthimaging/latest/devguide/what-is.html
+  why: Applications use the API to get images.
+- from: aws_s3_bucket
+  to: aws_service:healthimaging
+  want: possible
+  url: https://docs.aws.amazon.com/healthimaging/latest/devguide/importing-imaging-data.html
+  why: Images are imported from a bucket.
+- from: aws_service:healthimaging
+  to: aws_sqs_queue
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-medical-imaging.html
+  why: A queue is a target for a rule on HealthImaging events.
+- from: aws_service:healthimaging
+  to: aws_sqs_queue
+  want: not_assessable
+  why: Without a purpose this would be the images, which are not in the events.
+
+# healthlake
+- from: aws_lambda_function
+  to: aws_service:healthlake
+  want: possible
+  url: https://docs.aws.amazon.com/healthlake/latest/devguide/managing-fhir-resources.html
+  why: Code reads and writes records over the FHIR API.
+- from: aws_s3_bucket
+  to: aws_service:healthlake
+  want: possible
+  url: https://docs.aws.amazon.com/healthlake/latest/devguide/importing-fhir-data.html
+  why: Records are imported from a bucket.
+- from: aws_service:healthlake
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/healthlake/latest/devguide/reference-fhir-operations-export.html
+  why: An export job writes the records to a bucket.
+- from: aws_service:healthlake
+  to: aws_service:athena
+  want: possible
+  url: https://docs.aws.amazon.com/healthlake/latest/devguide/integrating-athena.html
+  why: Athena queries the tables in place.
+- from: aws_service:healthlake
+  to: aws_service:comprehend-medical
+  want: possible
+  url: https://docs.aws.amazon.com/healthlake/latest/devguide/integrating-nlp.html
+  why: HealthLake calls Comprehend Medical itself.
+- from: aws_service:healthlake
+  to: aws_dynamodb_table
+  want: not_assessable
+  why: No page was found that says HealthLake writes to a table.
+
+# healthomics
+- from: aws_lambda_function
+  to: aws_service:healthomics
+  want: possible
+  url: https://docs.aws.amazon.com/omics/latest/dev/vpc-interface-endpoints.html
+  why: Programs in a VPC can call the API.
+- from: aws_s3_bucket
+  to: aws_service:healthomics
+  want: possible
+  url: https://docs.aws.amazon.com/omics/latest/dev/import-sequence-store.html
+  why: Files are imported from a bucket.
+- from: aws_service:healthomics
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/omics/latest/dev/starting-a-run.html
+  why: The output of a run goes to a bucket.
+- from: aws_service:healthomics
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/omics/latest/dev/eventbridge.html
+  why: HealthOmics sends status changes to EventBridge.
+
+# braket
+- from: aws_lambda_function
+  to: aws_service:braket
+  want: possible
+  url: https://docs.aws.amazon.com/braket/latest/developerguide/braket-privatelink.html
+  why: Programs in a VPC can call the API.
+- from: aws_service:braket
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/braket/latest/developerguide/braket-how-it-works.html
+  why: The results of a task go to a bucket.
+- from: aws_service:braket
+  to: aws_ecr_repository
+  want: possible
+  url: https://docs.aws.amazon.com/braket/latest/developerguide/bring-own-container-recipe.html
+  why: A hybrid job can run an image of yours.
+- from: aws_service:braket
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/braket/latest/developerguide/braket-monitor-eventbridge.html
+  why: Braket sends task events to EventBridge.
+
+# devops-guru
+- from: aws_instance
+  to: aws_service:devops-guru
+  want: possible
+  url: https://docs.aws.amazon.com/devops-guru/latest/userguide/vpc-interface-endpoints.html
+  why: A program in a VPC can call the API.
+- from: aws_service:cloudwatch
+  to: aws_service:devops-guru
+  want: possible
+  url: https://docs.aws.amazon.com/devops-guru/latest/userguide/enable-services-for-devops-guru.html
+  why: It reads metrics from CloudWatch.
+- from: aws_service:devops-guru
+  to: aws_sns_topic
+  want: possible
+  url: https://docs.aws.amazon.com/devops-guru/latest/userguide/setting-up.html
+  why: It tells a topic about problems.
+- from: aws_db_instance
+  to: aws_service:devops-guru
+  purpose: log_or_export
+  want: not_assessable
+  why: Performance data is read for RDS for PostgreSQL only, and this drawing does not say which engine it is.
+
+# codeguru
+- from: aws_lambda_function
+  to: aws_service:codeguru
+  want: possible
+  url: https://docs.aws.amazon.com/codeguru/latest/profiler-ug/integrating-with-java.html
+  why: The agent in a program sends its samples to Profiler.
+- from: aws_service:codeguru
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/codeguru/latest/profiler-ug/working-with-eventbridge.html
+  why: Profiler sends events to EventBridge.
+- from: aws_service:codeguru
+  to: aws_s3_bucket
+  want: not_assessable
+  why: No page was found that says CodeGuru writes to a bucket of yours.
+
+# bedrock-agentcore
+- from: aws_lambda_function
+  to: aws_service:bedrock-agentcore
+  want: possible
+  url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-invoke-agent.html
+  why: Any code with permission can invoke an agent.
+- from: aws_service:bedrock-agentcore
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-add-target-lambda.html
+  why: A gateway calls functions as tools.
+- from: aws_service:bedrock-agentcore
+  to: aws_kinesis_stream
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/memory-record-streaming.html
+  why: Changes of memory records go to a stream.
+- from: aws_service:bedrock-agentcore
+  to: aws_dynamodb_table
+  want: possible
+  url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/agents-tools-runtime.html
+  why: The agent is code of yours, so it can call the table if its role allows it.
+- from: aws_s3_bucket
+  to: aws_service:bedrock-agentcore
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+  why: EventBridge passes the event on, and the page names bedrockagentcore among the APIs it can call.
+- from: aws_db_instance
+  to: aws_service:bedrock-agentcore
+  want: not_assessable
+  why: No page was found that says a database starts an agent.
+
+# claude-platform-on-aws
+- from: aws_lambda_function
+  to: aws_service:claude-platform-on-aws
+  want: possible
+  url: https://docs.aws.amazon.com/claude-platform/latest/userguide/authentication.html
+  why: Code signs a request with its role and gets an answer.
+- from: aws_instance
+  to: aws_service:claude-platform-on-aws
+  want: possible
+  url: https://docs.aws.amazon.com/claude-platform/latest/userguide/making-requests.html
+  why: A program sends a message to a model.
+- from: aws_service:claude-platform-on-aws
+  to: aws_service:cloudwatch
+  purpose: log_or_export
+  want: not_assessable
+  why: The page says it publishes no usage metrics per workspace to CloudWatch, which is not a statement about everything.
+
+# nova-act
+- from: aws_lambda_function
+  to: aws_service:nova-act
+  want: possible
+  url: https://docs.aws.amazon.com/nova-act/latest/userguide/infrastructure-security.html
+  why: Code calls the API over the network.
+- from: aws_service:nova-act
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/nova-act/latest/userguide/security-iam-s3-export-permissions.html
+  why: The record of a run is exported to a bucket.
+- from: aws_service:nova-act
+  to: aws_dynamodb_table
+  want: not_assessable
+  why: The script does that, and it runs in AgentCore or elsewhere, not in Nova Act.
+
+# q-developer-in-chat-applications
+- from: aws_sns_topic
+  to: aws_service:q-developer-in-chat-applications
+  want: possible
+  url: https://docs.aws.amazon.com/chatbot/latest/adminguide/what-is.html
+  why: It processes notifications from SNS and forwards them to chat channels.
+- from: aws_service:q-developer-in-chat-applications
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/chatbot/latest/adminguide/custom-actions.html
+  why: An action button can run a function.
+- from: aws_lambda_function
+  to: aws_service:q-developer-in-chat-applications
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/chatbot/latest/adminguide/logging-using-cloudtrail.html
+  why: Code can change its settings through the API.
+- from: aws_lambda_function
+  to: aws_service:q-developer-in-chat-applications
+  purpose: event
+  want: not_assessable
+  why: A message from a function goes through an SNS topic.
+
+# monitron
+- from: aws_service:monitron
+  to: aws_kinesis_stream
+  want: possible
+  url: https://docs.aws.amazon.com/Monitron/latest/user-guide/monitron-kinesis-export-v2.html
+  why: The live export streams data to Kinesis.
+- from: aws_service:monitron
+  to: aws_service:cloudwatch
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/Monitron/latest/user-guide/data-export-cloudwatch-logs-v2.html
+  why: Failed exports are logged.
+- from: aws_service:monitron
+  to: aws_lambda_function
+  want: not_assessable
+  why: A function reads the stream. Monitron does not call it.
+
+# quick
+- from: aws_lambda_function
+  to: aws_service:quick
+  want: possible
+  url: https://docs.aws.amazon.com/quick/latest/userguide/quicksight-sdks.html
+  why: Code uses the API through an SDK.
+- from: aws_redshift_cluster
+  to: aws_service:quick
+  want: possible
+  url: https://docs.aws.amazon.com/quick/latest/userguide/supported-vpc-data-sources.html
+  why: Redshift is a data source.
+- from: aws_s3_bucket
+  to: aws_service:quick
+  want: possible
+  url: https://docs.aws.amazon.com/quick/latest/userguide/create-a-data-set-s3.html
+  why: Files in a bucket can be a data set.
+- from: aws_service:quick
+  to: aws_lambda_function
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/quick/latest/userguide/events-send-lambda.html
+  why: The tutorial sends events to a function with a rule.
+- from: aws_db_instance
+  to: aws_service:quick
+  want: not_assessable
+  why: This drawing does not say which engine the database is, and Quick lists some engines only.
+
+# sagemaker
+- from: aws_lambda_function
+  to: aws_service:sagemaker
+  want: possible
+  url: https://docs.aws.amazon.com/sagemaker-unified-studio/latest/userguide/datazone-data-lineage-apis.html
+  why: Code publishes lineage through the API.
+- from: aws_s3_bucket
+  to: aws_service:sagemaker
+  want: possible
+  url: https://docs.aws.amazon.com/sagemaker-unified-studio/latest/userguide/data-connections.html
+  why: Notebooks connect to data in S3.
+- from: aws_service:sagemaker
+  to: aws_redshift_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/sagemaker-unified-studio/latest/userguide/data-connections.html
+  why: Notebooks query Redshift.
+- from: aws_service:sagemaker
+  to: aws_service:bedrock
+  want: possible
+  url: https://docs.aws.amazon.com/sagemaker-unified-studio/latest/userguide/bedrock.html
+  why: People build apps with Bedrock models.
+- from: aws_service:sagemaker
+  to: aws_service:athena
+  want: possible
+  url: https://docs.aws.amazon.com/sagemaker-unified-studio/latest/userguide/data-connections.html
+  why: Notebooks query through Athena.

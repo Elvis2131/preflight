@@ -17,7 +17,10 @@
 package core
 
 import (
+	"cmp"
 	"fmt"
+	"iter"
+	"slices"
 	"strings"
 )
 
@@ -55,6 +58,24 @@ type Trace struct {
 	Allowed     bool        `json:"allowed"`
 	Concise     string      `json:"concise"`
 	Steps       []TraceStep `json:"steps"`
+
+	// Connection says whether the two services connect at all. Absent when the internet or a component the design
+	// does not have is at one end.
+	Connection *ConnectionCheck `json:"connection,omitempty"`
+	// ConnectionFrom and ConnectionTo are the two services Connection is about, when the request goes through a part of
+	// the network and they are not Source and Destination.
+	ConnectionFrom string `json:"connection_from,omitempty"`
+	ConnectionTo   string `json:"connection_to,omitempty"`
+	// Network is what the path checks alone found. It is a separate answer: a sensible connection can have a
+	// network nobody could check, and open rules do not make a connection sensible.
+	Network       NetworkAnswer `json:"network" jsonschema:"enum=open,enum=blocked,enum=could_not_check,enum=not_reached"`
+	NetworkReason string        `json:"network_reason"`
+	// NetworkStep names the check that decided Network, when one did.
+	NetworkStep string `json:"network_step,omitempty"`
+	// ServiceWay is there when code in the design's own subnets calls a service at an address the provider runs.
+	ServiceWay *ServiceWay `json:"service_way,omitempty"`
+
+	opener ConnectionOpener // who opened the connection the network was checked for, for Concise
 }
 
 // requestSimulationCapable reads a node's real, registry-declared capability_level
@@ -68,42 +89,6 @@ func requestSimulationCapable(n Node) bool {
 		return false
 	}
 	return CapabilityLevel(raw).AtLeast(CapabilityRequestSimulation)
-}
-
-// resolveSubnetID finds the real subnet a resource is placed in by walking its own
-// contained_in chain (a resource may sit directly in a subnet, or indirectly via a
-// subnet-group indirection — PC-80's own db_subnet_group/elasticache_subnet_group
-// pattern) and returning the first node in that chain that is itself structurally a
-// subnet — identified the same way EffectiveRouteTableID already does (a node with a
-// real, resolvable effective route table), never by a provider-specific ID check.
-func resolveSubnetID(ir *IR, resourceID string) (string, bool) {
-	visited := map[string]bool{}
-	queue := []string{resourceID}
-	for len(queue) > 0 {
-		id := queue[0]
-		queue = queue[1:]
-		if visited[id] {
-			continue
-		}
-		visited[id] = true
-		if id != resourceID {
-			if _, ok := EffectiveRouteTableID(ir.Edges, id); ok {
-				return id, true
-			}
-			// PC-151: a subnet that relies on the VPC's implicit main route table has no
-			// association edge at all, so it is recognised by the role its provider
-			// mapping gave it (data), not by an association it does not have.
-			if n, found := findNode(ir, id); found && n.RawAttributes["network_role"] == "subnet" && !hasExplicitRouteTableAssociation(ir, id) {
-				return id, true
-			}
-		}
-		for _, e := range ir.Edges {
-			if e.Type == EdgeTypeContainedIn && e.From == id {
-				queue = append(queue, e.To)
-			}
-		}
-	}
-	return "", false
 }
 
 // subnetCIDR returns a subnet node's own declared cidr_block — ingest/build.go's
@@ -125,296 +110,159 @@ func subnetCIDR(ir *IR, subnetID string) (string, bool) {
 	return cidr, true
 }
 
-func findNode(ir *IR, id string) (Node, bool) {
-	for _, n := range ir.Nodes {
-		if n.ID == id {
-			return n, true
+// notInDesign is the reason given for a component the request names and the design does not have. That is a
+// gap in what was declared: nothing in the design refuses the traffic, so it is never a denial.
+func notInDesign(id string) string {
+	return id + " is not in the design. Add it, or name a component the design has"
+}
+
+// trafficNotModelled is the reason given for a service whose mapping does not say how its traffic is decided.
+func trafficNotModelled(id string) string {
+	return "the network traffic of " + id + " is not modelled"
+}
+
+func findNode(ir *IR, id string) (Node, bool) { return nodeIn(ir.Nodes, id) }
+
+// outgoing lists the connections of one type that start at from, in the design's order, without copying the others.
+func outgoing(edges []Edge, t EdgeType, from string) iter.Seq[*Edge] {
+	return func(yield func(*Edge) bool) {
+		for i := range edges {
+			if e := &edges[i]; e.Type == t && e.From == from && !yield(e) {
+				return
+			}
+		}
+	}
+}
+
+// nodeIn looks a node up without copying the others: a big design is searched many times per hop.
+func nodeIn(nodes []Node, id string) (Node, bool) {
+	for i := range nodes {
+		if nodes[i].ID == id {
+			return nodes[i], true
 		}
 	}
 	return Node{}, false
 }
 
-// BuildTrace runs the real, ordered pipeline. sourceID/destID are IR node IDs — PC-114's
-// own example: "internet" is not a real IR node (there is no modeled "internet" node),
-// so an internet-originated request is represented by passing an empty sourceID with a
-// sourceCIDR of 0.0.0.0/0 instead; a resource-to-resource request passes a real
-// sourceID and an empty sourceCIDR.
-func BuildTrace(ir *IR, sourceID, destID, sourceCIDR, protocol string, port int) Trace {
-	prov := NewProvenance(KindDerived, fmt.Sprintf("core/trace:%s->%s:%s/%d", sourceID, destID, protocol, port))
-	trace := Trace{Source: sourceID, Destination: destID, Protocol: protocol, Port: port}
+// BuildTrace checks one request between two components. sourceID and destID are IR node IDs. "internet" is not a
+// node: a request from it has an empty sourceID (with the address range it comes from in sourceCIDR), and one to it
+// has JourneyInternetSentinel as destID.
+//
+// The connection is judged as the design draws it. A pair with no arrow can be asked about too: that is a "what if"
+// question, judged with no purpose. cat is what is known about each service.
+func BuildTrace(ir *IR, cat ServiceCatalogue, sourceID, destID, sourceCIDR, protocol string, port int) Trace {
+	return checkAsDrawn(WithDrawnCalls(ir, cat), cat, nil, Hop{From: sourceID, To: destID, SourceCIDR: sourceCIDR, Protocol: protocol, Port: port})
+}
 
-	reached := true
-	// stepProv lets a step carry a provenance other than derived (PC-149: an assumed
-	// default NACL); steps reset it to prov afterwards.
-	stepProv := prov
-	step := func(name, component, operation string, decision TraceDecision, reason, rule string) TraceStep {
-		s := TraceStep{Step: name, Component: component, Operation: operation, Decision: decision, Reason: reason, RuleCited: rule, Reached: reached, Provenance: stepProv}
-		trace.Steps = append(trace.Steps, s)
-		if reached && decision != TraceAllow {
-			reached = false
+// checkAsDrawn checks a hop with the type and purpose of the arrow the design draws for it. lookups are the DNS
+// records resolved on the way: a record's own arrow says where its name leads. When several arrows join the two
+// components, the request may use any of them, so the one with the best answer speaks for the hop. Between equal ones,
+// the one whose connection is known best does.
+func checkAsDrawn(ir *IR, cat ServiceCatalogue, lookups []string, hop Hop) Trace {
+	var best Trace
+	bestRank := -1
+	for _, h := range asDrawn(ir, lookups, hop) {
+		t := CheckHop(ir, cat, h)
+		rank := 1
+		switch {
+		case t.Allowed:
+			rank = 4
+		case t.Connection != nil && t.Connection.Verdict == ConnectionNotTraffic:
+			rank = 0 // an arrow about signing in does not make up for the one that carries the traffic
+		case traceUndecidable(t):
+			rank = 3
+		case t.Connection != nil && t.Connection.Verdict != ConnectionNotSupported:
+			rank = 2
 		}
-		return s
-	}
-
-	// 1. resolve_destination (the one side that must be a real IR node)
-	destNode, destOK := findNode(ir, destID)
-	if !destOK {
-		step("resolve_destination", destID, "look up the destination node in the IR", TraceDeny, "destination node not found in the IR", "")
-		return finalize(trace)
-	}
-	step("resolve_destination", destID, "look up the destination node in the IR", TraceAllow, "destination node exists", "")
-
-	// 2. resolve_source, only when a real source node ID was given (not an internet/CIDR-only source)
-	var sourceNode Node
-	if sourceID != "" {
-		var ok bool
-		sourceNode, ok = findNode(ir, sourceID)
-		if !ok {
-			step("resolve_source", sourceID, "look up the source node in the IR", TraceDeny, "source node not found in the IR", "")
-			return finalize(trace)
-		}
-		step("resolve_source", sourceID, "look up the source node in the IR", TraceAllow, "source node exists", "")
-	}
-
-	// 3. capability gate (PC-107: real per-service capability_level, not a NodeType whitelist)
-	if !requestSimulationCapable(destNode) {
-		step("capability_check", destID, "check whether this service supports request simulation", TraceNotAssessable,
-			fmt.Sprintf("service %s (capability_level %v) does not reach REQUEST_SIMULATION", destID, destNode.RawAttributes["capability_level"]), "")
-		return finalize(trace)
-	}
-	if sourceID != "" && !requestSimulationCapable(sourceNode) {
-		step("capability_check", sourceID, "check whether this service supports request simulation", TraceNotAssessable,
-			fmt.Sprintf("service %s (capability_level %v) does not reach REQUEST_SIMULATION", sourceID, sourceNode.RawAttributes["capability_level"]), "")
-		return finalize(trace)
-	}
-	step("capability_check", destID, "check whether this service supports request simulation", TraceAllow, "service type is modelled for request simulation", "")
-
-	destSubnetID, destHasSubnet := resolveSubnetID(ir, destID)
-	var sourceSubnetID string
-	sourceHasSubnet := false
-	if sourceID != "" {
-		sourceSubnetID, sourceHasSubnet = resolveSubnetID(ir, sourceID)
-	}
-
-	// 4. route selection (only meaningful resource-to-resource, and only when we know
-	// both subnets — an internet-originated request has no source subnet to route
-	// from, so this step is skipped for it, not guessed).
-	if sourceID != "" {
-		if !destHasSubnet {
-			step("route_selection", destID, "resolve the destination's effective route table", TraceNotAssessable, "destination has no resolvable effective route table", "")
-			return finalize(trace)
-		}
-		if !sourceHasSubnet {
-			step("route_selection", sourceID, "resolve the source's effective route table", TraceNotAssessable, "source has no resolvable effective route table", "")
-			return finalize(trace)
-		}
-		if sourceSubnetID != destSubnetID {
-			_, srcExplicit := EffectiveRouteTableID(ir.Edges, sourceSubnetID)
-			_, dstExplicit := EffectiveRouteTableID(ir.Edges, destSubnetID)
-			if srcExplicit && dstExplicit {
-				step("route_selection", sourceSubnetID, "select a route from source to destination subnet", TraceAllow, "source and destination are in different subnets; routing applies (NACLs evaluated next)", "")
-			} else {
-				// PC-151: a subnet with no explicit association is implicitly associated
-				// with the VPC's main route table (VPC User Guide, "Subnet route tables"),
-				// and every route table has a local route for the whole VPC. That is the
-				// ONLY routing fact AWS guarantees here, so only intra-VPC reachability is
-				// decided; anything needing another route stays out of this step.
-				srcVPC, srcOK := containingVPC(ir, sourceSubnetID)
-				dstVPC, dstOK := containingVPC(ir, destSubnetID)
-				if !srcOK || !dstOK || srcVPC != dstVPC {
-					step("route_selection", sourceSubnetID, "select a route from source to destination subnet", TraceNotAssessable,
-						"at least one subnet relies on its VPC's implicit main route table and the two subnets cannot be shown to be in the same VPC, so the local route does not establish a path", "")
-					return finalize(trace)
-				}
-				stepProv = NewProvenance(KindAssumed, "core/trace:"+sourceSubnetID+"->"+destSubnetID+":main-route-table").WithReason(ImplicitMainRouteTableReason)
-				step("route_selection", sourceSubnetID, "select a route from source to destination subnet", TraceAllow,
-					"both subnets are in "+srcVPC+" and at least one has no explicit route table association, so it uses the VPC's main route table, whose local route covers the whole VPC; "+ImplicitMainRouteTableReason, "")
-				stepProv = prov
-			}
-		} else {
-			step("route_selection", sourceSubnetID, "select a route from source to destination subnet", TraceAllow, "source and destination are in the same subnet — traffic does not cross a route table or NACL", "")
+		if rank > bestRank || (rank == bestRank && connectionRank(t) > connectionRank(best)) {
+			best, bestRank = t, rank
 		}
 	}
+	return best
+}
 
-	// 5/6. NACL at each subnet boundary — skipped entirely for same-subnet traffic
-	// (EvaluateNACLPath's own same-subnet short-circuit). An internet-originated
-	// request has no source subnet of its own, but it still crosses the destination
-	// subnet's NACL on the way in — represented with an all-permissive placeholder
-	// profile standing in for "the internet has no NACL of its own to check", the same
-	// device used for the SG step below, so only the real destination NACL constrains
-	// the outcome.
-	naclApplies := destHasSubnet && (sourceID == "" || (sourceHasSubnet && sourceSubnetID != destSubnetID))
-	if naclApplies {
-		destRes, destHasNACL := ResolveSubnetNACL(ir.Nodes, ir.Edges, destSubnetID)
-		destNACL := destRes.Profile
-		if !destHasNACL {
-			step("nacl_check", destSubnetID, "resolve the associated NACL for the destination subnet", TraceNotAssessable, "destination subnet has no resolvable associated NACL", "")
-			return finalize(trace)
-		}
-		sourceNACL := NACLProfile{NACLID: "internet", Rules: []NACLRule{
-			{Number: NACLCatchAll, Direction: "ingress", Protocol: "-1", CIDR: "0.0.0.0/0", Allow: true},
-			{Number: NACLCatchAll, Direction: "egress", Protocol: "-1", CIDR: "0.0.0.0/0", Allow: true},
-		}}
-		sourceSubnetLabel := "internet"
-		sourceAssumed := false
-		destAssumed := destRes.Source == NACLAssumedDefault
-		assumedProv := NewProvenance(KindAssumed, "core/trace:"+destSubnetID+":default-nacl").WithReason(NACLAssumedDefaultReason)
-		if sourceID != "" {
-			var sourceHasNACL bool
-			sourceRes, ok := ResolveSubnetNACL(ir.Nodes, ir.Edges, sourceSubnetID)
-			sourceHasNACL = ok
-			sourceNACL = sourceRes.Profile
-			sourceAssumed = sourceRes.Source == NACLAssumedDefault
-			if !sourceHasNACL {
-				step("nacl_check", sourceSubnetID, "resolve the associated NACL for the source subnet", TraceNotAssessable, "source subnet has no resolvable associated NACL", "")
-				return finalize(trace)
-			}
-			sourceSubnetLabel = sourceSubnetID
-		}
-		// No per-resource IP is modelled in the IR, so the closest real fact standing
-		// in for each side's address is its own subnet's declared cidr_block; only
-		// when even that isn't resolvable does this fall back to "0.0.0.0/0" meaning
-		// "this address is genuinely unknown" — cidrMatch then reports a
-		// CIDR-restricted rule as ambiguous (not_assessable) rather than silently
-		// guessing allow or deny.
-		effSourceCIDR := sourceCIDR
-		if effSourceCIDR == "" {
-			if c, ok := subnetCIDR(ir, sourceSubnetLabel); ok {
-				effSourceCIDR = c
-			} else {
-				effSourceCIDR = "0.0.0.0/0"
+func connectionRank(t Trace) int {
+	if t.Connection == nil {
+		return -1
+	}
+	return verdictRank(t.Connection.Verdict)
+}
+
+// asDrawn returns hop once for each different type and purpose among the arrows that carry it, or hop itself when the
+// design draws none.
+func asDrawn(ir *IR, lookups []string, hop Hop) []Hop {
+	var hops []Hop
+	if hop.From != "" && hop.From != JourneyInternetSentinel && hop.To != JourneyInternetSentinel {
+		for _, from := range append([]string{hop.From}, lookups...) {
+			for _, e := range arrowsBetween(ir, from, hop.To, mayCarryData) {
+				h := hop
+				h.Edge, h.Purpose = e.Type, e.Purpose
+				hops = append(hops, h)
 			}
 		}
-		effDestCIDR := "0.0.0.0/0"
-		if c, ok := subnetCIDR(ir, destSubnetID); ok {
-			effDestCIDR = c
+	}
+	if len(hops) == 0 {
+		return []Hop{hop}
+	}
+	slices.SortFunc(hops, func(a, b Hop) int {
+		return cmp.Or(cmp.Compare(a.Edge, b.Edge), cmp.Compare(a.Purpose, b.Purpose))
+	})
+	return slices.CompactFunc(hops, func(a, b Hop) bool { return a.Edge == b.Edge && a.Purpose == b.Purpose })
+}
+
+// hopNetwork runs the network checks of a connection caller opens to callee, up to the first one that does not
+// let it through. A zero caller is the internet.
+func hopNetwork(l *stepList, ir *IR, caller, callee Node, sourceCIDR, protocol string, port int) {
+	const capability = "check whether this service supports request simulation"
+	for _, n := range []Node{callee, caller} {
+		if n.ID != "" && !requestSimulationCapable(n) {
+			l.add("capability_check", n.ID, capability, TraceNotAssessable, trafficNotModelled(n.ID), "")
+			return
 		}
-		_, allowed, fwd, ret := EvaluateNACLPath(sourceSubnetLabel, destSubnetID, sourceNACL, destNACL, effSourceCIDR, effDestCIDR, protocol, port, 0, 0)
-		d := TraceDeny
-		if allowed {
-			d = TraceAllow
+	}
+	l.add("capability_check", callee.ID, capability, TraceAllow, "traffic to and from this service is modelled", "")
+
+	// The way in, for a request from the internet: an internet gateway route and a public address. It has no
+	// source subnet, so there is no route to select.
+	if caller.ID == "" {
+		if src, problem := internetSource(sourceCIDR); problem == "" {
+			sourceCIDR = src.String() // a bare address becomes a one-address range
 		}
-		withAssumption := func(reason string, assumed bool) string {
-			if assumed {
-				return reason + "; " + NACLAssumedDefaultReason
+		for _, s := range internetEntrySteps(ir, callee.ID, sourceCIDR, l.prov) {
+			l.steps = append(l.steps, s)
+			if s.Decision != TraceAllow {
+				return
 			}
-			return reason
-		}
-		if sourceAssumed {
-			stepProv = assumedProv
-		}
-		step("nacl_source_egress", sourceNACL.NACLID, "evaluate source subnet's NACL, outbound", naclStepDecision(fwd[0]), withAssumption(fwd[0].Reason, sourceAssumed), "NACL "+fwd[0].NACLID+" rule "+fwd[0].MatchedRuleNumber)
-		stepProv = prov
-		if destAssumed {
-			stepProv = assumedProv
-		}
-		if fwd[0].Allowed {
-			step("nacl_dest_ingress", destNACL.NACLID, "evaluate destination subnet's NACL, inbound", naclStepDecision(fwd[1]), withAssumption(fwd[1].Reason, destAssumed), "NACL "+fwd[1].NACLID+" rule "+fwd[1].MatchedRuleNumber)
-		}
-		if !allowed && fwd[0].Allowed && fwd[1].Allowed {
-			// forward legs both passed; the failure is on the return leg
-			stepProv = prov
-			if ret[0].NotAssessable || ret[1].NotAssessable {
-				d = TraceNotAssessable
-			}
-			step("nacl_response_path", destNACL.NACLID, "evaluate the stateless return path (destination egress, source ingress, ephemeral ports)", d, withAssumption("return traffic not permitted: "+ret[0].Reason+"; "+ret[1].Reason, sourceAssumed || destAssumed), "")
-			return finalize(trace)
-		}
-		stepProv = prov
-		if !allowed {
-			return finalize(trace)
-		}
-	}
-	// 7. SG at the destination ENI (inbound) — the one step every request always gets,
-	// resource-to-resource or internet-originated.
-	destSG := SecurityGroupProfile(ir.Nodes, ir.Edges, destID)
-	var sourceSG SGProfile
-	if sourceID != "" {
-		sourceSG = SecurityGroupProfile(ir.Nodes, ir.Edges, sourceID)
-	} else {
-		sourceSG = SGProfile{Rules: []SGRule{{Direction: "egress", Protocol: "-1", CIDRs: []string{"0.0.0.0/0"}}}}
-	}
-	// PC-137: a resource with genuinely ZERO attached security groups (no
-	// depends_on edge to any node carrying security_group_rules at all) is a
-	// missing-data case, not a real "no rule matched" implicit deny — I4 applies
-	// here exactly as it already does at nacl_check above ("destination subnet has
-	// no resolvable associated NACL" → not_assessable, never a guessed deny). A real
-	// SG that IS attached but whose own authored rule list happens to be empty (or
-	// simply doesn't match) is a genuine, computed implicit deny — AWS's own
-	// documented "allow rules only" semantics — and stays exactly that, unaffected
-	// by this check.
-	// PC-158: a security group input ingest could not read (an attachment, or a rule's protocol, port, source
-	// or direction) makes the profile incomplete; no verdict is drawn from it.
-	if unresolved := append(append([]string(nil), destSG.Unresolved...), sourceSG.Unresolved...); len(unresolved) > 0 {
-		step("sg_dest_ingress", destID, "evaluate destination's security groups, inbound (union of all attached SGs)", TraceNotAssessable,
-			"a security group input could not be read, so the rules are incomplete: "+strings.Join(unresolved, "; "), "")
-		return finalize(trace)
-	}
-	if len(destSG.SGIDs) == 0 || (sourceID != "" && len(sourceSG.SGIDs) == 0) {
-		unresolved := destID
-		if len(destSG.SGIDs) > 0 {
-			unresolved = sourceID
-		}
-		step("sg_dest_ingress", unresolved, "evaluate destination's security groups, inbound (union of all attached SGs)", TraceNotAssessable,
-			"no security group is attached to "+unresolved+" — its own inbound/outbound posture is unknown, never assumed", "")
-		return finalize(trace)
-	}
-	// Same "subnet CIDR stands in for the unmodelled per-resource IP" reasoning as the
-	// NACL step above.
-	effectiveSourceCIDR := sourceCIDR
-	if effectiveSourceCIDR == "" {
-		if c, ok := subnetCIDR(ir, sourceSubnetID); sourceHasSubnet && ok {
-			effectiveSourceCIDR = c
-		} else {
-			effectiveSourceCIDR = "0.0.0.0/0"
-		}
-	}
-	effectiveDestCIDR := "0.0.0.0/0"
-	if destHasSubnet {
-		if c, ok := subnetCIDR(ir, destSubnetID); ok {
-			effectiveDestCIDR = c
-		}
-	}
-	allowedConn, initD, respD := EvaluateConnection(sourceSG, destSG, effectiveSourceCIDR, effectiveDestCIDR, protocol, port)
-	sgDecision := respD
-	if !initD.Allowed {
-		sgDecision = initD
-	}
-	step("sg_dest_ingress", destID, "evaluate destination's security groups, inbound (union of all attached SGs)", sgStepDecision(sgDecision), sgReasonOrDefault(sgDecision), "SG "+sgDecision.MatchedSG)
-	if !allowedConn {
-		return finalize(trace)
-	}
-
-	// 7b. LB target registration (PC-130, PC-150): when the source is a load balancer whose
-	// targets are modelled (canvas routes_to edges, or HCL attachment resources), the
-	// destination must still be one of them. Attachments-only registration can prove a target
-	// registered but never that one is not, so an unlisted target is not_assessable there. No
-	// modelled registration at all = no claim, never a guessed deny.
-	if sourceID != "" && sourceNode.Type == NodeTypeLoadBalancer {
-		switch targetRegistration(ir, sourceID, destID) {
-		case registrationRegistered:
-			step("target_registration", destID, "check the destination is a registered target of the load balancer", TraceAllow, destID+" is registered with "+sourceID, "")
-		case registrationDeregistered, registrationAbsent:
-			step("target_registration", destID, "check the destination is a registered target of the load balancer", TraceDeny, destID+" is not a registered target of "+sourceID+" (deregistered or never registered)", "LB "+sourceID+" targets")
-			return finalize(trace)
-		case registrationNotListed:
-			step("target_registration", destID, "check the destination is a registered target of the load balancer", TraceNotAssessable,
-				destID+" is not among the targets the design registers with "+sourceID+" through attachment resources, and a target group can also be filled by an Auto Scaling group, an ECS service or a controller, none of which the design shows", "")
-			return finalize(trace)
 		}
 	}
 
-	// 8. target health — structural completeness only (no live account access, P0):
-	// the target resolved to a real, known (not unresolved) node.
-	healthDecision := TraceAllow
-	healthReason := "destination node is fully resolved"
-	if destNode.Resolution != ResolutionKnown {
-		healthDecision = TraceNotAssessable
-		healthReason = "destination node's own resolution state is " + string(destNode.Resolution) + ", not known — health cannot be assessed"
+	// Routes, network ACLs and security groups, for every pair of subnets the two ends may use.
+	subnetsOf := func(id, what string) []string {
+		subnets, unknown := trafficSubnets(ir, id)
+		if unknown != "" {
+			l.add("route_selection", id, "find the subnets the "+what+" uses", TraceNotAssessable, unknown, "")
+			return nil
+		}
+		return subnets
 	}
-	step("target_health", destID, "check the destination node's own resolution state (structural completeness, not a live health check — P0 is static analysis only)", healthDecision, healthReason, "")
-
-	return finalize(trace)
+	calleeSubnets := subnetsOf(callee.ID, "destination")
+	if len(calleeSubnets) == 0 {
+		return
+	}
+	callerSubnets := []string{""}
+	if caller.ID != "" {
+		if callerSubnets = subnetsOf(caller.ID, "source"); len(callerSubnets) == 0 {
+			return
+		}
+	}
+	h := newHopCheck(ir, caller.ID, callee.ID, sourceCIDR, protocol, port, l.prov)
+	var placements []hopPlacement
+	for _, src := range callerSubnets {
+		for _, dst := range calleeSubnets {
+			placements = append(placements, hopPlacement{source: src, dest: dst, steps: h.steps(src, dst)})
+		}
+	}
+	l.steps = append(l.steps, agreeOnPlacements(placements, caller.ID, callee.ID)...)
 }
 
 // naclStepDecision and sgStepDecision map an evaluator's decision to a trace decision: an ambiguous one (an
@@ -450,21 +298,81 @@ func sgReasonOrDefault(d SGDecision) string {
 // finalize computes Allowed and the concise summary FROM Steps — the same
 // underlying data both presentations use, per the Card's own instruction.
 func finalize(t Trace) Trace {
-	t.Allowed = true
-	var failing *TraceStep
-	for i := range t.Steps {
-		if t.Steps[i].Decision != TraceAllow {
-			t.Allowed = false
-			failing = &t.Steps[i]
-			break
+	failing := decidingStep(t.Steps, t.Protocol)
+	t.Allowed = failing == nil
+	at := func(id string) string {
+		if t.Port == 0 && portBased(t.Protocol) { // nobody stated one, and every one gets through
+			return id + " on every " + strings.ToUpper(t.Protocol) + " port"
 		}
+		return fmt.Sprintf("%s:%d/%s", id, t.Port, t.Protocol)
 	}
-	if failing == nil {
-		t.Concise = fmt.Sprintf("Allowed: %s -> %s:%d/%s reaches its destination.", labelOr(t.Source, "internet"), t.Destination, t.Port, t.Protocol)
-	} else {
-		t.Concise = fmt.Sprintf("Blocked at %s (%s): %s", failing.Component, failing.Step, failing.Reason)
+	switch {
+	case failing != nil:
+		t.Concise = stoppedAt(failing.Component, hopStatus(t), failing.Reason)
+	case t.Destination == JourneyInternetSentinel:
+		t.Concise = fmt.Sprintf("Allowed: %s -> %s leaves the design.", t.Source, at("internet"))
+	case t.opener == OpenerServiceSide:
+		t.Concise = fmt.Sprintf("Allowed: %s -> %s reaches its destination, delivered by the provider.", t.Source, t.Destination)
+	case t.NetworkStep == stepServiceAddress && t.opener == OpenerTarget:
+		t.Concise = fmt.Sprintf("Allowed: %s -> %s reaches its destination. %s opens the connection, to the address of %s.", t.Source, t.Destination, t.Destination, t.Source)
+	case t.NetworkStep == stepServiceAddress && t.ServiceWay != nil:
+		t.Concise = fmt.Sprintf("Allowed: %s -> %s reaches its destination through %s, at the address the provider runs.", t.Source, t.Destination, t.ServiceWay.words)
+	case t.NetworkStep == stepServiceAddress:
+		t.Concise = fmt.Sprintf("Allowed: %s -> %s reaches its destination, at the address the provider runs.", labelOr(t.Source, "internet"), t.Destination)
+	case t.opener == OpenerTarget:
+		t.Concise = fmt.Sprintf("Allowed: %s -> %s reaches its destination. %s opens the connection, to %s.", t.Source, t.Destination, t.Destination, at(t.Source))
+	default:
+		t.Concise = fmt.Sprintf("Allowed: %s -> %s reaches its destination.", labelOr(t.Source, "internet"), at(t.Destination))
 	}
 	return t
+}
+
+// decidingStep is the step that settles a trace: the first that did not allow the request, or nil when every one did.
+// A TCP or UDP request the network refuses is refused even when nobody knows whether the destination takes that
+// protocol, so there the refusal decides.
+func decidingStep(steps []TraceStep, protocol string) *TraceStep {
+	var unknownProtocol *TraceStep
+	for i := range steps {
+		switch s := &steps[i]; {
+		case s.Decision == TraceAllow:
+		case unknownProtocol != nil && s.Decision == TraceDeny:
+			return s
+		case unknownProtocol != nil:
+			return unknownProtocol
+		case s.Step == stepProtocol && s.Decision == TraceNotAssessable && portBased(protocol):
+			unknownProtocol = s
+		default:
+			return s
+		}
+	}
+	return unknownProtocol
+}
+
+// stoppedAt is the one-line answer for a request that did not get through at component. It starts with what the status
+// says. "Blocked" is only said when the design itself stops the request: a way the provider does not document or refuses
+// is no block, and neither is what could not be checked (I4).
+func stoppedAt(component string, status HopStatus, reason string) string {
+	switch status {
+	case HopBlocked:
+		return "Blocked at " + component + ": " + reason
+	case HopNoDocumentedWay:
+		return "No documented way to " + component + ": " + reason
+	case HopNotSupported:
+		return "Not supported: " + reason
+	}
+	if component == "" {
+		return "Couldn't check: " + reason
+	}
+	return "Couldn't check " + component + ": " + reason
+}
+
+// stoppedStep is the name of the step that decided a trace, or "" when every one allowed the request. The answer's
+// text leaves it out; it is kept beside it as a detail.
+func stoppedStep(t Trace) string {
+	if s := decidingStep(t.Steps, t.Protocol); s != nil {
+		return s.Step
+	}
+	return ""
 }
 
 func labelOr(s, fallback string) string {

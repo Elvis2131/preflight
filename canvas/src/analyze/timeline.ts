@@ -1,3 +1,5 @@
+import type { RiskAcceptance } from "../api";
+import { nothingToSay } from "../findingWords";
 import type { AssessResponse, DeltaKind } from "./api";
 
 // timeline.ts is the ONE function permitted to turn a list of AssessResponse (one per
@@ -22,8 +24,10 @@ export interface TimelineCell {
   // The DeltaKind classifying the transition INTO this version, if this version's own
   // assurance_delta (server-computed, PC-19) contains an entry for this finding.
   // Undefined for V1 (no prior version to diff against) or when this finding wasn't
-  // touched at all in that version's delta.
+  // touched at all in that version's delta, or the server did not rank two answers that read the same.
   deltaKind?: DeltaKind;
+  // Who accepted this warning, when and why. Only there when the server says it was accepted.
+  accepted?: RiskAcceptance;
 }
 
 export interface TimelineRow {
@@ -39,14 +43,15 @@ export function buildTimeline(versions: AssessResponse[]): TimelineRow[] {
 
   return Array.from(findingIDs)
     .sort()
-    .map((findingID) => ({
+    .map((findingID): TimelineRow => ({
       findingID,
       cells: versions.map((v) => {
         const entry = v.scorecard.entries.find((e) => e.finding_id === findingID);
         const deltaEntry = (v.assurance_delta ?? []).find((d) => d.finding_id === findingID);
         return {
           status: entry ? entry.status : null,
-          deltaKind: deltaEntry?.kind,
+          deltaKind: deltaEntry && !nothingToSay(deltaEntry) ? deltaEntry.kind : undefined,
+          accepted: entry?.accepted,
         };
       }),
     }));

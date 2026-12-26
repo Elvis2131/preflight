@@ -40,6 +40,8 @@ type Unsupported struct {
 	ServiceID    string   `json:"service_id,omitempty"`
 	Reason       string   `json:"reason"`
 	DroppedEdges []string `json:"dropped_edges,omitempty"`
+	// Incomplete is set when the resource itself is in the bundle, and Reason lists what it needs that is not.
+	Incomplete bool `json:"incomplete,omitempty"`
 }
 
 // Bundle is a generated Terraform bundle: file name -> contents, plus the per-node
@@ -47,6 +49,8 @@ type Unsupported struct {
 type Bundle struct {
 	Files       map[string][]byte
 	Unsupported []Unsupported
+	// Incomplete lists the generated resources that apply but do not work yet, by node ID, and what each still needs.
+	Incomplete []Unsupported
 	// Addresses maps canvas node ID -> generated resource address.
 	Addresses map[string]string
 }
@@ -79,6 +83,8 @@ type emitter struct {
 	// handles are the structured canvas fields structure writes; any other one set on
 	// a node makes it unsupported (unemittedFeatures).
 	handles []string
+	// lacks says what the written resource needs before it works and the bundle does not have, or "".
+	lacks func(c *structCtx, n core.CanvasNode) string
 	// sizing maps canvas sizing keys to the argument ingest's buildSizing reads them
 	// from. Any other sizing key except region makes the node unsupported.
 	sizing map[string]string
@@ -86,7 +92,7 @@ type emitter struct {
 
 var emitters = map[string]emitter{
 	"aws_route53_record":  {inputs: []requiredInput{{Arg: "zone_id", Type: "string"}, {Arg: "name", Type: "string"}, {Arg: "type", Type: "string"}, {Arg: "ttl", Type: "number"}, {Arg: "records", Type: "list(string)"}}, rawArgs: []string{"name", "type"}},
-	"aws_lambda_function": {inputs: []requiredInput{{Arg: "function_name", Type: "string"}, {Arg: "role", Type: "string"}, {Arg: "filename", Type: "string"}, {Arg: "handler", Type: "string"}, {Arg: "runtime", Type: "string"}}},
+	"aws_lambda_function": {inputs: []requiredInput{{Arg: "function_name", Type: "string"}, {Arg: "role", Type: "string"}, {Arg: "filename", Type: "string"}, {Arg: "handler", Type: "string"}, {Arg: "runtime", Type: "string"}}, structure: serviceStructure["aws_lambda_function"]},
 	"aws_sqs_queue":       {inputs: []requiredInput{{Arg: "name", Type: "string"}}},
 	"aws_dynamodb_table": {
 		inputs:      []requiredInput{{Arg: "name", Type: "string"}, {Arg: "hash_key", Type: "string"}, {Arg: "billing_mode", Type: "string"}},
@@ -101,9 +107,10 @@ var emitters = map[string]emitter{
 	"aws_route_table":      {structure: networkStructure["aws_route_table"], handles: []string{"routes"}},
 	"aws_security_group":   {structure: networkStructure["aws_security_group"], handles: []string{"security_group_rules"}},
 	"aws_network_acl":      {structure: networkStructure["aws_network_acl"], handles: []string{"nacl_rules"}},
+	"aws_vpc_endpoint":     {structure: vpcEndpoint, lacks: wayThroughEndpoint},
 
 	// Tiers on the network (services.go).
-	"aws_lb": {structure: serviceStructure["aws_lb"], sizing: map[string]string{"load_balancer_type": "load_balancer_type"}},
+	"aws_lb": {structure: serviceStructure["aws_lb"], lacks: listenerAndTargets, sizing: map[string]string{"load_balancer_type": "load_balancer_type"}},
 	"aws_db_instance": {
 		inputs:    []requiredInput{{Arg: "engine", Type: "string"}, {Arg: "username", Type: "string"}, {Arg: "password", Type: "string", Sensitive: true}},
 		rawArgs:   []string{"publicly_accessible"},
@@ -119,17 +126,25 @@ var emitters = map[string]emitter{
 // generator reverses (providers/aws).
 func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, error) {
 	b := Bundle{Files: map[string][]byte{}, Addresses: map[string]string{}}
+	doc = doc.Trimmed()
+
+	if v := core.ValidateCanvasServiceFacts(doc); len(v) > 0 {
+		return Bundle{}, fmt.Errorf("generate: %s: %s", v[0].ResourceID, v[0].Message)
+	}
 
 	nodes := append([]core.CanvasNode(nil), doc.Nodes...)
 	sort.Slice(nodes, func(i, j int) bool { return nodes[i].ID < nodes[j].ID })
 
 	type planned struct {
-		node    core.CanvasNode
-		addr    string
-		name    string
-		args    []argument // capability-derived real arguments
-		design  map[string]string
-		emitter emitter
+		node   core.CanvasNode
+		addr   string
+		name   string
+		args   []argument // capability-derived real arguments
+		design map[string]string
+		// settings states the service settings: as the argument that says so, or as an annotation when none does.
+		settings, annotatedSettings map[string]string
+		contradicts                 []string
+		emitter                     emitter
 	}
 	var plan []planned
 	unsupported := map[string]*Unsupported{}
@@ -162,7 +177,8 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 		usedNames[n.ServiceID+"."+name] = true
 		addr := n.ServiceID + "." + name
 		b.Addresses[n.ID] = addr
-		plan = append(plan, planned{node: n, addr: addr, name: name, args: p.args, design: p.design, emitter: emitters[n.ServiceID]})
+		plan = append(plan, planned{node: n, addr: addr, name: name, args: p.args, design: p.design,
+			settings: p.settings, annotatedSettings: p.annotatedSettings, contradicts: p.contradicts, emitter: emitters[n.ServiceID]})
 	}
 
 	edges := append([]core.CanvasEdge(nil), doc.Edges...)
@@ -196,7 +212,7 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 	main := hclwrite.NewEmptyFile()
 	vars := hclwrite.NewEmptyFile()
 	services := map[string]bool{}
-	sc := &structCtx{addrs: b.Addresses, nodes: byID, edges: edges, main: main.Body(), vars: vars.Body(), declared: map[string]string{}}
+	sc := &structCtx{registry: registry, addrs: b.Addresses, nodes: byID, edges: edges, main: main.Body(), vars: vars.Body(), declared: map[string]string{}}
 	for i, p := range plan {
 		services[p.node.ServiceID] = true
 		if i > 0 {
@@ -207,6 +223,9 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 		for _, in := range p.emitter.inputs {
 			// A required argument the design states is written by emitArguments instead.
 			if contains(p.emitter.rawArgs, in.Arg) && p.node.Capability[in.Arg] != "" {
+				continue
+			}
+			if p.settings[in.Arg] != "" {
 				continue
 			}
 			v := sc.input(res, p.addr, in.Arg, in.Type)
@@ -228,37 +247,52 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 		}
 		emitArguments(res, p.args)
 		for _, k := range sortedKeys(p.node.Sizing) {
-			if arg, ok := p.emitter.sizing[k]; ok {
+			if arg, ok := p.emitter.sizing[k]; ok && !blank(p.node.Sizing[k]) {
 				res.SetAttributeValue(arg, literal(p.node.Sizing[k]))
 			}
 		}
+		for _, arg := range sortedKeys(p.settings) {
+			res.SetAttributeValue(arg, literal(p.settings[arg]))
+		}
 		if p.emitter.structure != nil {
 			p.emitter.structure(sc, p.node, p.name, res)
+		}
+		for _, c := range p.contradicts {
+			b.Incomplete = append(b.Incomplete, Unsupported{NodeID: p.node.ID, ServiceID: p.node.ServiceID, Reason: c, Incomplete: true})
+		}
+		if p.emitter.lacks != nil {
+			if missing := p.emitter.lacks(sc, p.node); missing != "" {
+				b.Incomplete = append(b.Incomplete, Unsupported{NodeID: p.node.ID, ServiceID: p.node.ServiceID, Reason: missing, Incomplete: true})
+			}
 		}
 	}
 
 	// preflight.tf — the ADR-008 annotation carrier.
 	nodeVals := map[string]cty.Value{}
 	for _, p := range plan {
-		design := map[string]cty.Value{}
-		for k, v := range p.design {
-			design[k] = cty.StringVal(v)
-		}
-		designVal := cty.EmptyObjectVal
-		if len(design) > 0 {
-			designVal = cty.ObjectVal(design)
-		}
-		nodeVals[p.addr] = cty.ObjectVal(map[string]cty.Value{
+		val := map[string]cty.Value{
 			"id": cty.StringVal(p.node.ID), "type": cty.StringVal(string(p.node.Type)),
-			"label": cty.StringVal(p.node.Label), "design": designVal,
-		})
+			"label": cty.StringVal(p.node.Label), "design": stringMap(p.design),
+		}
+		if len(p.annotatedSettings) > 0 {
+			list := make([]cty.Value, 0, len(p.annotatedSettings))
+			for _, k := range sortedKeys(p.annotatedSettings) {
+				list = append(list, cty.ObjectVal(map[string]cty.Value{"key": cty.StringVal(k), "value": cty.StringVal(p.annotatedSettings[k])}))
+			}
+			val["settings"] = cty.TupleVal(list)
+		}
+		nodeVals[p.addr] = cty.ObjectVal(val)
 	}
 	edgeVals := make([]cty.Value, 0, len(keptEdges))
 	for _, e := range keptEdges {
-		edgeVals = append(edgeVals, cty.ObjectVal(map[string]cty.Value{
+		val := map[string]cty.Value{
 			"id": cty.StringVal(e.ID), "type": cty.StringVal(string(e.Type)),
 			"from": cty.StringVal(b.Addresses[e.From]), "to": cty.StringVal(b.Addresses[e.To]),
-		}))
+		}
+		if e.Purpose != "" {
+			val["purpose"] = cty.StringVal(string(e.Purpose))
+		}
+		edgeVals = append(edgeVals, cty.ObjectVal(val))
 	}
 	nodesVal, edgesVal := cty.EmptyObjectVal, cty.EmptyTupleVal
 	if len(nodeVals) > 0 {
@@ -349,17 +383,24 @@ type argument struct {
 type nodePlan struct {
 	args   []argument
 	design map[string]string
+	// settings are the stated service settings a plain argument carries, by argument name; annotatedSettings are
+	// the rest, by setting key.
+	settings, annotatedSettings map[string]string
+	// contradicts says which settings the design states twice, differently. They are not written.
+	contradicts []string
 }
+
+const notWritten = "Preflight cannot write Terraform for this service yet"
 
 // planNode decides whether n can be generated and, if so, which real arguments and
 // design annotations carry its capability values. A non-empty reason means it cannot.
 func planNode(n core.CanvasNode, registry providers.Registry, byID map[string]core.CanvasNode) (nodePlan, string) {
 	if n.ServiceID == "" {
-		return nodePlan{}, "node has no service_id, so there is no resource type to generate"
+		return nodePlan{}, "no AWS service has been chosen for it, so there is nothing to write"
 	}
 	mapping, ok := registry.Lookup(n.ServiceID)
 	if !ok {
-		return nodePlan{}, fmt.Sprintf("%s is not in the capability registry", n.ServiceID)
+		return nodePlan{}, notWritten
 	}
 	if mapping.IsEdgeMapping() || mapping.IngestOnly {
 		return nodePlan{}, fmt.Sprintf("%s is not a canvas-placeable node type in the registry", n.ServiceID)
@@ -369,7 +410,7 @@ func planNode(n core.CanvasNode, registry providers.Registry, byID map[string]co
 	}
 	em, ok := emitters[n.ServiceID]
 	if !ok {
-		return nodePlan{}, fmt.Sprintf("no generator emitter for %s yet", n.ServiceID)
+		return nodePlan{}, notWritten
 	}
 	if f := unemittedFeatures(n, em); len(f) > 0 {
 		return nodePlan{}, "generator cannot yet emit this node's " + strings.Join(f, ", ")
@@ -380,11 +421,41 @@ func planNode(n core.CanvasNode, registry providers.Registry, byID map[string]co
 		}
 	}
 
-	p := nodePlan{design: map[string]string{}}
+	p := nodePlan{design: map[string]string{}, settings: map[string]string{}, annotatedSettings: map[string]string{}}
+	argOf := map[string]string{}
+	for _, s := range mapping.ServiceSettings {
+		argOf[s.Key] = s.Argument()
+	}
+	named := map[string]bool{}
+	if m := mapping.NameLookup; m != nil {
+		for _, s := range m.Settings() {
+			named[s.Attribute] = true
+			switch stated := ingest.StatedNameSetting(n, s.Attribute); len(stated) {
+			case 0:
+			case 1:
+				p.settings[s.Attribute] = stated[0]
+			default:
+				p.contradicts = append(p.contradicts, "one answer to whether "+s.Label+" should be on: the design states both "+strings.Join(stated, " and ")+", so "+s.Attribute+" is left out")
+			}
+		}
+	}
+	for k, v := range ingest.CanvasServiceSettings(n, mapping) {
+		if named[k] || contains(endpointSettings(mapping.ServiceEndpoint), k) {
+			continue
+		}
+		if arg := argOf[k]; arg != "" {
+			p.settings[arg] = v
+		} else {
+			p.annotatedSettings[k] = v
+		}
+	}
 	for _, k := range sortedKeys(n.Capability) {
 		v := n.Capability[k]
 		if strings.HasPrefix(k, "design_") {
 			p.design[k] = v
+			continue
+		}
+		if named[k] {
 			continue
 		}
 		if contains(em.rawArgs, k) {
@@ -482,6 +553,20 @@ func emitArguments(res *hclwrite.Body, args []argument) {
 	}
 }
 
+// blank reports whether a value the user can type says nothing.
+func blank(s string) bool { return strings.TrimSpace(s) == "" }
+
+func stringMap(m map[string]string) cty.Value {
+	if len(m) == 0 {
+		return cty.EmptyObjectVal
+	}
+	out := make(map[string]cty.Value, len(m))
+	for k, v := range m {
+		out[k] = cty.StringVal(v)
+	}
+	return cty.ObjectVal(out)
+}
+
 // literal turns a canvas string value into the HCL literal HCL ingest reads back to the
 // same string (ingest's assignCapabilityField formats non-strings with %v).
 func literal(s string) cty.Value {
@@ -569,6 +654,7 @@ var endpointKey = map[string]string{
 	"aws_route_table":      "ec2",
 	"aws_security_group":   "ec2",
 	"aws_network_acl":      "ec2",
+	"aws_vpc_endpoint":     "ec2",
 
 	"aws_lb":                       "elbv2",
 	"aws_db_instance":              "rds",

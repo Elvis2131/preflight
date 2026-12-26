@@ -10,6 +10,25 @@ node_type: network_boundary
 network_role: vpc
 reference_edge_type: contained_in
 
+# Whether names in the VPC lead to its private endpoints (ADR-012). The defaults are the Terraform AWS provider's,
+# "aws_vpc" (fetched 2026-12-25): "`enable_dns_support` ... Defaults to `true`", "`enable_dns_hostnames` ... Defaults to
+# `false`". A drawn VPC gets no default: nobody chose it there.
+name_lookup:
+  resolution: {attribute: enable_dns_support, label: DNS resolution, default: true}
+  hostnames: {attribute: enable_dns_hostnames, label: DNS hostnames, default: false}
+  citation: >-
+    AWS PrivateLink Guide, "Create a VPC endpoint": "To use private DNS, you must enable DNS hostnames and DNS
+    resolution for your VPC." docs.aws.amazon.com/vpc/latest/privatelink/create-interface-endpoint.html
+    (fetched 2026-12-25).
+
+# A subnet outside the range the VPC states may be in a second one.
+more_ranges:
+  resource_type: aws_vpc_ipv4_cidr_block_association
+  owner_attribute: vpc_id
+  citation: >-
+    Amazon VPC User Guide, "VPC CIDR blocks": "You can associate secondary IPv4 CIDR blocks with your VPC.".
+    docs.aws.amazon.com/vpc/latest/userguide/vpc-cidr-blocks.html (fetched 2026-12-25).
+
 capability_level: NETWORK_BEHAVIOR
 
 # PC-178. Observed by a probe against the pinned Floci; see validate/locallab/probe/coverage.json.

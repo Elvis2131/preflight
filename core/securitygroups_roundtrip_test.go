@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 func TestSecurityGroupProfileSurvivesJSONRoundTrip(t *testing.T) {
@@ -77,8 +78,8 @@ func TestStoredIRIsReadIdenticallyToInMemoryByEveryRuleReader(t *testing.T) {
 
 	// configuration blast surface
 	j := core.DeclaredJourney{ID: "j", Name: "j", Path: []string{"app", "db"}, Protocol: "tcp", Port: 5432, Criticality: "tier1"}
-	a := core.ComputeConfigurationBlastSurface(ir, j, nil)
-	b := core.ComputeConfigurationBlastSurface(stored, j, nil)
+	a := openservices.ComputeConfigurationBlastSurface(ir, j, nil)
+	b := openservices.ComputeConfigurationBlastSurface(stored, j, nil)
 	if !reflect.DeepEqual(a, b) || len(b.BreakingChanges) == 0 {
 		t.Fatalf("blast surface differs after round trip:\n%+v\n%+v", a, b)
 	}

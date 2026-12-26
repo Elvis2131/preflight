@@ -1,0 +1,70 @@
+# AWS Artifact: documents about how AWS meets security standards, and agreements with AWS. Nothing in a design sends it
+# traffic. It has an API to list and fetch reports.
+id: aws_service:artifact
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/artifact/latest/ug/what-is-aws-artifact.html
+      quote: AWS Artifact provides on-demand downloads of AWS security and compliance documents.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/artifact/latest/APIReference/API_GetReport.html
+        quote: Get the content for a single report.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/artifact/latest/ug/cloudtrail-logging.html
+        quote: The calls captured include calls from the AWS Artifact console and code calls to the AWS Artifact API operations.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: document_events
+    summary: Artifact sends an event when a report or an agreement changes.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-artifact.html
+        quote: AWS Artifact sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about reports and agreements to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about a report or an agreement that changed, not the document itself.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-artifact.html
+        quote: AWS Artifact sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: email_notifications
+    summary: Artifact tells people about changes through User Notifications.
+    to: [aws_service:user-notifications]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose notification hubs and create a configuration in Artifact.
+    sources:
+      - url: https://docs.aws.amazon.com/artifact/latest/ug/managing-notifications.html
+        quote: AWS Artifact sends these email notifications using AWS User Notifications.
+        checked: 2026-12-25

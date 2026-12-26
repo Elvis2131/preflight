@@ -1,0 +1,129 @@
+# AWS License Manager: counts software licenses. Programs can also check a license out through its API.
+id: aws_service:license-manager
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/license-manager/latest/userguide/license-manager.html
+      quote: AWS License Manager makes it easier to manage your software licenses from software vendors
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - For licenses that a seller issues through License Manager.
+    sources:
+      - url: https://docs.aws.amazon.com/license-manager/latest/APIReference/API_CheckoutLicense.html
+        quote: Checks out the specified license.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/license-manager/latest/userguide/settings-managed-licenses.html
+        quote: To disable this option, call the UpdateServiceSettings API.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: license_limits
+    summary: License Manager counts the licenses of servers and can stop a new server from starting.
+    to: [aws_instance]
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Attach the license rules to the machine image or the launch template.
+    sources:
+      - url: https://docs.aws.amazon.com/license-manager/latest/userguide/license-rules.html
+        quote: You define your usage limits and licensing rules, and License Manager tracks deployments while also alerting you to rule violations.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/license-manager/latest/userguide/license-rules.html
+        quote: Users in your organization can seamlessly launch EC2 instances from designated AMIs, and administrators can track license inventory through the built-in License Manager dashboard.
+        checked: 2026-12-25
+
+  - mechanism: usage_report
+    summary: License Manager writes usage reports to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a usage report.
+    sources:
+      - url: https://docs.aws.amazon.com/license-manager/latest/userguide/report-storage-location.html
+        quote: Reports are published directly to your Amazon S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: license_alert
+    summary: License Manager sends alerts to a topic.
+    to: [aws_sns_topic]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Set the topic in the settings. Its name must start with aws-license-manager-service-.
+    sources:
+      - url: https://docs.aws.amazon.com/license-manager/latest/userguide/settings-managed-licenses.html
+        quote: You can configure an Amazon SNS to receive notifications and alerts from License Manager.
+        checked: 2026-12-25
+
+  - mechanism: software_inventory
+    summary: License Manager reads the software list that Systems Manager keeps of your servers.
+    from: [aws_service:systems-manager]
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on inventory in Systems Manager.
+    sources:
+      - url: https://docs.aws.amazon.com/license-manager/latest/userguide/settings-managed-licenses.html
+        quote: License Manager uses Systems Manager inventory to discover software usage.
+        checked: 2026-12-25
+
+  - mechanism: license_events
+    summary: License Manager sends an event when a license or grant changes state.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-license-manager.html
+        quote: License Manager sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/license-manager/latest/userguide/monitoring-eventbridge.html
+        quote: License Manager sends events to the default event bus in the home AWS Region of the license or grant.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about licenses and grants to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about a license or grant that changed.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-license-manager.html
+        quote: License Manager sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: license_metrics
+    summary: License Manager sends metrics about license use.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/license-manager/latest/userguide/monitoring-cloudwatch.html
+        quote: You can monitor metric statistics for License Manager by using Amazon CloudWatch.
+        checked: 2026-12-25

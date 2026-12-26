@@ -55,6 +55,15 @@ each followed by a re-`Assess` that confirms that defect's finding(s) flipped.
   pass (sub-second per the golden bundle's own size) — 5 rounds costs nothing operationally,
   so the bound is set by the reasoning above, not by a runtime budget.
 
+## Note, 2026-12-25: overload is now a finding
+
+A component whose declared peak traffic is above its declared capacity now produces an
+unsatisfied finding. `golden/workload.yaml` declares 800 requests per second at peak
+against 500 for EKS and 300 for RDS, so the loop has two more findings to clear. Each has
+one scripted fix (declare the resized component's capacity in the test's own copy of the
+workload), independent of the others, so the reasoning above still holds: the bound stays
+at 5, and the loop still converges in 2 rounds.
+
 ## What this is not
 
 This bound is specific to this harness, against this fixed set of two known defects. It

@@ -1,0 +1,13 @@
+# Amazon MemoryDB -> managed_database, for its network only. Developer Guide, "MemoryDB and Amazon VPC" (fetched
+# 2026-12-26): "The nodes have private IP addresses from the subnet's range of addresses." "An Amazon VPC security group
+# controls inbound and outbound traffic for your MemoryDB clusters and Amazon EC2 instances."
+resource_type: aws_memorydb_cluster
+node_type: managed_database
+capability_level: REQUEST_SIMULATION
+local_coverage_unprobed: no probe has asked the local lab for a MemoryDB cluster
+
+unresolved_matters:
+  - attribute: subnet_group_name
+    affects: placement
+  - attribute: security_group_ids
+    affects: security_groups

@@ -26,6 +26,13 @@ hardcoded AWS's own provider registry). `azurerm_mssql_database.payments` reads
 go run ./cmd/gen-golden-fixtures
 ```
 
+Run it from the repository root. `cmd/gen-golden-fixtures`'s own test rebuilds every file
+here in memory and compares it byte for byte with the committed copy, so a change to
+ingest, `core` or a bundle that alters one byte fails the test until the fixture is
+regenerated and the change is read. Source references are relative to the repository root
+(`golden/aws/rds.tf:30:...`): an absolute path would put one machine's home directory in
+the fixture and make `version_hash`, which covers those references, differ on every machine.
+
 Regenerate whenever `golden/aws`, `golden/aws-broken`, `ingest/`, or `providers/aws/`
 changes. If a regeneration changes these files unexpectedly, that is a signal to
 hand-verify the new output against the defect inventory again before committing it —
@@ -36,7 +43,8 @@ these files are checked-in output, not a cache to trust blindly.
 | | Status |
 |---|---|
 | `aws.ir.json`, `aws-broken.ir.json` | **Present** — real IR, derived from the actual parser/mapping pipeline |
-| `aws.findings.json`, `aws-broken.findings.json` | **Present** (PC-14/PC-17/PC-18/PC-28) — 5 representative findings per bundle: two zone-kill `FailureMode`s and three compliance `Finding`s, derived from the real engines, not hand-written |
+| `workload.json` | `golden/workload.yaml` as JSON, for the canvas's own tests (it has no YAML reader): the workload form must carry it without losing a field |
+| `aws.findings.json`, `aws-broken.findings.json` | **Present** (PC-14/PC-17/PC-18/PC-28) — one zone-loss `FailureMode` per availability zone plus the compliance `Finding`s, derived from the real engines, not hand-written |
 
 PC-15's fixture criterion asked for IR **and** findings/simulations. Both halves now
 exist. The findings half is **deliberately narrow, not exhaustive** — five specific,
@@ -57,11 +65,13 @@ either didn't differ between bundles at all, or used a free-form `Outcome` value
 Card ("treat any agent failure to converge as a signal to fix the output shape, not the
 agent"), this is that fix:
 
-- **`finding.compliance.nat-gateway-redundancy`** (PC-28) — a pure topology check, no
-  new AWS-doc verification needed: does every declared public subnet retain independent
-  NAT gateway coverage? `unsatisfied` in `aws-broken.findings.json` (names
-  `aws_subnet.public_b`/`aws_subnet.public_c` as uncovered — defect 1's exact shape:
-  only `nat_a` remains), `satisfied` in `aws.findings.json` (one NAT gateway per AZ).
+- **`finding.compliance.nat-gateway-redundancy`** (PC-28) — does each subnet that
+  reaches the internet through a NAT gateway use one in its own zone (the VPC User
+  Guide's own advice, cited in `core/internal/analyse/redundancy.go`)? Read from the
+  routes and the placement the design declares, whatever its resources are called.
+  `unsatisfied` in `aws-broken.findings.json` (names `aws_subnet.private_b` and
+  `aws_subnet.private_c`, which use `nat_a` in another zone — defect 1's exact shape),
+  `satisfied` in `aws.findings.json` (one NAT gateway per zone, each used by its own zone).
   Verified end-to-end in `core/findings_builder_golden_test.go`'s
   `TestNATRedundancyFinding_AgainstGoldenBundles`.
 - **`finding.compliance.rds-rpo-feasibility.aws_db_instance.payments`** (PC-28) —
@@ -78,22 +88,19 @@ agent"), this is that fix:
   changed here). Verified end-to-end in
   `TestRDSRPOFeasibilityFinding_AgainstGoldenBundles`.
 
-The original three, unchanged:
+The rest:
 
-- **`finding.zone-kill.public-a`** — a real, non-empty zone-kill result (`core.
-  ContainmentBlastRadius` + `core.DeriveImpact`, PC-14/PC-78). The positive control:
-  proves a finding CAN be confidently assessed, not everything is unknown.
-- **`finding.zone-kill.data-a`** — used to be the honest not_assessable example:
-  RDS/ElastiCache's own subnet placement wasn't visible to zone-kill (their
-  `aws_db_subnet_group`/`aws_elasticache_subnet_group` indirection was unmapped).
-  PC-80 closed that gap (both resources now map to `network_boundary` with
-  `reference_edge_type: contained_in`, the same pattern `aws_subnet` itself uses), so
-  this finding is now a real, non-empty, `assessed` result in both bundles — `4
-  component(s) affected`, checked end-to-end (not just by reading source) against
-  the actual regenerated fixture. See `cmd/gen-golden-fixtures/main_test.go`'s
-  `TestFixtureFindings_ZoneKillDataA_IsAssessed` and `core/zoneloss_golden_test.go`'s
-  `TestZoneKill_CleanBundle_DataA_ExactBlastRadius` for the hand-worked blast radius
-  this value is derived from.
+- **`finding.zone-kill.eu-west-1a`** (and `-1b`, `-1c`) — what losing that whole availability zone
+  touches: its public, private and data subnets go together (`core/zone_loss.go`). These replace the
+  earlier `finding.zone-kill.public-a` and `finding.zone-kill.data-a`, which each lost one subnet of
+  one zone. In `aws.findings.json` every zone reads `5 component(s) affected`: ALB, EKS, RDS,
+  ElastiCache and that zone's NAT gateway. In `aws-broken.findings.json` it is 5 in zone a, 4 in b
+  (its NAT gateway is gone) and 3 in c (the cluster is not placed there either). The evidence
+  separates what stops from what keeps running in another zone; it never claims the capacity left is
+  enough. In zone a of the broken bundle the cluster stops: its only node group is there (defect 5). Checked in `cmd/gen-golden-fixtures/main_test.go`'s
+  `TestFixtureFindings_ZoneLoss_IsAssessedForEveryZone`.
+- **`finding.zone-kill.unknown-zone`** — the Azure bundles only. Azure subnets have no zone, so the
+  answer is `not_assessable` and no zone is named.
 - **`finding.compliance.rds-storage-encryption...`** — PC-18's one control, differing
   correctly by bundle (`satisfied` clean, `unsatisfied` broken/defect 2).
 

@@ -13,6 +13,7 @@ import (
 
 	"preflight/core"
 	"preflight/server"
+	"preflight/tests/openservices"
 )
 
 func sh(from, to string, allowed bool) core.JourneyHopFlow {
@@ -89,7 +90,7 @@ func assessedSample(t *testing.T, store *server.Store) int {
 	return assessedDir(t, store, "../golden/templates/local-orders-api")
 }
 
-func assessedDir(t *testing.T, store *server.Store, dir string) int {
+func assessedDir(t *testing.T, store *server.Store, dir string, edits ...func(*core.CanvasDocument)) int {
 	t.Helper()
 	var doc core.CanvasDocument
 	raw, err := os.ReadFile(dir + "/canvas.json")
@@ -98,6 +99,9 @@ func assessedDir(t *testing.T, store *server.Store, dir string) int {
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
+	}
+	for _, edit := range edits {
+		edit(&doc)
 	}
 	var w core.Workload
 	raw, _ = os.ReadFile(dir + "/workload.json")
@@ -120,7 +124,7 @@ func TestLiveJourneys_AMismatchWithADecidableStaticAnswerIsFlagged_WithBothAnswe
 	ask.Journeys[0].ID = "simple_web"
 
 	// What the static engine says about the journey's first hop: this template has a real, decidable answer.
-	sim := core.Simulate(mustVersion(t, store, v).IR, mustVersion(t, store, v).Workload, nil, core.NewProvenance(core.KindDerived, "t"))
+	sim := openservices.Simulate(mustVersion(t, store, v).IR, mustVersion(t, store, v).Workload, nil, core.NewProvenance(core.KindDerived, "t"))
 	var first core.JourneyHopFlow
 	for _, f := range sim.FlowDetail {
 		if f.JourneyID == "simple_web" && len(f.Hops) > 0 {
@@ -162,28 +166,52 @@ func TestLiveJourneys_AMismatchWithADecidableStaticAnswerIsFlagged_WithBothAnswe
 	}
 }
 
-// The sample app's own design has no network model for the static engine to decide a hop on, so
-// it says not_assessable (I4). The live run must not turn that into agreement or disagreement.
-func TestLiveJourneys_TheSamplesStaticAnswerIsNotAssessable_SoNothingIsCompared_AndThePathComesFromTheWorkload(t *testing.T) {
-	store := codePrivacyStore(t)
-	v := assessedSample(t, store)
-	rj := &runnerForJourneys{prov: functionalProv(), hops: []server.LiveHop{lv("internet", "aws_route53_record.orders", "cant_test_locally"), lv("aws_route53_record.orders", "aws_lambda_function.api", "cant_test_locally"), lv("aws_lambda_function.api", "aws_sqs_queue.orders", "passed")}}
-	rj.attach(t, store)
-	rep, err := store.RunLiveJourneys(context.Background(), "s", server.LiveJourneysRequest{VersionNumber: v,
-		Journeys: []server.LiveJourneyAsk{{ID: "checkout", Request: server.LiveRequest{Method: "POST", Path: "/orders", Port: 8080}}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, h := range rep.Journeys[0].Hops {
-		if h.Verdict == server.CompareAgree || h.Verdict == server.CompareMismatch {
-			t.Errorf("hop %s->%s was compared although the static side could not decide it: %+v", h.From, h.To, h)
-		}
-	}
-	rj.mu.Lock()
-	sent := rj.body["journeys"].([]any)[0].(map[string]any)
-	rj.mu.Unlock()
-	if p := sent["path"].([]any); len(p) != 4 || p[1] != "aws_route53_record.orders" || p[2] != "aws_lambda_function.api" || sent["request"].(map[string]any)["path"] != "/orders" {
-		t.Errorf("sent to the runner: %v", sent)
+// Only what both sides decided is compared. The live run cannot reach the first three connections of the sample's journey,
+// so those are never agreement or disagreement. The design decides the call to the queue because it states that the
+// function runs outside a VPC. Without that fact nobody can decide it (I4), and nothing is compared.
+func TestLiveJourneys_TheSample_OnlyWhatBothSidesDecidedIsCompared_AndThePathComesFromTheWorkload(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		edit     func(*core.CanvasDocument)
+		toSQS    string
+		staticOK bool
+	}{
+		{"as shipped", func(*core.CanvasDocument) {}, server.CompareAgree, true},
+		{"nobody says where the function runs", func(doc *core.CanvasDocument) {
+			for i := range doc.Nodes {
+				doc.Nodes[i].ServiceSettings = nil
+			}
+		}, server.CompareNotCompared, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			store := codePrivacyStore(t)
+			v := assessedDir(t, store, "../golden/templates/local-orders-api", c.edit)
+			rj := &runnerForJourneys{prov: functionalProv(), hops: []server.LiveHop{lv("internet", "aws_route53_record.orders", "cant_test_locally"), lv("aws_route53_record.orders", "aws_lb.orders", "cant_test_locally"), lv("aws_lb.orders", "aws_lambda_function.api", "cant_test_locally"), lv("aws_lambda_function.api", "aws_sqs_queue.orders", "passed")}}
+			rj.attach(t, store)
+			rep, err := store.RunLiveJourneys(context.Background(), "s", server.LiveJourneysRequest{VersionNumber: v,
+				Journeys: []server.LiveJourneyAsk{{ID: "checkout", Request: server.LiveRequest{Method: "POST", Path: "/orders", Port: 8080}}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			hops := rep.Journeys[0].Hops
+			if len(hops) != 4 {
+				t.Fatalf("hops = %+v, want 4", hops)
+			}
+			for _, h := range hops[:3] {
+				if h.Verdict == server.CompareAgree || h.Verdict == server.CompareMismatch {
+					t.Errorf("hop %s->%s was compared although the live run cannot reach it: %+v", h.From, h.To, h)
+				}
+			}
+			if h := hops[3]; h.To != "aws_sqs_queue.orders" || h.Verdict != c.toSQS || h.Static.Allowed != c.staticOK || h.Static.NotAssessable == c.staticOK {
+				t.Errorf("the call to the queue: %+v, want %s", h, c.toSQS)
+			}
+			rj.mu.Lock()
+			sent := rj.body["journeys"].([]any)[0].(map[string]any)
+			rj.mu.Unlock()
+			if p := sent["path"].([]any); len(p) != 5 || p[1] != "aws_route53_record.orders" || p[2] != "aws_lb.orders" || p[3] != "aws_lambda_function.api" || sent["request"].(map[string]any)["path"] != "/orders" {
+				t.Errorf("sent to the runner: %v", sent)
+			}
+		})
 	}
 }
 

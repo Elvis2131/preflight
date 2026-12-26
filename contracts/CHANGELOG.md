@@ -10,6 +10,452 @@ Each generated `contracts/*.schema.json` carries its own version in `x-schema-ve
 stamped by `cmd/gen-contracts` — check that field against this file, not the other way
 around, since a schema file is regenerated output, not hand-edited.
 
+## No schema change — 2026-12-26 (what the problems of a network say)
+
+`problems` in the answers of `POST /canvas/derive` and `POST /sessions/{id}/test` is not one of the frozen schemas. There is one
+more code, `zone_unlisted`: a zone that belongs to the region and is not on AWS's list of its zones. It is advice, because AWS may
+have added one. A range that AWS takes no network in is a `network_range` problem. In a very large design with hundreds of
+problems the last ones may have empty `fixes`.
+
+**`/projects` answers fewer pages.** A request with an `Origin` of another host gets 403 `other_origin`. A program that sends no
+`Origin`, a page on the same host and one on the same computer are answered as before.
+
+**`GET /catalog/services`**: a setting may have `in_capability` (true). The design states it only among the node's `capability`,
+in the field that `capability_field` names, such as whether a database has a standby in another zone.
+
+**Migration**: none for a stored document. A project that was stored with a range AWS refuses can still be opened and saved.
+
+## No schema change — 2026-12-26 (a call drawn through a VPC endpoint; a service in two VPCs)
+
+**Results change** for two kinds of design. The document the canvas sends is the same, and a design with neither reads as before.
+
+- A call drawn as service → VPC endpoint → service was `not_assessable` on both arrows, because no traffic ends at an endpoint.
+  When the arrows leave no doubt which service sends to which, both get the answer of the call between the two services, as if
+  it were drawn directly. If the call works and takes another way, or may do so, the reason says which. The call is also in
+  the paths, the journeys, the traces and the simulations, and in the findings and counts it is one. In doubt the arrows stay
+  `not_assessable`, and the reason says which arrow to draw.
+- A service in the subnets of two VPCs, where AWS takes those of one, is the problem `two_networks`, with a repair for each VPC.
+
+These answers are not frozen schemas, and each only gained fields. A connection in the answer of `POST /sessions/{id}/test` or
+`POST /canvas/derive` can have `call`: the services `from` and `to`, and the endpoint it is drawn `through`. A problem can have
+`choose`: nothing in the design says which of its `fixes` is meant, so a person chooses, and `fix_all` is absent until then.
+
+**Migration**: none. A reader that adds up the connections of a test should count those with the same `call` once, or read `counts`.
+
+## No schema change — 2026-12-26 (what is inside a box is drawn inside it; which services are in no subnet)
+
+The document the canvas sends is the same. Being inside a VPC or a subnet still travels as `contained_in` edges; the canvas makes
+them from where a service lies, and does not show them as lines.
+
+**The picture in `graph` changes** (an assessment, a stored version and the report in JSON, HTML and PDF). A part is drawn inside
+the VPC or subnet it is in, and `contained_in` is no arrow any more. A part in several boxes is drawn in the one that holds them
+all and says which they are. The picture is made when it is asked for, so versions stored before have the new one too.
+
+The answer of `GET /catalog/services` is not one of the frozen schemas. A service there may now carry `outside_network`: the pages
+that show that the provider runs it outside the design's network, so that it is in no subnet. Without it nothing is claimed. No
+answer about a design rests on it. The sentences that name an `aws_vpc_endpoint` now say "VPC endpoint". They said "AWS PrivateLink",
+which is now in its `also_called`, because a gateway endpoint does not use PrivateLink.
+
+**Migration**: a reader that took `contained_in` out of the picture should read it from the edges of the design.
+
+
+## canvas.schema.json 1.13.0 — 2026-12-26 (a drawn VPC endpoint states its policy)
+
+**The shape does not change: one existing field accepts one more key.** On a VPC endpoint (`service_id` `aws_vpc_endpoint`),
+`CanvasNode.service_settings` may state `policy`, its endpoint policy as JSON text. It is read like the policy of an endpoint in
+Terraform. Text that is no policy document gives `could_not_check` at step `endpoint_policy`. Absent means AWS's default, which
+lets everything through. The Terraform export writes VPC endpoints now; they used to be reported as not written.
+
+**Reasons read differently.** A VPC endpoint is called that, with its name behind it: "the VPC endpoint (S3, private)". It was
+"the private endpoint" or "the endpoint". The one-line reason of a call that gets through also names what it goes through.
+
+These answers are not frozen schemas, and each only gained fields: `GET /catalog/services` (`searched_as`), a trace
+(`service_way`), and `POST /canvas/derive` (`private_ways` for the calls that could go through a VPC endpoint or do, `endpoints`
+for what each one is for, with `refused` when the provider does not make it as drawn and `fix` for the press that puts it
+right). `GET /catalog/endpoints` and `POST /canvas/endpoint-plan` are new.
+
+**Results change.** These read `open` before and were wrong, or gave no answer:
+
+- An endpoint AWS would refuse is no way: a route table of another VPC, two subnets of one zone. Of two that take the same
+  calls only one can be there, so the call is `open` only if it would be through each of them.
+- An endpoint policy that lets nothing through blocks the call, also when no permission is declared for it.
+- ECR and the repositories of CodeArtifact need a way to S3 as well. With one the call is `open`; it was `could_not_check`.
+- An S3 interface endpoint in Terraform with private DNS and no `dns_options` takes no calls from the VPC, because AWS then
+  answers its name only for your offices. The export writes the setting.
+- A security group rule that covers a part of the range no longer decides when a later rule covers all of it.
+
+**Migration**: none. A 1.12.0 document needs no change. No reason text is part of the contract.
+
+## No schema change — 2026-12-26 (what is wrong with a network, and how it is put right)
+
+**Results change**, in answers that are not one of the frozen schemas and in what the checks of a network say:
+
+- `POST /canvas/derive` and `POST /sessions/{id}/test` have `problems` (what AWS would refuse or what stops traffic, each with
+  `fixes`), `fix_all` and the size of every range. A test with a problem of the level `must_fix` has the status
+  `problems_found`. `derive` takes an optional `workload`, for the region and the ranges of the project.
+- `POST /sessions/{id}/test` no longer refuses a design whose network cannot be built as drawn with 422. It answers with
+  `assessment.status` `must_fix_first`, answers the connections all the same and stores no version. `/assess` and
+  `/sessions/{id}/canvas` refuse it as before.
+- A connection in a subnet whose range cannot be read, lies outside its VPC or overlaps another one was judged by its rules. It
+  is now `not_assessable`, and the reason says which range to put right first.
+- When every port gets the same answer from the rules, that answer is given without a port being stated. It was `not_assessable`.
+- A security group rule that covers all of the traffic counts even if a rule that covers only some of it stands before it.
+- Aurora, Amazon DocumentDB, Amazon Neptune, Amazon Redshift, Amazon MemoryDB and ElastiCache Serverless are followed through
+  their subnets and security groups, like Amazon RDS. How they fail is not claimed.
+- `subnets[].visibility` in the answer of `derive` can be `isolated`: the route table of the subnet is in the design and has no route. It was
+  `not_assessable`.
+
+**Migration**: a reader of `visibility` that knows three values has to expect a fourth. A caller that took 422 from the test for
+"cannot be built" reads `assessment.status` instead.
+
+## workload.schema.json 1.10.0 and report.schema.json 1.16.0 — 2026-12-26 (what a project is for and whose it is)
+
+Additive. A workload may have `description` and `owner`. A report has `project`: `name`, `description` and `owner`, tagged
+`stated`. The printed report shows them at the top. No check reads any of them, so a design whose name,
+description or owner alone changed is not a new version; the latest version takes the new words when it is reused. A report of a
+project shows the words of now, also for an earlier version.
+
+**Migration**: none. `project` is absent when the workload has no name, and a workload without the new fields is read as before.
+
+## workload.schema.json 1.9.0 — 2026-12-26 (the project's range of addresses)
+
+Additive: `network_ranges`, a list of `{region, cidr}`. It is the range a project takes its networks from in a region. A new
+VPC gets the next free part of it, and a VPC outside it is mentioned as advice. No assessment result reads it.
+
+**Migration**: none. A workload without it is read as before.
+
+## No schema change — 2026-12-25 (where a name leads is not traffic; a rule about your own code stays in its cloud)
+
+**Results change.** An arrow from a DNS name to what it leads to (a load balancer, a distribution, a bucket) used to be `open`,
+as if the provider delivered traffic there. Whoever looks the name up connects there itself, so the arrow is now:
+
+- in a trace, and in a journey that ends there: `could_not_check` at step `name_lookup`;
+- in a journey that goes on: a hop with `Allowed` true and `Network` `not_reached`, whose `NetworkReason` says where the name
+  leads. The hops after it are answered as before;
+- in the test of a design: in `not_checked_as_traffic`, and not among the connections.
+
+Other answers changed too. A documented rule about your own code, or about any web address, no longer reaches a
+service of another cloud: `possible` became `not_assessable`. AWS Batch, Glue, EMR, Athena and Systems Manager run code only as
+jobs, so an event starts one only where a page says so. A request over UDP 443 to CloudFront is `could_not_check` and not
+refused, because HTTP/3 has to be turned on and a design cannot say so. A VPC or a subnet to S3, CloudWatch Logs or Firehose is
+`possible` for the purpose `log_or_export` (flow logs); it was `not_traffic`.
+
+The answer of `GET /catalog/services` is not one of the frozen schemas. A service there may now carry `also_called` (its other
+names) and `availability` (that the provider has ended it, will end it or has closed it to new customers, with the pages).
+
+**Migration**: a reader that takes `Network` `not_reached` for a stopped hop should read `Allowed` first.
+
+## No schema change — 2026-12-25 (the printed report has the names of the drawing)
+
+The HTML and PDF report of a drawn design call each part by its `CanvasNode.label`, in the text and in the drawing. Parts that
+share a name have their id behind it, and the appendix lists every name with its id. The JSON keeps the ids; the picture in its
+`graph` has the names. A design from Terraform keeps its addresses.
+
+A version now also stores the labels, apart from the design: `version_hash` and the answers do not depend on them. Renaming a
+part is not a new version; the latest version takes the new names when it is reused. Versions stored before have no names and are shown by id.
+
+**Migration**: none.
+
+## No schema change — 2026-12-25 (a subnet whose range is outside its VPC's)
+
+**Results change.** A request that got through is now `could_not_check`, at step `route_selection`, when a subnet on its way
+states a range that is not inside the range its VPC states. The subnet of a NAT gateway on the way counts too. The reason names
+both. The VPC may have a second range, which one drawn field cannot say, so this is never a refusal; a request refused for
+another reason stays refused. Where Terraform adds a range to the VPC (`aws_vpc_ipv4_cidr_block_association`), or gives the VPC
+to a module that may, nothing is remarked.
+
+**Migration**: none.
+
+## No schema change — 2026-12-25 (a service that always encrypts what it stores)
+
+**Results change.** The storage encryption answers of a DynamoDB table are `satisfied` also when the design says nothing about
+encryption, or `enabled = false`: AWS encrypts every table and nobody can turn that off, so the setting only chooses the key.
+The evidence carries AWS's page and its words. The fact is data in the capability mapping (`always_encrypted`), and the node in
+the stored design carries it. Which key is used is another question, and this does not answer it.
+
+**Migration**: none.
+
+## report.schema.json 1.15.0 — 2026-12-25 (parts the provider does not charge for)
+
+**Additive change to `report.schema.json` only.** `ComponentCost.Decision` has a third value, `no_charge`: the provider's own
+page says that the part costs nothing by itself (a VPC, a security group, an internet gateway). `ComponentCost.SourceURL` is
+that page, and `Reason` has its words. The list is data with a citation for each entry, `pricing/no_charge.yaml`.
+
+**Results change.** Those parts were `cost_unknown` and counted in `UnpricedCount`. They no longer are, so a design whose
+other parts all have a price can now meet a budget. A part nobody can price still leaves the budget open. In `cost_delta`,
+no charge counts as a price of zero, so a part that moves to it from `cost_unknown` reads `became_priced`.
+
+Three kinds of parts were counted as less than they are, or not at all, and are now `cost_unknown`:
+
+- A part of the Terraform that was not read (a resource type outside the vocabulary, a module) is in `Components` under its
+  Terraform address and in `UnpricedCount`. Such a design does not meet a budget. A part that AWS bills as part of another
+  one, such as a listener, is left out.
+- A part declared with `count` or `for_each` has no price: how many there are is not known. It was priced as one.
+- A cache whose number of nodes is not stated has no price. It was priced as one node.
+
+The disclaimer and the sentence of a met budget now say that public IPv4 addresses are not included.
+
+**Migration**: a reader that treats every `Decision` other than `priced` as unknown should add `no_charge`.
+
+## No schema change — 2026-12-25 (a reason starts with what its status says)
+
+`Reason`, `BlockedReason`, `baseline_reason` and `after_fault_reason` started with `Blocked at X: ` for every request that
+did not get through, also when the network had not stopped it. They now say what the status says: `Blocked at X: `,
+`No documented way to X: `, `Not supported: ` or `Couldn't check X: ` (before: `Could not be checked at X: `). A trace, the
+test of a design, a simulation, the findings and the report all use the same line.
+
+A connection that can work in several ways is `could_not_check` at step `connection_opener` when they get different answers
+and stating a purpose would settle it. When the ways share a purpose, the step is now `connection_ways` and the reason tells
+them apart by what they do; when only one of them could not be checked, the answer is that one's step and reason.
+
+The answer of `POST /sessions/{id}/test` is not one of the frozen schemas. A port nobody states now also carries
+`missing_settings`, the settings its default depends on (for example the engine of a database), with the end they belong to.
+
+**Migration**: none. No reason text is part of the contract: read the fields, show the text.
+
+## canvas.schema.json 1.12.0 — 2026-12-25 (a drawn VPC states its DNS settings)
+
+**The shape does not change: one existing field accepts two more keys.** On a VPC (`service_id` `aws_vpc`),
+`CanvasNode.service_settings` may state `enable_dns_hostnames` and `enable_dns_support` (`true` or `false`), under the
+names Terraform has for them. `GET /catalog/services` lists both with their labels, and the Terraform export writes them as
+arguments. The description also says that `vpc_attached` is read for an OpenSearch domain, not only for a function.
+
+**Results change.** A call whose only way out is an interface endpoint used to be `open` with a note when the VPC said
+nothing about these two. It is now `could_not_check` and names them. A gateway endpoint or a NAT gateway still gives `open`.
+
+**Migration**: a 1.11.0 document needs no change. The two may still be in `sizing` or `capability`, where they were read or
+exported before; a value in `service_settings` wins over one in `capability`.
+
+## canvas.schema.json 1.11.0 — 2026-12-25 (private endpoints; calls to a provider's service are checked)
+
+**Additive change to `canvas.schema.json` only: one existing field accepts more keys.** On a private endpoint
+(`service_id` `aws_vpc_endpoint`), `CanvasNode.service_settings` may state `service_name` (the service it is for, such as
+`dynamodb`), `vpc_endpoint_type` (`Gateway` or `Interface`) and `private_dns_enabled` (`true` or `false`). `GET
+/catalog/services` lists them with their values. The route tables of a gateway endpoint are `depends_on` edges to them;
+the subnets and security groups of an interface endpoint are the edges any component has.
+
+**`report.schema.json` stays 1.14.0**, but a plain-string field has new values: a hop's `Step` can now also be
+`private_endpoint` or `endpoint_policy`.
+
+**Results change (ADR-012).** A hop to a service that is called at an address the provider runs (a queue, a table, a
+bucket) used to be `could_not_check` at `provider_api`, whatever the design said. It is now `open` or `blocked` from the
+caller's way out: the provider's own network, a NAT or internet gateway, or a private endpoint. A journey can now read
+`blocked` where it read "could not be checked". The step `provider_api` can be an allow.
+
+**Migration**: none for a 1.10.0 document. Without these settings, a drawn private endpoint leaves the calls it might take
+as "could not be checked", unless they get through in another way.
+
+## canvas.schema.json 1.10.0 — 2026-12-25 (service settings: how Kafka clients sign in, and the engine of a cache or a broker)
+
+**The shape does not change: `CanvasNode.service_settings` was always string to string.** Its description now names
+every key in use:
+
+- `client_authentication` (new): how the callers in the design sign in to a Kafka cluster, `iam`, `scram`, `tls` or
+  `plaintext`. It decides the documented default port.
+- `engine` is now read for a cache too (`valkey`, `redis` or `memcached`), as it already was for a database and a
+  message broker.
+
+**Results change.** A cache whose `engine` is not stated no longer gets 6379 as its assumed port, because Memcached
+uses another. The answer then names the engine as what decides it. In `ir.schema.json` (no change of shape) a Terraform
+`aws_elasticache_replication_group` now also has the setting `engine`: as written, or `redis`, tagged `assumed`, when
+it is left out.
+
+**Migration**: a 1.9.0 document needs no change.
+
+## workload.schema.json 1.8.0 — 2026-12-25 (a journey's criticality may be left out)
+
+**Change to `workload.schema.json` only: one field relaxed.** `journeys[].criticality` is optional. No check has ever
+read it, and requiring it made people write down a value they had not decided before their traffic could be checked.
+The workload's own `criticality`, which impact is worked out from, is unchanged.
+
+**Migration**: a document written against 1.7.0 needs no change. A reader must accept a journey without the field.
+Results do not change.
+
+## report.schema.json 1.14.0 — 2026-12-25 (each hop answers two questions: does the connection make sense, and is the network open)
+
+**Additive change to `report.schema.json` only.** Each hop in `traffic.flows[].Hops` gains:
+
+- `Connection` (optional): the full answer to "can these two services connect at all" (ADR-009). `verdict` is
+  `possible`, `no_documented_path`, `not_supported`, `not_assessable` or `not_traffic`, with the reason, the provider's
+  own words (`evidence`), who opens the connection, the settings that would settle it and documented default ports.
+  Absent when the internet, or a component the design does not have, is at one end. A port in `ports` (`number`,
+  `protocol`, its source) is an offer tagged `assumed`; nothing in the report rests on it.
+- `ConnectionFrom` and `ConnectionTo` (optional): the two services `Connection` is about, when the hop goes through a
+  part of the network such as a gateway. The service before that part is judged with the one after it, as in the findings.
+- `Network`: `open`, `blocked`, `could_not_check` or `not_reached`. What the routes, network ACLs, security groups and
+  permissions say, whatever `Connection` says.
+- `NetworkReason`: why, in words.
+
+`Step` can now also be `connection_documented`, `protocol_accepted`, `provider_api`, `provider_delivery`,
+`connection_opener`, `name_lookup` or `port`.
+
+**Results change.** Results now read `Node.service` and `Edge.purpose`, which until now were only recorded
+(ir.schema.json 1.5.0). `Allowed` needs both answers and a protocol the destination takes. A journey that flowed before
+can stop where two services do not connect, or read "could not be checked" where nobody has reviewed one of them. The
+traffic is checked from the side that opens the connection, which is not always the side the arrow starts at.
+
+A journey that ends at a DNS record read as one that flows, with no hop. It now has a hop that could not be checked: a
+name is only looked up there, and nothing says that the traffic arrives anywhere.
+
+**Fixed**: `Hops` is always a list. A journey with no hop gave `null`, which this schema never allowed.
+
+**Migration**: a 1.13.0 reader must accept the new fields. To tell "blocked" from "makes no sense", read
+`Connection.verdict` before `Reason`. A report made before this has no `Network`; do not read that as open.
+
+## finding.schema.json 1.3.0 and report.schema.json 1.13.0 — 2026-12-25 (findings about connections; citations; accepted warnings)
+
+**Additive change to both schemas.**
+
+- `EvidenceRef.url`, `quote` and `checked` (optional, all three together): the provider page a piece of evidence cites,
+  the provider's own words on it, and the day somebody last read them there.
+- `report.failure_modes.accepted_risks` (optional): the findings a person accepted, each with `accepted_by`, `reason`,
+  `accepted_at`, an optional `expires_at`, and `status`, the warning it still is. The findings themselves do not change.
+- `DeltaEntry.reason` may now also be there when `kind` is not `not_assessable`. It says what became of a connection.
+
+New values, in fields that were always plain strings:
+
+- A finding's outcome may be `no_documented_path`: a connection for which nobody has found the provider documenting a
+  way (ADR-009). It is a warning, ranked between `unsatisfied` and `partial`. A scorecard entry for one a person
+  accepted reads `accepted`, which is never a pass. `executive_summary.scorecard_status_counts` counts both on their own.
+- Every design with two or more services now has one finding `finding.connections.summary`, and one
+  `finding.connection.<id>` for each connection with a problem. `<id>` is the arrow's ID, `from->to` for a hop of a
+  journey, or the resource that states the connection. When a design uses one ID for two arrows, the second gets `#2`.
+
+These findings are the first results that read `Node.service` and `Edge.purpose` (`ir.schema.json` 1.5.0).
+
+**Migration**: a 1.2.0 finding or a 1.12.0 report needs no change. A reader that treats an outcome it does not know as a
+pass must be fixed: `no_documented_path` and `accepted` are not passes. In the first assessment after a version saved
+before this change, the delta reads `not_assessable` for the new findings, because the older version never looked.
+
+## canvas.schema.json 1.9.0 — 2026-12-25 (any service can be named; service settings; a purpose for a connection)
+
+**Additive change to `canvas.schema.json` only: one field accepts more, two optional fields are new.**
+
+- `CanvasNode.service_id` may now also be a directory identity such as `aws_service:athena`: a service the palette
+  lists that has no Terraform resource type of its own. Before, the canvas left the field out for 175 of the
+  directory's services, so the server could not tell Athena from a third-party provider. Naming a service claims
+  nothing about it: one with no provider mapping still has no `capability_level`.
+- `CanvasNode.service_settings` (optional, string to string): design facts that change what a service can connect to.
+  The keys in use are `engine`, `deployment` (`node_based` or `serverless`) and `vpc_attached` (`true` or `false`).
+  A blank or absent value means not stated. A load balancer's type is still stated once, in
+  `sizing.load_balancer_type`; it is read as the setting `load_balancer_type` and wins over a value given here.
+- `CanvasEdge.purpose` (optional): `request`, `event`, `log_or_export`, `replication` or `administration`. Absent
+  means not stated.
+
+The server refuses an unknown purpose, a setting with no name, and settings on a node with no `service_id`, with 422
+`error_code: invalid_service_facts`, naming the connection or node.
+
+**Migration**: a 1.8.0 document needs no change and gives the same results. A reader that checks documents strictly
+must accept the two new fields.
+
+## ir.schema.json 1.5.0 — 2026-12-25 (Node.service and Edge.purpose added)
+
+**Additive change to `ir.schema.json` only: two optional fields.**
+
+- `Node.service`: `{id, settings, provenance}`. `id` is the canvas `service_id` as sent, or the Terraform resource
+  type. `settings` is a list of `{key, value, provenance}` sorted by key, left out when there are none. Which
+  Terraform attribute states a setting is provider data (`service_settings` in `providers/<cloud>/*.yaml`).
+  - A setting the design does not state is absent.
+  - One it declares but that could not be read (a variable, a function) has an empty `value` and a
+    `provenance.reason`. Do not read it as a value, or as absent.
+  - Terraform only: a value the provider documents for a resource that leaves the attribute out is `assumed`, and
+    one that follows from the resource type itself is `derived`, both with the citation as the reason. A drawing
+    that says nothing has not stated the setting, and neither has the Terraform Preflight writes for that drawing
+    (ADR-008, amendment of 2026-12-25).
+- `Edge.purpose`: the same values as the canvas field.
+
+No finding, trace, simulation or cost reads either field, so results do not change. `version_hash` does, for every
+design that names a service, because it covers the nodes.
+
+**Migration**: a 1.4.0 document (a stored version) needs no change; treat an absent `service` as "the design does
+not name one". A reader must not take `service` as a sign that Preflight models the service.
+
+## report.schema.json 1.12.0 — 2026-12-25 (a stopped hop names its check in `Step`; reasons are plain sentences)
+
+**Additive change to `report.schema.json` only.** Each hop in `traffic.flows[].Hops` may carry an optional `Step`: the
+name of the check that stopped it (`route_selection`, `nacl_dest_ingress`, `sg_dest_ingress`, `target_registration`,
+`iam_check`, `connection_check` and so on). It is absent for an allowed hop, and for one the fault itself removed.
+
+The name used to be inside the text: `Blocked at db (sg_dest_ingress): no rule matched`. `Reason` and
+`BlockedReason` now leave it out and say `Blocked at db: no inbound security group rule allows it`, or
+`Could not be checked at db: ...` when the answer is not known (`NotAssessable`), which was never a block.
+
+**Migration**: none for a stored document; a report written against 1.11.0 validates unchanged. A reader that looked for
+a step name in `Reason` or `BlockedReason` must read `Step`. No reason text is part of the contract: read the
+fields, show the text.
+
+## workload.schema.json 1.7.0 — 2026-12-25 (per-component capacity; only a name and a region are required; numbers are checked)
+
+**Change to `workload.schema.json` only: one new field, some fields relaxed, some values tightened.**
+
+Added: optional `node_capacity_rps`, a map from a component ID to the requests per second that component can
+carry. A component's capacity is now found the same way everywhere (surviving capacity, utilisation, latency):
+its `node_capacity_rps` entry, then `capacity["<type>_rps"]`, then `capacity["app_node_rps"]` for compute and
+container components, otherwise unknown. An entry for a component the design does not have is refused by the
+server (422 `invalid_workload`), because a typo would otherwise fall back to the type's value unnoticed.
+
+Relaxed: `criticality`, `data_classification`, `compliance_profiles` and `requirements` may be left out, and a
+preference no longer needs a `rank`. With no criticality, a finding's impact is `not_assessable`.
+
+Tightened: every `capacity` value must be greater than 0 (0 and negative values used to produce an empty
+answer); `peak_rps`, `steady_rps`, `avg_request_bytes` and `avg_response_bytes` must be 0 or more. The server also
+refuses `.inf`/`.nan` anywhere YAML allows them, a negative `service_time_ms`, `rpo_seconds`, `rto_seconds`,
+`availability.target` or `monthly_cost_budget_usd`, a capacity below 1e-9 or any of these amounts above 1e15 (the
+arithmetic would stop giving a number), and a journey step that names no component (such as `"|"`).
+
+**Migration**: a document written against 1.6.0 needs no change unless it declares a capacity of 0 or less (delete
+the entry: absent means unknown) or another value listed above. A reader must accept the four optional fields
+being absent. Three results change for an unchanged document:
+- `app_node_rps` alone now also gives utilisation and latency for the app tier, and surviving capacity now counts
+  compute components (EC2, Lambda) as well as containers and uses each one's own value.
+- `rpo_seconds` missed as a `preference` is reported as `trade_off`, not `unsatisfied`.
+- `rpo_seconds`, `rto_seconds`, `availability.target` and `monthly_cost_budget_usd` written as text (`"60"`,
+  `"60s"`) are reported as not a number. They are still accepted and never parsed; send a number.
+
+## report.schema.json 1.11.0 — 2026-12-25 (scenario results gain traffic; faults gain zone_loss; a component load may have no capacity or utilisation)
+
+**Change to `report.schema.json` only: one new required field, two fields relaxed.**
+
+`ScenarioResult` gains a required `traffic`: what the scenario does to the declared journeys, as an
+assessment envelope. Its assessed value is `all_journeys_flow`, `some_journeys_broken` (including a journey
+left with only its declared fallback) or `all_journeys_broken`. It is `not_assessable`, with the reason, when
+no journey is declared, when a journey was already blocked, or when one that could not be decided would change
+the answer.
+
+`verdict` keeps its values and its place, but it now has a stated meaning: the drawn connections between
+services only. It does not look at ports, security groups, network ACLs or routes, so `unaffected` never
+meant "traffic still flows"; read `traffic` for that. It is `not_assessable` for a design that draws no
+traffic connection (Terraform), unless the fault removes every entry point or everything. Before, containment
+and security-group links counted as connections, so such a design could read `unaffected` or `degraded` with
+nothing to base it on. It is also `not_assessable` when a lost service lies outside every path from an entry
+point, such as a function drawn as reading from a queue: the design does not say what relied on it.
+`severed_paths` no longer lists a store that nothing was connected to, and `cascade` no longer lists subnets,
+route tables and the like that were only "reachable" through those links. `unchecked_journeys` also names a
+journey that flowed before the fault when what happens to it under the fault could not be decided; such a
+journey used to be in `failed_journeys`.
+
+`Fault.type` accepts `zone_loss`, with `target` naming an availability zone the design's subnets use. Everything
+placed only in that zone is lost together; a component also placed in another zone keeps running, and how much
+capacity it has left is reported as not known. So does a service its provider runs across zones, wherever it is
+drawn. A design whose subnets state no zone gets `not_assessable`.
+`Fault.type` and `Fault.target` now carry descriptions listing what they accept; both are still plain strings.
+
+Finding IDs changed (no schema change): `finding.zone-kill.public-a` and `finding.zone-kill.data-a`, which each
+lost one subnet, are replaced by one `finding.zone-kill.<zone>` for each zone the subnets use, for example
+`finding.zone-kill.eu-west-1a`. A design with no zone, or with a subnet whose zone is not stated, also gets
+`finding.zone-kill.unknown-zone`, which is `not_assessable`. Comparing a stored version from before this change
+with a new one lists the two old IDs as gone and the new ones as added.
+
+In `traffic.load`, `Capacity` and `Utilization` may be `null`. The list now also contains components that
+receive traffic but could not be assessed, after the assessed ones, each with `NotAssessableReason`. Before, they were left out, so a component with no declared capacity looked as if
+nothing reached it. `Capacity` can be a number while `Utilization` is `null`: more traffic may arrive than could be
+counted (it could not be followed, it took a fallback path, or its journey declares no `peak_rps`), and `OfferedRPS`
+is then the part that is certain. DNS records are not listed: they are looked up, not sent the request.
+
+**Migration**: scenario results are computed when a report is requested and never stored, so there is no
+stored document to convert. A reader that validates a saved 1.10.0 report with scenarios against 1.11.0 must
+add `traffic`; a reader that only displays reports can treat a missing `traffic` as "not reported". A reader
+must also handle `null` in `Capacity` and `Utilization`, and must not treat it as 0.
 
 ## report.schema.json 1.10.0 — 2026-10-14 (PC-176: Report.local_run added)
 

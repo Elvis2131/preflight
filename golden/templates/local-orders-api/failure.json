@@ -3,17 +3,19 @@
     {
       "entry_point": "aws_route53_record.orders",
       "target": "aws_dynamodb_table.orders",
-      "survives": false
+      "survives": false,
+      "status": "lost"
     },
     {
       "entry_point": "aws_route53_record.orders",
       "target": "aws_sqs_queue.orders",
-      "survives": false
+      "survives": false,
+      "status": "lost"
     }
   ],
   "capacity": {
     "state": "not_assessable",
-    "reason": "capacity_unknown: \"app_node_rps\" was not declared in workload.yaml — surviving instance count alone is never treated as a capacity value (CLAUDE.md §9)",
+    "reason": "capacity_unknown: \"app_node_rps\" is not declared in the workload, and the number of instances does not say how much they can carry",
     "provenance": {
       "kind": "derived",
       "source": "template-fixture"
@@ -36,6 +38,14 @@
       "source": "template-fixture"
     }
   },
+  "traffic": {
+    "state": "assessed",
+    "value": "all_journeys_broken",
+    "provenance": {
+      "kind": "derived",
+      "source": "template-fixture"
+    }
+  },
   "flow_detail": [
     {
       "JourneyID": "checkout",
@@ -43,22 +53,93 @@
       "Hops": [
         {
           "From": "internet",
-          "To": "aws_route53_record.orders",
+          "To": "aws_lb.orders",
+          "Allowed": true,
+          "Reason": "Allowed: internet -\u003e aws_lb.orders:443/tcp reaches its destination.",
+          "GroupIndex": 2,
+          "Network": "open",
+          "NetworkReason": "the routes, network ACLs and security groups in the design let it through"
+        },
+        {
+          "From": "aws_lb.orders",
+          "To": "aws_lambda_function.api",
           "Allowed": false,
-          "Reason": "Blocked at aws_route53_record.orders (sg_dest_ingress): no security group is attached to aws_route53_record.orders — its own inbound/outbound posture is unknown, never assumed",
-          "GroupIndex": 1,
-          "NotAssessable": true
+          "Reason": "Blocked at aws_lambda_function.api: it is lost in this fault",
+          "GroupIndex": 3,
+          "Connection": {
+            "verdict": "possible",
+            "reason": "The load balancer calls the function for each web request.",
+            "conditions": [
+              "Register the function in a target group of type lambda and allow the load balancer to invoke it.",
+              "The function and the target group must be in the same account and Region."
+            ],
+            "evidence": [
+              {
+                "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/lambda-functions.html",
+                "quote": "The load balancer invokes the Lambda function directly instead of using a network connection.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html",
+                "quote": "When the load balancer receives a request for the Lambda function, it invokes the Lambda function.",
+                "checked": "2026-12-25"
+              }
+            ],
+            "purposes": [
+              "request"
+            ],
+            "opener": "service_side",
+            "ways": [
+              {
+                "mechanism": "application_lambda_target",
+                "summary": "The load balancer calls the function for each web request.",
+                "purposes": [
+                  "request"
+                ],
+                "opener": "service_side",
+                "sender": "service",
+                "conditions": [
+                  "Register the function in a target group of type lambda and allow the load balancer to invoke it.",
+                  "The function and the target group must be in the same account and Region."
+                ],
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/lambda-functions.html",
+                    "quote": "The load balancer invokes the Lambda function directly instead of using a network connection.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html",
+                    "quote": "When the load balancer receives a request for the Lambda function, it invokes the Lambda function.",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              }
+            ],
+            "hint": "This arrow can also stand for events: An EventBridge rule passes records of calls that change the load balancer to the target. Set the purpose of the connection to events if you mean that.",
+            "provenance": {
+              "kind": "derived",
+              "source": "connection_check:aws_lb-\u003eaws_lambda_function"
+            }
+          },
+          "Network": "not_reached",
+          "NetworkReason": "not checked, because aws_lambda_function.api is lost in this fault"
         }
       ],
       "ReachedByGroup": [
         [
           "internet"
         ],
+        [
+          "aws_route53_record.orders"
+        ],
+        [
+          "aws_lb.orders"
+        ],
         []
       ],
-      "BlockedAt": "aws_route53_record.orders",
-      "BlockedReason": "Blocked at aws_route53_record.orders (sg_dest_ingress): no security group is attached to aws_route53_record.orders — its own inbound/outbound posture is unknown, never assumed",
-      "NotAssessable": true
+      "BlockedAt": "aws_lambda_function.api",
+      "BlockedReason": "Blocked at aws_lambda_function.api: it is lost in this fault"
     },
     {
       "JourneyID": "order_record",
@@ -66,31 +147,102 @@
       "Hops": [
         {
           "From": "internet",
-          "To": "aws_route53_record.orders",
+          "To": "aws_lb.orders",
+          "Allowed": true,
+          "Reason": "Allowed: internet -\u003e aws_lb.orders:443/tcp reaches its destination.",
+          "GroupIndex": 2,
+          "Network": "open",
+          "NetworkReason": "the routes, network ACLs and security groups in the design let it through"
+        },
+        {
+          "From": "aws_lb.orders",
+          "To": "aws_lambda_function.api",
           "Allowed": false,
-          "Reason": "Blocked at aws_route53_record.orders (sg_dest_ingress): no security group is attached to aws_route53_record.orders — its own inbound/outbound posture is unknown, never assumed",
-          "GroupIndex": 1,
-          "NotAssessable": true
+          "Reason": "Blocked at aws_lambda_function.api: it is lost in this fault",
+          "GroupIndex": 3,
+          "Connection": {
+            "verdict": "possible",
+            "reason": "The load balancer calls the function for each web request.",
+            "conditions": [
+              "Register the function in a target group of type lambda and allow the load balancer to invoke it.",
+              "The function and the target group must be in the same account and Region."
+            ],
+            "evidence": [
+              {
+                "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/lambda-functions.html",
+                "quote": "The load balancer invokes the Lambda function directly instead of using a network connection.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html",
+                "quote": "When the load balancer receives a request for the Lambda function, it invokes the Lambda function.",
+                "checked": "2026-12-25"
+              }
+            ],
+            "purposes": [
+              "request"
+            ],
+            "opener": "service_side",
+            "ways": [
+              {
+                "mechanism": "application_lambda_target",
+                "summary": "The load balancer calls the function for each web request.",
+                "purposes": [
+                  "request"
+                ],
+                "opener": "service_side",
+                "sender": "service",
+                "conditions": [
+                  "Register the function in a target group of type lambda and allow the load balancer to invoke it.",
+                  "The function and the target group must be in the same account and Region."
+                ],
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/lambda-functions.html",
+                    "quote": "The load balancer invokes the Lambda function directly instead of using a network connection.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html",
+                    "quote": "When the load balancer receives a request for the Lambda function, it invokes the Lambda function.",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              }
+            ],
+            "hint": "This arrow can also stand for events: An EventBridge rule passes records of calls that change the load balancer to the target. Set the purpose of the connection to events if you mean that.",
+            "provenance": {
+              "kind": "derived",
+              "source": "connection_check:aws_lb-\u003eaws_lambda_function"
+            }
+          },
+          "Network": "not_reached",
+          "NetworkReason": "not checked, because aws_lambda_function.api is lost in this fault"
         }
       ],
       "ReachedByGroup": [
         [
           "internet"
         ],
+        [
+          "aws_route53_record.orders"
+        ],
+        [
+          "aws_lb.orders"
+        ],
         []
       ],
-      "BlockedAt": "aws_route53_record.orders",
-      "BlockedReason": "Blocked at aws_route53_record.orders (sg_dest_ingress): no security group is attached to aws_route53_record.orders — its own inbound/outbound posture is unknown, never assumed",
-      "NotAssessable": true
+      "BlockedAt": "aws_lambda_function.api",
+      "BlockedReason": "Blocked at aws_lambda_function.api: it is lost in this fault"
     }
   ],
-  "load": null,
+  "load": [],
   "latency": [
     {
       "journey_id": "checkout",
       "result": {
         "state": "not_assessable",
-        "reason": "journey \"checkout\" has no declared peak_rps",
+        "reason": "no peak rate (peak_rps) is declared for journey \"checkout\"",
         "provenance": {
           "kind": "derived",
           "source": "template-fixture"
@@ -101,7 +253,7 @@
       "journey_id": "order_record",
       "result": {
         "state": "not_assessable",
-        "reason": "journey \"order_record\" has no declared peak_rps",
+        "reason": "no peak rate (peak_rps) is declared for journey \"order_record\"",
         "provenance": {
           "kind": "derived",
           "source": "template-fixture"
@@ -111,8 +263,8 @@
   ],
   "baseline": {
     "summary": {
-      "state": "not_assessable",
-      "reason": "the baseline of 2 declared journey(s) could not be decided: [checkout (Blocked at aws_route53_record.orders (sg_dest_ingress): no security group is attached to aws_route53_record.orders — its own inbound/outbound posture is unknown, never assumed) order_record (Blocked at aws_route53_record.orders (sg_dest_ingress): no security group is attached to aws_route53_record.orders — its own inbound/outbound posture is unknown, never assumed)]",
+      "state": "assessed",
+      "value": "all_declared_journeys_flow",
       "provenance": {
         "kind": "derived",
         "source": "template-fixture"
@@ -121,15 +273,15 @@
     "journeys": [
       {
         "journey_id": "checkout",
-        "status": "not_assessable",
-        "baseline_blocked_at": "aws_route53_record.orders",
-        "baseline_reason": "Blocked at aws_route53_record.orders (sg_dest_ingress): no security group is attached to aws_route53_record.orders — its own inbound/outbound posture is unknown, never assumed"
+        "status": "broken_by_fault",
+        "after_fault_blocked_at": "aws_lambda_function.api",
+        "after_fault_reason": "Blocked at aws_lambda_function.api: it is lost in this fault"
       },
       {
         "journey_id": "order_record",
-        "status": "not_assessable",
-        "baseline_blocked_at": "aws_route53_record.orders",
-        "baseline_reason": "Blocked at aws_route53_record.orders (sg_dest_ingress): no security group is attached to aws_route53_record.orders — its own inbound/outbound posture is unknown, never assumed"
+        "status": "broken_by_fault",
+        "after_fault_blocked_at": "aws_lambda_function.api",
+        "after_fault_reason": "Blocked at aws_lambda_function.api: it is lost in this fault"
       }
     ]
   }

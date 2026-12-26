@@ -189,6 +189,7 @@ func TestGate_TheLocalApplyDecidesBetweenFailedAndNotVerified(t *testing.T) {
 	}{
 		{locallab.CodeApplyFailed, Failed},
 		{locallab.CodeInitFailed, Failed},
+		{locallab.CodeTofuMissing, NotVerified},
 		{locallab.CodeInputsMissing, NotVerified},
 		{locallab.CodeFlociUnavailable, NotVerified},
 		{locallab.CodeStaticCheckFailed, NotVerified},

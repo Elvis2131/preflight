@@ -1,0 +1,41 @@
+# Amazon Aurora -> managed_database. Its network is modelled the way that of RDS is: an address of its own subnets, and the
+# security groups of the cluster. What happens to it when something fails is not modelled yet, so REQUEST_SIMULATION.
+#
+# Amazon RDS API Reference, CreateDBCluster (fetched 2026-12-26): "When the DB cluster isn't publicly accessible, it is an
+# internal DB cluster with a DNS name that resolves to a private IP address." Aurora User Guide, "Working with a DB cluster
+# in a VPC" (fetched 2026-12-26): "Each DB subnet group should have subnets in at least two Availability Zones in a given
+# AWS Region."
+resource_type: aws_rds_cluster
+node_type: managed_database
+capability_level: REQUEST_SIMULATION
+local_coverage_unprobed: no probe has asked the local lab for an Aurora cluster
+
+# The attribute is only for Multi-AZ DB clusters. An Aurora instance states its own (aws_rds_cluster_instance), and AWS
+# gives no single default.
+public_address_model: declared_flag
+public_address_flag:
+  attribute: publicly_accessible
+  public_when: true
+  when_undeclared: >-
+    AWS's own default depends on how the cluster is created ("The default behavior when PubliclyAccessible is not
+    specified depends on whether a DBSubnetGroup is specified"), and an Aurora instance states its own
+  rule: >-
+    Amazon RDS API Reference, CreateDBCluster: a DB cluster that isn't publicly accessible has a DNS name that
+    resolves to a private IP address
+
+unresolved_matters:
+  - attribute: publicly_accessible
+    affects: exposure
+    value: true
+  - attribute: db_subnet_group_name
+    affects: placement
+  - attribute: vpc_security_group_ids
+    affects: security_groups
+
+service_settings:
+  - key: engine
+    source_attribute: engine
+    citation: >-
+      Terraform AWS provider docs, aws_rds_cluster: "engine - (Required) Name of the database engine to be used for this
+      DB cluster." raw.githubusercontent.com/hashicorp/terraform-provider-aws/main/website/docs/r/rds_cluster.html.markdown
+      (fetched 2026-12-26).

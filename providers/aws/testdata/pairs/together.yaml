@@ -1,0 +1,275 @@
+# Pairs that were judged for the first time when the four lists of services were put together. No author saw them alone.
+
+# A pipe joins a queue, stream or table to the other service without any code.
+- from: aws_sqs_queue
+  to: aws_kinesis_stream
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-target.html
+  why: A pipe with the queue as its source can have a stream as its target.
+- from: aws_sqs_queue
+  to: aws_kinesis_firehose_delivery_stream
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-target.html
+  why: A pipe with the queue as its source can have a Firehose stream as its target.
+- from: aws_sqs_queue
+  to: aws_ecs_task_definition
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-target.html
+  why: A pipe with the queue as its source can have an ECS task as its target.
+- from: aws_sqs_queue
+  to: aws_batch_job_definition
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-target.html
+  why: A pipe with the queue as its source can have a Batch job as its target.
+- from: aws_sqs_queue
+  to: aws_api_gateway_rest_api
+  want: possible
+  url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/eb-pipes-integration.html
+  why: The SQS guide names API Gateway among the services a pipe connects a queue to.
+- from: aws_dynamodb_table
+  to: aws_sqs_queue
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/pipes-get-started.html
+  why: The AWS tutorial connects a table's stream to a queue with a pipe.
+- from: aws_dynamodb_table
+  to: aws_kinesis_firehose_delivery_stream
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-target.html
+  why: A pipe with the table's stream as its source can have a Firehose stream as its target.
+- from: aws_kinesis_stream
+  to: aws_sns_topic
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-kinesis.html
+  why: A pipe can read the stream, and a topic is on the list of targets.
+- from: aws_kinesis_stream
+  to: aws_sqs_queue
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-kinesis.html
+  why: A pipe can read the stream, and a queue is on the list of targets.
+- from: aws_kinesis_stream
+  to: aws_sfn_state_machine
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-kinesis.html
+  why: A pipe can read the stream, and a state machine is on the list of targets.
+- from: aws_sqs_queue
+  to: aws_dynamodb_table
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-target.html
+  why: A table is not on the list of targets for a pipe, and nothing else reads a queue into a table.
+- from: aws_dynamodb_table
+  to: aws_db_instance
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-target.html
+  why: A database is not on the list of targets for a pipe.
+
+# An event rule passes on what a service announces.
+- from: aws_s3_bucket
+  to: aws_sfn_state_machine
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/step-functions/latest/dg/tutorial-cloudwatch-events-s3.html
+  why: The AWS tutorial starts a workflow whenever a file is added to the bucket.
+- from: aws_s3_bucket
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/EventBridge.html
+  why: S3 sends its events to EventBridge, and a rule can pass them to a Firehose stream.
+- from: aws_s3_bucket
+  to: aws_dynamodb_table
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+  why: S3 sends its events to EventBridge, and a subscriber on a Custom Event Bus can write an item to a table for each.
+- from: aws_ecr_repository
+  to: aws_sqs_queue
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/ecr-eventbridge.html
+  why: Notifying a queue is on the list of actions in the ECR guide.
+- from: aws_ecr_repository
+  to: aws_kinesis_stream
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/ecr-eventbridge.html
+  why: Relaying the event to a stream is on the list of actions in the ECR guide.
+- from: aws_ecr_repository
+  to: aws_lambda_function
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/ecr-eventbridge.html
+  why: Invoking a function is on the list of actions in the ECR guide.
+- from: aws_ecr_repository
+  to: aws_sfn_state_machine
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/ecr-eventbridge.html
+  why: Activating a state machine is on the list of actions in the ECR guide.
+- from: aws_service:elastic-block-store
+  to: aws_lambda_function
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/ebs/latest/userguide/using_lambda.html
+  why: The EBS guide runs a function when a snapshot is done.
+- from: aws_service:elastic-block-store
+  to: aws_sns_topic
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+  why: EBS sends events to EventBridge, and a rule can pass them to a topic.
+
+# An alarm sends its message to a topic.
+- from: aws_wafv2_web_acl
+  to: aws_sns_topic
+  want: possible
+  url: https://docs.aws.amazon.com/waf/latest/developerguide/monitoring-cloudwatch.html
+  why: The WAF guide shows an alarm that sends an SNS message.
+- from: aws_keyspaces_table
+  to: aws_sns_topic
+  want: possible
+  url: https://docs.aws.amazon.com/keyspaces/latest/devguide/creating-alarms.html
+  why: The Keyspaces guide shows an alarm that sends an SNS message.
+- from: aws_dsql_cluster
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Notify_Users_Alarm_Changes.html
+  why: It sends metrics to CloudWatch, and an alarm on them can use a topic. No warning.
+- from: aws_globalaccelerator_accelerator
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Notify_Users_Alarm_Changes.html
+  why: It sends metrics to CloudWatch, and an alarm on them can use a topic. No warning.
+- from: aws_service:simple-workflow-service
+  to: aws_sns_topic
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Notify_Users_Alarm_Changes.html
+  why: It sends metrics to CloudWatch, and an alarm on them can use a topic. No warning.
+
+# Copies, files and logs.
+- from: aws_db_instance
+  with: {engine: postgres}
+  to: aws_db_instance
+  to_with: {engine: postgres}
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_RestoreFromSnapshot.html
+  why: A new database can be made from a snapshot of the old one.
+- from: aws_dynamodb_table
+  to: aws_s3_bucket
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/S3DataExport.HowItWorks.html
+  why: The table can export its changes as well as a full copy.
+- from: aws_s3_bucket
+  to: aws_lambda_function
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/notification-how-to-event-types-and-destinations.html
+  why: Reading log files as they arrive in a bucket is a common use of bucket events.
+- from: aws_sqs_queue
+  to: aws_lambda_function
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/lambda/latest/dg/with-sqs.html
+  why: The records in a queue may be logs. Lambda reads them the same way.
+- from: aws_s3_bucket
+  to: aws_lb
+  to_with: {load_balancer_type: application}
+  want: possible
+  url: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/configuring-mtls-with-elb.html
+  why: The load balancer reads the certificate authorities it trusts from a bucket.
+
+# A database behind or beside the other service.
+- from: aws_lb
+  with: {load_balancer_type: network}
+  to: aws_rds_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-target-groups.html
+  why: The page gives databases as an example of what an IP address target can be.
+- from: aws_lb
+  with: {load_balancer_type: network}
+  to: aws_docdb_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-target-groups.html
+  why: The page gives databases as an example of what an IP address target can be.
+- from: aws_lb
+  with: {load_balancer_type: network}
+  to: aws_redshift_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-target-groups.html
+  why: The page gives databases as an example of what an IP address target can be.
+- from: aws_db_instance
+  with: {engine: postgres}
+  to: aws_dsql_cluster
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Appendix.PostgreSQL.CommonDBATasks.Extensions.foreign-data-wrappers.html
+  why: PostgreSQL can query another PostgreSQL server, and nobody has checked whether Aurora DSQL is one of them. No warning.
+
+# A load balancer. An arrow without a purpose is the requests it forwards. EventBridge passes on records of calls that
+# change it, and those count only when the arrow says "events".
+- from: aws_lb
+  with: {load_balancer_type: application}
+  to: aws_sqs_queue
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html
+  why: A queue is not one of the target types, so a load balancer cannot forward requests to it.
+- from: aws_lb
+  with: {load_balancer_type: application}
+  to: aws_sqs_queue
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-elasticloadbalancing.html
+  why: Load balancer events reach EventBridge through CloudTrail, and a rule can send them to a queue.
+- from: aws_lb
+  with: {load_balancer_type: network}
+  to: aws_lambda_function
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-elasticloadbalancing.html
+  why: The function cannot be a target of a Network Load Balancer, but a rule can call it with the events about one.
+- from: aws_lb
+  with: {load_balancer_type: network}
+  to: aws_lambda_function
+  purpose: request
+  want: not_supported
+  url: https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-target-groups.html
+  why: The events do not change what AWS says about requests.
+
+# Warnings that are right, with the page that was read again for them.
+- from: aws_s3_bucket
+  to: aws_db_instance
+  to_with: {engine: mariadb}
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/MariaDB.Procedural.Importing.html
+  why: RDS does not import from S3 for MariaDB.
+- from: aws_db_instance
+  with: {engine: mariadb}
+  to: aws_opensearch_domain
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/configure-client-rds.html
+  why: The pipeline supports RDS for MySQL and RDS for PostgreSQL only.
+- from: aws_db_instance
+  with: {engine: mariadb}
+  to: aws_redshift_cluster
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/zero-etl.html
+  why: Neither zero-ETL nor federated queries cover MariaDB.
+- from: aws_elasticache_serverless_cache
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: log_or_export
+  want: not_supported
+  url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Log_Delivery.html
+  why: The page says that serverless caches do not deliver logs.
+- from: aws_docdb_cluster
+  to: aws_kinesis_firehose_delivery_stream
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/firehose/latest/dev/create-name.html
+  why: DocumentDB is not on the list of sources for Firehose, and none of its own pages names one.
+- from: aws_elasticache_replication_group
+  to: aws_service:backup
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html
+  why: ElastiCache is not on the list of what AWS Backup can back up. It keeps its own backups.

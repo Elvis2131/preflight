@@ -1,0 +1,99 @@
+# Batch, Glue, EMR, Athena and Systems Manager run your code only as jobs, sessions or commands that something starts. Code
+# that runs there can call and read other services. A queue or a stream does not start it unless a page says so.
+
+# An event starts the job, or a job reads the stream: a page says so
+- from: aws_cloudwatch_event_bus
+  to: aws_batch_job_definition
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/batch/latest/userguide/batch-cwe-target.html
+  why: A rule can submit a Batch job when an event matches.
+- from: aws_cloudwatch_event_bus
+  to: aws_service:systems-manager
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/systems-manager/latest/userguide/running-automations-event-bridge.html
+  why: A rule can start a runbook.
+- from: aws_msk_cluster
+  to: aws_emr_cluster
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/emr/latest/EMR-Serverless-UserGuide/jobs-spark-streaming-connectors.html
+  why: A streaming job on EMR reads the topic.
+- from: aws_kinesis_stream
+  to: aws_emr_cluster
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-spark-structured-streaming-kinesis.html
+  why: A streaming job on EMR reads the stream.
+
+# Nothing says that the event starts anything there
+- from: aws_neptune_cluster
+  to: aws_batch_job_definition
+  purpose: event
+  want: not_assessable
+  url: https://docs.aws.amazon.com/batch/latest/userguide/jobs.html
+  why: Batch starts the job. Your code can read the change stream only while a job runs.
+- from: aws_mq_broker
+  to: aws_glue_job
+  purpose: event
+  want: not_assessable
+  url: https://docs.aws.amazon.com/glue/latest/dg/author-job-glue.html
+  why: A schedule, a trigger or a person starts a Glue job. No page read says that a message does.
+- from: aws_sqs_queue
+  to: aws_emr_cluster
+  purpose: event
+  want: not_assessable
+  url: https://docs.aws.amazon.com/emr/latest/ManagementGuide/emr-work-with-steps.html
+  why: Work is submitted to the cluster. No page read says that a message submits it.
+- from: aws_sqs_queue
+  to: aws_service:athena
+  purpose: event
+  want: not_assessable
+  url: https://docs.aws.amazon.com/athena/latest/ug/notebooks-spark-getting-started.html
+  why: Opening a notebook starts the session that runs your code. A message does not.
+- from: aws_sqs_queue
+  to: aws_service:systems-manager
+  purpose: event
+  want: not_assessable
+  url: https://docs.aws.amazon.com/systems-manager/latest/userguide/running-automations-event-bridge.html
+  why: A person, a schedule or a rule starts a runbook. No page read says that a message does.
+
+# While it runs, the code can read and call other services
+- from: aws_sqs_queue
+  to: aws_batch_job_definition
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-short-and-long-polling.html
+  why: Code in a running job can ask the queue for messages.
+- from: aws_sqs_queue
+  to: aws_emr_cluster
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-short-and-long-polling.html
+  why: A program on the cluster can ask the queue for messages.
+- from: aws_batch_job_definition
+  to: aws_sqs_queue
+  want: possible
+  url: https://docs.aws.amazon.com/batch/latest/userguide/jobs.html
+  why: The container is yours, so it can call the queue.
+- from: aws_glue_job
+  to: aws_sqs_queue
+  want: possible
+  url: https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming.html
+  why: The script is yours, so it can call the queue.
+- from: aws_emr_cluster
+  to: aws_sqs_queue
+  want: possible
+  url: https://docs.aws.amazon.com/emr/latest/ManagementGuide/emr-work-with-steps.html
+  why: The program is yours, so it can call the queue.
+- from: aws_service:athena
+  to: aws_sqs_queue
+  want: possible
+  url: https://docs.aws.amazon.com/athena/latest/ug/notebooks-spark.html
+  why: Spark code in a notebook is yours, so it can call the queue.
+- from: aws_service:systems-manager
+  to: aws_sqs_queue
+  want: possible
+  url: https://docs.aws.amazon.com/systems-manager/latest/userguide/automation-action-executeScript.html
+  why: A script in a runbook is yours, so it can call the queue.

@@ -34,6 +34,9 @@ track_unresolved:
 unresolved_matters:
   - attribute: vpc_id
     affects: placement
+  - attribute: availability_zone
+    affects: zone
+    value: true
   - attribute: tags
     affects: tier_label
     value: true

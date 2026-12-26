@@ -26,19 +26,23 @@
         },
         "criticality": {
           "type": "string",
-          "description": "e.g. tier1 — the same workload-declared vocabulary as Workload.Criticality"
+          "description": "e.g. tier1 — the same vocabulary as the workload's own criticality. Recorded only: no check reads it. Leave it out if it is not decided."
         },
         "peak_rps": {
-          "type": "number"
+          "type": "number",
+          "minimum": 0
         },
         "steady_rps": {
-          "type": "number"
+          "type": "number",
+          "minimum": 0
         },
         "avg_request_bytes": {
-          "type": "number"
+          "type": "number",
+          "minimum": 0
         },
         "avg_response_bytes": {
-          "type": "number"
+          "type": "number",
+          "minimum": 0
         },
         "iam_check": {
           "$ref": "#/$defs/JourneyIAMCheck"
@@ -61,8 +65,7 @@
         "name",
         "path",
         "protocol",
-        "port",
-        "criticality"
+        "port"
       ]
     },
     "JourneyFallback": {
@@ -108,6 +111,25 @@
         "action"
       ]
     },
+    "NetworkRange": {
+      "properties": {
+        "region": {
+          "type": "string",
+          "minLength": 1
+        },
+        "cidr": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The range its networks are taken from"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "region",
+        "cidr"
+      ]
+    },
     "Requirement": {
       "properties": {
         "id": {
@@ -124,7 +146,7 @@
         },
         "rank": {
           "type": "integer",
-          "description": "Required when Priority is preference; must be absent when Priority is hard."
+          "description": "Optional order among preferences; must be absent when Priority is hard. No check reads it."
         }
       },
       "additionalProperties": false,
@@ -146,10 +168,11 @@
     },
     "criticality": {
       "type": "string",
-      "description": "e.g. tier1 — the golden reference architecture's own vocabulary (CLAUDE.md §14)"
+      "description": "e.g. tier1 — the workload's own vocabulary and not a fixed enum. Leave it out if it is not decided: impact is then reported as not assessable."
     },
     "data_classification": {
-      "type": "string"
+      "type": "string",
+      "description": "e.g. PCI or internal. Recorded only: no check reads it. Leave it out if it is not decided."
     },
     "regions": {
       "items": {
@@ -163,7 +186,22 @@
         "type": "string"
       },
       "type": "array",
-      "description": "e.g. PCI — may be empty; not every workload has a stated compliance profile."
+      "description": "e.g. PCI — may be empty or absent; not every workload has a stated compliance profile."
+    },
+    "description": {
+      "type": "string",
+      "description": "What the project is for in the words of its people. Shown in the report. No check reads it."
+    },
+    "owner": {
+      "type": "string",
+      "description": "The team or person the project belongs to. Shown in the report. No check reads it."
+    },
+    "network_ranges": {
+      "items": {
+        "$ref": "#/$defs/NetworkRange"
+      },
+      "type": "array",
+      "description": "The range of addresses the project takes its networks from in each region. A new network gets the next free part of it. Leave it out if it is not decided."
     },
     "requirements": {
       "items": {
@@ -173,9 +211,19 @@
     },
     "capacity": {
       "additionalProperties": {
-        "type": "number"
+        "type": "number",
+        "exclusiveMinimum": 0
       },
-      "type": "object"
+      "type": "object",
+      "description": "Requests per second one component of a type can carry: keyed by type name plus _rps (e.g. managed_database_rps). app_node_rps covers every compute and container component whose type has no entry of its own. Leave a type out if its capacity is not known; 0 is rejected."
+    },
+    "node_capacity_rps": {
+      "additionalProperties": {
+        "type": "number",
+        "exclusiveMinimum": 0
+      },
+      "type": "object",
+      "description": "Requests per second one named component can carry: keyed by component ID. Takes precedence over capacity for that component. Every key must be a component of the design."
     },
     "service_time_scv": {
       "additionalProperties": {
@@ -202,12 +250,8 @@
   "required": [
     "schema_version",
     "name",
-    "criticality",
-    "data_classification",
-    "regions",
-    "compliance_profiles",
-    "requirements"
+    "regions"
   ],
   "x-changelog": "contracts/CHANGELOG.md",
-  "x-schema-version": "1.6.0"
+  "x-schema-version": "1.10.0"
 }

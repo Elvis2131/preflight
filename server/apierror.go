@@ -14,7 +14,15 @@
 // caller might already grep.
 package server
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
+)
 
 // APIError carries a stable, machine-readable Code and the HTTP Status a handler
 // should respond with, alongside the same human-readable Message this codebase's
@@ -32,4 +40,19 @@ func (e *APIError) Error() string { return e.Message }
 
 func newAPIError(status int, code, format string, args ...any) *APIError {
 	return &APIError{Status: status, Code: code, Message: fmt.Sprintf(format, args...)}
+}
+
+// forCaller is err as a caller may see it. What the database says about itself is for the log: a caller only needs to
+// know that the request was fine and nothing was lost.
+func forCaller(err error) error {
+	var db *sqlite.Error
+	switch {
+	case !errors.As(err, &db):
+		return err
+	case db.Code()&0xff == sqlite3.SQLITE_BUSY: // the low byte is the error, the rest its variety
+		return newAPIError(http.StatusServiceUnavailable, "storage_busy", "Preflight is saving other changes. Nothing was stored for this request. Try again in a moment.")
+	default:
+		log.Printf("storage: %v", err)
+		return newAPIError(http.StatusInternalServerError, "storage_failed", "Preflight could not read or save its data. Nothing was stored for this request. The server's log says why.")
+	}
 }

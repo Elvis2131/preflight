@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 func TestComputeComponentLoad_ParallelGroup_EvenSplitAcrossThreeHealthyReplicas(t *testing.T) {
@@ -24,7 +25,7 @@ func TestComputeComponentLoad_ParallelGroup_EvenSplitAcrossThreeHealthyReplicas(
 		},
 	}
 
-	loads := core.ComputeComponentLoad(ir, workload, nil)
+	loads := openservices.ComputeComponentLoad(ir, workload, nil)
 	byID := map[string]core.ComponentLoad{}
 	for _, l := range loads {
 		byID[l.NodeID] = l
@@ -68,7 +69,7 @@ func TestComputeComponentLoad_ParallelGroup_SurvivorsAt150PercentUnderFault(t *t
 	// framing inverted (here 1 of 3 is lost, 2 survive): 300 declared rps split
 	// across the 2 survivors is 150 each, against a declared capacity of 100 each —
 	// 150% utilisation, exactly the Card's own named ratio.
-	loads := core.ComputeComponentLoad(ir, workload, map[string]bool{"app2": true})
+	loads := openservices.ComputeComponentLoad(ir, workload, map[string]bool{"app2": true})
 	byID := map[string]core.ComponentLoad{}
 	for _, l := range loads {
 		byID[l.NodeID] = l
@@ -123,7 +124,7 @@ func TestComputeComponentLoad_LoadDivisionNote_VisibleOnlyWhereApplied(t *testin
 			core.JourneyCapacityKey(core.NodeTypeManagedDatabase): 500,
 		},
 	}
-	loads := core.ComputeComponentLoad(ir, workload, nil)
+	loads := openservices.ComputeComponentLoad(ir, workload, nil)
 	byID := map[string]core.ComponentLoad{}
 	for _, l := range loads {
 		byID[l.NodeID] = l

@@ -1,11 +1,16 @@
 import { NODE_STATE_LABEL } from "./localRun";
-import { Handle, NodeResizer, Position, type NodeProps, type Node } from "@xyflow/react";
+import { NodeResizer, type NodeProps, type Node } from "@xyflow/react";
 import type { CanvasNodeData } from "./types";
 import { NODE_TYPE_LABELS } from "./goldenVocabulary";
 import { containerRank } from "./containment";
+import { MARK_WORDS, boxTitle } from "./boxTitle";
+import { isConfigurationNode } from "./serviceConfiguration";
+import { ArrowHandles } from "./ArrowHandles";
 import { AwsIcon } from "./AwsIcon";
+import { EndpointMark } from "./EndpointMark";
 import { groupIcon, labelForService } from "./awsIcons";
 import { ServiceMark } from "./ServiceMark";
+import { AvailabilityLine } from "./ServiceAvailabilityNote";
 import { APP_LINK_STATE_LABELS, appLinkState, isLinkable } from "./appLink";
 
 // GoldenNode is the ONE custom node component every golden vocabulary type renders
@@ -23,16 +28,17 @@ export type GoldenNodeType = Node<CanvasNodeData, "golden">;
 // (in cascade[] but not severed_paths — e.g. unreachable non-stateful infrastructure)
 // gets a lighter grey, kept visually distinct so severed_paths' own boundary stays
 // legible rather than blurred into a single "affected" look.
-function simStateStyle(simState: string | undefined, selected: boolean | undefined) {
+const SIM_STATE_WORDS: Record<string, string> = { killed: "Stopped", severed: "Cut off", cascaded: "Affected" };
+function simStateStyle(simState: string | undefined) {
   switch (simState) {
     case "killed":
       return { border: "3px solid var(--danger-ink)", background: "var(--danger-soft)" };
     case "severed":
-      return { border: "2px dashed var(--muted)", background: "var(--line)", opacity: 0.7 };
+      return { border: "2px dashed var(--muted)", background: "var(--line)" };
     case "cascaded":
-      return { border: "1px dashed var(--subtle)", background: "var(--surface-soft)", opacity: 0.85 };
+      return { border: "1px dashed var(--subtle)", background: "var(--surface-soft)" };
     default:
-      return { border: selected ? "2px solid var(--accent)" : "1px solid var(--line)", background: "var(--surface)" };
+      return { border: "1px solid var(--line)", background: "var(--surface)" };
   }
 }
 
@@ -47,61 +53,90 @@ function utilizationColor(utilization: number): string {
   return "var(--success-ink)";
 }
 
-export function GoldenNode({ data, selected }: NodeProps<GoldenNodeType>) {
-  const { border, background, opacity } = simStateStyle(data.simState, selected);
+// A thicker border grows outwards, so that a card that has failed is as large as before: its words stay where they are, and
+// nothing on the drawing has to make room for it.
+function outwards(border: string, width: number) {
+  const more = parseInt(border) - 1;
+  return { border, width: width + 2 * more, margin: -more };
+}
+
+export function GoldenNode({ data, selected, isConnectable, width }: NodeProps<GoldenNodeType>) {
+  const { border, background } = simStateStyle(data.simState);
   // A VPC/subnet is drawn as a container (PC-105): a translucent dashed box that fills
   // the node's own width/height, so resources can be dropped inside it.
   const rank = containerRank(data.serviceID);
-  if (rank > 0 && (!data.simState || data.simState === "normal")) {
+  const state = data.simState && data.simState !== "normal" ? SIM_STATE_WORDS[data.simState] : undefined;
+  // The state stands on the border, so that a fault moves nothing on the drawing.
+  const statePill = state && <strong className="node-sim-state node-state-pill">{state}</strong>;
+  const problemMark = data.problem && <span className="part-mark" role="img" aria-label={`To fix: ${data.problem}`} title={data.problem} data-testid="part-mark">!</span>;
+  if (rank > 0) {
+    const title = boxTitle(data, width ?? 0), mark = rank === 2 && data.subnetFact && <SubnetBadge fact={data.subnetFact} />;
     return (
       <div
         data-container={data.serviceID}
         data-service-id={data.serviceID}
+        className="network-box"
+        data-drop={data.dropHint && !data.dropHint.startsWith("Out of") && data.dropHint !== "Stays outside" ? "in" : data.dropHint ? "out" : undefined}
         style={{
           width: "100%",
           height: "100%",
           boxSizing: "border-box",
           borderRadius: 8,
-          border: `2px dashed ${selected ? "var(--accent)" : rank === 1 ? "#0f766e" : "var(--muted)"}`,
-          background: rank === 1 ? "rgba(20,184,166,0.06)" : "rgba(100,116,139,0.08)",
-          padding: "6px 10px",
+          border: state ? border : `${rank === 1 ? 2 : 1}px ${rank === 1 ? "solid" : "dashed"} ${selected ? "var(--accent)" : rank === 1 ? "#0f766e" : "var(--muted)"}`,
+          background: rank === 1 ? "rgba(20,184,166,0.04)" : "rgba(100,116,139,0.08)",
+          padding: "5px 10px",
           fontSize: 12,
           position: "relative",
         }}
       >
-        <NodeResizer isVisible={!!selected && !!data.canResizeContainer} color={rank === 1 ? "#0f766e" : "var(--accent)"}
+        <NodeResizer isVisible={!!selected && !!data.canResizeContainer} color="var(--accent)"
           minWidth={rank === 1 ? 320 : 240} minHeight={rank === 1 ? 200 : 140}
           handleClassName="container-resize-handle" lineClassName="container-resize-line" />
-        <Handle type="target" position={Position.Top} />
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          {containerIcon(rank, data) && <AwsIcon src={containerIcon(rank, data)!} size={20} />}
-          <div style={{ fontWeight: 600 }}>{data.label}</div>
+        <ArrowHandles isConnectable={isConnectable} box />
+        <div className="network-box-title" title={[data.label, boxTitle(data, Infinity).line].join("\n")}>
+          {title.icon && <AwsIcon src={containerIcon(rank, data)!} size={18} />}
+          <div className="network-box-name">{title.name}</div>
+          {title.markBeside === "name" && mark}
         </div>
-        <div style={{ color: "var(--muted)", fontSize: 11 }}>
-          {rank === 1 ? "VPC" : `Subnet${data.availabilityZone ? ` · ${data.availabilityZone}` : ""}`}
-          {data.cidrBlock ? ` · ${data.cidrBlock}` : ""}
+        <div className="network-box-title">
+          <div className="network-box-line">{title.line}</div>
+          {title.markBeside === "line" && mark}
         </div>
-        {rank === 2 && data.subnetFact && <SubnetBadge fact={data.subnetFact} />}
+        {data.dropHint && <span className="drop-hint">{data.dropHint}</span>}
+        {statePill}
+        {problemMark}
         {selected && data.canResizeContainer && <span className="container-resize-hint">Drag a corner or border to resize</span>}
-        <Handle type="source" position={Position.Bottom} />
       </div>
     );
+  }
+  // A part that a service uses, put on the drawing by hand: there to be seen, and quieter than the services.
+  if (isConfigurationNode({ data } as Node<CanvasNodeData>)) {
+    const { endpoint } = data, kind = endpoint?.kind_name ? endpoint.kind_name.charAt(0).toUpperCase() + endpoint.kind_name.slice(1) : labelForService(data.serviceID!);
+    return <div data-service-id={data.serviceID} className="part-card" data-selected={selected} title={endpoint?.says ?? data.summary?.all} style={state ? outwards(border, 180) : undefined}>
+      {statePill}
+      {problemMark}
+      <ArrowHandles isConnectable={isConnectable} />
+      <ServiceMark serviceID={data.serviceID!} size={20} />
+      <div><div className="part-card-name">{data.label}</div>
+        {data.label !== kind && <div className="part-card-kind">{kind}</div>}
+        {data.summary?.place && <div className="part-card-kind">{data.summary.place}</div>}
+        {endpoint && <EndpointMark endpoint={endpoint} />}</div>
+    </div>;
   }
   // journeyOnPath (PC-127) is a highlight ADDED via box-shadow, never a border
   // override: PC-88/89's own killed/severed/cascaded border colors are the one true
   // fault signal (see simStateStyle's own doc comment on why they must stay
   // legible) — a journey highlight must never mask that a node is also killed.
-  const journeyRing = data.journeyOnPath ? "0 0 0 3px var(--purple-ink)" : undefined;
-  const baseShadow = journeyRing ?? "0 2px 0 var(--line), 0 3px 5px rgba(24,32,51,0.04)";
-  // notAssessableLoad (PC-127): a diagonal hatch, distinct from any simState color,
-  // for a component core.ComponentLoad itself marked not_assessable (no declared
-  // capacity) — never silently shown as 0% utilized.
-  const hatch = data.notAssessableLoad
-    ? {
-        backgroundImage:
-          "repeating-linear-gradient(45deg, var(--line), var(--line) 4px, var(--surface-soft) 4px, var(--surface-soft) 8px)",
-      }
-    : {};
+  // The ring of a card that is picked is a shadow too. A thicker border would make the card larger, and the browser would
+  // measure it again in the middle of a drag.
+  const ring = !state && selected, journeyRing = data.journeyOnPath ? `0 0 0 ${ring ? 4 : 3}px var(--purple-ink)` : undefined;
+  const baseShadow = [ring && "0 0 0 1px var(--accent)", journeyRing ?? "0 2px 0 var(--line), 0 3px 5px rgba(24,32,51,0.04)"].filter(Boolean).join(", ");
+  // loadNote (PC-127): a diagonal hatch, distinct from any simState color, for a
+  // component core.ComponentLoad gave no utilisation for (no declared capacity, or not
+  // all of its traffic could be counted) — never silently shown as 0% utilized.
+  const fill = data.loadNote && background === "var(--surface)"
+    ? "repeating-linear-gradient(45deg, var(--surface-soft), var(--surface-soft) 6px, var(--surface) 6px, var(--surface) 12px)" : background;
+  const service = data.serviceID ? labelForService(data.serviceID) : NODE_TYPE_LABELS[data.nodeType];
   return (
     <div
       data-service-id={data.serviceID}
@@ -110,55 +145,49 @@ export function GoldenNode({ data, selected }: NodeProps<GoldenNodeType>) {
       style={{
         padding: "0",
         borderRadius: 10,
-        border,
-        background,
-        opacity: data.trafficDimmed && (!data.simState || data.simState === "normal") ? 0.4 : opacity,
-        width: 220,
+        ...outwards(ring ? "1px solid var(--accent)" : border, 220),
+        background: fill,
+        opacity: data.trafficDimmed && !state ? 0.4 : undefined,
         boxSizing: "border-box",
         fontSize: 13,
         boxShadow: baseShadow,
         position: "relative",
-        ...hatch,
       }}
     >
-      <Handle type="target" position={Position.Top} />
+      <ArrowHandles isConnectable={isConnectable} />
+      {problemMark}
       {data.trafficStep && <span className="traffic-node-step" aria-label={`Traffic hop ${data.trafficStep}`}>{data.trafficStep}</span>}
-      <div className="service-node-type">{NODE_TYPE_LABELS[data.nodeType]}</div>
+      {data.compact ? statePill : <div className="service-node-type">
+        {NODE_TYPE_LABELS[data.nodeType]}
+        {state && <strong className="node-sim-state">{state}</strong>}
+      </div>}
       <div className="service-node-body" style={{ display: "flex", alignItems: "center", gap: 10 }}>
         {data.serviceID && <ServiceMark serviceID={data.serviceID} />}
         <div>
           <div style={{ fontWeight: 600, overflowWrap: "anywhere", lineHeight: 1.4 }}>{data.label}</div>
-          <div style={{ color: "var(--muted)", fontSize: 11, marginTop: 2 }}>{data.serviceID ? labelForService(data.serviceID) : NODE_TYPE_LABELS[data.nodeType]}</div>
+          {/* Said once when the box still has the name of its service. */}
+          {data.label !== service && <div style={{ color: "var(--muted)", fontSize: 11, marginTop: 2 }}>{service}</div>}
         </div>
       </div>
-      {!!data.configurationSummary?.length && (
-        <div className="node-configuration-summary" title="Edit these settings in the service inspector">{data.configurationSummary.join(" · ")}</div>
+      <AvailabilityLine availability={data.availability} className="on-node" />
+      {data.summary && (
+        <div className="node-configuration-summary" title={data.summary.all}>
+          {data.summary.place && <div className="node-place">{data.summary.place}</div>}
+          {data.summary.parts && <div>{data.summary.parts}</div>}
+        </div>
       )}
-      {isLinkable(data.nodeType) && <AppLinkBadge data={data} />}
+      {/* That an app can be linked is said in the settings, not on every card. */}
+      {isLinkable(data.nodeType) && data.appLink && <AppLinkBadge data={data} />}
       {data.localRun && <LocalStateChip run={data.localRun} />}
-      {data.simState && data.simState !== "normal" && (
-        <div style={{ fontSize: 10, fontWeight: 600, marginTop: 2, color: "var(--danger-ink)" }}>
-          {data.simState.toUpperCase()}
-        </div>
-      )}
       {typeof data.utilization === "number" && (
-        <div style={{ marginTop: 4, height: 4, borderRadius: 2, background: "var(--line)" }}>
-          <div
-            style={{
-              width: `${Math.min(data.utilization, 1) * 100}%`,
-              height: "100%",
-              borderRadius: 2,
-              background: utilizationColor(data.utilization),
-            }}
-          />
+        <div className="node-load">
+          <div><div style={{ width: `${Math.min(data.utilization, 1) * 100}%`, background: utilizationColor(data.utilization) }} /></div>
+          {Math.round(data.utilization * 100)}% of what it can handle
         </div>
       )}
-      {data.notAssessableLoad && (
-        <div style={{ fontSize: 9, color: "var(--subtle)", marginTop: 2 }}>utilization not_assessable</div>
+      {data.loadNote && (
+        <div style={{ fontSize: 11, color: "var(--muted)", padding: "2px 12px 6px" }}>{data.loadNote}</div>
       )}
-      <Handle type="source" position={Position.Bottom} />
-      {data.trafficExternal && <Handle type="source" position={Position.Right} id="dns-query" />}
-      {data.serviceID === "aws_route53_record" && <Handle type="target" position={Position.Left} id="dns-query" />}
     </div>
   );
 }
@@ -166,13 +195,13 @@ export function GoldenNode({ data, selected }: NodeProps<GoldenNodeType>) {
 // SubnetBadge (PC-105) shows a subnet's public/private classification. It is a DERIVED badge:
 // the server decides it from the subnet's route table (a route to an internet gateway makes
 // it public — AWS's own definition) and sends the answer; nothing is authored or computed
-// here. "not assessable" means the subnet has no resolvable route table — never shown as
+// here. "public or private?" means the subnet has no resolvable route table — never shown as
 // private.
 function SubnetBadge({ fact }: { fact: NonNullable<CanvasNodeData["subnetFact"]> }) {
   const style =
     fact.visibility === "public"
       ? { background: "var(--success-soft)", color: "var(--success-ink)", border: "1px solid var(--success-ink)" }
-      : fact.visibility === "private"
+      : fact.visibility === "private" || fact.visibility === "isolated"
         ? { background: "var(--accent-soft)", color: "var(--accent)", border: "1px solid var(--accent-line)" }
         : { background: "var(--surface-soft)", color: "var(--muted)", border: "1px dashed var(--subtle)" };
   return (
@@ -180,11 +209,9 @@ function SubnetBadge({ fact }: { fact: NonNullable<CanvasNodeData["subnetFact"]>
       data-testid="subnet-badge"
       data-visibility={fact.visibility}
       title={fact.reason}
-      // Top-right of the subnet: the resources drawn inside sit under the header on the left,
-      // and a badge in the flow of the text would be covered by them.
-      style={{ ...style, position: "absolute", top: 6, right: 8, padding: "0 6px", borderRadius: 8, fontSize: 10, fontWeight: 600 }}
+      style={{ ...style, flex: "none", padding: "0 6px", borderRadius: 8, fontSize: 11, lineHeight: "15px", fontWeight: 600 }}
     >
-      {fact.visibility === "not_assessable" ? "not assessable" : fact.visibility}
+      {MARK_WORDS[fact.visibility]}
     </span>
   );
 }
@@ -195,18 +222,17 @@ function SubnetBadge({ fact }: { fact: NonNullable<CanvasNodeData["subnetFact"]>
 function containerIcon(rank: number, data: CanvasNodeData): string | null {
   if (rank === 1) return groupIcon("vpc");
   if (data.subnetFact?.visibility === "public") return groupIcon("publicSubnet");
-  if (data.subnetFact?.visibility === "private") return groupIcon("privateSubnet");
+  if (data.subnetFact?.visibility === "private" || data.subnetFact?.visibility === "isolated") return groupIcon("privateSubnet");
   return null;
 }
 
-// AppLinkBadge (PC-168): "No app attached" is a quiet neutral note, never an error colour;
-// only a server-reported failed build is styled as a failure.
+// AppLinkBadge (PC-168): only a server-reported failed build is styled as a failure.
 function AppLinkBadge({ data }: { data: CanvasNodeData }) {
   const state = appLinkState(data.appLink, data.appBuild);
-  const color = state === "failed" ? "var(--danger-ink)" : state === "built" ? "var(--success-ink)" : state === "unlinked" ? "var(--subtle)" : "var(--muted)";
+  const color = state === "failed" ? "var(--danger-ink)" : state === "built" ? "var(--success-ink)" : "var(--muted)";
   return (
     <div data-testid="app-link-badge" data-state={state} title={data.appLink ? data.appLink.dockerfile : undefined}
-      style={{ fontSize: 10, margin: "2px 12px 6px", color, fontWeight: state === "failed" ? 600 : 400 }}>
+      style={{ fontSize: 11, margin: "2px 12px 6px", color, fontWeight: state === "failed" ? 600 : 400 }}>
       {state === "failed" ? "⚠ " : ""}{APP_LINK_STATE_LABELS[state]}
     </div>
   );
@@ -219,7 +245,7 @@ function LocalStateChip({ run }: { run: NonNullable<CanvasNodeData["localRun"]> 
   const color = run.state === "failed" ? "var(--danger-ink)" : run.state === "ready" ? "var(--success-ink)" : run.state === "building" ? "var(--accent)" : "var(--subtle)";
   return (
     <div data-testid="local-state-chip" data-state={run.state} title={run.message}
-      style={{ fontSize: 10, margin: "2px 12px 6px", color, fontWeight: run.state === "failed" ? 600 : 400 }}>
+      style={{ fontSize: 11, margin: "2px 12px 6px", color, fontWeight: run.state === "failed" ? 600 : 400 }}>
       {NODE_STATE_LABEL[run.state]}
     </div>
   );

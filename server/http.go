@@ -1,9 +1,14 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
+	"net/url"
+	"path"
+	"strings"
 )
 
 // errorBody is PC-95's wire shape for every structured failure response: a stable
@@ -22,13 +27,30 @@ type errorBody struct {
 // behavior rather than a broken or misleading response.
 func writeError(w http.ResponseWriter, err error) {
 	var apiErr *APIError
-	if errors.As(err, &apiErr) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(apiErr.Status)
-		json.NewEncoder(w).Encode(errorBody{Code: apiErr.Code, Message: apiErr.Message})
+	if errors.As(forCaller(err), &apiErr) {
+		writeJSONStatus(w, apiErr.Status, errorBody{Code: apiErr.Code, Message: apiErr.Message})
 		return
 	}
 	http.Error(w, err.Error(), http.StatusBadRequest)
+}
+
+func writeJSON(w http.ResponseWriter, v any) { writeJSONStatus(w, http.StatusOK, v) }
+
+// writeJSONStatus encodes v before anything is sent, so a value that cannot be encoded reaches the caller
+// as a 500 with a reason, never as a success with an empty body.
+func writeJSONStatus(w http.ResponseWriter, code int, v any) {
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(v); err != nil {
+		writeError(w, errEncoding(err))
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_, _ = w.Write(buf.Bytes())
+}
+
+func errEncoding(err error) *APIError {
+	return newAPIError(http.StatusInternalServerError, "encoding_failed", "server: the result could not be sent: %s", err)
 }
 
 // AssessHandler returns an http.HandlerFunc for POST /assess. It is a thin wrapper —
@@ -55,13 +77,7 @@ func AssessHandler(store *Store) http.HandlerFunc {
 			return
 		}
 
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(resp); err != nil {
-			// Headers are already sent at this point; nothing more to do but log.
-			// A real logging setup is out of this ticket's scope (no logging story
-			// exists yet) — stated as a real, current limitation, not silently absent.
-			return
-		}
+		writeJSON(w, resp)
 	}
 }
 
@@ -87,10 +103,7 @@ func SimulateHandler(store *Store) http.HandlerFunc {
 			return
 		}
 
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(resp); err != nil {
-			return
-		}
+		writeJSON(w, resp)
 	}
 }
 
@@ -113,26 +126,27 @@ func AssessCanvasHandler(store *Store) http.HandlerFunc {
 			return
 		}
 
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(resp); err != nil {
-			return
-		}
+		writeJSON(w, resp)
 	}
 }
 
-// WithCORS wraps a mux so the canvas frontend (canvas/, served from Vite's own dev
-// origin — a different port than assessd's) can call assessd's HTTP routes directly
-// from a browser (PC-88: the canvas's first-ever HTTP call, POST /sessions/{id}/canvas
-// and POST /simulate for the "kill this node" interaction). Allow-Origin: * is
-// deliberate, not a placeholder to tighten later: assessd holds no credentials and
-// makes no external calls (CLAUDE.md §7's P1 definition) — there is no session cookie,
-// bearer token, or secret a cross-origin page could exfiltrate by calling it, so the
-// usual reason to restrict CORS (protecting an authenticated origin) doesn't apply
-// here. A preflight OPTIONS request is answered directly, before it ever reaches the
-// wrapped mux, since none of assessd's routes are registered for OPTIONS.
+// WithCORS lets the workspace, which is served from another port, call this server from a browser. Any page may call it:
+// this process holds no credentials, and a design can only be reached by its id. The projects are the exception, because
+// GET /projects names every id. Only a page from this same computer or host may use them.
 func WithCORS(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
+		allowed := "*"
+		if isProjectPath(r.URL.Path) {
+			allowed = r.Header.Get("Origin")
+			w.Header().Set("Vary", "Origin")
+			if allowed != "" && !sameHost(allowed, r.Host) {
+				writeJSONStatus(w, http.StatusForbidden, errorBody{Code: "other_origin", Message: "This page is not the workspace of this Preflight, so it cannot open or change its projects."})
+				return
+			}
+		}
+		if allowed != "" {
+			w.Header().Set("Access-Control-Allow-Origin", allowed)
+		}
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
 		if r.Method == http.MethodOptions {
@@ -141,4 +155,23 @@ func WithCORS(h http.Handler) http.Handler {
 		}
 		h.ServeHTTP(w, r)
 	})
+}
+
+func isProjectPath(p string) bool {
+	return strings.HasPrefix(path.Clean("/"+p)+"/", "/projects/")
+}
+
+// sameHost says that the page of an origin comes from the host a request was sent to, whatever the ports.
+func sameHost(origin, host string) bool {
+	page, err := url.Parse(origin)
+	if err != nil || page.Hostname() == "" {
+		return false
+	}
+	here := (&url.URL{Host: host}).Hostname()
+	return strings.EqualFold(page.Hostname(), here) || thisComputer(page.Hostname()) && thisComputer(here)
+}
+
+func thisComputer(host string) bool {
+	ip := net.ParseIP(host)
+	return strings.EqualFold(host, "localhost") || ip != nil && ip.IsLoopback()
 }

@@ -1,0 +1,129 @@
+# Amazon Kendra searches your documents. It is closed to new customers. Any program with permission can search, and
+# custom connectors can bring in anything, so there are no surveys here. The connectors for RDS and Aurora are left
+# out: AWS supported them until May 31, 2026.
+id: aws_service:kendra
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/kendra/latest/dg/what-is-kendra.html
+      quote: Amazon Kendra is a managed information retrieval and intelligent search service that uses natural language processing and advanced deep learning model.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - Only if you already use Kendra. It has been closed to new customers since July 30, 2026.
+      - The caller needs permission to call the API.
+    sources:
+      - url: https://docs.aws.amazon.com/kendra/latest/dg/what-is-kendra.html
+        quote: You can use a simple search API to integrate Amazon Kendra into your client applications, such as websites or mobile applications.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/kendra/latest/dg/kendra-availability-change.html
+        quote: As of this date, there is no new feature or capability development for the service, and as of July 30, 2026, the service is no longer open to new customers.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/kendra/latest/dg/cloudtrail.html
+        quote: CloudTrail captures all API calls from Amazon Kendra as events, including calls from the Amazon Kendra console and from code calls to the Amazon Kendra APIs.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: bucket_documents
+    summary: Kendra reads documents from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Connect the bucket to the index as a data source, with a role that may read it.
+    sources:
+      - url: https://docs.aws.amazon.com/kendra/latest/dg/data-source-s3.html
+        quote: You can use Amazon Kendra to index your Amazon S3 bucket repository of documents.
+        checked: 2026-12-25
+
+  - mechanism: enrichment_function
+    summary: Kendra has a function change the documents before it stores them.
+    to: [{service: aws_lambda_function, when: any}]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Set up document enrichment for the data source. Kendra needs a role that may call the function.
+    sources:
+      - url: https://docs.aws.amazon.com/kendra/latest/dg/custom-document-enrichment.html
+        quote: You can use basic operations to apply as a first parse of your data, and then use a Lambda function to apply more complex operations on your data.
+        checked: 2026-12-25
+
+  - mechanism: sync_logs
+    summary: Kendra writes a log of the documents it reads to CloudWatch Logs.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/kendra/latest/dg/cloudwatch-logs.html
+        quote: Amazon Kendra uses Amazon CloudWatch Logs to give you insight into the operation of your data sources.
+        checked: 2026-12-25
+
+  - mechanism: index_metrics
+    summary: Kendra sends metrics about its indexes to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/kendra/latest/dg/cloudwatch-metrics.html
+        quote: With CloudWatch, you can get metrics for document synchronization for your index.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: Kendra encrypts the index with your KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the key when you create the index. It must be a symmetric key.
+    sources:
+      - url: https://docs.aws.amazon.com/kendra/latest/dg/encryption-at-rest.html
+        quote: When you use a customer-managed KMS key, you must give the key a key policy that allows Amazon Kendra to use the key.
+        checked: 2026-12-25
+
+  - mechanism: document_state_events
+    summary: Kendra sends an event when the state of a document changes.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-kendra.html
+        quote: Amazon Kendra sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about documents to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The last page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the state of a document in the index, not search results.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-kendra.html
+        quote: Amazon Kendra sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25

@@ -1,0 +1,39 @@
+# AWS CloudShell is a command line in the browser. What people run there can call anything that accepts calls, so it has no
+# survey. Nothing can call into it.
+id: aws_service:cloudshell
+
+runs_customer_code:
+  answer: jobs
+  conditions:
+    - Somebody runs the commands by hand in a browser. This is for operating a system, not a part of one that runs by itself.
+    - A shell reaches private addresses only if you create it in your VPC. In a VPC it reaches the internet only from a private subnet with a NAT gateway.
+    - The person who is signed in must be allowed to make the call when the other end is an AWS service.
+  sources:
+    - url: https://docs.aws.amazon.com/cloudshell/latest/userguide/welcome.html
+      quote: AWS CloudShell is a browser-based, pre-authenticated shell that you can launch directly from the AWS Management Console.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/cloudshell/latest/userguide/getting-started.html
+      quote: You work on that file using a pre-installed editor before running it as a program from the command line.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/cloudshell/latest/userguide/using-cshell-in-vpc.html
+      quote: enables you to use AWS CloudShell securely within the same subnet as other resources in the VPC and connect to them.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/cloudshell/latest/userguide/using-cshell-in-vpc.html
+      quote: VPC environments created in public subnets with routing tables configured to route all traffic to Internet Gateway will not have access to public internet, but private subnets configured with Network Address Translation (NAT) have access to public internet.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/cloudshell/latest/userguide/working-with-aws-cli.html
+      quote: The credentials you used to sign in to the AWS Management Console are forwarded to AWS CloudShell.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions:
+      - This opens and closes a shell. A shell has no address of its own that anything could call.
+    sources:
+      - url: https://docs.aws.amazon.com/cloudshell/latest/userguide/logging-and-monitoring.html
+        quote: The calls captured include calls from the AWS CloudShell console and code calls to the AWS CloudShell API.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/cloudshell/latest/userguide/limits.html
+        quote: You can’t access inbound ports. No public IP address is available.
+        checked: 2026-12-25

@@ -11,6 +11,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/santhosh-tekuri/jsonschema/v5"
+
+	"preflight/core"
 	"preflight/server"
 )
 
@@ -57,6 +60,92 @@ func TestOpenAPISpecHandler_ServesValidSpecMatchingRealFields(t *testing.T) {
 			t.Errorf("AssessResponse schema missing field %q — spec has drifted from the real struct", field)
 		}
 	}
+}
+
+// Drawing and the catalogue are described from the types they answer with.
+func TestOpenAPISpec_DescribesDerivingAndTheCatalogue(t *testing.T) {
+	rec := httptest.NewRecorder()
+	server.OpenAPISpecHandler()(rec, httptest.NewRequest("GET", "/openapi.json", nil))
+	// at walks the spec by key; a schema's fields sit under properties, a list's under items.
+	at := func(path ...string) map[string]any {
+		t.Helper()
+		var node any
+		if err := json.Unmarshal(rec.Body.Bytes(), &node); err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range path {
+			m, ok := node.(map[string]any)
+			if !ok || m[key] == nil {
+				t.Fatalf("the spec has no %s (at %s)", strings.Join(path, " > "), key)
+			}
+			node = m[key]
+		}
+		return node.(map[string]any)
+	}
+	body := func(path, method string, rest ...string) map[string]any {
+		t.Helper()
+		return at(append(append([]string{"paths", path, method}, rest...), "content", "application/json", "schema")...)
+	}
+	has := func(what string, schema map[string]any, fields ...string) {
+		t.Helper()
+		if items, ok := schema["items"].(map[string]any); ok {
+			schema = items
+		}
+		props, _ := schema["properties"].(map[string]any)
+		for _, f := range fields {
+			if props[f] == nil {
+				t.Errorf("%s does not describe %s", what, f)
+			}
+		}
+	}
+	has("the derive request", body("/canvas/derive", "post", "requestBody"), "canvas", "session_id", "candidate")
+	derived := body("/canvas/derive", "post", "responses", "200")
+	has("the derive answer", derived, "subnets", "connections", "options", "options_note")
+	props := derived["properties"].(map[string]any)
+	has("a connection", props["connections"].(map[string]any), "edge_id", "from", "to", "check", "accepted")
+	has("an option", props["options"].(map[string]any), "edge_type", "purpose", "verdict", "reason", "recommended")
+	for _, status := range []string{"400", "422"} {
+		has("a refusal", body("/canvas/derive", "post", "responses", status), "error_code", "message")
+	}
+	for path, operations := range at("paths") {
+		for method := range operations.(map[string]any) {
+			if path == "/healthz" || strings.HasPrefix(path, "/catalog/") {
+				continue // nothing stored is read
+			}
+			for status, code := range map[string]string{"500": "storage_failed", "503": "storage_busy"} {
+				has(method+" "+path+" "+status, body(path, method, "responses", status), "error_code", "message")
+				if said, _ := at("paths", path, method, "responses", status)["description"].(string); !strings.Contains(said, code) {
+					t.Errorf("%s %s: %s does not name %s", method, path, status, code)
+				}
+			}
+		}
+	}
+	has("a service", body("/catalog/services", "get", "responses", "200"), "resource_type", "coverage", "connections_reviewed", "settings", "also_called", "searched_as", "availability")
+	has("the counts", body("/catalog/coverage", "get", "responses", "200"), "cloud", "listed", "reviewed", "simulated")
+
+	// Real answers fit their description.
+	fits := func(what string, schema map[string]any, answer any) {
+		t.Helper()
+		compiled, err := jsonschema.CompileString("answer.json", asJSON(t, schema))
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		var v any
+		if err := json.Unmarshal([]byte(asJSON(t, answer)), &v); err != nil {
+			t.Fatal(err)
+		}
+		if err := compiled.Validate(v); err != nil {
+			t.Errorf("%s does not fit its description: %#v", what, err)
+		}
+	}
+	req := server.DeriveRequest{SessionID: "s", Candidate: &server.DeriveCandidate{From: "db", To: "table"},
+		Canvas: drawing(arrow("amber", core.EdgeTypeRoutesTo, "db", "table"), arrow("fine", core.EdgeTypeRoutesTo, "queue", "fn"),
+			arrow("open", core.EdgeTypeRoutesTo, "plaindb", "fn"), arrow("structure", core.EdgeTypeDependsOn, "fn", "sg"))}
+	fits("the derive request", body("/canvas/derive", "post", "requestBody"), req)
+	fits("the derive answer", derived, deriveOK(t, req, acceptedRisks{"s": {acceptedAs(t, req.Canvas, "amber")}}))
+	cat := serviceCatalogue(t, func([]core.CatalogueService) {})
+	fits("the catalogue", body("/catalog/services", "get", "responses", "200"), server.ListServiceCatalog(allMappings(t), cat))
+	fits("the counts", body("/catalog/coverage", "get", "responses", "200"), server.CatalogCoverage(allMappings(t), cat))
 }
 
 func TestSwaggerUIHandler_ServesHTMLPointingAtTheSpec(t *testing.T) {

@@ -1,5 +1,7 @@
 package core
 
+import "preflight/core/internal/analyse"
+
 // ComplianceStatus is PC-18's third acceptance criterion, verbatim: "no control ever
 // returns a bare pass/fail — always one of applicable/satisfied/partial/unsatisfied/
 // not-assessable."
@@ -39,6 +41,11 @@ const (
 	// the relevant attribute's value could not be determined from the IR.
 	ComplianceNotAssessable ComplianceStatus = "not_assessable"
 )
+
+// OutcomeTradeOff is the outcome of a finding whose target was missed but was declared as a preference:
+// PRD §4, "preference = ranked goal (violation trades against, not fails)". It is deliberately not a
+// ComplianceStatus and has no rank in the delta: it is neither a pass nor a failure.
+const OutcomeTradeOff = analyse.StatusTradeOff
 
 // ComplianceResult wraps a ComplianceStatus with real Provenance — the compliance-
 // engine counterpart to AssessmentEnvelope, using a 5-value status instead of the

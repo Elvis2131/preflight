@@ -1,0 +1,115 @@
+# Azure DNS: a record in a public zone. A record is an answer, not a sender: the caller gets an address and connects to
+# the resource itself. There is no outbound survey on purpose. A record can hold any address, so nobody can say what
+# it cannot point at.
+id: azurerm_dns_a_record
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://learn.microsoft.com/en-us/azure/dns/dns-faq
+      quote: Azure DNS is a hosting service for DNS domains.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: udp                        # no page we read gives the port, so there is none here
+    conditions:
+      - Only DNS lookups. The answer is an address, and the caller then connects to that address itself.
+      - The domain must be delegated to Azure DNS. Private addresses need a private zone instead.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/dns/public-dns-overview
+        quote: Each DNS query is answered by the closest available DNS server to provide fast performance and high availability for your domain.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/dns/dns-for-azure-services
+        quote: You can't use public zones for name resolution of internal, private addresses.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://learn.microsoft.com/en-us/rest/api/dns/record-sets/create-or-update
+        quote: Creates or updates a record set within a DNS zone.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: dns_answer
+    summary: Azure DNS answers lookups of your name with the address of the resource. The caller then connects there itself.
+    only_a_lookup: true
+    to:
+      - azurerm_application_gateway
+      - azurerm_dns_a_record
+      - azurerm_lb
+      - azurerm_linux_virtual_machine
+      - azurerm_public_ip
+      - azurerm_traffic_manager_profile
+    maybe_also: ["accepts:http", "accepts:https", "accepts:tcp", "accepts:udp", "accepts:data_api"]
+    covers_ends_because: The first quote names the gateway, the load balancer, virtual machines and the public IP address in front of them. The others name Traffic Manager and another record.
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a record that points to the resource's public address. An alias record follows the address when it changes.
+      - The caller connects to the resource directly, so the resource must let the caller in.
+      - A record that follows another record must be in the same zone and of the same type.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/dns/dns-custom-domain
+        quote: To configure a custom domain for services that use a public IP address resource such as Application Gateway, Load Balancer, Cloud Service, Resource Manager VMs, and Classic VMs, use an A record when the public IP address is statically allocated.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/dns/dns-alias
+        quote: Point to a Traffic Manager profile from a DNS A/AAAA/CNAME record set
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/dns/dns-alias
+        quote: Point to another DNS record set within the same zone
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/dns/dns-alias
+        quote: Alias records can reference other record sets of the same type.
+        checked: 2026-12-25
+
+  - mechanism: dns_answer_custom_domain
+    summary: Azure DNS answers lookups of your name with the address of the service, which must know the name too.
+    only_a_lookup: true
+    to:
+      - azurerm_cdn_frontdoor_profile
+      - azurerm_cdn_profile
+      - azurerm_linux_function_app
+      - azurerm_linux_web_app
+      - azurerm_storage_account
+    covers_ends_because: The first quote names function apps, web apps, Blob storage and CDN, and the second names Front Door.
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add the name to the service as a custom domain, then create a record that points to it.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/dns/dns-custom-domain
+        quote: You can configure a vanity or custom domain for Azure Function Apps, Public IP addresses, App Service (Web Apps), Blob storage, and Azure CDN.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/dns/dns-alias
+        quote: Point to an Azure Front Door endpoint
+        checked: 2026-12-25
+
+  - mechanism: dns_answer_kubernetes
+    summary: Azure DNS answers lookups of your name with the address of the cluster's ingress. The caller then connects there itself.
+    only_a_lookup: true
+    to: [azurerm_kubernetes_cluster]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The cluster needs an ingress or a service with a public address. The application routing add-on can keep the record up to date.
+      - The caller connects to the cluster directly, so its network rules must let the caller in.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/aks/app-routing-dns-ssl
+        quote: This article shows you how to configure custom domain names and SSL/TLS certificates for AKS ingress using Azure Key Vault and Azure DNS with the application routing add-on for AKS.
+        checked: 2026-12-25
+
+  - mechanism: zone_metrics
+    summary: Azure DNS sends metrics about the zone to Log Analytics.
+    to: [azurerm_log_analytics_workspace]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a diagnostic setting on the zone. These are counts, such as how many lookups there were.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/dns/monitor-dns
+        quote: You can route some platform metrics to a Log Analytics workspace to query with other data.
+        checked: 2026-12-25

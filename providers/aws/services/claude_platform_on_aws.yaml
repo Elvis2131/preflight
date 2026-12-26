@@ -1,0 +1,43 @@
+# Claude Platform on AWS answers questions with the Claude models. Anthropic runs it, and you call it with your AWS
+# account. Any program with permission can ask it, so there are no surveys here. Code that Claude writes runs in a
+# sandbox of Anthropic's, which is not code of yours.
+id: aws_service:claude-platform-on-aws
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/claude-platform/latest/userguide/welcome.html
+      quote: Claude models run on Anthropic-managed infrastructure.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/claude-platform/latest/userguide/feature-support.html
+      quote: 'Code execution: Run code in Anthropic’s managed sandbox using the code execution tool.'
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission in the workspace, or an API key.
+    sources:
+      - url: https://docs.aws.amazon.com/claude-platform/latest/userguide/authentication.html
+        quote: If you aren’t using an Anthropic SDK, you must construct SigV4-signed requests (or present your API key as a bearer token) against the regional endpoint https://aws-external-anthropic.<region>.api.aws.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/claude-platform/latest/userguide/monitoring.html
+        quote: Workspace and vault operations are logged as Management events by default.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to Claude Platform on AWS.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Questions to a model are data events. Turn them on in CloudTrail if you want them recorded.
+    sources:
+      - url: https://docs.aws.amazon.com/claude-platform/latest/userguide/monitoring.html
+        quote: AWS CloudTrail can capture all requests to Claude Platform on AWS.
+        checked: 2026-12-25

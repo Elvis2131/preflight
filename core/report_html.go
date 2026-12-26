@@ -18,7 +18,9 @@ package core
 
 import (
 	"bytes"
+	"fmt"
 	"html/template"
+	"strings"
 )
 
 // reportHTMLTemplate is deliberately one literal constant, not loaded from disk —
@@ -27,11 +29,13 @@ import (
 // Card's own explicit list, each marked below with which section renders it: cost
 // disclaimer, not_assessable reasons, compliance not-assessable-from-architecture
 // counts, and the assumptions appendix.
+//
+// Paper does not scroll, so in print the whole drawing is made to fit the page and the reader zooms in.
 const reportHTMLTemplate = `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Architecture Assurance Report — {{.SessionID}} v{{.VersionNumber}}{{if .LocalRun}} (includes local-run results: measured on your machine, not AWS performance figures){{end}}</title>
+<title>Architecture Assurance Report — {{.Project.Name}} v{{.VersionNumber}}{{if .LocalRun}} (includes local-run results: measured on your machine, not AWS performance figures){{end}}</title>
 <style>
 body{font-family:Georgia,serif;max-width:960px;margin:2rem auto;padding:0 1rem;color:#0f172a}
 h1,h2,h3{font-family:Arial,sans-serif}
@@ -43,98 +47,107 @@ th{background:#f1f5f9}
 .disclaimer{background:#fef3c7;border:1px solid #d97706;padding:.75rem;font-size:.85rem;margin:.5rem 0}
 .not-assessable{color:#92400e}
 .reason{font-style:italic;color:#64748b}
+td a{overflow-wrap:anywhere}
 .diagram{border:1px solid #cbd5e1;padding:.5rem;overflow:auto}
 code{background:#f1f5f9;padding:0 .2rem}
+@media print{.diagram{overflow:visible;border:0;padding:0}.diagram svg{max-width:100%;height:auto}h2,h3{break-after:avoid}tr{break-inside:avoid}}
 </style>
 </head>
 <body>
 <h1>Architecture Assurance Report</h1>
-<p>Session <code>{{.SessionID}}</code> — version {{.VersionNumber}}</p>
-
+<p>{{.Project.Name}}, version {{.VersionNumber}}</p>
+{{with .Project.Description}}<p>{{.}}</p>
+{{end}}{{with .Project.Owner}}<p>Owner: {{.}}</p>
+{{end}}
 <h2>Diagram</h2>
 <div class="diagram">{{.Graph}}</div>
 
 <h2>Executive summary</h2>
-<p>Per-dimension counts only — no composite architecture score.</p>
-<h3>Scorecard status counts</h3>
-<table><tr><th>Status</th><th>Count</th></tr>
-{{range $status, $count := .ExecutiveSummary.ScorecardStatusCounts}}<tr><td>{{$status}}</td><td>{{$count}}</td></tr>
+<p>Counts for each area only. There is no overall score.</p>
+<h3>How the checks came out</h3>
+<table><tr><th>Result</th><th>Count</th></tr>
+{{range $status, $count := .ExecutiveSummary.ScorecardStatusCounts}}<tr><td>{{words $status}}</td><td>{{$count}}</td></tr>
 {{end}}</table>
-<h3>NFR conformance</h3>
-<p>{{.ExecutiveSummary.NFREvaluatedCount}} evaluated, {{.ExecutiveSummary.NFRNotEvaluatedCount}} not evaluated.</p>
-<h3>Compliance catalog counts</h3>
-<table><tr><th>Framework</th><th>Assessable</th><th>Partial</th><th class="not-assessable">Not assessable from architecture</th></tr>
-{{range $fw, $c := .ExecutiveSummary.ComplianceCatalogCounts}}<tr><td>{{$fw}}</td><td>{{$c.Assessable}}</td><td>{{$c.Partial}}</td><td class="not-assessable">{{$c.NotAssessable}}</td></tr>
+<h3>Targets you set</h3>
+<p>{{.ExecutiveSummary.NFREvaluatedCount}} checked, {{.ExecutiveSummary.NFRNotEvaluatedCount}} not checked.</p>
+<h3>How many rules of each standard can be checked from a drawing</h3>
+<table><tr><th>Standard</th><th>Can be checked</th><th>Only in part</th><th class="not-assessable">Can't be checked</th></tr>
+{{range $fw, $c := .ExecutiveSummary.ComplianceCatalogCounts}}<tr><td>{{standard $fw}}</td><td>{{$c.Assessable}}</td><td>{{$c.Partial}}</td><td class="not-assessable">{{$c.NotAssessable}}</td></tr>
 {{end}}</table>
 
-<h2>NFR conformance</h2>
-<table><tr><th>Requirement</th><th>Priority</th><th>Value</th><th>Evaluated</th><th>Finding(s) / reason</th></tr>
+<h2>Targets you set</h2>
+<table><tr><th>Target</th><th>Priority</th><th>Value</th><th>Checked</th><th>Checked by, or why not</th></tr>
 {{range .NFRConformance}}<tr>
-<td>{{.RequirementID}}</td><td>{{.Priority}}</td><td>{{.Value}}</td><td>{{.Evaluated}}</td>
-<td>{{if .Evaluated}}{{range .FindingIDs}}<code>{{.}}</code> {{end}}{{else}}<span class="reason">{{.Reason}}</span>{{end}}</td>
+<td>{{words .RequirementID}}</td><td>{{words .Priority}}</td><td>{{.Value}}</td><td>{{if .Evaluated}}yes{{else}}no{{end}}</td>
+<td>{{if .Evaluated}}{{range .FindingIDs}}{{findingName $.Report .}}<br>{{end}}{{else}}<span class="reason">{{plain $.Report .Reason}}</span>{{end}}</td>
 </tr>{{end}}</table>
 
 <h2>Compliance by framework</h2>
 {{range .Compliance}}
-<h3>{{.Framework}}</h3>
-<table><tr><th>Control</th><th>Requirement</th><th>Title</th><th>Classification</th><th>Status</th><th>Rationale</th></tr>
+<h3>{{standard .Framework}}</h3>
+<table><tr><th>Rule</th><th>Title</th><th>Can a drawing show it?</th><th>Result</th><th>Why</th></tr>
 {{range .Controls}}<tr>
-<td><code>{{.ControlID}}</code></td><td>{{.RequirementID}}</td><td>{{.Title}}</td><td>{{.Classification}}</td>
-<td{{if eq (print .Result.Status) "not_assessable"}} class="not-assessable"{{end}}>{{.Result.Status}}</td>
-<td class="reason">{{.Rationale}}</td>
+<td>{{.RequirementID}}</td><td>{{.Title}}</td><td>{{words .Classification}}</td>
+<td{{if eq (print .Result.Status) "not_assessable"}} class="not-assessable"{{end}}>{{words .Result.Status}}</td>
+<td class="reason">{{plain $.Report .Rationale}}</td>
 </tr>{{end}}</table>
 {{end}}
 
 <h2>Failure modes</h2>
 {{if .FailureModes.Available}}
-<table><tr><th>Finding</th><th>Trigger</th><th>Detection</th><th>Impact</th><th>Outcome</th></tr>
+<table><tr><th>What was checked</th><th>Trigger</th><th>How it is known</th><th>Impact</th><th>Result</th></tr>
 {{range .FailureModes.Findings}}<tr>
-<td><code>{{.ID}}</code><br>{{.Title}}</td>
-<td>{{.Dimensions.Trigger}}</td>
-<td>{{.Dimensions.Detection}}</td>
+<td>{{findingName $.Report .ID}}</td>
+<td>{{plain $.Report .Dimensions.Trigger}}</td>
+<td>{{words .Dimensions.Detection}}</td>
 <td{{if eq (print .Dimensions.Impact.State) "not_assessable"}} class="not-assessable"{{end}}>
-{{if eq (print .Dimensions.Impact.State) "not_assessable"}}<span class="reason">not_assessable: {{.Dimensions.Impact.Reason}}</span>{{else}}{{.Dimensions.Impact.Value}}{{end}}
+{{if eq (print .Dimensions.Impact.State) "not_assessable"}}<span class="reason">couldn't be checked: {{plain $.Report .Dimensions.Impact.Reason}}</span>{{else}}{{wordsNamed $.Report .Dimensions.Impact.Value}}{{end}}
 </td>
 <td{{if eq (print .Outcome.State) "not_assessable"}} class="not-assessable"{{end}}>
-{{if eq (print .Outcome.State) "not_assessable"}}<span class="reason">not_assessable: {{.Outcome.Reason}}</span>{{else}}{{.Outcome.Value}}{{end}}
+{{if eq (print .Outcome.State) "not_assessable"}}<span class="reason">couldn't be checked: {{plain $.Report .Outcome.Reason}}</span>{{else}}{{wordsNamed $.Report .Outcome.Value}}{{end}}{{with acceptedText $.FailureModes .ID}}<br><strong>{{.}}</strong>{{end}}
 </td>
 </tr>{{end}}</table>
+{{with connectionProblems .FailureModes}}<h3>Connections with a problem</h3>
+<table><tr><th>Connection</th><th>What is wrong</th><th>What to do</th><th>Pages that were read</th></tr>
+{{range .}}<tr><td>{{named $.Report .Title}}</td><td>{{named $.Report .Dimensions.Gap}}{{with acceptedText $.FailureModes .ID}}<br><strong>{{.}}</strong>{{end}}</td><td>{{named $.Report .Dimensions.Recommendation}}</td><td class="reason">{{range .Evidence}}{{if .URL}}“{{.Quote}}” <a href="{{.URL}}">{{.URL}}</a> (read {{.Checked}})<br>{{end}}{{end}}</td></tr>{{end}}</table>{{end}}
+{{with connectionSummary .FailureModes}}<h3>Connections between services</h3>
+<ul>{{range .Evidence}}<li>{{named $.Report .Description}}</li>{{end}}</ul>{{end}}
 {{else}}<p class="reason not-assessable">Not available: {{.FailureModes.UnavailableReason}}</p>{{end}}
 
-{{if .Narratives}}<h2>Narratives <span class="reason">(written by a language model)</span></h2>
+{{if .Narratives}}<h2>Explanations <span class="reason">(written by AI)</span></h2>
 <div class="disclaimer">{{.Narratives.Notice}}</div>
-{{if eq .Narratives.Status "degraded"}}<p class="reason not-assessable">Narratives are incomplete: {{.Narratives.Reason}}. The findings above are unaffected.</p>{{end}}
-{{if .Narratives.Annotations}}<table><tr><th>Finding</th><th>Narrative (LLM-written)</th><th>Evidence it cites</th></tr>
-{{range .Narratives.Annotations}}<tr><td>{{.FindingID}}</td><td>{{.Narrative}}</td><td class="reason">{{range .CitedEvidence}}{{.}} {{end}}</td></tr>{{end}}</table>{{end}}
+{{if eq .Narratives.Status "degraded"}}<p class="reason not-assessable">Explanations are incomplete: {{.Narratives.Reason}}. The findings above are unaffected.</p>{{end}}
+{{if .Narratives.Annotations}}<table><tr><th>Finding</th><th>Explanation (written by AI)</th><th>Evidence it cites</th></tr>
+{{range .Narratives.Annotations}}<tr><td>{{findingName $.Report .FindingID}}</td><td>{{named $.Report .Narrative}}</td><td class="reason">{{range .CitedEvidence}}{{named $.Report .}} {{end}}</td></tr>{{end}}</table>{{end}}
 {{end}}{{if .Scenarios}}<h2>Saved failure scenarios</h2>
-<p class="reason">Each scenario is re-run against this version; results are never carried over from an earlier one.</p>
-<table><tr><th>scenario</th><th>verdict</th><th>failed by the fault</th><th>degraded</th><th>already blocked before the fault</th><th>not checked</th><th>severed paths</th></tr>
-{{range .Scenarios}}<tr><td>{{.Name}}</td><td>{{if eq .Verdict.State "assessed"}}{{.Verdict.Value}}{{else}}not assessable: {{.Verdict.Reason}}{{end}}</td><td>{{range .FailedJourneys}}{{.}} {{end}}</td><td>{{range .DegradedJourneys}}{{.}} {{end}}</td><td>{{range .AlreadyBlockedJourneys}}{{.}} {{end}}</td><td>{{range .UncheckedJourneys}}{{.}} {{end}}</td><td>{{range .SeveredPaths}}{{.}} {{end}}</td></tr>{{end}}</table>
+<p class="reason">Each scenario is re-run against this version; results are never carried over from an earlier one. "Traffic" is what the fault does to the traffic paths you described. "Connections only" says whether the services are still joined up. It does not look at ports, security groups, network ACLs or routes.</p>
+<table><tr><th>Scenario</th><th>Traffic</th><th>Connections only</th><th>Broken by the fault</th><th>Works only through its fallback</th><th>Already blocked before the fault</th><th>Couldn't be checked</th><th>Cut off</th></tr>
+{{range .Scenarios}}<tr><td>{{.Name}}</td><td{{if ne .Traffic.State "assessed"}} class="not-assessable"{{end}}>{{if eq .Traffic.State "assessed"}}{{wordsNamed $.Report .Traffic.Value}}{{else}}couldn't be checked: {{plain $.Report .Traffic.Reason}}{{end}}</td><td{{if ne .Verdict.State "assessed"}} class="not-assessable"{{end}}>{{if eq .Verdict.State "assessed"}}{{wordsNamed $.Report .Verdict.Value}}{{else}}couldn't be checked: {{plain $.Report .Verdict.Reason}}{{end}}</td><td>{{namesOf $.Report .FailedJourneys}}</td><td>{{namesOf $.Report .DegradedJourneys}}</td><td>{{namesOf $.Report .AlreadyBlockedJourneys}}</td><td>{{namesOf $.Report .UncheckedJourneys}}</td><td>{{range .SeveredPaths}}{{named $.Report .}} {{end}}</td></tr>{{end}}</table>
 {{end}}<h2>Traffic and capacity</h2>
 {{if .Traffic.Available}}
-<table><tr><th>Journey</th><th>Flows</th><th>Blocked at</th><th>Reason</th></tr>
-{{range .Traffic.Flows}}<tr><td>{{.JourneyID}}</td><td>{{.Flows}}</td><td>{{.BlockedAt}}</td><td class="reason">{{.BlockedReason}}</td></tr>{{end}}
+<table><tr><th>Traffic path</th><th>Answer</th><th>Stopped at</th><th>Why</th></tr>
+{{range .Traffic.Flows}}<tr><td>{{journeyName $.Report .JourneyID}}</td><td>{{if .NotAssessable}}couldn't be checked{{else if .Flows}}works{{else}}does not get through{{end}}</td><td>{{named $.Report .BlockedAt}}</td><td class="reason">{{plain $.Report .BlockedReason}}</td></tr>{{end}}
 </table>
-{{else}}<p class="reason not-assessable">Not available: {{.Traffic.UnavailableReason}}</p>{{end}}
+{{else}}<p class="reason not-assessable">Not available: {{plain $.Report .Traffic.UnavailableReason}}</p>{{end}}
 
 <h2>Cost</h2>
 <div class="disclaimer">{{.Cost.Disclaimer}}</div>
 {{if .Cost.Available}}
-<p>Priced total: {{.Cost.Report.Currency}} {{.Cost.Report.PricedTotal}} (snapshot <code>{{.Cost.Report.SnapshotID}}</code>, {{.Cost.Report.UnpricedCount}} unpriced component(s))</p>
-<table><tr><th>Node</th><th>Decision</th><th>Monthly amount</th><th>Reason</th></tr>
+<p>Priced total: {{money .Cost.Report.Currency .Cost.Report.PricedTotal}} (snapshot <code>{{.Cost.Report.SnapshotID}}</code>){{with .Cost.Report.UnpricedCount}}. {{plain $.Report (print . " part(s)")}} of the design {{if eq . 1}}has{{else}}have{{end}} no price and {{if eq . 1}}is{{else}}are{{end}} not in this total{{end}}</p>
+<table><tr><th>Part of the design</th><th>Price</th><th>Monthly amount</th><th>Why</th></tr>
 {{range .Cost.Report.Components}}<tr>
-<td>{{.NodeID}}</td>
-<td{{if eq (print .Decision) "cost_unknown"}} class="not-assessable"{{end}}>{{.Decision}}</td>
-<td>{{if eq (print .Decision) "priced"}}{{.Currency}} {{.MonthlyAmount}}{{end}}</td>
-<td class="reason">{{.Reason}}</td>
+<td>{{named $.Report .NodeID}}</td>
+<td{{if eq (print .Decision) "cost_unknown"}} class="not-assessable"{{end}}>{{words .Decision}}</td>
+<td>{{if eq (print .Decision) "priced"}}{{money .Currency .MonthlyAmount}}{{end}}</td>
+<td class="reason">{{plain $.Report .Reason}}{{with .SourceURL}} <a href="{{.}}">{{.}}</a>{{end}}</td>
 </tr>{{end}}</table>
 {{if .Cost.UsageBasedCharges}}<h3>Usage-based charges</h3>
-<table><tr><th>Journey</th><th>Kind</th><th>Decision</th><th>Monthly amount</th><th>Reason</th></tr>
+<table><tr><th>Traffic path</th><th>For</th><th>Price</th><th>Monthly amount</th><th>Why</th></tr>
 {{range .Cost.UsageBasedCharges}}<tr>
-<td>{{.JourneyID}}</td><td>{{.Kind}}</td>
-<td{{if eq (print .Decision) "cost_unknown"}} class="not-assessable"{{end}}>{{.Decision}}</td>
-<td>{{if eq (print .Decision) "priced"}}{{.Currency}} {{.MonthlyAmount}}{{end}}</td>
-<td class="reason">{{.Reason}}</td>
+<td>{{journeyName $.Report .JourneyID}}</td><td>{{words .Kind}}</td>
+<td{{if eq (print .Decision) "cost_unknown"}} class="not-assessable"{{end}}>{{words .Decision}}</td>
+<td>{{if eq (print .Decision) "priced"}}{{money .Currency .MonthlyAmount}}{{end}}</td>
+<td class="reason">{{plain $.Report .Reason}}</td>
 </tr>{{end}}</table>{{end}}
 {{else}}<p class="reason not-assessable">Not available: {{.Cost.UnavailableReason}}</p>{{end}}
 
@@ -155,23 +168,23 @@ code{background:#f1f5f9;padding:0 .2rem}
 <h3>Journeys, live and predicted</h3>
 {{if .LocalRun.Journeys}}{{range .LocalRun.Journeys}}<p><strong>{{if .Name}}{{.Name}}{{else}}{{.JourneyID}}{{end}}</strong> (record <code>{{.RecordID}}</code>){{if .Mismatches}} — <span class="not-assessable">{{.Mismatches}} disagreement(s) between the design and the running app</span>{{end}}</p>
 <table><tr><th>Hop</th><th>Design says</th><th>Running app (measured on your machine)</th><th>Result</th></tr>
-{{range .Hops}}<tr><td>{{.From}} → {{.To}}</td><td>{{.StaticAnswer}}</td><td>{{.LiveStatus}}{{if .LiveMeasuredMs}} · {{.LiveMeasuredMs}} ms{{end}}<br><span class="reason">{{.LiveReason}}</span></td><td{{if eq .Verdict "mismatch"}} class="not-assessable"{{end}}>{{.Verdict}}</td></tr>{{end}}</table>{{end}}
+{{range .Hops}}<tr><td>{{named $.Report .From}} → {{named $.Report .To}}</td><td>{{.StaticAnswer}}</td><td>{{.LiveStatus}}{{if .LiveMeasuredMs}} · {{.LiveMeasuredMs}} ms{{end}}<br><span class="reason">{{named $.Report .LiveReason}}</span></td><td{{if eq .Verdict "mismatch"}} class="not-assessable"{{end}}>{{.Verdict}}</td></tr>{{end}}</table>{{end}}
 {{else}}<p class="reason">No journey was run on the local environment.</p>{{end}}
 <h3>Code risks suspected by AI</h3>
 <p class="reason">Each is a hypothesis reasoned from your code, never a finding. Untested ones are listed too: only a local test can confirm or reject one.</p>
 {{if .LocalRun.Hypotheses}}<table><tr><th>Suspected</th><th>Where</th><th>Status</th><th>Evidence</th></tr>
-{{range .LocalRun.Hypotheses}}<tr><td><code>{{.ID}}</code><br>{{.Title}}<br><span class="reason">{{.Pattern}} · {{.NodeID}}</span></td>
+{{range .LocalRun.Hypotheses}}<tr><td><code>{{.ID}}</code><br>{{named $.Report .Title}}<br><span class="reason">{{.Pattern}} · {{named $.Report .NodeID}}</span></td>
 <td>{{range .Citations}}{{.Path}}:{{.StartLine}}-{{.EndLine}} {{end}}</td>
 <td>{{if eq .Status "not_yet_confirmed"}}AI suspected — not yet confirmed{{if .Evidence}} (a local test was inconclusive){{else}} (untested){{end}}{{else if eq .Status "confirmed"}}Confirmed by a local test{{else}}Tested locally — not confirmed{{end}}<br><span class="reason">test: {{.CheckKind}}</span></td>
 <td class="reason">{{if .Evidence}}{{.Evidence}} (record <code>{{.EvidenceRecordID}}</code>){{else}}No local test has decided this.{{end}}</td></tr>{{end}}</table>
 {{else}}<p class="reason">Code analysis found no suspected risks, or was not run.</p>{{end}}
 <h3>Fault injection</h3>
 {{if .LocalRun.Faults}}<table><tr><th>Record</th><th>App</th><th>Injected</th><th>Outcome</th><th>Evidence</th></tr>
-{{range .LocalRun.Faults}}<tr><td><code>{{.RecordID}}</code></td><td>{{.NodeID}}</td><td>{{.Injected}}</td><td>{{.Outcome}}</td><td class="reason">{{.Evidence}}</td></tr>{{end}}</table>
+{{range .LocalRun.Faults}}<tr><td><code>{{.RecordID}}</code></td><td>{{named $.Report .NodeID}}</td><td>{{.Injected}}</td><td>{{.Outcome}}</td><td class="reason">{{.Evidence}}</td></tr>{{end}}</table>
 {{else}}<p class="reason">No fault was injected.</p>{{end}}
 <h3>Load tests</h3>
 {{if .LocalRun.LoadTests}}<table><tr><th>Record</th><th>Shape</th><th>What it saw (measured on your machine — not an AWS performance figure)</th><th>Generator check</th><th>Verdict</th></tr>
-{{range .LocalRun.LoadTests}}<tr><td><code>{{.RecordID}}</code><br>{{.NodeID}}</td><td>{{.Shape}} to {{.Concurrency}} users over {{.Seconds}} s ({{.Status}})</td>
+{{range .LocalRun.LoadTests}}<tr><td><code>{{.RecordID}}</code><br>{{named $.Report .NodeID}}</td><td>{{.Shape}} to {{.Concurrency}} users over {{.Seconds}} s ({{.Status}})</td>
 <td>{{.Requests}} requests, {{.PeakConns}} connections at most, peak {{.PeakUsers}} users{{if .ClaimTiming}}, median {{.MedianMs}} ms{{end}}</td>
 <td>{{if .ClaimTiming}}timing may be read as what this app did on this machine{{else}}<span class="not-assessable">no claim about timing:</span> {{range .NoClaimWhy}}{{.}} {{end}}{{end}}</td>
 <td class="reason">{{if .Verdict}}{{.Verdict}}: {{.Evidence}}{{else}}no hypothesis judged{{end}}</td></tr>{{end}}</table>
@@ -184,38 +197,81 @@ code{background:#f1f5f9;padding:0 .2rem}
 {{end}}{{end}}
 
 <h2>Change since previous version</h2>
-{{if .Delta}}<table><tr><th>Finding</th><th>Kind</th><th>Old status</th><th>New status</th><th>Reason</th></tr>
-{{range .Delta}}<tr><td><code>{{.FindingID}}</code></td><td>{{.Kind}}</td><td>{{.OldStatus}}</td><td>{{.NewStatus}}</td><td class="reason">{{.Reason}}</td></tr>{{end}}
+{{if .Delta}}<table><tr><th>What was checked</th><th>Change</th><th>Before</th><th>Now</th><th>Why</th></tr>
+{{range .Delta}}<tr><td>{{findingName $.Report .FindingID}}</td><td>{{words .Kind}}</td><td>{{words .OldStatus}}</td><td>{{words .NewStatus}}</td><td class="reason">{{plain $.Report .Reason}}</td></tr>{{end}}
 </table>{{else}}<p>No previous version to compare against, or nothing changed.</p>{{end}}
 
 <h2>Assumptions and provenance appendix</h2>
-<p>Every value in this report tagged <code>assumed</code> or <code>stated</code> — the concrete payoff of provenance-tagged assertions (I2). Empty means every computed value in this report's own findings/compliance/cost/NFR sections is a derived fact today.</p>
+<p>What this report takes from you (stated) or takes for granted (assumed), and where from. Everything else was worked out from the design.</p>
 {{if .Assumptions}}<table><tr><th>Kind</th><th>Source</th><th>Reason</th></tr>
-{{range .Assumptions}}<tr><td>{{.Kind}}</td><td>{{.Source}}</td><td class="reason">{{.Reason}}</td></tr>{{end}}
-</table>{{else}}<p><em>No assumed or stated values are present in this report's own computed sections.</em></p>{{end}}
+{{range .Assumptions}}<tr><td>{{.Kind}}</td><td>{{.Source}}</td><td class="reason">{{named $.Report .Reason}}</td></tr>{{end}}
+</table>{{else}}<p><em>Nothing: every value in this report was worked out from the design.</em></p>{{end}}
+{{if .FailureModes.Findings}}<h3>Ids</h3>
+<p>The names of the checks above in the data behind this report. There, "couldn't be checked" is <code>not_assessable</code>.</p>
+<table><tr><th>What was checked</th><th>Id</th></tr>
+{{range .FailureModes.Findings}}<tr><td>{{findingName $.Report .ID}}</td><td><code>{{.ID}}</code></td></tr>{{end}}</table>{{else}}<p>In the data behind this report, "couldn't be checked" is <code>not_assessable</code>.</p>{{end}}
+{{with namedParts .Report}}<p>The names of the parts of the design, and their ids in that data.</p>
+<table><tr><th>Part of the design</th><th>Id</th></tr>
+{{range .}}<tr><td>{{.Name}}</td><td><code>{{.ID}}</code></td></tr>{{end}}</table>
+{{end}}<p>Session <code>{{.SessionID}}</code></p>
 
 </body>
 </html>
 `
 
-var reportHTMLTmpl = template.Must(template.New("report").Parse(reportHTMLTemplate))
+var reportHTMLTmpl = template.Must(template.New("report").Funcs(template.FuncMap{"words": inWords, "standard": standardName, "plain": Report.plain, "money": money, "named": Report.named, "wordsNamed": Report.words, "namedParts": Report.namedParts,
+	"findingName": Report.findingName, "journeyName": Report.journeyName, "namesOf": Report.namesOf, "acceptedText": acceptedText, "connectionProblems": connectionProblems, "connectionSummary": connectionSummary}).Parse(reportHTMLTemplate))
 
 // RenderReportHTML renders r to a single, self-contained HTML page — pure, no I/O,
 // deterministic for the same Report value (see this file's own doc comment for why
-// map ranges don't break that guarantee). The one field NOT escaped by html/template
-// is Graph (core.Report.Graph), deliberately: it is real SVG markup meant to render
-// as a diagram, not display as literal text — see the explicit template.HTML cast
-// below. Every other field is escaped normally by html/template, including
-// architect-entered free text (Finding titles, rationale strings, etc.), so this
-// function is safe against XSS from any stated/derived string content in the report.
+// map ranges don't break that guarantee). Everything a design says comes out as text:
+// html/template escapes every field, and drawingHTML the drawing, which is markup itself.
 func RenderReportHTML(r Report) (string, error) {
+	if r.Project == nil {
+		r.Project = &ReportProject{Name: "Session " + r.SessionID}
+	}
 	data := struct {
 		Report
 		Graph template.HTML
-	}{Report: r, Graph: template.HTML(r.Graph)} //nolint:gosec // Graph is server-generated SVG (render.SVG), never architect-supplied text
+	}{Report: r, Graph: drawingHTML(r.Graph)}
 	var buf bytes.Buffer
 	if err := reportHTMLTmpl.Execute(&buf, data); err != nil {
 		return "", err
 	}
 	return buf.String(), nil
+}
+
+// acceptedText says who accepted a finding, why and when, or "".
+func acceptedText(s ReportFailureModesSection, findingID string) string {
+	for _, a := range s.AcceptedRisks {
+		if a.FindingID != findingID {
+			continue
+		}
+		day := func(at string) string { return strings.SplitN(at, "T", 2)[0] }
+		until := ""
+		if a.ExpiresAt != nil {
+			until = ", until " + day(*a.ExpiresAt)
+		}
+		return fmt.Sprintf("Accepted by %s on %s%s: %s It is still a warning.", a.AcceptedBy, day(a.AcceptedAt), until, sentence(a.Reason))
+	}
+	return ""
+}
+
+func connectionProblems(s ReportFailureModesSection) []Finding {
+	var out []Finding
+	for _, f := range s.Findings {
+		if strings.HasPrefix(f.ID, ConnectionFindingPrefix) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func connectionSummary(s ReportFailureModesSection) *Finding {
+	for i := range s.Findings {
+		if s.Findings[i].ID == ConnectionSummaryFindingID {
+			return &s.Findings[i]
+		}
+	}
+	return nil
 }

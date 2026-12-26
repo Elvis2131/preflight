@@ -46,10 +46,10 @@ const FailoverMechanismNone = "none"
 // Layer 1 structural analysis can determine — those cases return ok=false, not a guess.
 func RPOFeasibility(declaredRPOSeconds *float64, replicationMode *string) (value bool, ok bool, notAssessableReason string) {
 	if declaredRPOSeconds == nil {
-		return false, false, "no rpo_seconds requirement declared in workload.yaml"
+		return false, false, "no target is declared for how much data may be lost"
 	}
 	if replicationMode == nil {
-		return false, false, "replication mode is unknown for this resource — cannot assess RPO feasibility"
+		return false, false, "how this database keeps a second copy of its data is not known, so neither is whether the target can be met"
 	}
 	switch *replicationMode {
 	case "sync":
@@ -58,7 +58,9 @@ func RPOFeasibility(declaredRPOSeconds *float64, replicationMode *string) (value
 		if *declaredRPOSeconds == 0 {
 			return false, true, "" // async can never guarantee zero data loss, by definition
 		}
-		return false, false, "declared RPO is non-zero and replication is async — whether the actual replication lag meets this specific target requires observed evidence (Rung 3), not structural analysis alone"
+		return false, false, "the standby copy is made with a delay, and whether that delay stays within the target can only be measured"
+	case FailoverMechanismNone:
+		return false, false, "this database keeps no standby copy, so what a failure loses depends on how recent the last backup is, and a design does not show that"
 	default:
 		return false, false, "replication mode \"" + *replicationMode + "\" has no known RPO feasibility rule"
 	}

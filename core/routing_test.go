@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 func routeTableEdge(from, to, cidr, targetKind string) core.Edge {
@@ -86,7 +87,7 @@ func TestBuildFindings_PublicSubnetLabelMismatch_IsReportedAsAFinding(t *testing
 		},
 	}
 
-	findings := core.BuildFindings(ir, core.Workload{})
+	findings := openservices.BuildFindings(ir, core.Workload{})
 
 	var found *core.Finding
 	for i := range findings {

@@ -1,0 +1,86 @@
+{
+  "schema_version": "1.0.0",
+  "name": "payments-api",
+  "criticality": "tier1",
+  "data_classification": "PCI",
+  "regions": [
+    "eu-west-1"
+  ],
+  "compliance_profiles": [
+    "PCI"
+  ],
+  "requirements": [
+    {
+      "id": "availability.target",
+      "value": 99.95,
+      "priority": "hard"
+    },
+    {
+      "id": "rto_seconds",
+      "value": 60,
+      "priority": "hard"
+    },
+    {
+      "id": "rpo_seconds",
+      "value": 0,
+      "priority": "hard"
+    }
+  ],
+  "capacity": {
+    "app_node_rps": 500,
+    "container_workload_rps": 500,
+    "dns_rps": 1000,
+    "load_balancer_rps": 2000,
+    "managed_database_rps": 300,
+    "queue/stream_rps": 200
+  },
+  "journeys": [
+    {
+      "id": "checkout",
+      "name": "Checkout: internet -\u003e ALB -\u003e EKS -\u003e RDS",
+      "path": [
+        "internet",
+        "aws_lb.payments",
+        "aws_eks_cluster.payments",
+        "aws_db_instance.payments"
+      ],
+      "protocol": "tcp",
+      "port": 443,
+      "criticality": "tier1",
+      "peak_rps": 800,
+      "steady_rps": 500,
+      "avg_request_bytes": 2048,
+      "avg_response_bytes": 8192,
+      "hop_ports": {
+        "aws_db_instance.payments": 5432,
+        "aws_eks_cluster.payments": 8080,
+        "aws_lb.payments": 443
+      }
+    },
+    {
+      "id": "settlement",
+      "name": "Settlement: EKS -\u003e SQS",
+      "path": [
+        "aws_eks_cluster.payments",
+        "aws_sqs_queue.settlement"
+      ],
+      "protocol": "tcp",
+      "port": 443,
+      "criticality": "tier1"
+    },
+    {
+      "id": "payment-rail",
+      "name": "Payment rail: EKS -\u003e NAT -\u003e internet",
+      "path": [
+        "aws_eks_cluster.payments",
+        "internet"
+      ],
+      "protocol": "tcp",
+      "port": 443,
+      "criticality": "tier1",
+      "steady_rps": 60,
+      "avg_request_bytes": 4096,
+      "avg_response_bytes": 2048
+    }
+  ]
+}

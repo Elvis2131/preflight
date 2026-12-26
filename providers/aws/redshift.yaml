@@ -1,0 +1,16 @@
+# Amazon Redshift, a provisioned cluster -> managed_database, for its network only. Management Guide, "Creating a Redshift
+# provisioned cluster or Amazon Redshift Serverless workgroup in a VPC" (fetched 2026-12-26): "Create an Amazon Redshift
+# cluster subnet group to specify which subnet your Amazon Redshift cluster can use in the VPC." "Authorize access for
+# inbound connections in a VPC security group that you associate with the cluster or workgroup."
+#
+# The same page says a cluster can be opened to the internet. That stays unknown here.
+resource_type: aws_redshift_cluster
+node_type: managed_database
+capability_level: REQUEST_SIMULATION
+local_coverage_unprobed: no probe has asked the local lab for a Redshift cluster
+
+unresolved_matters:
+  - attribute: cluster_subnet_group_name
+    affects: placement
+  - attribute: vpc_security_group_ids
+    affects: security_groups

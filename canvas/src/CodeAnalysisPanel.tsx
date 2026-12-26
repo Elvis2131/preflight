@@ -31,17 +31,17 @@ export function CodeAnalysisPanel({ sessionID, canvas }: { sessionID: string; ca
   };
 
   return (
-    <section data-testid="code-analysis-panel" aria-labelledby="code-analysis-heading" style={{ padding: "16px 20px", maxWidth: 820 }}>
+    <section data-testid="code-analysis-panel" aria-labelledby="code-analysis-heading">
       <h2 id="code-analysis-heading" style={{ fontSize: 15, margin: "0 0 4px" }}>Code analysis</h2>
       <p style={{ fontSize: 12, margin: "0 0 8px", color: "var(--muted)" }}>
         Looks at your own app code for things a diagram cannot show, like calls with no timeout or retries without backoff.
         What it finds are suspicions, not facts: each one says how to test it, and only a local test can confirm it.
       </p>
       <button data-testid="code-analysis-run" disabled={busy || linked === 0} onClick={() => void run()}
-        title={linked === 0 ? "Link an app to a box first" : "Send short snippets of your code for analysis (needs your opt-in above)"}>
-        {busy ? "Analysing…" : "Analyse my code"}
+        title={linked === 0 ? "Link an app to a service first" : "Send short snippets of your code for analysis (needs your opt-in above)"}>
+        {busy ? "Analyzing…" : "Analyze my code"}
       </button>
-      {linked === 0 && <p data-testid="code-analysis-nolink" style={{ fontSize: 12, color: "var(--muted)" }}>No box has an app linked yet, so there is no code to look at.</p>}
+      {linked === 0 && <p data-testid="code-analysis-nolink" style={{ fontSize: 12, color: "var(--muted)" }}>No service has an app linked yet, so there is no code to look at. Link one in the settings of the service, on Draw.</p>}
       {error && <p role="alert" data-testid="code-analysis-error" className="toolbar-error">{error}</p>}
       {state && state.apps.map((a) => (
         <p key={a.nodeId} data-testid="code-analysis-app" data-status={a.status} style={{ fontSize: 12, margin: "6px 0 0" }}>
@@ -60,11 +60,11 @@ export function CodeAnalysisPanel({ sessionID, canvas }: { sessionID: string; ca
               <div data-testid="code-hypothesis-cites">Where: {h.citations.map(citationText).join(", ")}</div>
               <div data-testid="code-hypothesis-check"><strong>How to check:</strong> {h.checkDetail}</div>
               {h.result && <div data-testid="code-hypothesis-result"><strong>Local test:</strong> {h.result.detail}</div>}
-              <details data-testid="code-hypothesis-test">
+              <details data-testid="code-hypothesis-test" style={{ marginTop: 6 }}>
                 <summary>Test it on my machine</summary>
                 {h.checkKind.startsWith("fault:") && <FaultTester sessionID={sessionID} apps={[]} hypothesis={h} onDone={() => void refresh()} />}
                 {h.checkKind.startsWith("load_test:") && <LoadTester sessionID={sessionID} apps={[]} hypothesis={h} onDone={() => void refresh()} />}
-                {!h.checkKind.startsWith("fault:") && !h.checkKind.startsWith("load_test:") && <p data-testid="test-not-available" style={{ fontSize: 12 }}>This one is checked by a different kind of test ({h.checkKind}), which the local lab does not run yet.</p>}
+                {!h.checkKind.startsWith("fault:") && !h.checkKind.startsWith("load_test:") && <p data-testid="test-not-available" style={{ fontSize: 12 }}>This one needs a kind of test that Preflight can't run on your machine yet.</p>}
               </details>
             </li>
           ))}

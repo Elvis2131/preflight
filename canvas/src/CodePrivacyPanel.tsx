@@ -66,12 +66,15 @@ export function CodePrivacyPanel({ sessionID }: { sessionID: string }) {
     }
   };
 
-  if (!state) return <section data-testid="code-privacy-panel" style={{ padding: 16 }}><p role="status">{error ?? "Loading code analysis settings…"}</p></section>;
+  if (!state) return <section data-testid="code-privacy-panel" aria-labelledby="code-privacy-heading">
+    <h2 id="code-privacy-heading" style={{ fontSize: 15, margin: "0 0 4px" }}>Code analysis and privacy</h2>
+    {error ? <p role="alert" className="toolbar-error">{error} <button onClick={() => void refresh()}>Retry</button></p> : <p role="status">Loading…</p>}
+  </section>;
   const view = consentView(state);
   const d = state.disclosure;
 
   return (
-    <section data-testid="code-privacy-panel" aria-labelledby="code-privacy-heading" style={{ padding: "16px 20px", maxWidth: 820 }}>
+    <section data-testid="code-privacy-panel" aria-labelledby="code-privacy-heading">
       <h2 id="code-privacy-heading" style={{ fontSize: 15, margin: "0 0 4px" }}>Code analysis and privacy</h2>
       <p data-testid="code-privacy-state" data-state={view} role="status" style={{ fontSize: 12, margin: "0 0 8px", fontWeight: 600 }}>{CONSENT_COPY[view]}</p>
       {view === "needs_renewal" && staleLine(state) && <p data-testid="code-privacy-stale" style={{ fontSize: 12, margin: "0 0 8px" }}>{staleLine(state)}</p>}

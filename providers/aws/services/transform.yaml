@@ -1,0 +1,81 @@
+# AWS Transform: an assistant that rewrites old programs and plans moves to AWS. Signing in with Identity Center is in
+# identity_center.yaml.
+id: aws_service:transform
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/transform/latest/userguide/what-is-service.html
+      quote: AWS Transform is a service that helps you accelerate and simplify the transformation of infrastructure, applications, and code with an agentic AI experience.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions:
+      - People use it on its web page. A program needs permission to call its API.
+    sources:
+      - url: https://docs.aws.amazon.com/transform/latest/userguide/logging-using-cloudtrail.html
+        quote: The calls captured include calls from the AWS Transform console and code calls to the AWS Transform API operations.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: source_files
+    summary: AWS Transform reads your source code and other input files from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [log_or_export, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Upload the files, and set up a connector to the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/transform/latest/userguide/transform-app-mainframe-workflow.html
+        quote: In the first job set up in a workspace you are required to set up a connector to your Amazon S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: results_to_bucket
+    summary: AWS Transform stores the results of a transformation in your bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose your own bucket. Without it, AWS keeps the results in a bucket of its own.
+      - The bucket must be in the Region where AWS Transform is turned on.
+    sources:
+      - url: https://docs.aws.amazon.com/transform/latest/userguide/custom-s3-bucket.html
+        quote: The bucket must be in the same AWS Region where AWS Transform is enabled.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/transform/latest/userguide/custom-s3-bucket.html
+        quote: You can choose to use your own Amazon S3 bucket instead for greater control over data storage, encryption, and access policies.
+        checked: 2026-12-25
+
+  - mechanism: vmware_migration
+    summary: AWS Transform plans and runs a VMware migration with other migration services.
+    to: [aws_service:migration-hub, aws_service:transform-mgn]
+    covers_ends_because: Application Migration Service is the earlier name of AWS Transform MGN. The page uses both names with the same short name, MGN.
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Approve the connector to the target account.
+    conditions_for:
+      - ends: [aws_service:migration-hub]
+        conditions:
+          - AWS ends Migration Hub on March 31, 2027.
+    sources:
+      - url: https://docs.aws.amazon.com/transform/latest/userguide/transform-vmware-connect-target-account.html
+        quote: Manage Amazon S3 bucket operations (read/write) for VMware migration, along with access to AWS Migration Hub and AWS Application Migration Service (MGN).
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to AWS Transform.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/transform/latest/userguide/logging-using-cloudtrail.html
+        quote: AWS Transform is integrated with AWS CloudTrail, a service that provides a record of actions taken by a user, role, or an AWS service in AWS Transform.
+        checked: 2026-12-25

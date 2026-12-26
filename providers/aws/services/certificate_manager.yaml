@@ -1,0 +1,395 @@
+# AWS Certificate Manager. A certificate is drawn pointing at the service that uses it, or the other way round; both mean
+# the same thing. AWS says the number of services that can use one is growing, so there are no surveys: a service that is
+# not here is "could not check". Load balancers and Cognito say how they use a certificate in their own files.
+id: aws_acm_certificate
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/acm/latest/userguide/acm-overview.html
+      quote: AWS Certificate Manager (ACM) handles the complexity of creating, storing, and renewing public and private SSL/TLS X.509 certificates and keys
+      checked: 2026-12-25
+
+accepts:
+  # Not "https": only an ACME client gets an answer here, not anything that can call a web address.
+  - traffic: data_api
+    conditions:
+      - Create an ACME endpoint. Your server then asks it for certificates with a standard ACME client.
+    sources:
+      - url: https://docs.aws.amazon.com/acm/latest/userguide/acm-acme.html
+        quote: ACM provides a managed ACME server that you access through ACME endpoints.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/acm/latest/APIReference/API_RequestCertificate.html
+        quote: Requests an ACM certificate for use with other AWS services.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: certificate_exported
+    summary: Your server fetches the certificate and its private key from ACM.
+    to: [runs:customer_code]
+    maybe_also: []
+    covers_ends_because: The page is about any server you manage.
+    purpose: [request, administration]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Only an exportable certificate can be fetched.
+    sources:
+      - url: https://docs.aws.amazon.com/acm/latest/userguide/acm-certificate-automation.html
+        quote: The provider periodically retrieves certificates and their private keys, writes them to configured paths, and optionally runs a command to reload dependent services such as web servers.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/acm/latest/userguide/acm-certificate-automation.html
+        quote: Only exportable certificates can be used with this provider.
+        checked: 2026-12-25
+
+  - mechanism: distribution_certificate
+    summary: CloudFront uses a certificate from ACM for encrypted connections.
+    to: [aws_cloudfront_distribution]
+    from: [aws_cloudfront_distribution]
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The certificate must be in US East (N. Virginia).
+    sources:
+      - url: https://docs.aws.amazon.com/acm/latest/userguide/acm-services.html
+        quote: ACM is integrated with CloudFront to deploy ACM certificates on the CloudFront distribution.
+        checked: 2026-12-25
+
+  - mechanism: api_domain_certificate
+    summary: A custom domain name of the API uses a certificate from ACM.
+    to: [aws_api_gateway_rest_api]
+    from: [aws_api_gateway_rest_api]
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Set up a custom domain name for the API.
+    sources:
+      - url: https://docs.aws.amazon.com/acm/latest/userguide/acm-services.html
+        quote: After you deploy your API to API Gateway, you can set up a custom domain name to simplify access to it. To set up a custom domain name, you must provide an SSL/TLS certificate. You can use ACM to generate or import the certificate.
+        checked: 2026-12-25
+
+  - mechanism: graphql_domain_certificate
+    summary: A custom domain name of the API uses a certificate from ACM.
+    to: [aws_service:appsync]
+    from: [aws_service:appsync]
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Set up a custom domain name for the API. The certificate must be in US East (N. Virginia).
+    sources:
+      - url: https://docs.aws.amazon.com/appsync/latest/devguide/custom-domain-name.html
+        quote: To use a wildcard custom domain name in AWS AppSync, you must provide a certificate issued by ACM containing a wildcard name that can protect several sites in the same domain.
+        checked: 2026-12-25
+
+  - mechanism: lattice_domain_certificate
+    summary: A custom domain name of the service uses a certificate from ACM.
+    to: [aws_vpclattice_service]
+    from: [aws_vpclattice_service]
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The certificate must be in the same Region as the service.
+    sources:
+      - url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/service-byoc.html
+        quote: When you use your ACM certificate to create a VPC Lattice service, VPC Lattice associates your certificate with AWS TLS Connection Manager.
+        checked: 2026-12-25
+
+  - mechanism: verified_access_certificate
+    summary: A Verified Access endpoint uses a certificate from ACM.
+    to: [aws_verifiedaccess_instance]
+    from: [aws_verifiedaccess_instance]
+    covers_ends_because: The page is the Verified Access guide on creating an endpoint.
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/verified-access/latest/ug/create-load-balancer-endpoint.html
+        quote: You can create or import the certificate using AWS Certificate Manager.
+        checked: 2026-12-25
+
+  - mechanism: app_runner_certificate
+    summary: App Runner keeps the certificates of your custom domain names in ACM.
+    to: [aws_apprunner_service]
+    from: [aws_apprunner_service]
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/acm/latest/userguide/acm-services.html
+        quote: When you associate custom domain names with your App Runner service, App Runner internally creates certificates that track domain validity. They're stored in ACM.
+        checked: 2026-12-25
+
+  - mechanism: amplify_certificate
+    summary: Amplify keeps the certificate of your custom domain in ACM.
+    to: [aws_amplify_app]
+    from: [aws_amplify_app]
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/acm/latest/userguide/acm-services.html
+        quote: If you connect a custom domain to your application, the Amplify console issues an ACM certificate to secure it.
+        checked: 2026-12-25
+
+  - mechanism: beanstalk_certificate
+    summary: The environment's load balancer uses a certificate from ACM.
+    to: [aws_elastic_beanstalk_environment]
+    from: [aws_elastic_beanstalk_environment]
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/acm/latest/userguide/acm-services.html
+        quote: To choose a certificate, you must configure the load balancer for your application in the Elastic Beanstalk console.
+        checked: 2026-12-25
+
+  - mechanism: cluster_certificates
+    summary: A controller in the cluster gets certificates from ACM for your workloads.
+    to: [aws_eks_cluster]
+    covers_ends_because: The sentence is under the heading Amazon Elastic Kubernetes Service.
+    purpose: [request, administration]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Install the ACM controller in the cluster. It needs a route to ACM.
+    sources:
+      - url: https://docs.aws.amazon.com/acm/latest/userguide/acm-services.html
+        quote: You can use ACM with AWS Controllers for Kubernetes (ACK) to issue and export TLS certificates to your Kubernetes workloads.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/acm/latest/userguide/exportable-certificates-kubernetes.html
+        quote: Use Helm to install the ACK service controller for ACM in your Amazon EKS cluster.
+        checked: 2026-12-25
+
+  - mechanism: cluster_certificates_requested
+    summary: A controller in the cluster asks ACM for certificates for your workloads.
+    from: [aws_eks_cluster]
+    covers_ends_because: The sentence is under the heading Amazon Elastic Kubernetes Service.
+    purpose: [request, administration]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Install the ACM controller in the cluster. It needs a route to ACM.
+    sources:
+      - url: https://docs.aws.amazon.com/acm/latest/userguide/acm-services.html
+        quote: You can use ACM with AWS Controllers for Kubernetes (ACK) to issue and export TLS certificates to your Kubernetes workloads.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/acm/latest/userguide/exportable-certificates-kubernetes.html
+        quote: Use Helm to install the ACK service controller for ACM in your Amazon EKS cluster.
+        checked: 2026-12-25
+
+  - mechanism: enclave_certificate
+    summary: A server with a Nitro Enclave uses a certificate from ACM.
+    to: [aws_instance]
+    from: [aws_instance]
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The instance needs a Nitro Enclave. Without one, use ACME or an exportable certificate.
+    sources:
+      - url: https://docs.aws.amazon.com/acm/latest/userguide/acm-services.html
+        quote: EC2 instances connected to Nitro Enclaves support ACM certificates.
+        checked: 2026-12-25
+
+  - mechanism: search_domain_certificate
+    summary: A custom endpoint of the domain uses a certificate from ACM.
+    to: [{service: aws_opensearch_domain, when: any}]
+    from: [{service: aws_opensearch_domain, when: any}]
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/acm/latest/userguide/acm-services.html
+        quote: When you create an OpenSearch Service cluster that contains a custom domain and endpoint, you can use ACM to provision the associated Application Load Balancer with a certificate.
+        checked: 2026-12-25
+
+  - mechanism: firewall_inspection_certificate
+    summary: The firewall uses a certificate from ACM to look inside encrypted traffic.
+    to: [aws_networkfirewall_firewall]
+    from: [aws_networkfirewall_firewall]
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on TLS inspection.
+    sources:
+      - url: https://docs.aws.amazon.com/acm/latest/userguide/acm-services.html
+        quote: If you use TLS inspection in Network Firewall, you must configure an ACM certificate for the decryption and re-encryption of the SSL/TLS traffic going through your firewall.
+        checked: 2026-12-25
+
+  - mechanism: private_certificates
+    summary: ACM gets private certificates from your private certificate authority and renews them.
+    to: [aws_acmpca_certificate_authority]
+    from: [aws_acmpca_certificate_authority]
+    covers_ends_because: AWS Private CA is the short name of AWS Private Certificate Authority.
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/acm/latest/userguide/service-options.html
+        quote: ACM can issue public certificates from Amazon Trust Services or private certificates when integrated with AWS Private CA.
+        checked: 2026-12-25
+
+  - mechanism: domain_validation
+    summary: ACM checks that you own the domain by a record in Route 53.
+    to: [aws_route53_record, aws_route53_zone]
+    from: [aws_route53_record, aws_route53_zone]
+    covers_ends_because: The records are created in the Route 53 hosted zone of the domain.
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose DNS validation and add the record that ACM gives you.
+    sources:
+      - url: https://docs.aws.amazon.com/acm/latest/userguide/dns-validation.html
+        quote: Choose the Create records in Route 53, then choose Create records.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: ACM protects the private key of the certificate with a KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - ACM makes this key itself, with the alias aws/acm. You do not choose it.
+    sources:
+      - url: https://docs.aws.amazon.com/acm/latest/userguide/data-protection.html
+        quote: ACM stores the certificate and its corresponding private key, and uses AWS Key Management Service (AWS KMS) to help protect the private key.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/acm/latest/userguide/data-protection.html
+        quote: The first time you request or import a certificate in an AWS Region, ACM creates a managed AWS KMS key with the alias aws/acm.
+        checked: 2026-12-25
+
+  - mechanism: certificate_events
+    summary: ACM sends events about a certificate, such as one that is about to expire.
+    to: [aws_cloudwatch_event_bus]
+    maybe_also: []
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/acm/latest/userguide/cloudwatch-events.html
+        quote: Events from AWS services, including ACM, are delivered to Amazon EventBridge in near-real time.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about a certificate to the target.
+    to:
+      - {service: "group:event_rule_targets", when: any}
+    maybe_also: []
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about a certificate, such as one that is about to expire.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/acm/latest/userguide/cloudwatch-events.html
+        quote: Events from AWS services, including ACM, are delivered to Amazon EventBridge in near-real time.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: event_rule_web_address
+    summary: An EventBridge rule sends events about a certificate to a web address you choose.
+    to:
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - "group:load_balancer_targets"
+    maybe_also: ["accepts:https", "runs:customer_code"]
+    covers_ends_because: A program on a server or in a container can answer at a web address. The third quote names an application behind a load balancer.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about a certificate, such as one that is about to expire.
+      - Create an EventBridge rule for these events, with an API destination as its target.
+      - The address must use HTTPS, with a certificate that is publicly trusted, and answer within 5 seconds.
+      - A private address needs a VPC Lattice resource configuration.
+    sources:
+      - url: https://docs.aws.amazon.com/acm/latest/userguide/cloudwatch-events.html
+        quote: Events from AWS services, including ACM, are delivered to Amazon EventBridge in near-real time.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-api-destinations.html
+        quote: EventBridge API destinations are HTTPS endpoints. You can invoke one as the target of an event bus rule or pipe
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html
+        quote: you can create a connection to access an HTTPS-based application behind an Amazon Elastic Load Balancer
+        checked: 2026-12-25
+
+  - mechanism: event_rule_api_action
+    summary: EventBridge calls an API action for each event about a certificate, such as writing an item.
+    to:
+      - aws_dynamodb_global_table
+      - aws_dynamodb_table
+      - aws_s3_bucket
+      - aws_service:bedrock-agentcore
+    maybe_also: ["accepts:data_api"]
+    covers_ends_because: The third quote names a table and a bucket, and the fourth names AgentCore. AWS blocks some services and actions without listing them, so a service the page does not name is left open.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about a certificate, such as one that is about to expire.
+      - Create a Custom Event Bus with an event source for this service, and a subscriber with a universal target that calls the API action. A rule on the default bus cannot do this.
+      - The delivery role must allow the action.
+    sources:
+      - url: https://docs.aws.amazon.com/acm/latest/userguide/cloudwatch-events.html
+        quote: Events from AWS services, including ACM, are delivered to Amazon EventBridge in near-real time.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-event-sources.html
+        quote: An AWS service event source ingests the events that one AWS service, such as aws.s3 or aws.ec2, emits for your account.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: A subscriber can write an item to a DynamoDB table, put an object in an Amazon S3 bucket, publish to an Amazon SNS topic, or start a Step Functions execution without a Lambda function in the path.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: 'Examples that work: sqs, sns, s3, dynamodb, bedrockagentcore.'
+        checked: 2026-12-25
+
+  - mechanism: certificate_metrics
+    summary: ACM reports the days left on a certificate to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/acm/latest/userguide/cloudwatch-metrics.html
+        quote: You can use CloudWatch to collect and track metrics, set alarms, and automatically react to changes in your AWS resources.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to ACM.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/acm/latest/userguide/cloudtrail.html
+        quote: CloudTrail captures API calls for ACM as events
+        checked: 2026-12-25

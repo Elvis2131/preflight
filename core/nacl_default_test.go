@@ -11,13 +11,13 @@ import (
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 // withoutNACLAssociations drops both subnets' NACL association edges from the fully
-// flowing synthetic baseline, and puts both subnets in one VPC node.
+// flowing synthetic baseline (both subnets are in one VPC node).
 func withoutNACLAssociations() *core.IR {
 	ir := buildFlowTestIR(true, true)
-	prov := syntheticProv()
 	var edges []core.Edge
 	for _, e := range ir.Edges {
 		if e.To == "naclA" || e.To == "naclB" {
@@ -25,11 +25,6 @@ func withoutNACLAssociations() *core.IR {
 		}
 		edges = append(edges, e)
 	}
-	ir.Nodes = append(ir.Nodes, rt("vpc", core.NodeTypeNetworkBoundary))
-	edges = append(edges,
-		core.Edge{ID: "v1", Type: core.EdgeTypeContainedIn, From: "subnetA", To: "vpc", Resolution: core.ResolutionKnown, Provenance: prov},
-		core.Edge{ID: "v2", Type: core.EdgeTypeContainedIn, From: "subnetB", To: "vpc", Resolution: core.ResolutionKnown, Provenance: prov},
-	)
 	ir.Edges = edges
 	return ir
 }
@@ -60,7 +55,7 @@ func TestResolveSubnetNACL_AssumedDefault_TraceCarriesAssumedProvenanceAndReason
 	if !ok || res.Source != core.NACLAssumedDefault {
 		t.Fatalf("got %+v ok=%v, want assumed_default", res, ok)
 	}
-	tr := core.BuildTrace(ir, "app", "db", "", "tcp", 5432)
+	tr := openservices.BuildTrace(ir, "app", "db", "", "tcp", 5432)
 	if !tr.Allowed {
 		t.Fatalf("an allow-all default NACL must let the baseline through: %+v", tr.Steps)
 	}
@@ -101,7 +96,7 @@ func TestResolveSubnetNACL_DeclaredDefault_RulesDecide(t *testing.T) {
 	if !ok || res.Source != core.NACLDeclaredDefault || res.Profile.NACLID != "defNacl" {
 		t.Fatalf("got %+v ok=%v, want declared_default defNacl", res, ok)
 	}
-	tr := core.BuildTrace(ir, "app", "db", "", "tcp", 5432)
+	tr := openservices.BuildTrace(ir, "app", "db", "", "tcp", 5432)
 	if tr.Allowed {
 		t.Fatal("the declared default has no egress allow, so the journey must be denied")
 	}
@@ -119,7 +114,7 @@ func TestResolveSubnetNACL_UnresolvedAssociation_NotAssessable(t *testing.T) {
 	if _, ok := core.ResolveSubnetNACL(ir.Nodes, ir.Edges, "subnetB"); ok {
 		t.Fatal("an unresolved association edge must not be treated as 'no association'")
 	}
-	tr := core.BuildTrace(ir, "app", "db", "", "tcp", 5432)
+	tr := openservices.BuildTrace(ir, "app", "db", "", "tcp", 5432)
 	if s, _ := naclStep(tr, "nacl_check"); s.Decision != core.TraceNotAssessable {
 		t.Errorf("nacl_check = %+v, want not_assessable", s)
 	}
@@ -130,7 +125,7 @@ func TestResolveSubnetNACL_DeclaredDefaultsButSubnetVPCUnknown_NotAssessable(t *
 	ir := withoutNACLAssociations()
 	var edges []core.Edge
 	for _, e := range ir.Edges {
-		if e.ID != "v2" {
+		if e.ID != "subnetB-in-vpc" {
 			edges = append(edges, e)
 		}
 	}

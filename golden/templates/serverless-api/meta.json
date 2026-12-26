@@ -1,5 +1,5 @@
 {
   "id": "serverless-api",
   "name": "Serverless API",
-  "description": "DNS \u2192 Lambda \u2192 DynamoDB. API Gateway is deliberately absent: it is not in the capability registry, so this template does not claim it (a Route 53 record fronts the function)."
+  "description": "DNS \u2192 Application Load Balancer \u2192 Lambda \u2192 DynamoDB. AWS documents no direct way from a DNS name to a function, so a public load balancer in two zones takes the requests and invokes it. API Gateway would be another way in; Preflight does not model it yet, so this design does not use it."
 }

@@ -139,3 +139,19 @@ func TestSG_AmbiguousCIDR_NotAssessable(t *testing.T) {
 		t.Error("expected a stated not_assessable-style reason naming the ambiguity")
 	}
 }
+
+// "the rules from each security group are aggregated to form a single set of rules that are used to determine whether to
+// allow access" (docs.aws.amazon.com/vpc/latest/userguide/security-group-rules.html, fetched 2026-12-26). So a rule that
+// covers only part of the range leaves nothing open when another covers all of it, whichever comes first.
+func TestSG_AWiderRuleDecidesWhateverTheOrder(t *testing.T) {
+	part := SGRule{Direction: "egress", Protocol: "tcp", FromPort: 443, ToPort: 443, CIDRs: []string{"10.0.0.0/16"}}
+	all := SGRule{Direction: "egress", Protocol: "tcp", FromPort: 443, ToPort: 443, CIDRs: []string{"0.0.0.0/0"}}
+	for _, rules := range [][]SGRule{{part, all}, {all, part}} {
+		if d := EvaluateDirectional(SGProfile{SGIDs: []string{"sg"}, Rules: rules}, "egress", "0.0.0.0/0", nil, "tcp", 443); !d.Allowed || d.NotAssessable {
+			t.Errorf("%+v: got %+v, want allowed", rules, d)
+		}
+	}
+	if d := EvaluateDirectional(SGProfile{SGIDs: []string{"sg"}, Rules: []SGRule{part, part}}, "egress", "0.0.0.0/0", nil, "tcp", 443); d.Allowed || !d.NotAssessable {
+		t.Errorf("only part of it: got %+v, want not assessable", d)
+	}
+}

@@ -1,0 +1,100 @@
+# EC2 Image Builder makes server and container images. It runs the customer's scripts on build servers, which can call
+# anything, so it has no survey. Images from and to ECR, and starting a build from EventBridge, are in other records.
+id: aws_service:ec2-image-builder
+
+runs_customer_code:
+  answer: jobs
+  conditions:
+    - It runs only while an image is built or tested, on servers in your account.
+    - Those servers use the subnet and security groups of the infrastructure configuration. Their role must allow the call when the other end is an AWS service.
+  sources:
+    - url: https://docs.aws.amazon.com/imagebuilder/latest/userguide/how-image-builder-works.html
+      quote: Image Builder launches EC2 instances in your account to customize images and run validation tests.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/imagebuilder/latest/userguide/manage-components.html
+      quote: Build and test components that work with the AWSTOE application are based on YAML documents that define the scripts to customize or test your image.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/imagebuilder/latest/userguide/manage-infra-config.html
+      quote: the VPC subnet and security groups for your build and test instances.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/imagebuilder/latest/userguide/manage-infra-config.html
+      quote: An instance profile that gives your build and test instances the permissions to run your components.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - This starts a build. The caller needs permission for that.
+    sources:
+      - url: https://docs.aws.amazon.com/imagebuilder/latest/APIReference/API_StartImagePipelineExecution.html
+        quote: The following example starts a build for the specified pipeline.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/imagebuilder/latest/userguide/log-cloudtrail.html
+        quote: The calls captured include calls from the Image Builder console and code calls to the Image Builder API operations.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: component_document
+    summary: Image Builder reads the steps of a build from a file in a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Name the file when you create the component.
+    sources:
+      - url: https://docs.aws.amazon.com/imagebuilder/latest/userguide/create-component.html
+        quote: You can use an S3 bucket as a repository for your AWSTOE application component source document.
+        checked: 2026-12-25
+
+  - mechanism: image_build_log
+    summary: Image Builder writes the logs of a build to a bucket and to CloudWatch Logs.
+    to: [aws_s3_bucket, aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The role of the build servers must allow it.
+    conditions_for:
+      - ends: [aws_s3_bucket]
+        conditions:
+          - Choose the bucket in the infrastructure configuration.
+    sources:
+      - url: https://docs.aws.amazon.com/imagebuilder/latest/userguide/manage-infra-config.html
+        quote: the Amazon S3 location where Image Builder stores AWSTOE application logs from your build and test phases.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/imagebuilder/latest/userguide/monitor-cwlogs.html
+        quote: Image Builder retains build logs on the instance during the build process, then streams the logs to CloudWatch Logs when the build is complete.
+        checked: 2026-12-25
+
+  - mechanism: image_notice
+    summary: Image Builder tells an SNS topic the state of an image.
+    to: [aws_sns_topic]
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are notices about image builds. Choose the topic in the infrastructure configuration.
+    sources:
+      - url: https://docs.aws.amazon.com/imagebuilder/latest/userguide/integ-sns.html
+        quote: You can specify an SNS topic in your infrastructure configuration.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/imagebuilder/latest/userguide/integ-sns.html
+        quote: When you create an image or run a pipeline, Image Builder can publish detailed messages about your image status to this topic.
+        checked: 2026-12-25
+
+  - mechanism: image_events
+    summary: Image Builder sends events about images to EventBridge.
+    to: [aws_cloudwatch_event_bus]
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about image builds, not events of your application. The default event bus gets them.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-imagebuilder.html
+        quote: Image Builder sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25

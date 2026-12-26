@@ -15,7 +15,7 @@ The core loop is: **author → evaluate → modify → re-evaluate → approve.*
 Source documents (read these before touching code, in this order):
 1. PRD (`architecture-assurance-prd.md`) — product thesis, functional scope, golden reference architecture, success criteria
 2. Technical Design (`preflight-technical-design.md`) — invariants, process topology, NFRs, technology derivation
-3. Architecture Decision Records — ADR-001 (Python, superseded), ADR-002 (SQLite not Neo4j), ADR-003 (three processes not microservices), ADR-004 (Go supersedes ADR-001)
+3. Architecture Decision Records — twelve so far, in `docs/adr/`; its README lists them with their status. §16 has a line on each
 
 ------------------------------------------------------------------------
 
@@ -68,7 +68,8 @@ An engine that:
 4. Adds LLM narrative *annotation* on top of the deterministic result — never in place of it.
 5. Versions every assessment and computes an Assurance Delta between iterations, so an architect or an agent can self-correct.
 6. Validates its own predictions empirically, at the cheapest rung that answers the question (§13).
-7. Reports on traffic flow, cost, and a shareable per-version report (PC-97–101) — all of these are projections of results core already computes, never a new verdict source (§9's non-goals rule extends to every one of them).
+7. Checks whether two connected services can talk to each other at all, from cited provider documentation (ADR-009/010). Assessments, drawings, traces, simulations and reports all give the same answer. Missing evidence is `not_assessable`, never a refusal.
+8. Reports on traffic flow, cost, and a shareable per-version report (PC-97–101) — all of these are projections of results core already computes, never a new verdict source (§9's non-goals rule extends to every one of them).
 
 ### What this project IS NOT
 
@@ -118,9 +119,9 @@ Do not invent cloud semantics. If a behaviour is uncertain, the correct answer i
 
 ------------------------------------------------------------------------
 
-## 6. Target project structure
+## 6. Project structure
 
-Nothing below exists yet (§20). This is the structure to build toward, not a description of a current codebase.
+This was the target, and it is built (§20), with two differences: the parts of `core` sit under `core/internal/`, and the interface is in `canvas/` (`ui/` is only a placeholder). Folders added since then, such as `cmd/`, `generate/`, `pricing/` and `render/`, are not in this tree.
 
 ```text
 preflight/
@@ -171,6 +172,7 @@ Everything hangs off a cloud-agnostic IR, frozen as a contract in week 1:
 - **Provider capability model** — typed, per-node capabilities that failure/compliance semantics actually depend on (replication mode, failover mechanism, encryption, multi-AZ implementation). This is where AWS-vs-Azure differences live, not in the canonical layer.
 - **Resolution state** on every node/edge: `known` | `inferred` | `unresolved`. Partial input is the *normal* case — agents call mid-authoring. Unresolved never gets silently dropped; it propagates to `not_assessable` (I4).
 - **Governing rule: scenario-driven minimalism.** Nothing enters the IR unless one of the six golden failure scenarios (§14) needs it. This is the test for every new field: which scenario needs this? If none, it stays out.
+- **The service catalogue is not the IR** (ADR-010). `providers/<cloud>/services/` holds cited facts about what each service can connect to; core receives them as plain values. Its own test for growth: does an answer about a connection a user can draw need this fact?
 
 Seven frozen contracts in `contracts/`: `ir.schema.json`, `provenance.schema.json`, `workload.schema.json`, `finding.schema.json`, `adr.schema.json`, `canvas.schema.json` (PC-86 — the canvas UI's second IR producer, same freezing discipline as the original five, not an implicit TS→Go shape), `report.schema.json` (PC-120 — the report assembly endpoint's own contract; projection-only, no new verdict logic). Breaking changes require a version bump and migration note (`contracts/CHANGELOG.md`). Everything else in the codebase may churn freely.
 
@@ -274,6 +276,8 @@ AWS                          Azure
 
 Six failure scenarios made exceptional: **AZ loss, database failure, queue failure, identity/credential failure, region loss, external-dependency (payment rail) outage.** Coverage is capability-based, not resource-count-based — the product does not claim to support arbitrary Terraform, and a resource outside this vocabulary surfaces as `not_assessable`, never silently ignored.
 
+Three claims about a service stay separate (ADR-010): **listed** (the server knows its name), **reviewed** (cited facts say what it can connect to) and **simulated** (Preflight predicts how it fails). The vocabulary above is the simulated one. Never report one as another.
+
 ------------------------------------------------------------------------
 
 ## 15. HCL ingestion scope
@@ -296,6 +300,14 @@ Source of truth: the ADR log, not this file — check it before assuming a decis
 - **ADR-002** — SQLite (WAL), not Neo4j. The provenance model (`{value, provenance, evidence[]}`) is incompatible with flat property-graph properties; versioning and determinism both favour immutable documents.
 - **ADR-003** — three processes split by failure domain, not microservices. A bulkhead around something that cannot partially fail (pure in-memory graph analysis) is cost without benefit.
 - **ADR-004** — Go supersedes ADR-001. Triggered by a candidate reference implementation surfacing mid-design (§5); decided on Go's own merits (official SDKs verified for both Anthropic and MCP, `internal/` giving I1 a compiler-enforced guarantee) once the language question was reopened, not because it lets the reference project's code run as-is.
+- **ADR-005** — the LLM is called over plain `net/http`, NVIDIA's API by default, with no SDK.
+- **ADR-006** — prices come from AWS's Price List API as dated snapshots, fetched by `cmd/runnerd`, never in the assessment path.
+- **ADR-007** — Floci is the local engine for Rung 2, driven through OpenTofu and owned by P3.
+- **ADR-008** — HCL ingest reads the annotations Preflight writes into its own generated bundles.
+- **ADR-009** — connection policy. One evaluator (`core.CheckConnection`), five answers. Red needs the provider saying no; amber needs a dated survey of both ends; anything else missing is `not_assessable`. Arrows show data flow.
+- **ADR-010** — the service catalogue is server-side data with citations; listed, reviewed and simulated are separate claims.
+- **ADR-011** — keeping the service records true. A machine may only propose to know less; people approve facts.
+- **ADR-012** (proposed, not yet accepted) — for a call to an address the provider runs, the caller's way out decides, never the called service's security group.
 
 If you find yourself arguing for Neo4j, microservices, Python, or an SLA-derived Monte Carlo model: that argument has already been made and rejected with reasoning on record. Read the ADR before repeating it.
 
@@ -361,15 +373,15 @@ A LocalStack round-trip result must never populate a field also used for real-cl
 
 ## 20. Current project status
 
-**Nothing in §6 exists yet.** Unlike a codebase being incrementally upgraded, this file describes a system to build from the frozen contracts outward, not an existing product to preserve.
+**The system in §6 exists.** `README.md` says what works today, what was verified and what is still missing. Read it before you assume something is there, or is not. Treat the code as a product to preserve and change in small steps, with the frozen contracts (§8) as its fixed points.
 
 What is settled and should not be re-derived from scratch by an agent:
-- The PRD, Technical Design doc, and four ADRs (§16) — product thesis, NFRs, and language/storage/topology decisions are made.
+- The PRD, Technical Design doc, and the accepted ADRs (§16) — product thesis, NFRs, and language/storage/topology decisions are made.
 - The Jira backlog (project key `PC`): five epics — Foundations & Governance, Phase 1 (The Spine), Phase 2 (Assurance), Phase 3 (The Proof), Acceptance & Demo — with stories carrying Card/Conversation/Confirmation and explicit dependency links (PC-15, the golden fixture, blocks the largest number of downstream stories — treat it as the highest-leverage early task, not a late one).
 
 What is not yet decided and should surface as a question, not a silent assumption:
 - Whether "environment" (dev/staging/prod) becomes a first-class dimension of `workload.yaml` (this gates any future Terragrunt-style export work — do not add it without raising the question explicitly).
-- The exact CIDR/subnet floor for the Minimum Viable Graph check (§15) — needs tuning against real fragments once the parser exists.
+- The exact CIDR/subnet floor for the Minimum Viable Graph check (§15) — needs tuning against real fragments.
 - Cross-cloud journey modelling (e.g., DNS failover from AWS to Azure) — explicitly deferred, not silently in scope.
 
 ------------------------------------------------------------------------
@@ -382,11 +394,12 @@ then made it the primary interface — that is a materially different status, no
 detail correction, so the change is named here rather than silently overwritten).**
 
 The canvas exists and, as of PRD v6 (PC-103), is the primary authoring surface — the
-Architect Workspace (PC-96/104), a mode-based UI (Design / Simulate / Failure Lab /
+Architect Workspace (PC-96/104), a mode-based UI (Draw / Test / See what breaks /
 Analyze / Report) built on top of it. What the original deferral got right, and what
 still holds:
 - It is an IR **producer** (`POST /sessions/{id}/assess_canvas`, PC-86/93), symmetric to `ingest/`, feeding the *same unchanged* `core` pipeline — never a second source of truth, never a way to hand-edit an assessment (§3's narrowed rule).
 - The palette is now intentionally wider than the original golden vocabulary (PC-96: "an expanded AWS palette governed by per-service capability levels") — the constraint that actually matters was never palette size, it was that every added service declares an honest capability level, and behaviour not modelled returns `not_assessable` (I4), never a silent pass. Recorded as a real widening of an earlier rule, not an unprincipled one.
+- Arrows on the canvas show where **data flows**, and a connection may state its purpose (ADR-009). Which end opens the connection is the engine's job. Any connection may be drawn; whether it makes sense is answered by the server, never the browser.
 - The reference project named in the original deferral (`@xyflow` UI layer, AWS network-physics logic) is now formally the AWS Architecture Lab reference (`github.com/norbutlepcha25/aws-resilience-simulator`, cited across PC-96/97/99) — same ADR-004 caveat applies: port and verify against AWS's own documentation, never vendor its code or trust its logic unverified. It has shipped at least one known correctness bug (Multi-AZ recovery inferred without checking surviving capacity) — a concrete reason the "port and verify, don't vendor" rule is load-bearing here, not boilerplate caution.
 
 The workspace holds UI state only (PC-104's own restated rule): no mode computes a
@@ -408,7 +421,7 @@ to erode than one did.
 
 ## 23. Final instruction to AI agents
 
-> This is a from-scratch build against a deliberately narrow, frozen specification — not a broad platform to extrapolate toward.
+> This is built against a deliberately narrow, frozen specification — not a broad platform to extrapolate toward.
 
 The specification is narrow on purpose. Every time this project's history considered broadening scope (multi-cloud beyond two, arbitrary Terraform support, a composite score, an SLA-derived reliability model, microservices, a graph database, vendoring a reference implementation), the broader option was examined and explicitly rejected in favour of the narrower one. Treat a request to relax one of these constraints as a request to reopen an ADR, not a routine implementation choice.
 

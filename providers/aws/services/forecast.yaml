@@ -1,0 +1,116 @@
+# Amazon Forecast predicts numbers over time. It is closed to new customers. Any program with permission can ask it,
+# so there are no surveys here.
+id: aws_service:forecast
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/forecast/latest/dg/what-is-forecast.html
+      quote: Amazon Forecast is a fully managed service that uses statistical and machine learning algorithms to deliver highly accurate time-series forecasts.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - Only if you already use Forecast. It is closed to new customers.
+      - The caller needs permission to call the API.
+    sources:
+      - url: https://docs.aws.amazon.com/forecast/latest/dg/API_forecastquery_QueryForecast.html
+        quote: Retrieves a forecast for a single item, filtered by the supplied criteria.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/forecast/latest/dg/what-is-forecast.html
+        quote: Amazon Forecast is no longer available to new customers.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/forecast/latest/dg/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for Forecast as events.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: data_import
+    summary: Forecast reads training data from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Start an import job, with a role that may read the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/forecast/latest/dg/API_CreateDatasetImportJob.html
+        quote: The training data must be stored in an Amazon S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: forecast_export
+    summary: Forecast writes a forecast to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Start an export job, with a role that may write to the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/forecast/latest/dg/API_CreateForecastExportJob.html
+        quote: Exports a forecast created by the CreateForecast operation to your Amazon Simple Storage Service (Amazon S3) bucket.
+        checked: 2026-12-25
+
+  - mechanism: job_state_events
+    summary: Forecast sends an event when an import, a predictor or a forecast changes state.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-forecast.html
+        quote: Forecast sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about Forecast jobs to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The last page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about jobs, such as a job that ends, not the forecast.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-forecast.html
+        quote: Forecast sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: Forecast encrypts its data with your KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Name the key and a role that may use it when you create the dataset or predictor.
+    sources:
+      - url: https://docs.aws.amazon.com/forecast/latest/dg/API_EncryptionConfig.html
+        quote: The ARN of the IAM role that Amazon Forecast can assume to access the AWS KMS key.
+        checked: 2026-12-25
+
+  - mechanism: usage_metrics
+    summary: Forecast sends metrics to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/forecast/latest/dg/cloudwatch-metrics.html
+        quote: This section contains information about the Amazon CloudWatch metrics available for Amazon Forecast.
+        checked: 2026-12-25

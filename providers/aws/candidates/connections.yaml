@@ -1,0 +1,214 @@
+# Candidates, not facts. "go run ./cmd/runnerd -fetch-candidates" writes this file anew each time, and no answer ever
+# depends on it. To use an entry, read the AWS documentation and write a record with its quote (providers/README.md).
+# Pairs of services that one of AWS's own tools names together, without a record of a connection between them.
+# seen_in profiles.json: a SAM connector gives the first one access to the second, of the kind in "as".
+# seen_in api-models-aws: the API of the first one takes the ARN of a resource of the second, as the types in "as".
+# answer_now is what Preflight says about the two today. Read the ones first that are not "could not check": either
+# the record is wrong, or the source means something else.
+sources:
+  - repository: https://github.com/aws/serverless-application-model
+    revision: 790229def92a0f7a5c7c5e06db601f6a2858755a
+    licence: Apache-2.0
+  - repository: https://github.com/aws/api-models-aws
+    revision: 2db75858fb106a3570a7f936172e785c7b2f12c1
+    licence: Apache-2.0
+  - repository: https://github.com/boto/botocore
+    revision: 90ffd2092716bd2792a7eceb0dedfb59af833496
+    licence: Apache-2.0
+connections:
+  - one: AWS AppSync
+    one_ids: ['aws_service:appsync']
+    other: Amazon DocumentDB with MongoDB compatibility or Amazon Neptune or Amazon Relational Database Service
+    other_ids: [aws_db_instance, aws_neptune_cluster]
+    seen_in: aws/api-models-aws/models/appsync/service/2017-07-25/appsync-2017-07-25.json
+    as: RdsDataApiConfigResourceArn
+    answer_now: could not check
+  - one: AWS Certificate Manager
+    one_ids: [aws_acm_certificate]
+    other: Amazon Simple Notification Service
+    other_ids: [aws_sns_topic]
+    seen_in: aws/api-models-aws/models/acm/service/2015-12-08/acm-2015-12-08.json
+    as: InventoryNotificationTopicArn
+    answer_now: could not check
+  - one: AWS Clean Rooms Service
+    one_ids: ['aws_service:clean-rooms']
+    other: AWS EntityResolution
+    other_ids: ['aws_service:entity-resolution']
+    seen_in: aws/api-models-aws/models/cleanrooms/service/2022-02-17/cleanrooms-2022-02-17.json
+    as: IdMappingTableInputReferenceArn, IdNamespaceAssociationInputReferenceArn
+    answer_now: could not check
+  - one: AWS Clean Rooms Service
+    one_ids: ['aws_service:clean-rooms']
+    other: AWS Key Management Service
+    other_ids: [aws_kms_key]
+    seen_in: aws/api-models-aws/models/cleanrooms/service/2022-02-17/cleanrooms-2022-02-17.json
+    as: KMSKeyArn
+    answer_now: could not check
+  - one: AWS Clean Rooms Service
+    one_ids: ['aws_service:clean-rooms']
+    other: AWS Secrets Manager
+    other_ids: [aws_secretsmanager_secret]
+    seen_in: aws/api-models-aws/models/cleanrooms/service/2022-02-17/cleanrooms-2022-02-17.json
+    as: SecretsManagerArn
+    answer_now: could not check
+  - one: AWS DevOps Agent Service
+    one_ids: ['aws_service:devops-agent']
+    other: AWS Key Management Service
+    other_ids: [aws_kms_key]
+    seen_in: aws/api-models-aws/models/devops-agent/service/2026-01-01/devops-agent-2026-01-01.json
+    as: KmsKeyArn
+    answer_now: could not check
+  - one: AWS DevOps Agent Service
+    one_ids: ['aws_service:devops-agent']
+    other: Amazon VPC Lattice
+    other_ids: [aws_vpclattice_service]
+    seen_in: aws/api-models-aws/models/devops-agent/service/2026-01-01/devops-agent-2026-01-01.json
+    as: ResourceConfigurationArn, ResourceGatewayArn
+    answer_now: could not check
+  - one: AWS Elemental MediaConvert
+    one_ids: ['aws_service:elemental-mediaconvert']
+    other: AWS Certificate Manager
+    other_ids: [aws_acm_certificate]
+    seen_in: aws/api-models-aws/models/mediaconvert/service/2017-08-29/mediaconvert-2017-08-29.json
+    as: __stringPatternArnAwsUsGovAcm
+    answer_now: could not check
+  - one: AWS Elemental MediaConvert
+    one_ids: ['aws_service:elemental-mediaconvert']
+    other: AWS Elemental Inference
+    other_ids: ['aws_service:elemental-inference']
+    seen_in: aws/api-models-aws/models/mediaconvert/service/2017-08-29/mediaconvert-2017-08-29.json
+    as: __stringPatternArnAwsElementalInferenceFeedAZ0919
+    answer_now: could not check
+  - one: AWS Elemental MediaConvert
+    one_ids: ['aws_service:elemental-mediaconvert']
+    other: AWS Key Management Service
+    other_ids: [aws_kms_key]
+    seen_in: aws/api-models-aws/models/mediaconvert/service/2017-08-29/mediaconvert-2017-08-29.json
+    as: __stringMin1PatternArnAwsUsGovCnKmsAZ26EastWestCentralNorthSouthEastWest1912D12KeyAFAF098AFAF094AFAF094AFAF094AFAF0912MrkAFAF0932, __stringPatternArnAwsUsGovCnKmsAZ26EastWestCentralNorthSouthEastWest1912D12KeyAFAF098AFAF094AFAF094AFAF094AFAF0912MrkAFAF0932
+    answer_now: could not check
+  - one: AWS End User Messaging Social
+    one_ids: ['aws_service:end-user-messaging-social']
+    other: AWS Key Management Service
+    other_ids: [aws_kms_key]
+    seen_in: aws/api-models-aws/models/socialmessaging/service/2024-01-01/socialmessaging-2024-01-01.json
+    as: KmsKeyArn
+    answer_now: could not check
+  - one: AWS EntityResolution
+    one_ids: ['aws_service:entity-resolution']
+    other: AWS Key Management Service
+    other_ids: [aws_kms_key]
+    seen_in: aws/api-models-aws/models/entityresolution/service/2018-05-10/entityresolution-2018-05-10.json
+    as: KMSArn
+    answer_now: could not check
+  - one: AWS Ground Station
+    one_ids: ['aws_service:ground-station']
+    other: AWS Key Management Service
+    other_ids: [aws_kms_key]
+    seen_in: aws/api-models-aws/models/groundstation/service/2019-05-23/groundstation-2019-05-23.json
+    as: KeyAliasArn
+    answer_now: could not check
+  - one: AWS Lambda
+    one_ids: [aws_lambda_function]
+    other: Amazon Elastic File System
+    other_ids: ['aws_service:elastic-file-system']
+    seen_in: aws/api-models-aws/models/lambda/service/2015-03-31/lambda-2015-03-31.json
+    as: FileSystemArn
+    answer_now: could not check
+  - one: AWS Service Catalog
+    one_ids: ['aws_service:service-catalog']
+    other: AWS Organizations
+    other_ids: ['aws_service:organizations']
+    seen_in: aws/api-models-aws/models/service-catalog/service/2015-12-10/service-catalog-2015-12-10.json
+    as: OrganizationNodeValue
+    answer_now: could not check
+  - one: AWS Shield
+    one_ids: [aws_shield_protection]
+    other: Amazon Route 53
+    other_ids: [aws_route53_record]
+    seen_in: aws/api-models-aws/models/shield/service/2016-06-02/shield-2016-06-02.json
+    as: HealthCheckArn
+    answer_now: could not check
+  - one: AWS Storage Gateway
+    one_ids: ['aws_service:storage-gateway']
+    other: AWS Key Management Service
+    other_ids: [aws_kms_key]
+    seen_in: aws/api-models-aws/models/storage-gateway/service/2013-06-30/storage-gateway-2013-06-30.json
+    as: KMSKey
+    answer_now: could not check
+  - one: AWS Supply Chain
+    one_ids: ['aws_service:supply-chain']
+    other: AWS Key Management Service
+    other_ids: [aws_kms_key]
+    seen_in: aws/api-models-aws/models/supplychain/service/2024-01-01/supplychain-2024-01-01.json
+    as: KmsKeyArn
+    answer_now: could not check
+  - one: AWS Well-Architected Tool
+    one_ids: ['aws_service:well-architected-tool']
+    other: AWS Service Catalog or AWS Service Catalog App Registry
+    other_ids: ['aws_service:service-catalog']
+    seen_in: aws/api-models-aws/models/wellarchitected/service/2020-03-31/wellarchitected-2020-03-31.json
+    as: ApplicationArn
+    answer_now: could not check
+  - one: Amazon Bedrock AgentCore
+    one_ids: ['aws_service:bedrock-agentcore']
+    other: Amazon Elastic File System
+    other_ids: ['aws_service:elastic-file-system']
+    seen_in: aws/api-models-aws/models/bedrock-agentcore/service/2024-02-28/bedrock-agentcore-2024-02-28.json
+    as: EfsAccessPointArn, EfsFileSystemArn
+    answer_now: could not check
+  - one: Amazon Data Lifecycle Manager
+    one_ids: ['aws_service:data-lifecycle-manager']
+    other: AWS Key Management Service
+    other_ids: [aws_kms_key]
+    seen_in: aws/api-models-aws/models/dlm/service/2018-01-12/dlm-2018-01-12.json
+    as: CmkArn
+    answer_now: could not check
+  - one: Amazon Elastic Compute Cloud
+    one_ids: [aws_instance]
+    other: AWS Outposts
+    other_ids: ['aws_service:outposts']
+    seen_in: aws/api-models-aws/models/ec2/service/2016-11-15/ec2-2016-11-15.json
+    as: OutpostArn
+    answer_now: could not check
+  - one: Amazon Polly
+    one_ids: ['aws_service:polly']
+    other: AWS Key Management Service
+    other_ids: [aws_kms_key]
+    seen_in: aws/api-models-aws/models/polly/service/2016-06-10/polly-2016-06-10.json
+    as: KmsKeyArn
+    answer_now: could not check
+  - one: Amazon Route 53 Resolver
+    one_ids: [aws_route53_resolver_endpoint]
+    other: AWS Outposts
+    other_ids: ['aws_service:outposts']
+    seen_in: aws/api-models-aws/models/route53resolver/service/2018-04-01/route53resolver-2018-04-01.json
+    as: OutpostArn
+    answer_now: could not check
+  - one: Amazon WorkMail
+    one_ids: ['aws_service:workmail']
+    other: AWS Key Management Service
+    other_ids: [aws_kms_key]
+    seen_in: aws/api-models-aws/models/workmail/service/2017-10-01/workmail-2017-10-01.json
+    as: KmsKeyArn
+    answer_now: could not check
+  - one: Amazon WorkSpaces Thin Client
+    one_ids: ['aws_service:workspaces-thin-client']
+    other: AWS Key Management Service
+    other_ids: [aws_kms_key]
+    seen_in: aws/api-models-aws/models/workspaces-thin-client/service/2023-08-22/workspaces-thin-client-2023-08-22.json
+    as: KmsKeyArn
+    answer_now: could not check
+  - one: Connect Health
+    one_ids: ['aws_service:connect-health']
+    other: AWS Key Management Service
+    other_ids: [aws_kms_key]
+    seen_in: aws/api-models-aws/models/connecthealth/service/2025-01-29/connecthealth-2025-01-29.json
+    as: KmsKeyArn
+    answer_now: could not check
+  - one: RTBFabric
+    one_ids: ['aws_service:rtb-fabric']
+    other: AWS Certificate Manager
+    other_ids: [aws_acm_certificate]
+    seen_in: aws/api-models-aws/models/rtbfabric/service/2023-05-15/rtbfabric-2023-05-15.json
+    as: AcmCertificateArn
+    answer_now: could not check

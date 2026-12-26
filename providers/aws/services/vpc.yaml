@@ -1,0 +1,45 @@
+# Amazon VPC. A network is not an end of traffic, so its routes and firewalls are judged elsewhere. This file holds the one
+# thing a VPC or a subnet sends by itself: flow logs, the record of the traffic that crossed it.
+id: aws_vpc
+
+also:
+  - id: aws_subnet
+    sources:
+      - url: https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs-basics.html
+        quote: You can create a flow log for a VPC, a subnet, or a network interface.
+        checked: 2026-12-25
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs.html
+      quote: VPC Flow Logs is a feature that enables you to capture information about the IP traffic going to and from network interfaces in your VPC.
+      checked: 2026-12-25
+
+administration_only: true
+accepts: []
+
+connections:
+  - mechanism: flow_logs
+    summary: VPC Flow Logs writes a record of the traffic in the network there.
+    to: [aws_s3_bucket, "aws_service:cloudwatch", aws_kinesis_firehose_delivery_stream]
+    only_when_stated: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a flow log with this destination.
+      - The records say who talked to whom and whether it was let through. They do not hold the data that was sent.
+    conditions_for:
+      - ends: [aws_s3_bucket]
+        conditions:
+          - The bucket policy must allow the log delivery.
+      - ends: ["aws_service:cloudwatch"]
+        conditions:
+          - Give the flow log a role that may write to the log group.
+    sources:
+      - url: https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs.html
+        quote: "Flow log data can be published to the following locations: Amazon CloudWatch Logs, Amazon S3, or Amazon Data Firehose."
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs-basics.html
+        quote: If you create a flow log for a subnet or VPC, each network interface in that subnet or VPC is monitored.
+        checked: 2026-12-25

@@ -1,29 +1,21 @@
 {
   "journeys": [
     {
-      "entry_point": "aws_lb.web",
-      "target": "aws_db_instance.db",
-      "survives": false
-    },
-    {
       "entry_point": "aws_route53_record.app",
       "target": "aws_db_instance.db",
-      "survives": false
-    },
-    {
-      "entry_point": "aws_lb.web",
-      "target": "aws_elasticache_replication_group.cache",
-      "survives": true
+      "survives": false,
+      "status": "lost"
     },
     {
       "entry_point": "aws_route53_record.app",
       "target": "aws_elasticache_replication_group.cache",
-      "survives": true
+      "survives": true,
+      "status": "survives"
     }
   ],
   "capacity": {
     "state": "not_assessable",
-    "reason": "capacity_unknown: \"app_node_rps\" was not declared in workload.yaml — surviving instance count alone is never treated as a capacity value (CLAUDE.md §9)",
+    "reason": "capacity_unknown: \"app_node_rps\" is not declared in the workload, and the number of instances does not say how much they can carry",
     "provenance": {
       "kind": "derived",
       "source": "template-fixture"
@@ -33,13 +25,19 @@
     "aws_db_instance.db"
   ],
   "cascade": [
-    "aws_db_instance.db",
-    "aws_db_subnet_group.db",
-    "aws_security_group.db"
+    "aws_db_instance.db"
   ],
   "verdict": {
     "state": "assessed",
     "value": "degraded",
+    "provenance": {
+      "kind": "derived",
+      "source": "template-fixture"
+    }
+  },
+  "traffic": {
+    "state": "assessed",
+    "value": "some_journeys_broken",
     "provenance": {
       "kind": "derived",
       "source": "template-fixture"
@@ -55,7 +53,9 @@
           "To": "aws_lb.web",
           "Allowed": true,
           "Reason": "Allowed: internet -\u003e aws_lb.web:443/tcp reaches its destination.",
-          "GroupIndex": 1
+          "GroupIndex": 1,
+          "Network": "open",
+          "NetworkReason": "the routes, network ACLs and security groups in the design let it through"
         }
       ],
       "ReachedByGroup": [
@@ -78,7 +78,65 @@
           "To": "aws_eks_cluster.app",
           "Allowed": true,
           "Reason": "Allowed: aws_lb.web -\u003e aws_eks_cluster.app:8080/tcp reaches its destination.",
-          "GroupIndex": 1
+          "GroupIndex": 1,
+          "Connection": {
+            "verdict": "possible",
+            "reason": "The load balancer forwards each web request to a registered server or container.",
+            "conditions": [
+              "Register it in a target group.",
+              "Its security group must allow the load balancer in."
+            ],
+            "evidence": [
+              {
+                "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html",
+                "quote": "The following are the possible target types: instance The targets are specified by instance ID. ip The targets are IP addresses. lambda The target is a Lambda function.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/userguide/what-is-load-balancing.html",
+                "quote": "Elastic Load Balancing automatically distributes your incoming traffic across multiple targets, such as EC2 instances, containers, and IP addresses, in one or more Availability Zones.",
+                "checked": "2026-12-25"
+              }
+            ],
+            "purposes": [
+              "request"
+            ],
+            "opener": "source",
+            "ways": [
+              {
+                "mechanism": "application_target",
+                "summary": "The load balancer forwards each web request to a registered server or container.",
+                "purposes": [
+                  "request"
+                ],
+                "opener": "source",
+                "sender": "service",
+                "conditions": [
+                  "Register it in a target group.",
+                  "Its security group must allow the load balancer in."
+                ],
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html",
+                    "quote": "The following are the possible target types: instance The targets are specified by instance ID. ip The targets are IP addresses. lambda The target is a Lambda function.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/userguide/what-is-load-balancing.html",
+                    "quote": "Elastic Load Balancing automatically distributes your incoming traffic across multiple targets, such as EC2 instances, containers, and IP addresses, in one or more Availability Zones.",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              }
+            ],
+            "hint": "This arrow can also stand for events: An EventBridge rule sends records of calls that change the load balancer to a web address you choose. Set the purpose of the connection to events if you mean that.",
+            "provenance": {
+              "kind": "derived",
+              "source": "connection_check:aws_lb-\u003eaws_eks_cluster"
+            }
+          },
+          "Network": "open",
+          "NetworkReason": "the routes, network ACLs and security groups in the design let it through"
         }
       ],
       "ReachedByGroup": [
@@ -100,8 +158,81 @@
           "From": "aws_eks_cluster.app",
           "To": "aws_db_instance.db",
           "Allowed": false,
-          "Reason": "component aws_db_instance.db is unreachable under the declared fault",
-          "GroupIndex": 1
+          "Reason": "Blocked at aws_db_instance.db: it is lost in this fault",
+          "GroupIndex": 1,
+          "Connection": {
+            "verdict": "possible",
+            "reason": "Code you run in Amazon EKS can reach Amazon RDS with TCP connections.",
+            "conditions": [
+              "The pod's role must allow the call if the other end is an AWS service.",
+              "The security groups and routes of the nodes or pods must let the connection out.",
+              "The database's security group must let the caller in, and the caller needs a database user."
+            ],
+            "evidence": [
+              {
+                "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_CommonTasks.Connect.html",
+                "quote": "After Amazon RDS provisions your DB instance, use any standard client application or utility for your DB engine to connect to the DB instance.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html",
+                "quote": "Amazon Elastic Kubernetes Service (EKS) provides a fully managed Kubernetes service that eliminates the complexity of operating Kubernetes clusters.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html",
+                "quote": "Deploy applications faster with less operational overhead",
+                "checked": "2026-12-25"
+              }
+            ],
+            "purposes": [
+              "event",
+              "log_or_export",
+              "request"
+            ],
+            "opener": "source",
+            "ways": [
+              {
+                "mechanism": "customer_code_tcp",
+                "summary": "Code you run in Amazon EKS can reach Amazon RDS with TCP connections.",
+                "purposes": [
+                  "event",
+                  "log_or_export",
+                  "request"
+                ],
+                "opener": "source",
+                "sender": "customer_code",
+                "conditions": [
+                  "The pod's role must allow the call if the other end is an AWS service.",
+                  "The security groups and routes of the nodes or pods must let the connection out.",
+                  "The database's security group must let the caller in, and the caller needs a database user."
+                ],
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_CommonTasks.Connect.html",
+                    "quote": "After Amazon RDS provisions your DB instance, use any standard client application or utility for your DB engine to connect to the DB instance.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html",
+                    "quote": "Amazon Elastic Kubernetes Service (EKS) provides a fully managed Kubernetes service that eliminates the complexity of operating Kubernetes clusters.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html",
+                    "quote": "Deploy applications faster with less operational overhead",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              }
+            ],
+            "provenance": {
+              "kind": "derived",
+              "source": "connection_check:aws_eks_cluster-\u003eaws_db_instance"
+            }
+          },
+          "Network": "not_reached",
+          "NetworkReason": "not checked, because aws_db_instance.db is lost in this fault"
         }
       ],
       "ReachedByGroup": [
@@ -111,16 +242,222 @@
         []
       ],
       "BlockedAt": "aws_db_instance.db",
-      "BlockedReason": "component aws_db_instance.db is unreachable under the declared fault"
+      "BlockedReason": "Blocked at aws_db_instance.db: it is lost in this fault"
+    },
+    {
+      "JourneyID": "cache",
+      "Flows": true,
+      "Hops": [
+        {
+          "From": "aws_eks_cluster.app",
+          "To": "aws_elasticache_replication_group.cache",
+          "Allowed": true,
+          "Reason": "Allowed: aws_eks_cluster.app -\u003e aws_elasticache_replication_group.cache:6379/tcp reaches its destination.",
+          "GroupIndex": 1,
+          "Connection": {
+            "verdict": "possible",
+            "reason": "Code you run in Amazon EKS can reach Amazon ElastiCache with TCP connections.",
+            "conditions": [
+              "The pod's role must allow the call if the other end is an AWS service.",
+              "The security groups and routes of the nodes or pods must let the connection out."
+            ],
+            "evidence": [
+              {
+                "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.corecomponents.html",
+                "quote": "Your application connects to the cache through your VPC.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/accessing-elasticache.html",
+                "quote": "When you launch an Amazon EC2 instance into your Amazon VPC, that instance will be able to connect to your ElastiCache cluster.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/serverless-public-endpoints-chapter.html",
+                "quote": "With a public endpoint, you can connect to an ElastiCache Serverless cache directly over the internet without a VPC.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/set-up.html",
+                "quote": "ElastiCache for Memcached uses the 11211 and 11212 ports to accept Memcached commands.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/set-up.html",
+                "quote": "ElastiCache node-based clusters use port 6379 for Valkey and Redis OSS commands, and ElastiCache serverless uses both port 6379 and port 6380.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html",
+                "quote": "Amazon Elastic Kubernetes Service (EKS) provides a fully managed Kubernetes service that eliminates the complexity of operating Kubernetes clusters.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html",
+                "quote": "Deploy applications faster with less operational overhead",
+                "checked": "2026-12-25"
+              }
+            ],
+            "purposes": [
+              "event",
+              "log_or_export",
+              "request"
+            ],
+            "opener": "source",
+            "ways": [
+              {
+                "mechanism": "customer_code_tcp",
+                "summary": "Code you run in Amazon EKS can reach Amazon ElastiCache with TCP connections.",
+                "purposes": [
+                  "event",
+                  "log_or_export",
+                  "request"
+                ],
+                "opener": "source",
+                "sender": "customer_code",
+                "conditions": [
+                  "The pod's role must allow the call if the other end is an AWS service.",
+                  "The security groups and routes of the nodes or pods must let the connection out.",
+                  "The caller must use TLS and reach the cache through its VPC, unless you chose a public endpoint.",
+                  "The security group must let the caller in on port 11212 as well as 11211."
+                ],
+                "only_if": "Only if the deployment option of Amazon ElastiCache is serverless and the cache engine of Amazon ElastiCache is Memcached.",
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.corecomponents.html",
+                    "quote": "Your application connects to the cache through your VPC.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/serverless-public-endpoints-chapter.html",
+                    "quote": "With a public endpoint, you can connect to an ElastiCache Serverless cache directly over the internet without a VPC.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/set-up.html",
+                    "quote": "ElastiCache for Memcached uses the 11211 and 11212 ports to accept Memcached commands.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html",
+                    "quote": "Amazon Elastic Kubernetes Service (EKS) provides a fully managed Kubernetes service that eliminates the complexity of operating Kubernetes clusters.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html",
+                    "quote": "Deploy applications faster with less operational overhead",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              },
+              {
+                "mechanism": "customer_code_tcp",
+                "summary": "Code you run in Amazon EKS can reach Amazon ElastiCache with TCP connections.",
+                "purposes": [
+                  "event",
+                  "log_or_export",
+                  "request"
+                ],
+                "opener": "source",
+                "sender": "customer_code",
+                "conditions": [
+                  "The pod's role must allow the call if the other end is an AWS service.",
+                  "The security groups and routes of the nodes or pods must let the connection out.",
+                  "The caller must use TLS and reach the cache through its VPC, unless you chose a public endpoint.",
+                  "The security group must let the caller in on port 6380 as well as 6379. Many clients use both."
+                ],
+                "only_if": "Only if the deployment option of Amazon ElastiCache is serverless and the cache engine of Amazon ElastiCache is Valkey or Redis OSS.",
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.corecomponents.html",
+                    "quote": "Your application connects to the cache through your VPC.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/serverless-public-endpoints-chapter.html",
+                    "quote": "With a public endpoint, you can connect to an ElastiCache Serverless cache directly over the internet without a VPC.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/set-up.html",
+                    "quote": "ElastiCache node-based clusters use port 6379 for Valkey and Redis OSS commands, and ElastiCache serverless uses both port 6379 and port 6380.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html",
+                    "quote": "Amazon Elastic Kubernetes Service (EKS) provides a fully managed Kubernetes service that eliminates the complexity of operating Kubernetes clusters.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html",
+                    "quote": "Deploy applications faster with less operational overhead",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              },
+              {
+                "mechanism": "customer_code_tcp",
+                "summary": "Code you run in Amazon EKS can reach Amazon ElastiCache with TCP connections.",
+                "purposes": [
+                  "event",
+                  "log_or_export",
+                  "request"
+                ],
+                "opener": "source",
+                "sender": "customer_code",
+                "conditions": [
+                  "The pod's role must allow the call if the other end is an AWS service.",
+                  "The security groups and routes of the nodes or pods must let the connection out.",
+                  "The cluster's security group must let the caller in, and the caller must be able to reach the cluster's VPC."
+                ],
+                "only_if": "Only if the deployment option of Amazon ElastiCache is node-based.",
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/accessing-elasticache.html",
+                    "quote": "When you launch an Amazon EC2 instance into your Amazon VPC, that instance will be able to connect to your ElastiCache cluster.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html",
+                    "quote": "Amazon Elastic Kubernetes Service (EKS) provides a fully managed Kubernetes service that eliminates the complexity of operating Kubernetes clusters.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html",
+                    "quote": "Deploy applications faster with less operational overhead",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              }
+            ],
+            "provenance": {
+              "kind": "derived",
+              "source": "connection_check:aws_eks_cluster-\u003eaws_elasticache_replication_group"
+            }
+          },
+          "Network": "open",
+          "NetworkReason": "the routes, network ACLs and security groups in the design let it through"
+        }
+      ],
+      "ReachedByGroup": [
+        [
+          "aws_eks_cluster.app"
+        ],
+        [
+          "aws_elasticache_replication_group.cache"
+        ]
+      ],
+      "BlockedAt": "",
+      "BlockedReason": ""
     }
   ],
-  "load": null,
+  "load": [],
   "latency": [
     {
       "journey_id": "web",
       "result": {
         "state": "not_assessable",
-        "reason": "journey \"web\" has no declared peak_rps",
+        "reason": "no peak rate (peak_rps) is declared for journey \"web\"",
         "provenance": {
           "kind": "derived",
           "source": "template-fixture"
@@ -131,7 +468,7 @@
       "journey_id": "api",
       "result": {
         "state": "not_assessable",
-        "reason": "journey \"api\" has no declared peak_rps",
+        "reason": "no peak rate (peak_rps) is declared for journey \"api\"",
         "provenance": {
           "kind": "derived",
           "source": "template-fixture"
@@ -142,7 +479,18 @@
       "journey_id": "data",
       "result": {
         "state": "not_assessable",
-        "reason": "journey \"data\" has no declared peak_rps",
+        "reason": "no peak rate (peak_rps) is declared for journey \"data\"",
+        "provenance": {
+          "kind": "derived",
+          "source": "template-fixture"
+        }
+      }
+    },
+    {
+      "journey_id": "cache",
+      "result": {
+        "state": "not_assessable",
+        "reason": "no peak rate (peak_rps) is declared for journey \"cache\"",
         "provenance": {
           "kind": "derived",
           "source": "template-fixture"
@@ -172,7 +520,11 @@
         "journey_id": "data",
         "status": "broken_by_fault",
         "after_fault_blocked_at": "aws_db_instance.db",
-        "after_fault_reason": "component aws_db_instance.db is unreachable under the declared fault"
+        "after_fault_reason": "Blocked at aws_db_instance.db: it is lost in this fault"
+      },
+      {
+        "journey_id": "cache",
+        "status": "flows_before_and_after"
       }
     ]
   }

@@ -4,10 +4,12 @@ package core_test
 // four-dimension values and flow into delta/report."
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 // The blast surface is reported as a count, never as a verdict: a working least-privilege
@@ -20,7 +22,7 @@ func TestBuildConfigurationBlastSurfaceFindings_DescriptiveNotAVerdict(t *testin
 		},
 	}
 
-	findings := core.BuildConfigurationBlastSurfaceFindings(ir, workload)
+	findings := openservices.BuildConfigurationBlastSurfaceFindings(ir, workload)
 	f := findFinding(findings, "finding.resilience.configuration-blast-surface.j1")
 	if f == nil {
 		t.Fatal("expected a configuration-blast-surface finding for j1")
@@ -53,7 +55,7 @@ func TestBuildConfigurationBlastSurfaceFindings_NotAssessableWhenBaselineBroken(
 		},
 	}
 
-	findings := core.BuildConfigurationBlastSurfaceFindings(ir, workload)
+	findings := openservices.BuildConfigurationBlastSurfaceFindings(ir, workload)
 	f := findFinding(findings, "finding.resilience.configuration-blast-surface.j1")
 	if f == nil {
 		t.Fatal("expected a configuration-blast-surface finding for j1")
@@ -65,8 +67,29 @@ func TestBuildConfigurationBlastSurfaceFindings_NotAssessableWhenBaselineBroken(
 
 func TestBuildConfigurationBlastSurfaceFindings_NoJourneys_Empty(t *testing.T) {
 	ir := buildFlowTestIR(true, true)
-	findings := core.BuildConfigurationBlastSurfaceFindings(ir, core.Workload{})
+	findings := openservices.BuildConfigurationBlastSurfaceFindings(ir, core.Workload{})
 	if len(findings) != 0 {
 		t.Fatalf("got %d findings, want 0 — no journeys declared", len(findings))
+	}
+}
+
+// One rule is not "1 of the 1 rules".
+func TestBuildConfigurationBlastSurfaceFindings_OneRule(t *testing.T) {
+	ir := entryIR(t, entry{"APP_GROUP": "web", "INSTANCE": "associate_public_ip_address = true", "EXTRA": `resource "aws_security_group" "web" {
+  vpc_id = aws_vpc.v.id
+  ingress {
+    from_port   = 443
+    to_port     = 443
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+}
+`})
+	ir.Edges = slices.DeleteFunc(ir.Edges, func(e core.Edge) bool { return e.To == "aws_default_network_acl.d" })
+	w := core.Workload{Journeys: []core.DeclaredJourney{{ID: "j1", Name: "j1", Path: []string{core.JourneyInternetSentinel, "aws_instance.app"}, Protocol: "tcp", Port: 443, Criticality: "tier1"}}}
+	f := findFinding(openservices.BuildConfigurationBlastSurfaceFindings(ir, w), "finding.resilience.configuration-blast-surface.j1")
+	const one = "the only security group or network ACL rule on this journey's path"
+	if f == nil || f.Outcome.Value != one+" would break it if changed alone" || !strings.HasPrefix(f.Evidence[0].Description, one+" (every rule") {
+		t.Fatalf("got %+v", f)
 	}
 }

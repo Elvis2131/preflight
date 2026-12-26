@@ -1,18 +1,40 @@
 {
-  "schema_version": "1.4.0",
+  "schema_version": "1.5.0",
   "version_number": 1,
-  "version_hash": "sha256:284ff091ce658b24bc60c88a7908171a33e772e1420c962c998dc1f0b1b5186c",
+  "version_hash": "sha256:faa8a676b565e35fe15b369fa4981d400287d4119fa307b42aea6aae0fee24c3",
   "nodes": [
     {
       "id": "aws_vpc.simple",
       "type": "network_boundary",
       "resolution": "known",
-      "capability": {},
+      "service": {
+        "id": "aws_vpc",
+        "settings": [
+          {
+            "key": "enable_dns_hostnames",
+            "value": "true",
+            "provenance": {
+              "kind": "stated",
+              "source": "canvas"
+            }
+          },
+          {
+            "key": "enable_dns_support",
+            "value": "true",
+            "provenance": {
+              "kind": "stated",
+              "source": "canvas"
+            }
+          }
+        ],
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "cidr_block": "10.20.0.0/16",
-        "enable_dns_hostnames": "true",
-        "enable_dns_support": "true",
         "network_role": "vpc"
       },
       "provenance": {
@@ -25,6 +47,13 @@
       "type": "network_boundary",
       "resolution": "known",
       "capability": {},
+      "service": {
+        "id": "aws_subnet",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "availability_zone": "eu-west-1a",
         "capability_level": "NETWORK_BEHAVIOR",
@@ -42,6 +71,13 @@
       "type": "network_boundary",
       "resolution": "known",
       "capability": {},
+      "service": {
+        "id": "aws_subnet",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "availability_zone": "eu-west-1b",
         "capability_level": "NETWORK_BEHAVIOR",
@@ -59,6 +95,13 @@
       "type": "network_boundary",
       "resolution": "known",
       "capability": {},
+      "service": {
+        "id": "aws_subnet",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "availability_zone": "eu-west-1a",
         "capability_level": "NETWORK_BEHAVIOR",
@@ -76,6 +119,13 @@
       "type": "network_boundary",
       "resolution": "known",
       "capability": {},
+      "service": {
+        "id": "aws_subnet",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "availability_zone": "eu-west-1b",
         "capability_level": "NETWORK_BEHAVIOR",
@@ -93,6 +143,13 @@
       "type": "network_boundary",
       "resolution": "known",
       "capability": {},
+      "service": {
+        "id": "aws_subnet",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "availability_zone": "eu-west-1a",
         "capability_level": "NETWORK_BEHAVIOR",
@@ -110,6 +167,13 @@
       "type": "network_boundary",
       "resolution": "known",
       "capability": {},
+      "service": {
+        "id": "aws_subnet",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "availability_zone": "eu-west-1b",
         "capability_level": "NETWORK_BEHAVIOR",
@@ -126,6 +190,13 @@
       "id": "aws_internet_gateway.simple",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_internet_gateway",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR"
       },
@@ -139,6 +210,13 @@
       "type": "network_boundary",
       "resolution": "known",
       "capability": {},
+      "service": {
+        "id": "aws_route_table",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "design_local_route": "10.20.0.0/16 -\u003e local (AWS-created)",
@@ -154,10 +232,18 @@
       "type": "network_boundary",
       "resolution": "known",
       "capability": {},
+      "service": {
+        "id": "aws_nat_gateway",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "connectivity_type": "public",
-        "design_elastic_ip": "Allocate an Elastic IP at deployment"
+        "design_elastic_ip": "Allocate an Elastic IP at deployment",
+        "zone_spread": "single_zone"
       },
       "provenance": {
         "kind": "stated",
@@ -169,6 +255,13 @@
       "type": "network_boundary",
       "resolution": "known",
       "capability": {},
+      "service": {
+        "id": "aws_route_table",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "design_local_route": "10.20.0.0/16 -\u003e local (AWS-created)",
@@ -184,6 +277,13 @@
       "type": "network_boundary",
       "resolution": "known",
       "capability": {},
+      "service": {
+        "id": "aws_route_table",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "design_local_route": "10.20.0.0/16 -\u003e local (AWS-created)",
@@ -199,12 +299,21 @@
       "type": "dns",
       "resolution": "known",
       "capability": {},
+      "service": {
+        "id": "aws_route53_record",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "REQUEST_SIMULATION",
         "design_alias": "aws_lb.simple",
         "design_dns_client": "internet",
         "name": "app.example.com",
-        "type": "A"
+        "network_role": "name_resolution",
+        "type": "A",
+        "zone_spread": "regional"
       },
       "provenance": {
         "kind": "stated",
@@ -216,6 +325,23 @@
       "type": "load_balancer",
       "resolution": "known",
       "capability": {},
+      "service": {
+        "id": "aws_lb",
+        "settings": [
+          {
+            "key": "load_balancer_type",
+            "value": "application",
+            "provenance": {
+              "kind": "stated",
+              "source": "canvas"
+            }
+          }
+        ],
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "sizing": {
         "load_balancer_type": "application",
         "region": "eu-west-1"
@@ -224,7 +350,15 @@
         "capability_level": "REQUEST_SIMULATION",
         "deletion_protection": "true",
         "design_listener": "HTTPS 443; attach an ACM certificate for app.example.com",
-        "internal": "false"
+        "internal": "false",
+        "public_address_flag": {
+          "attribute": "internal",
+          "default_public": true,
+          "public_when": false,
+          "rule": "Elastic Load Balancing API Reference, CreateLoadBalancer: internal load balancers can route requests only from clients with access to the VPC for the load balancer",
+          "when_undeclared": "AWS makes a load balancer internet-facing unless it is told otherwise (\"The default is an Internet-facing load balancer\")"
+        },
+        "public_address_model": "declared_flag"
       },
       "provenance": {
         "kind": "stated",
@@ -236,14 +370,23 @@
       "type": "compute",
       "resolution": "known",
       "capability": {},
+      "service": {
+        "id": "aws_instance",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "sizing": {
         "count": 1,
         "region": "eu-west-1"
       },
       "raw_attributes": {
         "associate_public_ip_address": "false",
+        "capability_level": "REQUEST_SIMULATION",
         "design_administration": "Systems Manager through outbound HTTPS; no inbound SSH",
-        "metadata_http_tokens": "required"
+        "metadata_http_tokens": "required",
+        "zone_spread": "single_zone"
       },
       "provenance": {
         "kind": "stated",
@@ -254,6 +397,13 @@
       "id": "aws_db_subnet_group.simple",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_db_subnet_group",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "CONNECTIVITY"
       },
@@ -267,9 +417,18 @@
       "type": "managed_database",
       "resolution": "known",
       "capability": {
+        "replication_mode": "none",
+        "failover_mechanism": "none",
         "backup_semantics": "7",
         "encryption_mechanism": "true",
         "multi_az_implementation": "false"
+      },
+      "service": {
+        "id": "aws_db_instance",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
       },
       "sizing": {
         "region": "eu-west-1"
@@ -280,8 +439,16 @@
         "deletion_protection": "true",
         "design_engine": "PostgreSQL; port 5432",
         "multi_az": "false",
+        "public_address_flag": {
+          "attribute": "publicly_accessible",
+          "public_when": true,
+          "rule": "Amazon RDS API Reference, CreateDBInstance: a DB instance that isn't publicly accessible has a DNS name that resolves to a private IP address",
+          "when_undeclared": "AWS's own default depends on how the database is created (\"The default behavior when PubliclyAccessible is not specified depends on whether a DBSubnetGroup is specified\")"
+        },
+        "public_address_model": "declared_flag",
         "publicly_accessible": "false",
-        "storage_encrypted": "true"
+        "storage_encrypted": "true",
+        "zone_spread": "single_zone"
       },
       "provenance": {
         "kind": "stated",
@@ -292,6 +459,13 @@
       "id": "aws_security_group.simple_entry",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_security_group",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "security_group_rules": [
@@ -324,6 +498,13 @@
       "id": "aws_security_group.simple_app",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_security_group",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "security_group_rules": [
@@ -363,6 +544,13 @@
       "id": "aws_security_group.simple_data",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_security_group",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "security_group_rules": [
@@ -385,10 +573,18 @@
       "type": "identity",
       "resolution": "known",
       "capability": {},
+      "service": {
+        "id": "aws_iam_role",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "assume_role_policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"ec2.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]}",
         "capability_level": "CONFIGURATION",
-        "design_permissions": "Attach only the workload-specific permissions required at deployment; no wildcard policy supplied."
+        "design_permissions": "Attach only the workload-specific permissions required at deployment; no wildcard policy supplied.",
+        "zone_spread": "regional"
       },
       "provenance": {
         "kind": "stated",
@@ -399,6 +595,13 @@
       "id": "aws_network_acl.simple_baseline",
       "type": "network_boundary",
       "resolution": "known",
+      "service": {
+        "id": "aws_network_acl",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "nacl_rules": [

@@ -1,0 +1,115 @@
+# AWS Shield: protects against floods of traffic (DDoS). Shield Standard is always on and cannot be drawn, so this is about
+# Shield Advanced, which you add to resources one by one.
+id: aws_shield_protection
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/waf/latest/developerguide/ddos-advanced-summary.html
+      quote: AWS Shield Advanced is a managed service that helps you protect your application against external threats, like DDoS attacks, volumetric bots, and vulnerability exploitation attempts.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/waf/latest/DDOSAPIReference/Welcome.html
+        quote: This guide is for developers who need detailed information about the AWS Shield Advanced API actions, data types, and errors.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: resource_protected
+    summary: Shield Advanced watches the traffic to the resource and blocks attacks.
+    to:
+      - aws_cloudfront_distribution
+      - aws_eip
+      - aws_globalaccelerator_accelerator
+      - aws_instance
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - aws_route53_zone
+    covers_ends_because: The list under this sentence names each of these resource types.
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Subscribe to Shield Advanced and add a protection for the resource.
+    conditions_for:
+      - ends: [aws_instance]
+        conditions:
+          - The server needs an Elastic IP address, and the protection is on that address.
+      - ends: [aws_lb]
+        conditions:
+          - A Network Load Balancer is protected through its Elastic IP addresses.
+    sources:
+      - url: https://docs.aws.amazon.com/waf/latest/developerguide/ddos-advanced-summary-protected-resources.html
+        quote: You can use Shield Advanced for advanced monitoring and protection with the following resource types
+        checked: 2026-12-25
+
+  - mechanism: web_acl_rules
+    summary: Shield Advanced uses the rules of a web ACL, and can add its own, against floods of web requests.
+    to: [aws_wafv2_web_acl]
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Attach the web ACL to the protected resource first.
+    sources:
+      - url: https://docs.aws.amazon.com/waf/latest/developerguide/ddos-advanced-summary-capabilities.html
+        quote: Shield Advanced uses AWS WAF web ACLs, rules, and rule groups as part of its application layer protections.
+        checked: 2026-12-25
+
+  - mechanism: attack_flow_logs
+    summary: Shield Advanced writes flow logs during an attack.
+    to:
+      - aws_kinesis_firehose_delivery_stream
+      - aws_s3_bucket
+      - aws_service:cloudwatch
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn flow logs on for the protection.
+    sources:
+      - url: https://docs.aws.amazon.com/waf/latest/developerguide/ddos-flow-logs.html
+        quote: Flow log data is published to Amazon S3, Amazon CloudWatch Logs, or Amazon Data Firehose, where you can retrieve and view your data after you've enabled flow logs.
+        checked: 2026-12-25
+
+  - mechanism: attack_metrics
+    summary: Shield Advanced sends metrics about attacks to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/waf/latest/developerguide/shield-metrics.html
+        quote: Shield Advanced publishes Amazon CloudWatch detection, mitigation, and top contributor metrics for all resources that it protects.
+        checked: 2026-12-25
+
+  - mechanism: attack_alarm_topic
+    summary: A CloudWatch alarm tells a topic about an attack.
+    to: [aws_sns_topic]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the topic in the settings of the protection.
+    sources:
+      - url: https://docs.aws.amazon.com/waf/latest/developerguide/add-alarm-ddos.html
+        quote: In the protections page Create alarms and notifications - optional, configure the SNS topics for the alarms and notifications that you want to receive.
+        checked: 2026-12-25
+
+  - mechanism: health_check
+    summary: A Route 53 health check tells Shield Advanced whether the resource is healthy.
+    from: [aws_route53_zone]
+    covers_ends_because: Health checks are part of Route 53, which a design shows as a hosted zone.
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Attach the health check to the protection. This does not work when the protected resource is a hosted zone.
+    sources:
+      - url: https://docs.aws.amazon.com/waf/latest/developerguide/ddos-advanced-health-checks.html
+        quote: To configure health-based detection, you define a health check for your resource in Route 53, verify that it's reporting healthy, and then associate it with your Shield Advanced protection.
+        checked: 2026-12-25

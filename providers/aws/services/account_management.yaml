@@ -1,0 +1,71 @@
+# AWS Account Management: the contacts and Regions of an AWS account. It carries no traffic.
+id: aws_service:account-management
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/accounts/latest/reference/api-reference.html
+      quote: The API operations in the Account Management (account) namespace enable you to modify your AWS account.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/accounts/latest/reference/monitoring-cloudtrail.html
+        quote: CloudTrail captures all Account Management API calls as events.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: region_events
+    summary: Account Management sends an event when a Region is turned on or off.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-account.html
+        quote: Account Management sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/accounts/latest/reference/monitoring-eventbridge.html
+        quote: Only events that are specific to enabling and disabling Regions and API calls via CloudTrail are currently available for Account Management.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about Regions to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about a Region of the account that was turned on or off.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-account.html
+        quote: Account Management sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: organization_accounts
+    summary: The management account can change the details of each account in the organization.
+    to: [aws_service:organizations]
+    from: [aws_service:organizations]
+    maybe_also: []
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on trusted access for Account Management in the organization.
+    sources:
+      - url: https://docs.aws.amazon.com/accounts/latest/reference/using-orgs-trusted-access.html
+        quote: Enabling trusted access for AWS Account Management allows the administrator of the management account to modify the information and metadata (for example, primary or alternate contact details) specific to each member account in AWS Organizations.
+        checked: 2026-12-25

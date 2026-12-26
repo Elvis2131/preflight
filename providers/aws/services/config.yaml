@@ -1,0 +1,581 @@
+# AWS Config: keeps the settings of your resources and their history, and checks them against rules. It watches most of AWS and
+# adds to the list each month, so there are no surveys.
+id: aws_service:config
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/config/latest/developerguide/WhatIsConfig.html
+      quote: You need an S3 bucket to receive data for your configuration snapshots and history.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to query Config or to report the verdict of a rule.
+    sources:
+      - url: https://docs.aws.amazon.com/config/latest/developerguide/log-api-calls.html
+        quote: CloudTrail captures all API calls for AWS Config as events.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/config/latest/developerguide/log-api-calls.html
+        quote: CloudTrail captures all API calls for AWS Config as events.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: resource_recorded
+    summary: Config records the settings of the resource and checks them against your rules.
+    to:
+      - aws_acm_certificate
+      - aws_acmpca_certificate_authority
+      - aws_amplify_app
+      - aws_api_gateway_rest_api
+      - aws_appmesh_mesh
+      - aws_apprunner_service
+      - aws_appstream_fleet
+      - aws_autoscaling_group
+      - aws_batch_job_definition
+      - aws_cloudfront_distribution
+      - aws_cloudwatch_event_bus
+      - aws_cognito_user_pool
+      - {service: aws_db_instance, when: any}
+      - aws_deadline_farm
+      - aws_dsql_cluster
+      - aws_dynamodb_table
+      - aws_ec2_transit_gateway
+      - aws_ecr_repository
+      - aws_ecs_service
+      - aws_ecs_task_definition
+      - aws_egress_only_internet_gateway
+      - aws_eip
+      - aws_eks_cluster
+      - aws_eks_fargate_profile
+      - aws_eks_node_group
+      - aws_elastic_beanstalk_environment
+      - aws_emr_cluster
+      - aws_gamelift_fleet
+      - aws_globalaccelerator_accelerator
+      - aws_glue_job
+      - aws_iam_role
+      - aws_instance
+      - aws_internet_gateway
+      - aws_keyspaces_table
+      - aws_kinesis_firehose_delivery_stream
+      - aws_kinesis_stream
+      - aws_kinesisanalyticsv2_application
+      - aws_kms_key
+      - {service: aws_lambda_function, when: any}
+      - {service: aws_lb, when: any}
+      - aws_lightsail_instance
+      - {service: aws_mq_broker, when: any}
+      - {service: aws_msk_cluster, when: any}
+      - aws_nat_gateway
+      - aws_network_acl
+      - aws_networkfirewall_firewall
+      - aws_networkmanager_core_network
+      - {service: aws_opensearch_domain, when: any}
+      - aws_ram_resource_share
+      - {service: aws_rds_cluster, when: any}
+      - aws_redshift_cluster
+      - aws_route53_resolver_endpoint
+      - aws_route53_zone
+      - aws_route_table
+      - aws_s3_bucket
+      - aws_secretsmanager_secret
+      - aws_security_group
+      - aws_service:appconfig
+      - aws_service:appflow
+      - aws_service:appsync
+      - aws_service:athena
+      - aws_service:audit-manager
+      - aws_service:b2b-data-interchange
+      - aws_service:backup
+      - aws_service:bedrock
+      - aws_service:bedrock-agentcore
+      - aws_service:chime
+      - aws_service:clean-rooms
+      - aws_service:cloud9
+      - aws_service:cloudformation
+      - aws_service:cloudtrail
+      - aws_service:codeartifact
+      - aws_service:codebuild
+      - aws_service:codedeploy
+      - aws_service:codepipeline
+      - aws_service:comprehend
+      - aws_service:connect-customer
+      - aws_service:database-migration-service
+      - aws_service:datasync
+      - aws_service:detective
+      - aws_service:device-farm
+      - aws_service:ec2-image-builder
+      - aws_service:elastic-block-store
+      - aws_service:elastic-file-system
+      - aws_service:elemental-mediaconnect
+      - aws_service:elemental-medialive
+      - aws_service:elemental-mediapackage
+      - aws_service:elemental-mediatailor
+      - aws_service:entity-resolution
+      - aws_service:fault-injection-service
+      - aws_service:forecast
+      - aws_service:fraud-detector
+      - aws_service:gamelift-streams
+      - aws_service:ground-station
+      - aws_service:guardduty
+      - aws_service:healthlake
+      - aws_service:healthomics
+      - aws_service:inspector
+      - aws_service:interactive-video-service
+      - aws_service:iot-core
+      - aws_service:iot-greengrass
+      - aws_service:iot-sitewise
+      - aws_service:iot-twinmaker
+      - aws_service:iot-wireless
+      - aws_service:kendra
+      - aws_service:lex
+      - aws_service:location-service
+      - aws_service:macie
+      - aws_service:mainframe-modernization
+      - aws_service:managed-grafana
+      - aws_service:managed-service-for-prometheus
+      - aws_service:organizations
+      - aws_service:personalize
+      - aws_service:pinpoint
+      - aws_service:quick
+      - aws_service:resilience-hub
+      - aws_service:resource-explorer
+      - aws_service:resource-groups
+      - aws_service:sagemaker-ai
+      - aws_service:service-catalog
+      - aws_service:signer
+      - aws_service:simple-email-service
+      - aws_service:transfer-family
+      - aws_service:workspaces-secure-browser
+      - aws_service:x-ray
+      - aws_service_discovery_service
+      - aws_sfn_state_machine
+      - aws_shield_protection
+      - aws_sns_topic
+      - aws_sqs_queue
+      - aws_subnet
+      - aws_verifiedaccess_instance
+      - aws_verifiedpermissions_policy_store
+      - aws_vpc
+      - aws_vpc_endpoint
+      - aws_vpc_peering_connection
+      - aws_vpn_connection
+      - aws_wafv2_web_acl
+      - aws_workspaces_workspace
+    from:
+      - aws_acm_certificate
+      - aws_acmpca_certificate_authority
+      - aws_amplify_app
+      - aws_api_gateway_rest_api
+      - aws_appmesh_mesh
+      - aws_apprunner_service
+      - aws_appstream_fleet
+      - aws_autoscaling_group
+      - aws_batch_job_definition
+      - aws_cloudfront_distribution
+      - aws_cloudwatch_event_bus
+      - aws_cognito_user_pool
+      - {service: aws_db_instance, when: any}
+      - aws_deadline_farm
+      - aws_dsql_cluster
+      - aws_dynamodb_table
+      - aws_ec2_transit_gateway
+      - aws_ecr_repository
+      - aws_ecs_service
+      - aws_ecs_task_definition
+      - aws_egress_only_internet_gateway
+      - aws_eip
+      - aws_eks_cluster
+      - aws_eks_fargate_profile
+      - aws_eks_node_group
+      - aws_elastic_beanstalk_environment
+      - aws_emr_cluster
+      - aws_gamelift_fleet
+      - aws_globalaccelerator_accelerator
+      - aws_glue_job
+      - aws_iam_role
+      - aws_instance
+      - aws_internet_gateway
+      - aws_keyspaces_table
+      - aws_kinesis_firehose_delivery_stream
+      - aws_kinesis_stream
+      - aws_kinesisanalyticsv2_application
+      - aws_kms_key
+      - {service: aws_lambda_function, when: any}
+      - {service: aws_lb, when: any}
+      - aws_lightsail_instance
+      - {service: aws_mq_broker, when: any}
+      - {service: aws_msk_cluster, when: any}
+      - aws_nat_gateway
+      - aws_network_acl
+      - aws_networkfirewall_firewall
+      - aws_networkmanager_core_network
+      - {service: aws_opensearch_domain, when: any}
+      - aws_ram_resource_share
+      - {service: aws_rds_cluster, when: any}
+      - aws_redshift_cluster
+      - aws_route53_resolver_endpoint
+      - aws_route53_zone
+      - aws_route_table
+      - aws_s3_bucket
+      - aws_secretsmanager_secret
+      - aws_security_group
+      - aws_service:appconfig
+      - aws_service:appflow
+      - aws_service:appsync
+      - aws_service:athena
+      - aws_service:audit-manager
+      - aws_service:b2b-data-interchange
+      - aws_service:backup
+      - aws_service:bedrock
+      - aws_service:bedrock-agentcore
+      - aws_service:chime
+      - aws_service:clean-rooms
+      - aws_service:cloud9
+      - aws_service:cloudformation
+      - aws_service:cloudtrail
+      - aws_service:codeartifact
+      - aws_service:codebuild
+      - aws_service:codedeploy
+      - aws_service:codepipeline
+      - aws_service:comprehend
+      - aws_service:connect-customer
+      - aws_service:database-migration-service
+      - aws_service:datasync
+      - aws_service:detective
+      - aws_service:device-farm
+      - aws_service:ec2-image-builder
+      - aws_service:elastic-block-store
+      - aws_service:elastic-file-system
+      - aws_service:elemental-mediaconnect
+      - aws_service:elemental-medialive
+      - aws_service:elemental-mediapackage
+      - aws_service:elemental-mediatailor
+      - aws_service:entity-resolution
+      - aws_service:fault-injection-service
+      - aws_service:forecast
+      - aws_service:fraud-detector
+      - aws_service:gamelift-streams
+      - aws_service:ground-station
+      - aws_service:guardduty
+      - aws_service:healthlake
+      - aws_service:healthomics
+      - aws_service:inspector
+      - aws_service:interactive-video-service
+      - aws_service:iot-core
+      - aws_service:iot-greengrass
+      - aws_service:iot-sitewise
+      - aws_service:iot-twinmaker
+      - aws_service:iot-wireless
+      - aws_service:kendra
+      - aws_service:lex
+      - aws_service:location-service
+      - aws_service:macie
+      - aws_service:mainframe-modernization
+      - aws_service:managed-grafana
+      - aws_service:managed-service-for-prometheus
+      - aws_service:organizations
+      - aws_service:personalize
+      - aws_service:pinpoint
+      - aws_service:quick
+      - aws_service:resilience-hub
+      - aws_service:resource-explorer
+      - aws_service:resource-groups
+      - aws_service:sagemaker-ai
+      - aws_service:service-catalog
+      - aws_service:signer
+      - aws_service:simple-email-service
+      - aws_service:transfer-family
+      - aws_service:workspaces-secure-browser
+      - aws_service:x-ray
+      - aws_service_discovery_service
+      - aws_sfn_state_machine
+      - aws_shield_protection
+      - aws_sns_topic
+      - aws_sqs_queue
+      - aws_subnet
+      - aws_verifiedaccess_instance
+      - aws_verifiedpermissions_policy_store
+      - aws_vpc
+      - aws_vpc_endpoint
+      - aws_vpc_peering_connection
+      - aws_vpn_connection
+      - aws_wafv2_web_acl
+      - aws_workspaces_workspace
+    covers_ends_because: The tables below this sentence have rows for resource types of each of these services.
+    purpose: [administration, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Record this type of resource. Not every type is recorded in every Region.
+    sources:
+      - url: https://docs.aws.amazon.com/config/latest/developerguide/resource-config-reference.html
+        quote: AWS Config supports the following AWS resources types and resource relationships.
+        checked: 2026-12-25
+
+  - mechanism: history_delivery
+    summary: Config writes the history and snapshots of your settings to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The policy of the bucket must let Config write.
+    sources:
+      - url: https://docs.aws.amazon.com/config/latest/developerguide/WhatIsConfig.html
+        quote: You need an S3 bucket to receive data for your configuration snapshots and history.
+        checked: 2026-12-25
+
+  - mechanism: change_notification
+    summary: Config publishes changes and rule results to a topic.
+    to: [aws_sns_topic]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Name a topic, and let Config publish to it.
+    sources:
+      - url: https://docs.aws.amazon.com/config/latest/developerguide/WhatIsConfig.html
+        quote: You need an Amazon SNS to receive notifications when there are changes to your configuration snapshots and history.
+        checked: 2026-12-25
+
+  - mechanism: changes_to_log_group
+    summary: Config sends every recorded change to a CloudWatch Logs log group.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn it on.
+    sources:
+      - url: https://docs.aws.amazon.com/config/latest/developerguide/monitoring-vended-logs.html
+        quote: You can deliver the configuration items that AWS Config records to a Amazon CloudWatch Logs log group.
+        checked: 2026-12-25
+
+  - mechanism: change_events
+    summary: Config sends events about changes and rule results.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-config.html
+        quote: AWS Config sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about changed resources to the target.
+    to:
+      - {service: "group:event_rule_targets", when: any}
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about changes to resources and results of rules.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-config.html
+        quote: AWS Config sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: event_rule_web_address
+    summary: An EventBridge rule sends events about changed resources to a web address you choose.
+    to:
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - "group:load_balancer_targets"
+    maybe_also: ["accepts:https", "runs:customer_code"]
+    covers_ends_because: A program on a server or in a container can answer at a web address. The third quote names an application behind a load balancer.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about changes to resources and results of rules.
+      - Create an EventBridge rule for these events, with an API destination as its target.
+      - The address must use HTTPS, with a certificate that is publicly trusted, and answer within 5 seconds.
+      - A private address needs a VPC Lattice resource configuration.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-config.html
+        quote: AWS Config sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-api-destinations.html
+        quote: EventBridge API destinations are HTTPS endpoints. You can invoke one as the target of an event bus rule or pipe
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html
+        quote: you can create a connection to access an HTTPS-based application behind an Amazon Elastic Load Balancer
+        checked: 2026-12-25
+
+  - mechanism: event_rule_api_action
+    summary: EventBridge calls an API action for each event about changed resources, such as writing an item.
+    to:
+      - aws_dynamodb_global_table
+      - aws_dynamodb_table
+      - aws_s3_bucket
+      - aws_service:bedrock-agentcore
+    maybe_also: ["accepts:data_api"]
+    covers_ends_because: The third quote names a table and a bucket, and the fourth names AgentCore. AWS blocks some services and actions without listing them, so a service the page does not name is left open.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about changes to resources and results of rules.
+      - Create a Custom Event Bus with an event source for this service, and a subscriber with a universal target that calls the API action. A rule on the default bus cannot do this.
+      - The delivery role must allow the action.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-config.html
+        quote: AWS Config sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-event-sources.html
+        quote: An AWS service event source ingests the events that one AWS service, such as aws.s3 or aws.ec2, emits for your account.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: A subscriber can write an item to a DynamoDB table, put an object in an Amazon S3 bucket, publish to an Amazon SNS topic, or start a Step Functions execution without a Lambda function in the path.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: 'Examples that work: sqs, sns, s3, dynamodb, bedrockagentcore.'
+        checked: 2026-12-25
+
+  - mechanism: custom_rule
+    summary: Config runs your Lambda function to check a resource, and the function reports back.
+    to:
+      - {service: aws_lambda_function, when: any}
+    from:
+      - {service: aws_lambda_function, when: any}
+    purpose: [request, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Let Config call the function.
+    sources:
+      - url: https://docs.aws.amazon.com/config/latest/developerguide/evaluate-config_develop-rules_lambda-functions.html
+        quote: You associate each custom rule with an Lambda function, which contains the logic that evaluates whether your AWS resources comply with the rule.
+        checked: 2026-12-25
+
+  - mechanism: remediation_runbook
+    summary: Config repairs a resource by starting a Systems Manager runbook.
+    to: [aws_service:systems-manager]
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Give the rule a remediation action.
+    sources:
+      - url: https://docs.aws.amazon.com/config/latest/developerguide/remediation.html
+        quote: AWS Config applies remediation using AWS Systems Manager Automation documents.
+        checked: 2026-12-25
+
+  - mechanism: server_inventory
+    summary: Config records software changes on servers that Systems Manager manages.
+    from: [aws_service:systems-manager]
+    purpose: [administration, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/config/latest/developerguide/service-integrations.html
+        quote: AWS Config integrates with Systems Manager to record configuration changes to software on your Amazon EC2 instances and servers in your on-premises environment.
+        checked: 2026-12-25
+
+  - mechanism: rule_results
+    summary: Config sends rule results to Security Hub.
+    to: [aws_service:security-hub]
+    purpose: [log_or_export, event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/config/latest/developerguide/setting-up-aws-config-rules-with-console-integration.html
+        quote: After adding an AWS Config rule, you can also send rule evaluations to AWS Security Hub CSPM.
+        checked: 2026-12-25
+
+  - mechanism: settings_used
+    summary: Other AWS services read what Config recorded.
+    to:
+      - aws_fms_policy
+      - aws_service:audit-manager
+      - aws_service:control-tower
+      - aws_service:security-hub
+      - aws_service:service-management-connector
+      - aws_service:trusted-advisor
+    maybe_also:
+      - aws_service:devops-guru
+      - aws_service:resilience-hub
+      - aws_service:security-incident-response
+    purpose: [administration, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/config/latest/developerguide/service-integrations.html
+        quote: AWS Control Tower enables AWS Config on all enrolled accounts
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/config/latest/developerguide/service-integrations.html
+        quote: AWS Security Hub CSPM centralizes security checks from other AWS services, including AWS Config rules.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/config/latest/developerguide/service-integrations.html
+        quote: AWS Config managed rules power a set of Trusted Advisor checks across all categories.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/config/latest/developerguide/service-integrations.html
+        quote: You can use Audit Manager to capture AWS Config evaluations as evidence for audits.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/config/latest/developerguide/service-integrations.html
+        quote: To use Firewall Manager, you must enable AWS Config for each of your AWS Organizations member accounts.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/config/latest/developerguide/service-integrations.html
+        quote: The AWS Service Management Connector for ServiceNow can synchronize AWS Config data from multiple accounts and Regions using an Aggregator.
+        checked: 2026-12-25
+
+  - mechanism: organization_accounts
+    summary: Config collects the settings of all accounts of the organization in one place.
+    to: [aws_service:organizations]
+    from: [aws_service:organizations]
+    purpose: [administration, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an aggregator.
+    sources:
+      - url: https://docs.aws.amazon.com/config/latest/developerguide/service-integrations.html
+        quote: You can use AWS Organizations to define the accounts to use for AWS Config’s multi-account, multi-Region data aggregation capability.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: A KMS key encrypts the files that Config writes to the bucket.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The policy of the key must let Config use it.
+    sources:
+      - url: https://docs.aws.amazon.com/config/latest/developerguide/s3-kms-key-policy.html
+        quote: create a policy for an AWS KMS key for your S3 bucket that allows you to use KMS-based encryption on objects delivered by AWS Config for S3 bucket delivery
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to Config.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/config/latest/developerguide/log-api-calls.html
+        quote: CloudTrail captures all API calls for AWS Config as events.
+        checked: 2026-12-25

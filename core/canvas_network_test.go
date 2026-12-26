@@ -45,7 +45,7 @@ func TestValidateCanvasNetworkControls(t *testing.T) {
 		t.Errorf("want exactly 4 violations, got %d: %+v", len(vs), vs)
 	}
 	for _, v := range vs {
-		if v.Rule == core.NetCtlRouteTarget && !strings.Contains(v.Message, "never treated as a blackhole") && !strings.Contains(v.Message, "not a node") {
+		if v.Rule == core.NetCtlRouteTarget && !strings.Contains(v.Message, "can only follow a route to an internet gateway or a NAT gateway") && !strings.Contains(v.Message, "not in this design") {
 			t.Errorf("target violation should say why: %s", v.Message)
 		}
 	}

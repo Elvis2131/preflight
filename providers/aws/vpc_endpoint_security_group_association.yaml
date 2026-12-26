@@ -1,0 +1,8 @@
+# aws_vpc_endpoint_security_group_association -> an edge, the same one security_group_ids on the endpoint makes.
+resource_type: aws_vpc_endpoint_security_group_association
+edge:
+  type: depends_on
+  from_attribute: vpc_endpoint_id
+  to_attribute: security_group_id
+  affects: security_groups
+  affects_role: service_endpoint

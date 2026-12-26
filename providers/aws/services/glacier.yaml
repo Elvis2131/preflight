@@ -1,0 +1,55 @@
+# Amazon Glacier: the older service that keeps archives in vaults and has an API of its own. The Glacier storage classes of
+# S3 are part of S3 and are not this. AWS closed the service to new customers. There are no surveys. CloudTrail's own file
+# says what it records of it.
+id: aws_glacier_vault
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/amazonglacier/latest/dev/introduction.html
+      quote: Amazon Glacier is a secure and durable service for low-cost data archiving and long-term backup using vaults.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - Only for accounts that already used vaults. AWS closed this service to new customers and recommends the Glacier storage classes of S3.
+      - Getting an archive back takes two calls. One starts a job, and the other collects the result when the job is done.
+    sources:
+      - url: https://docs.aws.amazon.com/amazonglacier/latest/dev/introduction.html
+        quote: you must either use the AWS CLI or write code to make requests, by using either the REST API directly or by using the AWS SDKs
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/amazonglacier/latest/dev/configuring-notifications.html
+        quote: Retrieving anything from Amazon Glacier, such as an archive from a vault or a vault inventory, is a two-step process.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/amazonglacier/latest/dev/introduction.html
+        quote: Amazon Glacier (original standalone vault-based service) is no longer accepting new customers.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions:
+      - Only for accounts that already used vaults. AWS closed this service to new customers.
+    sources:
+      - url: https://docs.aws.amazon.com/amazonglacier/latest/dev/introduction.html
+        quote: This section provides details of various vault operations, such as creating a vault, retrieving vault metadata, using jobs to retrieve vault inventory, and configuring vault notifications.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/amazonglacier/latest/dev/introduction.html
+        quote: Amazon Glacier (original standalone vault-based service) is no longer accepting new customers.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: job_completion_message
+    summary: The vault publishes a message to a topic when a retrieval job is done.
+    to: [aws_sns_topic]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The message says that the job is done. It does not hold the archive.
+      - Name the topic in the vault's notification settings or in the job. The topic must allow the vault to publish.
+    sources:
+      - url: https://docs.aws.amazon.com/amazonglacier/latest/dev/configuring-notifications.html
+        quote: You can set a notification configuration on a vault so that when a job is completed, a message is sent to an Amazon Simple Notification Service (Amazon SNS) topic.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/amazonglacier/latest/dev/configuring-notifications.html
+        quote: The Amazon SNS topic must allow the vault to publish a notification.
+        checked: 2026-12-25

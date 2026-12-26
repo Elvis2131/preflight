@@ -9,6 +9,7 @@ import (
 	"preflight/core"
 	"preflight/ingest"
 	awsprovider "preflight/providers/aws"
+	"preflight/tests/openservices"
 )
 
 func TestSimulate_RegionLoss_AgainstGoldenAWSBundle(t *testing.T) {
@@ -30,7 +31,7 @@ func TestSimulate_RegionLoss_AgainstGoldenAWSBundle(t *testing.T) {
 	}
 
 	prov := core.NewProvenance(core.KindDerived, "test:simulate-region-loss")
-	resp := core.Simulate(result.IR, workload, []core.Fault{{Type: "region_loss", Target: "eu-west-1"}}, prov)
+	resp := openservices.Simulate(result.IR, workload, []core.Fault{{Type: "region_loss", Target: "eu-west-1"}}, prov)
 
 	// Hand-verified: golden/aws declares exactly one region and has no cross-region
 	// failover for anything — a real region_loss must be a total outage, not a
@@ -88,11 +89,9 @@ func TestSimulate_RegionLoss_AgainstGoldenAWSBundle(t *testing.T) {
 // TestSimulate_NodeLoss_AgainstGoldenAWSBundle_KillsOnlyThatNode (PC-88) is the
 // counterpart to the region_loss golden test above — hand-verified first by actually
 // running Simulate against the real bundle and inspecting the output (not guessed):
-// killing the single ElastiCache node alone severs only itself. RDS and SQS sit
-// behind the same load balancer / EKS entry path, entirely independent of the cache,
-// so they must stay unaffected — proving node_loss's narrower blast radius really is
-// narrower against a real architecture, not just the small synthetic IR in
-// simulate_test.go.
+// killing the single ElastiCache node alone severs only itself, and nothing is claimed
+// about RDS or SQS — proving node_loss's narrower blast radius really is narrower
+// against a real architecture, not just the small synthetic IR in simulate_test.go.
 func TestSimulate_NodeLoss_AgainstGoldenAWSBundle_KillsOnlyThatNode(t *testing.T) {
 	reg, err := awsprovider.Load()
 	if err != nil {
@@ -118,13 +117,16 @@ func TestSimulate_NodeLoss_AgainstGoldenAWSBundle_KillsOnlyThatNode(t *testing.T
 	}
 
 	prov := core.NewProvenance(core.KindDerived, "test:simulate-node-loss")
-	resp := core.Simulate(result.IR, workload, []core.Fault{{Type: "node_loss", Target: cacheID}}, prov)
+	resp := openservices.Simulate(result.IR, workload, []core.Fault{{Type: "node_loss", Target: cacheID}}, prov)
 
-	if resp.Verdict.Value != "degraded" {
-		t.Errorf("Verdict.Value = %v, want degraded — one stateful node killed out of three, the other two are untouched", resp.Verdict.Value)
+	// golden/aws is Terraform: it declares no traffic connection, so whether RDS and SQS are still in use
+	// after the cache is gone is not something the graph can answer. This used to read "degraded", which
+	// counted them as connected because they share a VPC with the load balancer.
+	if resp.Verdict.State != core.AssessmentStateNotAssessable {
+		t.Errorf("Verdict = %+v, want not_assessable — golden/aws declares no traffic connections", resp.Verdict)
 	}
 	if len(resp.SeveredPaths) != 1 || resp.SeveredPaths[0] != cacheID {
-		t.Errorf("SeveredPaths = %v, want [%s] only — RDS and SQS don't sit behind the cache", resp.SeveredPaths, cacheID)
+		t.Errorf("SeveredPaths = %v, want [%s] only — nothing says RDS or SQS lost anything", resp.SeveredPaths, cacheID)
 	}
 	if len(resp.Cascade) != 1 || resp.Cascade[0] != cacheID {
 		t.Errorf("Cascade = %v, want [%s] only — nothing is reachable only through the cache", resp.Cascade, cacheID)
@@ -153,7 +155,7 @@ func TestSimulate_NonRegionLossFault_AgainstGoldenAWSBundle_IsNotAssessable(t *t
 	}
 
 	prov := core.NewProvenance(core.KindDerived, "test:simulate-unimplemented-fault")
-	resp := core.Simulate(result.IR, workload, []core.Fault{{Type: "az_loss", Target: "eu-west-1a"}}, prov)
+	resp := openservices.Simulate(result.IR, workload, []core.Fault{{Type: "az_loss", Target: "eu-west-1a"}}, prov)
 
 	if resp.Verdict.State != core.AssessmentStateNotAssessable {
 		t.Errorf("Verdict.State = %q, want not_assessable — az_loss is not implemented in this version (PC-82's own stated scope)", resp.Verdict.State)

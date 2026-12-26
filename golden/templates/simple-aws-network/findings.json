@@ -1,20 +1,28 @@
 [
   {
-    "id": "finding.zone-kill.public-a",
-    "title": "AZ loss: eu-west-1a public subnet",
+    "id": "finding.zone-kill.eu-west-1a",
+    "title": "AZ loss: eu-west-1a",
     "dimensions": {
       "trigger": "availability zone loss",
       "affected_components": [
-        "aws_subnet.public_a"
+        "aws_subnet.simple_app_a",
+        "aws_subnet.simple_data_a",
+        "aws_subnet.simple_public_a"
+      ],
+      "blast_radius": [
+        "aws_db_instance.simple",
+        "aws_instance.simple",
+        "aws_lb.simple",
+        "aws_nat_gateway.simple_a"
       ],
       "detection": "modeled",
       "existing_mitigation": "none stated",
       "impact": {
-        "state": "not_assessable",
-        "reason": "blast radius is empty — either the failure is fully contained/redundant, or blast radius could not be computed",
+        "state": "assessed",
+        "value": "4 component(s) in blast radius; workload criticality \"tier2\"",
         "provenance": {
           "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.public_a"
+          "source": "core/zone_loss:eu-west-1a"
         }
       },
       "likelihood": {
@@ -22,7 +30,7 @@
         "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
         "provenance": {
           "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.public_a"
+          "source": "core/zone_loss:eu-west-1a"
         }
       },
       "detectability": {
@@ -30,7 +38,7 @@
         "value": "high — this simulator models the failure directly",
         "provenance": {
           "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.public_a"
+          "source": "core/zone_loss:eu-west-1a"
         }
       },
       "recoverability": {
@@ -39,7 +47,7 @@
           "reason": "recoverability is evaluated per affected resource, not at the zone-kill level — see per-resource RTO/RPO findings",
           "provenance": {
             "kind": "derived",
-            "source": "core/analyse:zone-kill:aws_subnet.public_a"
+            "source": "core/zone_loss:eu-west-1a"
           }
         },
         "rpo_feasible": {
@@ -47,42 +55,59 @@
           "reason": "recoverability is evaluated per affected resource, not at the zone-kill level",
           "provenance": {
             "kind": "derived",
-            "source": "core/analyse:zone-kill:aws_subnet.public_a"
+            "source": "core/zone_loss:eu-west-1a"
           }
         }
       }
     },
     "evidence": [
       {
-        "node_id": "aws_subnet.public_a",
-        "description": "core.ContainmentBlastRadius over this bundle's real contained_in edges"
+        "node_id": "aws_subnet.simple_app_a",
+        "description": "this subnet is in eu-west-1a"
+      },
+      {
+        "node_id": "aws_subnet.simple_data_a",
+        "description": "this subnet is in eu-west-1a"
+      },
+      {
+        "node_id": "aws_subnet.simple_public_a",
+        "description": "this subnet is in eu-west-1a"
+      },
+      {
+        "description": "Stops: aws_instance.simple, aws_nat_gateway.simple_a. Keeps running in another zone, though how much capacity is left is not known: aws_iam_role.simple_app, aws_lb.simple, aws_route53_record.simple. Could not be decided: aws_db_instance.simple (the design does not say in which of its zones it runs)."
       }
     ],
     "outcome": {
-      "state": "not_assessable",
-      "reason": "zone-kill impact could not be determined — either the failure is fully contained/redundant, or the affected substrate is not yet mapped (see golden/fixtures/README.md)",
+      "state": "assessed",
+      "value": "4 component(s) affected",
       "provenance": {
         "kind": "derived",
-        "source": "core/analyse:zone-kill:aws_subnet.public_a"
+        "source": "core/zone_loss:eu-west-1a"
       }
     }
   },
   {
-    "id": "finding.zone-kill.data-a",
-    "title": "AZ loss: eu-west-1a data subnet",
+    "id": "finding.zone-kill.eu-west-1b",
+    "title": "AZ loss: eu-west-1b",
     "dimensions": {
       "trigger": "availability zone loss",
       "affected_components": [
-        "aws_subnet.data_a"
+        "aws_subnet.simple_app_b",
+        "aws_subnet.simple_data_b",
+        "aws_subnet.simple_public_b"
+      ],
+      "blast_radius": [
+        "aws_db_instance.simple",
+        "aws_lb.simple"
       ],
       "detection": "modeled",
       "existing_mitigation": "none stated",
       "impact": {
-        "state": "not_assessable",
-        "reason": "blast radius is empty — either the failure is fully contained/redundant, or blast radius could not be computed",
+        "state": "assessed",
+        "value": "2 component(s) in blast radius; workload criticality \"tier2\"",
         "provenance": {
           "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.data_a"
+          "source": "core/zone_loss:eu-west-1b"
         }
       },
       "likelihood": {
@@ -90,7 +115,7 @@
         "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
         "provenance": {
           "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.data_a"
+          "source": "core/zone_loss:eu-west-1b"
         }
       },
       "detectability": {
@@ -98,7 +123,7 @@
         "value": "high — this simulator models the failure directly",
         "provenance": {
           "kind": "derived",
-          "source": "core/analyse:zone-kill:aws_subnet.data_a"
+          "source": "core/zone_loss:eu-west-1b"
         }
       },
       "recoverability": {
@@ -107,7 +132,7 @@
           "reason": "recoverability is evaluated per affected resource, not at the zone-kill level — see per-resource RTO/RPO findings",
           "provenance": {
             "kind": "derived",
-            "source": "core/analyse:zone-kill:aws_subnet.data_a"
+            "source": "core/zone_loss:eu-west-1b"
           }
         },
         "rpo_feasible": {
@@ -115,35 +140,45 @@
           "reason": "recoverability is evaluated per affected resource, not at the zone-kill level",
           "provenance": {
             "kind": "derived",
-            "source": "core/analyse:zone-kill:aws_subnet.data_a"
+            "source": "core/zone_loss:eu-west-1b"
           }
         }
       }
     },
     "evidence": [
       {
-        "node_id": "aws_subnet.data_a",
-        "description": "core.ContainmentBlastRadius over this bundle's real contained_in edges"
+        "node_id": "aws_subnet.simple_app_b",
+        "description": "this subnet is in eu-west-1b"
+      },
+      {
+        "node_id": "aws_subnet.simple_data_b",
+        "description": "this subnet is in eu-west-1b"
+      },
+      {
+        "node_id": "aws_subnet.simple_public_b",
+        "description": "this subnet is in eu-west-1b"
+      },
+      {
+        "description": "Keeps running in another zone, though how much capacity is left is not known: aws_iam_role.simple_app, aws_lb.simple, aws_route53_record.simple. Could not be decided: aws_db_instance.simple (the design does not say in which of its zones it runs)."
       }
     ],
     "outcome": {
-      "state": "not_assessable",
-      "reason": "zone-kill impact could not be determined — either the failure is fully contained/redundant, or the affected substrate is not yet mapped (see golden/fixtures/README.md)",
+      "state": "assessed",
+      "value": "2 component(s) affected",
       "provenance": {
         "kind": "derived",
-        "source": "core/analyse:zone-kill:aws_subnet.data_a"
+        "source": "core/zone_loss:eu-west-1b"
       }
     }
   },
   {
     "id": "finding.compliance.nat-gateway-redundancy",
-    "title": "NAT gateway redundancy across public subnets",
+    "title": "NAT gateway redundancy across availability zones",
     "dimensions": {
-      "trigger": "a single NAT gateway's AZ is lost, or the gateway itself fails",
+      "trigger": "the availability zone of a NAT gateway is lost",
       "affected_components": [
-        "aws_subnet.public_a",
-        "aws_subnet.public_b",
-        "aws_subnet.public_c"
+        "aws_subnet.simple_app_a",
+        "aws_subnet.simple_app_b"
       ],
       "detection": "modeled",
       "impact": {
@@ -191,12 +226,12 @@
     },
     "evidence": [
       {
-        "description": "no public subnets were found to check NAT gateway coverage against"
+        "description": "losing one availability zone also cuts off internet access for subnets in another: aws_subnet.simple_app_b (eu-west-1b) uses aws_nat_gateway.simple_a in eu-west-1a. Put a NAT gateway in each zone and route each subnet to the one in its own zone"
       }
     ],
     "outcome": {
-      "state": "not_assessable",
-      "reason": "no public subnets were found to check NAT gateway coverage against",
+      "state": "assessed",
+      "value": "unsatisfied",
       "provenance": {
         "kind": "derived",
         "source": "core/analyse:nat-gateway-redundancy"
@@ -273,7 +308,7 @@
   },
   {
     "id": "finding.compliance.rds-rpo-feasibility.aws_db_instance.simple",
-    "title": "RDS RPO feasibility against the declared workload requirement",
+    "title": "RDS can meet the data loss you accept (RPO)",
     "dimensions": {
       "trigger": "primary database failure with an infeasible replication mode for the declared RPO",
       "affected_components": [
@@ -315,7 +350,7 @@
         },
         "rpo_feasible": {
           "state": "not_assessable",
-          "reason": "no rpo_seconds requirement declared in workload.yaml",
+          "reason": "no target is declared for how much data may be lost",
           "provenance": {
             "kind": "derived",
             "source": "core/analyse:rpo-feasibility:aws_db_instance.simple"
@@ -326,12 +361,12 @@
     "evidence": [
       {
         "node_id": "aws_db_instance.simple",
-        "description": "no rpo_seconds requirement declared in workload.yaml"
+        "description": "no target is declared for how much data may be lost"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "no rpo_seconds requirement declared in workload.yaml",
+      "reason": "no target is declared for how much data may be lost",
       "provenance": {
         "kind": "derived",
         "source": "core/analyse:rpo-feasibility:aws_db_instance.simple"
@@ -461,13 +496,13 @@
     "evidence": [
       {
         "node_id": "aws_iam_role.simple_app",
-        "description": "role \"aws_iam_role.simple_app\" has no trust policy captured in this IR",
+        "description": "the design does not show a trust policy for the role \"aws_iam_role.simple_app\"",
         "attribute": "iam_trust_policy"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "role \"aws_iam_role.simple_app\" has no trust policy captured in this IR",
+      "reason": "the design does not show a trust policy for the role \"aws_iam_role.simple_app\"",
       "provenance": {
         "kind": "derived",
         "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_iam_role.simple_app"
@@ -476,7 +511,7 @@
   },
   {
     "id": "finding.resilience.configuration-blast-surface.simple_request",
-    "title": "Journey \"Full application request\": configuration blast surface (single rule changes that would break it)",
+    "title": "Journey \"Full application request\": rules it depends on",
     "dimensions": {
       "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
       "affected_components": [
@@ -531,12 +566,47 @@
     },
     "evidence": [
       {
-        "description": "journey \"simple_request\" does not structurally flow today (Blocked at aws_instance.simple (capability_check): service aws_instance.simple (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION) — a configuration blast surface is not meaningful without a working baseline"
+        "description": "7 of 8 security group and network ACL rules on this journey's path (every rule on those groups, not only the ones it uses) would break it if removed alone"
+      },
+      {
+        "node_id": "aws_security_group.simple_entry",
+        "description": "removing this rule (ingress tcp) alone breaks the journey",
+        "attribute": "security_group_rules"
+      },
+      {
+        "node_id": "aws_security_group.simple_entry",
+        "description": "removing this rule (egress tcp) alone breaks the journey",
+        "attribute": "security_group_rules"
+      },
+      {
+        "node_id": "aws_network_acl.simple_baseline",
+        "description": "removing this rule (ingress -1) alone breaks the journey",
+        "attribute": "nacl_rules"
+      },
+      {
+        "node_id": "aws_network_acl.simple_baseline",
+        "description": "removing this rule (egress -1) alone breaks the journey",
+        "attribute": "nacl_rules"
+      },
+      {
+        "node_id": "aws_security_group.simple_app",
+        "description": "removing this rule (ingress tcp) alone breaks the journey",
+        "attribute": "security_group_rules"
+      },
+      {
+        "node_id": "aws_security_group.simple_app",
+        "description": "removing this rule (egress tcp) alone breaks the journey",
+        "attribute": "security_group_rules"
+      },
+      {
+        "node_id": "aws_security_group.simple_data",
+        "description": "removing this rule (ingress tcp) alone breaks the journey",
+        "attribute": "security_group_rules"
       }
     ],
     "outcome": {
-      "state": "not_assessable",
-      "reason": "journey \"simple_request\" does not structurally flow today (Blocked at aws_instance.simple (capability_check): service aws_instance.simple (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION) — a configuration blast surface is not meaningful without a working baseline",
+      "state": "assessed",
+      "value": "7 of the 8 security group and network ACL rules on this journey's path would break it if changed alone",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:simple_request"
@@ -545,7 +615,7 @@
   },
   {
     "id": "finding.resilience.configuration-blast-surface.simple_web",
-    "title": "Journey \"Internet to HTTPS entry\": configuration blast surface (single rule changes that would break it)",
+    "title": "Journey \"Internet to HTTPS entry\": rules it depends on",
     "dimensions": {
       "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
       "affected_components": [
@@ -598,7 +668,7 @@
     },
     "evidence": [
       {
-        "description": "3 of 4 rules on the security groups and NACLs along this journey's path (every rule on those groups), if removed alone, would break it"
+        "description": "3 of 4 security group and network ACL rules on this journey's path (every rule on those groups, not only the ones it uses) would break it if removed alone"
       },
       {
         "node_id": "aws_security_group.simple_entry",
@@ -618,7 +688,7 @@
     ],
     "outcome": {
       "state": "assessed",
-      "value": "3 of 4 rules on the security groups and NACLs along this journey's path (every rule on those groups, not only the ones this journey uses) would break it if changed alone",
+      "value": "3 of the 4 security group and network ACL rules on this journey's path would break it if changed alone",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:simple_web"
@@ -627,7 +697,7 @@
   },
   {
     "id": "finding.resilience.configuration-blast-surface.simple_app",
-    "title": "Journey \"Entry to private application\": configuration blast surface (single rule changes that would break it)",
+    "title": "Journey \"Entry to private application\": rules it depends on",
     "dimensions": {
       "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
       "affected_components": [
@@ -680,12 +750,32 @@
     },
     "evidence": [
       {
-        "description": "journey \"simple_app\" does not structurally flow today (Blocked at aws_instance.simple (capability_check): service aws_instance.simple (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION) — a configuration blast surface is not meaningful without a working baseline"
+        "description": "4 of 7 security group and network ACL rules on this journey's path (every rule on those groups, not only the ones it uses) would break it if removed alone"
+      },
+      {
+        "node_id": "aws_security_group.simple_entry",
+        "description": "removing this rule (egress tcp) alone breaks the journey",
+        "attribute": "security_group_rules"
+      },
+      {
+        "node_id": "aws_network_acl.simple_baseline",
+        "description": "removing this rule (ingress -1) alone breaks the journey",
+        "attribute": "nacl_rules"
+      },
+      {
+        "node_id": "aws_network_acl.simple_baseline",
+        "description": "removing this rule (egress -1) alone breaks the journey",
+        "attribute": "nacl_rules"
+      },
+      {
+        "node_id": "aws_security_group.simple_app",
+        "description": "removing this rule (ingress tcp) alone breaks the journey",
+        "attribute": "security_group_rules"
       }
     ],
     "outcome": {
-      "state": "not_assessable",
-      "reason": "journey \"simple_app\" does not structurally flow today (Blocked at aws_instance.simple (capability_check): service aws_instance.simple (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION) — a configuration blast surface is not meaningful without a working baseline",
+      "state": "assessed",
+      "value": "4 of the 7 security group and network ACL rules on this journey's path would break it if changed alone",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:simple_app"
@@ -694,7 +784,7 @@
   },
   {
     "id": "finding.resilience.configuration-blast-surface.simple_data",
-    "title": "Journey \"Application to private database\": configuration blast surface (single rule changes that would break it)",
+    "title": "Journey \"Application to private database\": rules it depends on",
     "dimensions": {
       "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
       "affected_components": [
@@ -747,15 +837,104 @@
     },
     "evidence": [
       {
-        "description": "journey \"simple_data\" does not structurally flow today (Blocked at aws_instance.simple (capability_check): service aws_instance.simple (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION) — a configuration blast surface is not meaningful without a working baseline"
+        "description": "4 of 6 security group and network ACL rules on this journey's path (every rule on those groups, not only the ones it uses) would break it if removed alone"
+      },
+      {
+        "node_id": "aws_security_group.simple_app",
+        "description": "removing this rule (egress tcp) alone breaks the journey",
+        "attribute": "security_group_rules"
+      },
+      {
+        "node_id": "aws_network_acl.simple_baseline",
+        "description": "removing this rule (ingress -1) alone breaks the journey",
+        "attribute": "nacl_rules"
+      },
+      {
+        "node_id": "aws_network_acl.simple_baseline",
+        "description": "removing this rule (egress -1) alone breaks the journey",
+        "attribute": "nacl_rules"
+      },
+      {
+        "node_id": "aws_security_group.simple_data",
+        "description": "removing this rule (ingress tcp) alone breaks the journey",
+        "attribute": "security_group_rules"
       }
     ],
     "outcome": {
-      "state": "not_assessable",
-      "reason": "journey \"simple_data\" does not structurally flow today (Blocked at aws_instance.simple (capability_check): service aws_instance.simple (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION) — a configuration blast surface is not meaningful without a working baseline",
+      "state": "assessed",
+      "value": "4 of the 6 security group and network ACL rules on this journey's path would break it if changed alone",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:simple_data"
+      }
+    }
+  },
+  {
+    "id": "finding.connections.summary",
+    "title": "Every connection between services is documented",
+    "dimensions": {
+      "trigger": "the design declares a connection the provider does not document",
+      "affected_components": [
+        "aws_db_instance.simple",
+        "aws_instance.simple",
+        "aws_lb.simple",
+        "aws_route53_record.simple"
+      ],
+      "detection": "modeled",
+      "impact": {
+        "state": "not_assessable",
+        "reason": "impact not evaluated by the connection check",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/connection_findings:summary"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/connection_findings:summary"
+        }
+      },
+      "detectability": {
+        "state": "assessed",
+        "value": "high — this simulator models the failure directly",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/connection_findings:summary"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by the connection check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/connection_findings:summary"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by the connection check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/connection_findings:summary"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "description": "3 connections declared: 3 documented."
+      }
+    ],
+    "outcome": {
+      "state": "assessed",
+      "value": "satisfied",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/connection_findings:summary"
       }
     }
   }

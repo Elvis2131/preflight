@@ -1,0 +1,73 @@
+# Amazon Q Developer in chat applications, once called AWS Chatbot, brings messages from AWS to Slack, Microsoft Teams
+# and Amazon Chime, and lets people run commands from there. Messages reach it through an SNS topic, which is recorded
+# with SNS. People can run many commands, so there are no surveys here.
+id: aws_service:q-developer-in-chat-applications
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/chatbot/latest/adminguide/what-is.html
+      quote: Amazon Q Developer in chat applications enables DevOps and software development teams to use messaging program chat channels to monitor and respond to operational events in their AWS Cloud.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions:
+      - This is for changing its settings. Messages for a chat channel go to an SNS topic.
+    sources:
+      - url: https://docs.aws.amazon.com/chatbot/latest/adminguide/logging-using-cloudtrail.html
+        quote: CloudTrail captures API calls for Amazon Q Developer in chat applications as events.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: function_run
+    summary: People run a function from the chat channel.
+    to: [{service: aws_lambda_function, when: any}]
+    purpose: [request, administration]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The role of the chat channel must be allowed to call the function.
+    sources:
+      - url: https://docs.aws.amazon.com/chatbot/latest/adminguide/custom-actions.html
+        quote: When you create a custom action, you configure your action button to run either a CLI command, a Lambda function, or an SSM Automation runbook.
+        checked: 2026-12-25
+
+  - mechanism: agent_question
+    summary: People ask a Bedrock agent from the chat channel.
+    to: [aws_service:bedrock]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Connect the agent to the chat channel. The role of the channel must be allowed to use it.
+    sources:
+      - url: https://docs.aws.amazon.com/chatbot/latest/adminguide/connect-bedrock-agents.html
+        quote: You can invoke Amazon Bedrock Agents directly from your chat channels using Amazon Q Developer in chat applications.
+        checked: 2026-12-25
+
+  - mechanism: message_log
+    summary: It writes a log of the messages it handled to CloudWatch Logs.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on logging for the chat channel.
+    sources:
+      - url: https://docs.aws.amazon.com/chatbot/latest/adminguide/cloudwatch-logs.html
+        quote: With CloudWatch Logs for Amazon Q Developer in chat applications, you can see all the events handled by Amazon Q Developer in chat applications.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to it.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/chatbot/latest/adminguide/logging-using-cloudtrail.html
+        quote: CloudTrail captures API calls for Amazon Q Developer in chat applications as events.
+        checked: 2026-12-25

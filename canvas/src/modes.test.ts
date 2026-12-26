@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { MODES, capabilities } from "./modes";
+import { MODES, canvasHint, capabilities } from "./modes";
 
 describe("workspace modes (PC-104)", () => {
   it("has exactly the five modes, in order", () => {
@@ -28,5 +28,11 @@ describe("workspace modes (PC-104)", () => {
     expect(capabilities("analyze").showsCanvas).toBe(false);
     expect(capabilities("report").showsCanvas).toBe(false);
     expect(capabilities("design").showsCanvas).toBe(true);
+  });
+
+  it("the hint only suggests what the mode can do", () => {
+    // Test cannot make anything fail, so it must not say to pick a service for that.
+    expect(canvasHint("simulate")).toBe("Select an arrow to see its answer.");
+    expect(canvasHint("failure_lab")).toBe("Select a service to have its failure first in the list.");
   });
 });

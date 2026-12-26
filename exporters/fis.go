@@ -183,26 +183,10 @@ func ExportFISRegionLoss(workload core.Workload, prov core.Provenance) (Exported
 	}, nil
 }
 
-// findingAvailabilityZone resolves a zone-kill Finding's own affected AZ.
-//
-// Tried first, and preferred: the killed node's own stated RawAttributes
-// ["availability_zone"] — a real literal Terraform value. Verified against the real
-// golden bundle this DOES NOT WORK for golden/aws/network.tf specifically: its own
-// subnets declare `availability_zone = local.az_a`, a locals reference, and
-// ingest/parse.go's own ParsedResource.Attributes only captures literal values with
-// no external references (its own documented scope) — so this attribute is
-// legitimately absent from every golden AWS subnet's RawAttributes, not a bug in this
-// exporter or in ingest.
-//
-// Fallback, used here because it is the ONLY place this fact already exists anywhere
-// in this codebase: core/findings_builder.go's own zoneKillFinding calls hardcode the
-// real AZ name directly into each Finding's Title ("AZ loss: eu-west-1a public
-// subnet") — there is no other derivation of it anywhere today. Parsed via a strict,
-// documented convention ("AZ loss: <az> ..."), not a loose guess: this function
-// fails clearly if the Title doesn't match rather than extracting something that
-// merely looks plausible. A real fix — resolving locals.az_a in ingest so
-// RawAttributes carries a genuine derived value — is separate, future ingest-parser
-// work, not attempted here as a side effect of building an exporter.
+// findingAvailabilityZone resolves a zone-kill Finding's own affected AZ: the
+// availability_zone of the first subnet the finding names. When the design does not state
+// one there, the finding's Title is read by its documented convention ("AZ loss: <az>",
+// core/findings_builder.go), and anything else is an error rather than a guess.
 func findingAvailabilityZone(finding core.Finding, ir *core.IR) (string, error) {
 	if len(finding.Dimensions.AffectedComponents) == 0 {
 		return "", fmt.Errorf("exporters: finding %s has no AffectedComponents to resolve an availability zone from", finding.ID)
@@ -220,17 +204,18 @@ func findingAvailabilityZone(finding core.Finding, ir *core.IR) (string, error) 
 		return "", fmt.Errorf("exporters: finding %s's affected component %s was not found in the IR", finding.ID, killedID)
 	}
 
-	if az, ok := killedNode.RawAttributes["availability_zone"].(string); ok && az != "" {
+	// Only a subnet speaks for the zone. A database can state a zone of its own, and a finding about a zone that is
+	// not known may name one first.
+	if az, ok := killedNode.RawAttributes["availability_zone"].(string); ok && az != "" && killedNode.Type == core.NodeTypeNetworkBoundary {
 		return az, nil
 	}
 
 	const prefix = "AZ loss: "
 	if !strings.HasPrefix(finding.Title, prefix) {
-		return "", fmt.Errorf("exporters: node %s has no stated availability_zone attribute, and finding %s's Title %q does not match the fallback convention %q — cannot derive a real target without guessing", killedID, finding.ID, finding.Title, prefix+"<az> ...")
+		return "", fmt.Errorf("exporters: node %s has no stated availability_zone attribute, and finding %s's Title %q does not match the fallback convention %q — cannot derive a real target without guessing", killedID, finding.ID, finding.Title, prefix+"<az>")
 	}
-	rest := strings.TrimPrefix(finding.Title, prefix)
-	az, _, found := strings.Cut(rest, " ")
-	if !found || az == "" {
+	az, _, _ := strings.Cut(strings.TrimPrefix(finding.Title, prefix), " ")
+	if az == "" {
 		return "", fmt.Errorf("exporters: finding %s's Title %q matched the %q prefix but no AZ token followed it", finding.ID, finding.Title, prefix)
 	}
 	return az, nil

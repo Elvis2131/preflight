@@ -1,0 +1,97 @@
+# AWS IoT Device Defender: audits the settings of an IoT fleet and watches how devices behave. The devices send their
+# reports to AWS IoT Core. It has no address of its own for programs to call: its API is part of the AWS IoT API.
+id: aws_service:iot-device-defender
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/iot-device-defender/latest/devguide/what-is-device-defender.html
+      quote: Use AWS IoT Device Defender, a security and monitoring service, to audit the configuration of your devices, monitor connected devices, and mitigate security risks.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions:
+      - The caller needs permission to run audits or to change security profiles.
+    sources:
+      - url: https://docs.aws.amazon.com/iot/latest/apireference/API_StartOnDemandAuditTask.html
+        quote: Starts an on-demand Device Defender audit.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: fleet_audit
+    summary: Device Defender checks the policies, certificates and settings of your devices in IoT Core.
+    to: [aws_service:iot-core]
+    from: [aws_service:iot-core]
+    covers_ends_because: The policies and certificates of devices are kept in AWS IoT Core.
+    purpose: [log_or_export, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on the audit checks you want.
+    sources:
+      - url: https://docs.aws.amazon.com/iot-device-defender/latest/devguide/device-defender-audit.html
+        quote: An AWS IoT Device Defender audit looks at account- and device-related settings and policies to ensure security measures are in place.
+        checked: 2026-12-25
+
+  - mechanism: findings_to_topic
+    summary: Device Defender publishes what an audit or a security profile found to an SNS topic.
+    to: [aws_sns_topic]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the topic, and give Device Defender permission to publish to it.
+    sources:
+      - url: https://docs.aws.amazon.com/iot-device-defender/latest/devguide/dd-mitigation-actions.html
+        quote: All audit checks support publishing the audit findings to Amazon SNS so you can take custom actions in response to the notification.
+        checked: 2026-12-25
+
+  - mechanism: metrics_to_topic
+    summary: Device Defender publishes the metrics of your devices to an MQTT topic.
+    to: [aws_service:iot-core]
+    covers_ends_because: MQTT topics are part of AWS IoT Core, the message broker.
+    purpose: [log_or_export, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add the topic to the security profile. An IoT rule can pass the metrics on.
+      - AWS closed the Detect feature to new customers on August 31, 2026.
+    sources:
+      - url: https://docs.aws.amazon.com/iot-device-defender/latest/devguide/dd-detect-metrics-export.html
+        quote: With metrics export, you can export cloud-side, device-side, or custom metrics from AWS IoT Device Defender and publish them to an MQTT topic that you configure.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/iot-device-defender/latest/devguide/dd-detect-availability-change.html
+        quote: The AWS IoT Device Defender detect feature will no longer be available to new customers starting August 31, 2026.
+        checked: 2026-12-25
+
+  - mechanism: behaviour_alarms
+    summary: Device Defender reports unusual behaviour of devices as CloudWatch metrics.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a security profile that says what normal behaviour is.
+      - AWS closed the Detect feature to new customers on August 31, 2026.
+    sources:
+      - url: https://docs.aws.amazon.com/iot-device-defender/latest/devguide/device-defender-detect.html
+        quote: AWS IoT Device Defender Detect uses these security profiles to detect anomalies and send alarms through Amazon CloudWatch metrics and Amazon Simple Notification Service notifications.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/iot-device-defender/latest/devguide/device-defender-detect.html
+        quote: The AWS IoT Device Defender detect feature is no longer available to new customers.
+        checked: 2026-12-25
+
+  - mechanism: findings_to_security_hub
+    summary: Device Defender sends its findings to Security Hub.
+    to: [aws_service:security-hub]
+    purpose: [event, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on Security Hub CSPM, and accept the findings of Device Defender there.
+    sources:
+      - url: https://docs.aws.amazon.com/iot-device-defender/latest/devguide/securityhub-integration.html
+        quote: With the AWS IoT Device Defender integration with Security Hub CSPM, you can send findings from AWS IoT Device Defender to Security Hub CSPM.
+        checked: 2026-12-25
