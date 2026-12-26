@@ -38,9 +38,9 @@ export function LiveJourneysSection({ journeys, ready, busy, report, stale, erro
               <li key={j.id}><label><input type="checkbox" data-testid={`live-journey-pick-${j.id}`} checked={picked.has(j.id)} onChange={() => toggle(j.id)} /> {j.name || j.id}</label></li>
             ))}
           </ul>
-          <fieldset style={{ border: "none", padding: 0, margin: "6px 0", display: "grid", gap: 4, fontSize: 12 }}>
+          <fieldset style={{ border: "none", padding: 0, margin: "8px 0", display: "grid", gap: 8, fontSize: 12 }}>
             <legend style={{ padding: 0 }}>The request sent to your app</legend>
-            <span style={{ display: "flex", gap: 6 }}>
+            <span style={{ display: "flex", gap: 8 }}>
               <select aria-label="Method" data-testid="live-request-method" value={form.method} onChange={(e) => setForm({ ...form, method: e.target.value })}>{METHODS.map((m) => <option key={m}>{m}</option>)}</select>
               <input aria-label="Path" data-testid="live-request-path" value={form.path} onChange={(e) => setForm({ ...form, path: e.target.value })} style={{ flex: 1 }} />
               <input aria-label="Port inside the container" data-testid="live-request-port" value={form.port} onChange={(e) => setForm({ ...form, port: e.target.value })} style={{ width: 64 }} />
@@ -72,7 +72,7 @@ export function LiveJourneysSection({ journeys, ready, busy, report, stale, erro
             <tbody>
               {j.hops.map((h, i) => (
                 <tr key={i} data-testid="live-hop" data-verdict={h.verdict} data-live={h.live.status} style={{ borderTop: "1px solid var(--line)", background: h.verdict === "mismatch" ? "var(--warning-bg, transparent)" : undefined }}>
-                  <td><button className="link-button" onClick={() => onJumpToNode(h.to)}>{h.from} → {h.to}</button></td>
+                  <td>{h.from} → {h.to}<br /><button className="quiet-action" aria-label={`Show ${h.to} on the drawing`} onClick={() => onJumpToNode(h.to)}>Show</button></td>
                   <td data-testid="live-hop-static">{staticLabel(h)}</td>
                   <td data-testid="live-hop-live">
                     {HOP_STATUS_LABEL[h.live.status]}{h.live.measuredMs !== undefined && <span> · {timing(h.live.measuredMs)} <em>({j.timingLabel})</em></span>}

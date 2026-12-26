@@ -1,8 +1,8 @@
-import { BaseEdge, EdgeLabelRenderer, getSmoothStepPath, MarkerType, type Edge, type EdgeProps } from "@xyflow/react";
+import { BaseEdge, EdgeLabelRenderer, MarkerType, type Edge, type EdgeProps } from "@xyflow/react";
 import type { DesignTestResponse } from "./api";
 import { AnswerMark } from "./AnswerMark";
 import { connectionWords, type ConnectionTone, type ConnectionWords } from "./connectionWords";
-import { ARROW_RADIUS } from "./arrowLabels";
+import { answerLines, routeOr } from "./drawnArrows";
 import type { CanvasEdgeData } from "./types";
 
 type Tested = CanvasEdgeData & { tested?: { words: ConnectionWords; accepted?: boolean; selected: boolean } };
@@ -16,11 +16,9 @@ const NOT_TESTED: ConnectionWords = { text: "Not part of the test", tone: "neutr
 // An arrow after a test: the colour, the mark and the words of the server's answer for it. The meaning it was drawn
 // with is not shown here, so that the two are never mixed up.
 export function TestedEdge(props: EdgeProps<Edge<Tested>>) {
-  const [path, middleX, middleY] = getSmoothStepPath({ ...props, borderRadius: ARROW_RADIUS });
-  const { x, y } = props.data!.labelAt ?? { x: middleX, y: middleY };
+  const { path, wordsAt: { x, y } } = routeOr(props.data!.route, props);
   const { words, accepted, selected } = props.data!.tested!;
-  // "Makes sense. Network not checked" and an accepted warning take two lines.
-  const lines = words.text.split(/(?<=\.) | (?=\()/);
+  const lines = answerLines(words.text);
   return <>
     {selected && <path d={path} className="tested-halo" />}
     <BaseEdge id={props.id} path={path} markerEnd={props.markerEnd} style={props.style} interactionWidth={24} />

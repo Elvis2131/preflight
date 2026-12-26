@@ -7,10 +7,11 @@ import { Details } from "./Details";
 import { connectionReason, headline, journeyReason, journeyWords, lookupNote, openerIsMissing, pathName, pathReason, pathReplay, portIsMissing, portText, serverText, stopOf, WORST_FIRST, worstFirst } from "./designTest";
 import { FLOW_CHECK_JOURNEY_ID, parsePort } from "./flowTrace";
 import { ComponentLoads, Latency } from "./JourneyPanel";
+import { PageLink } from "./PageLink";
 import { DESIGN_CHANGED, plainDate } from "./simulationLabels";
 import { SettingSelect } from "./SettingSelect";
 import { CapacityNote } from "./SimulationStatus";
-import { pagesWords } from "./sourcePages";
+import { pagesWords, pageWords } from "./sourcePages";
 import type { DesignTest, TestFailure } from "./useDesignTest";
 import type { WorkloadField } from "./workloadModel";
 import type { DeclaredJourney } from "./workloadTypes";
@@ -71,8 +72,8 @@ function Failure({ failed, onTest, onOpenWorkload, onDraw, names, onOpenSettings
     <strong>{failed.refused ? "This design could not be tested" : "Couldn't check just now"}</strong>
     <p>{failed.message}</p>
     {failed.problems && <ul>{failed.problems.map((p, i) => <li key={i}>{p.text}
-      {names(p.id) !== p.id && <button className="link-button" onClick={() => onOpenSettings(p.id)}>Settings of {names(p.id)}</button>}</li>)}</ul>}
-    <div className="test-actions">
+      {names(p.id) !== p.id && <SettingsOf name={names(p.id)} onOpen={() => onOpenSettings(p.id)} />}</li>)}</ul>}
+    <div className="button-row">
       {failed.refused === "workload" ? <button onClick={() => onOpenWorkload(failed.field ?? "name")}>Open Workload</button>
         : failed.refused ? <button onClick={onDraw}>Go to the drawing</button> : <button onClick={onTest}>Retry</button>}
     </div>
@@ -109,7 +110,7 @@ function Results({ test, ...p }: Omit<TestResultsProps, "test"> & { test: Design
         {r.not_checked_as_traffic.map((a) => <li key={a.edge_id} data-testid={`not-traffic-${a.edge_id}`} ref={p.picked && p.selectedEdge === a.edge_id ? bringIntoView : undefined}>
           <strong>{p.names(a.from)} → {p.names(a.to)}</strong>
           <p>{serverText(a.reason, p.names)}</p>
-          <button className="link-button" onClick={() => p.onOpenConnection(a.edge_id)}>Open connection</button>
+          <button className="quiet-action" onClick={() => p.onOpenConnection(a.edge_id)}>Open connection</button>
         </li>)}
       </ul>
     </section>}
@@ -131,7 +132,7 @@ function NotAssessed({ assessment: a, onOpenWorkload, onDraw }: { assessment: De
   return <section className="test-missing" data-testid="test-not-assessed">
     <strong>The connections are checked. To see what breaks, this design needs more:</strong>
     {a.guidance.length ? <ul>{a.guidance.map((g) => <li key={g}>{g}</li>)}</ul> : <p>{a.reason}</p>}
-    <div className="test-actions">
+    <div className="button-row">
       {drawing && <button onClick={onDraw}>Go to the drawing</button>}
       {field && <button onClick={() => onOpenWorkload(field)}>Open Workload</button>}
     </div>
@@ -149,7 +150,7 @@ function ConnectionRow({ c, names, typeName, shownEdges, selectedEdge, picked, o
   const drawn = c.accepted ? undefined : drawnAnswer(c.edge_id);
   const settings = [...c.check?.missing_settings ?? [], ...c.port?.missing_settings ?? []];
   return <li ref={row} className="test-row" data-open={open} data-testid={`connection-${c.edge_id}`} data-status={c.status}>
-    <button className="test-row-head" aria-expanded={open} aria-controls={body} onClick={() => onSelectEdge(open ? null : c.edge_id)}>
+    <button className="test-row-head row-action" aria-expanded={open} aria-controls={body} onClick={() => onSelectEdge(open ? null : c.edge_id)}>
       <span className="test-row-name">{names(c.from)} → {names(c.to)}</span>
       <Answer words={words} accepted={!!c.accepted} />
       <span className="test-row-why">{why}</span>
@@ -168,20 +169,21 @@ function ConnectionRow({ c, names, typeName, shownEdges, selectedEdge, picked, o
       {!!c.check?.conditions?.length && <Block title="What it needs"><ul>{c.check.conditions.map((t) => <li key={t}>{serverText(t, names)}</li>)}</ul></Block>}
       {c.check?.hint && (c.check.verdict === "possible" ? <details className="other-uses"><summary>Other uses of this arrow</summary><p>{serverText(c.check.hint, names)}</p></details>
         : <p className="test-note">{serverText(c.check.hint, names)}</p>)}
-      <Sources c={c} />
       {!shownEdges.has(c.edge_id) && <p className="test-note">This connection is part of the network settings, so the canvas has no arrow for it.</p>}
-      {words.tone !== "ok" && <div className="test-actions">
-        {[...new Set([c.from, c.to])].filter((id) => names(id) !== id).map((id) => <button key={id} onClick={() => onOpenSettings(id)}>Settings of {names(id)}</button>)}
-      </div>}
-      <div className="test-actions">
-        {shownEdges.has(c.edge_id) && <button onClick={() => onOpenConnection(c.edge_id)}>Open connection</button>}
-        {type && <span className="test-note">Drawn as “{type}”</span>}
+      {type && <p className="test-note">Drawn as “{type}”.</p>}
+      <div className="button-row">
+        {words.tone !== "ok" && [...new Set([c.from, c.to])].filter((id) => names(id) !== id).map((id) => <SettingsOf key={id} name={names(id)} onOpen={() => onOpenSettings(id)} />)}
+        {shownEdges.has(c.edge_id) && <button className="quiet-action" onClick={() => onOpenConnection(c.edge_id)}>Open connection</button>}
+        {drawn && <Accepting answer={drawn} {...accepting} onChanged={() => row.current?.querySelector("button")?.focus()} />}
+        <Sources c={c} />
+        <Details value={c} />
       </div>
-      {drawn && <Accepting answer={drawn} {...accepting} onChanged={() => row.current?.querySelector("button")?.focus()} />}
-      <Details value={c} />
     </div>}
   </li>;
 }
+
+// The name of a service can be longer than the panel is wide. The title has all of it.
+const SettingsOf = ({ name, onOpen }: { name: string; onOpen: () => void }) => <button className="quiet-action" title={`Settings of ${name}`} onClick={onOpen}>Settings of {name}</button>;
 
 const settingOf = (c: CheckedConnection, m: MissingSetting) => m.end === "source" ? c.from : c.to;
 
@@ -212,8 +214,8 @@ function Sources({ c }: { c: CheckedConnection }) {
   if (evidence.length === 0) return null;
   return <details className="test-sources"><summary>{pagesWords(evidence)}</summary>
     <ul>{evidence.map((e) => <li key={e.url + e.quote}>
-      <a href={e.url} target="_blank" rel="noreferrer">{e.url.replace(/^https:\/\/(docs\.)?/, "").replace(/\.html$/, "")}</a>
-      <q>{e.quote}</q><span className="test-note">Checked {plainDate(e.checked)}</span>
+      <q>{e.quote}</q>
+      <div className="button-row test-note"><PageLink href={e.url}>{pageWords(e.url)}</PageLink>Checked {plainDate(e.checked)}</div>
     </li>)}</ul></details>;
 }
 
@@ -234,11 +236,11 @@ function Paths({ r, names, onFollow }: { r: DesignTestResponse } & Omit<TestResu
           <strong>{name}</strong>
           <Answer words={connectionWords(path.status, accepted?.accepted_by)} accepted={!!accepted} />
           {reason && <p>{reason}</p>}
-          {!!flow.Hops?.length && <button className="link-button" aria-label={`Follow ${name}`} onClick={() => onFollow({ id: FLOW_CHECK_JOURNEY_ID, name, nodes: path.nodes, flow })}>Follow</button>}
+          {!!flow.Hops?.length && <button className="quiet-action" aria-label={`Follow ${name}`} onClick={() => onFollow({ id: FLOW_CHECK_JOURNEY_ID, name, nodes: path.nodes, flow })}>Follow</button>}
         </li>;
       })}
     </ul>
-    {r.paths.length > paths.length && <button className="link-button" onClick={() => setAll(true)}>Show all {r.paths.length} paths</button>}
+    {r.paths.length > paths.length && <button className="quiet-action" onClick={() => setAll(true)}>Show all {r.paths.length} paths</button>}
     {r.paths_truncated && <p className="test-note" data-testid="paths-truncated">{serverText(r.paths_truncated.reason, names)}</p>}
   </section>;
 }
@@ -274,14 +276,14 @@ function Described({ test, journeys, names, onFollow, onOpenWorkload, onTest }: 
           <strong>{name}</strong>
           <div className="test-journey-answer"><Answer words={note ? connectionWords("could_not_check") : journeyWords(flow)} />{reason && <p>{reason}</p>}</div>
           <p className="test-note">{nodes.map(stepName).join(" → ")}</p>
-          <div className="test-actions">
-            {!!flow.Hops?.length && <button className="link-button" aria-label={`Follow ${name}`} data-testid="follow-traffic" data-journey={flow.JourneyID} onClick={() => onFollow({ id, name, nodes, flow: fallback ? { ...flow, JourneyID: id } : flow })}>Follow</button>}
+          <div className="button-row">
+            {!!flow.Hops?.length && <button className="quiet-action" aria-label={`Follow ${name}`} data-testid="follow-traffic" data-journey={flow.JourneyID} onClick={() => onFollow({ id, name, nodes, flow: fallback ? { ...flow, JourneyID: id } : flow })}>Follow</button>}
+            <details className="test-more"><summary>Steps and response time</summary>
+              <StepAnswers flow={flow} names={names} rest={rest} />
+              {latency && <Latency result={latency} labelForNode={names} />}
+              <Details value={flow} />
+            </details>
           </div>
-          <details className="test-more"><summary>Steps and response time</summary>
-            <StepAnswers flow={flow} names={names} rest={rest} />
-            {latency && <Latency result={latency} labelForNode={names} />}
-            <Details value={flow} />
-          </details>
         </li>;
       })}
     </ul>

@@ -13,7 +13,7 @@ export function ThemeToggle() {
   }, [dark]);
 
   return (
-    <button className="theme-toggle" onClick={() => setDark((value) => !value)}
+    <button className="theme-toggle icon-action quiet-action" onClick={() => setDark((value) => !value)}
       aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
       aria-pressed={dark} title={dark ? "Switch to light mode" : "Switch to dark mode"}>
       <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

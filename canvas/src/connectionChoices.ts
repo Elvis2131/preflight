@@ -39,13 +39,16 @@ export const GENERAL_TRAFFIC = "Traffic in general";
 export const EVERY_MEANING: OfferedMeaning[] = [
   { edge_type: "routes_to" },
   ...(Object.keys(PURPOSES) as ConnectionPurpose[]).map((purpose) => ({ edge_type: "routes_to" as const, purpose })),
-  { edge_type: "depends_on" }, { edge_type: "contained_in" }, { edge_type: "authenticates_via" },
+  { edge_type: "depends_on" }, { edge_type: "authenticates_via" },
 ];
 
 export const meaningKey = ({ edge_type, purpose }: ArrowMeaning) => purpose ? `${edge_type}:${purpose}` : edge_type;
 
 // The label on the arrow: what it is for when that is stated, else its type.
 export const arrowLabel = (type: EdgeType, purpose?: ConnectionPurpose) => purpose ? PURPOSES[purpose] ?? purpose : EDGE_TYPE_LABELS[type];
+
+// An arrow says already that data flows. Its words are only worth showing all the time when they say more than that.
+export const saysMore = (type: EdgeType, purpose?: ConnectionPurpose) => !carriesTraffic(type) || (purpose !== undefined && purpose !== "request");
 
 const carriesTraffic = (type: EdgeType) => type === "routes_to" || type === "reads/writes";
 
@@ -81,8 +84,10 @@ const drawnAs = ({ edge_type, purpose }: ArrowMeaning) => purpose ? `${EDGE_TYPE
 export function connectionChoices(options: OfferedMeaning[], names: { source: string; target: string; opener?: ConnectionOpener }, current?: ArrowMeaning): ConnectionChoices {
   const out: ConnectionChoices = { suggested: [], others: [], sameAgain: [] };
   const own = current && meaningKey(current);
+  // Being inside something is where a part lies on the drawing, and no kind of arrow.
+  const kinds = options.filter((o) => o.edge_type !== "contained_in" || meaningKey(o) === own);
   // An arrow can have a meaning the server does not offer. It stays visible until somebody changes it.
-  const offered = own && !options.some((o) => meaningKey(o) === own) ? [...options, { edge_type: current.edge_type, purpose: current.purpose }] : options;
+  const offered = own && !kinds.some((o) => meaningKey(o) === own) ? [...kinds, { edge_type: current.edge_type, purpose: current.purpose }] : kinds;
   const seen = new Set<string>();
   const ownWords = current && sameWords(current);
   for (const option of offered) {
@@ -96,7 +101,7 @@ export function connectionChoices(options: OfferedMeaning[], names: { source: st
 }
 
 // inTwoSteps is what a new arrow offers at once, and what waits under "More types": everything else when the server
-// recommends some, else being inside the other service and signing in through it, unless the server puts those first.
+// recommends some, else signing in through the other service, unless the server puts that first.
 // Anything can depend on anything, so that one stays.
 export function inTwoSteps({ suggested, others, sameAgain }: ConnectionChoices): { first: ConnectionChoice[]; more: ConnectionChoice[] } {
   if (suggested.length > 0) return { first: suggested, more: [...others, ...sameAgain] };

@@ -10,11 +10,14 @@ import (
 	"preflight/core"
 )
 
-// Listing is what a cloud's directory says about a service besides its name. It is for people: no answer about a design
-// rests on it, so core is not handed any of it.
+// Listing is what a cloud's folder says about a service for people and for the drawing. No answer about a design rests
+// on it, so core is not handed any of it.
 type Listing struct {
 	AlsoCalled   []string
 	Availability *Availability // nil unless the provider has said something
+	// OutsideNetwork is why the service is in no subnet of a design, whatever its settings. Empty means that nothing is
+	// known, not that it is in one.
+	OutsideNetwork []core.ConnectionEvidence
 }
 
 // Availability is what the provider says about a service that it has ended, will end or has closed to new customers.
@@ -95,13 +98,16 @@ func (b *serviceBuilder) inWords(day string) string {
 	return t.Format("January 2, 2006")
 }
 
-// listings gives what the directory says, without anything whose words are no longer on their page.
+// listings gives what the folder says, without anything whose words are no longer on their page.
 func (b *serviceBuilder) listings() map[string]Listing {
 	out := make(map[string]Listing, len(b.directory))
 	for id, i := range b.directory {
 		l := Listing{AlsoCalled: i.AlsoCalled, Availability: b.available[id]}
 		if l.Availability != nil && b.gone(l.Availability.Sources) {
 			l.Availability = nil
+		}
+		if outside := b.outside[id]; !b.gone(outside) {
+			l.OutsideNetwork = outside
 		}
 		out[id] = l
 	}

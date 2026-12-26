@@ -13,7 +13,8 @@ const document = async () => {
 };
 const positions = async () => page.locator(".react-flow__node-golden").evaluateAll((els) => Object.fromEntries(els.map((el) => [el.getAttribute("data-id"), el.style.transform])));
 await loadTemplate(page, "simple-aws-network");
-check("the simple design opens as four services and their internet client", await page.locator(".react-flow__node-golden").count() === 5);
+const boxes = page.locator(".react-flow__node-golden:has(.network-box)"), cards = page.locator(".react-flow__node-golden:not(:has(.network-box))");
+check("the simple design opens as four services and their internet client, in a VPC with six subnets", await cards.count() === 5 && await boxes.count() === 7, `${await cards.count()} cards, ${await boxes.count()} boxes`);
 check("the client has a distinct DNS lookup connection to Route 53", await page.locator('.react-flow__edge[data-id="traffic-display:dns-lookup"]').count() === 1 && (await page.locator('.arrow-label[data-edge="traffic-display:dns-lookup"]').textContent()).includes("DNS lookup") && await page.locator('.react-flow__edge[data-id="traffic-display:https-request"]').count() === 1 && (await page.locator('.arrow-label[data-edge="traffic-display:https-request"]').textContent()).includes("HTTPS request"));
 check("the loaded template is identified in the toolbar", (await page.getByTestId("loaded-template").innerText()).includes("Simple AWS network"));
 const simple = await document();

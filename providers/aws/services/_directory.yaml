@@ -842,7 +842,8 @@ identities:
     also_called: [Virtual Private Cloud]
     role: network_part
   - id: aws_vpc_endpoint
-    name: AWS PrivateLink
+    name: VPC endpoint
+    also_called: [AWS PrivateLink]
     role: network_part
   - id: aws_vpc_peering_connection
     name: VPC peering

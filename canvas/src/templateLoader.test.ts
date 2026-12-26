@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 import type { Template } from "./api";
 import { templateToCanvasState } from "./templateLoader";
 import { serialize } from "./serialize";
-import { reevaluate, AUTO_EDGE_PREFIX } from "./containment";
 import { workloadToFormValue, buildWorkload } from "./WorkloadForm";
 
 // A small template with one single-parent container edge (subnet -> vpc), one
@@ -89,23 +88,8 @@ describe("templateToCanvasState (PC-108)", () => {
     expect(serialized).not.toHaveProperty("service_x");
   });
 
-  it("only an edge geometry owns gets the auto id; a two-parent node and a non-container parent keep theirs", () => {
-    const ids = edges.map((e) => e.id);
-    expect(ids).toContain(AUTO_EDGE_PREFIX + "sa");
-    expect(ids).toContain(AUTO_EDGE_PREFIX + "sb");
-    expect(ids).toContain("e3");
-    expect(ids).toContain("e4");
-    expect(ids).toContain("e5");
-  });
-
-  it("re-evaluating after load never adds a second parent to a hand-kept node, and keeps the auto ones", () => {
-    const again = reevaluate(nodes, edges, nodes.map((n) => n.id));
-    const parents = (es: typeof edges, id: string) =>
-      es.filter((e) => e.source === id && e.data?.edgeType === "contained_in").map((e) => e.target).sort();
-    expect(parents(again, "db")).toEqual(["grp"]); // placed via its group, not directly in a subnet or the VPC
-    expect(parents(again, "lb")).toEqual(["sa", "sb"]); // spans two subnets, untouched
-    expect(parents(again, "sa")).toEqual(["vpc"]);
-    expect(parents(again, "sb")).toEqual(["vpc"]);
+  it("every edge keeps the id and the words it has in the document", () => {
+    expect(serialize(nodes, edges)).toEqual(t.canvas);
   });
 });
 

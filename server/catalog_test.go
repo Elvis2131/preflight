@@ -449,3 +449,36 @@ func TestCatalogHandlers_SayWhichServicesAreEnding(t *testing.T) {
 		t.Errorf("the old name does not find the renamed service: %+v", e)
 	}
 }
+
+// Which services AWS runs outside the design's network, so that the canvas never has a list of its own.
+func TestCatalogHandlers_SayWhatLiesOutsideTheNetwork(t *testing.T) {
+	rec := httptest.NewRecorder()
+	server.ListServiceCatalogHandler()(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	var entries []server.ServiceCatalogEntry
+	if err := json.Unmarshal(rec.Body.Bytes(), &entries); err != nil {
+		t.Fatal(err)
+	}
+	outside := map[string]bool{}
+	for _, e := range entries {
+		if len(e.OutsideNetwork) == 0 {
+			continue
+		}
+		outside[e.ResourceType] = true
+		for _, s := range e.OutsideNetwork {
+			if !strings.HasPrefix(s.URL, "https://docs.aws.amazon.com/") || s.Quote == "" || s.Checked == "" {
+				t.Errorf("%s: %+v is no source", e.ResourceType, s)
+			}
+		}
+	}
+	for _, id := range []string{"aws_s3_bucket", "aws_dynamodb_table", "aws_dynamodb_global_table", "aws_sqs_queue", "aws_cloudfront_distribution", "aws_route53_record", "aws_route53_zone", "aws_api_gateway_rest_api"} {
+		if !outside[id] {
+			t.Errorf("%s: the catalogue does not say that it lies outside the network", id)
+		}
+	}
+	// A function and a search domain can be in subnets or not, so nothing is said about them.
+	for _, id := range []string{"aws_db_instance", "aws_lb", "aws_instance", "aws_lambda_function", "aws_opensearch_domain", "aws_subnet", "aws_nat_gateway"} {
+		if outside[id] {
+			t.Errorf("%s: the catalogue says that it cannot be in a subnet", id)
+		}
+	}
+}

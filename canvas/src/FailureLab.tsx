@@ -166,17 +166,17 @@ export function FailureLab({
       <div className="lab-card">
         <strong>Scenario ({faults.length} fault{faults.length === 1 ? "" : "s"})</strong>
         {faults.length === 0 && <p className="lab-note">No faults yet.</p>}
-        <ul data-testid="scenario-faults">
+        <ul className="lab-list lab-faults" data-testid="scenario-faults">
           {faults.map((f, i) => (
             <li key={i}>
-              {describeFault(f, labelForNode)}{" "}
-              <button onClick={() => setFaults((fs) => fs.filter((_, j) => j !== i))} aria-label={`Remove: ${describeFault(f, labelForNode)}`}>
+              <span>{describeFault(f, labelForNode)}</span>
+              <button className="icon-action quiet-action" onClick={() => setFaults((fs) => fs.filter((_, j) => j !== i))} aria-label={`Remove: ${describeFault(f, labelForNode)}`}>
                 ×
               </button>
             </li>
           ))}
         </ul>
-        <button onClick={() => onRun(faults)} disabled={busy || faults.length === 0} data-testid="run-scenario">
+        <button className="primary-action" onClick={() => onRun(faults)} disabled={busy || faults.length === 0} data-testid="run-scenario">
           {busy ? "Running…" : "Run scenario"}
         </button>
         <div className="lab-save">
@@ -196,13 +196,14 @@ export function FailureLab({
             <li key={sc.name}>
               <strong>{sc.name}</strong>
               <div className="lab-note">{sc.faults.map((f) => describeFault(f, labelForNode)).join(" + ")}</div>
-              <button aria-label={`Edit ${sc.name}`} onClick={() => setFaults(sc.faults)}>
-                Edit
-              </button>{" "}
-              <button aria-label={`Run ${sc.name}`} disabled={busy} onClick={() => onRun(sc.faults)}>
+              <div className="button-row">
+              <button className="quiet-action" aria-label={`Run ${sc.name}`} disabled={busy} onClick={() => onRun(sc.faults)}>
                 Run
-              </button>{" "}
-              <button
+              </button>
+              <button className="quiet-action" aria-label={`Edit ${sc.name}`} onClick={() => setFaults(sc.faults)}>
+                Edit
+              </button>
+              <button className="quiet-action danger-action"
                 aria-label={`Delete ${sc.name}`}
                 onClick={() => {
                   deleteScenario(sessionID, sc.name).then(refresh).catch((e) => setError(e instanceof Error ? e.message : String(e)));
@@ -210,6 +211,7 @@ export function FailureLab({
               >
                 Delete
               </button>
+              </div>
             </li>
           ))}
         </ul>

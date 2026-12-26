@@ -43,7 +43,7 @@ export function K6SettingsSection() {
         <p data-testid="k6-image-note" className="setting-help" style={{ color: show && hint ? "var(--danger-ink)" : undefined }}>
           {show && hint ? hint : `A fixed tag or digest. The default is ${view?.defaultImage ?? "the pinned image"}.`}
         </p>
-        <div className="settings-inline-actions">
+        <div className="button-row">
           <button type="button" data-testid="k6-save" onClick={() => void save(image)} disabled={busy || !dirty}>Save image</button>
           <button type="button" data-testid="k6-test" onClick={() => void test()} disabled={busy || dirty}>{busy ? "Working…" : "Test image (pulls it if needed)"}</button>
           {view && !view.isDefault && <button type="button" data-testid="k6-reset" onClick={() => void save("")} disabled={busy}>Use the default</button>}
@@ -104,7 +104,7 @@ export function LLMSettingsSection() {
         <p data-testid="llm-note" className="setting-help" style={{ color: show && hint ? "var(--danger-ink)" : undefined }}>
           {show && hint ? hint : "The key itself is never entered here: set it under that name in the environment of the AI service (reasond). For a remote address the name must start with " + KEY_ENV_PREFIX + "."}
         </p>
-        <div className="settings-inline-actions">
+        <div className="button-row">
           <button type="button" data-testid="llm-save" onClick={() => void save(form)} disabled={busy || !dirty}>Save endpoint</button>
           <button type="button" data-testid="llm-test" onClick={() => void test()} disabled={busy || dirty}>{busy ? "Working…" : "Test the saved endpoint"}</button>
           {view && view.settings.baseUrl && <button type="button" data-testid="llm-reset" onClick={() => void save({ baseUrl: "", model: "", keyEnv: "" })} disabled={busy}>Use the default</button>}

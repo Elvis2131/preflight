@@ -89,7 +89,7 @@ describe("test results", () => {
   it("offer to accept a warning, and only a warning", () => {
     const drawn = (verdict: ConnectionVerdict, over: Partial<DerivedConnection> = {}): DerivedConnection => ({ edge_id: "e", from: "a", to: "b", finding_id: "f", check: { verdict, reason: "", provenance }, ...over });
     const row = (c: CheckedConnection, d?: DerivedConnection) => text({ test: tested(answer("problems_found", [c])), selectedEdge: c.edge_id, drawnAnswer: () => d });
-    expect(row(noWay, drawn("no_documented_path"))).toContain("Open connection|Drawn as “Reads / writes data”|Accept this warning…");
+    expect(row(noWay, drawn("no_documented_path"))).toContain("Drawn as “Reads / writes data”.|Settings of Orders database|Settings of Orders table|Open connection|Accept this warning…|AWS pages (1)");
     expect(row(noWay)).not.toContain("Accept this warning");
     expect(row(connection("not_supported"), drawn("not_supported"))).not.toContain("Accept this warning");
     const accepted = { accepted_by: "Ada", finding_id: "f", accepted_at: "2026-12-25T10:00:00Z", reason: "Ours.", against_version: 1 };

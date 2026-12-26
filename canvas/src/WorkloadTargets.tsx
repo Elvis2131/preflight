@@ -56,7 +56,7 @@ export function WorkloadTargets({ value, onChange }: Props) {
         <ul className="workload-list">
           {others.map(({ row, index }) => <li key={index}>
             <span><strong>{row.id}</strong>{row.value} · {row.priority === "hard" ? "must have" : "nice to have"}</span>
-            <button aria-label={`Remove ${row.id}`} onClick={() => update({ requirementRows: value.requirementRows.filter((_, i) => i !== index) })}>Remove</button>
+            <button className="quiet-action" aria-label={`Remove ${row.id}`} onClick={() => update({ requirementRows: value.requirementRows.filter((_, i) => i !== index) })}>Remove</button>
           </li>)}
         </ul>
       </section>}
@@ -170,10 +170,10 @@ function RegionField({ regions, onChange }: { regions: string[]; onChange: (regi
                   </optgroup>)}
                   <option value={OTHER}>Type another region…</option>
                 </select>}
-            {rows.length > 1 && <button className="workload-icon" aria-label={region ? `Remove region ${region}` : "Cancel adding a region"} onClick={() => (region ? set(i, "") : setAdding(false))}>×</button>}
+            {rows.length > 1 && <button className="icon-action quiet-action" aria-label={region ? `Remove region ${region}` : "Cancel adding a region"} onClick={() => (region ? set(i, "") : setAdding(false))}>×</button>}
           </div>;
         })}
-        {regions.length > 0 && !adding && <button className="workload-link" onClick={() => setAdding(true)}>+ Another region</button>}
+        {regions.length > 0 && !adding && <button className="quiet-action" onClick={() => setAdding(true)}>+ Another region</button>}
       </>}
     </Field>
   );

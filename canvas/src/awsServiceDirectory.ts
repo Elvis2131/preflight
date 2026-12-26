@@ -1775,7 +1775,7 @@ export const AWS_DIRECTORY_SERVICES: AWSDirectoryService[] = [
   {
     "resource_type": "aws_vpc_endpoint",
     "node_type": "network_boundary",
-    "display_name": "AWS PrivateLink",
+    "display_name": "VPC endpoint",
     "category": "Infrastructure",
     "documentation_url": "https://docs.aws.amazon.com/"
   },

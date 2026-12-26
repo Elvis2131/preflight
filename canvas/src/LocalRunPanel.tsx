@@ -47,7 +47,7 @@ export function LocalRunPanel({ view, error, onBuild, onCancel, onStop, onClose,
           {t.notices.map((n, i) => <p key={i} className="local-run-notice" data-testid="local-run-notice">{n}</p>)}
         </>
       )}
-      <div className="local-run-actions">
+      <div className="button-row">
         <button className="primary-action" data-testid="local-run-build" onClick={onBuild} disabled={busy || (view ? !view.runnerAvailable : false)}>
           {t?.hasEnvironment ? "Rebuild locally" : "Build locally"}
         </button>
@@ -66,7 +66,7 @@ function StepRow({ step, openByDefault, onJumpToNode }: { step: TimelineStep; op
   const timing = stepTiming(step);
   return (
     <li data-testid={`local-step-${step.id}`} data-status={step.status} className={`local-step local-step-${step.status}`}>
-      <button className="local-step-head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+      <button className="local-step-head row-action" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <span className="local-step-state">{STEP_STATE_LABEL[step.status]}</span>
         <span className="local-step-label">{step.label}</span>
         {step.progress && step.progress.total > 0 && <span className="local-step-progress">{step.progress.done}/{step.progress.total}</span>}
@@ -90,7 +90,7 @@ function StepRow({ step, openByDefault, onJumpToNode }: { step: TimelineStep; op
 function Failure({ f, onJumpToNode }: { f: StepFailure; onJumpToNode: (id: string) => void }) {
   return (
     <div className="local-failure" data-testid="local-failure" data-code={f.code}>
-      {f.nodeId && <button className="link-button" data-testid="local-failure-jump" onClick={() => onJumpToNode(f.nodeId!)}>Show the service</button>}
+      {f.nodeId && <button className="quiet-action" data-testid="local-failure-jump" onClick={() => onJumpToNode(f.nodeId!)}>Show the service</button>}
       {f.explanation && <p data-testid="local-failure-explanation">{f.explanation}</p>}
       {f.fix && <p data-testid="local-failure-fix"><strong>What to do:</strong> {f.fix}</p>}
       {f.aiPending && <p data-testid="local-failure-ai-pending">Asking for a second opinion…</p>}

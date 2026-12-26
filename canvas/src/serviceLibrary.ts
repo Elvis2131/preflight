@@ -16,3 +16,16 @@ export function matchesSearch(service: LibraryEntry, query: string): boolean {
   return [labelForService(service.resource_type), service.display_name, service.category, service.resource_type, kind, ...service.also_called ?? []]
     .some((text) => text?.toLowerCase().includes(query));
 }
+
+// How well a service fits what was typed, the best first: it is called that, its name begins with it or has it, or only
+// its kind or its Terraform name does.
+export function fitOf(service: LibraryEntry, query: string): number {
+  if (!query) return 0;
+  const names = [labelForService(service.resource_type), service.display_name, ...service.also_called ?? []].flatMap((n) => n ? [n.toLowerCase().replace(/^(amazon|aws) /, "")] : []);
+  const typed = query.replace(/^(amazon|aws) /, "");
+  return names.includes(typed) ? 0 : names.some((n) => n.startsWith(typed)) ? 1 : names.some((n) => n.includes(typed)) ? 2 : 3;
+}
+
+export function bestFirst<T extends LibraryEntry>(services: T[], query: string): T[] {
+  return [...services].sort((a, b) => fitOf(a, query) - fitOf(b, query));
+}

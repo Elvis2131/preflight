@@ -1,105 +1,89 @@
 digraph preflight {
   rankdir=LR;
+  compound=true;
   node [shape=box, fontname="Helvetica", fontsize=10];
   edge [fontname="Helvetica", fontsize=9];
-  "aws_db_instance.payments" [label="aws_db_instance.payments\nmanaged_database"];
-  "aws_db_subnet_group.payments" [label="aws_db_subnet_group.payments\nnetwork_boundary"];
   "aws_eip.nat_a" [label="aws_eip.nat_a\nnetwork_boundary"];
   "aws_eip.nat_b" [label="aws_eip.nat_b\nnetwork_boundary"];
   "aws_eip.nat_c" [label="aws_eip.nat_c\nnetwork_boundary"];
-  "aws_eks_cluster.payments" [label="aws_eks_cluster.payments\ncontainer_workload"];
-  "aws_elasticache_replication_group.payments" [label="aws_elasticache_replication_group.payments\ncache"];
-  "aws_elasticache_subnet_group.payments" [label="aws_elasticache_subnet_group.payments\nnetwork_boundary"];
   "aws_iam_role.eks_cluster" [label="aws_iam_role.eks_cluster\nidentity"];
   "aws_iam_role.eks_node" [label="aws_iam_role.eks_node\nidentity"];
   "aws_iam_role.payments_app" [label="aws_iam_role.payments_app\nidentity"];
-  "aws_internet_gateway.payments" [label="aws_internet_gateway.payments\nnetwork_boundary"];
-  "aws_lb.payments" [label="aws_lb.payments\nload_balancer"];
-  "aws_nat_gateway.nat_a" [label="aws_nat_gateway.nat_a\nnetwork_boundary"];
-  "aws_nat_gateway.nat_b" [label="aws_nat_gateway.nat_b\nnetwork_boundary"];
-  "aws_nat_gateway.nat_c" [label="aws_nat_gateway.nat_c\nnetwork_boundary"];
   "aws_route53_record.api" [label="aws_route53_record.api\ndns"];
-  "aws_route_table.private_a" [label="aws_route_table.private_a\nnetwork_boundary"];
-  "aws_route_table.private_b" [label="aws_route_table.private_b\nnetwork_boundary"];
-  "aws_route_table.private_c" [label="aws_route_table.private_c\nnetwork_boundary"];
-  "aws_route_table.public" [label="aws_route_table.public\nnetwork_boundary"];
-  "aws_security_group.alb" [label="aws_security_group.alb\nnetwork_boundary"];
-  "aws_security_group.cache" [label="aws_security_group.cache\nnetwork_boundary"];
-  "aws_security_group.database" [label="aws_security_group.database\nnetwork_boundary"];
-  "aws_security_group.workload" [label="aws_security_group.workload\nnetwork_boundary"];
   "aws_sqs_queue.settlement" [label="aws_sqs_queue.settlement\nqueue/stream"];
   "aws_sqs_queue.settlement_dlq" [label="aws_sqs_queue.settlement_dlq\nqueue/stream"];
-  "aws_subnet.data_a" [label="aws_subnet.data_a\nnetwork_boundary"];
-  "aws_subnet.data_b" [label="aws_subnet.data_b\nnetwork_boundary"];
-  "aws_subnet.data_c" [label="aws_subnet.data_c\nnetwork_boundary"];
-  "aws_subnet.private_a" [label="aws_subnet.private_a\nnetwork_boundary"];
-  "aws_subnet.private_b" [label="aws_subnet.private_b\nnetwork_boundary"];
-  "aws_subnet.private_c" [label="aws_subnet.private_c\nnetwork_boundary"];
-  "aws_subnet.public_a" [label="aws_subnet.public_a\nnetwork_boundary"];
-  "aws_subnet.public_b" [label="aws_subnet.public_b\nnetwork_boundary"];
-  "aws_subnet.public_c" [label="aws_subnet.public_c\nnetwork_boundary"];
-  "aws_vpc.payments" [label="aws_vpc.payments\nnetwork_boundary"];
+  subgraph "cluster_aws_vpc.payments" {
+    graph [label="aws_vpc.payments\lnetwork_boundary\l", labeljust=l, fontname="Helvetica", fontsize=10, color="#94a3b8"];
+    "aws_vpc.payments" [label="", shape=point, style=invis];
+    subgraph "cluster_aws_db_subnet_group.payments" {
+      graph [label="aws_db_subnet_group.payments\lnetwork_boundary\lin aws_subnet.data_a, aws_subnet.data_b, aws_subnet.data_c\l", labeljust=l, fontname="Helvetica", fontsize=10, color="#94a3b8"];
+      "aws_db_subnet_group.payments" [label="", shape=point, style=invis];
+      "aws_db_instance.payments" [label="aws_db_instance.payments\nmanaged_database"];
+    }
+    "aws_eks_cluster.payments" [label="aws_eks_cluster.payments\ncontainer_workload\nin aws_subnet.private_a, aws_subnet.private_b, aws_subnet.private_c"];
+    subgraph "cluster_aws_elasticache_subnet_group.payments" {
+      graph [label="aws_elasticache_subnet_group.payments\lnetwork_boundary\lin aws_subnet.data_a, aws_subnet.data_b, aws_subnet.data_c\l", labeljust=l, fontname="Helvetica", fontsize=10, color="#94a3b8"];
+      "aws_elasticache_subnet_group.payments" [label="", shape=point, style=invis];
+      "aws_elasticache_replication_group.payments" [label="aws_elasticache_replication_group.payments\ncache"];
+    }
+    "aws_internet_gateway.payments" [label="aws_internet_gateway.payments\nnetwork_boundary"];
+    "aws_lb.payments" [label="aws_lb.payments\nload_balancer\nin aws_subnet.public_a, aws_subnet.public_b, aws_subnet.public_c"];
+    "aws_route_table.private_a" [label="aws_route_table.private_a\nnetwork_boundary"];
+    "aws_route_table.private_b" [label="aws_route_table.private_b\nnetwork_boundary"];
+    "aws_route_table.private_c" [label="aws_route_table.private_c\nnetwork_boundary"];
+    "aws_route_table.public" [label="aws_route_table.public\nnetwork_boundary"];
+    "aws_security_group.alb" [label="aws_security_group.alb\nnetwork_boundary"];
+    "aws_security_group.cache" [label="aws_security_group.cache\nnetwork_boundary"];
+    "aws_security_group.database" [label="aws_security_group.database\nnetwork_boundary"];
+    "aws_security_group.workload" [label="aws_security_group.workload\nnetwork_boundary"];
+    "aws_subnet.data_a" [label="aws_subnet.data_a\nnetwork_boundary"];
+    "aws_subnet.data_b" [label="aws_subnet.data_b\nnetwork_boundary"];
+    "aws_subnet.data_c" [label="aws_subnet.data_c\nnetwork_boundary"];
+    "aws_subnet.private_a" [label="aws_subnet.private_a\nnetwork_boundary"];
+    "aws_subnet.private_b" [label="aws_subnet.private_b\nnetwork_boundary"];
+    "aws_subnet.private_c" [label="aws_subnet.private_c\nnetwork_boundary"];
+    subgraph "cluster_aws_subnet.public_a" {
+      graph [label="aws_subnet.public_a\lnetwork_boundary\l", labeljust=l, fontname="Helvetica", fontsize=10, color="#94a3b8"];
+      "aws_subnet.public_a" [label="", shape=point, style=invis];
+      "aws_nat_gateway.nat_a" [label="aws_nat_gateway.nat_a\nnetwork_boundary"];
+    }
+    subgraph "cluster_aws_subnet.public_b" {
+      graph [label="aws_subnet.public_b\lnetwork_boundary\l", labeljust=l, fontname="Helvetica", fontsize=10, color="#94a3b8"];
+      "aws_subnet.public_b" [label="", shape=point, style=invis];
+      "aws_nat_gateway.nat_b" [label="aws_nat_gateway.nat_b\nnetwork_boundary"];
+    }
+    subgraph "cluster_aws_subnet.public_c" {
+      graph [label="aws_subnet.public_c\lnetwork_boundary\l", labeljust=l, fontname="Helvetica", fontsize=10, color="#94a3b8"];
+      "aws_subnet.public_c" [label="", shape=point, style=invis];
+      "aws_nat_gateway.nat_c" [label="aws_nat_gateway.nat_c\nnetwork_boundary"];
+    }
+  }
   "aws_wafv2_web_acl.payments" [label="aws_wafv2_web_acl.payments\nnetwork_boundary"];
-  "aws_db_instance.payments" -> "aws_db_subnet_group.payments" [label="contained_in"];
   "aws_db_instance.payments" -> "aws_security_group.database" [label="depends_on"];
-  "aws_db_subnet_group.payments" -> "aws_subnet.data_a" [label="contained_in"];
-  "aws_db_subnet_group.payments" -> "aws_subnet.data_b" [label="contained_in"];
-  "aws_db_subnet_group.payments" -> "aws_subnet.data_c" [label="contained_in"];
   "aws_eks_cluster.payments" -> "aws_iam_role.eks_cluster" [label="depends_on"];
   "aws_eks_cluster.payments" -> "aws_security_group.workload" [label="depends_on"];
-  "aws_eks_cluster.payments" -> "aws_subnet.private_a" [label="contained_in"];
-  "aws_eks_cluster.payments" -> "aws_subnet.private_b" [label="contained_in"];
-  "aws_eks_cluster.payments" -> "aws_subnet.private_c" [label="contained_in"];
-  "aws_elasticache_replication_group.payments" -> "aws_elasticache_subnet_group.payments" [label="contained_in"];
   "aws_elasticache_replication_group.payments" -> "aws_security_group.cache" [label="depends_on"];
-  "aws_elasticache_subnet_group.payments" -> "aws_subnet.data_a" [label="contained_in"];
-  "aws_elasticache_subnet_group.payments" -> "aws_subnet.data_b" [label="contained_in"];
-  "aws_elasticache_subnet_group.payments" -> "aws_subnet.data_c" [label="contained_in"];
-  "aws_internet_gateway.payments" -> "aws_vpc.payments" [label="contained_in"];
   "aws_lb.payments" -> "aws_security_group.alb" [label="depends_on"];
-  "aws_lb.payments" -> "aws_subnet.public_a" [label="contained_in"];
-  "aws_lb.payments" -> "aws_subnet.public_b" [label="contained_in"];
-  "aws_lb.payments" -> "aws_subnet.public_c" [label="contained_in"];
   "aws_lb.payments" -> "aws_wafv2_web_acl.payments" [label="depends_on"];
   "aws_nat_gateway.nat_a" -> "aws_eip.nat_a" [label="depends_on"];
   "aws_nat_gateway.nat_a" -> "aws_internet_gateway.payments" [label="depends_on"];
-  "aws_nat_gateway.nat_a" -> "aws_subnet.public_a" [label="contained_in"];
   "aws_nat_gateway.nat_b" -> "aws_eip.nat_b" [label="depends_on"];
   "aws_nat_gateway.nat_b" -> "aws_internet_gateway.payments" [label="depends_on"];
-  "aws_nat_gateway.nat_b" -> "aws_subnet.public_b" [label="contained_in"];
   "aws_nat_gateway.nat_c" -> "aws_eip.nat_c" [label="depends_on"];
   "aws_nat_gateway.nat_c" -> "aws_internet_gateway.payments" [label="depends_on"];
-  "aws_nat_gateway.nat_c" -> "aws_subnet.public_c" [label="contained_in"];
   "aws_route53_record.api" -> "aws_lb.payments" [label="depends_on"];
   "aws_route_table.private_a" -> "aws_nat_gateway.nat_a" [label="routes_to"];
-  "aws_route_table.private_a" -> "aws_vpc.payments" [label="contained_in"];
   "aws_route_table.private_b" -> "aws_nat_gateway.nat_b" [label="routes_to"];
-  "aws_route_table.private_b" -> "aws_vpc.payments" [label="contained_in"];
   "aws_route_table.private_c" -> "aws_nat_gateway.nat_c" [label="routes_to"];
-  "aws_route_table.private_c" -> "aws_vpc.payments" [label="contained_in"];
   "aws_route_table.public" -> "aws_internet_gateway.payments" [label="routes_to"];
-  "aws_route_table.public" -> "aws_vpc.payments" [label="contained_in"];
   "aws_security_group.alb" -> "aws_security_group.workload" [label="depends_on"];
-  "aws_security_group.alb" -> "aws_vpc.payments" [label="contained_in"];
   "aws_security_group.cache" -> "aws_security_group.workload" [label="depends_on"];
-  "aws_security_group.cache" -> "aws_vpc.payments" [label="contained_in"];
   "aws_security_group.database" -> "aws_security_group.workload" [label="depends_on"];
-  "aws_security_group.database" -> "aws_vpc.payments" [label="contained_in"];
-  "aws_security_group.workload" -> "aws_vpc.payments" [label="contained_in"];
   "aws_sqs_queue.settlement" -> "aws_sqs_queue.settlement_dlq" [label="depends_on"];
-  "aws_subnet.data_a" -> "aws_vpc.payments" [label="contained_in"];
-  "aws_subnet.data_b" -> "aws_vpc.payments" [label="contained_in"];
-  "aws_subnet.data_c" -> "aws_vpc.payments" [label="contained_in"];
   "aws_subnet.private_a" -> "aws_route_table.private_a" [label="depends_on"];
-  "aws_subnet.private_a" -> "aws_vpc.payments" [label="contained_in"];
   "aws_subnet.private_b" -> "aws_route_table.private_b" [label="depends_on"];
-  "aws_subnet.private_b" -> "aws_vpc.payments" [label="contained_in"];
   "aws_subnet.private_c" -> "aws_route_table.private_c" [label="depends_on"];
-  "aws_subnet.private_c" -> "aws_vpc.payments" [label="contained_in"];
-  "aws_subnet.public_a" -> "aws_route_table.public" [label="depends_on"];
-  "aws_subnet.public_a" -> "aws_vpc.payments" [label="contained_in"];
-  "aws_subnet.public_b" -> "aws_route_table.public" [label="depends_on"];
-  "aws_subnet.public_b" -> "aws_vpc.payments" [label="contained_in"];
-  "aws_subnet.public_c" -> "aws_route_table.public" [label="depends_on"];
-  "aws_subnet.public_c" -> "aws_vpc.payments" [label="contained_in"];
+  "aws_subnet.public_a" -> "aws_route_table.public" [label="depends_on", ltail="cluster_aws_subnet.public_a"];
+  "aws_subnet.public_b" -> "aws_route_table.public" [label="depends_on", ltail="cluster_aws_subnet.public_b"];
+  "aws_subnet.public_c" -> "aws_route_table.public" [label="depends_on", ltail="cluster_aws_subnet.public_c"];
 }

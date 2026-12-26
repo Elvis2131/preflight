@@ -31,7 +31,8 @@ import (
 func RenderDOT(ir *IR) string { return RenderDrawing(ir, nil) }
 
 // RenderDrawing is RenderDOT with the names of the parts (NamesOfParts) in place of their ids. A part keeps its id as the
-// identifier in the DOT source, and one without a name is labelled with it.
+// identifier in the DOT source, and one without a name is labelled with it. What is inside a part is drawn inside it
+// (boxesOf), so being inside is never an arrow.
 func RenderDrawing(ir *IR, names map[string]string) string {
 	nodes := make([]Node, len(ir.Nodes))
 	copy(nodes, ir.Nodes)
@@ -49,34 +50,71 @@ func RenderDrawing(ir *IR, names map[string]string) string {
 		return edges[i].ID < edges[j].ID
 	})
 
+	boxes := boxesOf(ir, names)
 	var b strings.Builder
 	b.WriteString("digraph preflight {\n")
 	b.WriteString("  rankdir=LR;\n")
+	b.WriteString("  compound=true;\n") // an arrow can end at a box
 	b.WriteString("  node [shape=box, fontname=\"Helvetica\", fontsize=10];\n")
 	b.WriteString("  edge [fontname=\"Helvetica\", fontsize=9];\n")
 
+	byID := make(map[string]Node, len(nodes))
 	for _, n := range nodes {
-		// Graphviz reads "&amp;" in a label as "&". A person who typed it meant what it says.
-		label := dotEscape(strings.ReplaceAll(cmp.Or(names[n.ID], n.ID), "&", "&amp;")) + "\\n" + dotEscape(string(n.Type))
-		style := ""
-		if n.Resolution == ResolutionUnresolved {
-			style = ", style=dashed, color=\"#b91c1c\""
+		byID[n.ID] = n
+	}
+	var draw func(n Node, indent string)
+	draw = func(n Node, indent string) {
+		lines, style := append([]string{dotText(cmp.Or(names[n.ID], n.ID)), dotEscape(string(n.Type))}, boxes.place(n.ID)...), dotStyle(n.Resolution)
+		if len(boxes.holds[n.ID]) == 0 {
+			fmt.Fprintf(&b, "%s%s [label=%s%s];\n", indent, dotQuoteID(n.ID), dotQuote(strings.Join(lines, `\n`)), style)
+			return
 		}
-		fmt.Fprintf(&b, "  %s [label=%s%s];\n", dotQuoteID(n.ID), dotQuote(label), style)
+		fmt.Fprintf(&b, "%ssubgraph %s {\n", indent, dotQuoteID(boxID(n.ID)))
+		fmt.Fprintf(&b, "%s  graph [label=%s, labeljust=l, fontname=\"Helvetica\", fontsize=10%s];\n", indent, dotQuote(strings.Join(lines, `\l`)+`\l`), cmp.Or(style, ", color=\"#94a3b8\""))
+		// Graphviz has no arrows between boxes, so the box also has a point that they lead to.
+		fmt.Fprintf(&b, "%s  %s [label=\"\", shape=point, style=invis];\n", indent, dotQuoteID(n.ID))
+		for _, id := range boxes.holds[n.ID] {
+			draw(byID[id], indent+"  ")
+		}
+		b.WriteString(indent + "}\n")
+	}
+	for _, n := range nodes {
+		if boxes.in[n.ID] == "" {
+			draw(n, "  ")
+		}
 	}
 
 	for _, e := range edges {
-		style := ""
-		if e.Resolution == ResolutionUnresolved {
-			style = ", style=dashed, color=\"#b91c1c\""
+		if e.Type == EdgeTypeContainedIn {
+			continue // drawn by the boxes
 		}
-		fmt.Fprintf(&b, "  %s -> %s [label=%s%s];\n",
-			dotQuoteID(e.From), dotQuoteID(e.To), dotQuote(dotEscape(string(e.Type))), style)
+		ends := ""
+		if len(boxes.holds[e.From]) > 0 && !boxes.inside(e.To, e.From) {
+			ends += ", ltail=" + dotQuoteID(boxID(e.From))
+		}
+		if len(boxes.holds[e.To]) > 0 && !boxes.inside(e.From, e.To) {
+			ends += ", lhead=" + dotQuoteID(boxID(e.To))
+		}
+		fmt.Fprintf(&b, "  %s -> %s [label=%s%s%s];\n",
+			dotQuoteID(e.From), dotQuoteID(e.To), dotQuote(dotEscape(string(e.Type))), ends, dotStyle(e.Resolution))
 	}
 
 	b.WriteString("}\n")
 	return b.String()
 }
+
+// boxID names the box of a part. Graphviz draws a subgraph as a box when its name begins with "cluster".
+func boxID(id string) string { return "cluster_" + id }
+
+func dotStyle(r ResolutionState) string {
+	if r == ResolutionUnresolved {
+		return ", style=dashed, color=\"#b91c1c\""
+	}
+	return ""
+}
+
+// dotText is a name in a label. Graphviz reads "&amp;" there as "&". A person who typed it meant what it says.
+func dotText(name string) string { return dotEscape(strings.ReplaceAll(name, "&", "&amp;")) }
 
 // dotQuoteID renders a node identifier as a DOT-safe quoted ID literal — node IDs are
 // real-world strings (Terraform addresses like "aws_db_instance.payments", or canvas

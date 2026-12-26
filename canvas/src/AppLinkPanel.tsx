@@ -68,7 +68,7 @@ export function AppLinkPanel({
       )}
 
       {editable && !editing && (
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+        <div className="button-row" style={{ marginTop: 8 }}>
           <button onClick={() => start(link?.source.kind ?? "local")}>{link ? "Edit link" : "Link local folder"}</button>
           {!link && <button onClick={() => start("github")}>Link GitHub repo</button>}
           {link && <button onClick={() => onChange(undefined)}>Unlink</button>}
@@ -77,7 +77,7 @@ export function AppLinkPanel({
 
       {editable && editing && draft && (
         <form onSubmit={(e) => { e.preventDefault(); save(); }} noValidate data-testid="app-link-form">
-          <div role="group" aria-label="Source" style={{ display: "flex", gap: 6 }}>
+          <div role="group" aria-label="Source" className="button-row">
             {(["local", "github"] as const).map((k) => (
               <button type="button" key={k} aria-pressed={draft.source.kind === k} onClick={() => draft.source.kind !== k && setDraft({ ...emptyLink(k), dockerfile: draft.dockerfile, context: draft.context })}>
                 {k === "local" ? "Local folder" : "GitHub"}
@@ -119,7 +119,7 @@ export function AppLinkPanel({
             onChange={(e) => patch({ context: e.target.value })} />
           {showErrors && errors.context && <p id="app-link-context-err" style={errorStyle}>{errors.context}</p>}
 
-          <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
+          <div className="button-row" style={{ marginTop: 10 }}>
             <button type="submit" className="primary-action">Link app</button>
             <button type="button" onClick={cancel}>Cancel</button>
           </div>

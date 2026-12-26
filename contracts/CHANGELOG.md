@@ -10,6 +10,22 @@ Each generated `contracts/*.schema.json` carries its own version in `x-schema-ve
 stamped by `cmd/gen-contracts` — check that field against this file, not the other way
 around, since a schema file is regenerated output, not hand-edited.
 
+## No schema change — 2026-12-26 (what is inside a box is drawn inside it; which services are in no subnet)
+
+The document the canvas sends is the same. Being inside a VPC or a subnet still travels as `contained_in` edges; the canvas makes
+them from where a service lies, and does not show them as lines.
+
+**The picture in `graph` changes** (an assessment, a stored version and the report in JSON, HTML and PDF). A part is drawn inside
+the VPC or subnet it is in, and `contained_in` is no arrow any more. A part in several boxes is drawn in the one that holds them
+all and says which they are. The picture is made when it is asked for, so versions stored before have the new one too.
+
+The answer of `GET /catalog/services` is not one of the frozen schemas. A service there may now carry `outside_network`: the pages
+that show that the provider runs it outside the design's network, so that it is in no subnet. Without it nothing is claimed. No
+answer about a design rests on it. The sentences that name an `aws_vpc_endpoint` now say "VPC endpoint". They said "AWS PrivateLink",
+which is now in its `also_called`, because a gateway endpoint does not use PrivateLink.
+
+**Migration**: a reader that took `contained_in` out of the picture should read it from the edges of the design.
+
 
 ## No schema change — 2026-12-25 (where a name leads is not traffic; a rule about your own code stays in its cloud)
 

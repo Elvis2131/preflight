@@ -60,7 +60,7 @@ export function CodeAnalysisPanel({ sessionID, canvas }: { sessionID: string; ca
               <div data-testid="code-hypothesis-cites">Where: {h.citations.map(citationText).join(", ")}</div>
               <div data-testid="code-hypothesis-check"><strong>How to check:</strong> {h.checkDetail}</div>
               {h.result && <div data-testid="code-hypothesis-result"><strong>Local test:</strong> {h.result.detail}</div>}
-              <details data-testid="code-hypothesis-test">
+              <details data-testid="code-hypothesis-test" style={{ marginTop: 6 }}>
                 <summary>Test it on my machine</summary>
                 {h.checkKind.startsWith("fault:") && <FaultTester sessionID={sessionID} apps={[]} hypothesis={h} onDone={() => void refresh()} />}
                 {h.checkKind.startsWith("load_test:") && <LoadTester sessionID={sessionID} apps={[]} hypothesis={h} onDone={() => void refresh()} />}

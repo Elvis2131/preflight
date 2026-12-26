@@ -47,6 +47,9 @@ type ServiceCatalogEntry struct {
 	// Availability is what the provider says about a service that it has ended, will end or has closed to new customers.
 	// It is information: no answer about a design changes with it.
 	Availability *ServiceAvailability `json:"availability,omitempty"`
+	// OutsideNetwork is the pages that show the provider runs this service outside the design's network, so that it is in
+	// no subnet. It is for the drawing. Absent when nothing is known about that.
+	OutsideNetwork []core.ConnectionEvidence `json:"outside_network,omitempty"`
 }
 
 // ServiceAvailability is that in words, which stay true on any day.
@@ -184,7 +187,7 @@ func ListServiceCatalogHandler() http.HandlerFunc {
 			entries := ListServiceCatalog(registry, catalogue)
 			for i := range entries {
 				e, listing := &entries[i], listings[entries[i].ResourceType]
-				e.AlsoCalled = listing.AlsoCalled
+				e.AlsoCalled, e.OutsideNetwork = listing.AlsoCalled, listing.OutsideNetwork
 				if a := listing.Availability; a != nil {
 					e.Availability = &ServiceAvailability{EndedOn: a.EndedOn, Summary: a.Summary, Note: a.Note, Sources: a.Sources}
 				}
@@ -255,7 +258,8 @@ func catalogServicesAPI() map[string]any {
 		"summary": "Every service a design can name, and how much Preflight knows about it",
 		"description": "coverage is listed (only the name), reviewed (what it can connect to is written down, with sources) or simulated (faults can be applied to it). A simulated service is not always a reviewed one: connections_reviewed says whether questions about its connections can be answered. " +
 			"settings are the design choices that change those answers, to be stated in a component's service_settings, or in its sizing when sizing_field is set. " +
-			"availability is there for a service that the provider has ended, will end or has closed to new customers, with the pages that say so. It changes no other answer.",
+			"availability is there for a service that the provider has ended, will end or has closed to new customers, with the pages that say so. It changes no other answer. " +
+			"outside_network is there for a service that the provider runs outside the design's network, so that it is in no subnet, with the pages that show it. Without it nothing is claimed.",
 		"responses": map[string]any{"200": jsonAnswer("The services, sorted by resource_type", map[string]any{"type": "array", "items": reflectSchema(ServiceCatalogEntry{})})},
 	}}
 }

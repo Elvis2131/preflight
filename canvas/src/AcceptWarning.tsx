@@ -44,7 +44,7 @@ function AcceptWarning({ findingID, onAccept, onOpenWorkload }: Omit<AcceptingAc
     }
   };
 
-  if (!open) return <div className="connection-accept"><button onClick={() => setOpen(true)}>Accept this warning…</button></div>;
+  if (!open) return <button className="quiet-action" onClick={() => setOpen(true)}>Accept this warning…</button>;
   return <form className="connection-accept" data-testid="accept-warning" onSubmit={(e) => { e.preventDefault(); void accept(problem?.kind === "test_first"); }}>
     <strong>Accept this warning</strong>
     <p>The warning stays on the drawing with your name and reason.</p>
@@ -53,9 +53,9 @@ function AcceptWarning({ findingID, onAccept, onOpenWorkload }: Omit<AcceptingAc
     <label>Accept until (optional)<input type="date" value={until} onChange={(e) => setUntil(e.target.value)} /></label>
     {problem && <div className="connection-accept-problem" role="alert" ref={(element) => element?.scrollIntoView({ block: "center" })}>
       {problem.kind === "test_first" ? <><strong>Test the design first.</strong> A warning is accepted for a tested design, so that it is clear what was accepted.</> : problem.text}
-      {problem.kind === "workload" && <button type="button" onClick={() => onOpenWorkload(problem.field)}>Open Workload</button>}
+      {problem.kind === "workload" && <div className="button-row"><button type="button" onClick={() => onOpenWorkload(problem.field)}>Open Workload</button></div>}
     </div>}
-    <div className="connection-accept-actions">
+    <div className="button-row">
       <button type="submit" className="primary-action" disabled={!ready || busy}>{busy ? "Saving…" : problem?.kind === "test_first" ? "Test the design and accept" : "Accept warning"}</button>
       <button type="button" onClick={() => setOpen(false)}>Cancel</button>
     </div>
@@ -78,6 +78,6 @@ function AcceptedWarning({ accepted, onWithdraw }: { accepted: AcceptedRisk; onW
     <p>“{accepted.reason}”</p>
     <p>{accepted.expires_at ? `Until ${plainDate(accepted.expires_at)}. After that the warning is back.` : "No end date. The warning is back if the connection changes."}</p>
     {problem && <div className="connection-accept-problem" role="alert">{problem}</div>}
-    <div className="connection-accept-actions"><button onClick={() => void withdraw()} disabled={busy}>{busy ? "Withdrawing…" : "Withdraw"}</button></div>
+    <div className="button-row"><button onClick={() => void withdraw()} disabled={busy}>{busy ? "Withdrawing…" : "Withdraw"}</button></div>
   </div>;
 }

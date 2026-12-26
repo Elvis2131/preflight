@@ -65,6 +65,7 @@ type addressesFile struct {
 	NotReviewed   []notReviewed      `yaml:"not_reviewed"`
 	CallsFrom     []callsFrom        `yaml:"calls_from"`
 	MadeByCloud   []madeByCloud      `yaml:"made_by_provider"`
+	Outside       []outsideNetwork   `yaml:"outside_network"`
 }
 
 type endpointNames struct {
@@ -127,6 +128,12 @@ type madeByCloud struct {
 	ID         string   `yaml:"id"`
 	Mechanisms []string `yaml:"mechanisms"`
 	Sources    []source `yaml:"sources"`
+}
+
+// outsideNetwork is about services that are in no subnet of a design, whatever their settings.
+type outsideNetwork struct {
+	Services []string `yaml:"services"`
+	Sources  []source `yaml:"sources"`
 }
 
 type serviceFile struct {

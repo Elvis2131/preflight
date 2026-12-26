@@ -1,126 +1,69 @@
-import type { Node, Edge } from "@xyflow/react";
-import type { CanvasNodeData, CanvasEdgeData } from "./types";
+import type { Node } from "@xyflow/react";
+import type { CanvasNodeData } from "./types";
 
-// containment.ts (PC-105): UI-only geometry for "draw a resource inside a subnet and it
-// IS contained_in that subnet". It decides nothing about validity — whether a placement
-// is allowed is the SERVER's call (core.ValidateCanvasPlacement, error_code
-// invalid_placement); this only turns where the architect dropped a node into the
-// contained_in edge the document will carry, so the picture and the IR cannot disagree.
+// containment.ts: where a part lies on the drawing, and nothing else. It says which of the boxes on the drawing (VPCs
+// and subnets) a part lies in; placement.ts turns that into the contained_in edges of the document. It decides nothing
+// about validity: whether a placement is allowed is the SERVER's call (core.ValidateCanvasPlacement, error_code
+// invalid_placement).
 //
-// Nesting model (mirrors core/canvas.go's CanvasNode doc): Region ⊃ VPC ⊃ AZ ⊃ Subnet ⊃
-// resource is expressed as resource → subnet → VPC contained_in edges plus the subnet's
-// own availability_zone attribute. An AZ is an attribute, not a node, as in Terraform.
+// Only boxes that are DRAWN take anything in. The functions here get the parts on the drawing and never the whole
+// design, so a network that is hidden cannot catch a card that happens to be moved over where it would be.
+//
+// Nesting (mirrors core/canvas.go's CanvasNode doc): resource → subnet → VPC, as contained_in edges, plus the subnet's
+// own availability_zone attribute. An Availability Zone is an attribute, not a node, as in Terraform.
+
+type Part = Node<CanvasNodeData>;
+export interface Rect { x: number; y: number; w: number; h: number }
 
 const RANK: Record<string, number> = { aws_vpc: 1, aws_subnet: 2 };
-const LEAF_RANK = 3;
-const DEFAULT_NACL = "aws_default_network_acl";
 
-// Default drawn size of a container, applied when a node becomes a VPC/subnet.
+// The size of a box when it is dropped. A card and its title fit in a subnet, and two subnets fit in a VPC.
 export const CONTAINER_SIZE: Record<string, { width: number; height: number }> = {
   aws_vpc: { width: 560, height: 380 },
   aws_subnet: { width: 260, height: 190 },
 };
 
-// An auto-created edge is recognisable by id so it can be replaced when the node moves
-// without ever touching a contained_in edge the architect drew by hand (e.g. the second
-// subnet an Application Load Balancer must span).
-export const AUTO_EDGE_PREFIX = "auto-contain-";
+export const CARD_WIDTH = 220;
+// Until a card has been measured. One that an app can be linked to has a line more, and so has one with a long name.
+const cardHeight = ({ data }: Part) => (data.nodeType === "compute" || data.nodeType === "container_workload" ? 128 : 104) + (data.label.length > 24 ? 18 : 0);
 
 export function containerRank(serviceID: string | undefined): number {
   return serviceID ? (RANK[serviceID] ?? 0) : 0;
 }
 
-function rankOf(n: Node<CanvasNodeData>): number {
-  return containerRank(n.data.serviceID) || LEAF_RANK;
-}
-
-function size(n: Node<CanvasNodeData>): { w: number; h: number } {
+export function rectOf(n: Part): Rect {
   const style = (n.style ?? {}) as { width?: number; height?: number };
-  // An explicit style size (a drawn container) wins over React Flow's measured size:
-  // measurement is asynchronous, so right after a node becomes a container `measured`
-  // still holds its old, small size and the container would look 150px wide.
-  return {
-    w: style.width ?? n.measured?.width ?? n.width ?? 150,
-    h: style.height ?? n.measured?.height ?? n.height ?? 60,
-  };
+  // The size a box was drawn with wins over the size React Flow measured, which comes later.
+  return { ...n.position, w: style.width ?? n.measured?.width ?? n.width ?? CARD_WIDTH, h: style.height ?? n.measured?.height ?? n.height ?? cardHeight(n) };
 }
 
-// innermostContainer returns the id of the deepest container whose rectangle holds the
-// centre of `node`. Auto-placement is deliberately conservative: a subnet may be
-// auto-contained by a VPC, and ordinary resources may be auto-contained by a subnet.
-// A resource dropped straight onto a VPC is left unlinked so the user can decide whether
-// to draw a relationship.
-export function innermostContainer(node: Node<CanvasNodeData>, all: Node<CanvasNodeData>[]): string | null {
-  const { w, h } = size(node);
-  const cx = node.position.x + w / 2;
-  const cy = node.position.y + h / 2;
-  const myRank = rankOf(node);
-  let best: { id: string; rank: number; area: number } | null = null;
-  for (const c of all) {
-    const rank = containerRank(c.data.serviceID);
-    if (c.id === node.id || rank === 0 || rank >= myRank) continue;
-    // An ordinary resource is auto-contained by a subnet only; a default network ACL belongs to a
-    // VPC (PC-153), so it is the one leaf a VPC may auto-contain.
-    const allowedRank = node.data.serviceID === DEFAULT_NACL ? RANK.aws_vpc : RANK.aws_subnet;
-    if (myRank === LEAF_RANK && rank !== allowedRank) continue;
-    const cs = size(c);
-    const inside =
-      cx > c.position.x && cx < c.position.x + cs.w && cy > c.position.y && cy < c.position.y + cs.h;
-    if (!inside) continue;
-    const area = cs.w * cs.h;
-    if (!best || rank > best.rank || (rank === best.rank && area < best.area)) {
-      best = { id: c.id, rank, area };
-    }
-  }
-  return best ? best.id : null;
+export const right = (r: Rect) => r.x + r.w;
+export const bottom = (r: Rect) => r.y + r.h;
+export const overlaps = (a: Rect, b: Rect, margin = 0) =>
+  a.x < right(b) + margin && b.x < right(a) + margin && a.y < bottom(b) + margin && b.y < bottom(a) + margin;
+export const holds = (box: Rect, r: Rect) => r.x >= box.x && r.y >= box.y && right(r) <= right(box) && bottom(r) <= bottom(box);
+
+// How much of a part lies on a box, from 0 to 1.
+export function shareOn(part: Rect, box: Rect): number {
+  const w = Math.min(right(part), right(box)) - Math.max(part.x, box.x), h = Math.min(bottom(part), bottom(box)) - Math.max(part.y, box.y);
+  return w > 0 && h > 0 ? (w * h) / (part.w * part.h) : 0;
 }
 
-// withAutoContainment replaces nodeId's auto-created contained_in edge so it points at
-// containerId (or removes it when null). Hand-drawn edges are never touched.
-export function withAutoContainment(
-  edges: Edge<CanvasEdgeData>[],
-  nodeId: string,
-  containerId: string | null,
-): Edge<CanvasEdgeData>[] {
-  const autoId = AUTO_EDGE_PREFIX + nodeId;
-  const kept = edges.filter((e) => e.id !== autoId);
-  if (!containerId) return kept;
-  // A hand-kept contained_in edge to this very container already says it (a template's
-  // multi-subnet node, say) — adding the auto one would duplicate it.
-  if (kept.some((e) => e.source === nodeId && e.target === containerId && e.data?.edgeType === "contained_in")) {
-    return kept;
-  }
-  return [
-    ...kept,
-    {
-      id: autoId,
-      source: nodeId,
-      target: containerId,
-      type: "default",
-      label: "contained_in",
-      data: { edgeType: "contained_in" },
-    },
-  ];
+// THE rule. A part is in every subnet that a third of it or more lies on, and in the one VPC that most of it lies on,
+// from a third as well. A load balancer laid across two subnets is so in both, and a corner that sticks out changes nothing.
+const ENOUGH = 1 / 3 - 1e-9;
+
+export interface Under { subnets: string[]; vpc: string | null }
+export const NOWHERE: Under = { subnets: [], vpc: null };
+
+function under(share: (box: Part) => number, drawn: Part[], self?: string): Under {
+  const on = (rank: number) => drawn.filter((b) => b.id !== self && containerRank(b.data.serviceID) === rank)
+    .map((b) => ({ id: b.id, share: share(b) })).filter((b) => b.share >= ENOUGH).sort((a, b) => b.share - a.share);
+  return { subnets: on(2).map((b) => b.id), vpc: on(1)[0]?.id ?? null };
 }
 
-// reevaluate recomputes the auto containment edge of every node in `ids` from where the
-// nodes currently sit.
-export function reevaluate(
-  nodes: Node<CanvasNodeData>[],
-  edges: Edge<CanvasEdgeData>[],
-  ids: string[],
-): Edge<CanvasEdgeData>[] {
-  let out = edges;
-  for (const id of ids) {
-    const n = nodes.find((x) => x.id === id);
-    if (!n) continue;
-    // A node whose containment is kept by hand (a database placed via its subnet
-    // group, a load balancer spanning two subnets) is the architect's to maintain:
-    // geometry must not bolt a second, direct parent onto it.
-    if (out.some((e) => e.source === id && e.data?.edgeType === "contained_in" && !e.id.startsWith(AUTO_EDGE_PREFIX))) {
-      continue;
-    }
-    out = withAutoContainment(out, id, innermostContainer(n, nodes));
-  }
-  return out;
-}
+export const boxesUnder = (part: Part, drawn: Part[], at: Rect = rectOf(part)): Under => under((b) => shareOn(at, rectOf(b)), drawn, part.id);
+
+// Something new is dropped where the mouse points, and the box under the mouse is the one that is meant.
+export const boxesAt = (p: { x: number; y: number }, drawn: Part[]): Under =>
+  under((b) => holds(rectOf(b), { ...p, w: 0, h: 0 }) ? 1 : 0, drawn);

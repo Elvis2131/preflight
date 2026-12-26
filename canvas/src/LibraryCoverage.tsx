@@ -1,16 +1,14 @@
-import { useId } from "react";
 import type { CloudCoverage } from "./api";
 
 // One line on how much Preflight knows about the services in the library, in the server's numbers.
 export function LibraryCoverage({ coverage, status, onRetry }: { coverage?: CloudCoverage; status: "loading" | "ready" | "failed"; onRetry: () => void }) {
-  const id = useId();
   if (status === "loading" && !coverage) return <p className="library-coverage">Loading…</p>;
   if (status === "failed" || !coverage) return <p className="library-coverage" role="alert">Couldn&apos;t load what Preflight knows about these services. <button onClick={onRetry}>Retry</button></p>;
   return <div className="library-coverage" data-testid="library-coverage">
-    <button className="library-coverage-line" aria-describedby={id}>{coverage.listed} services to draw · connections checked for {coverage.reviewed} · failures and cost for {coverage.simulated}</button>
-    <span role="tooltip" id={id}>
-      You can draw every service. For {coverage.reviewed} of them, each arrow is checked against the AWS documentation. {coverage.simulated} also take part in the traffic, failure and cost tests.
-    </span>
+    <p>{coverage.listed} services to draw · connections checked for {coverage.reviewed} · failures and cost for {coverage.simulated}</p>
+    <details><summary>What this means</summary>
+      <p>You can draw every service. For {coverage.reviewed} of them, each arrow is checked against the AWS documentation. {coverage.simulated} also take part in the traffic, failure and cost tests.</p>
+    </details>
   </div>;
 }
 

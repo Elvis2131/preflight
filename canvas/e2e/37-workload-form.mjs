@@ -47,7 +47,7 @@ const table = await drop("managed_database", "aws_dynamodb_table", 220, 560, "Se
 const entry = await drop("load_balancer", "aws_lb", 480, 120, "Entry");
 await page.locator(".react-flow__pane").click({ position: { x: 12, y: 12 } });
 await page.waitForTimeout(600); // the drawing moves when the settings close
-const handle = (id, side) => page.locator(`.react-flow__node[data-id="${id}"] .react-flow__handle.${side}`).boundingBox();
+const handle = (id, side) => page.locator(`.react-flow__node[data-id="${id}"] .react-flow__handle.${side}`).first().boundingBox();
 const [from, to] = [await handle(rds, "source"), await handle(table, "target")];
 await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
 await page.mouse.down();

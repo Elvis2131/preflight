@@ -105,7 +105,7 @@ function PathCard({ row, index, value, onChange, services, names, isNew, picking
           <strong>{title || "New path"}</strong>
           {row.name.trim() !== "" && <span>{row.name}</span>}
         </div>
-        <button className="workload-icon" aria-label={`Remove traffic path: ${called}`} onClick={onRemove}>×</button>
+        <button className="icon-action quiet-action" aria-label={`Remove traffic path: ${called}`} onClick={onRemove}>×</button>
       </header>
       {gaps.length > 0 && <p className="path-unused" data-testid="path-unused"><span aria-hidden>!</span>Not used yet: needs {inWords(gaps)}.</p>}
 
@@ -188,7 +188,7 @@ function PickBar({ steps, names, notAStep, onInternet, onUndo, onDone }: { steps
   return (
     <div className="path-picking" data-testid="path-picking" ref={bar} tabIndex={-1} role="group" aria-label="Picking a traffic path">
       <p role="status">{notAStep !== null ? `${notAStep} is a setting. Click a service that traffic goes to.` : last === undefined ? "Click services on the drawing, in the order traffic reaches them." : `Step ${steps.length}: ${stepName(last, names)}. Click the next service.`}</p>
-      <div>
+      <div className="button-row">
         {last === undefined && <button onClick={onInternet}>Start at the internet</button>}
         {last !== undefined && <button onClick={onUndo}>Undo last step</button>}
         <button onClick={onDone}>Done</button>

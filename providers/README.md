@@ -553,7 +553,16 @@ made_by_provider:                       # connections (sent_by: service) the clo
     mechanisms: [store_reader]
     sources:
       - {url: https://docs.example.test/worker/store, quote: The reader runs in a network that we manage., checked: 2026-01-15}
+outside_network:                        # services the cloud runs outside your network, whatever their settings
+  - services: [example_store]
+    sources:
+      - {url: https://docs.example.test/store/network, quote: Example Store is not part of any network of yours., checked: 2026-01-15}
 ```
+
+`outside_network` is for the drawing: a service in it that is dropped on a subnet comes to lie beside the network, with
+the reason. No answer about a design rests on it. A service that is in subnets with one setting and not with another
+does not belong here, and about a service that is not here nothing is claimed: it can be placed in a subnet.
+
 ## When a page changes
 
 Every Monday a job (`.github/workflows/service-quotes.yml`) opens every cited page and looks for the quotes and the

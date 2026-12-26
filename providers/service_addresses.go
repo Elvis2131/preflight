@@ -113,6 +113,32 @@ func (b *serviceBuilder) addresses(raw rawServices, records []*core.ServiceRecor
 			r.Connections[i].FromProvider = evidence
 		}
 	}
+	b.outsideNetwork(f.Outside, records, raw.files)
+}
+
+// outsideNetwork reads which services lie outside the design's network. It is for the drawing (Listing).
+func (b *serviceBuilder) outsideNetwork(entries []outsideNetwork, records []*core.ServiceRecord, files []serviceFile) {
+	for _, o := range entries {
+		b.fact = "outside_network " + strings.Join(o.Services, ", ")
+		if len(o.Services) == 0 {
+			b.problem("services is required")
+		}
+		evidence := b.sources(o.Sources)
+		for _, id := range o.Services {
+			if !b.known(id) {
+				continue
+			}
+			if b.outside[id] != nil {
+				b.problem("%s is listed twice", id)
+			}
+			for i, r := range records {
+				if b.owner[id] == &files[i] && slices.ContainsFunc(r.CallsFrom, func(p core.CallerPlace) bool { return p.OwnSubnets }) {
+					b.problem("%s runs in subnets of the design when a setting says so", id)
+				}
+			}
+			b.outside[id] = evidence
+		}
+	}
 }
 
 // onlyAPI reports whether every way to call the service is a call to its API.

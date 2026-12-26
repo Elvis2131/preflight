@@ -1,4 +1,4 @@
-import { open, check, done, mode, tool } from "./lib.mjs";
+import { open, check, done, mode, tool, onArrow } from "./lib.mjs";
 
 const { page, close } = await open();
 async function drop(nodeType, serviceID, x, y) {
@@ -23,7 +23,7 @@ const initial = await read();
 const source = initial.nodes.find((node) => node.service_id === "aws_eks_cluster").id;
 const target = initial.nodes.find((node) => node.service_id === "aws_db_instance").id;
 async function connect(from, to) {
-  const a = await page.locator(`.react-flow__node[data-id="${from}"] .react-flow__handle.source`).boundingBox();
+  const a = await page.locator(`.react-flow__node[data-id="${from}"] .react-flow__handle.source`).first().boundingBox();
   const b = await page.locator(`.react-flow__node[data-id="${to}"] .react-flow__handle.target`).boundingBox();
   await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
   await page.mouse.down();
@@ -62,7 +62,9 @@ await choose("routes_to");
 let doc = await read();
 const original = doc.edges[0];
 check("choosing a type creates exactly one correctly directed connection", doc.edges.length === 1 && original.type === "routes_to" && original.from === source && original.to === target);
-await page.locator(`.arrow-label[data-edge="${original.id}"]`).click();
+// "Routes traffic to" is not written on the arrow, so the line itself is clicked.
+const line = await onArrow(page, original.id);
+await page.mouse.click(line.x, line.y);
 await page.getByRole("dialog").waitFor();
 check("clicking a connector shows its current type", await meaning.inputValue() === "routes_to");
 await change("reads/writes");

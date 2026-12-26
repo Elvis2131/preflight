@@ -127,6 +127,7 @@ type serviceBuilder struct {
 	docsHost  string
 	directory map[string]directoryIdentity
 	available map[string]*Availability
+	outside   map[string][]core.ConnectionEvidence // why a service lies outside the design's network
 	groups    map[string]serviceGroup
 	owner     map[string]*serviceFile // identity -> the file that reviews it
 	usedValue map[string]bool         // file, setting and value named by some when
@@ -153,7 +154,7 @@ func (b *serviceBuilder) problem(format string, args ...any) {
 
 // prepare reads what every record is checked against: the directory, the groups, and who reviews what.
 func (raw rawServices) prepare() *serviceBuilder {
-	b := &serviceBuilder{docsHost: raw.directory.DocsHost, directory: map[string]directoryIdentity{}, available: map[string]*Availability{}, groups: map[string]serviceGroup{},
+	b := &serviceBuilder{docsHost: raw.directory.DocsHost, directory: map[string]directoryIdentity{}, available: map[string]*Availability{}, outside: map[string][]core.ConnectionEvidence{}, groups: map[string]serviceGroup{},
 		owner: map[string]*serviceFile{}, usedValue: map[string]bool{}, usedGroup: map[string]bool{}, lost: map[core.ConnectionEvidence]bool{}}
 	b.readDirectory(raw.directory)
 	b.readGroups(raw.groups)

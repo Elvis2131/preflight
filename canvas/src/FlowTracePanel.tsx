@@ -5,7 +5,9 @@ import { Answer, StepAnswers } from "./AnswerMark";
 import { Details } from "./Details";
 import { connectionWords } from "./connectionWords";
 import { journeyReason, journeyWords, serverText } from "./designTest";
+import { PageLink } from "./PageLink";
 import { DESIGN_CHANGED, namesIn } from "./simulationLabels";
+import { pageWords } from "./sourcePages";
 
 // "Check one path": pick where traffic starts and where it should end, with no journey declared first.
 // The server finds the connections the design draws between the two and gives the verdict; this panel only
@@ -81,7 +83,7 @@ export function FlowTracePanel({ options, busy, designKey, onFindPaths, onCheck,
     <section className="flow-trace" aria-label="Check one path" data-testid="flow-trace-panel">
       <div className="flow-trace-head">
         <h2>Check one path</h2>
-        <button className="traffic-close" aria-label="Close check one path" title="Back to the test results" onClick={onClose}>×</button>
+        <button className="icon-action quiet-action" aria-label="Close check one path" title="Back to the test results" onClick={onClose}>×</button>
       </div>
       <p className="test-note">Pick where traffic starts and ends. Preflight finds the way your drawing gives it and checks each step.</p>
       <div className="flow-trace-ends">
@@ -159,5 +161,5 @@ export function FlowTracePanel({ options, busy, designKey, onFindPaths, onCheck,
 function DefaultPortNote({ hop }: { hop: FlowHop }) {
   const source = hop.default_ports?.find((p) => p.number === hop.suggested_port)?.evidence[0];
   return <span className="flow-trace-hint" data-testid={`flow-default-${hop.to}`}>documented default, change it if yours differs
-    {source && <> (<a href={source.url} target="_blank" rel="noreferrer" title={source.quote}>source</a>)</>}</span>;
+    {source && <> <PageLink href={source.url} title={source.quote}>{pageWords(source.url)}</PageLink></>}</span>;
 }

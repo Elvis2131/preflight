@@ -1,5 +1,6 @@
 import type { ServiceAvailability } from "./api";
 import { Pages } from "./ConnectionPicker";
+import { PageLink } from "./PageLink";
 import { pageWords } from "./sourcePages";
 
 // What AWS says about a service that it has ended, will end or has closed to new customers. The words are the server's.
@@ -9,7 +10,7 @@ export function AvailabilityLine({ availability, id, className = "" }: { availab
   if (!availability) return null;
   return <div className={`service-availability ${className}`} data-testid="service-availability" data-ended={!!availability.ended_on}>
     <span id={id}>{availability.summary}</span>{" "}
-    {availability.sources[0] && <a href={availability.sources[0].url} target="_blank" rel="noreferrer" className="nodrag nopan">{pageWords(availability.sources[0].url)}<span className="visually-hidden"> about this (opens in a new tab)</span> <span aria-hidden>↗</span></a>}
+    {availability.sources[0] && <PageLink href={availability.sources[0].url} about="about this" className="nodrag nopan">{pageWords(availability.sources[0].url)}</PageLink>}
   </div>;
 }
 

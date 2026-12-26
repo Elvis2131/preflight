@@ -96,6 +96,11 @@ export const connect = async (page, from, to) => {
   await page.getByRole("dialog").locator('[data-connection-type="routes_to"]:not([data-purpose])').click();
   await page.getByRole("dialog").waitFor({ state: "detached" });
 };
+// The middle of an arrow's line on the page. A straight line has no width, so it cannot be clicked as an element.
+export const onArrow = (page, id) => page.locator(`.react-flow__edge[data-id="${id}"] .react-flow__edge-path`).evaluate((path) => {
+  const { x, y } = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM());
+  return { x, y };
+});
 // Puts a service in a subnet, or in the subnet group a database has, and gives it a security group, in its own settings.
 export const placeIn = async (page, id, subnet, group) => {
   await select(page, id);

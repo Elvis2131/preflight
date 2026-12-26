@@ -1,8 +1,11 @@
 import { NODE_STATE_LABEL } from "./localRun";
-import { Handle, NodeResizer, Position, type NodeProps, type Node } from "@xyflow/react";
+import { NodeResizer, type NodeProps, type Node } from "@xyflow/react";
 import type { CanvasNodeData } from "./types";
 import { NODE_TYPE_LABELS } from "./goldenVocabulary";
 import { containerRank } from "./containment";
+import { MARK_WORDS, boxTitle } from "./boxTitle";
+import { isConfigurationNode } from "./serviceConfiguration";
+import { ArrowHandles } from "./ArrowHandles";
 import { AwsIcon } from "./AwsIcon";
 import { groupIcon, labelForService } from "./awsIcons";
 import { ServiceMark } from "./ServiceMark";
@@ -49,24 +52,37 @@ function utilizationColor(utilization: number): string {
   return "var(--success-ink)";
 }
 
-export function GoldenNode({ data, selected, isConnectable }: NodeProps<GoldenNodeType>) {
+// A thicker border grows outwards, so that a card that is selected or has failed is as large as before: its words stay
+// where they are, and nothing on the drawing has to make room for it.
+function outwards(border: string, width: number) {
+  const more = parseInt(border) - 1;
+  return { border, width: width + 2 * more, margin: -more };
+}
+
+export function GoldenNode({ data, selected, isConnectable, width }: NodeProps<GoldenNodeType>) {
   const { border, background } = simStateStyle(data.simState, selected);
   // A VPC/subnet is drawn as a container (PC-105): a translucent dashed box that fills
   // the node's own width/height, so resources can be dropped inside it.
   const rank = containerRank(data.serviceID);
-  if (rank > 0 && (!data.simState || data.simState === "normal")) {
+  const state = data.simState && data.simState !== "normal" ? SIM_STATE_WORDS[data.simState] : undefined;
+  // The state stands on the border, so that a fault moves nothing on the drawing.
+  const statePill = state && <strong className="node-sim-state node-state-pill">{state}</strong>;
+  if (rank > 0) {
+    const title = boxTitle(data, width ?? 0), mark = rank === 2 && data.subnetFact && <SubnetBadge fact={data.subnetFact} />;
     return (
       <div
         data-container={data.serviceID}
         data-service-id={data.serviceID}
+        className="network-box"
+        data-drop={data.dropHint && !data.dropHint.startsWith("Out of") && data.dropHint !== "Stays outside" ? "in" : data.dropHint ? "out" : undefined}
         style={{
           width: "100%",
           height: "100%",
           boxSizing: "border-box",
           borderRadius: 8,
-          border: `2px dashed ${selected ? "var(--accent)" : rank === 1 ? "#0f766e" : "var(--muted)"}`,
-          background: rank === 1 ? "rgba(20,184,166,0.06)" : "rgba(100,116,139,0.08)",
-          padding: "6px 10px",
+          border: state ? border : `${rank === 1 ? 2 : 1}px ${rank === 1 ? "solid" : "dashed"} ${selected ? "var(--accent)" : rank === 1 ? "#0f766e" : "var(--muted)"}`,
+          background: rank === 1 ? "rgba(20,184,166,0.04)" : "rgba(100,116,139,0.08)",
+          padding: "5px 10px",
           fontSize: 12,
           position: "relative",
         }}
@@ -74,20 +90,33 @@ export function GoldenNode({ data, selected, isConnectable }: NodeProps<GoldenNo
         <NodeResizer isVisible={!!selected && !!data.canResizeContainer} color={rank === 1 ? "#0f766e" : "var(--accent)"}
           minWidth={rank === 1 ? 320 : 240} minHeight={rank === 1 ? 200 : 140}
           handleClassName="container-resize-handle" lineClassName="container-resize-line" />
-        <Handle type="target" position={Position.Top} isConnectable={isConnectable} />
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          {containerIcon(rank, data) && <AwsIcon src={containerIcon(rank, data)!} size={20} />}
-          <div style={{ fontWeight: 600 }}>{data.label}</div>
+        <ArrowHandles isConnectable={isConnectable} box />
+        <div className="network-box-title" title={[data.label, boxTitle(data, Infinity).line].join("\n")}>
+          {title.icon && <AwsIcon src={containerIcon(rank, data)!} size={18} />}
+          <div className="network-box-name">{title.name}</div>
+          {title.markBeside === "name" && mark}
         </div>
-        <div style={{ color: "var(--muted)", fontSize: 11 }}>
-          {rank === 1 ? "VPC" : `Subnet${data.availabilityZone ? ` · ${data.availabilityZone}` : ""}`}
-          {data.cidrBlock ? ` · ${data.cidrBlock}` : ""}
+        <div className="network-box-title">
+          <div className="network-box-line">{title.line}</div>
+          {title.markBeside === "line" && mark}
         </div>
-        {rank === 2 && data.subnetFact && <SubnetBadge fact={data.subnetFact} />}
+        {data.dropHint && <span className="drop-hint">{data.dropHint}</span>}
+        {statePill}
         {selected && data.canResizeContainer && <span className="container-resize-hint">Drag a corner or border to resize</span>}
-        <Handle type="source" position={Position.Bottom} isConnectable={isConnectable} />
       </div>
     );
+  }
+  // A part that a service uses, put on the drawing by hand: there to be seen, and quieter than the services.
+  if (isConfigurationNode({ data } as Node<CanvasNodeData>)) {
+    const kind = labelForService(data.serviceID!);
+    return <div data-service-id={data.serviceID} className="part-card" data-selected={selected} title={data.summary?.all} style={state ? outwards(border, 180) : undefined}>
+      {statePill}
+      <ArrowHandles isConnectable={isConnectable} />
+      <ServiceMark serviceID={data.serviceID!} size={20} />
+      <div><div className="part-card-name">{data.label}</div>
+        {data.label !== kind && <div className="part-card-kind">{kind}</div>}
+        {data.summary?.place && <div className="part-card-kind">{data.summary.place}</div>}</div>
+    </div>;
   }
   // journeyOnPath (PC-127) is a highlight ADDED via box-shadow, never a border
   // override: PC-88/89's own killed/severed/cascaded border colors are the one true
@@ -109,23 +138,21 @@ export function GoldenNode({ data, selected, isConnectable }: NodeProps<GoldenNo
       style={{
         padding: "0",
         borderRadius: 10,
-        border,
+        ...outwards(border, 220),
         background: fill,
-        opacity: data.trafficDimmed && (!data.simState || data.simState === "normal") ? 0.4 : undefined,
-        width: 220,
+        opacity: data.trafficDimmed && !state ? 0.4 : undefined,
         boxSizing: "border-box",
         fontSize: 13,
         boxShadow: baseShadow,
         position: "relative",
       }}
     >
-      <Handle type="target" position={Position.Top} isConnectable={isConnectable} />
+      <ArrowHandles isConnectable={isConnectable} />
       {data.trafficStep && <span className="traffic-node-step" aria-label={`Traffic hop ${data.trafficStep}`}>{data.trafficStep}</span>}
-      {/* The state stands in the first line, so that a fault does not make the box taller and push it over an arrow. */}
-      <div className="service-node-type">
+      {data.compact ? statePill : <div className="service-node-type">
         {NODE_TYPE_LABELS[data.nodeType]}
-        {data.simState && data.simState !== "normal" && <strong className="node-sim-state">{SIM_STATE_WORDS[data.simState]}</strong>}
-      </div>
+        {state && <strong className="node-sim-state">{state}</strong>}
+      </div>}
       <div className="service-node-body" style={{ display: "flex", alignItems: "center", gap: 10 }}>
         {data.serviceID && <ServiceMark serviceID={data.serviceID} />}
         <div>
@@ -135,8 +162,11 @@ export function GoldenNode({ data, selected, isConnectable }: NodeProps<GoldenNo
         </div>
       </div>
       <AvailabilityLine availability={data.availability} className="on-node" />
-      {!!data.configurationSummary?.length && (
-        <div className="node-configuration-summary" title="Edit these settings in the service inspector">{data.configurationSummary.join(" · ")}</div>
+      {data.summary && (
+        <div className="node-configuration-summary" title={data.summary.all}>
+          {data.summary.place && <div className="node-place">{data.summary.place}</div>}
+          {data.summary.parts && <div>{data.summary.parts}</div>}
+        </div>
       )}
       {/* "No app linked" is an offer, so it shows only where an app can be linked. */}
       {isLinkable(data.nodeType) && (isConnectable || data.appLink) && <AppLinkBadge data={data} />}
@@ -150,9 +180,6 @@ export function GoldenNode({ data, selected, isConnectable }: NodeProps<GoldenNo
       {data.loadNote && (
         <div style={{ fontSize: 11, color: "var(--muted)", padding: "2px 12px 6px" }}>{data.loadNote}</div>
       )}
-      <Handle type="source" position={Position.Bottom} isConnectable={isConnectable} />
-      {data.trafficExternal && <Handle type="source" position={Position.Right} isConnectable={isConnectable} id="dns-query" />}
-      {data.serviceID === "aws_route53_record" && <Handle type="target" position={Position.Left} isConnectable={isConnectable} id="dns-query" />}
     </div>
   );
 }
@@ -174,11 +201,9 @@ function SubnetBadge({ fact }: { fact: NonNullable<CanvasNodeData["subnetFact"]>
       data-testid="subnet-badge"
       data-visibility={fact.visibility}
       title={fact.reason}
-      // Top-right of the subnet: the resources drawn inside sit under the header on the left,
-      // and a badge in the flow of the text would be covered by them.
-      style={{ ...style, position: "absolute", top: 6, right: 8, padding: "0 6px", borderRadius: 8, fontSize: 11, fontWeight: 600 }}
+      style={{ ...style, flex: "none", padding: "0 6px", borderRadius: 8, fontSize: 11, lineHeight: "15px", fontWeight: 600 }}
     >
-      {fact.visibility === "not_assessable" ? "public or private?" : fact.visibility}
+      {MARK_WORDS[fact.visibility]}
     </span>
   );
 }

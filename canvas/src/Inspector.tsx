@@ -14,7 +14,7 @@ import type { StatedSettings } from "./statedSettings";
 import { useServiceCatalog } from "./useServiceCatalog";
 import { AvailabilityNote } from "./ServiceAvailabilityNote";
 import { NODE_TYPE_LABELS } from "./goldenVocabulary";
-import { attachedResources, isOutsideTheNetwork, settableSpecs, type ConfigurationSpec, type ServiceNode, type ServiceEdge } from "./serviceConfiguration";
+import { attachedResources, outsideIn, settableSpecs, type ConfigurationSpec, type ServiceNode, type ServiceEdge } from "./serviceConfiguration";
 import { LOCAL_COVERAGE_COPY, LocalCoverageBadge, localCoverageOf } from "./LocalCoverageBadge";
 
 // SERVICE_FOR_INSTANCE_TYPE_KIND maps a SizingFieldDef's own instanceTypeKind to the
@@ -85,7 +85,7 @@ function instanceTypesFor(snapshot: PricingSnapshot | null, kind: SizingFieldDef
 const labelStyle: React.CSSProperties = { display: "block", fontSize: 11, fontWeight: 600, marginTop: 10, marginBottom: 2 };
 const inputStyle: React.CSSProperties = { width: "100%", fontSize: 12, padding: "4px 6px", boxSizing: "border-box" };
 
-const rowStyle: React.CSSProperties = { display: "flex", gap: 4, alignItems: "center", marginBottom: 4 };
+const rowStyle: React.CSSProperties = { display: "flex", gap: 8, alignItems: "center", marginBottom: 8 };
 
 // Rules are stated input on a real security-group resource, whether edited from
 // its canvas node or inline in an attached service's settings. The server evaluates
@@ -120,7 +120,7 @@ function SecurityGroupRulesEditor({
               <option value="ingress">Inbound traffic</option>
               <option value="egress">Outbound traffic</option>
             </select>
-            <button aria-label={`Remove rule ${i + 1}`} onClick={() => removeRule(i)}>×</button>
+            <button className="icon-action quiet-action" aria-label={`Remove rule ${i + 1}`} onClick={() => removeRule(i)}>×</button>
           </div>
           <div style={rowStyle}>
             <input
@@ -205,7 +205,7 @@ function RoutesEditor({
         </p>
       )}
       {routes.map((r, i) => (
-        <div key={i} style={{ ...rowStyle, marginBottom: 6 }}>
+        <div key={i} style={rowStyle}>
           <input
             style={{ ...inputStyle, width: 110 }}
             placeholder="0.0.0.0/0"
@@ -221,7 +221,7 @@ function RoutesEditor({
               </option>
             ))}
           </select>
-          <button aria-label={`Remove route ${i + 1}`} onClick={() => onChange(routes.filter((_, j) => j !== i))}>×</button>
+          <button className="icon-action quiet-action" aria-label={`Remove route ${i + 1}`} onClick={() => onChange(routes.filter((_, j) => j !== i))}>×</button>
         </div>
       ))}
       <button onClick={() => onChange([...routes, { destination_cidr: "", target: targets[0]?.id ?? "" }])}>Add a route</button>
@@ -293,7 +293,7 @@ function NACLRulesEditor({ rules, onChange }: { rules: CanvasNACLRule[]; onChang
               <option value="allow">Allow</option>
               <option value="deny">Deny</option>
             </select>
-            <button aria-label={`Remove rule ${i + 1}`} onClick={() => onChange(rules.filter((_, j) => j !== i))}>×</button>
+            <button className="icon-action quiet-action" aria-label={`Remove rule ${i + 1}`} onClick={() => onChange(rules.filter((_, j) => j !== i))}>×</button>
           </div>
           <div style={rowStyle}>
             <input style={{ ...inputStyle, width: 60 }} placeholder="tcp" aria-label={`Protocol of rule ${i + 1}`} value={r.protocol} onChange={(e) => update(i, { protocol: e.target.value })} />
@@ -355,7 +355,7 @@ const CONFIGURATION_GUIDES: Record<string, string> = {
   security_groups: "Rules that control traffic to and from this service.",
   iam_role: "The identity this service uses to access other AWS services.",
   subnets: "Choose the network locations where this service runs.",
-  vpc: "The private network that contains this subnet.",
+  vpc: "The private network this is in.",
   db_subnet_group: "A collection of subnets available to this database.",
   cache_subnet_group: "A collection of subnets available to this cache.",
   route_table: "Destinations and gateways for traffic leaving this subnet.",
@@ -400,7 +400,8 @@ function ServiceConfiguration({ node, ancestry = [], ...props }: ConfigurationEd
   const [expanded, setExpanded] = useState<string | null>(null);
   const [creating, setCreating] = useState<string | null>(null);
   const [name, setName] = useState("");
-  const specs = settableSpecs(node, props.nodes, props.edges);
+  const { entries } = useServiceCatalog();
+  const specs = settableSpecs(node, props.nodes, props.edges, outsideIn(entries));
   return (
     <div className="service-configuration">
       {specs.map((spec) => {
@@ -419,10 +420,10 @@ function ServiceConfiguration({ node, ancestry = [], ...props }: ConfigurationEd
                 <div className="attached-resource" key={resource.id}>
                   <div className="attached-resource-row">
                     <ServiceMark serviceID={resource.data.serviceID!} size={22} />
-                    <button className="resource-name" onClick={() => setExpanded(isOpen ? null : resource.id)} aria-expanded={isOpen} aria-label={`Edit ${resource.data.label}`}>
+                    <button className="resource-name quiet-action" title={resource.data.label} onClick={() => setExpanded(isOpen ? null : resource.id)} aria-expanded={isOpen} aria-label={`Edit ${resource.data.label}`}>
                       <span>{resource.data.label || labelForService(resource.data.serviceID!)}</span><span aria-hidden>{isOpen ? "⌃" : "⌄"}</span>
                     </button>
-                    <button className="remove-assignment" title="Stop using it here. It stays in the design." aria-label={`Unassign ${resource.data.label}`} onClick={() => props.onAttach(node.id, spec, assignedIDs.filter((id) => id !== resource.id))}>×</button>
+                    <button className="icon-action quiet-action" title="Stop using it here. It stays in the design." aria-label={`Unassign ${resource.data.label}`} onClick={() => props.onAttach(node.id, spec, assignedIDs.filter((id) => id !== resource.id))}>×</button>
                   </div>
                   {isOpen && (
                     <div className="attached-resource-editor" data-testid="attached-resource-editor">
@@ -516,9 +517,10 @@ export function Inspector({
   // A setting that is offered as a choice is not also asked for as free text.
   const offered = serviceEntries.find((s) => s.resource_type === node.data.serviceID)?.settings ?? [];
   const sizing = node.data.sizing ?? {};
-  // A table or an API has no machine to choose a size for. A size the design gives it anyway stays shown.
-  const noSize = isOutsideTheNetwork(node);
-  const fields = SIZING_FIELDS[node.data.nodeType]?.filter((f) => !noSize || sizing[f.key]);
+  // A table or an API runs on no machine of yours, so there is no size to choose. One the design gives stays shown.
+  const outside = outsideIn(serviceEntries), sizes = SIZING_FIELDS[node.data.nodeType];
+  const noSize = !!sizes && outside(node);
+  const fields = sizes?.filter((f) => !noSize || sizing[f.key]);
 
   // Region (PC-110): resolved per component — its own region, else the workload's only when
   // it declares exactly one, else unresolved (the architect must choose; the component is
@@ -546,7 +548,7 @@ export function Inspector({
 
   return (
     <aside className="workspace-panel inspector-panel" style={{ width: 310, borderLeft: "1px solid var(--line)", padding: 16, overflowY: "auto" }}>
-      <div className="inspector-heading"><h2 id="service-settings-title" tabIndex={-1} style={{ fontSize: 14, margin: "0 0 4px" }}>Service settings</h2><button aria-label="Close service settings" onClick={onClose}>×</button></div>
+      <div className="inspector-heading"><h2 id="service-settings-title" tabIndex={-1} style={{ fontSize: 14, margin: "0 0 4px" }}>Service settings</h2><button className="icon-action quiet-action" aria-label="Close service settings" onClick={onClose}>×</button></div>
       <p style={{ fontSize: 11, color: "var(--muted)", margin: "0 0 8px" }}>
         {node.data.label} <span style={{ color: "var(--subtle)" }}>({NODE_TYPE_LABELS[node.data.nodeType]})</span>
       </p>
@@ -593,7 +595,7 @@ export function Inspector({
         </details>
       )}
 
-      {settableSpecs(node, nodes, edges).length > 0 && (
+      {settableSpecs(node, nodes, edges, outside).length > 0 && (
         <>
           <p className="configuration-intro">Where this service runs, and who can reach it.</p>
           <ServiceConfiguration key={node.id} node={node} nodes={nodes} edges={edges} onRename={onRename} onAttach={onAttach} onCreateResource={onCreateResource}
@@ -699,7 +701,7 @@ export function Inspector({
           </section>
         );
       })()}
-      {canEdit && <button className="delete-service" onClick={onDelete}>Delete this service</button>}
+      {canEdit && <button className="delete-service danger-action" onClick={onDelete}>Delete this service</button>}
     </aside>
   );
 }

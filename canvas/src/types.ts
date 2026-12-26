@@ -1,6 +1,7 @@
 import type { NodeType, EdgeType } from "./goldenVocabulary";
 import type { ServiceAvailability, SubnetFact } from "./api";
 import type { ArrowMark } from "./connectionAnswers";
+import type { DrawnRoute } from "./drawnArrows";
 import type { AppLink, AppBuild, WireAppLink } from "./appLink";
 
 // CanvasDocument is the ONLY shape this app ever serializes to — PC-85's own
@@ -152,9 +153,17 @@ export interface CanvasNodeData extends Record<string, unknown> {
   serviceSettings?: Record<string, string>;
   // View and layout metadata stay in the browser; the graph remains complete.
   placedOnCanvas?: boolean;
+  // Where it stands without the network on the drawing, and with it. place: the boxes it was in then.
   servicePosition?: { x: number; y: number };
-  infrastructurePosition?: { x: number; y: number };
-  configurationSummary?: string[];
+  networkPosition?: { x: number; y: number; place: string };
+  // The rest is added when it is drawn, never stored or sent: what the card says about its place and the parts it uses,
+  // what the title of a box says about its own parts, and what a drop here would do.
+  summary?: { place?: string; parts?: string; all: string };
+  boxParts?: string[];
+  boxAround?: string; // the name of the VPC a subnet is drawn in
+  dropHint?: string;
+  // In its box on the drawing a card is shorter: the name of the service says what kind it is.
+  compact?: boolean;
   // What AWS says about a service that is ending, from the catalogue and attached at render time. Never serialized.
   availability?: ServiceAvailability;
   canResizeContainer?: boolean;
@@ -189,8 +198,10 @@ export interface CanvasEdgeData extends Record<string, unknown> {
   journeyOnPath?: boolean;
   // What the arrow shows about the server's answer. Added when it is drawn, never stored or sent.
   mark?: ArrowMark;
-  // Where the label goes, when the middle of the arrow is not a good place. Worked out when it is drawn.
-  labelAt?: { x: number; y: number };
+  // The words that always show on the arrow. All of them show while somebody points at it. Added when it is drawn.
+  says?: string;
+  // Its line and the place of its words. Worked out when it is drawn.
+  route?: DrawnRoute;
   traffic?: {
     active: boolean;
     allowed?: boolean;

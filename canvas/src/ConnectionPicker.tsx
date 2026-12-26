@@ -9,6 +9,7 @@ import { NOT_CHECKED_NOW, connectionWords } from "./connectionWords";
 import { statedValues, stateValue, type StatedSettings } from "./statedSettings";
 import { SettingSelect } from "./SettingSelect";
 import { namesIn, plainDate, plainDates } from "./simulationLabels";
+import { PageLink } from "./PageLink";
 import { pageWords, providerOf } from "./sourcePages";
 import { StatusPill } from "./StatusMark";
 import { useOneConnection } from "./useConnectionAnswers";
@@ -68,7 +69,7 @@ export function ConnectionPicker(props: Props) {
     }}>
     <div className="connection-picker-heading"><div><span className="eyebrow">{drawn ? "CONNECTION" : "NEW CONNECTION"}</span>
       <h2 id="connection-picker-title" ref={title} tabIndex={-1}>{source} <span aria-hidden>→</span><span className="visually-hidden">to</span> {target}</h2></div>
-      <button className="connection-picker-close" aria-label={drawn ? "Close connection" : "Cancel connection"} onClick={onClose}>×</button>
+      <button className="icon-action quiet-action" aria-label={drawn ? "Close connection" : "Cancel connection"} onClick={onClose}>×</button>
     </div>
     <div className="connection-answer" role="status" aria-busy={checking} data-testid="connection-answer">
       {checking && !answer && <StatusPill text="Checking…" />}
@@ -82,8 +83,8 @@ export function ConnectionPicker(props: Props) {
         <MeaningSelect choices={choices} current={meaningKey(edge.meaning!)} source={source} target={target} onChoose={onChoose} />
         {answer && settled && (answer.check.verdict === "not_supported"
           ? <p className="connection-not-acceptable">{providerOf(answer.check.evidence?.[0]?.url ?? "") ?? "The provider"} documents that this does not work, so there is no risk to accept. Change what the arrow means, a setting, or the services it joins.</p>
-          : <Accepting {...props} answer={answer} onChanged={refresh} />)}
-        <div className="connection-picker-footer"><button className="connection-delete" onClick={props.onDelete}>Delete connection</button><span>Changes are saved as you make them.</span></div>
+          : <div className="connection-actions button-row"><Accepting {...props} answer={answer} onChanged={refresh} /></div>)}
+        <div className="connection-picker-footer"><button className="danger-action" onClick={props.onDelete}>Delete connection</button><span>Changes are saved as you make them.</span></div>
       </>
       : (settled || choices.others.length > 0) && <>
         <Choices choices={choices} banner={check?.verdict} words={words} source={source} target={target} onChoose={onChoose} warned={!suggested && (tone === "warn" || tone === "bad")} />
@@ -154,13 +155,13 @@ function Needs({ conditions, words }: { conditions?: string[]; words: (text: str
 // The first page is in view. The rest, and what each one says, open on request.
 export function Pages({ pages, checked }: { pages: ConnectionEvidence[]; checked?: string }) {
   if (pages.length === 0) return null;
-  return <div className="connection-pages">
-    <a href={pages[0].url} target="_blank" rel="noreferrer">{pageWords(pages[0].url)}<span className="visually-hidden"> (opens in a new tab)</span> <span aria-hidden>↗</span></a>
-    {checked && <span> · checked {plainDate(checked)}</span>}
+  return <div className="connection-pages button-row">
+    <PageLink href={pages[0].url}>{pageWords(pages[0].url)}</PageLink>
     <details><summary>Why: what {pages.length === 1 ? "the page says" : `the ${pages.length} pages say`}</summary>
       <ul>{pages.map((page) => <li key={page.url + page.quote}>“{page.quote}”
-        <small><a href={page.url} target="_blank" rel="noreferrer">{pageWords(page.url)}<span className="visually-hidden"> (opens in a new tab)</span> <span aria-hidden>↗</span></a> · checked {plainDate(page.checked)}</small></li>)}</ul>
+        <div className="button-row test-note"><PageLink href={page.url}>{pageWords(page.url)}</PageLink>Checked {plainDate(page.checked)}</div></li>)}</ul>
     </details>
+    {checked && <span>Checked {plainDate(checked)}</span>}
   </div>;
 }
 
@@ -216,7 +217,7 @@ function ChoiceGroup({ group, banner, words, onChoose }: { group: ReturnType<typ
   const alone = group.choices.length === 1;
   return <div className="connection-group">
     {explained && !alone && <div className="connection-group-reason" id={id}>{reason}<Needs conditions={group.conditions} words={words} /></div>}
-    {group.choices.map(({ key, title, option }) => <button key={key} className="connection-option" data-connection-type={option.edge_type} data-purpose={option.purpose}
+    {group.choices.map(({ key, title, option }) => <button key={key} className="connection-option row-action" data-connection-type={option.edge_type} data-purpose={option.purpose}
       aria-describedby={explained ? id : undefined} onClick={() => onChoose({ edge_type: option.edge_type, purpose: option.purpose })}>
       {title}{alone && explained && <small id={id}>{reason}{group.conditions.length > 0 && <span className="connection-reason">Needs: {group.conditions.map(words).join(" ")}</span>}</small>}
     </button>)}

@@ -111,16 +111,16 @@ export function ExportRepoDialog({ sessionID, canvas, name, version, onClose }: 
           )}
           {next === "export" && exportID && (
             <div data-testid="export-ready" style={{ display: "grid", gap: 6 }}>
-              <a data-testid="export-download" className="primary-action" href={exportDownloadURL(sessionID, exportID)} download="infrastructure.zip" style={{ justifySelf: "start", padding: "6px 10px" }}>Download as a zip ({view.files.length} files)</a>
+              <a data-testid="export-download" className="button-link primary-action" href={exportDownloadURL(sessionID, exportID)} download="infrastructure.zip">Download as a zip ({view.files.length} files)</a>
               <fieldset style={{ border: "1px solid var(--line)", borderRadius: 6, padding: 8 }}>
                 <legend>Or push to a new branch</legend>
                 <p style={{ margin: "0 0 4px", color: "var(--muted)" }}>Uses your own git credentials (your credential helper or ssh agent). Nothing is stored. The branch must not exist yet.</p>
-                <span style={{ display: "flex", gap: 6 }}>
+                <span style={{ display: "flex", gap: 8 }}>
                   <input aria-label="Repository address" data-testid="export-repo" placeholder="git@github.com:owner/repo.git" style={{ flex: 1 }} value={repo} onChange={(e) => setRepo(e.target.value)} />
                   <input aria-label="New branch" data-testid="export-branch" style={{ width: 160 }} value={branch} onChange={(e) => setBranch(e.target.value)} />
                 </span>
                 {(repo !== "" && repoHint(repo)) || branchHint(branch) ? <span data-testid="export-push-hint" style={{ color: "var(--muted)" }}>{(repo !== "" && repoHint(repo)) || branchHint(branch)}</span> : null}
-                <button data-testid="export-push" disabled={busy || repoHint(repo) !== "" || branchHint(branch) !== ""} onClick={() => void push()}>{busy ? "Pushing…" : "Push"}</button>
+                <button style={{ marginTop: 8 }} data-testid="export-push" disabled={busy || repoHint(repo) !== "" || branchHint(branch) !== ""} onClick={() => void push()}>{busy ? "Pushing…" : "Push"}</button>
                 {pushed && <span data-testid="export-pushed"> Pushed to {branch}.</span>}
               </fieldset>
             </div>

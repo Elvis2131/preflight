@@ -22,9 +22,9 @@ reasoning).
 
 ## Connections
 
-Drag from a service's output port to another service's input port, or choose the other
-service under **Connect to** in Service settings. A card names both services and asks
-what goes from one to the other. The server's suggestions come first, each with its
+Point at a service, drag from the dot on any of its sides and let go anywhere on the
+other service, or choose it under **Connect to** in Service settings. A card names both
+services and asks what goes from one to the other. The server's suggestions come first, each with its
 reason; the rest is under **More types**. Choosing one draws the connection; Escape,
 Cancel or clicking outside discards it. Pending connections never enter the saved
 design. Nothing is ever refused: a connection without a documented way can be drawn,
@@ -36,6 +36,14 @@ Arrows show where data flows. In Draw each arrow shows the server's answer
 answer, every arrow says so and the line under the canvas offers Retry. That line also
 counts the arrows that need a look; a click goes to the next one.
 
+The canvas picks the line itself (`src/arrowRoutes.ts`): an arrow leaves and arrives at
+the sides that face each other, keeps apart from other arrows, goes around services
+and the names of boxes, and stays 12 pixels off the border of a box where there is room,
+so that it never reads as part of one. Which dot it was drawn from makes no difference and is not saved.
+An arrow that only says "Routes traffic to", "Reads / writes data" or "Requests" shows
+its words on hover, focus and selection; events, logs, copies, administration and sign-in
+always show theirs.
+
 Click a connection to open its card: why, what it needs, the settings that would change
 the answer, the AWS pages with the date they were read, and the type and purpose. A
 warning can be accepted with a name and a reason, for a design that was tested. It stays
@@ -45,12 +53,89 @@ its card instead of adding a duplicate.
 The words for every status are in `src/connectionWords.ts`. The browser never works out
 an answer.
 
-## Service view and attributes
+## Buttons
 
-Templates open in a service view that arranges the main services along their traffic
-paths. Network and access resources remain in the design and are configured from the
-selected service's **Service settings** panel. **Arrange** restores the service-flow
-layout. The expanded Infrastructure view and its toggle have been removed.
+Everything that can be pressed is one kind of button in two sizes: 36 px high in the toolbar, in dialogs and beside a
+field, 28 px in panels, cards and on the drawing. The numbers are tokens in `src/theme.css` (`--button-…`), the rules are
+in `src/buttons.css`, and no other file gives a button a height or a padding.
+
+| Write | For |
+|---|---|
+| `<button>` | An action |
+| `className="primary-action"` | The one thing to do here, at most one in a panel |
+| `className="danger-action"` | It removes or breaks something |
+| `className="quiet-action"` | One of many in a card or a list |
+| `className="icon-action"` | Only a sign, on a square. It needs an `aria-label` |
+| `className="row-action"` | A whole row that is pressed |
+| `<div className="button-row">` | Buttons next to each other, the most useful first. A `<details>` in it opens under the row |
+| `<PageLink href about>` | A page outside Preflight. It stays a link, looks like a small button, and says that it opens a new tab |
+| `<details><summary>` | More to read. It is a small button with a chevron by itself |
+
+`buttons.css` is imported before `index.css`, so a component can still place or stretch a button. The exported report
+(HTML and PDF) keeps ordinary links, because it is read as a document.
+
+`e2e/43-buttons` measures every button on every screen that `e2e/screens.mjs` walks past. A new screen, dialog or error
+state belongs in that walk.
+
+## The network on the drawing
+
+Where a service lies is where it runs. Drop it on a subnet and it is in that subnet, lay it
+across two and it is in both, drag it out and it is in none. A subnet dropped on a VPC
+belongs to it. During the drag the box that will take the service says so ("Into App
+zone A"); afterwards one line says what happened, with Undo, and Cmd or Ctrl and Z does
+the same. A drop that changes no place says nothing. A service is in a box when at least a
+third of its card lies on it. The arrow keys move a selected service, and **Subnets** and
+**VPC** in its settings say the same as the drawing and move the card.
+
+- A box takes along what is in it, grows around what is dropped near its edge, moves its
+  neighbours aside when it needs the room, and cannot be made smaller than its contents.
+  A card that sticks out only a little comes in instead, and the box keeps its size.
+  Deleting one leaves its contents; Undo brings back all of it. Two subnets that are
+  dragged together also take along what lies across both.
+- What AWS runs outside the network, such as Amazon S3 or Amazon SQS, stays beside the VPC
+  when it is dropped on a subnet, and the line says why. Which services those are is in the
+  server's catalogue (`outside_network`, from `providers/aws/services/_addresses.yaml`).
+  The canvas has no list of its own and claims nothing about any other service.
+- Being inside something is never a line, here or in the report. A card whose subnets do not
+  lie side by side lies beside them in the VPC and names them. A service that is dropped on a VPC
+  and on none of its subnets lies whole in the VPC and says "Not in a subnet yet".
+- Security groups, IAM roles, route tables, subnet groups and gateways are named on the card
+  or on the box. One that was put on the drawing by hand is a small card, and a thin dashed
+  line leads to it while one of the two is selected or has the focus.
+- An arrow between a service and a subnet puts the service in the subnet. An arrow to a VPC
+  does that for a subnet, a gateway or a security group; for a service the line says to choose
+  a subnet, because a service is in a subnet and not in the VPC itself.
+- What is let go with the mouse almost in line comes to lie in line: a subnet beside or under
+  another one, a card level with another one or right under it. The arrow keys move exactly
+  as far as they say. A row of key presses is one move with one Undo, and the boxes make room
+  when the keys have been still for a moment.
+- Undo, a setting, another design, **Arrange** or **Show network** in the middle of a drag ends
+  that drag: the card stays where that puts it.
+- Enter on a service in the library puts it into the subnet that is selected, and Enter on
+  **Subnet** puts one into the VPC of what is selected, two in a row.
+
+What was added last is selected, because the settings are about it, and it is in sight. The
+view belongs to the person who zooms or moves it: a click, a drop or closing the settings
+moves it no further than needed to show what is selected, until **Show the whole design**
+takes it back. The library lists first what is called like the search, then what begins
+like it, then what contains it.
+
+**Show network** hides and shows the VPCs and subnets. It is a view: the design stays the
+same, each view keeps its own places, and the browser remembers the choice. Without a
+choice a design opens with its network when the text of its cards is still readable with
+everything in view (9 pixels at 1440 by 900), and as services alone otherwise: the 3-tier,
+the enterprise and the local orders template do. Adding a VPC or a subnet shows the network, and it stands
+beside what is there already. **Arrange** lays out what is shown: the zones of a VPC as
+columns, the kinds of subnets as rows, traffic from top to bottom, and what AWS runs
+outside the network beside it. Two services that do the same work for the same neighbours,
+such as a main line and its backup, stand side by side. The view has room for the arrows and
+their words too, not only for the cards.
+
+A subnet leaves out the name of its VPC in its own name ("data A", not "Production VPC ·
+data A"), and the mark "private" or "public" moves to the second line when the name needs
+the whole first one. The full name is in the tooltip and the settings.
+
+## Templates and settings
 
 A template marked **partly checkable** has connections Preflight cannot fully check yet.
 The server works that out by testing the design as it ships; **About this template** says
@@ -64,9 +149,7 @@ cache services keep their subnet-group relationships. Shared-resource edits appl
 every attached service; unassigning a resource retains it for other services.
 
 Selecting a service focuses its settings and closes the Workload panel. **Workload**
-reopens the targets, traffic paths and capacities without losing their values. Moving cards
-in service view changes only layout, leaving subnet membership intact. Resources
-explicitly dragged from the library remain visible, including configuration resources.
+reopens the targets, traffic paths and capacities without losing their values.
 
 `serviceConfiguration.ts` authors ordinary resource nodes and graph edges; there is
 no second attribute store or new API contract. Assessment, simulation and JSON export
@@ -92,6 +175,19 @@ blocking and restoring a journey by changing a security group rule.
 - **`src/GoldenNode.tsx`** — one custom node component for every golden type
   (deliberately one, not eleven — a per-type component list would just move
   CLAUDE.md's own "giant service conditional" anti-pattern into the canvas).
+- **`src/placement.ts`** — what a drop means for the design, and what the card says about it.
+  It writes the same `contained_in` edges as the settings, through the same function.
+  **`src/containment.ts`** says which boxes a card lies on, **`src/boxRoom.ts`** how boxes move
+  and grow, **`src/networkLayout.ts`** and **`src/arrange.ts`** what Arrange and Show network
+  do. **`src/moves.ts`** puts them together for a drop, a setting and a deletion, and
+  **`src/usePlacing.ts`** joins that to the mouse and the keyboard. `src/moves.test.ts` makes
+  random changes to random designs and checks after each that the drawing and the design agree.
+  **`src/boxTitle.ts`** decides what the title of a box says and where it stands.
+- **`src/arrowRoutes.ts`**, **`src/arrowLabels.ts`** — pure functions that work out the line of
+  every arrow and the place of its words from where the services lie. `src/drawnArrows.ts` gives
+  them the canvas; nothing they return is saved or sent. The work has a limit: in a design with
+  hundreds of services the lines are simpler, and while something moves only its own arrows
+  follow. **`src/steady.ts`** keeps the cards and arrows that look the same from being drawn again.
 - **`src/App.tsx`** — the palette (drag source), the canvas (drop target and arrows,
   whose type is chosen on the connection card), the three steps, **More**, **View JSON**
   (the live `CanvasDocument`), and (PC-88) click-a-node-to-select + "Kill selected service".

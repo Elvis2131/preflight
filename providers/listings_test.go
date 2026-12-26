@@ -57,3 +57,29 @@ func TestListings_WordsThatAreGoneSayNothing(t *testing.T) {
 		t.Error("another service lost its own words")
 	}
 }
+
+// Which services the cloud runs outside the design's network, with the page. Every other service says nothing.
+func TestListings_SayWhatLiesOutsideTheNetwork(t *testing.T) {
+	const quote = `quote: Example Store is not part of any network of yours.`
+	files := readmeExample(t)
+	data, err := LoadServices(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, l := range data.Listings {
+		if outside := len(l.OutsideNetwork) > 0; outside != (id == "example_store") {
+			t.Errorf("%s: %+v", id, l.OutsideNetwork)
+		}
+	}
+	text := string(files[addressesName].Data)
+	if !strings.Contains(text, quote) {
+		t.Fatal("the example has another quote")
+	}
+	files[addressesName] = &fstest.MapFile{Data: []byte(strings.Replace(text, quote, quote+", unconfirmed: 2026-02-01", 1))}
+	if data, err = LoadServices(files); err != nil {
+		t.Fatal(err)
+	}
+	if l := data.Listings["example_store"]; l.OutsideNetwork != nil {
+		t.Errorf("the words are gone, but it still says %+v", l.OutsideNetwork)
+	}
+}

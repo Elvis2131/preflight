@@ -1,68 +1,83 @@
-import { Position, getSmoothStepPath, type Edge, type Node } from "@xyflow/react";
+import { hits, linesOf, middleOf, type Box, type Point } from "./arrowRoutes";
 
-// Where the label of each arrow goes. The middle of a long arrow can lie behind a service, or on top of another
-// arrow, and a warning there reads as a warning about the wrong connection.
-
-interface Point { x: number; y: number }
-interface Box extends Point { width: number; height: number }
+// Where the words of each arrow go. The middle of a long arrow can lie behind a service, or on top of another arrow,
+// and a warning there reads as a warning about the wrong connection. Words on a short arrow would hide it, so they
+// stand beside it.
 
 export interface LabelledArrow {
   id: string;
-  marked: boolean; // the server's answer is shown under the label
-  answer?: boolean; // the answer of a test is shown instead of the label, in up to two lines
-  source: Point;
-  target: Point;
+  points: Point[];
+  width: number; // of the words, with their mark
+  height: number;
+  onDemand?: boolean; // shown only while somebody points at the arrow: it takes no room from the others
+  beside?: boolean; // something is shown on the arrow itself, such as the traffic that is played
 }
 
-export const ARROW_RADIUS = 16;
+const LINE_SEEN = 16; // this much of a line stays visible on both sides of its words
+const BESIDE = 7;
+const AIR = 3; // around the words
+const EDGE = 14; // words that reach less than this over the border of a box, no more than their mark, look like a mistake
+const ON_THE_LINE = 80; // words go this much further from the middle before they leave the line
 
-// The label with the mark under it, a little generously.
-const boxAt = ({ x, y }: Point, { marked, answer }: LabelledArrow): Box => answer ? { x: x - 80, y: y - 21, width: 160, height: 42 }
-  : { x: x - (marked ? 68 : 58), y: y - 13, width: marked ? 136 : 116, height: marked ? 49 : 26 };
+const boxAt = ({ x, y }: Point, { width, height }: LabelledArrow): Box => ({ x: x - width / 2, y: y - height / 2, width, height });
 const covered = (a: Box, b: Box) => Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
 
-// Points along the line React Flow draws, about 15 apart, the nearest to the middle first.
-function spotsAlong(path: string, middle: Point): Point[] {
-  const corners = [...path.matchAll(/[MLQ][^MLQ]*/g)].map(([part]) => part.match(/-?\d+(?:\.\d+)?(?:e-?\d+)?/g)!.slice(-2).map(Number));
-  const spots = corners.slice(1).flatMap(([x, y], i) => {
-    const [fromX, fromY] = corners[i], steps = Math.max(1, Math.round(Math.hypot(x - fromX, y - fromY) / 15));
-    return Array.from({ length: steps }, (_, n) => ({ x: fromX + (x - fromX) * (n + 1) / steps, y: fromY + (y - fromY) * (n + 1) / steps }));
-  });
-  const far = (p: Point) => Math.hypot(p.x - middle.x, p.y - middle.y);
-  return [middle, ...spots.sort((a, b) => far(a) - far(b) || a.x - b.x || a.y - b.y)];
+// Every spot the words can have, the best first: on the line where enough of it stays visible, near the middle, and
+// else beside it.
+function spots(arrow: LabelledArrow): Point[] {
+  const middle = middleOf(arrow.points), parts = linesOf(arrow.points), out: { at: Point; far: number }[] = [];
+  const add = (at: Point, extra: number) => out.push({ at, far: Math.hypot(at.x - middle.x, at.y - middle.y) + extra });
+  // Beside one part of the line can be on the next one, at a corner.
+  const beside = (at: Point, extra: number) => { if (!parts.some(([a, b]) => hits(a, b, boxAt(at, arrow)))) add(at, extra); };
+  for (const [a, b] of parts) {
+    const length = Math.abs(a.x - b.x) + Math.abs(a.y - b.y), flat = a.y === b.y, needs = (flat ? arrow.width : arrow.height) / 2 + LINE_SEEN;
+    const steps = Math.max(1, Math.round(length / 15));
+    const along = Array.from({ length: steps + 1 }, (_, n) => ({ x: a.x + (b.x - a.x) * n / steps, y: a.y + (b.y - a.y) * n / steps }));
+    if (hits(a, b, { ...middle, width: 0, height: 0 }, 0.01)) along.unshift(middle);
+    for (const p of along) {
+      const left = Math.min(Math.abs(p.x - a.x) + Math.abs(p.y - a.y), Math.abs(p.x - b.x) + Math.abs(p.y - b.y));
+      if (left >= needs && !arrow.beside) add(p, 0);
+      const off = (flat ? arrow.height : arrow.width) / 2 + (arrow.beside ? 14 : BESIDE);
+      beside(flat ? { x: p.x, y: p.y - off } : { x: p.x + off, y: p.y }, ON_THE_LINE);
+      beside(flat ? { x: p.x, y: p.y + off } : { x: p.x - off, y: p.y }, ON_THE_LINE + 1);
+    }
+  }
+  return out.sort((p, q) => p.far - q.far || p.at.x - q.at.x || p.at.y - q.at.y).map((s) => s.at);
 }
 
-// placeLabels gives every label the spot on its own arrow where it covers the least, the nearest to the middle when
-// there are several. The shortest arrows choose first, because they have the least room.
-export function placeLabels(arrows: LabelledArrow[], services: Box[]): Map<string, Point> {
-  const length = ({ source, target }: LabelledArrow) => Math.abs(source.x - target.x) + Math.abs(source.y - target.y);
-  const taken = [...services];
+// Whether words reach a little over a border of a box, so that only their edge hides it.
+function grazes(words: Box, box: Box): boolean {
+  const little = (from: number, size: number, border: number) => border > from && border < from + size && Math.min(border - from, from + size - border) < EDGE;
+  const beside = (from: number, size: number, other: number, length: number) => from < other + length && other < from + size;
+  return beside(words.y, words.height, box.y, box.height) && [box.x, box.x + box.width].some((x) => little(words.x, words.width, x))
+    || beside(words.x, words.width, box.x, box.width) && [box.y, box.y + box.height].some((y) => little(words.y, words.height, y));
+}
+
+// placeLabels gives the words of every arrow the first of its spots where they cover nothing: no service, no other
+// words and no other arrow. When there is none, the one where they cover the least. What is always shown chooses
+// before what is only shown on demand, and short arrows before long ones, because they have the least room.
+export function placeLabels(arrows: LabelledArrow[], inTheWay: Box[], boxes: Box[] = []): Map<string, Point> {
+  const length = ({ points }: LabelledArrow) => linesOf(points).reduce((sum, [a, b]) => sum + Math.abs(a.x - b.x) + Math.abs(a.y - b.y), 0);
+  const taken = [...inTheWay];
   const placed = new Map<string, Point>();
-  for (const arrow of [...arrows].sort((a, b) => length(a) - length(b) || (a.id < b.id ? -1 : 1))) {
-    const [path, x, y] = getSmoothStepPath({ sourceX: arrow.source.x, sourceY: arrow.source.y, sourcePosition: Position.Bottom,
-      targetX: arrow.target.x, targetY: arrow.target.y, targetPosition: Position.Top, borderRadius: ARROW_RADIUS });
-    let at = { x, y }, least = Infinity;
-    for (const spot of spotsAlong(path, at)) {
-      const covers = taken.reduce((sum, box) => sum + covered(box, boxAt(spot, arrow)), 0);
+  const lines = arrows.map(({ id, points }) => ({ id, lines: linesOf(points) }));
+  for (const arrow of [...arrows].sort((a, b) => Number(!!a.onDemand) - Number(!!b.onDemand) || length(a) - length(b) || (a.id < b.id ? -1 : 1))) {
+    let at = middleOf(arrow.points), least = Infinity;
+    // Only what is near the line can be covered, and a spot that already covers more than another one is no better.
+    const around = Math.max(arrow.width, arrow.height) + 40, xs = arrow.points.map((p) => p.x), ys = arrow.points.map((p) => p.y);
+    const near: Box = { x: Math.min(...xs) - around, y: Math.min(...ys) - around, width: Math.max(...xs) - Math.min(...xs) + 2 * around, height: Math.max(...ys) - Math.min(...ys) + 2 * around };
+    const beside = taken.filter((other) => covered(other, near) > 0), crossing = lines.flatMap((other) => other.id === arrow.id ? [] : other.lines.filter(([a, b]) => hits(a, b, near)));
+    for (const spot of spots(arrow)) {
+      const box = boxAt(spot, arrow), room = { x: box.x - AIR, y: box.y - AIR, width: box.width + 2 * AIR, height: box.height + 2 * AIR };
+      let covers = 0;
+      for (const other of beside) if (covers < least) covers += covered(other, room);
+      for (const [a, b] of crossing) if (covers < least && hits(a, b, box)) covers += 200;
+      for (const b of boxes) if (covers < least && grazes(box, b)) covers += 20;
       if (covers < least - 1) [at, least] = [spot, covers];
       if (least < 1) break;
     }
     placed.set(arrow.id, at);
-    taken.push(boxAt(at, arrow));
+    if (!arrow.onDemand) taken.push(boxAt(at, arrow));
   }
   return placed;
-}
-
-// labelsOf places the labels of the arrows on the canvas. An arrow from another port than the usual two, or to a
-// service that has not been measured yet, keeps its label in the middle.
-export function labelsOf(edges: Edge[], nodes: Node[], marked: (edgeID: string) => boolean, answer = false): Map<string, Point> {
-  const boxes = new Map(nodes.filter((n) => n.measured?.width && n.measured.height)
-    .map((n) => [n.id, { ...n.position, width: n.measured!.width!, height: n.measured!.height! }]));
-  // The areas drawn behind the services (a network, a subnet) are not in the way.
-  const services = nodes.filter((n) => (n.zIndex ?? 0) >= 0).flatMap((n) => boxes.get(n.id) ?? []);
-  return placeLabels(edges.flatMap((edge) => {
-    const from = boxes.get(edge.source), to = boxes.get(edge.target);
-    if (!from || !to || edge.sourceHandle || edge.targetHandle) return [];
-    return [{ id: edge.id, marked: marked(edge.id), answer, source: { x: from.x + from.width / 2, y: from.y + from.height }, target: { x: to.x + to.width / 2, y: to.y } }];
-  }), services);
 }

@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { AvailabilityLine, AvailabilityNote } from "./ServiceAvailabilityNote";
 import { awsOnlyCatalog } from "./awsCatalog";
 import { labelForService } from "./awsIcons";
-import { libraryOrder, matchesSearch } from "./serviceLibrary";
+import { bestFirst, libraryOrder, matchesSearch } from "./serviceLibrary";
 import type { ServedCatalogEntry, ServiceAvailability } from "./api";
 
 const source = { url: "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html", quote: "AWS App Mesh September 30, 2026", checked: "2026-12-25" };
@@ -12,7 +12,7 @@ const ending: ServiceAvailability = { summary: "AWS ends this service on March 3
 const served = (resource_type: string, extra: Partial<ServedCatalogEntry> = {}): ServedCatalogEntry => ({ resource_type, coverage: "listed", connections_reviewed: false, settings: [], ...extra });
 
 const catalog = awsOnlyCatalog([served("aws_appmesh_mesh", { availability: ended }), served("aws_service:workmail", { availability: ending }),
-  served("aws_service:devops-agent", { also_called: ["AWS DevOps Agent"] })]);
+  served("aws_service:devops-agent", { also_called: ["AWS DevOps Agent"] }), served("aws_lb", { also_called: ["Load Balancer"] })]);
 
 describe("the service library", () => {
   it("lists services by name, and what AWS has ended after them", () => {
@@ -31,6 +31,18 @@ describe("the service library", () => {
   });
   it("tells the two kinds of Kinesis stream apart", () => {
     expect(catalog.filter((s) => matchesSearch(s, "amazon kinesis")).map((s) => labelForService(s.resource_type)).sort()).toEqual(["Amazon Kinesis Data Streams", "Amazon Kinesis Video Streams"]);
+  });
+  it("puts what is called like the search first, and what only is of that kind or has it in an id last", () => {
+    const found = (query: string) => bestFirst(libraryOrder(catalog).filter((s) => matchesSearch(s, query)), query).map((s) => labelForService(s.resource_type));
+    expect(found("vpc")[0]).toBe("VPC");
+    expect(found("subnet")[0]).toBe("Subnet");
+    expect(found("load balancer")[0]).toBe("Elastic Load Balancing");
+    expect(found("lambda")[0]).toBe("AWS Lambda");
+    expect(found("rds")[0]).toBe("Amazon RDS");
+    expect(found("")).toEqual(libraryOrder(catalog).map((s) => labelForService(s.resource_type)));
+  });
+  it("calls an endpoint what it is, because a gateway endpoint does not use AWS PrivateLink", () => {
+    expect(labelForService("aws_vpc_endpoint")).toBe("VPC endpoint");
   });
   it("offers Kinesis Video Streams and File Cache", () => {
     expect(catalog.filter((s) => matchesSearch(s, "kinesis video") || matchesSearch(s, "file cache")).map((s) => s.resource_type).sort()).toEqual(["aws_fsx_file_cache", "aws_kinesis_video_stream"]);

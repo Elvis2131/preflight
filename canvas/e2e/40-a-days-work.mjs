@@ -7,7 +7,8 @@ const { page, close } = await open();
 const dialog = page.getByRole("dialog");
 const results = page.getByTestId("test-results");
 const settings = page.locator(".inspector-panel");
-const services = page.locator('.react-flow__node:not([data-id^="traffic-display:"])');
+// The services on the drawing, without the boxes of the network they are in.
+const services = page.locator('.react-flow__node:not([data-id^="traffic-display:"]):not(:has(.network-box))');
 const paste = async (design) => {
   await mode(page, "design");
   await tool(page, "open-design");
@@ -72,7 +73,7 @@ const byID = (list) => Object.fromEntries(list.map((x) => [x.id, x]));
 check("a saved design keeps every value it was opened with", JSON.stringify(byID(saved.canvas.nodes).vpc.capability) === JSON.stringify(old.canvas.nodes[0].capability)
   && saved.canvas.nodes.length === 4 && saved.canvas.edges.length === 3 && saved.workload.requirements?.some((r) => r.value === 120), JSON.stringify(saved));
 await openDesign(saved);
-check("and opens again", await services.count() === 2);
+check("and opens again, with its services in their network", await services.count() === 2 && await page.locator(".network-box").count() === 2);
 
 old.canvas.nodes[0].service_settings = { enable_dns_hostnames: "true" };
 await openDesign(old);

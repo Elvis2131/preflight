@@ -46,13 +46,15 @@ const saved = async () => {
 // --- The library says how much it knows, in the server's numbers.
 const coverage = (await (await fetch(`${API}/catalog/coverage`)).json()).find((c) => c.cloud === "aws");
 const line = page.getByTestId("library-coverage");
-check("the library shows the server's counts", (await line.getByRole("button").innerText()) === `${coverage.listed} services to draw · connections checked for ${coverage.reviewed} · failures and cost for ${coverage.simulated}`);
-const tip = line.getByRole("tooltip", { includeHidden: true });
-check("the explanation waits for the pointer or the keyboard", !(await tip.isVisible()));
-await line.getByRole("button").focus();
-await page.keyboard.press("Shift+Tab");
-await page.keyboard.press("Tab");
-check("and shows on focus", await tip.isVisible());
+const counted = `${coverage.listed} services to draw · connections checked for ${coverage.reviewed} · failures and cost for ${coverage.simulated}`;
+check("the library shows the server's counts", await line.getByText(counted, { exact: true }).isVisible());
+const fold = line.locator("summary"), explained = line.getByText(`For ${coverage.reviewed} of them, each arrow is checked against the AWS documentation.`);
+check("the explanation waits behind a button", (await fold.innerText()) === "What this means" && !(await explained.isVisible()));
+await fold.focus();
+await page.keyboard.press("Enter");
+check("and opens from the keyboard", await explained.isVisible());
+await page.keyboard.press("Enter");
+check("and closes again", !(await explained.isVisible()));
 await page.getByLabel("Search AWS services").fill("route");
 const services = await (await fetch(`${API}/catalog/services`)).json();
 const unchecked = services.find((s) => s.coverage === "listed" && s.resource_type.startsWith("aws_service:"));

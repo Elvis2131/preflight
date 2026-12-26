@@ -19,6 +19,16 @@
   --purple-line: #c4b5fd;
   --cyan-ink: #0369a1;
   --surface-overlay: #ffffffed;
+  /* The two sizes of a button. buttons.css uses them. */
+  --button-regular-height: 36px;
+  --button-regular-padding: 8px 14px;
+  --button-regular-text: 13px;
+  --button-small-height: 28px;
+  --button-small-padding: 4px 10px;
+  --button-small-text: 12px;
+  --button-radius: 8px;
+  --button-space: 8px;
+  --button-quiet: #eceef3;
 }
 
 :root[data-theme="dark"] {
@@ -51,22 +61,19 @@
   --purple-line: #665082;
   --cyan-ink: #8bd4ee;
   --shadow-soft: 0 2px 8px #00000020;
+  --button-quiet: #2b3547;
 }
 
 body { background: var(--workspace-bg); color: var(--ink); }
 .workspace-main { background: var(--workspace-bg); }
 .canvas-stage, .react-flow__background { background: var(--canvas-bg); }
-.brand-mark, .navigation-tooltip, .primary-action, .traffic-node-step { color: var(--on-accent); }
+.navigation-tooltip, .traffic-node-step { color: var(--on-accent); }
 .react-flow { --xy-edge-label-background-color: var(--canvas-bg); --xy-edge-label-color: var(--muted); --xy-minimap-background-color: var(--surface); --xy-minimap-mask-background-color: #00000015; }
 .react-flow__edge-textbg { fill: var(--canvas-bg); }
 .react-flow__edge-text { fill: var(--muted); }
-.react-flow__controls-button { color: var(--ink); fill: currentColor; }
 .react-flow__minimap { background: var(--surface); }
-.theme-toggle { display: grid; place-items: center; width: 36px; height: 36px; margin: 0 auto 15px; background: transparent; border: 0; border-radius: 9px; color: var(--muted); }
-.theme-toggle:hover { background: var(--surface-soft); box-shadow: none; }
 .template-load-error { margin: -8px 0 18px; padding: 10px; border: 1px solid var(--danger-line); border-radius: 8px; background: var(--danger-soft); color: var(--danger-ink); font-size: 11px; line-height: 1.6; }
 .template-load-error p { margin: 0 0 8px; }
-.template-load-error button { padding: 5px 8px; color: var(--ink); font-size: 11px; }
 pre { color: var(--ink-secondary); }
 .canvas-stage > pre { background: #0f172a !important; color: #e2e8f0 !important; }
 
@@ -79,14 +86,6 @@ pre { color: var(--ink-secondary); }
 
 :root[data-theme="dark"] .guide-card { background: var(--surface-soft); color: var(--muted); }
 :root[data-theme="dark"] .react-flow__attribution { background: var(--surface-overlay); }
-.react-flow__attribution a { color: var(--subtle); }
-
-.service-node > .react-flow__handle { width: 10px; height: 10px; border: 2px solid var(--surface); background: var(--line-strong); }
-.service-node:hover > .react-flow__handle { background: var(--accent); }
-.service-node > .react-flow__handle:hover, .service-node > .react-flow__handle.connectingfrom, .service-node > .react-flow__handle.connectingto { background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
-.canvas-stage[data-editable="true"] .react-flow__edge { cursor: pointer; }
-.canvas-stage[data-editable="true"] .react-flow__edge:hover .react-flow__edge-path { stroke-width: 2.5; }
-.react-flow__connection-path { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 5 4; }
 
 .template-confirmation { box-sizing: border-box; width: 430px; max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); overflow: auto; padding: 24px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); box-shadow: 0 16px 60px #00000030; }
 .template-confirmation::backdrop { background: #00000045; }

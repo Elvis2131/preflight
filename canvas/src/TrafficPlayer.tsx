@@ -38,7 +38,7 @@ export function TrafficPlayer({ journeys, selectedJourneyID, onSelectJourney, fl
         <button data-testid="traffic-play" disabled={!flow || !p.steps.length || busy || p.reducedMotion || !!stopped} onClick={() => p.playing ? p.pause() : p.start()}>
           {p.playing ? "Pause" : p.complete ? "Play again" : "Play"}
         </button>
-        <button aria-label="Previous step" disabled={p.index === 0 || busy} onClick={() => p.goTo(p.index - 1)}>←</button>
+        <button className="icon-action" aria-label="Previous step" disabled={p.index === 0 || busy} onClick={() => p.goTo(p.index - 1)}>←</button>
         <button aria-label="Next step" disabled={!flow || !p.steps.length || p.complete || busy} onClick={() => p.goTo(p.index + 1)}>Next step →</button>
         <button disabled={!flow || !p.steps.length || busy} onClick={() => p.start(flow, true)}>Replay</button>
         <button disabled={!flow || !p.steps.length || busy} onClick={onFocus}>Focus path</button>
@@ -48,13 +48,13 @@ export function TrafficPlayer({ journeys, selectedJourneyID, onSelectJourney, fl
           </select>
         </label>
         <span className="traffic-playback-note">{p.reducedMotion ? "Reduced motion · use Next step" : "Visual replay · not network timing"}</span>
-        <button className="traffic-close" aria-label="Close traffic playback" onClick={onClose}>×</button>
+        <button className="traffic-close icon-action quiet-action" aria-label="Close traffic playback" onClick={onClose}>×</button>
       </div>
       <div className={`traffic-player-progress${unchecked ? " traffic-unchecked" : stopped ? " traffic-stopped" : ""}`} data-testid="traffic-progress" aria-live="polite">
         <strong>{busy ? "Checking traffic…" : !flow ? (stale ? DESIGN_CHANGED : "Test the design to check this traffic path.") : !p.steps.length ? "The server returned no steps for it." : p.complete ? "Replay complete" : `${dns ? "DNS lookup" : unchecked ? "Couldn't check step" : stopped ? "Stopped at step" : "Step"} ${p.index + 1} of ${p.steps.length}`}</strong>
         {p.active && <span className="traffic-current-hop">{dns ? `${labelForNode(dns.From)} → ${labelForNode(dns.To)}` : p.active.hops.map((h) => `${labelForNode(h.From)} → ${labelForNode(h.To)}`).join(" · ")}</span>}
         <div className="traffic-step-buttons" aria-label="Playback steps">
-          {p.steps.map((s, i) => <button key={i} aria-label={`Show step ${i + 1}`} title={s.dns ? "DNS lookup · declared architecture" : "Traffic check · simulation result"} aria-current={p.index === i ? "step" : undefined} className={trafficStepUnchecked(s) ? "unchecked" : trafficStepStopped(s) ? "stopped" : ""} onClick={() => p.goTo(i)} disabled={busy}>{i + 1}</button>)}
+          {p.steps.map((s, i) => <button key={i} aria-label={`Show step ${i + 1}`} title={s.dns ? "DNS lookup · declared architecture" : "Traffic check · simulation result"} aria-current={p.index === i ? "step" : undefined} className={`icon-action${trafficStepUnchecked(s) ? " unchecked" : trafficStepStopped(s) ? " stopped" : ""}`} onClick={() => p.goTo(i)} disabled={busy}>{i + 1}</button>)}
         </div>
       </div>
       {dns && <p className="traffic-dns-note">DNS lookup via the client's resolver returns the load balancer's address. This step illustrates the declared architecture; DNS resolution is not assessed. The HTTPS request follows separately.</p>}

@@ -1,24 +1,16 @@
-import { BaseEdge, EdgeLabelRenderer, getSmoothStepPath, type Edge, type EdgeProps } from "@xyflow/react";
+import { BaseEdge, type Edge, type EdgeProps } from "@xyflow/react";
 import type { CanvasEdgeData } from "./types";
-import { StatusIcon, type StatusShape } from "./StatusMark";
-import type { MarkKind } from "./connectionAnswers";
-import { ARROW_RADIUS } from "./arrowLabels";
-
-const SHAPES: Partial<Record<MarkKind, StatusShape>> = { warning: "warn", refused: "bad", accepted: "accepted" };
+import { ArrowWords } from "./ArrowWords";
+import { routeOr } from "./drawnArrows";
+import { usePointedAt } from "./usePointedAt";
 
 export function TrafficEdge(props: EdgeProps<Edge<CanvasEdgeData>>) {
-  const [path, x, y] = getSmoothStepPath({ ...props, borderRadius: ARROW_RADIUS });
-  const { traffic: frame, mark, labelAt } = props.data ?? {};
-  // A packet is shown in the middle of the arrow, and the step it is on goes with it.
-  const label = !frame?.active && labelAt || { x, y };
-  const labelY = props.id === "traffic-display:dns-lookup" ? y - 48 : frame?.active ? y - 22 : label.y;
+  const { traffic: frame, mark, says, route } = props.data ?? {};
+  const { path, middle: { x, y }, wordsAt } = routeOr(route, props);
+  const { line, pointed } = usePointedAt();
   return <>
-    <BaseEdge id={props.id} path={path} markerEnd={props.markerEnd} style={props.style} interactionWidth={24} />
-    {props.label && <EdgeLabelRenderer><span className="arrow-label" data-edge={props.id} style={{ transform: `translate(-50%, -50%) translate(${label.x}px, ${labelY}px)` }}>{props.label}</span></EdgeLabelRenderer>}
-    {mark && <EdgeLabelRenderer><span className="arrow-mark" data-kind={mark.kind} data-edge={props.id} role="img" aria-label={mark.name} title={mark.name}
-      style={{ transform: `translate(-50%, 0) translate(${label.x}px, ${label.y + 14}px)` }}>
-      {SHAPES[mark.kind] && <StatusIcon shape={SHAPES[mark.kind]!} />}{mark.text}
-    </span></EdgeLabelRenderer>}
+    <g ref={line}><BaseEdge id={props.id} path={path} markerEnd={props.markerEnd} style={props.style} interactionWidth={24} /></g>
+    <ArrowWords id={props.id} at={wordsAt} says={says} words={typeof props.label === "string" ? props.label : undefined} asked={pointed || !!props.selected} behind={Number(props.style?.opacity ?? 1) < 1} mark={mark} />
     {frame?.active && (frame.kind === "dns" || frame.allowed ? <circle key={frame.packetKey} r={6} fill={frame.kind === "dns" ? "var(--cyan-ink)" : "var(--purple-ink)"} stroke="white" strokeWidth={2}
       className={`traffic-packet${frame.reducedMotion ? " traffic-packet-static" : ""}`} data-testid="traffic-packet"
       data-traffic-kind={frame.kind ?? "assessed"}

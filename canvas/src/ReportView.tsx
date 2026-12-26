@@ -4,6 +4,7 @@ import { Answer } from "./AnswerMark";
 import { Details } from "./Details";
 import { journeyWords, serverText } from "./designTest";
 import { changeWords, earlierFindings, findingName, narrativeWords, nothingToSay, statusWords, whyNotMet, type NamedFinding } from "./findingWords";
+import { PageLink } from "./PageLink";
 import { connectionLabel, plainDate, trafficLabel } from "./simulationLabels";
 import { pageWords } from "./sourcePages";
 import { COMPLIANCE_FRAMEWORK_OPTIONS } from "./workloadModel";
@@ -86,7 +87,7 @@ function ReportSummary({ report, onRepriced, nameOf, journeyName, earlier }: { r
     <div>
       <div className="report-heading">
         <h3>Version {report.version_number}</h3>
-        <a className="button-link" href={reportExportURL(report.session_id, report.version_number, "html")} target="_blank" rel="noreferrer">Export HTML</a>
+        <a className="button-link" href={reportExportURL(report.session_id, report.version_number, "html")} target="_blank" rel="noreferrer">Export HTML<span className="visually-hidden"> (opens in a new tab)</span></a>
         <a className="button-link" href={reportExportURL(report.session_id, report.version_number, "pdf")} onClick={(event) => { event.preventDefault(); void exportPDF(event.currentTarget.href); }}>{pdf === "making" ? "Making the PDF…" : "Export PDF"}</a>
       </div>
       {pdf && pdf !== "making" && <div className="mode-error" role="alert"><strong>Couldn't make the PDF.</strong> Export HTML instead and print it from your browser.<Details value={{ server: pdf }} /></div>}
@@ -296,8 +297,8 @@ function ReportSummary({ report, onRepriced, nameOf, journeyName, earlier }: { r
             </div>
             {free.length > 0 && (
               <div data-testid="cost-free">
-                {free.length === 1 ? "1 part has" : `${free.length} parts have`} no charge of {free.length === 1 ? "its" : "their"} own:{" "}
-                {freePages.map((url, i) => <span key={url}>{i > 0 && ", "}<a href={url} target="_blank" rel="noreferrer">{pageWords(url)}{freePages.length > 1 && ` ${i + 1}`}</a></span>)}
+                {free.length === 1 ? "1 part has" : `${free.length} parts have`} no charge of {free.length === 1 ? "its" : "their"} own.
+                <div className="button-row">{freePages.map((url, i) => <PageLink key={url} href={url}>{pageWords(url)}{freePages.length > 1 && ` ${i + 1}`}</PageLink>)}</div>
               </div>
             )}
             {costRows.length > 0 && <table data-testid="cost-components">

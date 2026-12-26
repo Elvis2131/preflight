@@ -343,6 +343,9 @@ export interface ServedCatalogEntry {
   // Other names of the service, so that a search finds it under an old one.
   also_called?: string[];
   availability?: ServiceAvailability;
+  // The pages that show AWS runs this service outside the design's network, so that it is in no subnet. Absent when
+  // nothing is known about that.
+  outside_network?: ConnectionEvidence[];
 }
 
 // ServiceAvailability is what AWS says about a service that it has ended, will end or has closed to new customers, in

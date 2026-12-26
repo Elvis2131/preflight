@@ -976,3 +976,102 @@ made_by_provider:
       - url: https://docs.aws.amazon.com/lambda/latest/dg/with-msk-cluster-network.html
         quote: Your Lambda event source mapping resides in another AWS-managed VPC owned by Lambda, separate from the VPC that contains your function
         checked: 2026-12-25
+
+# Services AWS runs outside the network of a design, whatever their settings: they are in no subnet. The canvas puts one
+# that is dropped on a subnet beside the network and says why. The pages say it in one of two ways. A VPC is connected
+# to the service, or gets to it as if it were in the VPC, so it is not in one; or the service answers at AWS's edge
+# locations. A service that is not here can be placed in a subnet, and nothing is claimed about it.
+outside_network:
+  - services: [aws_s3_bucket]
+    sources:
+      - url: https://docs.aws.amazon.com/vpc/latest/privatelink/vpc-endpoints-s3.html
+        quote: With a gateway endpoint, you can access Amazon S3 from your VPC, without requiring an internet gateway or NAT device for your VPC, and with no additional cost.
+        checked: 2026-12-25
+  - services: [aws_dynamodb_table, aws_dynamodb_global_table]
+    sources:
+      - url: https://docs.aws.amazon.com/vpc/latest/privatelink/vpc-endpoints-ddb.html
+        quote: With a gateway endpoint, you can access DynamoDB from your VPC, without requiring an internet gateway or NAT device for your VPC, and with no additional cost.
+        checked: 2026-12-25
+  - services: [aws_sqs_queue]
+    sources:
+      - url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-internetwork-traffic-privacy.html
+        quote: If you use Amazon VPC to host your AWS resources, you can establish a connection between your VPC and Amazon SQS.
+        checked: 2026-12-25
+  - services: [aws_sns_topic]
+    sources:
+      - url: https://docs.aws.amazon.com/sns/latest/dg/sns-internetwork-traffic-privacy.html
+        quote: you can create a private connection between your VPC and Amazon SNS.
+        checked: 2026-12-25
+  - services: [aws_cloudwatch_event_bus]
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-related-service-vpc.html
+        quote: you can establish a private connection between your VPC and EventBridge.
+        checked: 2026-12-25
+  - services: [aws_kinesis_stream]
+    sources:
+      - url: https://docs.aws.amazon.com/streams/latest/dev/vpc.html
+        quote: you can call them without traffic between your Amazon VPC and Kinesis Data Streams leaving the Amazon network.
+        checked: 2026-12-25
+  - services: [aws_kinesis_firehose_delivery_stream]
+    sources:
+      - url: https://docs.aws.amazon.com/firehose/latest/dev/vpc.html
+        quote: to access Amazon Data Firehose from your VPC without requiring an Internet Gateway or NAT Gateway.
+        checked: 2026-12-25
+  - services: [aws_sfn_state_machine]
+    sources:
+      - url: https://docs.aws.amazon.com/step-functions/latest/dg/vpc-endpoints.html
+        quote: you can establish a connection between your Amazon VPC and AWS Step Functions workflows.
+        checked: 2026-12-25
+  - services: [aws_secretsmanager_secret]
+    sources:
+      - url: https://docs.aws.amazon.com/secretsmanager/latest/userguide/vpc-endpoint-overview.html
+        quote: Traffic between your VPC and Secrets Manager does not leave the AWS network.
+        checked: 2026-12-25
+  - services: [aws_kms_key]
+    sources:
+      - url: https://docs.aws.amazon.com/kms/latest/developerguide/kms-vpc-endpoint.html
+        quote: When you use an interface VPC endpoint, communication between your VPC and AWS KMS is conducted entirely within the AWS network.
+        checked: 2026-12-25
+  - services: [aws_service:cloudwatch]
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/cloudwatch-and-interface-VPC.html
+        quote: To connect your VPC to CloudWatch services, you define an interface VPC endpoint for your VPC.
+        checked: 2026-12-25
+  - services: [aws_ecr_repository]
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/vpc-endpoints.html
+        quote: AWS PrivateLink restricts all network traffic between your VPC and Amazon ECR to the Amazon network.
+        checked: 2026-12-25
+  - services: [aws_cognito_user_pool]
+    sources:
+      - url: https://docs.aws.amazon.com/cognito/latest/developerguide/vpc-interface-endpoints.html
+        quote: You can access Amazon Cognito as if it were in your VPC, without the use of an internet gateway, NAT device, VPN connection, or Direct Connect connection.
+        checked: 2026-12-25
+  - services: [aws_timestreamwrite_table]
+    sources:
+      - url: https://docs.aws.amazon.com/timestream/latest/developerguide/VPCEndpoints.html
+        quote: Traffic between your VPC and Timestream for LiveAnalytics does not leave the Amazon network.
+        checked: 2026-12-25
+  - services: [aws_api_gateway_rest_api]
+    sources:
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-api-endpoint-types.html
+        quote: A Regional API endpoint is intended for clients in the same Region.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-api-endpoint-types.html
+        quote: A private API endpoint is an API endpoint that can only be accessed from your Amazon Virtual Private Cloud (VPC) using an interface VPC endpoint
+        checked: 2026-12-25
+  - services: [aws_cloudfront_distribution]
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/HowCloudFrontWorks.html
+        quote: global edge locations that serve content directly to viewers.
+        checked: 2026-12-25
+  - services: [aws_route53_record, aws_route53_zone]
+    sources:
+      - url: https://docs.aws.amazon.com/whitepapers/latest/aws-fault-isolation-boundaries/points-of-presence.html
+        quote: "These PoPs host Amazon CloudFront, a content delivery network (CDN); Amazon Route 53, a public DNS resolution service;"
+        checked: 2026-12-25
+  - services: [aws_globalaccelerator_accelerator]
+    sources:
+      - url: https://docs.aws.amazon.com/global-accelerator/latest/dg/introduction-how-it-works.html
+        quote: Global Accelerator terminates TCP connections from clients at AWS edge locations
+        checked: 2026-12-25
