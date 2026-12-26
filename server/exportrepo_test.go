@@ -25,6 +25,8 @@ type gateRunner struct {
 	posted []map[string]any
 	pushed []map[string]any
 	pushOK bool
+	// forgotten: the runner was started again, and has no checks.
+	forgotten bool
 }
 
 func (g *gateRunner) serve(t *testing.T) string {
@@ -38,7 +40,7 @@ func (g *gateRunner) serve(t *testing.T) string {
 			g.posted = append(g.posted, b)
 			w.WriteHeader(202)
 			json.NewEncoder(w).Encode(map[string]string{"gateId": "eg1"})
-		case r.Method == "GET" && r.URL.Path == "/v1/local/export/gates/eg1":
+		case r.Method == "GET" && r.URL.Path == "/v1/local/export/gates/eg1" && !g.forgotten:
 			json.NewEncoder(w).Encode(g.gate)
 		case r.Method == "POST" && r.URL.Path == "/v1/local/export/push":
 			var b map[string]any
@@ -99,7 +101,7 @@ func withoutTargets(req server.ExportRequest) server.ExportRequest {
 // AWS refuses a load balancer or a database with subnets in one zone. The checks of the code cannot see that, so the export says it.
 func TestExport_SaysThatAPartStandsInTooFewZones(t *testing.T) {
 	store, _ := exportStore(t)
-	about := func(zoneOfTheSecond string) (needs []string) {
+	about := func(zoneOfTheSecond, kind string) (needs []string) {
 		req := template(t, "simple-aws-network")
 		req.PlanOnly = true
 		balancer, seen := "", map[string]bool{}
@@ -110,6 +112,9 @@ func TestExport_SaysThatAPartStandsInTooFewZones(t *testing.T) {
 		}
 		for i := range req.Canvas.Nodes {
 			n := &req.Canvas.Nodes[i]
+			if n.ID == balancer {
+				n.Sizing, n.ServiceSettings = map[string]string{"load_balancer_type": kind}, nil
+			}
 			for _, e := range req.Canvas.Edges {
 				if e.From == balancer && e.Type == core.EdgeTypeContainedIn && e.To == n.ID && n.ServiceID == "aws_subnet" {
 					if seen["one"] && zoneOfTheSecond != "" {
@@ -133,11 +138,18 @@ func TestExport_SaysThatAPartStandsInTooFewZones(t *testing.T) {
 		}
 		return needs
 	}
-	if got := about(""); len(got) != 0 {
-		t.Errorf("in two zones: %q", got)
-	}
-	if got := about("eu-west-1a"); len(got) != 1 || got[0] != "subnets in more zones. With one zone, everything is lost with it. AWS asks for more than one." {
-		t.Errorf("in one zone: %q", got)
+	const oneZone, twice = "other subnets. HTTPS entry point needs subnets in 2 zones, and it has one. With one zone, everything is lost with it. AWS asks for more than one.", "other subnets. HTTPS entry point has more than one subnet in the same zone. AWS takes one subnet in each zone."
+	for _, c := range []struct{ zone, kind, want string }{
+		{"", "application", ""},
+		{"", "", ""},
+		{"", "network", ""},
+		{"eu-west-1a", "application", oneZone},
+		{"eu-west-1a", "", oneZone + " The drawing does not state its load balancer type, and AWS then takes application."},
+		{"eu-west-1a", "network", twice}, // one zone is enough for it, and two subnets there are not
+	} {
+		if got := strings.Join(about(c.zone, c.kind), "|"); got != c.want {
+			t.Errorf("type %q, second subnet in %q:\n%q, want\n%q", c.kind, c.zone, got, c.want)
+		}
 	}
 }
 
@@ -341,6 +353,30 @@ func TestExport_AFailureCarriesItsSentenceWhatToDoAndTheToolsText(t *testing.T) 
 	}
 	if len(got.Included) == 0 || len(got.Omitted) == 0 {
 		t.Errorf("the lists of what is in the repository are gone: %+v", got)
+	}
+}
+
+// The runner was started again while it checked, and does not know the check any more. Nothing is handed over, and the person is not left waiting.
+func TestExport_ACheckTheRunnerNoLongerKnowsIsNotAPassedOne(t *testing.T) {
+	store, g := exportStore(t)
+	v, err := store.StartExport(context.Background(), "s", orders(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.forgotten = true
+	got, err := store.GetExport(context.Background(), "s", v.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != server.ExportFailed || len(got.Steps) != 1 || got.Steps[0].Status != "failed" || !strings.Contains(got.Steps[0].Detail, "started again") || got.Steps[0].Todo == "" {
+		t.Errorf("status %q, steps %+v; want a failed check that says what happened and what to do", got.Status, got.Steps)
+	}
+	if _, err := store.ExportZip("s", v.ID); err == nil {
+		t.Error("a check without a result handed the repository over")
+	}
+	g.forgotten = false // even if somebody answers under that name again
+	if got, _ = store.GetExport(context.Background(), "s", v.ID); got.Status != server.ExportFailed {
+		t.Errorf("status %q; want it to stay failed", got.Status)
 	}
 }
 

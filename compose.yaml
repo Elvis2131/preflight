@@ -30,7 +30,7 @@ services:
       test: [CMD, curl, -fsS, -o, /dev/null, "http://127.0.0.1:8098/healthz"]
     restart: unless-stopped
 
-  # Loads AWS prices once and ends: docker compose run --rm prices
+  # Loads AWS prices once and ends: docker compose run --build --rm prices
   prices:
     <<: *locked-down
     build: .

@@ -260,8 +260,8 @@ func TestService_StopTearsDownAndForgetsTheSession(t *testing.T) {
 	if err := s.Stop(context.Background(), "s"); err != nil {
 		t.Fatal(err)
 	}
-	if r.count("tofu", "destroy") != 1 || r.count("docker", "rm") != 1 {
-		t.Errorf("destroy=%d rm=%d; want the environment torn down", r.count("tofu", "destroy"), r.count("docker", "rm"))
+	if r.count("docker", "rm") != 1 {
+		t.Errorf("rm=%d; want the environment torn down", r.count("docker", "rm"))
 	}
 	if st := s.State("s"); st.HasEnvironment {
 		t.Error("state still reports an environment")

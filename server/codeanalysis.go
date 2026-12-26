@@ -162,7 +162,7 @@ func (s *Store) RunCodeAnalysis(ctx context.Context, sessionID string, canvas co
 			"server: code analysis is off for this project. Turn it on in Analyze, after reading what would be sent and where")
 	}
 
-	resp, err := s.runnerReq(ctx, http.MethodPost, "/v1/local/code/snippets", map[string]any{"canvas": canvas})
+	resp, err := s.runnerReqFor(ctx, runnerLong, http.MethodPost, "/v1/local/code/snippets", map[string]any{"canvas": canvas})
 	if err != nil {
 		return CodeAnalysisState{}, err
 	}

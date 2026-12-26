@@ -106,7 +106,7 @@ type emitter struct {
 var emitters = map[string]emitter{
 	"aws_route53_record":  {inputs: []requiredInput{{Arg: "zone_id", Type: "string"}, {Arg: "name", Type: "string"}}, rawArgs: []string{"name", "type"}, structure: dnsRecord},
 	"aws_lambda_function": {inputs: []requiredInput{{Arg: "function_name", Type: "string"}, {Arg: "filename", Type: "string"}, {Arg: "handler", Type: "string"}, {Arg: "runtime", Type: "string"}}, structure: serviceStructure["aws_lambda_function"]},
-	"aws_sqs_queue":       {inputs: []requiredInput{{Arg: "name", Type: "string"}}, structure: queueTriggers},
+	"aws_sqs_queue":       {inputs: []requiredInput{{Arg: "name", Type: "string"}}, structure: queueTriggers, lacks: failedMessages},
 	"aws_s3_bucket":       {lacks: bucketEvents},
 	"aws_dynamodb_table": {
 		inputs:      []requiredInput{{Arg: "name", Type: "string"}, {Arg: "hash_key", Type: "string"}, {Arg: "billing_mode", Type: "string"}},

@@ -30,7 +30,8 @@ type AnnotationNode struct {
 	Settings []AnnotationSetting `json:"settings"`
 	// Sizing are the sizes the design states and no resource argument can (core.CanvasNode.Sizing).
 	Sizing []AnnotationSetting `json:"sizing"`
-	// Derived are the arguments Preflight worked out from the drawing, with the value it wrote. The design does not state them.
+	// Derived are the arguments and settings Preflight worked out from the drawing, with the value it wrote. The design does not
+	// state them.
 	Derived map[string]string `json:"derived"`
 }
 

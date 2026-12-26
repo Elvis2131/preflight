@@ -358,6 +358,11 @@ needs stand-ins. That was 10 to 35 s of each build on a laptop, and none of it w
    shown in its place in the steps, after the resources.
 5. A rebuild is ready when the new environment has taken over. The old one is removed after that, not before.
 6. The first build starts at once. Only a change to a running environment waits until the person pauses.
+7. Floci is told that it has no Docker for EC2 and RDS (`FLOCI_SERVICES_EC2_MOCK`, `FLOCI_SERVICES_RDS_MOCK`). It never had one here
+   (§1), but it asked for every VPC, instance and database, and waited 30 s for each answer. In the GitHub run 51996359343 the VPC
+   took 88 s, 10 of them the provider's own. A server of the person's own is not ours to configure.
+8. An environment in our own container is removed by removing the container. `tofu destroy` ran before that, and only emptied, for
+   minutes, what was thrown away next. On a server of the person's own it still runs, because there it is what removes anything.
 
 **Consequence:** a newer provider that the constraint also allows is picked up when OpenTofu or the constraint changes, or when the
 folder is deleted.

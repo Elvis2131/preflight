@@ -67,12 +67,13 @@ func buildCanvasNodesAndEdges(doc core.CanvasDocument, registry providers.Regist
 	nodes := make([]core.Node, 0, len(doc.Nodes))
 	for _, n := range doc.Nodes {
 		nodes = append(nodes, core.Node{
-			ID:         n.ID,
-			Type:       n.Type,
-			Resolution: core.ResolutionKnown,
-			Capability: withCanvasFailover(buildCanvasCapability(n.Capability), n, registry),
-			Service:    canvasService(n, registry, prov),
-			Sizing:     buildCanvasSizing(n.Sizing),
+			ID:             n.ID,
+			Type:           n.Type,
+			Resolution:     core.ResolutionKnown,
+			Capability:     withCanvasFailover(buildCanvasCapability(n.Capability), n, registry),
+			Service:        canvasService(n, registry, prov),
+			Sizing:         buildCanvasSizing(n.Sizing),
+			IAMTrustPolicy: trustPolicy(n.ID, n.Capability[trustPolicyArgument], prov),
 			RawAttributes: withCanvasNACLRules(
 				withCanvasPlacement(
 					withCanvasSecurityGroupRules(

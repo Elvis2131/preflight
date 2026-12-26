@@ -26,7 +26,7 @@ type ExportPushRequest struct {
 	Message string            `json:"message,omitempty"`
 }
 
-var gateIDRe = regexp.MustCompile(`^eg[0-9]{1,6}$`)
+var gateIDRe = regexp.MustCompile(`^eg[0-9a-f]{16}$`)
 
 const maxExportFiles, maxExportBytes = 200, 4 << 20
 

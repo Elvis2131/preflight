@@ -27,7 +27,6 @@ import (
 	"io"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -38,6 +37,7 @@ import (
 	"preflight/core"
 	awsprovider "preflight/providers/aws"
 	"preflight/validate/appbuild"
+	"preflight/validate/command"
 )
 
 // FlociAlias is the name apps use for Floci on their network.
@@ -107,10 +107,7 @@ type Runner interface {
 type ExecRunner struct{}
 
 func (ExecRunner) Run(ctx context.Context, dir string, env []string, out io.Writer, name string, args ...string) error {
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Dir, cmd.Env = dir, env
-	cmd.Stdout, cmd.Stderr = out, out
-	return cmd.Run()
+	return command.Run(ctx, dir, env, out, out, name, args...)
 }
 
 // Runtime runs apps for one run.
@@ -395,6 +392,8 @@ func (r *Runtime) Stop(ctx context.Context) error {
 	containers, net, floci := r.containers, r.network, r.flociName
 	r.containers, r.network, r.flociName, r.proxyName = nil, "", "", ""
 	r.mu.Unlock()
+	ctx, cancel := command.Removal(ctx)
+	defer cancel()
 	var firstErr error
 	for _, c := range containers {
 		var out bytes.Buffer

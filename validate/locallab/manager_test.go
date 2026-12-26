@@ -24,8 +24,8 @@ type mgrRunner struct {
 	applies int
 	// apply is called with the 1-based apply number; it may block until ctx is done.
 	apply func(ctx context.Context, n int, stdout io.Writer) error
-	// destroy, when set, runs in place of tofu destroy; it may block.
-	destroy func()
+	// remove, when set, runs in place of docker rm; it may block.
+	remove func()
 }
 
 func (r *mgrRunner) Run(ctx context.Context, _ string, _ []string, stdout io.Writer, name string, args ...string) error {
@@ -36,9 +36,12 @@ func (r *mgrRunner) Run(ctx context.Context, _ string, _ []string, stdout io.Wri
 		r.applies++
 		n = r.applies
 	}
-	apply, destroy := r.apply, r.destroy
+	apply, remove := r.apply, r.remove
 	r.mu.Unlock()
 	if name != "tofu" {
+		if args[0] == "rm" && remove != nil {
+			remove()
+		}
 		return nil
 	}
 	switch args[0] {
@@ -49,10 +52,6 @@ func (r *mgrRunner) Run(ctx context.Context, _ string, _ []string, stdout io.Wri
 			return apply(ctx, n, stdout)
 		}
 		io.WriteString(stdout, applyOK)
-	case "destroy":
-		if destroy != nil {
-			destroy()
-		}
 	case "output":
 		io.WriteString(stdout, `{"bucket":{"value":"assets"}}`)
 	}
@@ -238,7 +237,7 @@ func TestManager_ReadyDoesNotWaitForTheOldEnvironmentToGo(t *testing.T) {
 	removing, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	h.r.mu.Lock()
-	h.r.destroy = func() { once.Do(func() { close(removing); <-release }) }
+	h.r.remove = func() { once.Do(func() { close(removing); <-release }) }
 	h.r.mu.Unlock()
 	h.m.Submit(h.design())
 	<-removing
@@ -351,7 +350,7 @@ func TestManager_ACancelThatComesTooLateDoesNotLeaveItCancelling(t *testing.T) {
 	h := newMgr(t)
 	inCleanup, release := make(chan struct{}), make(chan struct{})
 	h.r.apply = func(context.Context, int, io.Writer) error { return errors.New("exit status 1") }
-	h.r.destroy = func() { close(inCleanup); <-release }
+	h.r.remove = func() { close(inCleanup); <-release }
 	h.m.Submit(h.design())
 	<-inCleanup
 	done := make(chan error)

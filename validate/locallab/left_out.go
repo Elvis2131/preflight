@@ -362,3 +362,28 @@ func triggerOverrides(files map[string][]byte) []byte {
 	}
 	return append([]byte("# Written by Preflight's local lab. Local-only: the stand-in function must not take messages from your app.\n"), b.Bytes()...)
 }
+
+// PhaseNotice is a sentence about the environment that a person has to know, and that is no fault of the design.
+const PhaseNotice Phase = "notice"
+
+// triggersOff says that queues start nothing in the local copy, or "" when the bundle has no trigger. A person who puts a
+// message in a queue there would otherwise wait for a function that never runs.
+func triggersOff(files map[string][]byte) string {
+	parts, labels := partsOf(files)
+	var functions []string
+	for _, addr := range slices.Sorted(maps.Keys(parts)) {
+		if !strings.HasPrefix(addr, "aws_lambda_event_source_mapping.") {
+			continue
+		}
+		for _, need := range parts[addr].needs {
+			node := parts[need].node
+			if name := cmp.Or(labels[node], node); strings.HasPrefix(need, "aws_lambda_function.") && !slices.Contains(functions, name) {
+				functions = append(functions, name)
+			}
+		}
+	}
+	if len(functions) == 0 {
+		return ""
+	}
+	return "No queue starts " + listOf(functions) + " in the local environment. A function there is a stand-in that does nothing, so Preflight switches its trigger off, and the messages stay in the queue. In the export as code the trigger is on."
+}

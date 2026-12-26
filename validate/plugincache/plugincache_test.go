@@ -29,9 +29,10 @@ func folder(t *testing.T, version string) string {
 
 // tool stands in for OpenTofu. do decides about each init: whether it had the cache and a lock file.
 type tool struct {
-	mu   sync.Mutex
-	runs []string
-	do   func(cached, locked bool) error
+	mu      sync.Mutex
+	runs    []string
+	do      func(cached, locked bool) error
+	fetches string // the version of the provider it puts in its cache folder when there is no lock file
 }
 
 func (f *tool) Run(_ context.Context, dir string, env []string, out io.Writer, _ string, args ...string) error {
@@ -41,12 +42,26 @@ func (f *tool) Run(_ context.Context, dir string, env []string, out io.Writer, _
 	f.runs = append(f.runs, fmt.Sprintf("%s cached=%t locked=%t", args[0], cached, locked))
 	f.mu.Unlock()
 	fmt.Fprintf(out, "attempt cached=%t", cached)
+	if cache := cacheOf(env); f.fetches != "" && cache != "" && !locked {
+		p := filepath.Join(cache, "registry.opentofu.org", "hashicorp", "aws", f.fetches, "darwin_arm64")
+		_ = os.MkdirAll(p, 0o755)
+		_ = os.WriteFile(filepath.Join(p, "provider"), []byte("fetched"), 0o600)
+	}
 	if f.do != nil {
 		if err := f.do(cached, locked); err != nil {
 			return err
 		}
 	}
 	return os.WriteFile(filepath.Join(dir, lockFile), []byte("checksums"), 0o600)
+}
+
+func cacheOf(env []string) string {
+	for _, kv := range env {
+		if dir, ok := strings.CutPrefix(kv, EnvVar+"="); ok {
+			return dir
+		}
+	}
+	return ""
 }
 
 func (f *tool) said() string { return strings.Join(f.runs, "; ") }
@@ -70,13 +85,14 @@ func TestInit_KeepsTheLockFileOfASuccess_AndPutsItInFirstTheNextTime(t *testing.
 			t.Fatalf("err=%v out=%q", err, out.String())
 		}
 	}
-	if got := f.said(); got != "init cached=true locked=false; init cached=true locked=true" {
+	const first, later = "init cached=true locked=false; init cached=true locked=true", "init cached=true locked=true"
+	if got := f.said(); got != first+"; "+later {
 		t.Errorf("runs = %s", got)
 	}
 	// Another version of the tool, another tool or another constraint has a lock file of its own.
 	for _, c := range [][3]string{{"tofu", "1.14.0", "~> 5.0"}, {"terraform", "1.13.1", "~> 5.0"}, {"tofu", "1.13.1", "~> 6.0"}} {
 		f.runs = nil
-		if err := Init(context.Background(), f, cache, folder(t, c[2]), nil, io.Discard, c[0], c[1]); err != nil || f.said() != "init cached=true locked=false" {
+		if err := Init(context.Background(), f, cache, folder(t, c[2]), nil, io.Discard, c[0], c[1]); err != nil || f.said() != first {
 			t.Errorf("%v: err=%v runs = %s", c, err, f.said())
 		}
 	}
@@ -120,7 +136,7 @@ func TestInit_ABadCacheFallsBackToAPlainInit_AndIsEmptied(t *testing.T) {
 		t.Error("want the bad packages gone, and those of the other tool left alone")
 	}
 	f.runs, f.do = nil, nil
-	if err := Init(context.Background(), f, cache, folder(t, "~> 5.0"), nil, io.Discard, "tofu", "1.13.1"); err != nil || f.said() != "init cached=true locked=false" {
+	if err := Init(context.Background(), f, cache, folder(t, "~> 5.0"), nil, io.Discard, "tofu", "1.13.1"); err != nil || f.said() != "init cached=true locked=false; init cached=true locked=true" {
 		t.Errorf("the next build must fill the cache again: err=%v runs = %s", err, f.said())
 	}
 }
@@ -145,16 +161,52 @@ func TestInit_ADamagedLockFileOnlyCostsAPlainInit(t *testing.T) {
 	}
 }
 
-func TestInit_AStoppedBuildDoesNotTryAgain_AndLeavesNoHalfPackage(t *testing.T) {
-	cache := newCache(t)
-	bad := fill(t, cache)
-	ctx, cancel := context.WithCancel(context.Background())
-	f := &tool{do: func(bool, bool) error { cancel(); return errors.New("signal: killed") }}
-	if err := Init(ctx, f, cache, folder(t, "~> 5.0"), nil, io.Discard, "tofu", "1.13.1"); err == nil || len(f.runs) != 1 {
-		t.Errorf("err=%v runs = %s", err, f.said())
+// Other working folders link to the packages in the cache for as long as they exist, so an init that is stopped or fails takes
+// none away and writes over none. What it fetched itself may be half a package, and never gets into the cache.
+func TestInit_AStoppedBuildDoesNotTryAgain_AndLeavesTheCacheAsItWas(t *testing.T) {
+	for name, stopped := range map[string]bool{"stopped": true, "failed": false} {
+		cache := newCache(t)
+		inUse := filepath.Join(fill(t, cache), "5.1.0", "darwin_arm64")
+		_ = os.MkdirAll(inUse, 0o755)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		f := &tool{do: func(cached, _ bool) error {
+			if stopped {
+				cancel()
+			}
+			return errors.New("signal: killed")
+		}, fetches: "5.2.0"}
+		if err := Init(ctx, f, cache, folder(t, "~> 5.0"), nil, io.Discard, "tofu", "1.13.1"); err == nil || stopped && len(f.runs) != 1 {
+			t.Errorf("%s: err=%v runs = %s", name, err, f.said())
+		}
+		if !exists(inUse) {
+			t.Errorf("%s: a package that another folder uses is gone", name)
+		}
+		if exists(filepath.Join(cache, "registry.opentofu.org", "hashicorp", "aws", "5.2.0")) {
+			t.Errorf("%s: a package that may be half written is in the cache", name)
+		}
+		if left, _ := filepath.Glob(cache + "-locks/new-*"); len(left) != 0 {
+			t.Errorf("%s: left behind: %v", name, left)
+		}
 	}
-	if exists(bad) {
-		t.Error("a package that may be half written stayed in the cache")
+}
+
+func TestInit_AFetchedPackageGetsIntoTheCacheOnce(t *testing.T) {
+	cache := newCache(t)
+	there := filepath.Join(fill(t, cache), "5.1.0", "darwin_arm64")
+	_ = os.MkdirAll(there, 0o755)
+	_ = os.WriteFile(filepath.Join(there, "provider"), []byte("in use"), 0o600)
+	for _, version := range []string{"5.1.0", "5.2.0"} {
+		f := &tool{fetches: version}
+		if err := Init(context.Background(), f, cache, folder(t, "~> "+version), nil, io.Discard, "tofu", "1.13.1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for version, want := range map[string]string{"5.1.0": "in use", "5.2.0": "fetched"} {
+		got, _ := os.ReadFile(filepath.Join(cache, "registry.opentofu.org", "hashicorp", "aws", version, "darwin_arm64", "provider"))
+		if string(got) != want {
+			t.Errorf("%s in the cache is %q, want %q", version, got, want)
+		}
 	}
 }
 

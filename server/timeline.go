@@ -511,6 +511,8 @@ func applyLab(t *Timeline, e *LabEvent, at time.Time,
 		if e.Error != nil && e.Error.Detail != "" {
 			line("create_resources", at, e.NodeID, e.Error.Detail, "log")
 		}
+	case "notice":
+		t.Notices = append(t.Notices, e.Message)
 	case "applied":
 		if st := &t.Steps[stepIndex("create_resources")]; st.Progress != nil {
 			st.Progress.Done = st.Progress.Total

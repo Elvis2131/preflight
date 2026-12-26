@@ -254,6 +254,24 @@ func TestUp_GoesOnWithoutWhatTheLocalAWSCannotCreate(t *testing.T) {
 	}
 }
 
+// What is switched off in the local copy is said during the build.
+func TestUp_SaysThatNoQueueStartsAFunction(t *testing.T) {
+	b := webTiersBundle(t, func(doc *core.CanvasDocument) {
+		doc.Nodes = append(doc.Nodes, core.CanvasNode{ID: "jobs", Type: core.NodeTypeQueueStream, Label: "Jobs", ServiceID: "aws_sqs_queue", Capability: map[string]string{}},
+			core.CanvasNode{ID: "worker", Type: core.NodeTypeCompute, Label: "Worker", ServiceID: "aws_lambda_function", Capability: map[string]string{}})
+		doc.Edges = append(doc.Edges, core.CanvasEdge{ID: "starts", Type: core.EdgeTypeRoutesTo, From: "jobs", To: "worker"})
+	})
+	_, events, err := upWithout(t, b, &pretendAWS{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(events, func(e Event) bool {
+		return e.Phase == PhaseNotice && strings.HasPrefix(e.Message, "No queue starts Worker in the local environment.")
+	}) {
+		t.Errorf("nothing says that the trigger is off: %+v", events)
+	}
+}
+
 // Only a type nobody has created there yet is left out. Everything else that goes wrong ends the build, as before.
 func TestUp_StillFailsForWhatTheLocalAWSCanDo(t *testing.T) {
 	const cluster, subnet = "aws_rds_cluster.managed_database_19", "aws_subnet.network_boundary_7"
@@ -413,6 +431,16 @@ func TestTriggerOverrides_TheStandInTakesNoMessages(t *testing.T) {
 	if got := triggerOverrides(map[string][]byte{"main.tf": []byte("resource \"aws_sqs_queue\" \"q\" {}\n")}); got != nil {
 		t.Errorf("a design without a trigger gets %s", got)
 	}
+
+	// And the person is told, by the names of the drawing.
+	files := map[string][]byte{"main.tf": []byte("# preflight:node q\nresource \"aws_sqs_queue\" \"q\" {}\nresource \"aws_lambda_event_source_mapping\" \"q_fn\" {\n  event_source_arn = aws_sqs_queue.q.arn\n  function_name = aws_lambda_function.fn.arn\n}\n# preflight:node fn\nresource \"aws_lambda_function\" \"fn\" {}\n"),
+		"preflight.tf": []byte("locals {\n  preflight = {\n    nodes = { \"aws_lambda_function.fn\" = { id = \"fn\", label = \"Worker\" } }\n  }\n}\n")}
+	if got := triggersOff(files); !strings.HasPrefix(got, "No queue starts Worker in the local environment.") {
+		t.Errorf("the person is told %q", got)
+	}
+	if got := triggersOff(map[string][]byte{"main.tf": []byte("resource \"aws_sqs_queue\" \"q\" {}\n")}); got != "" {
+		t.Errorf("a design without a trigger says %q", got)
+	}
 }
 
 // What the lab writes next to the code is something OpenTofu accepts, and the local copy can be taken down again.
@@ -515,6 +543,17 @@ func liveBuild(t *testing.T, name string, b generate.Bundle) {
 	for _, addr := range slices.Sorted(maps.Keys(refused)) {
 		page += fmt.Sprintf("| `%s` | refused: %s | | |\n", addr, refused[addr])
 	}
+	if err := l.Down(ctx); err != nil {
+		t.Errorf("Down: %v", err)
+	}
+	// And the time of the whole, from one thing it says to the next, without the resources.
+	page += "\n| Step | Took |\n|---|---:|\n"
+	steps := slices.DeleteFunc(slices.Clone(events), func(e Event) bool { return e.Resource != "" })
+	for i, e := range steps[:len(steps)-1] {
+		took := steps[i+1].At.Sub(e.At).Round(100 * time.Millisecond)
+		t.Logf("%7s  %s", took, e.Message)
+		page += fmt.Sprintf("| %s | %s |\n", e.Message, took)
+	}
 	if name := os.Getenv("GITHUB_STEP_SUMMARY"); name != "" {
 		f, err := os.OpenFile(name, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 		if err != nil {
@@ -524,8 +563,5 @@ func liveBuild(t *testing.T, name string, b generate.Bundle) {
 		if _, err := f.WriteString(page + "\n"); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if err := l.Down(ctx); err != nil {
-		t.Errorf("Down: %v", err)
 	}
 }

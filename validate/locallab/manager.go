@@ -20,6 +20,7 @@ package locallab
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -27,6 +28,7 @@ import (
 
 	"preflight/applyerr"
 	"preflight/generate"
+	"preflight/validate/command"
 )
 
 // Phases only the manager emits.
@@ -98,7 +100,10 @@ type Manager struct {
 	ExternalEndpoint string
 	Emit             func(Event)
 	Now              func() time.Time
-	LookEvery        time.Duration // how often to look whether the environment is still there (lost.go); default 3s
+	// After is closed when the environment that was here before is gone, or nil. It has the same names on this computer, so
+	// nothing is built until then.
+	After     <-chan struct{}
+	LookEvery time.Duration // how often to look whether the environment is still there (lost.go); default 3s
 
 	mu         sync.Mutex
 	emitMu     sync.Mutex
@@ -116,6 +121,9 @@ type Manager struct {
 	currentStop func(context.Context)
 	remains     []func(context.Context) // what is left of lost environments (lost.go)
 	closed      bool
+	removals    context.Context // of everything that is being taken away (removalTime)
+	hurry       context.CancelFunc
+	cleared     bool // nothing of an earlier runner is left (earlier.go); only the running build uses it
 }
 
 // NewManager returns a Manager with production defaults.
@@ -235,8 +243,41 @@ func (m *Manager) fire() {
 	}()
 }
 
+// removalTime is the time to take something away. It is never the build's own context, which may be the thing that was
+// cancelled. Close cuts it short when its own time is up.
+func (m *Manager) removalTime() (context.Context, context.CancelFunc) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.removalsLocked()
+	return context.WithTimeout(m.removals, 5*time.Minute)
+}
+
+func (m *Manager) removalsLocked() {
+	if m.removals == nil {
+		m.removals, m.hurry = context.WithCancel(context.Background())
+	}
+}
+
+// waitForTheOneBefore returns when the environment that was here before is gone, or ctx ends.
+func (m *Manager) waitForTheOneBefore(ctx context.Context, gen int) {
+	if m.After == nil {
+		return
+	}
+	select {
+	case <-m.After:
+		return
+	default:
+	}
+	m.emit(gen, Event{Phase: PhaseNotice, Message: "This build starts when the environment before it has been removed."})
+	select {
+	case <-m.After:
+	case <-ctx.Done():
+	}
+}
+
 // build runs one full rebuild and decides between swap, keep-previous and cancel.
 func (m *Manager) build(ctx context.Context, gen int, d Design) {
+	m.waitForTheOneBefore(ctx, gen)
 	m.clearRemains(context.WithoutCancel(ctx)) // also when this build is cancelled at once
 	var said atomic.Bool                       // whether the stream has the failure
 	tell := func(e Event) {
@@ -248,6 +289,10 @@ func (m *Manager) build(ctx context.Context, gen int, d Design) {
 	lab := m.NewLab(fmt.Sprintf("%s-%d", m.RunID, gen), tell)
 	lab.StaticCheck = d.StaticCheck
 	ext := m.externalEndpoint() // fixed for this whole build, even if the setting changes meanwhile
+	// With a server of the person's own, only a stage starts containers.
+	if !m.cleared && m.Current() == nil && (ext == "" || d.Stage != nil) {
+		m.cleared = lab.clearEarlier(ctx, m.RunID)
+	}
 	if ext != "" {
 		lab.ExternalEndpoint = ext
 		// The previous environment goes only once the design has passed its static checks, so a
@@ -264,7 +309,7 @@ func (m *Manager) build(ctx context.Context, gen int, d Design) {
 			m.mu.Unlock()
 			if old != nil {
 				m.emit(gen, Event{Phase: PhaseReplacing, Message: "This Floci server holds one environment at a time, so the previous one is being removed before the new one is built"})
-				cctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+				cctx, cancel := m.removalTime()
 				if oldStop != nil {
 					oldStop(cctx)
 				}
@@ -292,7 +337,7 @@ func (m *Manager) build(ctx context.Context, gen int, d Design) {
 		if serr != nil {
 			err = serr
 			if stageStop != nil {
-				cctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+				cctx, cancel := m.removalTime()
 				stageStop(cctx)
 				cancel()
 				stageStop = nil
@@ -300,9 +345,8 @@ func (m *Manager) build(ctx context.Context, gen int, d Design) {
 		}
 	}
 
-	// Cleanup never uses the build's own context: it may be the thing that was cancelled.
 	cleanup := func() {
-		cctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		cctx, cancel := m.removalTime()
 		defer cancel()
 		_ = lab.Down(cctx)
 	}
@@ -319,7 +363,7 @@ func (m *Manager) build(ctx context.Context, gen int, d Design) {
 	switch {
 	case wasCancelled: // Cancel has said that it is cancelling
 		if stageStop != nil {
-			cctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			cctx, cancel := m.removalTime()
 			stageStop(cctx)
 			cancel()
 		}
@@ -349,7 +393,7 @@ func (m *Manager) build(ctx context.Context, gen int, d Design) {
 		// Nobody waits for the old one to be removed: the new one does not depend on it.
 		m.emit(gen, Event{Phase: PhaseReady, Message: "Environment ready"})
 		if old != nil {
-			cctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			cctx, cancel := m.removalTime()
 			if oldStop != nil {
 				oldStop(cctx)
 			}
@@ -417,8 +461,15 @@ func (m *Manager) Close(ctx context.Context) error {
 	m.mu.Lock()
 	m.closed = true
 	m.mu.Unlock()
-	if err := m.Cancel(ctx); err != nil {
-		return err
+	late := m.Cancel(ctx)
+	if late != nil {
+		m.mu.Lock()
+		m.removalsLocked()
+		m.hurry() // no time is left for the apps to end by themselves; the containers still go
+		m.mu.Unlock()
+		rctx, cancel := command.Removal(ctx)
+		_ = m.Cancel(rctx)
+		cancel()
 	}
 	m.mu.Lock()
 	cur, curStop := m.current, m.currentStop
@@ -429,7 +480,7 @@ func (m *Manager) Close(ctx context.Context) error {
 		curStop(ctx)
 	}
 	if cur != nil {
-		return cur.Down(ctx)
+		return errors.Join(late, cur.Down(ctx))
 	}
-	return nil
+	return late
 }

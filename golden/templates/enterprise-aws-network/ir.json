@@ -1,7 +1,7 @@
 {
   "schema_version": "1.5.0",
   "version_number": 1,
-  "version_hash": "sha256:8088d610afaf0637be4dc4971172715825263e37323792e61eda4e4a3e2c88ae",
+  "version_hash": "sha256:c09d9a2713cd8f49adc4faccf92aa25b464be6e08dd800c5a6d92b8e6619653d",
   "nodes": [
     {
       "id": "aws_vpc.prod",
@@ -1553,6 +1553,25 @@
           "source": "canvas"
         }
       },
+      "iam_trust_policy": {
+        "id": "aws_iam_role.production_cluster",
+        "version": "2012-10-17",
+        "statements": [
+          {
+            "effect": "Allow",
+            "principal": {
+              "Service": "eks.amazonaws.com"
+            },
+            "action": [
+              "sts:AssumeRole"
+            ]
+          }
+        ],
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
       "raw_attributes": {
         "assume_role_policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"eks.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]}",
         "capability_level": "CONFIGURATION",
@@ -1571,6 +1590,25 @@
       "capability": {},
       "service": {
         "id": "aws_iam_role",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
+      "iam_trust_policy": {
+        "id": "aws_iam_role.nonproduction_cluster",
+        "version": "2012-10-17",
+        "statements": [
+          {
+            "effect": "Allow",
+            "principal": {
+              "Service": "eks.amazonaws.com"
+            },
+            "action": [
+              "sts:AssumeRole"
+            ]
+          }
+        ],
         "provenance": {
           "kind": "stated",
           "source": "canvas"

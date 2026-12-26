@@ -158,7 +158,7 @@ func (s *Store) RunLocalFault(ctx context.Context, sessionID string, in LocalFau
 		in.NodeID, pattern = hyp.NodeID, string(hyp.Pattern)
 	}
 	body := map[string]any{"nodeId": in.NodeID, "fault": in.Fault, "request": in.Request, "pattern": pattern}
-	resp, err := s.runnerReq(ctx, http.MethodPost, "/v1/local/sessions/"+sessionID+"/faults", body)
+	resp, err := s.runnerReqFor(ctx, runnerLong, http.MethodPost, "/v1/local/sessions/"+sessionID+"/faults", body)
 	if err != nil {
 		return LocalFaultReport{}, err
 	}

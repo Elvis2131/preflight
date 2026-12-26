@@ -143,7 +143,7 @@ func TestGenerate_ANameForALoadBalancer(t *testing.T) {
 
 	// Two load balancers are two answers. A name that leads to something else is still asked for.
 	b = bundleFor(t, dnsDoc("", "front", "back"))
-	if got := reasons(b.Incomplete)["name"]; !strings.Contains(got, "one load balancer") || !strings.Contains(got, "BACK and FRONT") && !strings.Contains(got, "FRONT and BACK") {
+	if got := reasons(b.Incomplete)["name"]; !strings.Contains(got, "one place to lead to") || !strings.Contains(got, "BACK and FRONT") && !strings.Contains(got, "FRONT and BACK") {
 		t.Errorf("still needs %q", got)
 	}
 	if got := block(t, b, "aws_route53_record.name"); strings.Contains(got, "alias") || !strings.Contains(got, "records = var.") {
@@ -167,7 +167,8 @@ func TestGenerate_ARoleSaysWhatItStillHasToAllow(t *testing.T) {
 		},
 	}
 	got := reasons(bundleFor(t, doc).Incomplete)
-	for _, want := range []string{"permissions", "Orders uses Order table", "Server uses Order table and Invoices", "Orders stands in a network", "AWSLambdaVPCAccessExecutionRole", "Orders reads Jobs", "AWSLambdaSQSQueueExecutionRole"} {
+	for _, want := range []string{"permissions", "Orders uses Order table", "Server uses Order table and Invoices", "Orders stands in a network", "AWSLambdaVPCAccessExecutionRole", "Orders reads Jobs", "AWSLambdaSQSQueueExecutionRole",
+		"Do this before you apply, and make the function and the trigger wait for it"} {
 		if !strings.Contains(got["role"], want) {
 			t.Errorf("the role still needs %q; no %q in it", got["role"], want)
 		}
@@ -278,5 +279,177 @@ func TestGenerate_AnUnusedPartChangesNoAnswerAboutZones(t *testing.T) {
 		doc := webTiers(t)
 		doc.Nodes = append(doc.Nodes, part("unused", service, "Unused"))
 		sameAnswers(t, doc, awsRegistry(t))
+	}
+}
+
+// An arrow into a function or a server from a function is a call to it. The one that is called needs no right to call back.
+func TestGenerate_ACalledPartDoesNotUseItsCaller(t *testing.T) {
+	doc := core.CanvasDocument{
+		Nodes: []core.CanvasNode{part("checkout", "aws_lambda_function", "Checkout"), part("receipts", "aws_lambda_function", "Receipts"), part("report", "aws_lambda_function", "Report"),
+			part("vm", "aws_instance", "Server"), part("r1", "aws_iam_role", "Receipts role"), part("r2", "aws_iam_role", "Server role"), tablePart("orders", "Orders")},
+		Edges: []core.CanvasEdge{
+			arrow("a", core.EdgeTypeRoutesTo, "checkout", "receipts", core.PurposeRequest), arrow("b", core.EdgeTypeRoutesTo, "checkout", "report", ""), arrow("c", core.EdgeTypeRoutesTo, "checkout", "vm", core.PurposeRequest),
+			line("d", core.EdgeTypeAuthenticatesVia, "receipts", "r1"), line("e", core.EdgeTypeAuthenticatesVia, "vm", "r2"), line("f", core.EdgeTypeReadsWrites, "orders", "receipts"),
+		},
+	}
+	b := bundleFor(t, doc)
+	got := reasons(b.Incomplete)
+	if !strings.Contains(got["r1"], "Receipts uses Orders") || strings.Contains(got["r1"], "Checkout") || got["r2"] != "" {
+		t.Errorf("the roles still need %q and %q, want only the table for Receipts", got["r1"], got["r2"])
+	}
+	if vars := variables(b); strings.Contains(vars, "use Checkout") || !strings.Contains(vars, "It has to let the function use Receipts and Report.") {
+		t.Errorf("the questions for the roles: %s", vars)
+	}
+}
+
+// "a subnet can be associated with only one network ACL at a time. When you associate a network ACL with a subnet, the previous
+// association is removed." (Amazon VPC User Guide, vpc-network-acls.html)
+func TestGenerate_ASubnetWithTwoNetworkACLs(t *testing.T) {
+	acl := func(id string) core.CanvasNode {
+		n := webPart(id, "aws_network_acl", core.NodeTypeNetworkBoundary, nil)
+		n.NACLRules = []core.CanvasNACLRule{{Direction: "ingress", Number: 100, Protocol: "tcp", Action: "allow", CIDRBlock: "0.0.0.0/0", FromPort: 443, ToPort: 443}}
+		return n
+	}
+	doc := newWebDoc(acl("one"), acl("two"), tablePart("orders", "Orders"), webPart("lb", "aws_lb", core.NodeTypeLoadBalancer, nil), server("vm", nil)).
+		join(core.EdgeTypeContainedIn, "vm", "priv-a").join(core.EdgeTypeRoutesTo, "lb", "vm").
+		join(core.EdgeTypeDependsOn, "pub-a", "one", "two").join(core.EdgeTypeDependsOn, "pub-b", "one").join(core.EdgeTypeContainedIn, "lb", "pub-a", "pub-b")
+	b := bundleFor(t, doc.CanvasDocument)
+	if got := reasons(b.Incomplete)["pub-a"]; !strings.Contains(got, "one network ACL. The drawing gives it One and Two") {
+		t.Errorf("still needs %q", got)
+	}
+	one, two := resource(b, "aws_network_acl.one"), resource(b, "aws_network_acl.two")
+	if !strings.Contains(one, "subnet_ids = [aws_subnet.pub_b.id]") || strings.Contains(two, "subnet_ids") {
+		t.Errorf("one of two network ACLs was picked for the subnet:\n%s\n%s", one, two)
+	}
+	sameAnswers(t, doc.CanvasDocument, awsRegistry(t))
+}
+
+// A name that is drawn to a load balancer and to something else has two answers as well, whatever the other one is.
+func TestGenerate_ANameForALoadBalancerAndSomethingElse(t *testing.T) {
+	doc := dnsDoc("A", "front")
+	doc.Nodes = append(doc.Nodes, server("vm", nil))
+	alone := core.CanvasDocument{Nodes: doc.Nodes, Edges: slices.DeleteFunc(slices.Clone(doc.Edges), func(e core.CanvasEdge) bool { return e.From == "name" })}
+	arrowToServer := arrow("to-vm", core.EdgeTypeRoutesTo, "name", "vm", core.PurposeRequest)
+	doc.Edges, alone.Edges = append(doc.Edges, arrowToServer), append(alone.Edges, arrowToServer)
+	label := doc.Nodes[len(doc.Nodes)-1].Label
+
+	b := bundleFor(t, doc)
+	if got := reasons(b.Incomplete)["name"]; !strings.Contains(got, "one place to lead to") || !strings.Contains(got, "FRONT") || !strings.Contains(got, label) {
+		t.Errorf("still needs %q", got)
+	}
+	if got := block(t, b, "aws_route53_record.name"); strings.Contains(got, "alias") || !strings.Contains(got, "records = var.") {
+		t.Errorf("one of two places was picked: %s", got)
+	}
+	sameAnswers(t, doc, awsRegistry(t))
+
+	// The question for the answer says where the drawing leads the name.
+	if vars := variables(bundleFor(t, alone)); !strings.Contains(vars, "such as 192.0.2.10. The drawing leads it to "+label+".") {
+		t.Errorf("the question does not say what the name is drawn to: %s", vars)
+	}
+}
+
+// Following the health of the target is a part of an alias. A record that is none does not take it, and an alias block with only
+// that in it is code nobody can use.
+func TestGenerate_ANameThatIsNoAliasFollowsNoHealth(t *testing.T) {
+	for _, doc := range []core.CanvasDocument{dnsDoc("CNAME", "front"), dnsDoc("A"), dnsDoc("A", "front", "back")} {
+		doc.Nodes[slices.IndexFunc(doc.Nodes, func(n core.CanvasNode) bool { return n.ID == "name" })].Capability["evaluate_target_health"] = "true"
+		b := bundleFor(t, doc)
+		if got := block(t, b, "aws_route53_record.name"); strings.Contains(got, "alias") || !strings.Contains(got, "ttl = ") {
+			t.Errorf("an alias beside an answer: %s", got)
+		}
+		if !slices.ContainsFunc(b.Incomplete, func(u generate.Unsupported) bool {
+			return u.NodeID == "name" && u.NotInCode && strings.Contains(u.Reason, "the health of what it leads to, true, is not in the code")
+		}) {
+			t.Errorf("nothing says that it is left out: %+v", b.Incomplete)
+		}
+	}
+}
+
+// A function drawn in subnets and with a security group stands in the network, whether or not the question about it was answered.
+func TestGenerate_AFunctionDrawnInSubnetsStandsInThem(t *testing.T) {
+	design := func(attached string, subnets, group bool) core.CanvasDocument {
+		fn := part("fn", "aws_lambda_function", "Worker")
+		if attached != "" {
+			fn.ServiceSettings = map[string]string{"vpc_attached": attached}
+		}
+		doc := newWebDoc(fn, part("role", "aws_iam_role", "Worker role"), webPart("lb", "aws_lb", core.NodeTypeLoadBalancer, nil), tablePart("orders", "Orders"), rules("back", open(443, "10.0.0.0/16"))).
+			join(core.EdgeTypeAuthenticatesVia, "fn", "role").join(core.EdgeTypeRoutesTo, "lb", "fn").join(core.EdgeTypeContainedIn, "lb", "pub-a", "pub-b")
+		if subnets {
+			doc.join(core.EdgeTypeContainedIn, "fn", "priv-a", "priv-b")
+		}
+		if group {
+			doc.join(core.EdgeTypeDependsOn, "fn", "back")
+		}
+		return doc.CanvasDocument
+	}
+	for _, c := range []struct {
+		name, attached string
+		subnets, group bool
+		written        bool
+		says           string
+	}{
+		{"as drawn", "", true, true, true, ""},
+		{"as drawn and as stated", "true", true, true, true, ""},
+		{"nothing drawn", "", false, false, false, ""},
+		{"no security group", "", true, false, false, "a security group. The drawing puts it in "},
+		{"no subnet", "", false, true, false, "subnets. The drawing gives it "},
+		{"stated the other way", "false", true, true, false, "one answer to where it stands"},
+	} {
+		doc := design(c.attached, c.subnets, c.group)
+		b := bundleFor(t, doc)
+		got, needs := resource(b, "aws_lambda_function.fn"), reasons(b.Incomplete)
+		if want := "vpc_config { subnet_ids = [aws_subnet.priv_a.id, aws_subnet.priv_b.id] security_group_ids = [aws_security_group.back.id] }"; strings.Contains(got, want) != c.written || !c.written && strings.Contains(got, "vpc_config") {
+			t.Errorf("%s: %s", c.name, got)
+		}
+		if c.says == "" && needs["fn"] != "" || !strings.Contains(needs["fn"], c.says) {
+			t.Errorf("%s: still needs %q, want %q", c.name, needs["fn"], c.says)
+		}
+		if strings.Contains(needs["role"], "AWSLambdaVPCAccessExecutionRole") != c.written {
+			t.Errorf("%s: the role still needs %q", c.name, needs["role"])
+		}
+		sameAnswers(t, doc, awsRegistry(t))
+	}
+}
+
+// "Use a redrive policy to specify the maxReceiveCount." (Amazon SQS Developer Guide, sqs-dead-letter-queues.html) A drawing says
+// where the failing messages go, and not after how many tries.
+func TestGenerate_AQueueForFailedMessages(t *testing.T) {
+	b := bundleFor(t, core.CanvasDocument{
+		Nodes: []core.CanvasNode{queuePart("jobs", "Jobs"), queuePart("failed", "Failed jobs"), part("worker", "aws_lambda_function", "Worker")},
+		Edges: []core.CanvasEdge{arrow("a", core.EdgeTypeReadsWrites, "jobs", "failed", core.PurposeEvent), arrow("b", core.EdgeTypeRoutesTo, "jobs", "worker", "")},
+	})
+	got := reasons(b.Incomplete)
+	if !strings.Contains(got["jobs"], "a redrive policy that moves the messages that keep failing to Failed jobs") || got["failed"] != "" {
+		t.Errorf("still need %+v", got)
+	}
+}
+
+// A role whose services only call others can get its permissions at any time. A trigger is not made before the role has them.
+func TestGenerate_PermissionsThatComeFirst(t *testing.T) {
+	got := reasons(bundleFor(t, core.CanvasDocument{
+		Nodes: []core.CanvasNode{queuePart("jobs", "Jobs"), tablePart("orders", "Orders"), part("worker", "aws_lambda_function", "Worker"), part("api", "aws_lambda_function", "Api"),
+			part("r1", "aws_iam_role", "Worker role"), part("r2", "aws_iam_role", "Api role")},
+		Edges: []core.CanvasEdge{arrow("a", core.EdgeTypeRoutesTo, "jobs", "worker", ""), line("b", core.EdgeTypeReadsWrites, "api", "orders"),
+			line("c", core.EdgeTypeAuthenticatesVia, "worker", "r1"), line("d", core.EdgeTypeAuthenticatesVia, "api", "r2")},
+	}).Incomplete)
+	if !strings.Contains(got["r1"], "Do this before you apply, and make the trigger wait for it with depends_on") {
+		t.Errorf("the role of the trigger still needs %q", got["r1"])
+	}
+	if !strings.Contains(got["r2"], "Api uses Orders") || strings.Contains(got["r2"], "before you apply") {
+		t.Errorf("the other role still needs %q", got["r2"])
+	}
+}
+
+// A server that calls what AWS guards with a role, and is drawn without one, is refused by each of them.
+func TestGenerate_AServerWithoutARole(t *testing.T) {
+	doc := newWebDoc(server("vm", nil), server("idle", nil), server("two", nil), queuePart("jobs", "Jobs"), tablePart("orders", "Orders"), part("r1", "aws_iam_role", "One"), part("r2", "aws_iam_role", "Two")).
+		join(core.EdgeTypeContainedIn, "vm", "priv-a").join(core.EdgeTypeContainedIn, "idle", "priv-a").join(core.EdgeTypeContainedIn, "two", "priv-a").
+		join(core.EdgeTypeReadsWrites, "vm", "jobs", "orders").join(core.EdgeTypeReadsWrites, "two", "jobs").join(core.EdgeTypeAuthenticatesVia, "two", "r1", "r2")
+	got := reasons(bundleFor(t, doc.CanvasDocument).Incomplete)
+	if !strings.Contains(got["vm"], "a role that lets it use Jobs and Orders") {
+		t.Errorf("a server with no role still needs %q", got["vm"])
+	}
+	if got["idle"] != "" || strings.Contains(got["two"], "a role that lets it use") {
+		t.Errorf("the others still need %q and %q", got["idle"], got["two"])
 	}
 }

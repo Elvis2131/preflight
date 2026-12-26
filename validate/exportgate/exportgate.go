@@ -17,6 +17,8 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -31,6 +33,7 @@ import (
 
 	"preflight/applyerr"
 	"preflight/generate"
+	"preflight/validate/command"
 	"preflight/validate/locallab"
 	"preflight/validate/plugincache"
 )
@@ -99,9 +102,7 @@ type Options struct {
 type execRunner struct{}
 
 func (execRunner) Run(ctx context.Context, dir string, env []string, out io.Writer, name string, args ...string) error {
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = dir, env, out, out
-	return cmd.Run()
+	return command.Run(ctx, dir, env, out, out, name, args...)
 }
 
 // Gate runs the steps in the background and can be read while it works.
@@ -428,9 +429,13 @@ func (r *Registry) Begin(ctx context.Context, files map[string][]byte, o Options
 			return "", errors.New("another export check is running; wait for it to finish")
 		}
 	}
+	// Whoever holds an id asks for it again after this process was started anew. It must not find another check under it.
+	var random [8]byte
+	_, _ = rand.Read(random[:])
+	id := "eg" + hex.EncodeToString(random[:])
+	// The names on this computer do count from 1 again: what a killed process left there has the name of a later check, and is replaced by it.
 	r.n++
-	id := fmt.Sprintf("eg%d", r.n)
-	o.RunID = "export-" + id
+	o.RunID = fmt.Sprintf("export-%d", r.n)
 	g, err := Start(ctx, files, o)
 	if err != nil {
 		return "", err

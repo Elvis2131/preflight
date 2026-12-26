@@ -131,3 +131,16 @@ func TestGenerate_ARoleChangedInTheCodeIsRead(t *testing.T) {
 		t.Error("the policy written by hand is not read")
 	}
 }
+
+// A policy the design states is the same policy in its code, so the role gets the same answer.
+func TestGenerate_AStatedTrustPolicyIsReadOffTheDrawingToo(t *testing.T) {
+	doc := webTiers(t)
+	for _, principal := range []string{`{"Service":"ec2.amazonaws.com"}`, `"*"`} {
+		for i := range doc.Nodes {
+			if doc.Nodes[i].ServiceID == "aws_iam_role" {
+				doc.Nodes[i].Capability = map[string]string{"assume_role_policy": `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":` + principal + `,"Action":"sts:AssumeRole"}]}`}
+			}
+		}
+		sameAnswers(t, doc, awsRegistry(t))
+	}
+}

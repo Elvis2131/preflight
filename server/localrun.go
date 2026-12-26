@@ -28,6 +28,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -237,14 +238,37 @@ type LocalSubmit struct {
 }
 
 // noRunner is what every request gets when P1 has no runner, or none that answers. P1 starts nothing itself.
-func noRunner() *APIError {
-	w, _ := needWords("runner_unavailable", "")
+func (s *Store) noRunner() *APIError {
+	w, _ := needWords(s.runnerMissing(), "")
 	return newAPIError(http.StatusServiceUnavailable, "runner_unavailable", "%s %s", w.Explanation, w.Fix)
 }
 
-func (s *Store) runnerReq(ctx context.Context, method, path string, body any) (*http.Response, error) {
+func (s *Store) runnerMissing() string {
 	if s.runner == nil {
-		return nil, noRunner()
+		return runnerNotSet
+	}
+	return "runner_unavailable"
+}
+
+// How long P1 waits for an answer of the runner. The long one is for what the runner itself gives minutes (a removal, a
+// journey, a fault test, a push), and is longer than any of those.
+const (
+	runnerQuick = 45 * time.Second
+	runnerLong  = 9 * time.Minute
+)
+
+// tooSlow is the answer when a runner that is there did not finish in time.
+func tooSlow() *APIError {
+	return newAPIError(http.StatusGatewayTimeout, "runner_slow", "This took longer than Preflight waits for it. It may still be going on. Look again in a few minutes before you start it once more.")
+}
+
+func (s *Store) runnerReq(ctx context.Context, method, path string, body any) (*http.Response, error) {
+	return s.runnerReqFor(ctx, runnerQuick, method, path, body)
+}
+
+func (s *Store) runnerReqFor(ctx context.Context, wait time.Duration, method, path string, body any) (*http.Response, error) {
+	if s.runner == nil {
+		return nil, s.noRunner()
 	}
 	var rd io.Reader
 	if body != nil {
@@ -253,15 +277,19 @@ func (s *Store) runnerReq(ctx context.Context, method, path string, body any) (*
 	}
 	req, err := http.NewRequestWithContext(ctx, method, s.runner.url+path, rd)
 	if err != nil {
-		return nil, noRunner()
+		return nil, s.noRunner()
 	}
 	req.Header.Set("X-Preflight-Runner", "1")
 	if body != nil || method != http.MethodGet {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := (&http.Client{Timeout: 45 * time.Second}).Do(req)
+	resp, err := (&http.Client{Timeout: wait}).Do(req)
+	var slow net.Error
+	if errors.As(err, &slow) && slow.Timeout() {
+		return nil, tooSlow()
+	}
 	if err != nil {
-		return nil, noRunner()
+		return nil, s.noRunner()
 	}
 	return resp, nil
 }
@@ -297,7 +325,8 @@ func (s *Store) LocalNeeds(ctx context.Context, doc core.CanvasDocument) []Local
 		if s.runner != nil && ctx.Err() != nil {
 			return out // it is there, and slow
 		}
-		need, _ := localNeed(runnerNeed{Code: "runner_unavailable"}, "")
+		need, _ := localNeed(runnerNeed{Code: s.runnerMissing()}, "")
+		need.Code = "runner_unavailable"
 		return append(out, need)
 	}
 	defer resp.Body.Close()
@@ -332,7 +361,7 @@ func (s *Store) ownFloci() string {
 // makes sure its events are being stored.
 func (s *Store) SubmitLocal(ctx context.Context, sessionID string, in LocalSubmit) error {
 	if s.runner == nil {
-		return noRunner()
+		return s.noRunner()
 	}
 	if needs := s.LocalNeeds(ctx, in.Canvas); len(needs) > 0 {
 		return &NotReadyError{Needs: needs}
@@ -397,9 +426,9 @@ func (s *Store) SubmitLocal(ctx context.Context, sessionID string, in LocalSubmi
 	return nil
 }
 
-// CancelLocal stops the running build, keeping the last good environment.
+// CancelLocal stops the running build, keeping the last good environment. It goes on when the page that asked is closed.
 func (s *Store) CancelLocal(ctx context.Context, sessionID string) error {
-	resp, err := s.runnerReq(ctx, http.MethodPost, "/v1/local/sessions/"+sessionID+"/cancel", map[string]string{})
+	resp, err := s.runnerReqFor(context.WithoutCancel(ctx), runnerLong, http.MethodPost, "/v1/local/sessions/"+sessionID+"/cancel", map[string]string{})
 	if err != nil {
 		return err
 	}
@@ -407,16 +436,20 @@ func (s *Store) CancelLocal(ctx context.Context, sessionID string) error {
 	return nil
 }
 
-// StopLocal tears the environment down and stops rebuilding on edits.
+// StopLocal tears the environment down and stops rebuilding on edits. It goes on when the page that asked is closed.
 func (s *Store) StopLocal(ctx context.Context, sessionID string) error {
 	s.setLocalActive(sessionID, false)
-	resp, err := s.runnerReq(ctx, http.MethodPost, "/v1/local/sessions/"+sessionID+"/stop", map[string]string{})
+	resp, err := s.runnerReqFor(context.WithoutCancel(ctx), runnerLong, http.MethodPost, "/v1/local/sessions/"+sessionID+"/stop", map[string]string{})
 	if resp != nil {
 		resp.Body.Close()
 	}
 	stop := &StopEvent{}
 	if err != nil {
 		stop.Error = "the part of Preflight that does this was not running" // what to do now is the answer to the request
+		var e *APIError
+		if errors.As(err, &e) && e.Code == "runner_slow" {
+			stop.Error = "the removal takes longer than Preflight waits for it"
+		}
 	}
 	// The marker is written whether or not the runner confirmed: the timeline must not keep
 	// describing an environment the person asked to remove.

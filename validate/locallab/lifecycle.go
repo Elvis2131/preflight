@@ -40,6 +40,7 @@ import (
 	"preflight/generate"
 	"preflight/providers"
 	"preflight/validate"
+	"preflight/validate/command"
 	"preflight/validate/plugincache"
 )
 
@@ -197,13 +198,8 @@ type Runner interface {
 type ExecRunner struct{}
 
 func (ExecRunner) Run(ctx context.Context, dir string, env []string, stdout io.Writer, name string, args ...string) error {
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Dir = dir
-	cmd.Env = env
-	cmd.Stdout = stdout
 	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	if err := command.Run(ctx, dir, env, stdout, &stderr, name, args...); err != nil {
 		return &CommandError{Name: name, Err: err, Stderr: stderr.String()}
 	}
 	return nil
@@ -340,8 +336,13 @@ func (l *Lab) failSaying(code, resource, detail, output string, err error) error
 // Floci has no Docker socket here, so services it backs with real containers (RDS,
 // ElastiCache, Lambda) are metadata-only; mounting the socket is a security decision
 // that would change those probe results, and is not made implicitly.
+//
+// So Floci is told that it has none for the two services that ask Docker for every VPC, instance and database. Each
+// question waits 30 seconds for an answer (DockerClientProducer.newHttpClient, Floci 2.2.0) and is asked again, and the
+// VPC, which nearly everything else waits for, took a minute and a half. What is stored and answered is the same.
 func FlociRunArgs(name string, port int, image string) []string {
-	return []string{"run", "-d", "--name", name, "-p", "127.0.0.1:" + strconv.Itoa(port) + ":4566", image}
+	return []string{"run", "-d", "--name", name, "-p", "127.0.0.1:" + strconv.Itoa(port) + ":4566",
+		"-e", "FLOCI_SERVICES_EC2_MOCK=true", "-e", "FLOCI_SERVICES_RDS_MOCK=true", image}
 }
 
 // Container returns the name of the Floci container this lab started, or "" when it has none
@@ -569,6 +570,9 @@ func (l *Lab) Up(ctx context.Context, b generate.Bundle) (*Result, error) {
 		l.emit(Event{Phase: PhaseLeftOut, NodeID: p.NodeID, Resource: p.Address, Message: p.Message,
 			Error: &EventError{Code: p.Code, Resource: p.Address, Detail: p.Detail}})
 	}
+	if off := triggersOff(b.Files); off != "" {
+		l.emit(Event{Phase: PhaseNotice, Message: off})
+	}
 
 	// 5. Outputs, values only.
 	var out bytes.Buffer
@@ -651,8 +655,9 @@ func (l *Lab) destroy(ctx context.Context, dir string, env []string, vars ...str
 	return l.Runner.Run(ctx, dir, env, io.Discard, l.TofuBin, append([]string{"destroy", "-auto-approve", "-input=false", "-no-color"}, vars...)...)
 }
 
-// Down destroys what Up applied and removes the Floci container and working
-// directory. It is safe after a failed Up and safe to call more than once.
+// Down removes what Up made. The lab's own Floci goes with everything it holds: it has no Docker socket, so nothing it
+// created is anywhere else, and tofu destroy would only empty, for minutes, what is thrown away next. On a server the person
+// named, OpenTofu destroys what it applied there. Down is safe after a failed Up and safe to call more than once.
 func (l *Lab) Down(ctx context.Context) error {
 	l.defaults()
 	l.mu.Lock()
@@ -665,48 +670,48 @@ func (l *Lab) Down(ctx context.Context) error {
 	}
 	l.emit(Event{Phase: PhaseTearingDown, Message: "Tearing down the local environment"})
 
-	var destroyErr error
-	// On a shared server a failed destroy leaves things behind that no container removal will clean up.
-	remain := ""
-	if external {
-		remain = " Resources from this environment may still be on the Floci server."
+	var downErr error
+	// OpenTofu talks to the server again, so the guard runs again: another one may have taken its place since Up.
+	guard := func() error {
+		return Check(ctx, l.HTTP, GuardInput{Endpoint: endpoint, Env: Env(l.Region), BundleDir: dir, FlociVersion: l.FlociVersion, External: true})
 	}
-	if attempted {
-		// Re-run the guard: destroy talks to the endpoint too, and the container could
-		// have been replaced since Up. A refusal skips destroy; removing the container
-		// below still removes everything Floci held.
-		env := Env(l.Region)
-		if err := Check(ctx, l.HTTP, GuardInput{Endpoint: endpoint, Env: env, BundleDir: dir, FlociVersion: l.FlociVersion, External: external}); err != nil {
-			destroyErr = l.fail(CodeGuardRefused, "", err.Error(), err)
-		} else if err := l.destroy(ctx, dir, env, targetVars(endpoint, declared)...); err != nil {
-			destroyErr = l.fail(CodeDestroyFailed, "", "OpenTofu destroy failed: "+applyerr.NewScrubber(nil).Scrub(lastLines(stderrOf(err), 5))+remain, err)
+	notDestroyed := func(what string, err error) error {
+		return l.fail(CodeDestroyFailed, "", "OpenTofu destroy failed"+what+": "+applyerr.NewScrubber(nil).Scrub(lastLines(stderrOf(err), 5))+
+			" Resources from this environment may still be on the Floci server.", err)
+	}
+	if external && attempted {
+		if err := guard(); err != nil {
+			downErr = l.fail(CodeGuardRefused, "", err.Error(), err)
+		} else if err := l.destroy(ctx, dir, Env(l.Region), targetVars(endpoint, declared)...); err != nil {
+			downErr = notDestroyed("", err)
 		}
 	}
-	if fixDone && destroyErr == nil {
-		// The stand-ins go after the bundle, which may still refer to them.
-		env := Env(l.Region)
-		if err := Check(ctx, l.HTTP, GuardInput{Endpoint: endpoint, Env: env, BundleDir: dir, FlociVersion: l.FlociVersion, External: external}); err == nil {
-			if err := l.destroy(ctx, fixDir, env); err != nil {
-				destroyErr = l.fail(CodeDestroyFailed, "", "OpenTofu destroy failed for the local stand-ins: "+applyerr.NewScrubber(nil).Scrub(lastLines(stderrOf(err), 5))+remain, err)
-			}
+	// The stand-ins go after the bundle, which may still refer to them.
+	if external && fixDone && downErr == nil && guard() == nil {
+		if err := l.destroy(ctx, fixDir, Env(l.Region)); err != nil {
+			downErr = notDestroyed(" for the local stand-ins", err)
 		}
-	}
-	if fixDir != "" {
-		_ = os.RemoveAll(fixDir)
 	}
 	if container != "" {
-		// Removal of a container that never started is not an error worth reporting.
-		_ = l.Runner.Run(ctx, "", nil, io.Discard, "docker", "rm", "-f", container)
+		rctx, cancel := command.Removal(ctx)
+		err := l.Runner.Run(rctx, "", nil, io.Discard, "docker", "rm", "-f", container)
+		cancel()
+		// Without an attempt the container may never have started, and there is nothing to report.
+		if err != nil && attempted && !strings.Contains(stderrOf(err), "No such container") {
+			downErr = l.fail(CodeDestroyFailed, "", "Docker did not remove the local AWS: "+applyerr.NewScrubber(nil).Scrub(lastLines(stderrOf(err), 5)), err)
+		}
 	}
-	if dir != "" {
-		_ = os.RemoveAll(dir)
+	for _, d := range []string{fixDir, dir} {
+		if d != "" {
+			_ = os.RemoveAll(d)
+		}
 	}
+	done := "Local environment removed"
 	if external {
-		l.emit(Event{Phase: PhaseTornDown, Message: "Environment removed from the Floci server"})
-		return destroyErr
+		done = "Environment removed from the Floci server"
 	}
-	l.emit(Event{Phase: PhaseTornDown, Message: "Local environment removed"})
-	return destroyErr
+	l.emit(Event{Phase: PhaseTornDown, Message: done})
+	return downErr
 }
 
 // targetVars selects the generated bundle's floci provider branch (ADR-008 section 6).

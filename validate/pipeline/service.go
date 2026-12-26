@@ -24,8 +24,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -86,13 +88,16 @@ type Service struct {
 
 	mu       sync.Mutex
 	sessions map[string]*session
-	closed   bool // Close was called: nothing new is started
+	leaving  map[string]chan struct{} // sessions that were stopped, until what they had is gone
+	closed   bool                     // Close was called: nothing new is started
 }
 
 type session struct {
 	id  string
 	mgr *locallab.Manager
 	log *eventLog
+	// before is closed when the session of this id before this one is gone; nil without one.
+	before <-chan struct{}
 
 	mu sync.Mutex
 	// faultMu allows one fault test at a time (the proxy is shared).
@@ -164,6 +169,9 @@ func (s *Service) session(id string, create bool) *session {
 		mgr.NewLab = s.NewLab
 	}
 	ss := &session{id: id, mgr: mgr, log: log}
+	if gone, ok := s.leaving[id]; ok {
+		ss.before, mgr.After = gone, gone
+	}
 	s.sessions[id] = ss
 	return ss
 }
@@ -224,11 +232,18 @@ func (s *Service) Cancel(ctx context.Context, id string) error {
 func (s *Service) Stop(ctx context.Context, id string) error {
 	s.mu.Lock()
 	ss := s.sessions[id]
-	delete(s.sessions, id)
-	s.mu.Unlock()
 	if ss == nil {
+		s.mu.Unlock()
 		return nil
 	}
+	delete(s.sessions, id)
+	gone := make(chan struct{})
+	if s.leaving == nil {
+		s.leaving = map[string]chan struct{}{}
+	}
+	s.leaving[id] = gone
+	s.mu.Unlock()
+	defer s.left(ss, gone)
 	ss.mu.Lock()
 	if ss.loads != nil {
 		ss.loads.CancelAll() // a load test must not outlive the containers it hits
@@ -239,6 +254,26 @@ func (s *Service) Stop(ctx context.Context, id string) error {
 	return err
 }
 
+// left says that what ss had is gone, once that is also true of the session before it.
+func (s *Service) left(ss *session, gone chan struct{}) {
+	say := func() {
+		s.mu.Lock()
+		if s.leaving[ss.id] == gone {
+			delete(s.leaving, ss.id)
+		}
+		s.mu.Unlock()
+		close(gone)
+	}
+	if ss.before == nil {
+		say()
+		return
+	}
+	go func() {
+		<-ss.before
+		say()
+	}()
+}
+
 // Close stops every session and the check of an export, all at the same time, and takes no new ones. It waits for them until ctx ends.
 func (s *Service) Close(ctx context.Context) error {
 	s.mu.Lock()
@@ -247,10 +282,20 @@ func (s *Service) Close(ctx context.Context) error {
 	for id := range s.sessions {
 		ids = append(ids, id)
 	}
+	leaving := slices.Collect(maps.Values(s.leaving))
 	s.mu.Unlock()
-	errs := make([]error, len(ids)+1)
+	errs := make([]error, len(ids)+2)
 	var wg sync.WaitGroup
 	wg.Go(func() { errs[len(ids)] = s.exports.Close(ctx) })
+	wg.Go(func() {
+		for _, gone := range leaving {
+			select {
+			case <-gone:
+			case <-ctx.Done():
+				errs[len(ids)+1] = ctx.Err()
+			}
+		}
+	})
 	for i, id := range ids {
 		wg.Go(func() { errs[i] = s.Stop(ctx, id) })
 	}
@@ -354,7 +399,7 @@ func (s *Service) Handler() http.Handler {
 		writeJSON(w, http.StatusAccepted, map[string]bool{"accepted": true})
 	}))
 	mux.HandleFunc("POST /v1/local/sessions/{id}/cancel", guard(func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Minute) // also when nobody waits for the answer any more
 		defer cancel()
 		if err := s.Cancel(ctx, r.PathValue("id")); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "the cancel did not finish cleanly"})
@@ -363,7 +408,7 @@ func (s *Service) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]bool{"cancelled": true})
 	}))
 	mux.HandleFunc("POST /v1/local/sessions/{id}/stop", guard(func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Minute) // also when nobody waits for the answer any more
 		defer cancel()
 		if err := s.Stop(ctx, r.PathValue("id")); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "teardown did not finish cleanly"})

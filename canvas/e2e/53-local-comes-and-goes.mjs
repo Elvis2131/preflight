@@ -46,6 +46,7 @@ check("and is built without a press once it does not", builds() === 3, String(bu
 await tool(page, "open-local-run");
 await is("ready");
 for (let i = 0; i < 100 && tools.containers().length !== 1; i++) await page.waitForTimeout(100);
+await page.waitForTimeout(1500); // the panel looks at this computer once after a build; Docker is closed after that
 
 // ---- Docker is closed ----------------------------------------------------------------------
 tools.quitDocker();

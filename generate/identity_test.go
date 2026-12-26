@@ -241,8 +241,8 @@ func TestGenerate_NothingStatedNothingWritten(t *testing.T) {
 			t.Errorf("preflight.tf mentions %s for a design that states none", notWant)
 		}
 	}
-	if strings.Contains(string(b.Files["main.tf"]), "vpc_config") {
-		t.Error("a function nobody placed in a VPC got a vpc_config")
+	if got := strings.Count(string(b.Files["main.tf"]), "vpc_config"); got != 1 {
+		t.Errorf("%d functions got a vpc_config, want the one that is drawn in a subnet with a security group", got)
 	}
 }
 

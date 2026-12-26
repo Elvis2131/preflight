@@ -18,9 +18,16 @@ places:
       quote: You must select at least two Availability Zone subnets.
       checked: 2026-12-26
     needed_source: *alb_subnets
+  # The other types, and a load balancer whose type is not stated: one zone is enough for a network or a gateway load balancer.
   - service: aws_lb
     tier: public
     everywhere: true
+    zones: 1
+    one_per_zone: true
+    zones_source:
+      url: https://docs.aws.amazon.com/elasticloadbalancing/latest/APIReference/API_CreateLoadBalancer.html
+      quote: You can specify only one subnet per Availability Zone.
+      checked: 2026-12-26
 
   - service: aws_instance
     tier: private
