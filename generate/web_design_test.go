@@ -216,9 +216,10 @@ func open(port int, from string) core.CanvasSecurityGroupRule {
 func TestGenerate_AnInstanceIsWrittenAsDrawn(t *testing.T) {
 	role := func(id string) core.CanvasNode { return webPart(id, "aws_iam_role", core.NodeTypeIdentity, nil) }
 	stated := server("vm", map[string]string{"instance_type": "t3.small", "count": "1"})
-	stated.Capability["ami"] = "ami-0123456789abcdef0"
+	stated.Capability["ami"], stated.Capability["associate_public_ip_address"] = "ami-0123456789abcdef0", "false"
+	stated.Capability["metadata_http_tokens"] = "required"
 	b := bundleFor(t, newWebDoc(stated).join(core.EdgeTypeContainedIn, "vm", "priv-a").CanvasDocument)
-	if got, want := resource(b, "aws_instance.vm"), `ami = "ami-0123456789abcdef0" instance_type = "t3.small" subnet_id = aws_subnet.priv_a.id`; got != want {
+	if got, want := resource(b, "aws_instance.vm"), `ami = "ami-0123456789abcdef0" associate_public_ip_address = false metadata_options { http_tokens = "required" } instance_type = "t3.small" subnet_id = aws_subnet.priv_a.id`; got != want {
 		t.Errorf("got %s\nwant %s", got, want)
 	}
 	if len(b.Incomplete) != 0 || strings.Contains(string(b.Files["variables.tf"]), "aws_instance") {

@@ -8,10 +8,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 
+	"preflight/core"
 	"preflight/golden/templates"
 	"preflight/server"
 )
@@ -74,7 +76,7 @@ func template(t *testing.T, id string) server.ExportRequest {
 	return server.ExportRequest{Canvas: tpl.Canvas, Name: tpl.Meta.Name, Version: 2}
 }
 
-// orders is a design whose only gap is what its load balancer still needs, which the person has seen.
+// orders is a design without a gap. Whoever exports it has seen the list of gaps all the same.
 func orders(t *testing.T) server.ExportRequest {
 	req := template(t, "local-orders-api")
 	req.AcknowledgeOmitted = true
@@ -191,11 +193,23 @@ func TestExport_PartsTheGeneratorCouldNotEmitMustBeAcknowledgedBeforeAnythingIsC
 	}
 }
 
-// The load balancer is in the repository, and passes nothing on without a listener. That is one of the gaps the person
-// has to see before anything is handed over.
+// A load balancer without an arrow to a target is in the repository, and passes nothing on without a listener. That is one of
+// the gaps the person has to see before anything is handed over. With the arrow there is no gap, and nothing to acknowledge.
 func TestExport_SaysThatALoadBalancerHasNoListener(t *testing.T) {
 	store, g := exportStore(t)
-	v, err := store.StartExport(context.Background(), "s", template(t, "local-orders-api"))
+	req := template(t, "local-orders-api")
+	if v, err := store.StartExport(context.Background(), "s", req); err != nil || v.Status != server.ExportChecking || len(v.Omitted) != 0 || len(g.posted) != 1 {
+		t.Fatalf("a complete design: %+v %v posted=%d", v, err, len(g.posted))
+	}
+	g.posted = nil
+	service := map[string]string{}
+	for _, n := range req.Canvas.Nodes {
+		service[n.ID] = n.ServiceID
+	}
+	req.Canvas.Edges = slices.DeleteFunc(req.Canvas.Edges, func(e core.CanvasEdge) bool {
+		return service[e.From] == "aws_lb" && e.Type == core.EdgeTypeRoutesTo
+	})
+	v, err := store.StartExport(context.Background(), "s", req)
 	if err != nil || v.Status != server.ExportNeedsOmittedAck || len(g.posted) != 0 {
 		t.Fatalf("start: %+v %v posted=%d", v, err, len(g.posted))
 	}

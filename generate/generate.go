@@ -79,6 +79,9 @@ type emitter struct {
 	// (canvas and HCL ingest both keep them under that key in RawAttributes). A rawArg
 	// that is also an input becomes a variable only when the design does not state it.
 	rawArgs []string
+	// rawBlocks are canvas capability keys written as an argument of a nested block, as "block.argument". The annotation keeps
+	// them under their own key, because the block reads back under another one.
+	rawBlocks map[string]string
 	// structure writes relationships and structured canvas fields (network.go).
 	structure structure
 	// handles are the structured canvas fields structure writes; any other one set on
@@ -114,8 +117,9 @@ var emitters = map[string]emitter{
 	"aws_vpc_endpoint":     {structure: vpcEndpoint, lacks: wayThroughEndpoint},
 
 	// Tiers on the network (services.go).
-	"aws_lb":       {structure: serviceStructure["aws_lb"], lacks: loadBalancerNeeds, sizing: map[string]string{"load_balancer_type": "load_balancer_type"}},
-	"aws_instance": {inputs: []requiredInput{{Arg: "ami", Type: "string"}}, rawArgs: []string{"ami"}, structure: instance, lacks: instanceNeeds, sizing: map[string]string{"instance_type": "instance_type"}},
+	"aws_lb": {structure: serviceStructure["aws_lb"], lacks: loadBalancerNeeds, sizing: map[string]string{"load_balancer_type": "load_balancer_type"}},
+	"aws_instance": {inputs: []requiredInput{{Arg: "ami", Type: "string"}}, rawArgs: []string{"ami", "associate_public_ip_address"},
+		rawBlocks: map[string]string{"metadata_http_tokens": "metadata_options.http_tokens"}, structure: instance, lacks: instanceNeeds, sizing: map[string]string{"instance_type": "instance_type"}},
 	"aws_rds_cluster": {
 		inputs:    []requiredInput{{Arg: "engine", Type: "string"}, {Arg: "master_username", Type: "string"}, {Arg: "master_password", Type: "string", Sensitive: true}},
 		structure: databaseCluster,
@@ -499,6 +503,11 @@ func planNode(n core.CanvasNode, registry providers.Registry, byID map[string]co
 		}
 		if contains(em.rawArgs, k) {
 			p.args = append(p.args, argument{name: k, value: literal(v)})
+			continue
+		}
+		if block, arg, ok := strings.Cut(em.rawBlocks[k], "."); ok {
+			p.args = append(p.args, argument{block: block, name: arg, value: literal(v)})
+			p.design[k] = v
 			continue
 		}
 		cm, ok := capabilityFor(mapping, k)

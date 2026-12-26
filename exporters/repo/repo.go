@@ -15,7 +15,7 @@
 //     the properties the design states: encryption, Multi-AZ, public access. They do not prove the
 //     deployment works on AWS; applying the same code to the local AWS does that, as far as the
 //     local AWS goes (the export gate).
-//   - Services the generator cannot yet emit, and what a written one still needs (a load balancer's listener), are
+//   - Services the generator cannot yet emit, and what a written one still needs (a load balancer without a target), are
 //     listed under "Not included".
 package repo
 
@@ -101,9 +101,9 @@ func concernOf(typ string) string {
 		return "dns.tf"
 	case strings.HasPrefix(typ, "aws_iam"):
 		return "identity.tf"
-	case typ == "aws_lambda_function" || typ == "aws_lb" || typ == "aws_instance" || strings.HasPrefix(typ, "aws_eks") || typ == "aws_ecs_service":
+	case strings.HasPrefix(typ, "aws_lambda") || strings.HasPrefix(typ, "aws_lb") || typ == "aws_instance" || strings.HasPrefix(typ, "aws_eks") || typ == "aws_ecs_service":
 		return "compute.tf"
-	case typ == "aws_db_instance" || typ == "aws_db_subnet_group" || typ == "aws_dynamodb_table" || strings.HasPrefix(typ, "aws_elasticache") || typ == "aws_s3_bucket":
+	case typ == "aws_db_instance" || typ == "aws_db_subnet_group" || strings.HasPrefix(typ, "aws_rds_cluster") || typ == "aws_dynamodb_table" || strings.HasPrefix(typ, "aws_elasticache") || typ == "aws_s3_bucket":
 		return "data.tf"
 	case typ == "aws_sqs_queue" || typ == "aws_sns_topic":
 		return "messaging.tf"
