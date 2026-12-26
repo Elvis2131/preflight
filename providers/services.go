@@ -54,6 +54,8 @@ const (
 	directoryName = "_directory.yaml"
 	groupsName    = "_groups.yaml"
 	addressesName = "_addresses.yaml"
+
+	permissionsInPolicyDocuments = "policy_documents"
 )
 
 // LoadServices reads a cloud's services folder: _directory.yaml, _groups.yaml, _addresses.yaml and one file per reviewed
@@ -205,7 +207,8 @@ func (b *serviceBuilder) finish(raw rawServices, records []*core.ServiceRecord) 
 
 	out := ServiceData{Citations: b.citations, Listings: b.listings(), Services: make([]core.CatalogueService, 0, len(raw.directory.Identities))}
 	for _, d := range raw.directory.Identities {
-		s := core.CatalogueService{ID: d.ID, Name: d.Name, Provider: raw.directory.Provider, ProviderName: cmp.Or(raw.directory.ProviderName, raw.directory.Provider), Role: core.ServiceRole(d.Role)}
+		s := core.CatalogueService{ID: d.ID, Name: d.Name, Provider: raw.directory.Provider, ProviderName: cmp.Or(raw.directory.ProviderName, raw.directory.Provider), Role: core.ServiceRole(d.Role),
+			PolicyDocuments: d.Permissions == permissionsInPolicyDocuments}
 		for i := range raw.files {
 			f := &raw.files[i]
 			if b.owner[d.ID] != f {
@@ -242,6 +245,8 @@ func (b *serviceBuilder) readDirectory(d directoryFile) {
 			b.problem("%s is listed twice", i.ID)
 		case i.Role != "" && i.Role != string(core.RoleNetworkPart) && i.Role != string(core.RoleIdentity):
 			b.problem("%s: role %q is not network_part or identity", i.ID, i.Role)
+		case i.Permissions != "" && (i.Permissions != permissionsInPolicyDocuments || i.Role != string(core.RoleIdentity)):
+			b.problem("%s: permissions can only be %s, and only with role: identity", i.ID, permissionsInPolicyDocuments)
 		}
 		b.directory[i.ID], b.available[i.ID] = i, b.availability(d, i)
 	}

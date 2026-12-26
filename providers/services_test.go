@@ -120,6 +120,8 @@ func TestLoadServices_RefusesMistakes(t *testing.T) {
 		{"unknown member", groups, "example_cluster,", "example_clusters,", `"example_clusters" is not in _directory.yaml`},
 		{"listed twice", dir, "  - id: example_server\n", "  - id: example_store\n    name: Again\n  - id: example_server\n", "example_store is listed twice"},
 		{"unknown role", dir, "role: network_part", "role: network", `role "network" is not`},
+		{"unknown permissions", dir, "permissions: policy_documents", "permissions: read", "permissions can only be policy_documents"},
+		{"permissions of what is no identity", dir, "role: identity", "role: network_part", "only with role: identity"},
 		{"ended and still to end", dir, "      ends_on: 2027-06-30 ", "      ended_on: 2025-06-30\n      ends_on: 2027-06-30 ", "says exactly one of"},
 		{"an end without a date or words", dir, "      takes_no_new_customers: true\n", "", "says exactly one of"},
 		{"an end on a day that does not exist", dir, "ends_on: 2027-06-30", "ends_on: 2027-06-31", "must be a day, as YYYY-MM-DD"},
