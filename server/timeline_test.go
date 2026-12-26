@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -658,7 +657,7 @@ func TestTimeline_AnEnvironmentThatIsGoneIsNotShownAsRunning(t *testing.T) {
 	s.goodRun(1)
 	s.lab(1, server.LabEvent{Generation: 1, Phase: "lost", Message: "x"})
 	got := server.ProjectTimeline(s.evs, nil)
-	if got.Status != server.RunStopped || got.HasEnvironment || len(got.Nodes) != 0 || !slices.Equal(got.Notices, []string{gone}) {
+	if got.Status != server.RunStopped || got.HasEnvironment || len(got.Nodes) != 0 || !reflect.DeepEqual(got.Notices, []string{gone}) {
 		t.Errorf("status %s, environment %v, boxes %v, notices %q", got.Status, got.HasEnvironment, got.Nodes, got.Notices)
 	}
 	s.goodRun(2)
@@ -674,7 +673,7 @@ func TestTimeline_AnEnvironmentThatIsGoneIsNotShownAsRunning(t *testing.T) {
 	s.lab(1, server.LabEvent{Generation: 2, Phase: "kept_previous", Message: "x"})
 	s.lab(1, server.LabEvent{Generation: 2, Phase: "lost", Message: "x"})
 	got = server.ProjectTimeline(s.evs, nil)
-	if got.Status != server.RunFailed || got.HasEnvironment || !slices.Equal(got.Notices, []string{gone}) || len(step(got, "start_aws").Failures) != 1 {
+	if got.Status != server.RunFailed || got.HasEnvironment || !reflect.DeepEqual(got.Notices, []string{gone}) || len(step(got, "start_aws").Failures) != 1 {
 		t.Errorf("status %s, environment %v, notices %q, step %+v", got.Status, got.HasEnvironment, got.Notices, step(got, "start_aws"))
 	}
 }

@@ -35,7 +35,6 @@ func vpcID(c *structCtx, n core.CanvasNode, res *hclwrite.Body) {
 		c.stillNeeds(n, "a VPC. Nothing in the drawing says which one it belongs to")
 		return
 	}
-	c.inSeveral = append(c.inSeveral, SeveralVPCs{NodeID: n.ID, VPCs: c.names(vpcs)})
 	c.stillNeeds(n, "one VPC. The drawing puts it in "+c.names(vpcs)+", and it can belong to only one")
 }
 

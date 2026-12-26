@@ -314,12 +314,12 @@ func (m *Manager) build(ctx context.Context, gen int, d Design) {
 			m.emit(gen, Event{Phase: PhaseSwapping, Message: "New environment is ready; switching over"})
 		}
 		m.mu.Lock()
+		if ext == "" { // a server of the person's own is theirs to watch
+			go m.watch(lab) // it waits for this lock
+		}
 		old, oldStop := m.current, m.currentStop
 		m.current, m.currentRes, m.currentStop = lab, res, stageStop
 		m.mu.Unlock()
-		if ext == "" { // a server of the person's own is theirs to watch
-			go m.watch(lab)
-		}
 		// Nobody waits for the old one to be removed: the new one does not depend on it.
 		m.emit(gen, Event{Phase: PhaseReady, Message: "Environment ready"})
 		if old != nil {

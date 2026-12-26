@@ -58,13 +58,7 @@ type Bundle struct {
 	Incomplete []Unsupported
 	// Addresses maps canvas node ID -> generated resource address.
 	Addresses map[string]string
-	// InSeveralVPCs lists, by node ID, the parts that belong to one VPC and that the drawing puts in more than one. Incomplete
-	// has them too, in the words of the export.
-	InSeveralVPCs []SeveralVPCs
 }
-
-// SeveralVPCs is a part and the VPCs the drawing puts it in, by name: "Shop network and Office network".
-type SeveralVPCs struct{ NodeID, VPCs string }
 
 // requiredInput is an argument the provider requires but the design does not state
 // (ADR-008 §5). It becomes var.<resource name>_<Arg>.
@@ -285,8 +279,6 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 		}
 		b.Incomplete = append(b.Incomplete, sc.needs...)
 		sc.needs = nil
-		b.InSeveralVPCs = append(b.InSeveralVPCs, sc.inSeveral...)
-		sc.inSeveral = nil
 		for _, c := range p.contradicts {
 			b.Incomplete = append(b.Incomplete, Unsupported{NodeID: p.node.ID, ServiceID: p.node.ServiceID, Reason: c, Incomplete: true})
 		}

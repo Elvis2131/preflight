@@ -197,6 +197,9 @@ func (s *Store) closeLocalRuns() {
 // GateLocalDesign runs the checks that decide whether a design can be built locally at all, and
 // returns each problem in words. nil means the design may be built.
 func GateLocalDesign(doc core.CanvasDocument) ([]CheckProblem, generate.Bundle, error) {
+	if len(doc.Nodes) == 0 {
+		return []CheckProblem{{Text: "The drawing is empty. Add a service first, for example an SQS queue or a DynamoDB table"}}, generate.Bundle{}, nil
+	}
 	var out []CheckProblem
 	for _, vs := range [][]core.PlacementViolation{core.ValidateCanvasPlacement(doc), core.ValidateCanvasNetworkControls(doc), core.ValidateCanvasAppLinks(doc)} {
 		for _, v := range vs {
@@ -214,17 +217,8 @@ func GateLocalDesign(doc core.CanvasDocument) ([]CheckProblem, generate.Bundle, 
 	if err != nil {
 		return []CheckProblem{{Text: "the design cannot be turned into infrastructure: " + strings.TrimPrefix(err.Error(), "generate: ")}}, generate.Bundle{}, nil
 	}
-	if len(doc.Nodes) == 0 {
-		return []CheckProblem{{Text: "The drawing is empty. Add a service first, for example an SQS queue or a DynamoDB table"}}, generate.Bundle{}, nil
-	}
 	if len(bundle.Addresses) == 0 {
 		return []CheckProblem{{Text: "Preflight cannot build any of these services locally yet. Add one that it can, for example an SQS queue or a DynamoDB table"}}, generate.Bundle{}, nil
-	}
-	for _, p := range bundle.InSeveralVPCs {
-		out = append(out, CheckProblem{NodeID: p.NodeID, Text: "It is used in " + p.VPCs + ", and Preflight can build it in one VPC only. Make a second one for what is in the other VPC, and choose it there"})
-	}
-	if len(out) > 0 {
-		return out, generate.Bundle{}, nil
 	}
 	return nil, bundle, nil
 }
