@@ -3,6 +3,7 @@ package server_test
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -501,7 +502,7 @@ func TestTimeline_MissingInputs_OneFailureForEachService_VariablesOnlyInTheDetai
 // Every code the runner can report, with what a person reads. Nothing here is a word of the tools.
 func TestTimeline_EveryCodeHasASentenceAndWhatToDo(t *testing.T) {
 	codes := []string{"static_check_failed", "guard_refused", "floci_unavailable", "init_failed", "tofu_missing", "tofu_broken", "inputs_missing", "apply_failed",
-		"destroy_failed", "internal", "image_download_failed", "disk_full", "docker_missing", "docker_stopped", "docker_refused", "docker_no_answer", "server_silent",
+		"destroy_failed", "internal", "image_download_failed", "disk_full", "docker_disk_full", "docker_unclear", "docker_missing", "docker_stopped", "docker_refused", "docker_no_answer", "server_silent",
 		"invalid_link", "source_missing", "token_missing", "clone_failed", "path_escape", "dockerfile_missing", "docker_unavailable", "build_failed", "start_failed", "a_code_of_tomorrow"}
 	for _, code := range codes {
 		for _, kind := range []string{"", "managed", "server", "identity", "endpoint", "credentials", "bundle"} {
@@ -558,6 +559,32 @@ func TestTimeline_AFailureWhileCleaningUpIsNotASecondFailure(t *testing.T) {
 	}
 	if tl := run("server"); len(step(tl, "create_resources").Failures) != 1 || len(tl.Notices) != 1 || !strings.Contains(tl.Notices[0], "may still be on your Floci server") {
 		t.Errorf("on a shared server something can stay: %+v", tl.Notices)
+	}
+}
+
+// The environment before this one is removed around the time the new one is ready. That says nothing about
+// the new one: its steps, their times and its boxes stay.
+func TestTimeline_RetiringThePreviousEnvironmentIsNotANewAttempt(t *testing.T) {
+	retire := func(s *stream) {
+		s.lab(1, server.LabEvent{Generation: 1, Phase: "tearing_down", Message: "x"})
+		s.lab(1, server.LabEvent{Generation: 1, Phase: "failed", Message: "destroy", Error: &server.LabEventError{Code: "destroy_failed", Kind: "managed", Detail: "d"}})
+		s.lab(1, server.LabEvent{Generation: 1, Phase: "torn_down", Message: "x"})
+	}
+	plain, after, before := newStream(), newStream(), newStream()
+	for _, s := range []*stream{plain, after, before} {
+		s.goodRun(1)
+		s.goodRun(2)
+	}
+	retire(after)
+	last := before.evs[len(before.evs)-1] // streams stored earlier have the removal before "ready"
+	before.evs = before.evs[:len(before.evs)-1]
+	retire(before)
+	before.evs = append(before.evs, last)
+	want := server.ProjectTimeline(plain.evs, nil)
+	for name, s := range map[string]*stream{"after ready": after, "before ready": before} {
+		if got := server.ProjectTimeline(s.evs, nil); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s:\n got %+v\nwant %+v", name, got, want)
+		}
 	}
 }
 
@@ -620,5 +647,44 @@ func TestTimeline_AFirstBuildRunsFromTheMomentItIsAccepted(t *testing.T) {
 	s.lab(1, server.LabEvent{Phase: "cancelled", Message: "c"})
 	if tl = server.ProjectTimeline(s.evs, nil); tl.Status != server.RunCancelled {
 		t.Errorf("status = %s; it can be cancelled in that moment as well", tl.Status)
+	}
+}
+
+// Docker was closed while the environment was there. It is not shown as running any more, and the panel says why.
+func TestTimeline_AnEnvironmentThatIsGoneIsNotShownAsRunning(t *testing.T) {
+	const gone = "The local environment is gone, because Docker was stopped or its container was removed. Press Build locally to build it again."
+	s := newStream()
+	s.goodRun(1)
+	s.lab(1, server.LabEvent{Generation: 1, Phase: "lost", Message: "x"})
+	got := server.ProjectTimeline(s.evs, nil)
+	if got.Status != server.RunStopped || got.HasEnvironment || len(got.Nodes) != 0 || !reflect.DeepEqual(got.Notices, []string{gone}) {
+		t.Errorf("status %s, environment %v, boxes %v, notices %q", got.Status, got.HasEnvironment, got.Nodes, got.Notices)
+	}
+	s.goodRun(2)
+	if got = server.ProjectTimeline(s.evs, nil); got.Status != server.RunReady || !got.HasEnvironment || len(got.Notices) != 0 {
+		t.Errorf("the next build: status %s, environment %v, notices %q", got.Status, got.HasEnvironment, got.Notices)
+	}
+
+	// The build that failed keeps its failure, and does not go on to say that the one before it still runs.
+	s = newStream()
+	s.goodRun(1)
+	s.lab(1, server.LabEvent{Generation: 2, Phase: "preflight", Step: "start_aws", StepStatus: "running", Message: "x"})
+	s.lab(1, server.LabEvent{Generation: 2, Phase: "failed", Message: "x", Error: &server.LabEventError{Code: "docker_stopped", Detail: "x"}})
+	s.lab(1, server.LabEvent{Generation: 2, Phase: "kept_previous", Message: "x"})
+	s.lab(1, server.LabEvent{Generation: 2, Phase: "lost", Message: "x"})
+	got = server.ProjectTimeline(s.evs, nil)
+	if got.Status != server.RunFailed || got.HasEnvironment || !reflect.DeepEqual(got.Notices, []string{gone}) || len(step(got, "start_aws").Failures) != 1 {
+		t.Errorf("status %s, environment %v, notices %q, step %+v", got.Status, got.HasEnvironment, got.Notices, step(got, "start_aws"))
+	}
+}
+
+// Docker keeps its images in a disk of its own, so a full one is not a full computer.
+func TestTimeline_ADockerWithoutSpaceIsNotAComputerWithoutSpace(t *testing.T) {
+	s := newStream()
+	s.lab(1, server.LabEvent{Generation: 1, Phase: "preflight", Step: "start_aws", StepStatus: "running", Message: "x"})
+	s.lab(1, server.LabEvent{Generation: 1, Phase: "failed", Message: "x", Error: &server.LabEventError{Code: "docker_disk_full", Detail: "x", Output: "no space left on device"}})
+	f := step(server.ProjectTimeline(s.evs, nil), "start_aws").Failures
+	if len(f) != 1 || f[0].Explanation != "Docker has no disk space left." || f[0].Link == nil || strings.Contains(f[0].Explanation+f[0].Fix, "omputer") {
+		t.Errorf("failures %+v", f)
 	}
 }

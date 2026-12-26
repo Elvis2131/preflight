@@ -86,6 +86,7 @@ type Service struct {
 
 	mu       sync.Mutex
 	sessions map[string]*session
+	closed   bool // Close was called: nothing new is started
 }
 
 type session struct {
@@ -151,7 +152,7 @@ func (s *Service) session(id string, create bool) *session {
 	if s.sessions == nil {
 		s.sessions = map[string]*session{}
 	}
-	if ss, ok := s.sessions[id]; ok || !create {
+	if ss, ok := s.sessions[id]; ok || !create || s.closed {
 		return ss
 	}
 	log := newEventLog()
@@ -197,6 +198,9 @@ func (s *Service) Submit(id string, req SubmitRequest) error {
 		region = "us-east-1"
 	}
 	ss := s.session(id, true)
+	if ss == nil {
+		return errors.New("Preflight is being stopped")
+	}
 	ss.mgr.SetExternalEndpoint(req.ExternalEndpoint)
 	ss.mgr.Submit(locallab.Design{
 		Bundle: bundle,
@@ -235,21 +239,22 @@ func (s *Service) Stop(ctx context.Context, id string) error {
 	return err
 }
 
-// Close stops every session.
+// Close stops every session, all at the same time, and takes no new ones. It waits for them until ctx ends.
 func (s *Service) Close(ctx context.Context) error {
 	s.mu.Lock()
+	s.closed = true
 	ids := make([]string, 0, len(s.sessions))
 	for id := range s.sessions {
 		ids = append(ids, id)
 	}
 	s.mu.Unlock()
-	var first error
-	for _, id := range ids {
-		if err := s.Stop(ctx, id); err != nil && first == nil {
-			first = err
-		}
+	errs := make([]error, len(ids))
+	var wg sync.WaitGroup
+	for i, id := range ids {
+		wg.Go(func() { errs[i] = s.Stop(ctx, id) })
 	}
-	return first
+	wg.Wait()
+	return errors.Join(errs...)
 }
 
 // Events returns the session's events after `after`, waiting up to `wait` for the first new one.

@@ -25,10 +25,14 @@ if (tool === "floci") {
     // The words are those of docker 29.
     if (mode === "stopped") fail("failed to connect to the docker API at unix:///var/run/docker.sock; check if the path is correct and if the daemon is running: dial unix /var/run/docker.sock: connect: no such file or directory");
     if (mode === "refused") fail("permission denied while trying to connect to the docker API at unix:///var/run/docker.sock");
+    if (mode === "unclear") fail('Failed to initialize: unable to resolve docker endpoint: context "nope": context not found');
+    if (mode === "full" && args[0] === "run") fail("docker: failed to register layer: write /usr/lib/x: no space left on device");
     if (mode === "silent") await wait(20000);
     const container = (name) => join(folder, `${name}.container`); // the process that stands for it
     if (args[0] === "version") console.log("29.0.0");
     if (args[0] === "run") {
+      const name = args[args.indexOf("--name") + 1];
+      if (existsSync(container(name))) fail(`docker: Error response from daemon: Conflict. The container name "/${name}" is already in use by container "0f3a". You have to remove (or rename) that container to be able to reuse that name.`);
       const port = args[args.indexOf("-p") + 1].split(":")[1];
       const child = spawn(process.execPath, [process.argv[1], "floci", port], { detached: true, stdio: "ignore" });
       child.unref();

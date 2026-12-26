@@ -28,7 +28,10 @@ export function useLocalRun({ sessionID, docKey, design, empty, covered }: { ses
 
   const active = view?.active ?? false, status = view?.timeline.status;
   const busy = status !== undefined && isBusy(status);
-  const starting = asked?.is === "build" && !busy && view?.timeline.startedAt === asked.since && !view?.timeline.pendingChanges;
+  const begun = busy || view?.timeline.startedAt !== asked?.since;
+  const starting = asked?.is === "build" && !begun && !view?.timeline.pendingChanges;
+  // Once the build is seen, what was pressed is done with. An environment that is gone has no start again, as before that press.
+  useEffect(() => { if (asked?.is === "build" && begun) setAsked(null); }, [asked, begun]);
 
   useEffect(() => {
     if (!open && !active) return;
@@ -48,7 +51,8 @@ export function useLocalRun({ sessionID, docKey, design, empty, covered }: { ses
       if (document.hidden) return;
       checkLocalNeeds(sessionID, latestDesign.current()).then((found) => { if (!closed) setNeeds((was) => JSON.stringify(was) === JSON.stringify(found) ? was : found); }).catch(() => undefined); // the build says it then
     };
-    if (!missing) { look(); return () => { closed = true; }; }
+    look();
+    if (!missing) return () => { closed = true; };
     const timer = setInterval(look, LOOK_AGAIN_MS);
     document.addEventListener("visibilitychange", look);
     window.addEventListener("focus", look);
@@ -66,10 +70,12 @@ export function useLocalRun({ sessionID, docKey, design, empty, covered }: { ses
   }, [status]);
 
   const send = () => {
+    const before = sentKey;
     setSentKey(docKey);
     return submitLocalDesign(sessionID, design()).then(() => { setError(null); setNeeds([]); }).catch((e: unknown) => {
       setAsked(null);
       setNeeds(e instanceof NotReadyError ? e.needs : []);
+      if (e instanceof NotReadyError) setSentKey(before); // it did not arrive, and goes again when nothing is missing any more
       // A design that did not pass its checks is in the view, with a line for each reason.
       setError(e instanceof NotReadyError || e instanceof APIError && e.code === "invalid_local_design" ? null : said(e));
     });
@@ -82,7 +88,7 @@ export function useLocalRun({ sessionID, docKey, design, empty, covered }: { ses
     return () => clearTimeout(timer);
     // docKey is the whole design; send only reads it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, docKey]);
+  }, [active, docKey, missing]);
 
   return {
     open, shown, view, needs, error, active, finished: shown ? null : finished,
@@ -102,7 +108,12 @@ export function useLocalRun({ sessionID, docKey, design, empty, covered }: { ses
     stop: () => {
       setError(null);
       setAsked({ is: "stop" });
-      stopLocalRun(sessionID).then(() => setSentKey(null)).catch((e) => setError(said(e))).finally(() => setAsked(null));
+      // A runner that is not there is something this computer lacks. That message goes away by itself.
+      stopLocalRun(sessionID).then(() => setSentKey(null)).catch(async (e) => {
+        const found = await checkLocalNeeds(sessionID, latestDesign.current()).catch(() => []);
+        setNeeds(found);
+        if (found.length === 0) setError(said(e));
+      }).finally(() => setAsked(null));
     },
   };
 }

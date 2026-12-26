@@ -162,6 +162,12 @@ func (l *localRuns) session(id string) *localSession {
 	return ss
 }
 
+func (l *localRuns) isClosed() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.closed
+}
+
 func (ss *localSession) notify() {
 	ss.mu.Lock()
 	defer ss.mu.Unlock()
@@ -192,6 +198,9 @@ func (s *Store) closeLocalRuns() {
 // GateLocalDesign runs the checks that decide whether a design can be built locally at all, and
 // returns each problem in words. nil means the design may be built.
 func GateLocalDesign(doc core.CanvasDocument) ([]CheckProblem, generate.Bundle, error) {
+	if len(doc.Nodes) == 0 {
+		return []CheckProblem{{Text: "The drawing is empty. Add a service first, for example an SQS queue or a DynamoDB table"}}, generate.Bundle{}, nil
+	}
 	var out []CheckProblem
 	for _, vs := range [][]core.PlacementViolation{core.ValidateCanvasPlacement(doc), core.ValidateCanvasNetworkControls(doc), core.ValidateCanvasAppLinks(doc)} {
 		for _, v := range vs {
@@ -407,7 +416,7 @@ func (s *Store) StopLocal(ctx context.Context, sessionID string) error {
 	}
 	stop := &StopEvent{}
 	if err != nil {
-		stop.Error = err.Error()
+		stop.Error = "the part of Preflight that does this was not running" // what to do now is the answer to the request
 	}
 	// The marker is written whether or not the runner confirmed: the timeline must not keep
 	// describing an environment the person asked to remove.
@@ -459,9 +468,23 @@ func (s *Store) endLost(ctx context.Context, sessionID string, still func() bool
 	ls.notify()
 }
 
+// follow goes on reading the events of an environment that is there. Nobody does so after a restart of this process, and the
+// environment can be gone by now: the runner says so at once.
+func (s *Store) follow(sessionID string) {
+	if s.runner == nil || !s.localActive(sessionID) {
+		return
+	}
+	if v, err := s.LocalViewFor(sessionID); err == nil && v.Active {
+		s.startPump(sessionID)
+	}
+}
+
 // ---- the pump ------------------------------------------------------------------------
 
 func (s *Store) startPump(sessionID string) {
+	if s.local().isClosed() {
+		return
+	}
 	ls := s.local().session(sessionID)
 	ls.mu.Lock()
 	if ls.cancel != nil {
@@ -702,7 +725,7 @@ func (s *Store) LocalViewFor(sessionID string) (LocalView, error) {
 		return LocalView{}, err
 	}
 	base := ProjectTimeline(events, nil)
-	ended := !base.HasEnvironment && (base.Status == RunFailed || base.Status == RunCancelled)
+	ended := !base.HasEnvironment && (base.Status == RunFailed || base.Status == RunCancelled || base.Status == RunStopped)
 	return LocalView{
 		RunnerAvailable: s.runner != nil,
 		Active:          s.localActive(sessionID) && !ended,
@@ -774,6 +797,7 @@ func StopLocalHandler(store *Store) http.HandlerFunc {
 // GetLocalHandler serves GET /sessions/{id}/local.
 func GetLocalHandler(store *Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		store.follow(r.PathValue("id"))
 		v, err := store.LocalViewFor(r.PathValue("id"))
 		if err != nil {
 			writeError(w, err)
@@ -827,6 +851,7 @@ func StreamLocalHandler(store *Store) http.HandlerFunc {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.Header().Set("Cache-Control", "no-cache")
 		send(b)
+		store.follow(id)
 		heartbeat := time.NewTicker(15 * time.Second)
 		defer heartbeat.Stop()
 		for {
@@ -847,6 +872,7 @@ func StreamLocalHandler(store *Store) http.HandlerFunc {
 			case <-heartbeat.C:
 				fmt.Fprint(w, ": heartbeat\n\n")
 				flusher.Flush()
+				store.follow(id) // it gives up when the runner does not answer for long
 			}
 		}
 	}

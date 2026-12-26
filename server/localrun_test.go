@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -782,5 +783,45 @@ func TestLocal_AFailedBuildWithoutAnEnvironmentIsNotActive(t *testing.T) {
 	waitFor(t, "the failure", func() bool { return view(t, store, "s").Timeline.Status == server.RunFailed })
 	if view(t, store, "s").Active {
 		t.Error("nothing runs and nothing is being built, so there is nothing to keep up to date")
+	}
+}
+
+// Preflight was started again, and so was its runner. Whoever opens the project hears that the environment is gone, without
+// having to press anything.
+func TestLocal_AfterBothWereStartedAgain_OpeningTheProjectFindsOutThatTheEnvironmentIsGone(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s.db")
+	fr := &fakeLocalRunner{}
+	runner := fr.serve(t).URL
+	open := func() *server.Store {
+		store, err := server.OpenStore(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		store.AttachRunner(runner)
+		return store
+	}
+	store := open()
+	if err := store.SubmitLocal(context.Background(), "s", server.LocalSubmit{Canvas: goodDesign()}); err != nil {
+		t.Fatal(err)
+	}
+	fr.push(server.LabEvent{Generation: 1, Phase: "ready", Message: "ready"})
+	waitFor(t, "ready", func() bool { return view(t, store, "s").Timeline.Status == server.RunReady })
+	store.Close()
+	fr.mu.Lock()
+	fr.events, fr.gone = nil, true
+	fr.mu.Unlock()
+
+	store = open()
+	defer store.Close()
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /sessions/{id}/local", server.GetLocalHandler(store))
+	mux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/sessions/s/local", nil))
+	waitFor(t, "the environment to be gone", func() bool { v := view(t, store, "s"); return !v.Timeline.HasEnvironment && !v.Active })
+}
+
+func TestGateLocalDesign_AnEmptyDrawing(t *testing.T) {
+	problems, _, err := server.GateLocalDesign(core.CanvasDocument{})
+	if err != nil || len(problems) != 1 || !strings.HasPrefix(problems[0].Text, "The drawing is empty.") {
+		t.Errorf("problems %+v, %v", problems, err)
 	}
 }

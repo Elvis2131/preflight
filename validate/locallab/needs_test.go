@@ -71,9 +71,10 @@ func TestCheckNeeds_TellsTheStatesOfDockerApart(t *testing.T) {
 		"stopped, older": {says("Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n"), []string{CodeDockerStopped}},
 		"no permission": {says("permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock: Get \"http://%2Fvar%2Frun%2Fdocker.sock/v1.24/version\": dial unix /var/run/docker.sock: connect: permission denied\n"),
 			[]string{CodeDockerRefused}},
-		"too new for the server": {says("Error response from daemon: client version 1.54 is too new. Maximum supported API version is 1.43\n"), []string{CodeDockerRefused}},
-		"an error nobody knows":  {says("Error response from daemon: something else\n"), []string{CodeDockerRefused}},
-		"no answer":              {func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }, []string{CodeDockerNoAnswer}},
+		"too new for the server":      {says("Error response from daemon: client version 1.54 is too new. Maximum supported API version is 1.43\n"), []string{CodeDockerRefused}},
+		"an error nobody knows":       {says("Error response from daemon: something else\n"), []string{CodeDockerUnclear}},
+		"a context that is not there": {says("Failed to initialize: unable to resolve docker endpoint: context \"nope\": context not found\n"), []string{CodeDockerUnclear}},
+		"no answer":                   {func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }, []string{CodeDockerNoAnswer}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := &toolRunner{do: map[string]func(context.Context) error{"docker": tc.docker}}
@@ -180,7 +181,7 @@ func TestLab_AFlociThatDoesNotStart_SaysWhy(t *testing.T) {
 		{"docker: Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?", CodeDockerStopped},
 		{"docker: permission denied while trying to connect to the Docker daemon socket", CodeDockerRefused},
 		{"Unable to find image 'floci/floci:2.2.0' locally\ndocker: Error response from daemon: Get \"https://registry-1.docker.io/v2/\": dial tcp: lookup registry-1.docker.io: no such host", CodeImageDownload},
-		{"Unable to find image 'floci/floci:2.2.0' locally\ndocker: failed to register layer: write /x: no space left on device", CodeDiskFull},
+		{"Unable to find image 'floci/floci:2.2.0' locally\ndocker: failed to register layer: write /x: no space left on device", CodeDockerDiskFull},
 		{"docker: Error response from daemon: Conflict. The container name \"/preflight-locallab-run-1\" is already in use", CodeFlociUnavailable},
 	} {
 		r := &startRunner{stderr: tc.stderr}

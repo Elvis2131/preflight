@@ -19,13 +19,13 @@ arguments:
     todo: "Open its settings and choose its VPC."
     for:
       aws_security_group:
-        todo: "Open the settings of a service in that VPC and choose this security group there."
+        todo: "Open the settings of a service in that VPC and choose this security group there, or delete it if nothing needs it."
       aws_route_table:
-        todo: "Open the settings of a subnet in that VPC and choose this route table there."
+        todo: "Open the settings of a subnet in that VPC and choose this route table there, or delete it if nothing needs it."
       aws_network_acl:
-        todo: "Open the settings of a subnet in that VPC and choose this network ACL there."
+        todo: "Open the settings of a subnet in that VPC and choose this network ACL there, or delete it if nothing needs it."
       aws_internet_gateway:
-        todo: "Open the settings of the VPC and choose this internet gateway there."
+        todo: "Open the settings of the VPC and choose this internet gateway there, or delete it if nothing needs it."
   subnet_id:
     missing: "Preflight could not tell which subnet it is in."
     todo: "Draw it in a subnet, or open its settings and choose one."

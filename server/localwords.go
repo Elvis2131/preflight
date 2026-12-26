@@ -60,6 +60,11 @@ func needWords(code, system string) (failureWords, *HelpLink) {
 		}
 		return failureWords{"Docker is running, but it refused Preflight.", "Allow your user to use Docker, sign out and in again, then " + tryAgain + ".", NextRetry},
 			&HelpLink{"How to allow it", "https://docs.docker.com/engine/install/linux-postinstall/"}
+	case "docker_unclear":
+		return failureWords{"Docker did not give an answer that Preflight understands.", "Open Docker and see whether it is running. The details are what it answered. Then " + tryAgain + ".", NextRetry}, nil
+	case "docker_disk_full":
+		return failureWords{"Docker has no disk space left.", "Remove images and containers you no longer use, or give Docker more space in its settings. Then " + tryAgain + ".", NextRetry},
+			&HelpLink{"How to free space in Docker", "https://docs.docker.com/engine/manage-resources/pruning/"}
 	case "docker_no_answer":
 		return failureWords{"Docker does not answer. It may still be starting.", "Wait until Docker says it is running, then " + tryAgain + ".", NextRetry}, nil
 	case "tofu_missing":

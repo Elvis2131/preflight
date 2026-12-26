@@ -22,7 +22,9 @@ export async function localTools(mode = "ok") {
   if (built.status !== 0) throw new Error("assessd and runnerd were not built");
   const start = (name, env) => {
     const log = openSync(join(dir, `${name}.log`), "w");
-    children.push(spawn(join(dir, name), [], { cwd: root, env, stdio: ["ignore", log, log] }));
+    const child = spawn(join(dir, name), [], { cwd: root, env, stdio: ["ignore", log, log] });
+    children.push(child);
+    return child;
   };
   const up = async (url) => {
     for (let i = 0; i < 100; i++) {
@@ -32,7 +34,10 @@ export async function localTools(mode = "ok") {
     throw new Error(`nothing answers at ${url}`);
   };
   const [runner, port] = [await freePort(), await freePort()], api = `http://localhost:${port}`;
-  start("runnerd", { ...process.env, PATH: bin, PREFLIGHT_RUNNERD_PORT: String(runner) });
+  const startRunner = () => start("runnerd", { ...process.env, PATH: bin, PREFLIGHT_RUNNERD_PORT: String(runner) });
+  let theRunner = startRunner();
+  const containers = () => readdirSync(dir).filter((name) => name.endsWith(".container"));
+  const endContainers = () => { for (const f of containers()) try { process.kill(Number(readFileSync(join(dir, f), "utf8"))); } catch { /* it is gone */ } };
   start("assessd", { ...process.env, PREFLIGHT_DB_PATH: join(dir, "sessions.db"), PREFLIGHT_PRICING_DB_PATH: join(dir, "pricing.db"), PREFLIGHT_ASSESSD_PORT: String(port), PREFLIGHT_RUNNERD_URL: `http://127.0.0.1:${runner}` });
   await up(`http://127.0.0.1:${runner}/healthz`);
   await up(`${api}/templates`);
@@ -41,6 +46,13 @@ export async function localTools(mode = "ok") {
     // Whether a tool is installed. Only the stand-ins are on the runner's PATH.
     install: (name, there) => { const at = join(bin, name), away = join(dir, `${name}.away`); if (existsSync(at) !== there) renameSync(...there ? [away, at] : [at, away]); },
     calls: () => existsSync(join(dir, "calls")) ? readFileSync(join(dir, "calls"), "utf8").trim().split("\n") : [],
+    containers,
+    // Docker Desktop is closed: its containers end with it, and they are still there, stopped, when it is opened again.
+    quitDocker: () => { set("stopped"); endContainers(); },
+    // What Ctrl-C does to the runner, and starting it again.
+    stopRunner: () => new Promise((r) => { theRunner.once("exit", r); theRunner.kill("SIGTERM"); }),
+    endRunner: () => theRunner.kill("SIGKILL"), // it has no time to remove anything
+    startRunner: async () => { theRunner = startRunner(); await up(`http://127.0.0.1:${runner}/healthz`); },
     // A Floci server of the person's own, on this computer.
     floci: async () => {
       const at = await freePort(), url = `http://127.0.0.1:${at}`, child = spawn(process.execPath, [standin, "floci", String(at)], { stdio: "ignore" });
@@ -52,7 +64,7 @@ export async function localTools(mode = "ok") {
     use: (page) => page.route((url) => url.href.startsWith(API) && /^\/sessions\/[^/]+\/local(\/|$)/.test(url.pathname), (route) => route.continue({ url: route.request().url().replace(API, api) })),
     close: () => {
       for (const c of children) c.kill();
-      for (const f of readdirSync(dir).filter((name) => name.endsWith(".container"))) try { process.kill(Number(readFileSync(join(dir, f), "utf8"))); } catch { /* it is gone */ }
+      endContainers();
       rmSync(dir, { recursive: true, force: true });
     },
   };

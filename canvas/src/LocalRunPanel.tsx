@@ -53,7 +53,7 @@ export function LocalRunPanel({ run, hidden, nameOf, inNames, onShow, onOpenSett
       {t && !lacking && <LeftOut parts={leftOutOf(t)} nameOf={nameOf} onShow={onShow} />}
       <div className="button-row">
         {main.is === "settings" && <button className="primary-action" data-testid="local-run-settings" onClick={onOpenSettings}>Open Settings</button>}
-        {t && !busy && !run.stopping && <button className={mainClass("build")} data-testid="local-run-build" onClick={run.build} disabled={run.starting}>{t.status === "ready" ? "Build again" : "Build locally"}</button>}
+        {t && !busy && !run.stopping && <button className={mainClass("build")} data-testid="local-run-build" onClick={run.build} disabled={run.starting}>{t.status === "ready" && !lacking ? "Build again" : "Build locally"}</button>}
         {t && !run.stopping && (t.status === "running" || t.pendingChanges) && <button data-testid="local-run-cancel" onClick={run.cancel}>Cancel</button>}
         {t?.hasEnvironment && t.status !== "cancelling" && !run.stopping && <button data-testid="local-run-stop" onClick={run.stop}>Stop environment</button>}
         {lacking && toolsSaid && <Details><pre data-testid="local-run-need-details">{toolsSaid}</pre></Details>}

@@ -10,7 +10,7 @@ package locallab
 //     "changes pending" and rebuilds after the running build finishes and the user has
 //     paused again.
 //   - The last good environment keeps running until the new one has applied, then the
-//     manager swaps and tears the old one down. A failed rebuild is cleaned up and the
+//     manager swaps, says that it is ready, and then tears the old one down. A failed rebuild is cleaned up and the
 //     previous environment stays up, with the failure reported.
 //   - Cancel stops the running build, cleans up everything it started, and keeps the
 //     last good environment.
@@ -32,7 +32,7 @@ import (
 // Phases only the manager emits.
 const (
 	PhasePending      Phase = "pending"       // the design changed; a rebuild is waiting for a pause
-	PhaseSwapping     Phase = "swapping"      // the new environment is ready; the old one is being retired
+	PhaseSwapping     Phase = "swapping"      // the new environment is ready and takes over; the old one is retired after "ready"
 	PhaseReady        Phase = "ready"         // the current environment is the newest build
 	PhaseKeptPrevious Phase = "kept_previous" // a rebuild failed; the previous environment is still running
 	PhaseCancelling   Phase = "cancelling"    // cancel requested; the build is being stopped and cleaned up, and a failed event after it is only the cut
@@ -86,6 +86,7 @@ type Manager struct {
 	ExternalEndpoint string
 	Emit             func(Event)
 	Now              func() time.Time
+	LookEvery        time.Duration // how often to look whether the environment is still there (lost.go); default 3s
 
 	mu         sync.Mutex
 	emitMu     sync.Mutex
@@ -101,6 +102,7 @@ type Manager struct {
 	currentRes *Result
 	// currentStop retires what the current environment Stage started; may be nil.
 	currentStop func(context.Context)
+	remains     []func(context.Context) // what is left of lost environments (lost.go)
 	closed      bool
 }
 
@@ -219,7 +221,8 @@ func (m *Manager) fire() {
 
 // build runs one full rebuild and decides between swap, keep-previous and cancel.
 func (m *Manager) build(ctx context.Context, gen int, d Design) {
-	var said atomic.Bool // whether the stream has the failure
+	m.clearRemains(context.WithoutCancel(ctx)) // also when this build is cancelled at once
+	var said atomic.Bool                       // whether the stream has the failure
 	tell := func(e Event) {
 		if e.Phase == PhaseFailed || e.Phase == PhaseAppFailed {
 			said.Store(true)
@@ -311,9 +314,14 @@ func (m *Manager) build(ctx context.Context, gen int, d Design) {
 			m.emit(gen, Event{Phase: PhaseSwapping, Message: "New environment is ready; switching over"})
 		}
 		m.mu.Lock()
+		if ext == "" { // a server of the person's own is theirs to watch
+			go m.watch(lab) // it waits for this lock
+		}
 		old, oldStop := m.current, m.currentStop
 		m.current, m.currentRes, m.currentStop = lab, res, stageStop
 		m.mu.Unlock()
+		// Nobody waits for the old one to be removed: the new one does not depend on it.
+		m.emit(gen, Event{Phase: PhaseReady, Message: "Environment ready"})
 		if old != nil {
 			cctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 			if oldStop != nil {
@@ -322,7 +330,6 @@ func (m *Manager) build(ctx context.Context, gen int, d Design) {
 			_ = old.Down(cctx)
 			cancel()
 		}
-		m.emit(gen, Event{Phase: PhaseReady, Message: "Environment ready"})
 	}
 
 	m.mu.Lock()
@@ -391,6 +398,7 @@ func (m *Manager) Close(ctx context.Context) error {
 	cur, curStop := m.current, m.currentStop
 	m.current, m.currentRes, m.currentStop = nil, nil, nil
 	m.mu.Unlock()
+	m.clearRemains(ctx)
 	if curStop != nil {
 		curStop(ctx)
 	}

@@ -103,7 +103,8 @@ const (
 	CodeDestroyFailed     = "destroy_failed"        // tofu destroy failed; the container is still removed
 	CodeInternal          = "internal"              // anything else (a file could not be written, ...)
 	CodeImageDownload     = "image_download_failed" // docker could not fetch the Floci image
-	CodeDiskFull          = "disk_full"             // docker or tofu ran out of disk space
+	CodeDiskFull          = "disk_full"             // tofu ran out of disk space on this computer
+	CodeDockerDiskFull    = "docker_disk_full"      // docker ran out of its own disk space, which on a Mac is not the computer's
 )
 
 // EventError is why a failed Event failed. Detail is scrubbed and never carries a
@@ -447,7 +448,7 @@ func (l *Lab) Up(ctx context.Context, b generate.Bundle) (*Result, error) {
 		l.mu.Lock()
 		l.container, l.endpoint = name, endpoint
 		l.mu.Unlock()
-		if err := l.Runner.Run(ctx, "", nil, io.Discard, "docker", FlociRunArgs(name, port, l.FlociImage)...); err != nil {
+		if err := l.startFloci(ctx, name, port); err != nil {
 			return nil, l.fail(startCode(err), "", "Floci did not start: "+scrub.Scrub(stderrOf(err)), err)
 		}
 		if err := waitHealthy(ctx, l.HTTP, endpoint, l.StartTimeout); err != nil {
