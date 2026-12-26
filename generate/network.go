@@ -26,6 +26,15 @@ type structCtx struct {
 
 	declared map[string]string // variable name -> what it was declared for
 	err      error             // first variable declared twice
+	// needs lists what the resource being written lacks because the drawing does not say it, or says it twice.
+	needs []Unsupported
+	// derived holds, by node ID, the arguments whose value was worked out from the drawing and reads like a statement.
+	derived map[string]map[string]string
+}
+
+// stillNeeds records that n is written, and what the drawing leaves open about it.
+func (c *structCtx) stillNeeds(n core.CanvasNode, what string) {
+	c.needs = append(c.needs, Unsupported{NodeID: n.ID, ServiceID: n.ServiceID, Reason: what, Incomplete: true})
 }
 
 // structure writes a node's relationships and structured fields (cidr, routes, rules)
@@ -129,18 +138,6 @@ func (c *structCtx) incoming(n core.CanvasNode, t core.EdgeType, service string)
 	return from
 }
 
-// containedIn writes arg as a reference to the node n is contained_in (one of services),
-// or a deploy-time variable when the design does not place it.
-func containedIn(c *structCtx, n core.CanvasNode, arg string, services ...string) func(*hclwrite.Body) {
-	return func(res *hclwrite.Body) {
-		if to := c.sole(n, core.EdgeTypeContainedIn, services...); to != "" {
-			c.ref(res, c.addrs[n.ID], arg, to)
-			return
-		}
-		c.input(res, c.addrs[n.ID], arg, "string")
-	}
-}
-
 // companion appends a resource block after the current one in main.tf.
 func (c *structCtx) companion(typ, name string) *hclwrite.Body {
 	c.main.AppendNewline()
@@ -152,21 +149,15 @@ var networkStructure = map[string]structure{
 		placement(c, n, res)
 	},
 	"aws_subnet": func(c *structCtx, n core.CanvasNode, name string, res *hclwrite.Body) {
-		containedIn(c, n, "vpc_id", "aws_vpc")(res)
+		vpcID(c, n, res)
 		placement(c, n, res)
 	},
 	"aws_internet_gateway": func(c *structCtx, n core.CanvasNode, name string, res *hclwrite.Body) {
-		containedIn(c, n, "vpc_id", "aws_vpc")(res)
+		vpcID(c, n, res)
 	},
-	"aws_nat_gateway": func(c *structCtx, n core.CanvasNode, name string, res *hclwrite.Body) {
-		containedIn(c, n, "subnet_id", "aws_subnet")(res)
-		// A public NAT gateway needs an Elastic IP the canvas does not model as a node.
-		if n.Capability["connectivity_type"] != "private" {
-			c.input(res, c.addrs[n.ID], "allocation_id", "string")
-		}
-	},
+	"aws_nat_gateway": natGateway,
 	"aws_route_table": func(c *structCtx, n core.CanvasNode, name string, res *hclwrite.Body) {
-		containedIn(c, n, "vpc_id", "aws_vpc")(res)
+		vpcID(c, n, res)
 		for i, r := range n.Routes {
 			blk := res.AppendNewBlock("route", nil).Body()
 			blk.SetAttributeValue("cidr_block", cty.StringVal(r.DestinationCIDR))
@@ -180,7 +171,7 @@ var networkStructure = map[string]structure{
 		}
 	},
 	"aws_security_group": func(c *structCtx, n core.CanvasNode, name string, res *hclwrite.Body) {
-		containedIn(c, n, "vpc_id", "aws_vpc")(res)
+		vpcID(c, n, res)
 		// Every rule is a standalone aws_security_group_rule: the provider documents
 		// inline rules and rule resources as conflicting on one group, and inline
 		// cross-group references can form cycles.
@@ -201,7 +192,7 @@ var networkStructure = map[string]structure{
 		}
 	},
 	"aws_network_acl": func(c *structCtx, n core.CanvasNode, name string, res *hclwrite.Body) {
-		containedIn(c, n, "vpc_id", "aws_vpc")(res)
+		vpcID(c, n, res)
 		c.refList(res, c.addrs[n.ID], "subnet_ids", c.incoming(n, core.EdgeTypeDependsOn, "aws_subnet"), false)
 		for _, r := range n.NACLRules {
 			blk := res.AppendNewBlock(r.Direction, nil).Body()

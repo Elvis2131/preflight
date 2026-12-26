@@ -118,8 +118,8 @@ func TestGenerate_Sizing(t *testing.T) {
 			t.Errorf("%s: reason %q, want the multi-region report", id, got[id])
 		}
 	}
-	if !strings.Contains(got["aws_lb.c"], "sizing.instance_type") {
-		t.Errorf("aws_lb.c: reason %q, want sizing.instance_type reported", got["aws_lb.c"])
+	if !strings.Contains(got["aws_lb.c"], "instance type") {
+		t.Errorf("aws_lb.c: reason %q, want the instance type reported", got["aws_lb.c"])
 	}
 }
 
