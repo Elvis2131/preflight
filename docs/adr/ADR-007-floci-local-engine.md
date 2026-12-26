@@ -295,6 +295,8 @@ late, after other errors, and showed it as a raw error. It read as if the design
 - Docker can still stop between the look and the build. Then the build fails with the same codes and the
   sentence says that Docker was not running when the build needed it.
 - A runner that cannot answer the question does not stop a build. The build then finds out by itself.
+- A runner that was restarted has forgotten its environments and counts its events from 1 again. P1 asks before a build whether the
+  runner still knows the session. If not, it ends the stored run, so that the new one is followed from its first event.
 
 ## Amendment 2026-12-26: a type nobody has tried there does not end the build
 

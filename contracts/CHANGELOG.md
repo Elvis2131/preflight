@@ -10,6 +10,30 @@ Each generated `contracts/*.schema.json` carries its own version in `x-schema-ve
 stamped by `cmd/gen-contracts` — check that field against this file, not the other way
 around, since a schema file is regenerated output, not hand-edited.
 
+## No schema change — 2026-12-26 (the export says what it holds; a local build says what this computer lacks)
+
+None of the frozen schemas has these answers in it. Every field below is new beside the old ones, unless it says otherwise.
+
+**`POST /sessions/{id}/export/repo`** takes `planOnly`: the answer has the status `planned` and says what the repository would hold.
+Nothing is checked or kept. Every answer has `included` (`node_id`, `service_id`) and `openValues` (`name`, and `what` to put
+there). An entry of `omitted` with `not_in_code` beside `incomplete` needs nothing: its `reason` is a sentence about a value of the
+drawing that the code does not have. A step has `todo` and `output`. **`detail` of a step is now a sentence for a person**, and
+what the tool wrote is in `output`.
+
+**`PUT /sessions/{id}/local/design`** answers 409 `computer_not_ready` when Docker, OpenTofu or the named Floci server is missing,
+with `needs`: `code`, `what`, `todo`, `next`, and sometimes `link` and `details`. Nothing is stored then.
+`POST /sessions/{id}/local/check` answers the same `needs` and starts nothing.
+
+**The timeline of a local build**: a failure has `next` and `link`, its `raw` is empty when no tool wrote anything, and a service
+can be `left_out` or `partly` there. `notBuilt` lists what the build leaves out. A run ends as `stopped`, with a notice, when the
+runner was restarted and no longer has the environment. Before, it stayed `ready`, and the next build could show the end of the
+one before it.
+
+**The generated code** has more in it for the same design: ADR-008, the amendments of 2026-12-26. An export of before reads as it did.
+
+**Migration**: a caller that showed `detail` of a step as the tool's text reads `output` for it. A caller that starts a local build
+handles the 409.
+
 ## No schema change — 2026-12-26 (network ACL rules: which one falls short, and what was meant)
 
 None of the frozen schemas has these answers in it.
