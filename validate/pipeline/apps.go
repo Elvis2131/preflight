@@ -122,6 +122,9 @@ func (a *AppsStage) Run(ctx context.Context, env locallab.StageEnv, emit func(lo
 				if code == appbuild.CodeDockerUnavailable {
 					code = cmp.Or(locallab.DockerProblemIn(strings.Join(e.LogTail, "\n")), code)
 				}
+				if code == appbuild.CodeBuildFailed && strings.Contains(strings.Join(e.LogTail, "\n"), "no space left on device") {
+					code = locallab.CodeDockerDiskFull // the build runs on Docker's disk
+				}
 				ev.Error = &locallab.EventError{Code: code, Resource: e.NodeID, Detail: e.Error.Detail}
 			}
 		default:

@@ -222,7 +222,7 @@ func (m *Manager) fire() {
 // build runs one full rebuild and decides between swap, keep-previous and cancel.
 func (m *Manager) build(ctx context.Context, gen int, d Design) {
 	m.clearRemains(context.WithoutCancel(ctx)) // also when this build is cancelled at once
-	var said atomic.Bool // whether the stream has the failure
+	var said atomic.Bool                       // whether the stream has the failure
 	tell := func(e Event) {
 		if e.Phase == PhaseFailed || e.Phase == PhaseAppFailed {
 			said.Store(true)

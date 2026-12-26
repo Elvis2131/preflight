@@ -297,6 +297,16 @@ late, after other errors, and showed it as a raw error. It read as if the design
 - A runner that cannot answer the question does not stop a build. The build then finds out by itself.
 - A runner that was restarted has forgotten its environments and counts its events from 1 again. P1 asks before a build whether the
   runner still knows the session. If not, it ends the stored run, so that the new one is followed from its first event.
+  P1 also asks when somebody opens a project whose environment was there, because P1 may have been restarted as well.
+- An environment can end without anybody asking for it: Docker is closed, or its container is removed. The container has no
+  restart policy and does not come back. P3 looks every three seconds, on this computer only. After two refused connections in
+  a row it says `lost`, and P1 stops showing the environment. A Docker that is paused or slow is not a lost environment. A
+  server of the person's own is not watched.
+- A runner that is told to stop removes its environments first, for up to two minutes; a second signal ends it at once. One that
+  is killed leaves its container. A later build that needs the same name replaces it.
+- Docker's disk is not the computer's: on a Mac its images are in one file with a maximum size
+  (docs.docker.com/desktop/troubleshoot-and-support/faqs/macfaqs/, fetched 2026-12-26). So `docker_disk_full` is not `disk_full`.
+  A docker error without known words is `docker_unclear`, and never the claim that Docker runs.
 
 ## Amendment 2026-12-26: a type nobody has tried there does not end the build
 

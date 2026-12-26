@@ -71,10 +71,10 @@ func TestCheckNeeds_TellsTheStatesOfDockerApart(t *testing.T) {
 		"stopped, older": {says("Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n"), []string{CodeDockerStopped}},
 		"no permission": {says("permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock: Get \"http://%2Fvar%2Frun%2Fdocker.sock/v1.24/version\": dial unix /var/run/docker.sock: connect: permission denied\n"),
 			[]string{CodeDockerRefused}},
-		"too new for the server": {says("Error response from daemon: client version 1.54 is too new. Maximum supported API version is 1.43\n"), []string{CodeDockerRefused}},
-		"an error nobody knows":  {says("Error response from daemon: something else\n"), []string{CodeDockerUnclear}},
+		"too new for the server":      {says("Error response from daemon: client version 1.54 is too new. Maximum supported API version is 1.43\n"), []string{CodeDockerRefused}},
+		"an error nobody knows":       {says("Error response from daemon: something else\n"), []string{CodeDockerUnclear}},
 		"a context that is not there": {says("Failed to initialize: unable to resolve docker endpoint: context \"nope\": context not found\n"), []string{CodeDockerUnclear}},
-		"no answer":              {func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }, []string{CodeDockerNoAnswer}},
+		"no answer":                   {func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }, []string{CodeDockerNoAnswer}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := &toolRunner{do: map[string]func(context.Context) error{"docker": tc.docker}}

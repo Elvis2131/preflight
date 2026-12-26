@@ -26,8 +26,9 @@ with `needs`: `code`, `what`, `todo`, `next`, and sometimes `link` and `details`
 
 **The timeline of a local build**: a failure has `next` and `link`, its `raw` is empty when no tool wrote anything, and a service
 can be `left_out` or `partly` there. `notBuilt` lists what the build leaves out. A run ends as `stopped`, with a notice, when the
-runner was restarted and no longer has the environment. Before, it stayed `ready`, and the next build could show the end of the
-one before it.
+runner was restarted and no longer has the environment, and when Docker was closed or the container was removed. Before, it stayed
+`ready`, and the next build could show the end of the one before it. New codes: `docker_unclear` in `needs`, `docker_disk_full` for
+a failure.
 
 **The generated code** has more in it for the same design: ADR-008, the amendments of 2026-12-26. An export of before reads as it did.
 
