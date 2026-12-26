@@ -154,6 +154,21 @@ jobs:
         working-directory: canvas
         run: npm test
 
+      # Specs 23-28 build a design in the local AWS (Floci) and check an exported repository, with the tools a person
+      # has on their own machine. Same actions as the workflow Preflight writes into an exported repository.
+      # No wrappers: Preflight reads the tools' own output.
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: 1.13.1
+          tofu_wrapper: false
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.15.8
+          terraform_wrapper: false
+      - uses: terraform-linters/setup-tflint@v4
+        with:
+          tflint_version: v0.47.0
+
       # canvas/e2e: the re-runnable evidence behind every "verified live in a browser" claim —
       # real headless Chromium against a real assessd on throwaway state, with assertions (a
       # failed check exits non-zero). Uses the Chromium installed above.

@@ -96,6 +96,7 @@ const (
 	CodeStaticCheckFailed = "static_check_failed" // the static checks blocked the apply; nothing was started
 	CodeFlociUnavailable  = "floci_unavailable"   // Floci did not start or never became healthy
 	CodeInitFailed        = "init_failed"         // tofu init failed
+	CodeTofuMissing       = "tofu_missing"        // the tofu command was not found
 	CodeInputsMissing     = "inputs_missing"      // a required input has no local value; nothing was started
 	CodeApplyFailed       = "apply_failed"        // tofu apply failed; BoxErrors says where
 	CodeDestroyFailed     = "destroy_failed"      // tofu destroy failed; the container is still removed
@@ -450,7 +451,7 @@ func (l *Lab) Up(ctx context.Context, b generate.Bundle) (*Result, error) {
 	}
 	l.emit(Event{Phase: PhasePreflight, Message: "Preparing OpenTofu " + res.TofuVersion})
 	if err := l.Runner.Run(ctx, dir, env, io.Discard, l.TofuBin, "init", "-input=false", "-no-color"); err != nil {
-		return nil, l.fail(CodeInitFailed, "", "OpenTofu init failed: "+scrub.Scrub(lastLines(stderrOf(err), 5)), err)
+		return nil, l.initFailed("OpenTofu init failed: ", err, scrub)
 	}
 
 	l.emit(Event{Phase: PhaseApplying, Step: StepCreate, StepStatus: StepRunning, Message: "Applying the bundle to Floci"})
@@ -643,7 +644,7 @@ func (l *Lab) applyFixtures(ctx context.Context, fx Fixtures, override []byte, e
 		return nil, l.fail(CodeInternal, "", "could not write the stand-ins", err)
 	}
 	if err := l.Runner.Run(ctx, fixDir, env, io.Discard, l.TofuBin, "init", "-input=false", "-no-color"); err != nil {
-		return nil, l.fail(CodeInitFailed, "", "OpenTofu init failed for the local stand-ins: "+scrub.Scrub(lastLines(stderrOf(err), 5)), err)
+		return nil, l.initFailed("OpenTofu init failed for the local stand-ins: ", err, scrub)
 	}
 	l.mu.Lock()
 	l.fixDone = true
@@ -725,10 +726,22 @@ func waitHealthy(ctx context.Context, c *http.Client, endpoint string, timeout t
 	}
 }
 
+// initFailed tells a machine without OpenTofu apart from an init that ran and failed.
+func (l *Lab) initFailed(what string, err error, scrub *applyerr.Scrubber) error {
+	code := CodeInitFailed
+	if errors.Is(err, exec.ErrNotFound) {
+		code = CodeTofuMissing
+	}
+	return l.fail(code, "", what+scrub.Scrub(lastLines(stderrOf(err), 5)), err)
+}
+
+// stderrOf is what a failed command wrote, or the error itself when it wrote nothing.
 func stderrOf(err error) string {
 	var ce *CommandError
 	if errors.As(err, &ce) {
-		return strings.TrimSpace(ce.Stderr)
+		if s := strings.TrimSpace(ce.Stderr); s != "" {
+			return s
+		}
 	}
 	return err.Error()
 }

@@ -715,7 +715,7 @@ a:focus-visible,
 .workload-elsewhere { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 16px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink-secondary); font-size: 11px; line-height: 1.45; }
 .workload-empty { margin: 0; color: var(--ink-secondary); font-size: 11px; }
 .workload-tabs { position: sticky; top: 0; z-index: 2; display: flex; gap: 8px; margin: 0 -18px; padding: 8px 18px 10px; border-bottom: 1px solid var(--line); background: var(--surface); }
-.workload-tab-note { margin-left: 6px; color: var(--warning-ink); font-size: 11px; font-weight: 600; }
+.workload-tab-note { margin-left: 6px; color: var(--warning-ink); font-size: 11px; font-weight: 600; line-height: 1; } /* or it makes its button a pixel higher with some fonts */
 .workload-field { margin: 0 0 12px; }
 .workload-field > label { display: block; margin-bottom: 5px; font-size: 12px; font-weight: 500; }
 .workload-target + .workload-target { margin-top: 16px; }

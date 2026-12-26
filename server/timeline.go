@@ -673,6 +673,7 @@ var builtinExplanation = map[string]struct{ Explanation, Fix string }{
 	"guard_refused":       {"Preflight's safety check refused to continue, because something could have reached real AWS. Nothing was applied.", "Check the Floci address in Settings, and that no AWS credentials are being passed in."},
 	"floci_unavailable":   {"Preflight could not reach Floci, the local AWS.", "Make sure Docker is running. If you use a Floci server, check that it is up and that the address in Settings is right."},
 	"init_failed":         {"OpenTofu could not get ready. The first run downloads the AWS provider.", "Check your internet connection and try again."},
+	"tofu_missing":        {"OpenTofu is not installed, or Preflight's runner cannot find it.", "Install OpenTofu, check that the command tofu works in a terminal, and start the runner again."},
 	"inputs_missing":      {"Preflight has no local value for something this resource needs in order to run.", "Complete the design: for example, place security groups inside a VPC."},
 	"destroy_failed":      {"Cleaning up did not finish.", "Check the details below; some resources may still exist."},
 	"internal":            {"Preflight hit an unexpected problem.", "Try again; if it repeats, the details below say where."},
