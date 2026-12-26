@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -46,4 +47,36 @@ func TestShutDown_ASecondSignalEndsItAtOnce(t *testing.T) {
 	if d := time.Since(start); d > 5*time.Second {
 		t.Errorf("it took %s", d)
 	}
+}
+
+// Closing the terminal window of the runner sends SIGHUP, sometimes twice. It ends the runner as Ctrl-C does, with the environments
+// removed. Without somebody to receive it, it would end this test.
+func TestEndSignals_AClosedTerminalWindowRemovesTheEnvironmentsToo(t *testing.T) {
+	sig := endSignals()
+	for range 2 {
+		if err := syscall.Kill(os.Getpid(), syscall.SIGHUP); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if got := <-sig; got != syscall.SIGHUP {
+		t.Fatalf("got %v", got)
+	}
+	r := &cleaning{}
+	shutDown(&http.Server{}, r, sig) //nolint:gosec // it never listens
+	if !r.finished {
+		t.Error("the second one cut the removal off")
+	}
+}
+
+// cleaning needs a moment to remove what there is.
+type cleaning struct{ finished bool }
+
+func (c *cleaning) Close(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+	case <-time.After(200 * time.Millisecond):
+		c.finished = true
+	}
+	return ctx.Err()
 }

@@ -116,6 +116,7 @@ type Manager struct {
 	currentStop func(context.Context)
 	remains     []func(context.Context) // what is left of lost environments (lost.go)
 	closed      bool
+	cleared     bool // nothing of an earlier runner is left (earlier.go); only the running build uses it
 }
 
 // NewManager returns a Manager with production defaults.
@@ -248,6 +249,10 @@ func (m *Manager) build(ctx context.Context, gen int, d Design) {
 	lab := m.NewLab(fmt.Sprintf("%s-%d", m.RunID, gen), tell)
 	lab.StaticCheck = d.StaticCheck
 	ext := m.externalEndpoint() // fixed for this whole build, even if the setting changes meanwhile
+	// With a server of the person's own, only a stage starts containers.
+	if !m.cleared && m.Current() == nil && (ext == "" || d.Stage != nil) {
+		m.cleared = lab.clearEarlier(ctx, m.RunID)
+	}
 	if ext != "" {
 		lab.ExternalEndpoint = ext
 		// The previous environment goes only once the design has passed its static checks, so a

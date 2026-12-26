@@ -388,6 +388,7 @@ type Registry struct {
 	mu    sync.Mutex
 	gates map[string]*Gate
 	order []string
+	n     int
 	// closed: Preflight is being stopped, and nothing new starts.
 	closed bool
 }
@@ -433,7 +434,9 @@ func (r *Registry) Begin(ctx context.Context, files map[string][]byte, o Options
 	var random [8]byte
 	_, _ = rand.Read(random[:])
 	id := "eg" + hex.EncodeToString(random[:])
-	o.RunID = "export-" + id
+	// The names on this computer do count from 1 again: what a killed process left there has the name of a later check, and is replaced by it.
+	r.n++
+	o.RunID = fmt.Sprintf("export-%d", r.n)
 	g, err := Start(ctx, files, o)
 	if err != nil {
 		return "", err

@@ -164,10 +164,16 @@ func main() {
 
 	// A real long-lived process, not select{} — select{} with no other goroutine
 	// is a guaranteed Go runtime deadlock panic, not a graceful indefinite block.
-	sig := make(chan os.Signal, 2)
-	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
+	sig := endSignals()
 	<-sig
 	shutDown(srv, localRuns, sig)
+}
+
+// endSignals receives what asks this process to end. SIGHUP is what closing its terminal window sends.
+func endSignals() chan os.Signal {
+	sig := make(chan os.Signal, 2)
+	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	return sig
 }
 
 // closer is what has to be removed from this computer before the process ends.
@@ -183,10 +189,16 @@ func shutDown(srv *http.Server, runs closer, again <-chan os.Signal) {
 	ctx, cancel := context.WithTimeout(context.Background(), cleanUpTime)
 	defer cancel()
 	go func() {
-		select {
-		case <-again:
-			cancel()
-		case <-ctx.Done():
+		for {
+			select {
+			case s := <-again:
+				if s == syscall.SIGHUP { // a closed terminal window can send it twice, and nobody pressed anything
+					continue
+				}
+				cancel()
+			case <-ctx.Done():
+			}
+			return
 		}
 	}()
 	if err := runs.Close(ctx); err != nil {
