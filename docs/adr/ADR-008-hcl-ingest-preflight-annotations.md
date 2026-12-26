@@ -63,7 +63,7 @@ already reads. `terraform validate` / `tofu validate` accept it, and apply ignor
 
 ### 3. Every resource carries its canvas node ID
 
-Each generated resource is preceded by a `# preflight:node <id>` comment, for a human
+Each generated resource is preceded by a `# preflight:node <id>` comment and a line with its label, for a human
 reading the bundle, and is keyed by address in `local.preflight.nodes`, which is
 machine-readable. Apply errors name resource addresses, so that map is how PC-166 turns
 an error back into a canvas node. No tag is added: it would only exist on taggable
@@ -170,3 +170,106 @@ Reading them back:
   such as `vpc_attached = "True"`: it comes back as it was written, never as `false`.
 - An unknown purpose is an error that names the connection, and a setting with no name is one that names the
   resource. Neither is dropped or guessed.
+
+## Amendment 2026-12-26: what the drawing already answers is written
+
+**Status:** Accepted. Extends §2, §4 and §5. `schema` stays `"preflight-bundle/1"`: the new key is optional, and an older
+Preflight that ignores it reads the role's policy as one the design states.
+
+**Why:** §5 left out every value nobody had typed, including those the drawing shows. A security group in no box asked for
+a VPC although every service that uses it stood in one, and a role asked for its policy although an arrow said which service
+uses it. The export of an ordinary three-tier network then failed its own test on a policy with no value. A value that
+follows from the drawing is `derived`, not guessed, so leaving it out was the less honest answer.
+
+**Decision:** the generator writes a value when the drawing gives exactly one answer.
+
+- **The VPC** of a subnet, a gateway or an endpoint is the box it stands in. A security group, a network ACL, a route table,
+  an internet gateway and an endpoint also get it from what uses them, and if that says nothing, from the groups and routes
+  they are tied to. Each of them belongs to one VPC: "You can assign a security group to resources created in the same VPC as
+  the security group" (docs.aws.amazon.com/vpc/latest/userguide/vpc-security-groups.html, 2026-12-26).
+- **The address of a public NAT gateway** is an `aws_eip` written beside it: "You create a public NAT gateway in a public
+  subnet and must associate an Elastic IP address with the NAT gateway at creation" (vpc-nat-gateway.html, 2026-12-26). A
+  private one gets none.
+- **Who may use a role** are the services drawn as using it, by the name AWS has for each in a trust policy. Those names are
+  cited data (`trusted_by` in `providers/aws/iam.yaml`). They stand in the role's own file, not in each service's, because
+  several services that use roles have no mapping file.
+- **A function's role** is the one role it is drawn with.
+- **The region** is the default of its variable when every zone and region in the drawing names the same one: "The code for an
+  Availability Zone is its Region code followed by a letter identifier" (docs.aws.amazon.com/AWSEC2/latest/UserGuide/
+  using-regions-availability-zones.html, 2026-12-26). It stays a variable, because a build may still set another.
+
+**Two answers are no answer.** A group used in two VPCs is written with an input variable, and the export names both. It never
+picks one. With no answer at all the export says so. A role that nothing uses, with no policy stated, is left out with a
+sentence: a role has to name who may use it, and there is no one to name.
+
+**Reading it back.** A reference such as `aws_vpc.main.id` states nothing a drawing does not. A role's policy does: read as an
+argument it would be `stated`, and the exported design would pass a check the drawing leaves `not_assessable`. So the node's
+annotation gets `derived`, a map from argument to the value the generator wrote. While the argument still has that value, ingest
+treats it as absent. Once someone changes it, the argument is theirs and is read like any other.
+## Amendment 2026-12-26: a service that is several resources
+
+**Status:** Accepted. Extends §1, §3, §4 and §5. `schema` stays `"preflight-bundle/1"`: the new key is optional.
+
+**Why:** one box is not always one resource. An instance takes its role through an instance profile, an Aurora cluster has no
+compute without instances, and a load balancer passes nothing on without a listener and a target group. The generator wrote
+one resource for each box, so an ordinary web design came out as code that applies and does nothing, or was left out.
+
+**Decision:** the generator also writes the resources that stand between two boxes, or that one box needs to do its work. They
+are written under the `# preflight:node` line of the box they belong to, and have no entry in `nodes`: they are not in the
+drawing.
+
+- **What the drawing says is written.** An arrow from a load balancer to an instance is one attachment. A listener and a target group get their port from the inbound rules of the
+  security groups when those give exactly one, and are inputs when they do not. A load balancer and its targets in security
+  groups that open two ports have two answers, so neither is written.
+- **What it does not say is an input, or is not written at all.** The image of an instance and the engine of a database are
+  inputs. The certificate of a listener that speaks HTTPS is an input too. When the protocol itself is an input, the
+  certificate may stay empty, because only some protocols need one. A health check is never written, because AWS has a default
+  for each part of it.
+- **A default of AWS that is known to be a bad one is not taken silently.** A listener that code makes without a TLS policy gets
+  `ELBSecurityPolicy-2016-08`, which still accepts TLS 1.0 (Elastic Load Balancing, describe-ssl-policies.html). So the policy is
+  a variable, its default is the one AWS recommends, and its description says that the design does not state it. The name is
+  cited data (`load_balancing.security_policy` in `providers/aws/alb.yaml`). This is the only such value. A new one needs the
+  same two things: AWS's own words for the recommendation, and a variable that shows it.
+- **An order that no argument says is written.** A load balancer on the internet and a public NAT gateway wait for the internet
+  gateway of their VPC, and a new target group is made before the old one goes. Without that, an apply, the next change or a
+  destroy can fail halfway on the order.
+- **What the code of a part does not have is said, and is no task.** A size the service does not take is listed with
+  `not_in_code`, apart from what a part still needs.
+- **What one target group cannot hold is said, by name.** Targets of two kinds, or in another VPC, are not split over groups
+  the drawing does not have.
+
+**Reading it back.** Ingest joins an instance to its role through the profile, and puts the class of the cluster's instances on
+the cluster, for any Terraform and not only for a bundle of its own. The other companions add nothing to the graph: the arrow
+that they came from is in `edges`. A size the design states and no argument can carry goes into the node's annotation as
+`sizing`, a list of `{key, value}` like `settings`. An argument wins over it.
+
+## Amendment 2026-12-26: what a check of the generated code found
+
+**Status:** Accepted. Extends §4 and §5, and changes one rule of the amendment above. `schema` stays `"preflight-bundle/1"`.
+
+**Why:** the generated code was read by someone who only had the drawing and AWS's pages. It applied, and in some places it did
+less than the drawing says without saying so, or it had a value nobody gave.
+
+**What changed:** the amendment above said that an Aurora cluster drawn in two zones has one instance in each. The drawing says in
+which zones the cluster may stand. It does not say how many instances it has, and each one costs money and decides what happens when
+a zone is lost. So the number is an input. The code spreads the instances over the drawn zones.
+
+**Decision:**
+
+- **An arrow from a queue to a function is the trigger**, an `aws_lambda_event_source_mapping`. For a table the trigger reads a
+  stream that the drawing does not have, so the export says that it is missing.
+- **A DNS name drawn to one load balancer is an alias to it.** Its type "A" is `derived`: the load balancer answers on IPv4 in every
+  drawing. A record of type CNAME gets the name of the load balancer instead. A name drawn to two load balancers leads to neither.
+- **What a role lacks is said.** The arrows of a function show which services it calls, and not what it may do there. That is no
+  policy, so none is written. The export names the services, and AWS's own managed policies where AWS has one for the job. The
+  names are cited data (`role_permissions` in `providers/aws/iam.yaml`).
+- **The last copy of a database is asked for.** Without a name for it, AWS refuses to delete the database, and Terraform stops
+  halfway through a destroy. An empty answer means that no copy is kept. Neither is a choice for Preflight.
+- **A port for signing in to a machine is not where a load balancer sends its visitors.** Port 22 and port 3389 are not taken
+  as the answer when the load balancer speaks HTTP.
+- **One place for one thing.** A subnet drawn with two route tables gets neither, and the export names both.
+- **What the provider refuses and the code cannot show is said.** A part with subnets in too few zones is valid code, and a local AWS
+  builds it. The export takes this from the design's own list of problems.
+
+**Reading it back:** a security group, a route table or an internet gateway that nothing uses may have no VPC. That makes answers about
+the network unknown (`affects: network`), and no longer answers about zones, which do not depend on it.

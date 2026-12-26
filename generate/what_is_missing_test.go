@@ -1,0 +1,282 @@
+package generate_test
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"preflight/core"
+	"preflight/generate"
+)
+
+// An export that lacks something the drawing shows says so, or has it. Each test here is a design whose code looked complete
+// and was not.
+
+func arrow(id string, kind core.EdgeType, from, to string, purpose core.ConnectionPurpose) core.CanvasEdge {
+	return core.CanvasEdge{ID: id, Type: kind, From: from, To: to, Purpose: purpose}
+}
+
+func queuePart(id, label string) core.CanvasNode {
+	n := part(id, "aws_sqs_queue", label)
+	n.Type = core.NodeTypeQueueStream
+	return n
+}
+
+func tablePart(id, label string) core.CanvasNode {
+	n := part(id, "aws_dynamodb_table", label)
+	n.Type = core.NodeTypeManagedDatabase
+	return n
+}
+
+func variables(b generate.Bundle) string { return squeeze(b.Files["variables.tf"]) }
+
+// "To process Amazon SQS messages with Lambda, configure your queue with the appropriate settings, then create a Lambda event
+// source mapping." (AWS Lambda Developer Guide, services-sqs-configure.html)
+func TestGenerate_AQueueThatStartsAFunction(t *testing.T) {
+	doc := core.CanvasDocument{
+		Nodes: []core.CanvasNode{queuePart("jobs", "Jobs"), part("worker", "aws_lambda_function", "Worker"), part("mail", "aws_lambda_function", "Mail"), part("api", "aws_lambda_function", "Api"),
+			part("vm", "aws_instance", "Server"), tablePart("orders", "Orders")},
+		Edges: []core.CanvasEdge{
+			arrow("a", core.EdgeTypeReadsWrites, "jobs", "worker", core.PurposeEvent), arrow("a2", core.EdgeTypeRoutesTo, "jobs", "worker", ""),
+			arrow("b", core.EdgeTypeRoutesTo, "jobs", "mail", ""),
+			arrow("c", core.EdgeTypeReadsWrites, "api", "jobs", core.PurposeRequest),
+			arrow("d", core.EdgeTypeRoutesTo, "jobs", "vm", core.PurposeEvent), // a server asks for its messages itself
+		},
+	}
+	b := bundleFor(t, doc)
+	for _, fn := range []string{"worker", "mail"} {
+		want := "event_source_arn = aws_sqs_queue.jobs.arn function_name = aws_lambda_function." + fn + ".arn"
+		if got := block(t, b, "aws_lambda_event_source_mapping.jobs_"+fn); got != want {
+			t.Errorf("%s: %s, want %s", fn, got, want)
+		}
+	}
+	if got := strings.Count(string(b.Files["main.tf"]), `"aws_lambda_event_source_mapping"`); got != 2 {
+		t.Errorf("%d triggers for two functions:\n%s", got, b.Files["main.tf"])
+	}
+	// Creating a trigger is refused while the role of the function may not read the queue, so the question for the role says it.
+	if got := variables(b); !strings.Contains(got, "It has to let the function read Jobs, as the AWS policy AWSLambdaSQSQueueExecutionRole does.") {
+		t.Errorf("the question for the role does not say what the role has to allow: %s", got)
+	}
+	whole := dnsDoc("A", "front") // enough of a design to be answered
+	whole.Nodes, whole.Edges = append(whole.Nodes, doc.Nodes[:4]...), append(append(whole.Edges, doc.Edges[:4]...), arrow("f", core.EdgeTypeRoutesTo, "front", "api", core.PurposeRequest))
+	sameAnswers(t, whole, awsRegistry(t))
+}
+
+// What a stream holds is not in a drawing, so the stream is not written. That is said.
+func TestGenerate_ATableThatStartsAFunction(t *testing.T) {
+	doc := core.CanvasDocument{
+		Nodes: []core.CanvasNode{tablePart("orders", "Orders"), part("worker", "aws_lambda_function", "Worker"), part("report", "aws_lambda_function", "Report")},
+		Edges: []core.CanvasEdge{arrow("a", core.EdgeTypeReadsWrites, "orders", "worker", core.PurposeEvent), arrow("b", core.EdgeTypeReadsWrites, "orders", "report", "")},
+	}
+	if got := reasons(bundleFor(t, doc).Incomplete)["orders"]; !strings.Contains(got, "a stream, and a trigger that hands its changes to Worker") || strings.Contains(got, "Report") {
+		t.Errorf("still needs %q, want the stream for Worker and nothing about Report", got)
+	}
+}
+
+func dnsDoc(typ string, balancers ...string) core.CanvasDocument {
+	name := part("name", "aws_route53_record", "Shop name")
+	name.Type = core.NodeTypeDNS
+	if typ != "" {
+		name.Capability["type"] = typ
+	}
+	doc := newWebDoc(name, tablePart("orders", "Orders"))
+	for _, id := range balancers {
+		doc.Nodes = append(doc.Nodes, part(id, "aws_lb", strings.ToUpper(id)))
+		doc.join(core.EdgeTypeRoutesTo, "name", id).join(core.EdgeTypeContainedIn, id, "pub-a", "pub-b")
+	}
+	return doc.CanvasDocument
+}
+
+// "To route domain traffic to an ELB load balancer, use Amazon Route 53 to create an alias record that points to your load
+// balancer." (Route 53 Developer Guide, routing-to-elb-load-balancer.html)
+func TestGenerate_ANameForALoadBalancer(t *testing.T) {
+	const alias = "alias { name = aws_lb.front.dns_name zone_id = aws_lb.front.zone_id evaluate_target_health = var.aws_route53_record_name_evaluate_target_health }"
+	for _, c := range []struct {
+		typ        string
+		has, asks  []string
+		never, not []string // in the record, and among the questions
+	}{
+		{"", []string{`type = "A"`, alias}, []string{"zone_id", "name", "evaluate_target_health"}, []string{"ttl", "records"}, []string{"type", "ttl", "records"}},
+		{"A", []string{`type = "A"`, alias}, []string{"evaluate_target_health"}, []string{"ttl", "records"}, []string{"type", "ttl", "records"}},
+		{"AAAA", []string{`type = "AAAA"`, alias}, []string{"evaluate_target_health"}, []string{"ttl", "records"}, []string{"type"}},
+		{"CNAME", []string{`type = "CNAME"`, "records = [aws_lb.front.dns_name]"}, []string{"ttl"}, []string{"alias"}, []string{"type", "records", "evaluate_target_health"}},
+	} {
+		doc := dnsDoc(c.typ, "front")
+		b := bundleFor(t, doc)
+		got, vars := block(t, b, "aws_route53_record.name"), variables(b)
+		for _, w := range c.has {
+			if !strings.Contains(got, w) {
+				t.Errorf("type %q: no %s in %s", c.typ, w, got)
+			}
+		}
+		for _, w := range c.never {
+			if strings.Contains(got, w+" ") {
+				t.Errorf("type %q: %s in %s", c.typ, w, got)
+			}
+		}
+		for _, w := range c.asks {
+			if !strings.Contains(vars, `"aws_route53_record_name_`+w+`"`) {
+				t.Errorf("type %q: %s is not asked for: %s", c.typ, w, vars)
+			}
+		}
+		for _, w := range c.not {
+			if strings.Contains(vars, `"aws_route53_record_name_`+w+`"`) {
+				t.Errorf("type %q: %s is asked for, and the drawing says it: %s", c.typ, w, vars)
+			}
+		}
+		if len(reasons(b.Incomplete)["name"]) != 0 {
+			t.Errorf("type %q: still needs %+v", c.typ, b.Incomplete)
+		}
+		sameAnswers(t, doc, awsRegistry(t))
+	}
+
+	// What the drawing states about the health of the target is one argument of the same block.
+	doc := dnsDoc("A", "front")
+	doc.Nodes[slices.IndexFunc(doc.Nodes, func(n core.CanvasNode) bool { return n.ID == "name" })].Capability["evaluate_target_health"] = "true"
+	b := bundleFor(t, doc)
+	if got := block(t, b, "aws_route53_record.name"); strings.Count(got, "alias {") != 1 || !strings.Contains(got, "evaluate_target_health = true") || !strings.Contains(got, "name = aws_lb.front.dns_name") {
+		t.Errorf("the alias is not one block: %s", got)
+	}
+	if strings.Contains(variables(b), "evaluate_target_health") {
+		t.Error("what the drawing states is asked for")
+	}
+
+	// Two load balancers are two answers. A name that leads to something else is still asked for.
+	b = bundleFor(t, dnsDoc("", "front", "back"))
+	if got := reasons(b.Incomplete)["name"]; !strings.Contains(got, "one load balancer") || !strings.Contains(got, "BACK and FRONT") && !strings.Contains(got, "FRONT and BACK") {
+		t.Errorf("still needs %q", got)
+	}
+	if got := block(t, b, "aws_route53_record.name"); strings.Contains(got, "alias") || !strings.Contains(got, "records = var.") {
+		t.Errorf("one of two load balancers was picked: %s", got)
+	}
+}
+
+// "By default, users and roles have no permissions." A role in the code says who may use it, and the drawing says what for.
+func TestGenerate_ARoleSaysWhatItStillHasToAllow(t *testing.T) {
+	fn := part("fn", "aws_lambda_function", "Orders")
+	fn.ServiceSettings = map[string]string{"vpc_attached": "true"}
+	bucket := part("files", "aws_s3_bucket", "Invoices")
+	bucket.Type = core.NodeTypeObjectStore
+	doc := core.CanvasDocument{
+		Nodes: []core.CanvasNode{part("role", "aws_iam_role", "App role"), part("idle", "aws_iam_role", "Idle"), fn, part("vm", "aws_instance", "Server"), part("quiet", "aws_instance", "Quiet"),
+			tablePart("orders", "Order table"), queuePart("jobs", "Jobs"), bucket},
+		Edges: []core.CanvasEdge{
+			line("r1", core.EdgeTypeAuthenticatesVia, "fn", "role"), line("r2", core.EdgeTypeAuthenticatesVia, "vm", "role"), line("r3", core.EdgeTypeAuthenticatesVia, "quiet", "idle"),
+			line("a", core.EdgeTypeReadsWrites, "fn", "orders"), line("b", core.EdgeTypeReadsWrites, "vm", "orders"),
+			arrow("c", core.EdgeTypeRoutesTo, "jobs", "fn", core.PurposeEvent), line("d", core.EdgeTypeReadsWrites, "vm", "files"),
+		},
+	}
+	got := reasons(bundleFor(t, doc).Incomplete)
+	for _, want := range []string{"permissions", "Orders uses Order table", "Server uses Order table and Invoices", "Orders stands in a network", "AWSLambdaVPCAccessExecutionRole", "Orders reads Jobs", "AWSLambdaSQSQueueExecutionRole"} {
+		if !strings.Contains(got["role"], want) {
+			t.Errorf("the role still needs %q; no %q in it", got["role"], want)
+		}
+	}
+	if got["idle"] != "" {
+		t.Errorf("nothing AWS guards with a role is used through this one, and it is said to need %q", got["idle"])
+	}
+
+	stated := doc
+	stated.Nodes = slices.Clone(doc.Nodes)
+	stated.Nodes[0].Capability = map[string]string{"assume_role_policy": `{"Version":"2012-10-17","Statement":[]}`}
+	if got := reasons(bundleFor(t, stated).Incomplete)["role"]; !strings.Contains(got, "Orders uses Order table") {
+		t.Errorf("a role whose trust policy is stated says nothing about its permissions: %q", got)
+	}
+}
+
+func TestGenerate_ARoleOfADatabaseIsNotSilentlyLeftOut(t *testing.T) {
+	db, cluster := part("db", "aws_db_instance", "Shop"), part("cluster", "aws_rds_cluster", "Orders")
+	db.Type, cluster.Type = core.NodeTypeManagedDatabase, core.NodeTypeManagedDatabase
+	got := reasons(bundleFor(t, core.CanvasDocument{
+		Nodes: []core.CanvasNode{db, cluster, part("role", "aws_iam_role", "Loader")},
+		Edges: []core.CanvasEdge{line("a", core.EdgeTypeAuthenticatesVia, "db", "role"), line("b", core.EdgeTypeAuthenticatesVia, "cluster", "role")},
+	}).Incomplete)
+	for _, id := range []string{"db", "cluster"} {
+		if !strings.Contains(got[id], "the link to its role Loader") {
+			t.Errorf("%s still needs %q", id, got[id])
+		}
+	}
+}
+
+// "RDS Cluster final_snapshot_identifier is required when skip_final_snapshot is false": without an answer the code cannot be
+// taken down again. Which answer is the choice of the person.
+func TestGenerate_ADatabaseAsksWhetherToKeepALastCopy(t *testing.T) {
+	db, cluster := part("db", "aws_db_instance", "Shop"), part("cluster", "aws_rds_cluster", "Orders")
+	db.Type, cluster.Type = core.NodeTypeManagedDatabase, core.NodeTypeManagedDatabase
+	b := bundleFor(t, core.CanvasDocument{Nodes: []core.CanvasNode{db, cluster}})
+	for address, v := range map[string]string{"aws_db_instance.db": "aws_db_instance_db_final_snapshot_identifier", "aws_rds_cluster.cluster": "aws_rds_cluster_cluster_final_snapshot_identifier"} {
+		want := `skip_final_snapshot = var.` + v + ` == "" final_snapshot_identifier = var.` + v + ` == "" ? null : var.` + v
+		if got := block(t, b, address); !strings.Contains(got, want) {
+			t.Errorf("%s: %s, want %s", address, got, want)
+		}
+		if vars := variables(b); !strings.Contains(vars, `variable "`+v+`" { type = string description = `) || !strings.Contains(vars, "the name of the last copy") {
+			t.Errorf("%s is not asked for: %s", v, vars)
+		}
+	}
+}
+
+// Requests from people do not go to the port an administrator signs in on.
+func TestGenerate_AnAdministrationPortIsNotThePortOfTheTargets(t *testing.T) {
+	design := func(kind string, port int, from string) generate.Bundle {
+		return bundleFor(t, newWebDoc(webPart("lb", "aws_lb", core.NodeTypeLoadBalancer, map[string]string{"load_balancer_type": kind}), server("vm", nil), rules("front", open(80, "0.0.0.0/0")), rules("back", open(port, from))).
+			join(core.EdgeTypeContainedIn, "lb", "pub-a", "pub-b").join(core.EdgeTypeContainedIn, "vm", "priv-a").
+			join(core.EdgeTypeRoutesTo, "lb", "vm").join(core.EdgeTypeDependsOn, "lb", "front").join(core.EdgeTypeDependsOn, "vm", "back").CanvasDocument)
+	}
+	for _, from := range []string{"10.0.0.0/16", "front"} {
+		for port, says := range map[int]string{22: "port 22, which is for signing in with SSH", 3389: "port 3389, which is for signing in with Remote Desktop"} {
+			b := design("application", port, from)
+			if got := resource(b, "aws_lb_target_group.lb"); !strings.Contains(got, "port = var.aws_lb_lb_target_port") || !strings.Contains(variables(b), says) {
+				t.Errorf("port %d from %s: %s\n%s", port, from, got, variables(b))
+			}
+		}
+	}
+	// A Network Load Balancer passes on any TCP connection, SSH too.
+	if got := resource(design("network", 22, "front"), "aws_lb_target_group.lb"); !strings.Contains(got, "port = 22 ") {
+		t.Errorf("network load balancer: %s", got)
+	}
+}
+
+// With two ports open the person picks one, and has to know that the other has no listener.
+func TestGenerate_OneListenerForTwoOpenPorts(t *testing.T) {
+	b := bundleFor(t, newWebDoc(webPart("lb", "aws_lb", core.NodeTypeLoadBalancer, nil), server("vm", nil), rules("front", open(80, "0.0.0.0/0"), open(443, "0.0.0.0/0"))).
+		join(core.EdgeTypeContainedIn, "vm", "priv-a").join(core.EdgeTypeRoutesTo, "lb", "vm").join(core.EdgeTypeDependsOn, "lb", "front").CanvasDocument)
+	if vars := variables(b); !strings.Contains(vars, "lets in ports 80 and 443. The code has one listener, so add one for each other port you use.") {
+		t.Errorf("nothing says that one port has no listener: %s", vars)
+	}
+}
+
+// "A subnet can only be associated with one route table at a time" (Amazon VPC User Guide, subnet-route-tables.html).
+func TestGenerate_ASubnetWithTwoRouteTables(t *testing.T) {
+	doc := newWebDoc(webPart("one", "aws_route_table", core.NodeTypeNetworkBoundary, nil), webPart("two", "aws_route_table", core.NodeTypeNetworkBoundary, nil)).
+		join(core.EdgeTypeDependsOn, "pub-a", "one", "two").join(core.EdgeTypeDependsOn, "pub-b", "one")
+	b := bundleFor(t, doc.CanvasDocument)
+	if got := reasons(b.Incomplete)["pub-a"]; !strings.Contains(got, "one route table. The drawing gives it One and Two") {
+		t.Errorf("still needs %q", got)
+	}
+	if got := strings.Count(string(b.Files["main.tf"]), `"aws_route_table_association"`); got != 1 {
+		t.Errorf("%d associations, want the one of the subnet with one table", got)
+	}
+}
+
+// A label is one line wherever it is written: a second line of a comment would be code.
+func TestGenerate_ALabelWithALineBreak(t *testing.T) {
+	doc := newWebDoc(webPart("lb", "aws_lb", core.NodeTypeLoadBalancer, nil), server("vm", nil)).join(core.EdgeTypeContainedIn, "vm", "priv-a").join(core.EdgeTypeRoutesTo, "lb", "vm")
+	for i := range doc.Nodes {
+		if doc.Nodes[i].ID == "vm" {
+			doc.Nodes[i].Label = "Shop\nserver"
+		}
+	}
+	if vars := string(bundleFor(t, doc.CanvasDocument).Files["variables.tf"]); strings.Contains(vars, `Shop\nserver`) || !strings.Contains(vars, "Shop server lets it in") {
+		t.Errorf("the label keeps its line break:\n%s", vars)
+	}
+}
+
+// A security group, a route table or an internet gateway stands in no zone. One that nothing uses, and whose VPC is therefore
+// a question, must not take away what is known about losing a zone.
+func TestGenerate_AnUnusedPartChangesNoAnswerAboutZones(t *testing.T) {
+	for _, service := range []string{"aws_security_group", "aws_route_table", "aws_internet_gateway"} {
+		doc := webTiers(t)
+		doc.Nodes = append(doc.Nodes, part("unused", service, "Unused"))
+		sameAnswers(t, doc, awsRegistry(t))
+	}
+}

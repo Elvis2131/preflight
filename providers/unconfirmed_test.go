@@ -73,7 +73,7 @@ func TestServices_AnUnconfirmedFactOnlyEverGivesCouldNotCheck(t *testing.T) {
 			for to := range ends {
 				for _, q := range uses {
 					q.Source, q.Target = ends[from], ends[to]
-					was[from] = append(was[from], shorten(core.CheckConnection(full, q)))
+					was[from] = append(was[from], shorten(core.CheckConnectionWithoutHint(full, q)))
 				}
 			}
 		})
@@ -83,7 +83,7 @@ func TestServices_AnUnconfirmedFactOnlyEverGivesCouldNotCheck(t *testing.T) {
 		proof := proofs(places)
 		inParallel(len(places), func(i int) {
 			var gone core.ConnectionEvidence
-			data, err := s.quickly(places[i], func(parent *yaml.Node, at int) {
+			data, _, err := s.quickly(places[i], func(parent *yaml.Node, at int) {
 				gone = evidenceAt(parent)
 				markLost(parent, at)
 			})
@@ -104,7 +104,7 @@ func TestServices_AnUnconfirmedFactOnlyEverGivesCouldNotCheck(t *testing.T) {
 			crowd.pairs(before.changes(data.Services), proof[i], func(from, to int, concerned bool) bool {
 				for use, q := range uses {
 					q.Source, q.Target = ends[from], ends[to]
-					was, check := was[from][to*len(uses)+use], core.CheckConnection(cat, q)
+					was, check := was[from][to*len(uses)+use], core.CheckConnectionWithoutHint(cat, q)
 					is, problem := shorten(check), ""
 					switch {
 					case is.verdict != core.ConnectionNotAssessable && !same(was, is):
@@ -113,7 +113,7 @@ func TestServices_AnUnconfirmedFactOnlyEverGivesCouldNotCheck(t *testing.T) {
 						problem = "it still quotes the lost words"
 					case !concerned && (is.verdict != was.verdict || !same(was, is)):
 						problem = "the sweep would not have asked"
-					case is.verdict != was.verdict && !wide && from < stated && to < stated && same(was, shorten(core.CheckConnection(rest, q))):
+					case is.verdict != was.verdict && !wide && from < stated && to < stated && same(was, shorten(core.CheckConnectionWithoutHint(rest, q))):
 						problem = "it did not rest on the lost words"
 					case is.verdict != was.verdict:
 						changedAnswers.Add(1)
@@ -145,7 +145,7 @@ func TestServices_ManyUnconfirmedFacts(t *testing.T) {
 		for _, to := range ends {
 			for _, q := range uses {
 				q.Source, q.Target = ends[from], to
-				was[from] = append(was[from], core.CheckConnection(full, q).Verdict)
+				was[from] = append(was[from], core.CheckConnectionWithoutHint(full, q).Verdict)
 			}
 		}
 	})
@@ -160,7 +160,7 @@ func TestServices_ManyUnconfirmedFacts(t *testing.T) {
 			for to := range ends {
 				for use, q := range uses {
 					q.Source, q.Target = ends[from], ends[to]
-					was, is := was[from][to*len(uses)+use], core.CheckConnection(cat, q)
+					was, is := was[from][to*len(uses)+use], core.CheckConnectionWithoutHint(cat, q)
 					if is.Verdict == was {
 						continue
 					}

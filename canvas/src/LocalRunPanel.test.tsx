@@ -1,0 +1,81 @@
+import { describe, expect, it } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { LocalNeed, StepFailure, Timeline } from "./api";
+import { LocalProblem, LocalRunPanel } from "./LocalRunPanel";
+import type { LocalRun } from "./useLocalRun";
+
+const nothing = () => undefined;
+const timeline = (over: Partial<Timeline>): Timeline => ({ generation: 1, status: "idle", pendingChanges: false, steps: [], nodes: {}, notices: [], hasEnvironment: false, ...over });
+const failure = (over: Partial<StepFailure>): StepFailure => ({ code: "inputs_missing", raw: "", ...over });
+const failed = (...failures: StepFailure[]) => timeline({ status: "failed", steps: [{ id: "prepare_infra", label: "Preparing infrastructure", status: "failed", detail: [], failures }] });
+const names: Record<string, string> = { "aws_security_group.web": "Web security group", "aws_s3_bucket.a": "Files", "aws_s3_bucket.b": "Photos" };
+const panel = (t: Timeline | undefined, over: Partial<LocalRun> = {}) => {
+  const run: LocalRun = { open: true, shown: true, view: t ? { runnerAvailable: true, active: false, timeline: t } : null, needs: [], error: null, active: false, finished: null, starting: false, stopping: false, changed: false,
+    show: nothing, close: nothing, dismiss: nothing, build: nothing, cancel: nothing, stop: nothing, ...over };
+  return renderToStaticMarkup(<LocalRunPanel run={run} nameOf={(id) => names[id]} inNames={(id) => names[id] ?? id} onShow={nothing} onOpenSettings={nothing} onClose={nothing} />);
+};
+const buttons = (html: string) => [...html.matchAll(/<button([^>]*)>(.*?)<\/button>/g)].map(([, attrs, text]) => ({ text, main: attrs.includes("primary-action") }));
+const need: LocalNeed = { code: "docker_stopped", what: "Docker is not running on this computer.", todo: "Open Docker Desktop, wait until it says it is running, then press Build locally.", next: "retry", details: "failed to connect to the docker API" };
+
+describe("LocalRunPanel", () => {
+  it("says what this computer lacks before anything else, with the button to try again", () => {
+    const html = panel(timeline({}), { needs: [need] });
+    expect(html).toContain(need.what);
+    expect(html).toContain(need.todo);
+    expect(html).not.toContain("local-failure");
+    expect(html).not.toContain("local-run-status\" data-status");
+    expect(buttons(html).filter((b) => b.main).map((b) => b.text)).toEqual(["Build locally"]);
+    expect(html).toMatch(/<details><summary>Details<\/summary>.*failed to connect/);
+  });
+  it("calls the button what the message calls it, also while an environment is there", () => {
+    const up = timeline({ status: "ready", hasEnvironment: true });
+    expect(buttons(panel(up)).map((b) => b.text)).toContain("Build again");
+    expect(buttons(panel(up, { needs: [need] })).map((b) => b.text)).toContain("Build locally");
+  });
+  it("offers Cancel and Stop only when there is something to stop", () => {
+    const offered = (t: Timeline) => buttons(panel(t)).map((b) => b.text);
+    expect(offered(timeline({}))).not.toContain("Cancel");
+    expect(offered(timeline({}))).not.toContain("Stop environment");
+    expect(offered(timeline({ status: "running" }))).toContain("Cancel");
+    expect(offered(timeline({ status: "running" }))).not.toContain("Stop environment");
+    expect(offered(timeline({ status: "ready", hasEnvironment: true }))).toContain("Stop environment");
+    expect(offered(timeline({ status: "ready", hasEnvironment: true }))).not.toContain("Cancel");
+    expect(offered(timeline({ status: "cancelling", hasEnvironment: true }))).toEqual(["×"]);
+  });
+  it("names the service, says what is missing and what to do, and keeps variable names under Details", () => {
+    const html = panel(failed(failure({ nodeId: "aws_security_group.web", explanation: "Preflight could not tell which VPC it belongs to.", fix: "Open its settings and choose one.", next: "design", raw: "security_group_web_vpc_id" })));
+    expect(html).toContain("<strong>Web security group</strong>");
+    expect(html).toContain("could not tell which VPC");
+    expect(html).toMatch(/<details><summary>Details<\/summary><pre[^>]*>security_group_web_vpc_id/);
+    expect(html).not.toMatch(/raw error/i);
+    expect(html).not.toContain("aws_security_group.web");
+    expect(buttons(html).filter((b) => b.main).map((b) => b.text)).toEqual(["Show"]);
+  });
+  it("has no Details without a tool's text, and nothing to show for a service that is gone", () => {
+    const html = panel(failed(failure({ nodeId: "aws_vpc.gone", explanation: "It is not there.", next: "design" })));
+    expect(html).not.toContain("Details");
+    expect(html).not.toContain("local-failure-jump");
+    expect(html).not.toContain("aws_vpc.gone");
+  });
+  it("says which services are not part of it", () => {
+    expect(panel(timeline({ status: "ready", hasEnvironment: true, notBuilt: ["aws_s3_bucket.a", "aws_s3_bucket.b"] }))).toContain("Preflight cannot build Files and Photos locally yet. The rest is built without them.");
+  });
+  it("says of what the local AWS did not create what is missing, once, with Show", () => {
+    const parts = { "aws_s3_bucket.a": { state: "left_out" as const, message: "Files is not in the local environment. The local AWS did not create it." }, "aws_s3_bucket.b": { state: "ready" as const, message: "Created" } };
+    const html = panel(timeline({ status: "ready", hasEnvironment: true, notices: ["The local AWS did not create everything."], nodes: parts }));
+    expect(html.split(parts["aws_s3_bucket.a"].message)).toHaveLength(2);
+    expect(html).toContain('aria-label="Show Files"');
+    expect(html).not.toContain("Photos");
+    expect(buttons(html).some((b) => b.main)).toBe(false);
+  });
+  it("folds a long list of them", () => {
+    const nodes = Object.fromEntries(["a", "b", "c", "d"].map((id) => [id, { state: "left_out" as const, message: `${id} is not there.` }]));
+    expect(panel(timeline({ status: "ready", hasEnvironment: true, nodes }))).toContain("<summary>4 services are missing or not complete</summary>");
+  });
+  it("says the same in the settings of the service, with the way back", () => {
+    const at = (changed: boolean) => renderToStaticMarkup(<LocalProblem failure={failure({ explanation: "No VPC.", fix: "Choose one.", raw: "x" })} changed={changed} text={(s) => s} onBuild={nothing} onBack={nothing} />);
+    expect(at(false)).toContain("No VPC. Choose one.");
+    expect(buttons(at(false)).map((b) => b.text)).toEqual(["Local environment"]);
+    expect(buttons(at(true)).map((b) => b.text)).toEqual(["Build locally", "Local environment"]);
+  });
+});

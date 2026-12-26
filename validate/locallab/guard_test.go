@@ -27,6 +27,10 @@ func TestEnv_NeverInheritsRealCredentials(t *testing.T) {
 		"AWS_WEB_IDENTITY_TOKEN_FILE":        "/var/run/token",
 		"AWS_CONTAINER_CREDENTIALS_FULL_URI": "http://169.254.170.2/creds",
 		"AWS_ENDPOINT_URL":                   "https://sts.amazonaws.com",
+		// Not a credential, but it would let somebody else's folder say what the provider is.
+		"TF_PLUGIN_CACHE_DIR":                            "/planted/plugins",
+		"TF_PLUGIN_CACHE_MAY_BREAK_DEPENDENCY_LOCK_FILE": "planted-1",
+		"TF_CLI_CONFIG_FILE":                             "/planted/tofurc",
 	}
 	for k, v := range planted {
 		t.Setenv(k, v)

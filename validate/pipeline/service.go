@@ -13,6 +13,7 @@ package pipeline
 //	POST /v1/local/sessions/{id}/stop     tear the environment down and forget the session
 //	GET  /v1/local/sessions/{id}/events   events after ?after=N, waiting up to ?waitMs for news
 //	GET  /v1/local/sessions/{id}/state    whether an environment exists, and its outputs
+//	POST /v1/local/needs                  what a build needs from this computer and does not find
 //
 // The service listens on loopback only. Like the Floci connection test, a request must be JSON
 // with a custom header; a browser cannot send either cross-origin without a preflight this
@@ -80,10 +81,12 @@ type Service struct {
 	NewLab      func(runID string, emit func(locallab.Event)) *locallab.Lab
 	BuildRunner appbuild.Runner
 	RunRunner   apprun.Runner
+	NeedsRunner locallab.Runner
 	Getenv      func(string) string
 
 	mu       sync.Mutex
 	sessions map[string]*session
+	closed   bool // Close was called: nothing new is started
 }
 
 type session struct {
@@ -149,7 +152,7 @@ func (s *Service) session(id string, create bool) *session {
 	if s.sessions == nil {
 		s.sessions = map[string]*session{}
 	}
-	if ss, ok := s.sessions[id]; ok || !create {
+	if ss, ok := s.sessions[id]; ok || !create || s.closed {
 		return ss
 	}
 	log := newEventLog()
@@ -195,6 +198,9 @@ func (s *Service) Submit(id string, req SubmitRequest) error {
 		region = "us-east-1"
 	}
 	ss := s.session(id, true)
+	if ss == nil {
+		return errors.New("Preflight is being stopped")
+	}
 	ss.mgr.SetExternalEndpoint(req.ExternalEndpoint)
 	ss.mgr.Submit(locallab.Design{
 		Bundle: bundle,
@@ -233,21 +239,23 @@ func (s *Service) Stop(ctx context.Context, id string) error {
 	return err
 }
 
-// Close stops every session.
+// Close stops every session and the check of an export, all at the same time, and takes no new ones. It waits for them until ctx ends.
 func (s *Service) Close(ctx context.Context) error {
 	s.mu.Lock()
+	s.closed = true
 	ids := make([]string, 0, len(s.sessions))
 	for id := range s.sessions {
 		ids = append(ids, id)
 	}
 	s.mu.Unlock()
-	var first error
-	for _, id := range ids {
-		if err := s.Stop(ctx, id); err != nil && first == nil {
-			first = err
-		}
+	errs := make([]error, len(ids)+1)
+	var wg sync.WaitGroup
+	wg.Go(func() { errs[len(ids)] = s.exports.Close(ctx) })
+	for i, id := range ids {
+		wg.Go(func() { errs[i] = s.Stop(ctx, id) })
 	}
-	return first
+	wg.Wait()
+	return errors.Join(errs...)
 }
 
 // Events returns the session's events after `after`, waiting up to `wait` for the first new one.
@@ -325,6 +333,14 @@ func (s *Service) Handler() http.Handler {
 		w.WriteHeader(code)
 		_, _ = w.Write(append(b, '\n'))
 	}
+	mux.HandleFunc("POST /v1/local/needs", guard(func(w http.ResponseWriter, r *http.Request) {
+		var req locallab.NeedsRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
+			http.Error(w, "invalid body", http.StatusBadRequest)
+			return
+		}
+		writeJSON(w, http.StatusOK, locallab.CheckNeeds(r.Context(), s.NeedsRunner, nil, "", req))
+	}))
 	mux.HandleFunc("PUT /v1/local/sessions/{id}/design", guard(func(w http.ResponseWriter, r *http.Request) {
 		var req SubmitRequest
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20)).Decode(&req); err != nil {

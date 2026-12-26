@@ -8,10 +8,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 
+	"preflight/core"
+	"preflight/exporters/repo"
 	"preflight/golden/templates"
 	"preflight/server"
 )
@@ -74,11 +77,68 @@ func template(t *testing.T, id string) server.ExportRequest {
 	return server.ExportRequest{Canvas: tpl.Canvas, Name: tpl.Meta.Name, Version: 2}
 }
 
-// orders is a design whose only gap is what its load balancer still needs, which the person has seen.
+// orders is a design without a gap. Whoever exports it has seen the list of gaps all the same.
 func orders(t *testing.T) server.ExportRequest {
 	req := template(t, "local-orders-api")
 	req.AcknowledgeOmitted = true
 	return req
+}
+
+// withoutTargets takes the arrows of a load balancer away. It is then written, and lacks its listener.
+func withoutTargets(req server.ExportRequest) server.ExportRequest {
+	service := map[string]string{}
+	for _, n := range req.Canvas.Nodes {
+		service[n.ID] = n.ServiceID
+	}
+	req.Canvas.Edges = slices.DeleteFunc(slices.Clone(req.Canvas.Edges), func(e core.CanvasEdge) bool {
+		return service[e.From] == "aws_lb" && e.Type == core.EdgeTypeRoutesTo
+	})
+	return req
+}
+
+// AWS refuses a load balancer or a database with subnets in one zone. The checks of the code cannot see that, so the export says it.
+func TestExport_SaysThatAPartStandsInTooFewZones(t *testing.T) {
+	store, _ := exportStore(t)
+	about := func(zoneOfTheSecond string) (needs []string) {
+		req := template(t, "simple-aws-network")
+		req.PlanOnly = true
+		balancer, seen := "", map[string]bool{}
+		for _, n := range req.Canvas.Nodes {
+			if n.ServiceID == "aws_lb" {
+				balancer = n.ID
+			}
+		}
+		for i := range req.Canvas.Nodes {
+			n := &req.Canvas.Nodes[i]
+			for _, e := range req.Canvas.Edges {
+				if e.From == balancer && e.Type == core.EdgeTypeContainedIn && e.To == n.ID && n.ServiceID == "aws_subnet" {
+					if seen["one"] && zoneOfTheSecond != "" {
+						n.AvailabilityZone = zoneOfTheSecond
+					}
+					seen["one"] = true
+				}
+			}
+		}
+		v, err := store.StartExport(context.Background(), "s", req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, o := range v.Omitted {
+			if o.NodeID == balancer && strings.Contains(o.Reason, "zone") {
+				needs = append(needs, o.Reason)
+				if !o.Incomplete || o.NotInCode {
+					t.Errorf("not said as something to add: %+v", o)
+				}
+			}
+		}
+		return needs
+	}
+	if got := about(""); len(got) != 0 {
+		t.Errorf("in two zones: %q", got)
+	}
+	if got := about("eu-west-1a"); len(got) != 1 || got[0] != "subnets in more zones. With one zone, everything is lost with it. AWS asks for more than one." {
+		t.Errorf("in one zone: %q", got)
+	}
 }
 
 func TestExport_APassingCheckHandsOverARepoWithEverythingTheGateChecked(t *testing.T) {
@@ -191,16 +251,96 @@ func TestExport_PartsTheGeneratorCouldNotEmitMustBeAcknowledgedBeforeAnythingIsC
 	}
 }
 
-// The load balancer is in the repository, and passes nothing on without a listener. That is one of the gaps the person
-// has to see before anything is handed over.
+// A load balancer without an arrow to a target is in the repository, and passes nothing on without a listener. That is one of
+// the gaps the person has to see before anything is handed over. With the arrow there is no gap, and nothing to acknowledge.
 func TestExport_SaysThatALoadBalancerHasNoListener(t *testing.T) {
 	store, g := exportStore(t)
-	v, err := store.StartExport(context.Background(), "s", template(t, "local-orders-api"))
+	req := template(t, "local-orders-api")
+	if v, err := store.StartExport(context.Background(), "s", req); err != nil || v.Status != server.ExportChecking || len(v.Omitted) != 0 || len(g.posted) != 1 {
+		t.Fatalf("a complete design: %+v %v posted=%d", v, err, len(g.posted))
+	}
+	g.posted = nil
+	req = withoutTargets(req)
+	v, err := store.StartExport(context.Background(), "s", req)
 	if err != nil || v.Status != server.ExportNeedsOmittedAck || len(g.posted) != 0 {
 		t.Fatalf("start: %+v %v posted=%d", v, err, len(g.posted))
 	}
 	if len(v.Omitted) != 1 || v.Omitted[0].ServiceID != "aws_lb" || !v.Omitted[0].Incomplete || !strings.Contains(v.Omitted[0].Reason, "its listener, its target group") {
 		t.Errorf("omitted = %+v, want what the load balancer still needs", v.Omitted)
+	}
+}
+
+// A person can ask what they would get before anything runs, and the answer names everything they drew once: in the
+// repository, or not in it.
+func TestExport_SaysWhatWillBeInTheRepositoryBeforeAnythingIsChecked(t *testing.T) {
+	for _, id := range []string{"three-tier-vpc", "local-orders-api"} {
+		store, g := exportStore(t)
+		req := template(t, id)
+		req.PlanOnly = true
+		v, err := store.StartExport(context.Background(), "s", req)
+		if err != nil || v.Status != server.ExportPlanned || v.ID != "" || len(g.posted) != 0 || len(v.Steps) != 0 {
+			t.Fatalf("%s: %+v %v posted=%d", id, v, err, len(g.posted))
+		}
+		seen := map[string]int{}
+		for _, p := range v.Included {
+			seen[p.NodeID]++
+		}
+		for _, o := range v.Omitted {
+			if !o.Incomplete {
+				seen[o.NodeID]++
+			}
+		}
+		for _, n := range req.Canvas.Nodes {
+			if seen[n.ID] != 1 {
+				t.Errorf("%s: %s is named %d times", id, n.Label, seen[n.ID])
+			}
+		}
+		if len(seen) != len(req.Canvas.Nodes) || len(v.Included) == 0 || len(v.Files) == 0 {
+			t.Errorf("%s: %d parts named of %d, %d in the repository, %d files", id, len(seen), len(req.Canvas.Nodes), len(v.Included), len(v.Files))
+		}
+		want := map[string]repo.OpenValue{
+			"three-tier-vpc":   {Name: "aws_db_instance_db_allocated_storage", What: "Database (Multi-AZ): how much storage it gets, in GB, such as 20."},
+			"local-orders-api": {Name: "aws_sqs_queue_orders_name", What: "Orders queue: the name it gets in AWS, such as orders."},
+		}[id]
+		if !slices.Contains(v.OpenValues, want) {
+			t.Errorf("%s: the values that are still open are %+v, without %+v", id, v.OpenValues, want)
+		}
+	}
+}
+
+// A design of which nothing can be written gets the list of why, not an error.
+func TestExport_ADesignWithNothingToExportSaysWhy(t *testing.T) {
+	store := codePrivacyStore(t)
+	req := server.ExportRequest{Canvas: core.CanvasDocument{Nodes: []core.CanvasNode{{ID: "x", Type: core.NodeTypeCompute, Label: "Desk", ServiceID: "aws_workspaces_workspace", Capability: map[string]string{}}}}, PlanOnly: true}
+	v, err := store.StartExport(context.Background(), "s", req)
+	if err != nil || v.Status != server.ExportPlanned || len(v.Included) != 0 || len(v.Files) != 0 || len(v.Omitted) != 1 || v.Omitted[0].Reason == "" {
+		t.Errorf("plan: %+v %v", v, err)
+	}
+	var apiErr *server.APIError
+	req.PlanOnly = false
+	if _, err := store.StartExport(context.Background(), "s", req); !asAPIError(err, &apiErr) || apiErr.Code != "nothing_to_export" {
+		t.Errorf("export: %v", err)
+	}
+}
+
+// The runner names a part by the label the person gave it, and what it says reaches the canvas whole.
+func TestExport_AFailureCarriesItsSentenceWhatToDoAndTheToolsText(t *testing.T) {
+	store, g := exportStore(t)
+	step := map[string]any{"id": "tofu-test", "label": "OpenTofu: the tests of the code", "status": "failed", "detail": "The code for Orders did not pass.", "todo": "Open its settings.", "output": "Error: x"}
+	g.gate = map[string]any{"done": true, "passed": false, "steps": []any{step}}
+	v, err := store.StartExport(context.Background(), "s", withoutTargets(orders(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if labels, _ := g.posted[0]["labels"].(map[string]any); labels["aws_sqs_queue.orders"] == nil || labels["aws_sqs_queue.orders"] == "" {
+		t.Errorf("the runner was not told the names of the parts: %v", g.posted[0]["labels"])
+	}
+	got, err := store.GetExport(context.Background(), "s", v.ID)
+	if err != nil || len(got.Steps) != 1 || got.Steps[0].Detail != step["detail"] || got.Steps[0].Todo != step["todo"] || got.Steps[0].Output != step["output"] {
+		t.Errorf("steps = %+v %v", got.Steps, err)
+	}
+	if len(got.Included) == 0 || len(got.Omitted) == 0 {
+		t.Errorf("the lists of what is in the repository are gone: %+v", got)
 	}
 }
 

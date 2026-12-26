@@ -15,14 +15,15 @@
 //     the properties the design states: encryption, Multi-AZ, public access. They do not prove the
 //     deployment works on AWS; applying the same code to the local AWS does that, as far as the
 //     local AWS goes (the export gate).
-//   - Services the generator cannot yet emit, and what a written one still needs (a load balancer's listener), are
-//     listed under "Not included".
+//   - Services the generator cannot yet emit are listed under "Not included", what a written one still needs (a load balancer
+//     without a target) under "Still to add", and a value of the drawing that no argument takes under a heading of its own.
 package repo
 
 import (
 	"bytes"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -48,22 +49,31 @@ type Meta struct {
 type Repo struct {
 	// Files maps a repo-relative path (forward slashes) to its contents.
 	Files map[string][]byte
-	// Omitted is everything the repo lacks, by node ID: the nodes the generator could not emit, and what the ones it
-	// did emit still need (Incomplete).
+	// Omitted is everything the repo lacks, by node ID: the nodes the generator could not emit, what the ones it did emit
+	// still need (Incomplete), and the values of the drawing their code does not have (NotInCode).
 	Omitted []generate.Unsupported
+	// Open lists the values the design does not state, which a person has to supply.
+	Open []OpenValue
 	// Checks lists, in words, what the generated tests assert.
 	Checks []string
-	// Concerns maps each file to the resource addresses it holds.
-	Concerns map[string][]string
+}
+
+// OpenValue is an input variable without a default, and the sentence that says which part it is for and what to put there.
+type OpenValue struct {
+	Name string `json:"name"`
+	What string `json:"what"`
 }
 
 // ErrNothingToExport is returned for a design that generated no resources.
 var ErrNothingToExport = errors.New("repo: the design generated no resources, so there is nothing to export")
 
+// block is one part of the design in the code: the address and type of its resource, and the text up to the next part.
 type block struct {
 	addr, typ string
 	text      string
 }
+
+var resourceLine = regexp.MustCompile(`^resource "([^"]+)" "([^"]+)" \{`)
 
 const nodeMarker = "# preflight:node "
 
@@ -84,9 +94,9 @@ func splitMain(src []byte) (preamble string, blocks []block) {
 	for _, l := range lines {
 		if strings.HasPrefix(l, nodeMarker) {
 			flush()
-			addr := strings.TrimSpace(strings.TrimPrefix(l, nodeMarker))
-			typ, _, _ := strings.Cut(addr, ".")
-			cur = &block{addr: addr, typ: typ}
+			cur = &block{}
+		} else if m := resourceLine.FindStringSubmatch(l); m != nil && cur != nil && cur.addr == "" {
+			cur.typ, cur.addr = m[1], m[1]+"."+m[2]
 		}
 		buf.WriteString(l)
 	}
@@ -101,9 +111,9 @@ func concernOf(typ string) string {
 		return "dns.tf"
 	case strings.HasPrefix(typ, "aws_iam"):
 		return "identity.tf"
-	case typ == "aws_lambda_function" || typ == "aws_lb" || typ == "aws_instance" || strings.HasPrefix(typ, "aws_eks") || typ == "aws_ecs_service":
+	case strings.HasPrefix(typ, "aws_lambda") || strings.HasPrefix(typ, "aws_lb") || typ == "aws_instance" || strings.HasPrefix(typ, "aws_eks") || typ == "aws_ecs_service":
 		return "compute.tf"
-	case typ == "aws_db_instance" || typ == "aws_db_subnet_group" || typ == "aws_dynamodb_table" || strings.HasPrefix(typ, "aws_elasticache") || typ == "aws_s3_bucket":
+	case typ == "aws_db_instance" || typ == "aws_db_subnet_group" || strings.HasPrefix(typ, "aws_rds_cluster") || typ == "aws_dynamodb_table" || strings.HasPrefix(typ, "aws_elasticache") || typ == "aws_s3_bucket":
 		return "data.tf"
 	case typ == "aws_sqs_queue" || typ == "aws_sns_topic":
 		return "messaging.tf"
@@ -149,7 +159,7 @@ func Build(doc core.CanvasDocument, b generate.Bundle, m Meta) (Repo, error) {
 		return Repo{}, ErrNothingToExport
 	}
 	files := map[string][]byte{}
-	concerns := map[string][]string{}
+	fileOf := map[string]string{} // by the address of a part
 	byFile := map[string][]string{}
 	if preamble != "" {
 		byFile["main.tf"] = append(byFile["main.tf"], preamble)
@@ -157,11 +167,10 @@ func Build(doc core.CanvasDocument, b generate.Bundle, m Meta) (Repo, error) {
 	for _, bl := range blocks {
 		f := concernOf(bl.typ)
 		byFile[f] = append(byFile[f], bl.text)
-		concerns[f] = append(concerns[f], bl.addr)
+		fileOf[bl.addr] = f
 	}
 	for f, texts := range byFile {
 		files[f] = []byte(strings.Join(texts, "\n\n") + "\n")
-		sort.Strings(concerns[f])
 	}
 
 	// Carried over unchanged: the variables, the outputs and Preflight's design annotations.
@@ -177,11 +186,7 @@ func Build(doc core.CanvasDocument, b generate.Bundle, m Meta) (Repo, error) {
 		return Repo{}, err
 	}
 	asserts := keyAssertions(blocks)
-	testFile, err := planTest(vars, asserts)
-	if err != nil {
-		return Repo{}, err
-	}
-	files["tests/design.tftest.hcl"] = testFile
+	files["tests/design.tftest.hcl"] = planTest(blocks, vars, asserts)
 	files[".tflint.hcl"] = []byte(tflintConfig)
 	files[".gitignore"] = []byte(gitignore)
 	files[".github/workflows/ci.yml"] = []byte(ciWorkflow)
@@ -189,11 +194,18 @@ func Build(doc core.CanvasDocument, b generate.Bundle, m Meta) (Repo, error) {
 
 	omitted := append(append([]generate.Unsupported(nil), b.Unsupported...), b.Incomplete...)
 	sort.SliceStable(omitted, func(i, j int) bool { return omitted[i].NodeID < omitted[j].NodeID })
-	r := Repo{Files: files, Omitted: omitted, Concerns: concerns}
-	for _, a := range asserts {
-		r.Checks = append(r.Checks, a.message)
+	r := Repo{Files: files, Omitted: omitted}
+	for _, v := range vars {
+		r.Open = append(r.Open, OpenValue{Name: v.name, What: v.sentence()})
 	}
-	files["README.md"] = readme(doc, m, r, vars)
+	called := map[string]string{} // the label of a part, by its address
+	for _, n := range doc.Nodes {
+		called[b.Addresses[n.ID]] = strings.Join(strings.Fields(n.Label), " ")
+	}
+	for _, a := range asserts {
+		r.Checks = append(r.Checks, firstNonEmpty(called[a.addr], a.addr)+": "+a.says)
+	}
+	files["README.md"] = readme(doc, m, r, vars, b.Addresses, fileOf)
 	return r, nil
 }
 
@@ -203,6 +215,8 @@ type variable struct {
 	name, typ, description string
 	sensitive              bool
 }
+
+func (v variable) sentence() string { return firstNonEmpty(v.description, v.name) }
 
 // requiredVariables lists the variables with no default, in file order.
 func requiredVariables(src []byte) ([]variable, error) {
@@ -237,62 +251,24 @@ func requiredVariables(src []byte) ([]variable, error) {
 	return out, nil
 }
 
-// namedPlaceholders are values for variables whose provider argument only accepts certain values:
-// the provider checks enums and formats even when it is mocked, so "placeholder" would fail the
-// plan. They are matched on the variable's name and are for the tests only.
-var namedPlaceholders = []struct {
-	prefix, suffix, value string
-}{
-	{"", "region", `"us-east-1"`},
-	{"aws_route53_record_", "_type", `"A"`},
-	{"aws_route53_record_", "_ttl", `60`},
-	{"aws_route53_record_", "_records", `["192.0.2.1"]`},
-	{"aws_dynamodb_table_", "_attribute_type", `"S"`},
-	{"aws_dynamodb_table_", "_billing_mode", `"PAY_PER_REQUEST"`},
-	{"aws_lambda_function_", "_runtime", `"python3.12"`},
-	{"aws_lambda_function_", "_role", `"arn:aws:iam::123456789012:role/placeholder"`},
-	{"aws_db_instance_", "_engine", `"postgres"`},
-	{"aws_db_instance_", "_instance_class", `"db.t3.micro"`},
-	{"aws_db_instance_", "_allocated_storage", `20`},
-	{"aws_nat_gateway_", "_allocation_id", `"eipalloc-00000000000000000"`},
-}
-
-// placeholder is a value that satisfies a variable's name and type, for the tests only.
-func placeholder(name, typ string) (string, error) {
-	for _, n := range namedPlaceholders {
-		if strings.HasPrefix(name, n.prefix) && strings.HasSuffix(name, n.suffix) && (n.prefix != "" || name == n.suffix) {
-			return n.value, nil
-		}
-	}
-	return placeholderForType(typ)
-}
-
-func placeholderForType(typ string) (string, error) {
-	switch typ {
-	case "string":
-		return `"placeholder"`, nil
-	case "number":
-		return "1", nil
-	case "bool":
-		return "false", nil
-	case "list(string)":
-		return `["placeholder"]`, nil
-	case "set(string)":
-		return `["placeholder"]`, nil
-	case "map(string)":
-		return `{ key = "placeholder" }`, nil
-	}
-	return "", fmt.Errorf("repo: no test value for a variable of type %q", typ)
-}
-
+// assertion is one check of the exported tests. message is for the person who runs them and sees one fail; says is what it
+// checks in the words of the drawing, for one who does not read code.
 type assertion struct {
 	cond, message string
+	addr, says    string
 }
 
-// keyAttrs are the arguments worth asserting, when the design states them as a literal.
-var keyAttrs = []string{
-	"storage_encrypted", "multi_az", "publicly_accessible", "deletion_protection", "backup_retention_period",
-	"enable_dns_support", "enable_dns_hostnames", "map_public_ip_on_launch",
+// keyAttrs are the arguments worth asserting, when the design states them as a literal, and what each one says when it is true
+// and when it is false. A number stands where %d is.
+var keyAttrs = []struct{ name, on, off string }{
+	{"storage_encrypted", "its storage is encrypted", "its storage is not encrypted"},
+	{"multi_az", "it has a standby in another zone", "it has no standby in another zone"},
+	{"publicly_accessible", "it has a public address", "it has no public address"},
+	{"deletion_protection", "it is protected against deletion", "it is not protected against deletion"},
+	{"backup_retention_period", "its backups are kept this many days: %d", ""},
+	{"enable_dns_support", "DNS works in it", "DNS does not work in it"},
+	{"enable_dns_hostnames", "what stands in it can get a DNS name", "what stands in it gets no DNS name"},
+	{"map_public_ip_on_launch", "what starts in it gets a public address", "what starts in it gets no public address"},
 }
 
 // keyAssertions finds literal values the design states for the properties that matter. Only literals
@@ -309,7 +285,8 @@ func keyAssertions(blocks []block) []assertion {
 				continue
 			}
 			addr := blk.Labels[0] + "." + blk.Labels[1]
-			for _, name := range keyAttrs {
+			for _, k := range keyAttrs {
+				name := k.name
 				a, ok := blk.Body.Attributes[name]
 				if !ok {
 					continue
@@ -320,13 +297,19 @@ func keyAssertions(blocks []block) []assertion {
 				}
 				switch val.Type() {
 				case cty.Bool:
+					says := k.off
+					if val.True() {
+						says = k.on
+					}
 					out = append(out, assertion{
+						addr: addr, says: says,
 						cond:    fmt.Sprintf("%s.%s == %t", addr, name, val.True()),
 						message: fmt.Sprintf("%s: %s is %t in the design", addr, name, val.True()),
 					})
 				case cty.Number:
 					n, _ := val.AsBigFloat().Int64()
 					out = append(out, assertion{
+						addr: addr, says: fmt.Sprintf(k.on, n),
 						cond:    fmt.Sprintf("%s.%s == %d", addr, name, n),
 						message: fmt.Sprintf("%s: %s is %d in the design", addr, name, n),
 					})
@@ -339,7 +322,12 @@ func keyAssertions(blocks []block) []assertion {
 				}
 				if a, ok := nb.Body.Attributes["enabled"]; ok {
 					if val, d := a.Expr.Value(nil); !d.HasErrors() && val.Type() == cty.Bool {
+						says := "its setting for encryption is off"
+						if val.True() {
+							says = "its setting for encryption is on"
+						}
 						out = append(out, assertion{
+							addr: addr, says: says,
 							cond:    fmt.Sprintf("%s.server_side_encryption[0].enabled == %t", addr, val.True()),
 							message: fmt.Sprintf("%s: server-side encryption is %t in the design", addr, val.True()),
 						})
@@ -353,20 +341,16 @@ func keyAssertions(blocks []block) []assertion {
 
 // planTest writes the test file: a mocked AWS provider, placeholder values for the variables the
 // design leaves open, and one run that plans the configuration and asserts what the design states.
-func planTest(vars []variable, asserts []assertion) ([]byte, error) {
+func planTest(blocks []block, vars []variable, asserts []assertion) []byte {
 	var b bytes.Buffer
 	b.WriteString("# Plan-mode checks, generated by Preflight. They run against a mocked AWS provider, so they\n")
 	b.WriteString("# need no credentials and create nothing. They check that the code still states what the\n")
 	b.WriteString("# design stated; they do not prove a deployment works.\n")
-	b.WriteString("mock_provider \"aws\" {}\n\n")
+	b.WriteString(mockedProvider(blocks))
 	if len(vars) > 0 {
 		b.WriteString("variables {\n")
 		for _, v := range vars {
-			val, err := placeholder(v.name, v.typ)
-			if err != nil {
-				return nil, fmt.Errorf("%w (variable %s)", err, v.name)
-			}
-			fmt.Fprintf(&b, "  %s = %s\n", v.name, val)
+			fmt.Fprintf(&b, "  %s = %s\n", v.name, testValue(v))
 		}
 		b.WriteString("}\n\n")
 	}
@@ -375,19 +359,24 @@ func planTest(vars []variable, asserts []assertion) ([]byte, error) {
 		fmt.Fprintf(&b, "\n  assert {\n    condition     = %s\n    error_message = %q\n  }\n", a.cond, a.message)
 	}
 	b.WriteString("}\n")
-	return hclwrite.Format(b.Bytes()), nil
+	return hclwrite.Format(b.Bytes())
 }
 
+// tfvarsExample lists every value a person has to supply, each with the sentence of its variable. It assigns nothing.
 func tfvarsExample(vars []variable) []byte {
 	var b bytes.Buffer
-	b.WriteString("# Copy to terraform.tfvars and fill in. terraform.tfvars is git-ignored; this file holds no values.\n")
-	b.WriteString("# Passwords and other secrets are better supplied as TF_VAR_<name> environment variables.\n\n")
+	if len(vars) == 0 {
+		return []byte("# The design states every value that is needed. variables.tf has what you can still change, such as the region.\n")
+	}
+	b.WriteString("# The values the design does not state. Copy this file to terraform.tfvars, take away the # and fill them in.\n")
+	b.WriteString("# Text stands in quotes, a number stands alone, and a list stands in brackets: [\"one\", \"two\"].\n")
+	b.WriteString("# Git ignores terraform.tfvars. A password is better set in your shell than written in a file.\n\n")
 	for _, v := range vars {
-		d := v.description
-		if d == "" {
-			d = v.name
+		if v.sensitive {
+			fmt.Fprintf(&b, "# %s\n# The name of that variable is TF_VAR_%s.\n\n", v.sentence(), v.name)
+			continue
 		}
-		fmt.Fprintf(&b, "# %s\n# type: %s\n# %s = ...\n\n", d, v.typ, v.name)
+		fmt.Fprintf(&b, "# %s\n# %s = ...\n\n", v.sentence(), v.name)
 	}
 	return b.Bytes()
 }
@@ -465,7 +454,7 @@ jobs:
 
 // ---- README ------------------------------------------------------------------------------------
 
-func readme(doc core.CanvasDocument, m Meta, r Repo, vars []variable) []byte {
+func readme(doc core.CanvasDocument, m Meta, r Repo, vars []variable, addresses, fileOf map[string]string) []byte {
 	var b bytes.Buffer
 	name := m.Name
 	if name == "" {
@@ -481,48 +470,75 @@ func readme(doc core.CanvasDocument, m Meta, r Repo, vars []variable) []byte {
 		b.WriteString(". Open that version in Preflight's Report mode to see the findings this design was assessed against.\n\n")
 	}
 
-	b.WriteString("## The architecture\n\n")
-	b.WriteString("| Component | Service |\n|---|---|\n")
-	nodes := append([]core.CanvasNode(nil), doc.Nodes...)
-	sort.Slice(nodes, func(i, j int) bool { return nodes[i].ID < nodes[j].ID })
-	omitted, names := map[string]bool{}, map[string]string{}
-	for _, o := range r.Omitted {
-		omitted[o.NodeID] = !o.Incomplete
+	type part struct{ file, name, addr string }
+	parts, code := []part{}, map[string]string{} // code is what a part is called beside its name
+	names := map[string]string{}
+	for _, n := range doc.Nodes {
+		names[n.ID] = strings.Join(strings.Fields(firstNonEmpty(n.Label, n.ID)), " ")
+		code[n.ID] = firstNonEmpty(addresses[n.ID], n.ServiceID)
+		if addr := addresses[n.ID]; addr != "" {
+			parts = append(parts, part{fileOf[addr], names[n.ID], addr})
+		}
 	}
-	for _, n := range nodes {
-		names[n.ID] = firstNonEmpty(n.Label, n.ID)
-		if omitted[n.ID] {
+	sort.Slice(parts, func(i, j int) bool {
+		if parts[i].file != parts[j].file {
+			return parts[i].file < parts[j].file
+		}
+		if parts[i].name != parts[j].name {
+			return parts[i].name < parts[j].name
+		}
+		return parts[i].addr < parts[j].addr
+	})
+	b.WriteString("## The architecture\n\n")
+	b.WriteString("| Component | In the code | File |\n|---|---|---|\n")
+	for _, p := range parts {
+		fmt.Fprintf(&b, "| %s | `%s` | `%s` |\n", mdEscape(p.name), p.addr, p.file)
+	}
+	b.WriteString("\nA component can take more than one resource. The others stand right under it in the same file.\n\n")
+	b.WriteString("`variables.tf` lists what the design does not state and you must supply; `outputs.tf` the values it exposes; `preflight.tf` holds Preflight's design annotations, which Terraform ignores.\n\n")
+
+	for _, section := range []struct {
+		heading, intro string
+		has            func(generate.Unsupported) bool
+	}{
+		{"Not included", "These parts of the design are not in this repository:", func(o generate.Unsupported) bool { return !o.Incomplete }},
+		{"Still to add", "These parts are in the code, and each still needs what is said here:", func(o generate.Unsupported) bool { return o.Incomplete && !o.NotInCode }},
+		{"In the drawing, and not in the code", "", func(o generate.Unsupported) bool { return o.NotInCode }},
+	} {
+		var lines []string
+		for _, o := range r.Omitted {
+			if !section.has(o) {
+				continue
+			}
+			line := "- " + mdEscape(names[o.NodeID])
+			if c := code[o.NodeID]; c != "" {
+				line += " (`" + c + "`)"
+			}
+			lines = append(lines, line+": "+strings.TrimSuffix(mdEscape(o.Reason), ".")+".\n")
+		}
+		if len(lines) == 0 {
 			continue
 		}
-		fmt.Fprintf(&b, "| %s | `%s` |\n", mdEscape(firstNonEmpty(n.Label, n.ID)), n.ServiceID)
-	}
-	b.WriteString("\nThe resources are organised by concern:\n\n")
-	files := make([]string, 0, len(r.Concerns))
-	for f := range r.Concerns {
-		files = append(files, f)
-	}
-	sort.Strings(files)
-	for _, f := range files {
-		fmt.Fprintf(&b, "- `%s`: %s\n", f, strings.Join(wrapCode(r.Concerns[f]), ", "))
-	}
-	b.WriteString("\n`variables.tf` lists what the design does not state and you must supply; `outputs.tf` the values it exposes; `preflight.tf` holds Preflight's design annotations, which Terraform ignores.\n\n")
-
-	if len(r.Omitted) > 0 {
-		b.WriteString("## Not included\n\nThese parts of the design are NOT in this repository:\n\n")
-		for _, o := range r.Omitted {
-			fmt.Fprintf(&b, "- %s (`%s`): %s\n", mdEscape(names[o.NodeID]), o.NodeID, mdEscape(o.Reason))
+		b.WriteString("## " + section.heading + "\n\n")
+		if section.intro != "" {
+			b.WriteString(section.intro + "\n\n")
 		}
-		b.WriteString("\n")
+		b.WriteString(strings.Join(lines, "") + "\n")
 	}
 
 	b.WriteString("## Deploying\n\n")
 	b.WriteString("1. Give your shell AWS credentials the way you normally do (`AWS_PROFILE`, an SSO session, or access key variables). They are never stored in this repository.\n")
-	b.WriteString("2. Copy `terraform.tfvars.example` to `terraform.tfvars` and fill in the values")
-	if len(vars) > 0 {
-		fmt.Fprintf(&b, " (%d inputs)", len(vars))
+	switch len(vars) {
+	case 0:
+		b.WriteString("2. The design states every value that is needed. `variables.tf` has what you can still change, such as the region.\n")
+	case 1:
+		b.WriteString("2. Copy `terraform.tfvars.example` to `terraform.tfvars` and fill in the one value it asks for.\n")
+	default:
+		fmt.Fprintf(&b, "2. Copy `terraform.tfvars.example` to `terraform.tfvars` and fill in the %d values it asks for. Supply passwords as `TF_VAR_<name>` environment variables instead of writing them down.\n", len(vars))
 	}
-	b.WriteString(". Supply passwords as `TF_VAR_<name>` environment variables instead of writing them down.\n")
-	b.WriteString("3. Run `tofu init && tofu plan` (or `terraform init && terraform plan`), read the plan, then `apply`.\n\n")
+	b.WriteString("3. Run `tofu init && tofu plan` (or `terraform init && terraform plan`), read the plan, then `apply`.\n")
+	b.WriteString("4. Commit `.terraform.lock.hcl`, which `init` writes, so that everyone works with the same provider.\n\n")
+	b.WriteString("The state is a file on your computer until you configure a backend. Do that before a second person or a pipeline applies this code.\n\n")
 
 	b.WriteString("## What the tests check\n\n")
 	b.WriteString("`tofu test` / `terraform test` plans the configuration against a mocked AWS provider and asserts what the design stated:\n\n")
@@ -534,7 +550,7 @@ func readme(doc core.CanvasDocument, m Meta, r Repo, vars []variable) []byte {
 	}
 	b.WriteString("\nThe CI workflow (`.github/workflows/ci.yml`) runs, under both OpenTofu and Terraform: `fmt -check`, `init`, `validate`, `tflint` and `test`.\n\n")
 	b.WriteString("These checks catch the code drifting from the design. They do not prove the deployment works on AWS, and they say nothing about performance or resilience.\n\n")
-	b.WriteString("## Provenance\n\nThe resource definitions are exactly what Preflight applied to its local AWS emulator before exporting. Only the provider configuration differs: this repository uses the real AWS provider alone.\n")
+	b.WriteString("## Provenance\n\nThe resource definitions are exactly the ones Preflight builds with on its local AWS emulator. Only the provider configuration differs: this repository uses the real AWS provider alone. Whether that local build was run for this export is not recorded here: Preflight says it when it hands the export over.\n")
 	return b.Bytes()
 }
 
@@ -546,11 +562,3 @@ func firstNonEmpty(a, b string) string {
 }
 
 func mdEscape(s string) string { return strings.NewReplacer("|", "\\|", "\n", " ").Replace(s) }
-
-func wrapCode(in []string) []string {
-	out := make([]string, len(in))
-	for i, s := range in {
-		out[i] = "`" + s + "`"
-	}
-	return out
-}

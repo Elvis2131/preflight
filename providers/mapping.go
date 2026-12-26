@@ -165,6 +165,32 @@ type AlwaysEncryptedMapping struct {
 	Checked string `yaml:"checked"`
 }
 
+// TrustedService is one service that can use a role, and the name the provider has for it in the policy that says who may use
+// the role. The three last fields say where the provider writes that name.
+type TrustedService struct {
+	Service   string `yaml:"service"`
+	Principal string `yaml:"principal"`
+	URL       string `yaml:"url"`
+	Quote     string `yaml:"quote"`
+	Checked   string `yaml:"checked"`
+}
+
+func (m ResourceMapping) validateTrustedBy() error {
+	seen := map[string]bool{}
+	for _, t := range m.TrustedBy {
+		switch {
+		case m.NodeType != core.NodeTypeIdentity:
+			return fmt.Errorf("mapping %s: trusted_by says who may use a role, so it needs node_type %s", m.ResourceType, core.NodeTypeIdentity)
+		case t.Service == "" || t.Principal == "" || t.URL == "" || t.Checked == "" || !strings.Contains(t.Quote, t.Principal):
+			return fmt.Errorf("mapping %s: trusted_by %q requires service, principal, url, checked and a quote with the principal in it", m.ResourceType, t.Service)
+		case seen[t.Service]:
+			return fmt.Errorf("mapping %s: trusted_by lists %s twice", m.ResourceType, t.Service)
+		}
+		seen[t.Service] = true
+	}
+	return nil
+}
+
 // MoreRangesMapping names the resource type that adds an address range to a network, and its attribute that says which one.
 type MoreRangesMapping struct {
 	ResourceType   string `yaml:"resource_type"`
@@ -493,7 +519,11 @@ type ResourceMapping struct {
 	MoreRanges *MoreRangesMapping `yaml:"more_ranges,omitempty"`
 	// AlwaysEncrypted is set for a service whose storage encryption cannot be turned off.
 	AlwaysEncrypted *AlwaysEncryptedMapping `yaml:"always_encrypted,omitempty"`
-	Edge            *EdgeMapping            `yaml:"edge,omitempty"`
+	// TrustedBy lists the services that can use a role of this type.
+	TrustedBy []TrustedService `yaml:"trusted_by,omitempty"`
+	// RolePermissions is for the generator (role_permissions.go).
+	RolePermissions *RolePermissions `yaml:"role_permissions,omitempty"`
+	Edge            *EdgeMapping     `yaml:"edge,omitempty"`
 
 	// StatesConnections is for a resource whose whole job is to join two services, such as a subscription. It produces
 	// neither a node nor an edge: the connection is checked, and nothing is simulated from it.
@@ -554,6 +584,10 @@ type ResourceMapping struct {
 	// NameLookup is set for a network whose settings decide where names in it lead (network_role vpc).
 	NameLookup *NameLookupMapping `yaml:"name_lookup,omitempty"`
 
+	// LoadBalancing and SizingLimits are for the generator (load_balancing.go, sizing_limits.go).
+	LoadBalancing *LoadBalancingMapping `yaml:"load_balancing,omitempty"`
+	SizingLimits  []SizingLimit         `yaml:"sizing_limits,omitempty"`
+
 	// TrackUnresolved lists attribute names whose presence-but-not-literal state must be
 	// recorded on the node (RawAttributes["unresolved_attributes"]). A non-literal attribute is
 	// otherwise indistinguishable from an absent one, and absence means a documented default
@@ -575,6 +609,8 @@ type ResourceMapping struct {
 	// LocalCoverageUnprobed stands in its place while no probe has seen the service, and says why. Nothing may then be
 	// claimed about it from a local run.
 	LocalCoverageUnprobed string `yaml:"local_coverage_unprobed,omitempty"`
+	// UntriedLocally are the resource types this service is written with that nobody has created in the local AWS yet.
+	UntriedLocally []UntriedLocally `yaml:"untried_locally,omitempty"`
 }
 
 // networkRoles: name_resolution is a DNS record, service_endpoint a private endpoint for a service of the provider.
@@ -679,6 +715,12 @@ func (m ResourceMapping) validate() error {
 	if err := m.validateServiceSettings(); err != nil {
 		return err
 	}
+	if err := m.validateTrustedBy(); err != nil {
+		return err
+	}
+	if err := m.validateRolePermissions(); err != nil {
+		return err
+	}
 	if m.ReferenceEdgeType != "" {
 		switch m.ReferenceEdgeType {
 		case core.EdgeTypeDependsOn, core.EdgeTypeRoutesTo, core.EdgeTypeReadsWrites,
@@ -744,6 +786,15 @@ func (m ResourceMapping) validate() error {
 	}
 	if r := m.MoreRanges; r != nil && (r.ResourceType == "" || r.OwnerAttribute == "" || r.Citation == "" || m.NetworkRole != "vpc") {
 		return fmt.Errorf("mapping %s: more_ranges requires resource_type, owner_attribute, a citation and network_role vpc", m.ResourceType)
+	}
+	if err := m.validateLoadBalancing(); err != nil {
+		return err
+	}
+	if err := m.validateSizingLimits(); err != nil {
+		return err
+	}
+	if err := m.validateUntriedLocally(); err != nil {
+		return err
 	}
 	if w := m.Workers; w != nil {
 		if len(w.From) == 0 || w.Citation == "" {
@@ -845,7 +896,7 @@ func (r Registry) Lookup(resourceType string) (ResourceMapping, bool) {
 
 func validAffects(a string) bool {
 	switch a {
-	case core.AffectsPlacement, core.AffectsZone, core.AffectsSecurityGroups, core.AffectsSGRules, core.AffectsRouting,
+	case core.AffectsPlacement, core.AffectsNetwork, core.AffectsZone, core.AffectsSecurityGroups, core.AffectsSGRules, core.AffectsRouting,
 		core.AffectsRoutes, core.AffectsNACL, core.AffectsTierLabel, core.AffectsExposure, core.AffectsCost, core.AffectsResourcePolicy,
 		core.AffectsInternetAccess, core.AffectsServiceEndpoint:
 		return true

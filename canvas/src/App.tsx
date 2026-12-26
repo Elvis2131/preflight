@@ -56,15 +56,15 @@ import type { EndpointPlan } from "./vpcEndpointsApi";
 import { useServiceCatalog } from "./useServiceCatalog";
 import { useTheme } from "./ThemeToggle";
 import { SettingsPanel } from "./SettingsPanel";
-import { LocalRunPanel } from "./LocalRunPanel";
+import { LocalProblem, LocalRunPanel } from "./LocalRunPanel";
 import { CodeAnalysisPanel } from "./CodeAnalysisPanel";
 import { LiveJourneysSection } from "./LiveJourneysSection";
 import { FaultTester } from "./FaultTester";
 import { ExportRepoDialog } from "./ExportRepoDialog";
 import { LoadTester } from "./LoadTester";
 import { runLiveJourneys, type LiveJourney, type LiveRequest } from "./api";
-import { cancelLocalRun, getLocalView, stopLocalRun, streamLocalView, submitLocalDesign, type LocalView } from "./api";
-import { finishedTransition } from "./localRun";
+import { FINISHED, useLocalRun } from "./useLocalRun";
+import { isBusy, namesWithKind } from "./localRun";
 import { GoldenNode } from "./GoldenNode";
 import { Inspector } from "./Inspector";
 import { boundsOf, boxesAt, CARD_WIDTH, CONTAINER_SIZE, containerRank, NAME_LINE, overlaps, rectOf } from "./containment";
@@ -110,10 +110,10 @@ import { WorkspaceSteps } from "./WorkspaceSteps";
 import { useDesignTest } from "./useDesignTest";
 import { breaksRules } from "./refusedDrawing";
 import { useFocusAfter } from "./useFocusAfter";
-import { alongArrows, endsOf, withAccepted } from "./designTest";
+import { alongArrows, endsOf, serverText, withAccepted } from "./designTest";
 import { applyChange } from "./canvasChange";
 import { useFreshFix } from "./useFreshFix";
-import { NetworkHelpContext, marks } from "./networkHelp";
+import { NetworkHelpContext, hintFixes, marks } from "./networkHelp";
 import { useFilledIn } from "./useFilledIn";
 import { TrafficEdge } from "./TrafficEdge";
 import { TrafficPlayer } from "./TrafficPlayer";
@@ -344,13 +344,6 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
   const [mode, setMode] = useState<Mode>("design");
   const [failing, setFailing] = useState<string | null>(null); // the service that was clicked in this step, for See what breaks
   const [showSettings, setShowSettings] = useState(false);
-  // PC-173: the local environment. The view is the server's projection of the run; this holds
-  // nothing but the latest copy of it and whether the panel is open.
-  const [localOpen, setLocalOpen] = useState(false);
-  const [localView, setLocalView] = useState<LocalView | null>(null);
-  const [localError, setLocalError] = useState<string | null>(null);
-  const [localToast, setLocalToast] = useState<string | null>(null);
-  const localActive = localView?.active ?? false;
   const [showExport, setShowExport] = useState(false);
   const [endpointAsk, setEndpointAsk] = useState<EndpointAsk | null>(null); // the question which service a VPC endpoint is for
   const [showOpen, setShowOpen] = useState(false);
@@ -361,8 +354,6 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
   const [liveReport, setLiveReport] = useState<{ inputKey: string; journeys: LiveJourney[] } | null>(null);
   const [liveBusy, setLiveBusy] = useState(false);
   const [liveError, setLiveError] = useState<string | null>(null);
-  const localPrevStatus = useRef<string | undefined>(undefined);
-  const localSubmittedKey = useRef<string | null>(null);
   const caps = capabilities(mode);
   const { workloadForm, setWorkloadForm, replaceWorkload, showWorkloadForm, setShowWorkloadForm, openWorkload: openWorkloadAt, services, pickingPath, pickStep, pickedSteps, formProps: workloadFormProps } =
     useWorkloadPanel(nodes, caps.canEditDesign, opened.design.form);
@@ -376,7 +367,6 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
   const inspectorOpen = selectedNodeID !== null && caps.showsAuthoringPanels;
   // A small window has no room for the library next to an open panel.
   const smallWindow = useSmallWindow();
-  const libraryShown = showLibrary && !(smallWindow && (inspectorOpen || showWorkloadForm));
   const [simBusy, setSimBusy] = useState(false);
   // The design the last failure was tried on, when it could not be tried. refused: the design is the reason.
   const [simError, setSimError] = useState<ReturnType<typeof notTried> | null>(null);
@@ -1579,11 +1569,15 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
   // draws exactly what comes back; no mode derives any of it in the browser.
   // The same answer says, for each arrow, whether the provider documents it.
   const docKey = JSON.stringify(doc);
+  const local = useLocalRun({ sessionID: sessionIDRef.current, docKey, design: () => serialize(nodes, edges), empty: nodes.length === 0, covered: mode !== "design" || selectedNodeID !== null || showWorkloadForm });
   const connections = useConnectionAnswers(doc, sessionIDRef.current, { regions: workloadNow.regions, network_ranges: workloadNow.network_ranges });
   // A test of the drawing as it is now has the same list, and has it first: no mark contradicts the results beside it.
   const problems = currentTest?.result.problems ?? connections.problems;
   const problemMarks = useMemo(() => marks(problems), [problems]);
-  const fixPart = useFreshFix(problems, currentTest ? "ready" : connections.state, (fix) => sayPlaced(fix.says, repaired(fix), { nodes, edges }));
+  const putRight = (fix: DesignFix) => sayPlaced(fix.says, repaired(fix), { nodes, edges });
+  const fixPart = useFreshFix(problems, currentTest ? "ready" : connections.state, putRight);
+  const rulesHinted = useMemo(() => hintFixes(connections.ruleHints), [connections.ruleHints]);
+  const fixRule = useFreshFix(rulesHinted, connections.state, putRight);
   const factByNode = useMemo(() => new Map(connections.subnets.map((f) => [f.node_id, f])), [connections.subnets]);
 
   // displayNodes overlays journey highlight + utilization presentation at render
@@ -1638,7 +1632,7 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
           // The marks a fault left on the picture belong to the design it was run on.
           simState: inFailureLab && currentSimulation ? n.data.simState : undefined,
           canResizeContainer: caps.canEditDesign && containerRank(n.data.serviceID) > 0,
-          localRun: localActive || localView?.timeline.status !== "idle" ? localView?.timeline.nodes[n.id] : undefined,
+          localRun: local.active || local.view?.timeline.status !== "idle" ? local.view?.timeline.nodes[n.id] : undefined,
           journeyOnPath: journeyNodeIDs.has(n.data.trafficExternal ? "internet" : n.id),
           trafficStep: trafficVisible && activeNodeIDs.has(n.id) ? traffic.index + 1 : pickedSteps.get(n.id),
           trafficDimmed: trafficVisible && !!selectedFlow && !journeyNodeIDs.has(n.data.trafficExternal ? "internet" : n.id),
@@ -1736,40 +1730,6 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
   const room = roomAround(sticksOut(shownEdges, displayNodes), rulersShown);
   useEffect(() => { roomRef.current = room; });
 
-  // ---- PC-173: following and feeding the local run ----------------------------------------
-  useEffect(() => {
-    if (!localOpen && !localActive) return;
-    let closed = false;
-    void getLocalView(sessionIDRef.current).then((v) => { if (!closed) setLocalView(v); }).catch(() => undefined);
-    const close = streamLocalView(sessionIDRef.current, (v) => { if (!closed) setLocalView(v); });
-    return () => { closed = true; close(); };
-  }, [localOpen, localActive]);
-
-  useEffect(() => {
-    const status = localView?.timeline.status;
-    if (!status) return;
-    const done = finishedTransition(localPrevStatus.current as never, status);
-    localPrevStatus.current = status;
-    if (!done) return;
-    const text = done === "ready" ? "Your local environment is ready." : "The local build failed. Open the local environment panel for the reason.";
-    setLocalToast(text);
-    try { if (typeof Notification !== "undefined" && Notification.permission === "granted" && document.hidden) new Notification("Preflight", { body: text }); } catch { /* notifications are a convenience */ }
-  }, [localView?.timeline.status]);
-
-  // While the environment is up, every edit to the design is sent on (the server builds when the
-  // person pauses, and tells us "changes pending" until then).
-  useEffect(() => {
-    if (!localActive || nodes.length === 0) return;
-    if (localSubmittedKey.current === null || localSubmittedKey.current === docKey) return;
-    const timer = setTimeout(() => {
-      localSubmittedKey.current = docKey;
-      submitLocalDesign(sessionIDRef.current, serialize(nodes, edges)).catch((e) => setLocalError(e instanceof Error ? e.message : String(e)));
-    }, 600);
-    return () => clearTimeout(timer);
-    // docKey is the whole serialized design; nodes/edges only feed it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [localActive, docKey]);
-
   // Live journeys (PC-172): assess the design as it is now (so the static answer is for this very
   // design), then ask the server to run the chosen journeys and compare.
   const runJourneysLive = async (ids: string[], request: LiveRequest) => {
@@ -1790,14 +1750,18 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
     }
   };
 
-  const buildLocally = () => {
-    setLocalError(null);
-    try { if (typeof Notification !== "undefined" && Notification.permission === "default") void Notification.requestPermission(); } catch { /* optional */ }
-    localSubmittedKey.current = docKey;
-    submitLocalDesign(sessionIDRef.current, serialize(nodes, edges))
-      .then(() => { setLocalOpen(true); })
-      .catch((e) => { setLocalError(e instanceof Error ? e.message : String(e)); });
+  // ---- PC-173: the local environment has the place beside the drawing, unless the settings of a service have it.
+  const libraryShown = showLibrary && !(smallWindow && (inspectorOpen || showWorkloadForm || local.shown));
+  const localNameOf = namesWithKind(nodes.map((n) => ({ id: n.id, name: n.data.label, kind: n.data.serviceID ? labelForService(n.data.serviceID) : "" })));
+  const linkedApps = nodes.filter((n) => n.data.appLink).map((n) => ({ id: n.id, label: n.data.label }));
+  const showLocal = () => { goTo("design"); local.show(); setSelectedNodeID(null); setShowWorkloadForm(false); };
+  const showLocalPart = (id: string) => {
+    const part = nodes.find((n) => n.id === id);
+    if (!part) return;
+    if (!network && containerRank(part.data.serviceID)) showNetwork(true); // or it is not on the drawing
+    openSettings(id);
   };
+  const localFailure = selectedNode && local.view?.timeline.nodes[selectedNode.id]?.failure;
 
   return (
     <div className="app-shell">
@@ -1827,33 +1791,7 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
         onDeleted={() => { saver.current?.abandon(); go({ page: "projects" }); }} />}
       {showOpen && <OpenDesignDialog onOpen={openSavedDesign} onClose={() => setShowOpen(false)} />}
       {showExport && <ExportRepoDialog sessionID={sessionIDRef.current} canvas={serialize(nodes, edges)} name={workloadForm.name || "Preflight design"} version={latestVersion} onClose={() => setShowExport(false)} />}
-      {localToast && <div className="local-toast" role="status" data-testid="local-toast"><span>{localToast}</span><button className="icon-action quiet-action" onClick={() => setLocalToast(null)} aria-label="Dismiss">×</button></div>}
-      {localOpen && (
-        <LocalRunPanel view={localView} error={localError} onBuild={buildLocally}
-          onCancel={() => { cancelLocalRun(sessionIDRef.current).catch((e) => setLocalError(e instanceof Error ? e.message : String(e))); }}
-          onStop={() => { stopLocalRun(sessionIDRef.current).then(() => { localSubmittedKey.current = null; }).catch((e) => setLocalError(e instanceof Error ? e.message : String(e))); }}
-          onClose={() => setLocalOpen(false)}
-          onJumpToNode={(id) => setSelectedNodeID(id)}>
-          <LiveJourneysSection
-            journeys={(buildWorkload(workloadForm).journeys ?? []).map((j) => ({ id: j.id, name: j.name ?? j.id }))}
-            ready={!!localView?.timeline.hasEnvironment && localView.timeline.status === "ready"}
-            busy={liveBusy} report={liveReport?.journeys ?? null} stale={!!liveReport && liveReport.inputKey !== simulationInputKey} error={liveError}
-            onRun={(ids, request) => void runJourneysLive(ids, request)}
-            onJumpToNode={(id) => setSelectedNodeID(id)} />
-          <details data-testid="local-faults" style={{ borderTop: "1px solid var(--line)", marginTop: 10, paddingTop: 8 }}>
-            <summary>Faults on your machine</summary>
-            {!localView?.timeline.hasEnvironment ? <p style={{ fontSize: 12 }}>Build the environment first.</p>
-              : nodes.filter((n) => n.data.appLink).length === 0 ? <p style={{ fontSize: 12 }}>Link an app to a service first.</p>
-              : <FaultTester sessionID={sessionIDRef.current} apps={nodes.filter((n) => n.data.appLink).map((n) => ({ id: n.id, label: n.data.label }))} />}
-          </details>
-          <details data-testid="local-loads" style={{ borderTop: "1px solid var(--line)", marginTop: 10, paddingTop: 8 }}>
-            <summary>Load test on your machine</summary>
-            {!localView?.timeline.hasEnvironment ? <p style={{ fontSize: 12 }}>Build the environment first.</p>
-              : nodes.filter((n) => n.data.appLink).length === 0 ? <p style={{ fontSize: 12 }}>Link an app to a service first.</p>
-              : <LoadTester sessionID={sessionIDRef.current} apps={nodes.filter((n) => n.data.appLink).map((n) => ({ id: n.id, label: n.data.label }))} />}
-          </details>
-        </LocalRunPanel>
-      )}
+      {local.finished && <div className="local-toast" role="status" data-testid="local-toast"><span>{FINISHED[local.finished]}</span><button onClick={showLocal}>Show</button><button className="icon-action quiet-action" onClick={local.dismiss} aria-label="Dismiss">×</button></div>}
       {mode === "report" ? (
         <ReportView sessionID={sessionIDRef.current} saved={saveState.is === "saved"} onReprice={repriceCurrentDesign} nameOf={nameInAnyVersion} journeyName={(id) => journeys.find((j) => j.id === id)?.name || namesSeen[`"${id}"`] || id} />
       ) : mode === "analyze" ? (
@@ -1868,7 +1806,7 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
         <div className="toolbar-main-row">
           {caps.canEditDesign && <>
             <button className="library-toggle" onClick={() => {
-              if (showLibrary && !libraryShown) { setSelectedNodeID(null); setShowWorkloadForm(false); } else setShowLibrary(!showLibrary);
+              if (showLibrary && !libraryShown) { setSelectedNodeID(null); setShowWorkloadForm(false); local.close(); } else setShowLibrary(!showLibrary);
             }} aria-pressed={libraryShown} title="Show or hide the service library">Library</button>
           </>}
           <button onClick={() => showNetwork(!network)} aria-pressed={network} data-testid="show-network" title="Show or hide the VPCs and subnets. The design stays the same.">Show network</button>
@@ -1876,7 +1814,7 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
           {caps.canEditDesign && <MoreMenu actions={[
               { testID: "open-workload", label: "Traffic and limits", on: showWorkloadForm, onSelect: () => { if (!showWorkloadForm) setSelectedNodeID(null); setShowWorkloadForm((v) => !v); } },
               { testID: "canvas-json-toggle", label: "View JSON", on: showJSON, onSelect: () => setShowJSON((v) => !v) },
-              { testID: "open-local-run", label: "Local environment", onSelect: () => { setLocalOpen(true); setSelectedNodeID(null); setShowWorkloadForm(false); } },
+              { testID: "open-local-run", label: "Local environment", onSelect: showLocal },
               ...rulers.shown ? [{ testID: "line-across", label: "Add a line across", onSelect: () => addLine("y") }, { testID: "line-down", label: "Add a line down", onSelect: () => addLine("x") }] : [],
               { testID: "arrange-canvas", label: "Arrange", disabled: nodes.length === 0, onSelect: arrangeCanvas },
               { testID: "clear-architecture", label: "Clear design", disabled: templateLoading || simBusy || nodes.length === 0, onSelect: clearArchitecture },
@@ -2048,11 +1986,30 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
           <WorkloadForm key={designCount} {...workloadFormProps} onProjectDetails={() => setDetails({})} />
         </aside>
       )}
+      {local.open && <LocalRunPanel run={local} hidden={!local.shown} nameOf={localNameOf} inNames={(id) => localNameOf(id) ?? labelForNode(id)} onShow={showLocalPart} onOpenSettings={() => setShowSettings(true)} onClose={local.close}>
+        {local.view?.timeline.hasEnvironment && <>
+          <LiveJourneysSection
+            journeys={(buildWorkload(workloadForm).journeys ?? []).map((j) => ({ id: j.id, name: j.name ?? j.id }))}
+            ready={!isBusy(local.view.timeline.status)} nameOf={(id) => localNameOf(id) ?? labelForNode(id)}
+            busy={liveBusy} report={liveReport?.journeys ?? null} stale={!!liveReport && liveReport.inputKey !== simulationInputKey} error={liveError}
+            onRun={(ids, request) => void runJourneysLive(ids, request)}
+            onJumpToNode={showLocalPart} />
+          <details data-testid="local-faults">
+            <summary>Faults on your machine</summary>
+            {linkedApps.length === 0 ? <p>Link an app to a service first.</p> : <FaultTester sessionID={sessionIDRef.current} apps={linkedApps} />}
+          </details>
+          <details data-testid="local-loads">
+            <summary>Load test on your machine</summary>
+            {linkedApps.length === 0 ? <p>Link an app to a service first.</p> : <LoadTester sessionID={sessionIDRef.current} apps={linkedApps} />}
+          </details>
+        </>}
+      </LocalRunPanel>}
       {selectedNode && caps.showsAuthoringPanels && !showWorkloadForm && (
-        <NetworkHelpContext value={{ problems, ranges: connections.ranges, regions: workloadNow.regions ?? [], onFix: fixPart, onAddSubnet: addSubnet, onAddZone: addZone }}><Inspector
+        <NetworkHelpContext value={{ problems, hints: connections.ruleHints, ranges: connections.ranges, regions: workloadNow.regions ?? [], onFix: fixPart, onHint: fixRule, onAddSubnet: addSubnet, onAddZone: addZone }}><Inspector
           key={selectedNode.id}
           node={selectedNode}
           onClose={() => setSelectedNodeID(null)}
+          lead={localFailure && <LocalProblem failure={localFailure} changed={local.changed} text={(s) => serverText(s, labelForNode)} onBuild={() => { showLocal(); local.build(); }} onBack={showLocal} />}
           onDelete={() => deleteServices([selectedNode.id])}
           onDuplicate={() => parts.duplicate([selectedNode.id])}
           nodes={nodes.map((n) => ({ ...n, data: { ...n.data, subnetFact: factByNode.get(n.id) } }))}

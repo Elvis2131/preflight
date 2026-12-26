@@ -33,6 +33,7 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
     return () => { cancelled = true; };
   }, []);
 
+  const known = saved !== null || error !== null;
   const hint = mode === "external" ? endpointHint(endpoint) : "";
   const dirty = saved ? isDirty(saved, mode, endpoint) : false;
 
@@ -82,12 +83,12 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
         <h3 id="floci-heading">Local AWS (Floci)</h3>
         <p className="setting-help">Where your design is built when you run it locally.</p>
 
-        {/* Not before the stored choice is here: it would replace what was picked meanwhile. */}
-        <fieldset className="mode-choice" disabled={!saved && !error}>
+        {/* Not before the stored choice is here: it would replace what was picked meanwhile, and none is shown as chosen. */}
+        <fieldset className="mode-choice" disabled={!known}>
           <legend className="visually-hidden">Where Floci runs</legend>
           {(["managed", "external"] as const).map((m) => (
             <label key={m} className="mode-option">
-              <input type="radio" name="floci-mode" value={m} checked={mode === m} data-testid={`floci-mode-${m}`}
+              <input type="radio" name="floci-mode" value={m} checked={known && mode === m} data-testid={`floci-mode-${m}`}
                 onChange={() => { setMode(m); setCheck(null); setJustSaved(false); }} />
               <span><strong>{MODE_LABEL[m]}</strong><br /><span className="setting-help">{MODE_HELP[m]}</span></span>
             </label>

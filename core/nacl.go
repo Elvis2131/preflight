@@ -140,8 +140,13 @@ func ResolveSubnetNACL(nodes []Node, edges []Edge, subnetID string) (NACLResolut
 		return NACLResolution{Profile: p, Source: NACLExplicit}, true
 	}
 	for e := range outgoing(edges, EdgeTypeDependsOn, subnetID) {
-		if _, ok := nodeIn(nodes, e.To); !ok || e.Resolution != ResolutionKnown {
+		n, ok := nodeIn(nodes, e.To)
+		if !ok || e.Resolution != ResolutionKnown {
 			return NACLResolution{}, false
+		}
+		if len(UnresolvedInputs(n, AffectsNACL)) > 0 { // its network ACL is in the design, and nobody has written rules for it
+			unknown, _ := unreadableNACL(n)
+			return unknown, false
 		}
 	}
 

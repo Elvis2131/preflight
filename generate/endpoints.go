@@ -20,11 +20,7 @@ func vpcEndpoint(c *structCtx, n core.CanvasNode, _ string, res *hclwrite.Body) 
 	e, owner := m.ServiceEndpoint, c.addrs[n.ID]
 	stated := ingest.CanvasServiceSettings(n, m)
 
-	if vpc := c.vpcOf(n); vpc != "" {
-		c.ref(res, owner, "vpc_id", vpc)
-	} else {
-		c.input(res, owner, "vpc_id", "string")
-	}
+	vpcID(c, n, res)
 
 	service, region := stated[e.Service.Attribute], stated[e.OtherRegion]
 	switch {
@@ -74,23 +70,6 @@ func endpointSettings(e *providers.ServiceEndpointMapping) []string {
 		return nil
 	}
 	return []string{e.Service.Attribute, e.Kind.Attribute, e.UsualName.Attribute, e.OtherRegion, e.Policy}
-}
-
-// vpcOf is the VPC a component is drawn in, or the one all its subnets are in.
-func (c *structCtx) vpcOf(n core.CanvasNode) string {
-	if vpc := c.sole(n, core.EdgeTypeContainedIn, "aws_vpc"); vpc != "" {
-		return vpc
-	}
-	var found []string
-	for _, subnet := range c.outgoing(n, core.EdgeTypeContainedIn, "aws_subnet") {
-		if vpc := c.sole(c.nodes[subnet], core.EdgeTypeContainedIn, "aws_vpc"); !slices.Contains(found, vpc) {
-			found = append(found, vpc)
-		}
-	}
-	if len(found) != 1 {
-		return ""
-	}
-	return found[0]
 }
 
 // inThisRegion is the text before, the region the bundle is applied in, and the text after.

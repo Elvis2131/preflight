@@ -265,3 +265,94 @@ endpoint to loopback, so that is not possible today.
 - **Two people share one server.** One environment at a time then becomes a conflict between
   users, not just between builds. The answer is per-run isolation on the server (separate
   accounts or namespaces), which Floci would have to offer; reopen decision 3 then.
+
+## Amendment 2026-12-26: what a build needs is looked for before the build
+
+A person pressed "Build locally" on a computer where Docker was not running. The panel found that out
+late, after other errors, and showed it as a raw error. It read as if the design were at fault.
+
+### Decision
+
+1. **The runner looks first.** `POST /v1/local/needs` (P3, loopback, the same header rules as the
+   connection test) asks `docker version` and `tofu version`, and for a server of the person's own
+   whether anything listens at its address. It answers within 1.8 seconds with what is missing. It
+   starts nothing, Docker included, and changes nothing.
+2. **The states are kept apart**: Docker is not installed, is installed and does not run, runs and
+   refuses, or gives no answer in time; OpenTofu is not there, or does not start; nothing listens at the
+   address. Each has its own sentence and what to do about it, by operating system.
+3. **Docker is only asked for when it is used.** With a server of the person's own (the amendment
+   above), a design needs Docker only when an app is linked to one of its services.
+4. **P1 asks before it records anything.** A build that cannot start is no run: the answer is 409
+   `computer_not_ready` with the list, no check, no event, and no mark on a service. The page asks the
+   same question when the panel opens (`POST /sessions/{id}/local/check`) and again while something is
+   missing.
+5. **The words are P1's.** P3 sends codes and what the tool wrote. The table is in `server/localwords.go`;
+   the words for a value the design does not have are data of the provider
+   (`providers/aws/localwords/arguments.yaml`). A tool's own text is only ever shown under "Details".
+
+### Consequences
+
+- Docker can still stop between the look and the build. Then the build fails with the same codes and the
+  sentence says that Docker was not running when the build needed it.
+- A runner that cannot answer the question does not stop a build. The build then finds out by itself.
+- A runner that was restarted has forgotten its environments and counts its events from 1 again. P1 asks before a build whether the
+  runner still knows the session. If not, it ends the stored run, so that the new one is followed from its first event.
+  P1 also asks when somebody opens a project whose environment was there, because P1 may have been restarted as well.
+- An environment can end without anybody asking for it: Docker is closed, or its container is removed. The container has no
+  restart policy and does not come back. P3 looks every three seconds, on this computer only. After two refused connections in
+  a row it says `lost`, and P1 stops showing the environment. A Docker that is paused or slow is not a lost environment. A
+  server of the person's own is not watched.
+- A runner that is told to stop removes its environments first, for up to two minutes; a second signal ends it at once. One that
+  is killed leaves its container. A later build that needs the same name replaces it.
+- Docker's disk is not the computer's: on a Mac its images are in one file with a maximum size
+  (docs.docker.com/desktop/troubleshoot-and-support/faqs/macfaqs/, fetched 2026-12-26). So `docker_disk_full` is not `disk_full`.
+  A docker error without known words is `docker_unclear`, and never the claim that Docker runs.
+
+## Amendment 2026-12-26: a type nobody has tried there does not end the build
+
+**Status:** Accepted. Extends §1.
+
+**Why:** the generator now writes instances, Aurora clusters and the parts of a load balancer (ADR-008). Whether the pinned Floci
+creates them is not known: no run has asked it. Before, the first refusal ended the build, so one unknown service would have
+cost a person the whole local environment, for a reason that is not in their design.
+
+**Decision:**
+
+1. The provider data lists the resource types the generator writes and nobody has created in Floci yet (`untried_locally` in
+   `providers/aws`, each with what is known). Being on the list claims nothing.
+2. The lab applies everything. If the only refusals are of listed types, it applies again without those and without what needs
+   them (`-exclude`, OpenTofu 1.9 or later). The build is then ready, and every service that is missing, or is there without
+   one of its parts, is named with the label the person gave it. It never shows as running.
+3. A refusal of any other type, or an error in the code itself, ends the build as before. This is not a way to hide a defect.
+4. The export check counts such a build as not verified, never as passed.
+5. CI asks the pinned Floci for each listed type, builds a web design in it, and puts the answers on the page of the run. That
+   job does not block. When a type works, its answer is recorded in `coverage.json` and its entry goes away.
+
+6. The trigger of a function is on the list too. In the local copy it is always off (`enabled = false`): the function there is a
+   stand-in that answers and does nothing, and it would take the messages that the person's own app is to read.
+
+**Revisit trigger:** the list is empty, or a new Floci is pinned.
+
+## Amendment 2026-12-26: a local build does not repeat what it already has
+
+**Status:** Accepted. Extends §4. Every change is still a full rebuild from empty.
+
+**Why:** `tofu init` in a fresh folder fetched and unpacked the AWS provider (650 MB) for every build, and once more when the design
+needs stand-ins. That was 10 to 35 s of each build on a laptop, and none of it was about the design.
+
+**Decision:**
+
+1. The provider comes from a plugin folder that Preflight keeps in the user's cache directory (`validate/plugincache`). The lock file
+   of an earlier successful init goes into the new folder first, so OpenTofu checks the package against its known checksum. The
+   setting that skips that check is not used. The export check does the same, for each of its two tools.
+2. The cache may only cost time. An init that fails with it is done once more without it, and a cache that was the reason is emptied.
+3. The child's environment is still built from scratch. `TF_PLUGIN_CACHE_DIR` is set by Preflight, for `init` only, never inherited.
+4. The images of linked apps are built while the infrastructure is being created. That starts only after the guard has passed, and is
+   shown in its place in the steps, after the resources.
+5. A rebuild is ready when the new environment has taken over. The old one is removed after that, not before.
+6. The first build starts at once. Only a change to a running environment waits until the person pauses.
+
+**Consequence:** a newer provider that the constraint also allows is picked up when OpenTofu or the constraint changes, or when the
+folder is deleted.
+
+**Revisit trigger:** a local result that differs from the export's because of the version of the provider.

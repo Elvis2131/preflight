@@ -155,6 +155,10 @@ func EverySettingHasOneCompleteAnswer(t *testing.T, c Cloud) {
 					if again := core.CheckConnection(cat, q); !reflect.DeepEqual(got, again) {
 						t.Errorf("%+v: two different answers", q)
 					}
+					got.Hint = ""
+					if short := core.CheckConnectionWithoutHint(cat, q); !reflect.DeepEqual(got, short) {
+						t.Errorf("%+v: another answer without its hint", q)
+					}
 				}
 			}
 		}

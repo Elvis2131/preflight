@@ -7,6 +7,8 @@ package server
 //     Findings do NOT block a build: a design with failing findings is exactly what this product
 //     exists to look at; the gate refuses only a design that cannot be built or that AWS would
 //     reject for shape reasons;
+//   - before all of that, asks the runner what this computer lacks (Docker, OpenTofu), so that a person
+//     hears it before the design is taken for the cause;
 //   - forwards an accepted design to the runner (P3) by URL, which does every Docker, OpenTofu and
 //     Floci action (ADR-007 section 6);
 //   - pumps the runner's event log into its own store, so a reload or restart loses nothing;
@@ -25,7 +27,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -158,6 +162,12 @@ func (l *localRuns) session(id string) *localSession {
 	return ss
 }
 
+func (l *localRuns) isClosed() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.closed
+}
+
 func (ss *localSession) notify() {
 	ss.mu.Lock()
 	defer ss.mu.Unlock()
@@ -187,16 +197,15 @@ func (s *Store) closeLocalRuns() {
 
 // GateLocalDesign runs the checks that decide whether a design can be built locally at all, and
 // returns each problem in words. nil means the design may be built.
-func GateLocalDesign(doc core.CanvasDocument) ([]string, generate.Bundle, error) {
-	var out []string
-	for _, v := range core.ValidateCanvasPlacement(doc) {
-		out = append(out, "placement: "+v.String())
+func GateLocalDesign(doc core.CanvasDocument) ([]CheckProblem, generate.Bundle, error) {
+	if len(doc.Nodes) == 0 {
+		return []CheckProblem{{Text: "The drawing is empty. Add a service first, for example an SQS queue or a DynamoDB table"}}, generate.Bundle{}, nil
 	}
-	for _, v := range core.ValidateCanvasNetworkControls(doc) {
-		out = append(out, "network controls: "+v.String())
-	}
-	for _, v := range core.ValidateCanvasAppLinks(doc) {
-		out = append(out, "app link: "+v.String())
+	var out []CheckProblem
+	for _, vs := range [][]core.PlacementViolation{core.ValidateCanvasPlacement(doc), core.ValidateCanvasNetworkControls(doc), core.ValidateCanvasAppLinks(doc)} {
+		for _, v := range vs {
+			out = append(out, CheckProblem{NodeID: v.ResourceID, Text: v.Message})
+		}
 	}
 	if len(out) > 0 {
 		return out, generate.Bundle{}, nil
@@ -207,10 +216,16 @@ func GateLocalDesign(doc core.CanvasDocument) ([]string, generate.Bundle, error)
 	}
 	bundle, err := generate.Generate(doc, registry)
 	if err != nil {
-		return []string{"the design cannot be turned into infrastructure: " + err.Error()}, generate.Bundle{}, nil
+		return []CheckProblem{{Text: "the design cannot be turned into infrastructure: " + strings.TrimPrefix(err.Error(), "generate: ")}}, generate.Bundle{}, nil
+	}
+	for _, id := range slices.Sorted(maps.Keys(bundle.SeveralVPCs)) {
+		out = append(out, CheckProblem{NodeID: id, Text: "It is used in more than one VPC: " + bundle.SeveralVPCs[id] + ". It can belong to only one. Draw another one like it for the other VPC, and choose that one for everything there"})
+	}
+	if len(out) > 0 {
+		return out, generate.Bundle{}, nil
 	}
 	if len(bundle.Addresses) == 0 {
-		return []string{"nothing in the design can be built locally yet: add a service the local environment supports"}, generate.Bundle{}, nil
+		return []CheckProblem{{Text: "Preflight cannot build any of these services locally yet. Add one that it can, for example an SQS queue or a DynamoDB table"}}, generate.Bundle{}, nil
 	}
 	return nil, bundle, nil
 }
@@ -221,10 +236,15 @@ type LocalSubmit struct {
 	Region string              `json:"region,omitempty"`
 }
 
+// noRunner is what every request gets when P1 has no runner, or none that answers. P1 starts nothing itself.
+func noRunner() *APIError {
+	w, _ := needWords("runner_unavailable", "")
+	return newAPIError(http.StatusServiceUnavailable, "runner_unavailable", "%s %s", w.Explanation, w.Fix)
+}
+
 func (s *Store) runnerReq(ctx context.Context, method, path string, body any) (*http.Response, error) {
 	if s.runner == nil {
-		return nil, newAPIError(http.StatusServiceUnavailable, "runner_unavailable",
-			"server: the local environment needs the runner (PREFLIGHT_RUNNERD_URL is not set); P1 starts nothing itself")
+		return nil, noRunner()
 	}
 	var rd io.Reader
 	if body != nil {
@@ -233,7 +253,7 @@ func (s *Store) runnerReq(ctx context.Context, method, path string, body any) (*
 	}
 	req, err := http.NewRequestWithContext(ctx, method, s.runner.url+path, rd)
 	if err != nil {
-		return nil, newAPIError(http.StatusServiceUnavailable, "runner_unavailable", "server: the runner address is not valid")
+		return nil, noRunner()
 	}
 	req.Header.Set("X-Preflight-Runner", "1")
 	if body != nil || method != http.MethodGet {
@@ -241,40 +261,115 @@ func (s *Store) runnerReq(ctx context.Context, method, path string, body any) (*
 	}
 	resp, err := (&http.Client{Timeout: 45 * time.Second}).Do(req)
 	if err != nil {
-		return nil, newAPIError(http.StatusServiceUnavailable, "runner_unavailable", "server: the runner is not reachable")
+		return nil, noRunner()
 	}
 	return resp, nil
 }
 
-// SubmitLocal gates a design, forwards it to the runner and makes sure its events are being stored.
+// ---- what the build needs from this computer --------------------------------------------
+
+// runnerNeed and runnerNeeds mirror locallab.Need and locallab.NeedsResult.
+type runnerNeed struct {
+	Code    string `json:"code"`
+	ForApps bool   `json:"forApps"`
+	Output  string `json:"output"`
+}
+
+type runnerNeeds struct {
+	OS    string       `json:"os"`
+	Needs []runnerNeed `json:"needs"`
+}
+
+// NotReadyError says that a build was not started, because this computer lacks something it needs.
+// Nothing about the design was looked at or stored.
+type NotReadyError struct{ Needs []LocalNeed }
+
+func (e *NotReadyError) Error() string { return needsText(e.Needs) }
+
+// LocalNeeds asks the runner what a build of doc needs from this computer and does not find. The list is
+// empty when the build can start. A runner that cannot tell is no reason to stop: the build then finds out.
+func (s *Store) LocalNeeds(ctx context.Context, doc core.CanvasDocument) []LocalNeed {
+	out := []LocalNeed{}
+	ctx, cancel := context.WithTimeout(ctx, needsWait)
+	defer cancel()
+	resp, err := s.runnerReq(ctx, http.MethodPost, "/v1/local/needs", map[string]any{"apps": hasLinkedApp(doc), "externalEndpoint": s.ownFloci()})
+	if err != nil {
+		if s.runner != nil && ctx.Err() != nil {
+			return out // it is there, and slow
+		}
+		need, _ := localNeed(runnerNeed{Code: "runner_unavailable"}, "")
+		return append(out, need)
+	}
+	defer resp.Body.Close()
+	var got runnerNeeds
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&got) != nil {
+		return out
+	}
+	for _, n := range got.Needs {
+		if need, ok := localNeed(n, got.OS); ok {
+			out = append(out, need)
+		}
+	}
+	return out
+}
+
+// needsWait is a little more than the runner allows itself.
+const needsWait = 2500 * time.Millisecond
+
+func hasLinkedApp(doc core.CanvasDocument) bool {
+	return slices.ContainsFunc(doc.Nodes, func(n core.CanvasNode) bool { return n.AppLink != nil })
+}
+
+// ownFloci is the Floci server the person named in Settings, or "".
+func (s *Store) ownFloci() string {
+	if st, err := s.GetFlociSettings(); err == nil && st.Mode == FlociExternal {
+		return st.Endpoint
+	}
+	return ""
+}
+
+// SubmitLocal makes sure that this computer can build, gates the design, forwards it to the runner and
+// makes sure its events are being stored.
 func (s *Store) SubmitLocal(ctx context.Context, sessionID string, in LocalSubmit) error {
 	if s.runner == nil {
-		return newAPIError(http.StatusServiceUnavailable, "runner_unavailable",
-			"server: the local environment needs the runner (PREFLIGHT_RUNNERD_URL is not set); P1 starts nothing itself")
+		return noRunner()
+	}
+	if needs := s.LocalNeeds(ctx, in.Canvas); len(needs) > 0 {
+		return &NotReadyError{Needs: needs}
 	}
 	if err := s.EnsureSession(sessionID); err != nil {
 		return err
 	}
-	s.AppendRunEvent(sessionID, RunEvent{Source: "p1", Check: &CheckEvent{Status: "running"}})
+	if s.runnerForgot(ctx, sessionID) {
+		s.endLost(ctx, sessionID, func() bool { return s.lastRunnerSeq(sessionID) > 0 })
+	}
+	_, _ = s.AppendRunEvent(sessionID, RunEvent{Source: "p1", Check: &CheckEvent{Status: "running"}})
 	problems, bundle, err := GateLocalDesign(in.Canvas)
 	if err != nil {
 		return err
 	}
 	ls := s.local().session(sessionID)
 	if len(problems) > 0 {
-		s.AppendRunEvent(sessionID, RunEvent{Source: "p1", Check: &CheckEvent{Status: "failed", Violations: problems}})
+		texts := make([]string, len(problems))
+		for i, p := range problems {
+			texts[i] = p.Text
+			if p.NodeID != "" {
+				texts[i] = p.NodeID + ": " + p.Text
+			}
+		}
+		_, _ = s.AppendRunEvent(sessionID, RunEvent{Source: "p1", Check: &CheckEvent{Status: "failed", Violations: texts, Problems: problems}})
 		ls.notify()
 		return newAPIError(http.StatusUnprocessableEntity, "invalid_local_design",
-			"server: the design cannot be built locally (%d problem(s)): %s", len(problems), strings.Join(problems, "; "))
+			"the design cannot be built locally (%d problem(s)): %s", len(problems), strings.Join(texts, "; "))
 	}
-	s.AppendRunEvent(sessionID, RunEvent{Source: "p1", Check: &CheckEvent{Status: "passed"}})
+	notBuilt := make([]string, len(bundle.Unsupported))
+	for i, u := range bundle.Unsupported {
+		notBuilt[i] = u.NodeID
+	}
+	_, _ = s.AppendRunEvent(sessionID, RunEvent{Source: "p1", Check: &CheckEvent{Status: "passed", NotBuilt: notBuilt}})
 
-	endpoint := ""
-	if st, err := s.GetFlociSettings(); err == nil && st.Mode == FlociExternal {
-		endpoint = st.Endpoint
-	}
 	resp, err := s.runnerReq(ctx, http.MethodPut, "/v1/local/sessions/"+sessionID+"/design",
-		map[string]any{"canvas": in.Canvas, "region": in.Region, "externalEndpoint": endpoint})
+		map[string]any{"canvas": in.Canvas, "region": in.Region, "externalEndpoint": s.ownFloci()})
 	if err != nil {
 		return err
 	}
@@ -287,7 +382,7 @@ func (s *Store) SubmitLocal(ctx context.Context, sessionID string, in LocalSubmi
 		if e.Error == "" {
 			e.Error = "the runner did not accept the design"
 		}
-		return newAPIError(http.StatusUnprocessableEntity, "invalid_local_design", "server: %s", e.Error)
+		return newAPIError(http.StatusUnprocessableEntity, "local_build_refused", "%s", e.Error)
 	}
 	ls.mu.Lock()
 	ls.doc, ls.bundle = in.Canvas, bundle
@@ -321,7 +416,7 @@ func (s *Store) StopLocal(ctx context.Context, sessionID string) error {
 	}
 	stop := &StopEvent{}
 	if err != nil {
-		stop.Error = err.Error()
+		stop.Error = "the part of Preflight that does this was not running" // what to do now is the answer to the request
 	}
 	// The marker is written whether or not the runner confirmed: the timeline must not keep
 	// describing an environment the person asked to remove.
@@ -338,9 +433,58 @@ func (s *Store) StopLocal(ctx context.Context, sessionID string) error {
 	return err
 }
 
+// runnerForgot reports whether the runner does not know the session whose events are stored: it was
+// restarted, and will number the next ones from 1 again.
+func (s *Store) runnerForgot(ctx context.Context, sessionID string) bool {
+	after := s.lastRunnerSeq(sessionID)
+	if after == 0 {
+		return false
+	}
+	resp, err := s.runnerReq(ctx, http.MethodGet, fmt.Sprintf("/v1/local/sessions/%s/events?after=%d&waitMs=0", sessionID, after), nil)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	var got runnerEvents
+	return resp.StatusCode == http.StatusOK && json.NewDecoder(resp.Body).Decode(&got) == nil && got.Gone
+}
+
+// endLost ends the stored stream of a session the runner has forgotten, and the pump that follows it.
+// still is asked under the lock, so that a build and the pump of the one before it do not both do this.
+func (s *Store) endLost(ctx context.Context, sessionID string, still func() bool) {
+	ls := s.local().session(sessionID)
+	ls.mu.Lock()
+	if ctx.Err() != nil || !still() {
+		ls.mu.Unlock()
+		return
+	}
+	s.setLocalActive(sessionID, false)
+	_, _ = s.AppendRunEvent(sessionID, RunEvent{Source: "p1", Stop: &StopEvent{Lost: true}})
+	if ls.cancel != nil {
+		ls.cancel()
+		ls.cancel = nil
+	}
+	ls.mu.Unlock()
+	ls.notify()
+}
+
+// follow goes on reading the events of an environment that is there. Nobody does so after a restart of this process, and the
+// environment can be gone by now: the runner says so at once.
+func (s *Store) follow(sessionID string) {
+	if s.runner == nil || !s.localActive(sessionID) {
+		return
+	}
+	if v, err := s.LocalViewFor(sessionID); err == nil && v.Active {
+		s.startPump(sessionID)
+	}
+}
+
 // ---- the pump ------------------------------------------------------------------------
 
 func (s *Store) startPump(sessionID string) {
+	if s.local().isClosed() {
+		return
+	}
 	ls := s.local().session(sessionID)
 	ls.mu.Lock()
 	if ls.cancel != nil {
@@ -413,6 +557,8 @@ func (s *Store) pump(ctx context.Context, sessionID string, ls *localSession) {
 			ls.notify()
 		}
 		if batch.Gone {
+			// Not because the person stopped it: then it would not be active.
+			s.endLost(ctx, sessionID, func() bool { v, err := s.LocalViewFor(sessionID); return err == nil && v.Active })
 			return
 		}
 	}
@@ -542,8 +688,8 @@ func findCtx(ctxs []aiErrorContext, id string) (aiErrorContext, bool) {
 // LocalView is GET /sessions/{id}/local.
 type LocalView struct {
 	RunnerAvailable bool `json:"runnerAvailable"`
-	// Active: a design has been submitted and the environment has not been stopped; the canvas
-	// keeps submitting edits while this is true.
+	// Active: an environment exists or is being built, and has not been stopped; the canvas keeps
+	// submitting edits while this is true. A build that ended without an environment waits for the person.
 	Active   bool     `json:"active"`
 	Timeline Timeline `json:"timeline"`
 }
@@ -579,9 +725,10 @@ func (s *Store) LocalViewFor(sessionID string) (LocalView, error) {
 		return LocalView{}, err
 	}
 	base := ProjectTimeline(events, nil)
+	ended := !base.HasEnvironment && (base.Status == RunFailed || base.Status == RunCancelled || base.Status == RunStopped)
 	return LocalView{
 		RunnerAvailable: s.runner != nil,
-		Active:          s.localActive(sessionID),
+		Active:          s.localActive(sessionID) && !ended,
 		Timeline:        ProjectTimeline(events, StepHistoryFor(events, base)),
 	}, nil
 }
@@ -597,10 +744,31 @@ func PutLocalDesignHandler(store *Store) http.HandlerFunc {
 			return
 		}
 		if err := store.SubmitLocal(r.Context(), r.PathValue("id"), in); err != nil {
+			var notReady *NotReadyError
+			if errors.As(err, &notReady) {
+				writeJSONStatus(w, http.StatusConflict, struct {
+					errorBody
+					Needs []LocalNeed `json:"needs"`
+				}{errorBody{Code: "computer_not_ready", Message: notReady.Error()}, notReady.Needs})
+				return
+			}
 			writeError(w, err)
 			return
 		}
 		writeJSONStatus(w, http.StatusAccepted, map[string]bool{"accepted": true})
+	}
+}
+
+// CheckLocalHandler serves POST /sessions/{id}/local/check: what this computer lacks for a build of the
+// design in the body. It starts nothing and stores nothing.
+func CheckLocalHandler(store *Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var in LocalSubmit
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20)).Decode(&in); err != nil {
+			writeError(w, newAPIError(http.StatusBadRequest, "invalid_request_body", "invalid request body: %s", err.Error()))
+			return
+		}
+		writeJSONStatus(w, http.StatusOK, map[string][]LocalNeed{"needs": store.LocalNeeds(r.Context(), in.Canvas)})
 	}
 }
 
@@ -629,6 +797,7 @@ func StopLocalHandler(store *Store) http.HandlerFunc {
 // GetLocalHandler serves GET /sessions/{id}/local.
 func GetLocalHandler(store *Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		store.follow(r.PathValue("id"))
 		v, err := store.LocalViewFor(r.PathValue("id"))
 		if err != nil {
 			writeError(w, err)
@@ -682,6 +851,7 @@ func StreamLocalHandler(store *Store) http.HandlerFunc {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.Header().Set("Cache-Control", "no-cache")
 		send(b)
+		store.follow(id)
 		heartbeat := time.NewTicker(15 * time.Second)
 		defer heartbeat.Stop()
 		for {
@@ -702,6 +872,7 @@ func StreamLocalHandler(store *Store) http.HandlerFunc {
 			case <-heartbeat.C:
 				fmt.Fprint(w, ": heartbeat\n\n")
 				flusher.Flush()
+				store.follow(id) // it gives up when the runner does not answer for long
 			}
 		}
 	}

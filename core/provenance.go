@@ -131,6 +131,14 @@ type Provenance struct {
 // see those constructors below.
 func NewProvenance(kind Kind, source string) Provenance {
 	p := Provenance{Kind: kind, Source: source}
+	// Nearly every call is right, and one answer makes many. The tags above stay the rule: what is not plainly right goes
+	// to the validator, and a test holds the two together.
+	switch kind {
+	case KindStated, KindDerived, KindAssumed, KindLLMReasoned, KindObserved:
+		if source != "" {
+			return p
+		}
+	}
 	if err := validate.StructPartial(p, "Kind", "Source"); err != nil {
 		panic("core: invalid Provenance: " + err.Error())
 	}

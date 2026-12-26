@@ -2,11 +2,15 @@ package server_test
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,6 +32,8 @@ type fakeLocalRunner struct {
 	events   []server.LabEvent
 	gone     bool
 	rejectBy string // when set, PUT design answers 422 with this error
+	needs    string // the body POST /v1/local/needs answers with; empty answers as a runner without that question
+	asked    []map[string]any
 }
 
 func (f *fakeLocalRunner) push(evs ...server.LabEvent) {
@@ -64,6 +70,18 @@ func (f *fakeLocalRunner) serve(t *testing.T) *httptest.Server {
 			}
 			w.WriteHeader(202)
 			json.NewEncoder(w).Encode(map[string]bool{"accepted": true})
+		case r.URL.Path == "/v1/local/needs":
+			var body map[string]any
+			json.NewDecoder(r.Body).Decode(&body)
+			f.mu.Lock()
+			f.asked = append(f.asked, body)
+			needs := f.needs
+			f.mu.Unlock()
+			if needs == "" {
+				http.NotFound(w, r)
+				return
+			}
+			w.Write([]byte(needs))
 		case strings.HasSuffix(r.URL.Path, "/events"):
 			after, _ := strconv.Atoi(r.URL.Query().Get("after"))
 			f.mu.Lock()
@@ -594,4 +612,216 @@ func TestLocal_AfterStopTheTimelineSaysStopped_AndANewBuildIsFollowedFromTheStar
 	fr.push(server.LabEvent{Generation: 1, Phase: "preflight", Step: "prepare_infra", StepStatus: "running", Message: "x"},
 		server.LabEvent{Generation: 1, Phase: "ready", Message: "ready"})
 	waitFor(t, "the second environment to be seen", func() bool { return view(t, store, "s").Timeline.Status == server.RunReady })
+}
+
+// The runner was restarted. It knows nothing of the environment it had, and numbers its events from 1 again. The next build is
+// followed from its first event, and the end of the earlier one is not taken for its end.
+func TestLocal_AfterTheRunnerWasRestarted_ANewBuildIsFollowedFromTheStart(t *testing.T) {
+	fr := &fakeLocalRunner{}
+	store := localStore(t, fr)
+	submit := func() {
+		t.Helper()
+		if err := store.SubmitLocal(context.Background(), "s", server.LocalSubmit{Canvas: goodDesign()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	submit()
+	fr.push(server.LabEvent{Generation: 1, Phase: "preflight", Step: "prepare_infra", StepStatus: "running", Message: "x"},
+		server.LabEvent{Generation: 1, Phase: "planned", NodeID: "jobs", Total: 1, Message: "x"},
+		server.LabEvent{Generation: 1, Phase: "failed", Message: "x", Error: &server.LabEventError{Code: "docker_stopped", Detail: "x"}})
+	waitFor(t, "the first build to fail", func() bool { return view(t, store, "s").Timeline.Status == server.RunFailed })
+
+	fr.mu.Lock()
+	fr.events, fr.gone = nil, true
+	fr.mu.Unlock()
+	submit()
+	fr.mu.Lock()
+	fr.gone = false
+	fr.mu.Unlock()
+	fr.push(server.LabEvent{Generation: 1, Phase: "preflight", Step: "prepare_infra", StepStatus: "running", Message: "x"},
+		server.LabEvent{Generation: 1, Phase: "ready", Message: "ready"})
+	waitFor(t, "the second build to be seen", func() bool { return view(t, store, "s").Timeline.Status == server.RunReady })
+	if v := view(t, store, "s"); !v.Active || len(v.Timeline.Notices) != 0 {
+		t.Errorf("the second build: active %v, notices %v", v.Active, v.Timeline.Notices)
+	}
+}
+
+// The runner was restarted while its environment was shown. It is gone, so the timeline does not go on to say it is there, and
+// edits do not build it again by themselves.
+func TestLocal_AnEnvironmentTheRunnerLostIsNotShownAsThere(t *testing.T) {
+	fr := &fakeLocalRunner{}
+	store := localStore(t, fr)
+	if err := store.SubmitLocal(context.Background(), "s", server.LocalSubmit{Canvas: goodDesign()}); err != nil {
+		t.Fatal(err)
+	}
+	fr.push(server.LabEvent{Generation: 1, Phase: "ready", Message: "ready"})
+	waitFor(t, "ready", func() bool { return view(t, store, "s").Timeline.Status == server.RunReady })
+	fr.mu.Lock()
+	fr.events, fr.gone = nil, true
+	fr.mu.Unlock()
+	waitFor(t, "the environment to be gone", func() bool { return !view(t, store, "s").Timeline.HasEnvironment })
+	v := view(t, store, "s")
+	if want := "Preflight was restarted, so the local environment is gone. Press Build locally to build it again."; v.Active || v.Timeline.Status != server.RunStopped || !slices.Equal(v.Timeline.Notices, []string{want}) {
+		t.Errorf("active %v, status %q, notices %q", v.Active, v.Timeline.Status, v.Timeline.Notices)
+	}
+}
+
+// Docker is not running: the person hears it before anything else, and nothing is stored that looks like a failed design.
+func TestLocal_WhatTheComputerLacksIsSaidFirst_NothingStartsAndNothingIsRecorded(t *testing.T) {
+	fr := &fakeLocalRunner{needs: `{"os":"darwin","needs":[{"code":"docker_stopped","output":"Cannot connect to the Docker daemon"},{"code":"tofu_missing"},{"code":"a_code_of_tomorrow"}]}`}
+	store := localStore(t, fr)
+	broken := core.CanvasDocument{Nodes: []core.CanvasNode{{ID: "d", Type: core.NodeTypeDNS, Label: "DNS"}}} // a design that has a fault of its own
+	err := store.SubmitLocal(context.Background(), "s", server.LocalSubmit{Canvas: broken})
+	var notReady *server.NotReadyError
+	if !errors.As(err, &notReady) || len(notReady.Needs) != 2 {
+		t.Fatalf("err = %v; want what is missing, and nothing about a code nobody has words for", err)
+	}
+	if n := notReady.Needs[0]; n.What != "Docker is not running on this computer." || n.Todo != "Open Docker Desktop, wait until it says it is running, then press Build locally." || n.Details != "Cannot connect to the Docker daemon" {
+		t.Errorf("need = %+v", n)
+	}
+	if n := notReady.Needs[1]; n.Link == nil || n.Details != "" {
+		t.Errorf("need = %+v; want where to get it, and no details when no tool said anything", n)
+	}
+	if v := view(t, store, "s"); v.Timeline.Status != server.RunIdle || v.Active || len(fr.designs) != 0 {
+		t.Errorf("view = %+v, forwarded %d; want nothing started and nothing failed", v, len(fr.designs))
+	}
+	if evs, _ := store.ListRunEvents("s"); len(evs) != 0 {
+		t.Errorf("stored %+v", evs)
+	}
+
+	// Over HTTP: the question alone, and the refusal of a build.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.SetPathValue("id", "s")
+		if r.Method == http.MethodPut {
+			server.PutLocalDesignHandler(store)(w, r)
+			return
+		}
+		server.CheckLocalHandler(store)(w, r)
+	}))
+	defer srv.Close()
+	for _, method := range []string{"POST", "PUT"} {
+		body, _ := json.Marshal(server.LocalSubmit{Canvas: goodDesign()})
+		req, _ := http.NewRequest(method, srv.URL, bytes.NewReader(body))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got struct {
+			Code    string             `json:"error_code"`
+			Message string             `json:"message"`
+			Needs   []server.LocalNeed `json:"needs"`
+		}
+		json.NewDecoder(resp.Body).Decode(&got)
+		resp.Body.Close()
+		want := map[string]int{"POST": 200, "PUT": 409}[method]
+		if resp.StatusCode != want || len(got.Needs) != 2 {
+			t.Errorf("%s = %d %+v", method, resp.StatusCode, got)
+		}
+		if method == "PUT" && (got.Code != "computer_not_ready" || !strings.HasPrefix(got.Message, "Docker is not running on this computer.")) {
+			t.Errorf("refusal = %+v", got)
+		}
+	}
+
+	// Docker is started, and the same press builds.
+	fr.mu.Lock()
+	fr.needs = `{"os":"darwin","needs":[]}`
+	fr.mu.Unlock()
+	if err := store.SubmitLocal(context.Background(), "s", server.LocalSubmit{Canvas: goodDesign()}); err != nil || len(fr.designs) != 1 {
+		t.Errorf("after it was put right: %v, forwarded %d", err, len(fr.designs))
+	}
+}
+
+func TestLocal_TheCheckAsksForWhatThisDesignAndThisSettingNeed(t *testing.T) {
+	fr := &fakeLocalRunner{needs: `{"os":"linux","needs":[{"code":"docker_stopped","forApps":true}]}`}
+	store := localStore(t, fr)
+	if _, err := store.SetFlociSettings(server.FlociSettings{Mode: server.FlociExternal, Endpoint: "http://10.0.0.5:4566"}); err != nil {
+		t.Fatal(err)
+	}
+	d := goodDesign()
+	d.Nodes[0].AppLink = &core.CanvasAppLink{Source: core.CanvasAppSource{Kind: "local", Path: "/x"}, Dockerfile: "Dockerfile"}
+	got := store.LocalNeeds(context.Background(), d)
+	if fr.asked[0]["apps"] != true || fr.asked[0]["externalEndpoint"] != "http://10.0.0.5:4566" {
+		t.Errorf("asked %v", fr.asked)
+	}
+	if len(got) != 1 || got[0].What != "Docker is not running on this computer. The app that is linked to a service needs it." || strings.Contains(got[0].Todo, "Docker Desktop") {
+		t.Errorf("needs = %+v; want why Docker is needed at all, and nothing about an app this system does not have", got)
+	}
+	store.LocalNeeds(context.Background(), goodDesign())
+	if fr.asked[1]["apps"] != false {
+		t.Errorf("asked %v", fr.asked[1])
+	}
+}
+
+func TestLocal_WithoutARunnerThatIsWhatIsMissing(t *testing.T) {
+	store := localStore(t, nil)
+	if got := store.LocalNeeds(context.Background(), goodDesign()); len(got) != 1 || got[0].Code != "runner_unavailable" {
+		t.Errorf("no runner: %+v", got)
+	}
+	gone := httptest.NewServer(http.NotFoundHandler())
+	store.AttachRunner(gone.URL)
+	if got := store.LocalNeeds(context.Background(), goodDesign()); got == nil || len(got) != 0 {
+		t.Errorf("a runner that does not know the question: %+v; want the build to go on", got)
+	}
+	gone.Close()
+	if got := store.LocalNeeds(context.Background(), goodDesign()); len(got) != 1 || got[0].Code != "runner_unavailable" {
+		t.Errorf("a runner that is gone: %+v", got)
+	}
+}
+
+// After a build that ended without an environment nothing is rebuilt behind the person's back.
+func TestLocal_AFailedBuildWithoutAnEnvironmentIsNotActive(t *testing.T) {
+	fr := &fakeLocalRunner{}
+	store := localStore(t, fr)
+	if err := store.SubmitLocal(context.Background(), "s", server.LocalSubmit{Canvas: goodDesign()}); err != nil {
+		t.Fatal(err)
+	}
+	if !view(t, store, "s").Active {
+		t.Error("a build that was accepted is active")
+	}
+	fr.push(server.LabEvent{Generation: 1, Phase: "preflight", Step: "start_aws", StepStatus: "running", Message: "x"},
+		server.LabEvent{Generation: 1, Phase: "failed", Message: "x", Error: &server.LabEventError{Code: "docker_stopped", Detail: "x"}})
+	waitFor(t, "the failure", func() bool { return view(t, store, "s").Timeline.Status == server.RunFailed })
+	if view(t, store, "s").Active {
+		t.Error("nothing runs and nothing is being built, so there is nothing to keep up to date")
+	}
+}
+
+// Preflight was started again, and so was its runner. Whoever opens the project hears that the environment is gone, without
+// having to press anything.
+func TestLocal_AfterBothWereStartedAgain_OpeningTheProjectFindsOutThatTheEnvironmentIsGone(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s.db")
+	fr := &fakeLocalRunner{}
+	runner := fr.serve(t).URL
+	open := func() *server.Store {
+		store, err := server.OpenStore(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		store.AttachRunner(runner)
+		return store
+	}
+	store := open()
+	if err := store.SubmitLocal(context.Background(), "s", server.LocalSubmit{Canvas: goodDesign()}); err != nil {
+		t.Fatal(err)
+	}
+	fr.push(server.LabEvent{Generation: 1, Phase: "ready", Message: "ready"})
+	waitFor(t, "ready", func() bool { return view(t, store, "s").Timeline.Status == server.RunReady })
+	store.Close()
+	fr.mu.Lock()
+	fr.events, fr.gone = nil, true
+	fr.mu.Unlock()
+
+	store = open()
+	defer store.Close()
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /sessions/{id}/local", server.GetLocalHandler(store))
+	mux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/sessions/s/local", nil))
+	waitFor(t, "the environment to be gone", func() bool { v := view(t, store, "s"); return !v.Timeline.HasEnvironment && !v.Active })
+}
+
+func TestGateLocalDesign_AnEmptyDrawing(t *testing.T) {
+	problems, _, err := server.GateLocalDesign(core.CanvasDocument{})
+	if err != nil || len(problems) != 1 || !strings.HasPrefix(problems[0].Text, "The drawing is empty.") {
+		t.Errorf("problems %+v, %v", problems, err)
+	}
 }

@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,6 +24,8 @@ type mgrRunner struct {
 	applies int
 	// apply is called with the 1-based apply number; it may block until ctx is done.
 	apply func(ctx context.Context, n int, stdout io.Writer) error
+	// destroy, when set, runs in place of tofu destroy; it may block.
+	destroy func()
 }
 
 func (r *mgrRunner) Run(ctx context.Context, _ string, _ []string, stdout io.Writer, name string, args ...string) error {
@@ -33,7 +36,7 @@ func (r *mgrRunner) Run(ctx context.Context, _ string, _ []string, stdout io.Wri
 		r.applies++
 		n = r.applies
 	}
-	apply := r.apply
+	apply, destroy := r.apply, r.destroy
 	r.mu.Unlock()
 	if name != "tofu" {
 		return nil
@@ -46,6 +49,10 @@ func (r *mgrRunner) Run(ctx context.Context, _ string, _ []string, stdout io.Wri
 			return apply(ctx, n, stdout)
 		}
 		io.WriteString(stdout, applyOK)
+	case "destroy":
+		if destroy != nil {
+			destroy()
+		}
 	case "output":
 		io.WriteString(stdout, `{"bucket":{"value":"assets"}}`)
 	}
@@ -204,6 +211,7 @@ func TestManager_KeepsPreviousUntilSwap(t *testing.T) {
 	if h.m.Current() == first {
 		t.Error("Current() did not move to the new environment after the swap")
 	}
+	h.waitFor(PhaseTornDown, 1)
 	if rm := h.r.removed(); len(rm) != 1 || rm[0] != ContainerName("run-1") {
 		t.Errorf("removed = %v, want exactly the old environment %s", rm, ContainerName("run-1"))
 	}
@@ -218,6 +226,36 @@ func TestManager_KeepsPreviousUntilSwap(t *testing.T) {
 	}
 	if sw == 0 || rdy < sw {
 		t.Errorf("swapping must precede ready; phases %v", h.phases())
+	}
+}
+
+// Removing the old environment can take a while. The new one is ready before that, a change that comes
+// meanwhile is built afterwards, and Close still waits until everything is gone.
+func TestManager_ReadyDoesNotWaitForTheOldEnvironmentToGo(t *testing.T) {
+	h := newMgr(t)
+	h.m.Submit(h.design())
+	h.waitFor(PhaseReady, 1)
+	removing, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	h.r.mu.Lock()
+	h.r.destroy = func() { once.Do(func() { close(removing); <-release }) }
+	h.r.mu.Unlock()
+	h.m.Submit(h.design())
+	<-removing
+	if !h.has(PhaseReady, 2) || h.has(PhaseTornDown, 1) {
+		t.Fatalf("phases = %v; want the new environment ready while the old one is still being removed", h.phases())
+	}
+	h.m.Submit(h.design())
+	if n := h.r.count("docker", "run"); n != 2 {
+		t.Errorf("%d builds; the third must wait", n)
+	}
+	close(release)
+	h.waitFor(PhaseReady, 3)
+	if err := h.m.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if rm := h.r.removed(); len(rm) != 3 {
+		t.Errorf("removed = %v; want all three environments", rm)
 	}
 }
 
@@ -290,6 +328,10 @@ func TestManager_CancelStopsAndCleansUp(t *testing.T) {
 	if !h.has(PhaseCancelling, 2) || !h.has(PhaseCancelled, 2) {
 		t.Errorf("cancel events missing; phases %v", h.phases())
 	}
+	// Said at once, so that the error of the tofu that was cut off is not taken for a failure.
+	if p := h.phases(); slices.Index(p, PhaseCancelling) > slices.Index(p, PhaseFailed) || p[len(p)-1] != PhaseCancelled {
+		t.Errorf("phases = %v; want cancelling before what it cuts off, and cancelled last", p)
+	}
 	if h.m.Current() != first {
 		t.Error("cancel replaced the last good environment")
 	}
@@ -301,6 +343,26 @@ func TestManager_CancelStopsAndCleansUp(t *testing.T) {
 	time.Sleep(120 * time.Millisecond)
 	if n := h.r.count("docker", "run"); n != 2 {
 		t.Errorf("builds = %d after cancel, want 2", n)
+	}
+}
+
+// A Cancel that comes when the build has already failed and is being cleaned up still ends the stream.
+func TestManager_ACancelThatComesTooLateDoesNotLeaveItCancelling(t *testing.T) {
+	h := newMgr(t)
+	inCleanup, release := make(chan struct{}), make(chan struct{})
+	h.r.apply = func(context.Context, int, io.Writer) error { return errors.New("exit status 1") }
+	h.r.destroy = func() { close(inCleanup); <-release }
+	h.m.Submit(h.design())
+	<-inCleanup
+	done := make(chan error)
+	go func() { done <- h.m.Cancel(context.Background()) }()
+	h.waitFor(PhaseCancelling, 1)
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if p := h.phases(); p[len(p)-1] != PhaseCancelled {
+		t.Errorf("phases = %v; the last one must not be cancelling", p)
 	}
 }
 
@@ -609,6 +671,7 @@ func TestManager_Stage_RunsAfterApply_EventsJoinTheStream_AndIsRetiredAtSwapAndC
 
 	h.m.Submit(h.stagedDesign(st))
 	h.waitFor(PhaseReady, 2)
+	h.waitFor(PhaseTornDown, 1)
 	if got := st.stopped(); len(got) != 1 || got[0] != 1 {
 		t.Errorf("stopped generations = %v; want generation 1's apps stopped when generation 2 took over", got)
 	}
@@ -631,6 +694,9 @@ func TestManager_Stage_AFailingStageFailsTheBuild_KeepsThePreviousEnvironment_An
 	h.waitFor(PhaseKeptPrevious, 2)
 	if h.m.Current() != first {
 		t.Error("a build whose stage failed replaced the previous environment")
+	}
+	if !h.has(PhaseFailed, 2) {
+		t.Errorf("phases = %v; a stage that stops without a word still has to be reported as failed", h.phases())
 	}
 	if got := st.stopped(); len(got) != 1 || got[0] != 2 {
 		t.Errorf("stopped = %v; want only the failed generation's apps stopped (the previous ones keep running)", got)
@@ -657,5 +723,72 @@ func TestManager_Stage_CancelWhileTheStageRunsStopsItAndCleansUp(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(h.r.removed(), ","), ContainerName("run-1")) {
 		t.Error("the cancelled build's Floci was not removed")
+	}
+}
+
+// earlyStage is a Stage that has something to do while the infrastructure is being created.
+type earlyStage struct {
+	fakeStage
+	began, ended chan struct{}
+}
+
+func (e *earlyStage) Prepare(ctx context.Context) func() {
+	close(e.began)
+	go func() { <-ctx.Done(); close(e.ended) }()
+	return func() { <-e.ended }
+}
+
+// The early work starts once the guard has passed, while the apply runs, and ends with a build that fails.
+func TestManager_Stage_PreparesDuringTheApply_AndStopsWithAFailedBuild(t *testing.T) {
+	h := newMgr(t)
+	st := &earlyStage{began: make(chan struct{}), ended: make(chan struct{})}
+	h.r.apply = func(context.Context, int, io.Writer) error {
+		select {
+		case <-st.began:
+		case <-time.After(5 * time.Second):
+			t.Error("nothing was prepared while the apply ran")
+		}
+		return errors.New("exit status 1")
+	}
+	h.m.Submit(h.stagedDesign(st))
+	h.waitFor(PhaseTornDown, 1)
+	select {
+	case <-st.ended:
+	default:
+		t.Error("the early work outlived the build that failed")
+	}
+	if st.runs != 0 {
+		t.Error("the stage ran although the apply failed")
+	}
+}
+
+// The early work can reach the network, so a build that the guard refuses never starts it.
+func TestManager_Stage_PreparesNothingWhenTheGuardRefuses(t *testing.T) {
+	h := newMgr(t)
+	h.m.NewLab = func(runID string, emit func(Event)) *Lab {
+		l := NewLab(runID, emit)
+		l.Runner, l.Port, l.StartTimeout = h.r, fakeFloci(t, "9.9.9", FlociAccount), 5*time.Second
+		return l
+	}
+	st := &earlyStage{began: make(chan struct{}), ended: make(chan struct{})}
+	h.m.Submit(h.stagedDesign(st))
+	h.waitFor(PhaseTornDown, 1)
+	select {
+	case <-st.began:
+		t.Error("the early work began although the guard refused")
+	default:
+	}
+}
+
+// The first build was asked for with a press of a button: it does not wait for more edits.
+func TestManager_TheFirstBuildDoesNotWaitForAPause(t *testing.T) {
+	h := newMgr(t)
+	h.m.Debounce = time.Hour
+	h.m.Submit(h.design())
+	h.waitFor(PhaseReady, 1)
+	h.m.Submit(h.design())
+	time.Sleep(3 * firstDelay)
+	if n := h.r.count("docker", "run"); n != 1 {
+		t.Errorf("%d builds; an edit of a running environment waits for the pause", n)
 	}
 }

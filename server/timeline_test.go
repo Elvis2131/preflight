@@ -3,6 +3,7 @@ package server_test
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -106,12 +107,12 @@ func TestTimeline_AFinishedRun_EveryStepHasItsStatusAndRealDurations(t *testing.
 			t.Errorf("box n-%s = %+v, want ready", id, n)
 		}
 	}
-	// Per-resource lines are in the step's detail, with the time each took.
+	// Per-resource lines are in the step's detail, with the service each is about and the time it took.
 	var lines []string
 	for _, l := range step(tl, "create_resources").Detail {
-		lines = append(lines, l.Text)
+		lines = append(lines, l.NodeID+": "+l.Text)
 	}
-	if !strings.Contains(strings.Join(lines, "\n"), "Created aws_x.b (1.0s)") {
+	if !strings.Contains(strings.Join(lines, "\n"), "n-b: Created (1.0s)") {
 		t.Errorf("detail = %v; want per-resource lines with their times", lines)
 	}
 }
@@ -147,7 +148,7 @@ func TestTimeline_MidRun_ShowsProgressAndBoxStatesAsTheyHappen(t *testing.T) {
 	}
 }
 
-func TestTimeline_AFailure_CarriesBuiltInText_AIIsSeparateAndAttachesLater_RawAlwaysThere(t *testing.T) {
+func TestTimeline_AFailure_HasItsSentence_AIIsSeparateAndAttachesLater_RawAlwaysThere(t *testing.T) {
 	s := newStream()
 	s.check(0, "passed")
 	s.lab(10, server.LabEvent{Generation: 1, Phase: "applying", Step: "create_resources", StepStatus: "running", Message: "Applying"})
@@ -156,7 +157,7 @@ func TestTimeline_AFailure_CarriesBuiltInText_AIIsSeparateAndAttachesLater_RawAl
 	s.lab(10, server.LabEvent{Generation: 1, Phase: "failed", Message: "Apply failed",
 		Error: &server.LabEventError{Code: "apply_failed", Detail: "x"},
 		BoxErrors: []applyerr.BoxError{
-			{NodeID: "n-sn", Address: "aws_subnet.sn", Class: applyerr.ClassCIDROverlap, Explanation: "This network range overlaps another range.", Raw: "InvalidSubnet.Conflict: overlap"},
+			{NodeID: "n-sn", Address: "aws_subnet.sn", Class: applyerr.ClassCIDROverlap, Explanation: "This network range overlaps another range. Give it its own.", Raw: "InvalidSubnet.Conflict: overlap"},
 			{NodeID: "n-nat", Address: "aws_nat_gateway.nat", Class: applyerr.ClassUnknown, Raw: "InvalidAllocationID.NotFound: the allocation ID does not exist"},
 		}})
 	tl := server.ProjectTimeline(s.evs, nil)
@@ -165,11 +166,12 @@ func TestTimeline_AFailure_CarriesBuiltInText_AIIsSeparateAndAttachesLater_RawAl
 		t.Fatalf("status %s step %s failures %d", tl.Status, cr.Status, len(cr.Failures))
 	}
 	known, unknown := cr.Failures[0], cr.Failures[1]
-	if known.Explanation != "This network range overlaps another range." || known.AIPending || known.AI != nil || known.Raw == "" {
+	if known.Explanation != "This network range overlaps another range." || known.Fix != "Give it its own." || known.AIPending || known.AI != nil || known.Raw == "" {
 		t.Errorf("known failure = %+v; want the built-in text, no AI, and the raw error", known)
 	}
-	if unknown.Explanation != "" || !unknown.AIPending || unknown.Raw != "InvalidAllocationID.NotFound: the allocation ID does not exist" {
-		t.Errorf("unknown failure = %+v; want no built-in text, AI pending, raw kept", unknown)
+	general := unknown.Explanation
+	if general == "" || unknown.Fix == "" || !unknown.AIPending || unknown.Raw != "InvalidAllocationID.NotFound: the allocation ID does not exist" {
+		t.Errorf("unknown failure = %+v; want a general sentence, AI pending, raw kept", unknown)
 	}
 	if n := tl.Nodes["n-sn"]; n.State != "failed" || n.Failure == nil || n.Failure.NodeID != "n-sn" {
 		t.Errorf("box n-sn = %+v; want failed with its failure pinned", n)
@@ -184,7 +186,7 @@ func TestTimeline_AFailure_CarriesBuiltInText_AIIsSeparateAndAttachesLater_RawAl
 	if unknown.AI == nil || unknown.AIPending || !strings.Contains(unknown.AI.Label, "AI-written") || unknown.AI.Applied {
 		t.Errorf("after the AI event: %+v", unknown)
 	}
-	if unknown.Raw == "" || unknown.Explanation != "" {
+	if unknown.Raw == "" || unknown.Explanation != general {
 		t.Errorf("the AI text changed the raw or built-in text: %+v", unknown)
 	}
 	if n := tl.Nodes["n-nat"]; n.Failure == nil || n.Failure.AI == nil {
@@ -239,16 +241,22 @@ func TestTimeline_TheStaticGate_FailsTheCheckStepAndBuildsNothing(t *testing.T) 
 	s.check(5, "failed", "invalid placement: a subnet sits outside its VPC", "invalid route")
 	tl := server.ProjectTimeline(s.evs, nil)
 	ck := step(tl, "check_design")
-	if tl.Status != server.RunFailed || ck.Status != "failed" || len(ck.Failures) != 1 || !strings.Contains(ck.Failures[0].Raw, "invalid placement") {
-		t.Fatalf("run %s check %+v", tl.Status, ck)
+	if tl.Status != server.RunFailed || ck.Status != "failed" || len(ck.Failures) != 2 || len(tl.Notices) != 0 {
+		t.Fatalf("run %s notices %v check %+v; want one failure for each reason, and nothing about an environment that never was", tl.Status, tl.Notices, ck)
 	}
-	if ck.Failures[0].Explanation == "" || ck.Failures[0].Fix == "" {
-		t.Error("the gate failure has no plain-language text")
+	if f := ck.Failures[0]; f.Explanation != "Invalid placement: a subnet sits outside its VPC." || f.Next != server.NextDesign || f.Raw != "" {
+		t.Errorf("failure = %+v; want the reason itself, once", f)
 	}
 	for _, id := range []string{"prepare_infra", "start_aws", "create_resources", "ready"} {
 		if step(tl, id).Status != "waiting" {
 			t.Errorf("step %s = %s after a refused design; want waiting", id, step(tl, id).Status)
 		}
+	}
+	// A stored check that only has the lines of before still names its service.
+	old := newStream()
+	old.check(0, "failed", "placement: [SUBNET-VPC] aws_subnet.a: the range 10.1.0.0/24 lies outside aws_vpc.main")
+	if f := step(server.ProjectTimeline(old.evs, nil), "check_design").Failures[0]; f.NodeID != "aws_subnet.a" || f.Explanation != "The range 10.1.0.0/24 lies outside aws_vpc.main." {
+		t.Errorf("an old violation = %+v", f)
 	}
 	// Fixing the design replaces the failure.
 	s.check(10, "running")
@@ -392,7 +400,8 @@ func TestTimeline_AStopMarkerEndsTheEnvironment_AndLaterEventsStartFresh(t *test
 		{Seq: 3, At: at.Add(3 * time.Second), Source: "p1", Stop: &server.StopEvent{}},
 	}
 	tl := server.ProjectTimeline(events, nil)
-	if tl.Status != server.RunStopped || tl.HasEnvironment || len(tl.Nodes) != 0 || len(tl.Notices) != 1 {
+	// The status says that it was stopped; a notice would say it again.
+	if tl.Status != server.RunStopped || tl.HasEnvironment || len(tl.Nodes) != 0 || len(tl.Notices) != 0 {
 		t.Fatalf("after stop: %+v", tl)
 	}
 	events = append(events, ev(4, &server.LabEvent{Generation: 1, Phase: "applying", Step: "create_resources", StepStatus: "running", NodeID: "b", Message: "y"}))
@@ -400,8 +409,282 @@ func TestTimeline_AStopMarkerEndsTheEnvironment_AndLaterEventsStartFresh(t *test
 	if tl.Status != server.RunRunning || tl.Nodes["a"].State != "" {
 		t.Errorf("a new environment after a stop must not inherit the old one: %+v", tl)
 	}
+	events[2].Stop = &server.StopEvent{Lost: true}
+	if tl = server.ProjectTimeline(events[1:3], nil); len(tl.Notices) != 1 || !strings.Contains(tl.Notices[0], "is gone") {
+		t.Errorf("an environment that was lost: %v", tl.Notices)
+	}
+	if tl = server.ProjectTimeline(events[2:3], nil); len(tl.Notices) != 0 {
+		t.Errorf("there was no environment to lose: %v", tl.Notices)
+	}
 	events[2].Stop = &server.StopEvent{Error: "docker said no"}
-	if tl = server.ProjectTimeline(events[:3], nil); len(tl.Notices) != 1 || !strings.Contains(tl.Notices[0], "docker said no") {
+	if tl = server.ProjectTimeline(events[:3], nil); len(tl.Notices) != 1 || !strings.Contains(tl.Notices[0], "Docker said no") {
 		t.Errorf("a failed cleanup must be said, not hidden: %v", tl.Notices)
+	}
+}
+
+// A part the local AWS cannot create yet is named, and does not turn the build into a failure. It never shows as running.
+func TestTimeline_APartThatIsLeftOutIsNamedAndTheBuildIsReady(t *testing.T) {
+	s := newStream()
+	s.check(0, "passed")
+	s.lab(10, server.LabEvent{Generation: 1, Phase: "applying", Step: "create_resources", StepStatus: "running", Message: "Applying the bundle to Floci"})
+	for _, n := range []string{"db", "front", "queue"} {
+		s.lab(5, server.LabEvent{Generation: 1, Phase: "planned", Step: "create_resources", NodeID: n, Resource: "aws_x." + n, Total: 3, Message: "Will create"})
+	}
+	for _, n := range []string{"front", "queue"} {
+		s.lab(5, server.LabEvent{Generation: 1, Phase: "applying", NodeID: n, Resource: "aws_x." + n, Message: "Created aws_x." + n, Total: 3, Done: 1})
+	}
+	const db, front = "Orders is not in the local environment. The local AWS did not create it.", "Front is in the local environment without its listener. The local AWS did not create it."
+	s.lab(5, server.LabEvent{Generation: 1, Phase: "left_out", NodeID: "db", Resource: "aws_x.db", Message: db, Error: &server.LabEventError{Code: "left_out", Detail: "InvalidAction"}})
+	s.lab(5, server.LabEvent{Generation: 1, Phase: "left_out", NodeID: "front", Resource: "aws_x.front", Message: front, Error: &server.LabEventError{Code: "partly"}})
+	s.lab(5, server.LabEvent{Generation: 1, Phase: "applied", Step: "create_resources", StepStatus: "done", Message: "Applied"})
+	s.lab(5, server.LabEvent{Generation: 1, Phase: "ready", Message: "Environment ready"})
+
+	tl := server.ProjectTimeline(s.evs, nil)
+	if tl.Status != server.RunReady || !tl.HasEnvironment {
+		t.Fatalf("status = %s", tl.Status)
+	}
+	if n := tl.Nodes["db"]; n.State != server.NodeLeftOut || n.Message != db {
+		t.Errorf("the database shows as %+v", n)
+	}
+	if n := tl.Nodes["front"]; n.State != server.NodePartly || n.Message != front {
+		t.Errorf("the load balancer shows as %+v", n)
+	}
+	if n := tl.Nodes["queue"]; n.State != "ready" {
+		t.Errorf("the queue shows as %+v", n)
+	}
+	if len(tl.Notices) != 1 || !strings.Contains(tl.Notices[0], "does not mean that something is wrong with your design") { // each part says its own sentence, once
+		t.Errorf("notices = %q", tl.Notices)
+	}
+	for _, st := range tl.Steps {
+		if len(st.Failures) != 0 || st.Status == server.StepFailed {
+			t.Errorf("step %s has a failure: %+v", st.ID, st)
+		}
+		if st.ID == "create_resources" && !strings.Contains(fmt.Sprint(st.Detail), "InvalidAction") {
+			t.Errorf("the answer of the local AWS is not in the details: %+v", st.Detail)
+		}
+	}
+}
+
+// ---- the environment explains itself ----
+
+func TestTimeline_MissingInputs_OneFailureForEachService_VariablesOnlyInTheDetails(t *testing.T) {
+	s := newStream()
+	s.check(0, "passed")
+	s.lab(10, server.LabEvent{Generation: 1, Phase: "preflight", Step: "prepare_infra", StepStatus: "running", Message: "x"})
+	s.lab(10, server.LabEvent{Generation: 1, Phase: "failed", NodeID: "role", Message: "The local build needs values Preflight cannot supply",
+		Error: &server.LabEventError{Code: "inputs_missing", Detail: "No local value for required input(s): a, b"},
+		Missing: []server.LabMissingInput{
+			{Variable: "aws_iam_role_r_assume_role_policy", Address: "aws_iam_role.r", NodeID: "role", Argument: "assume_role_policy"},
+			{Variable: "aws_security_group_web_vpc_id", Address: "aws_security_group.web", NodeID: "web", Argument: "vpc_id"},
+			{Variable: "aws_security_group_web_who_knows", Address: "aws_security_group.web", NodeID: "web", Argument: "who_knows"},
+		}})
+	tl := server.ProjectTimeline(s.evs, nil)
+	fs := step(tl, "prepare_infra").Failures
+	if len(fs) != 2 || fs[0].NodeID != "role" || fs[1].NodeID != "web" {
+		t.Fatalf("failures = %+v; want one for the role and one for the group", fs)
+	}
+	if want := "Preflight could not tell which VPC it belongs to. It needs a value that the design does not have."; fs[1].Explanation != want {
+		t.Errorf("explanation = %q, want %q", fs[1].Explanation, want)
+	}
+	for _, f := range fs {
+		if strings.Contains(f.Explanation+f.Fix, "_") || f.Fix == "" || f.Next != server.NextDesign {
+			t.Errorf("failure = %+v; want plain words and what to do", f)
+		}
+	}
+	if fs[1].Raw != "aws_security_group_web_vpc_id\naws_security_group_web_who_knows" {
+		t.Errorf("details = %q", fs[1].Raw)
+	}
+	if tl.Nodes["web"].State != "failed" || tl.Nodes["role"].State != "failed" {
+		t.Errorf("boxes = %+v", tl.Nodes)
+	}
+}
+
+// Every code the runner can report, with what a person reads. Nothing here is a word of the tools.
+func TestTimeline_EveryCodeHasASentenceAndWhatToDo(t *testing.T) {
+	codes := []string{"static_check_failed", "guard_refused", "floci_unavailable", "init_failed", "tofu_missing", "tofu_broken", "inputs_missing", "apply_failed",
+		"destroy_failed", "internal", "image_download_failed", "disk_full", "docker_disk_full", "docker_unclear", "docker_missing", "docker_stopped", "docker_refused", "docker_no_answer", "server_silent",
+		"invalid_link", "source_missing", "token_missing", "clone_failed", "path_escape", "dockerfile_missing", "docker_unavailable", "build_failed", "start_failed", "a_code_of_tomorrow"}
+	for _, code := range codes {
+		for _, kind := range []string{"", "managed", "server", "identity", "endpoint", "credentials", "bundle"} {
+			s := newStream()
+			s.lab(1, server.LabEvent{Generation: 1, Phase: "preflight", Step: "start_aws", StepStatus: "running", Message: "x"})
+			s.lab(1, server.LabEvent{Generation: 1, Phase: "failed", Message: "m", Error: &server.LabEventError{Code: code, Kind: kind, Detail: "our own line", Output: "the tool's text"}})
+			f := step(server.ProjectTimeline(s.evs, nil), "start_aws").Failures[0]
+			if f.Explanation == "" || f.Fix == "" || f.Next == "" || f.Raw != "the tool's text" {
+				t.Errorf("%s %s = %+v; want a sentence, what to do, what helps next, and the tool's own text as the details", code, kind, f)
+			}
+			for _, word := range []string{"_", "STS", "stderr", "exit status", "runner's", "raw", "resource"} {
+				if strings.Contains(f.Explanation+f.Fix, word) {
+					t.Errorf("%s: %q %q has %q in it", code, f.Explanation, f.Fix, word)
+				}
+			}
+		}
+	}
+}
+
+// What a tool did not say is not invented, and Preflight's own line is not shown as the tool's text when it only repeats the sentence.
+func TestTimeline_DetailsAreTheToolsText_OrNothing(t *testing.T) {
+	app := func(code, detail string) server.StepFailure {
+		s := newStream()
+		s.lab(1, server.LabEvent{Generation: 1, Phase: "app_building", Step: "build_apps", StepStatus: "running", NodeID: "app", Message: "x"})
+		s.lab(1, server.LabEvent{Generation: 1, Phase: "app_failed", Step: "build_apps", NodeID: "app", Message: "API: build failed", Error: &server.LabEventError{Code: code, Detail: detail}})
+		st := step(server.ProjectTimeline(s.evs, nil), "build_apps")
+		for _, l := range st.Detail {
+			if l.Kind == "error" {
+				t.Errorf("%s: the line %q says the failure a second time", code, l.Text)
+			}
+		}
+		return st.Failures[0]
+	}
+	if f := app("source_missing", "the folder does not exist: /home/me/app"); f.Explanation != "The folder does not exist: /home/me/app." || f.Raw != "" {
+		t.Errorf("source_missing = %+v; want the folder in the sentence, and no details", f)
+	}
+	if f := app("build_failed", "docker build did not succeed; the build log is on the box"); f.Raw != "" || f.Explanation != "Docker could not build the app." {
+		t.Errorf("build_failed = %+v", f)
+	}
+}
+
+func TestTimeline_AFailureWhileCleaningUpIsNotASecondFailure(t *testing.T) {
+	run := func(kind string) server.Timeline {
+		s := newStream()
+		s.lab(1, server.LabEvent{Generation: 1, Phase: "applying", Step: "create_resources", StepStatus: "running", Message: "x"})
+		s.lab(1, server.LabEvent{Generation: 1, Phase: "failed", Message: "Apply failed", Error: &server.LabEventError{Code: "apply_failed", Detail: "d"}})
+		s.lab(1, server.LabEvent{Generation: 1, Phase: "tearing_down", Message: "x"})
+		s.lab(1, server.LabEvent{Generation: 1, Phase: "failed", Message: "destroy", Error: &server.LabEventError{Code: "destroy_failed", Kind: kind, Detail: "d"}})
+		s.lab(1, server.LabEvent{Generation: 1, Phase: "torn_down", Message: "x"})
+		return server.ProjectTimeline(s.evs, nil)
+	}
+	if tl := run("managed"); len(step(tl, "create_resources").Failures) != 1 || len(tl.Notices) != 0 {
+		t.Errorf("our own container is gone with everything in it: %+v", tl)
+	}
+	if tl := run("server"); len(step(tl, "create_resources").Failures) != 1 || len(tl.Notices) != 1 || !strings.Contains(tl.Notices[0], "may still be on your Floci server") {
+		t.Errorf("on a shared server something can stay: %+v", tl.Notices)
+	}
+}
+
+// The environment before this one is removed around the time the new one is ready. That says nothing about
+// the new one: its steps, their times and its boxes stay.
+func TestTimeline_RetiringThePreviousEnvironmentIsNotANewAttempt(t *testing.T) {
+	retire := func(s *stream) {
+		s.lab(1, server.LabEvent{Generation: 1, Phase: "tearing_down", Message: "x"})
+		s.lab(1, server.LabEvent{Generation: 1, Phase: "failed", Message: "destroy", Error: &server.LabEventError{Code: "destroy_failed", Kind: "managed", Detail: "d"}})
+		s.lab(1, server.LabEvent{Generation: 1, Phase: "torn_down", Message: "x"})
+	}
+	plain, after, before := newStream(), newStream(), newStream()
+	for _, s := range []*stream{plain, after, before} {
+		s.goodRun(1)
+		s.goodRun(2)
+	}
+	retire(after)
+	last := before.evs[len(before.evs)-1] // streams stored earlier have the removal before "ready"
+	before.evs = before.evs[:len(before.evs)-1]
+	retire(before)
+	before.evs = append(before.evs, last)
+	want := server.ProjectTimeline(plain.evs, nil)
+	for name, s := range map[string]*stream{"after ready": after, "before ready": before} {
+		if got := server.ProjectTimeline(s.evs, nil); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s:\n got %+v\nwant %+v", name, got, want)
+		}
+	}
+}
+
+func TestTimeline_BoxesShowOnlyWhatIsThere(t *testing.T) {
+	failed := func(s *stream, gen int) {
+		s.check(1, "passed")
+		s.lab(1, server.LabEvent{Generation: gen, Phase: "applying", Step: "create_resources", StepStatus: "running", Message: "x"})
+		s.lab(1, server.LabEvent{Generation: gen, Phase: "applying", NodeID: "n-a", Resource: "aws_x.a", Message: "Created aws_x.a", Total: 2, Done: 1})
+		s.lab(1, server.LabEvent{Generation: gen, Phase: "failed", Message: "Apply failed", BoxErrors: []applyerr.BoxError{{NodeID: "n-b", Address: "aws_x.b", Class: applyerr.ClassUnknown, Raw: "boom"}}})
+	}
+	s := newStream()
+	failed(s, 1)
+	if tl := server.ProjectTimeline(s.evs, nil); len(tl.Nodes) != 1 || tl.Nodes["n-b"].State != "failed" {
+		t.Errorf("boxes = %+v; what was created went with the environment", tl.Nodes)
+	}
+	s = newStream()
+	s.goodRun(1)
+	failed(s, 2)
+	s.lab(1, server.LabEvent{Generation: 2, Phase: "kept_previous", Message: "kept"})
+	if tl := server.ProjectTimeline(s.evs, nil); tl.Nodes["n-a"].State != "ready" || tl.Nodes["n-c"].State != "ready" || tl.Nodes["n-b"].State != "failed" {
+		t.Errorf("boxes = %+v; want the environment that still runs, and what failed", tl.Nodes)
+	}
+}
+
+func TestTimeline_ACancelledBuildHasNoFailure(t *testing.T) {
+	for name, phases := range map[string][]string{"now": {"cancelling", "failed", "tearing_down", "torn_down", "cancelled"}, "before": {"failed", "cancelling", "tearing_down", "torn_down", "cancelled"}} {
+		s := newStream()
+		s.lab(1, server.LabEvent{Generation: 1, Phase: "applying", Step: "create_resources", StepStatus: "running", Message: "x"})
+		for _, p := range phases {
+			e := server.LabEvent{Generation: 1, Phase: p, Message: p}
+			if p == "failed" {
+				e.Error = &server.LabEventError{Code: "apply_failed", Detail: "signal: killed"}
+			}
+			s.lab(1, e)
+		}
+		tl := server.ProjectTimeline(s.evs, nil)
+		if st := step(tl, "create_resources"); tl.Status != server.RunCancelled || st.Status != "skipped" || len(st.Failures) != 0 || len(tl.Notices) != 0 {
+			t.Errorf("%s: status %s, step %+v, notices %v; a step that was cut off did not fail", name, tl.Status, st, tl.Notices)
+		}
+	}
+	// Cancelling a rebuild that was only waiting leaves what there is.
+	s := newStream()
+	s.goodRun(1)
+	s.lab(1, server.LabEvent{Generation: 1, Phase: "pending", Message: "p"})
+	s.lab(1, server.LabEvent{Generation: 1, Phase: "cancelled", Message: "Pending rebuild cancelled"})
+	if tl := server.ProjectTimeline(s.evs, nil); tl.Status != server.RunReady || tl.PendingChanges {
+		t.Errorf("after cancelling a waiting rebuild: %s pending %v; want the environment as it was", tl.Status, tl.PendingChanges)
+	}
+}
+
+// The runner waits a moment before it builds. The first build shows as running from the start.
+func TestTimeline_AFirstBuildRunsFromTheMomentItIsAccepted(t *testing.T) {
+	s := newStream()
+	s.evs = append(s.evs, server.RunEvent{Seq: 1, At: s.tick(1), Source: "p1", Check: &server.CheckEvent{Status: "passed", NotBuilt: []string{"db"}}})
+	s.lab(1, server.LabEvent{Phase: "pending", Message: "p"})
+	tl := server.ProjectTimeline(s.evs, nil)
+	if tl.Status != server.RunRunning || tl.PendingChanges || step(tl, "check_design").Status != "done" || len(tl.NotBuilt) != 1 {
+		t.Errorf("timeline = %+v; want running, the check done, and what is left out", tl)
+	}
+	s.lab(1, server.LabEvent{Phase: "cancelled", Message: "c"})
+	if tl = server.ProjectTimeline(s.evs, nil); tl.Status != server.RunCancelled {
+		t.Errorf("status = %s; it can be cancelled in that moment as well", tl.Status)
+	}
+}
+
+// Docker was closed while the environment was there. It is not shown as running any more, and the panel says why.
+func TestTimeline_AnEnvironmentThatIsGoneIsNotShownAsRunning(t *testing.T) {
+	const gone = "The local environment is gone, because Docker was stopped or its container was removed. Press Build locally to build it again."
+	s := newStream()
+	s.goodRun(1)
+	s.lab(1, server.LabEvent{Generation: 1, Phase: "lost", Message: "x"})
+	got := server.ProjectTimeline(s.evs, nil)
+	if got.Status != server.RunStopped || got.HasEnvironment || len(got.Nodes) != 0 || !reflect.DeepEqual(got.Notices, []string{gone}) {
+		t.Errorf("status %s, environment %v, boxes %v, notices %q", got.Status, got.HasEnvironment, got.Nodes, got.Notices)
+	}
+	s.goodRun(2)
+	if got = server.ProjectTimeline(s.evs, nil); got.Status != server.RunReady || !got.HasEnvironment || len(got.Notices) != 0 {
+		t.Errorf("the next build: status %s, environment %v, notices %q", got.Status, got.HasEnvironment, got.Notices)
+	}
+
+	// The build that failed keeps its failure, and does not go on to say that the one before it still runs.
+	s = newStream()
+	s.goodRun(1)
+	s.lab(1, server.LabEvent{Generation: 2, Phase: "preflight", Step: "start_aws", StepStatus: "running", Message: "x"})
+	s.lab(1, server.LabEvent{Generation: 2, Phase: "failed", Message: "x", Error: &server.LabEventError{Code: "docker_stopped", Detail: "x"}})
+	s.lab(1, server.LabEvent{Generation: 2, Phase: "kept_previous", Message: "x"})
+	s.lab(1, server.LabEvent{Generation: 2, Phase: "lost", Message: "x"})
+	got = server.ProjectTimeline(s.evs, nil)
+	if got.Status != server.RunFailed || got.HasEnvironment || !reflect.DeepEqual(got.Notices, []string{gone}) || len(step(got, "start_aws").Failures) != 1 {
+		t.Errorf("status %s, environment %v, notices %q, step %+v", got.Status, got.HasEnvironment, got.Notices, step(got, "start_aws"))
+	}
+}
+
+// Docker keeps its images in a disk of its own, so a full one is not a full computer.
+func TestTimeline_ADockerWithoutSpaceIsNotAComputerWithoutSpace(t *testing.T) {
+	s := newStream()
+	s.lab(1, server.LabEvent{Generation: 1, Phase: "preflight", Step: "start_aws", StepStatus: "running", Message: "x"})
+	s.lab(1, server.LabEvent{Generation: 1, Phase: "failed", Message: "x", Error: &server.LabEventError{Code: "docker_disk_full", Detail: "x", Output: "no space left on device"}})
+	f := step(server.ProjectTimeline(s.evs, nil), "start_aws").Failures
+	if len(f) != 1 || f[0].Explanation != "Docker has no disk space left." || f[0].Link == nil || strings.Contains(f[0].Explanation+f[0].Fix, "omputer") {
+		t.Errorf("failures %+v", f)
 	}
 }

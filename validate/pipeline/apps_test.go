@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -165,6 +166,53 @@ func TestAppsStage_BuildsConnectsAndStarts_WiredFromTheRealOutputs(t *testing.T)
 	}
 }
 
+// An image needs nothing of the infrastructure, so it is built while that is being created. What happened is
+// told by Run, in the order of the steps, and nothing is built twice.
+func TestAppsStage_Prepare_BuildsBeforeRun_AndRunTellsIt(t *testing.T) {
+	doc, b := design(t, appDir(t), appDir(t))
+	build, rt := &fake{}, &fake{}
+	s := stage(t, doc, b, build, rt)
+	s.Prepare(context.Background())()
+	if n := build.count("docker", "build"); n != 2 || rt.count("docker", "run") != 0 {
+		t.Fatalf("after Prepare: %d builds, %d containers; want the two images and nothing started", n, rt.count("docker", "run"))
+	}
+	emit, early := collect()
+	if _, err := s.Run(context.Background(), env(), emit); err != nil {
+		t.Fatal(err)
+	}
+	if n := build.count("docker", "build"); n != 2 {
+		t.Errorf("docker builds = %d; want no second build", n)
+	}
+	emit, late := collect()
+	if _, err := stage(t, doc, b, &fake{}, &fake{}).Run(context.Background(), env(), emit); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(*early, *late) {
+		t.Errorf("events differ from a build without Prepare:\n got %+v\nwant %+v", *early, *late)
+	}
+}
+
+// A build that did not work is told by Run as well, on its box.
+func TestAppsStage_Prepare_AFailedBuildFailsRun(t *testing.T) {
+	doc, b := design(t, appDir(t), appDir(t))
+	build := &fake{fn: func(r run, out io.Writer) error { return errors.New("exit status 1") }}
+	s := stage(t, doc, b, build, &fake{})
+	s.Prepare(context.Background())()
+	emit, evs := collect()
+	if _, err := s.Run(context.Background(), env(), emit); err == nil {
+		t.Fatal("Run succeeded")
+	}
+	failed := 0
+	for _, e := range *evs {
+		if e.Phase == locallab.PhaseAppFailed && e.NodeID != "" {
+			failed++
+		}
+	}
+	if failed != 2 {
+		t.Errorf("%d boxes told that they failed; want 2", failed)
+	}
+}
+
 func stepNames(s []locallab.Step) []string {
 	out := make([]string, len(s))
 	for i, x := range s {
@@ -234,6 +282,47 @@ func TestAppsStage_ABrokenBuildIsPinnedToItsBoxWithItsLog_NothingStarts(t *testi
 	if failed == nil || failed.NodeID != "worker" || failed.Error == nil || failed.Error.Code != "build_failed" ||
 		!strings.Contains(strings.Join(failed.LogTail, "\n"), "failed to compute cache key") {
 		t.Fatalf("failed event = %+v; want it pinned to the worker with the log", failed)
+	}
+}
+
+// Docker that went away between the check and the app part is named as that, not as a broken app.
+func TestAppsStage_DockerThatIsGoneIsNamed(t *testing.T) {
+	const gone = "failed to connect to the docker API at unix:///x/docker.sock; check if the path is correct and if the daemon is running: dial unix /x/docker.sock: connect: no such file or directory"
+	for name, runners := range map[string]func() (*fake, *fake){
+		"while building": func() (*fake, *fake) {
+			return &fake{fn: func(_ run, out io.Writer) error {
+				io.WriteString(out, "ERROR: "+gone+"\n")
+				return errors.New("exit status 1")
+			}}, &fake{}
+		},
+		"while starting": func() (*fake, *fake) {
+			return &fake{}, &fake{fn: func(r run, out io.Writer) error {
+				if r.args[0] != "run" {
+					return nil
+				}
+				io.WriteString(out, gone+"\n")
+				return errors.New("exit status 125")
+			}}
+		},
+	} {
+		doc, b := design(t, appDir(t), appDir(t))
+		build, rt := runners()
+		emit, evs := collect()
+		if _, err := stage(t, doc, b, build, rt).Run(context.Background(), env(), emit); err == nil {
+			t.Fatalf("%s: the stage succeeded", name)
+		}
+		n := 0
+		for _, e := range *evs {
+			if e.Phase == locallab.PhaseAppFailed {
+				n++
+				if e.Error == nil || e.Error.Code != locallab.CodeDockerStopped {
+					t.Errorf("%s: error = %+v; want docker_stopped", name, e.Error)
+				}
+			}
+		}
+		if n == 0 {
+			t.Errorf("%s: no app failed", name)
+		}
 	}
 }
 

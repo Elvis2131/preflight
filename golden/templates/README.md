@@ -49,9 +49,10 @@ And the cache of `three-tier-vpc`:
 | Its security group has to let the app in | same page | "your security group must allow access to these ports as needed" |
 | Multi-AZ keeps a copy in another zone | ElastiCache User Guide, `AutoFailover.html` | "When you enable Multi-AZ, ElastiCache distributes your replicas across different Availability Zones and enables automatic failover"; "Multi-AZ requires at least one replica in a different Availability Zone from the primary" |
 
-The Terraform generated from these designs has no listener, target group or permission to invoke the function: the
-canvas does not state them, and the generator does not write them yet. The export says so for each load balancer: it is
-in the list of what is not in the repository, which has to be acknowledged, and in the repository's README.
+The Terraform generated from these designs has a listener, a target group and the permission to invoke the function for
+each load balancer with an arrow to one. The ports are not on the arrow, so what the security groups do not settle is an
+input. A load balancer without an arrow to a target has none of them: the export says so in the list of what is not in the
+repository, which has to be acknowledged, and in the repository's README.
 
 ## Fixtures
 

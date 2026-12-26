@@ -223,11 +223,13 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 	edges = append(edges, routeEdges...)
 	targetEdges, unplacedTargets := buildLBTargetEdges(parsed, byKey, registry)
 	edges = append(edges, targetEdges...)
+	edges = append(edges, buildInstanceProfileEdges(parsed, byKey, registry)...)
 	mergeSecurityGroupRules(nodes, parsed)
 	edges = append(edges, stampUnresolvedInputs(nodes, parsed, byKey, registry, edgeOnly)...)
 	mergeNetworkACLRules(nodes, parsed)
 	markMainRouteTables(nodes, parsed)
 	mergeEKSNodeGroupSizing(nodes, parsed)
+	mergeClusterInstanceSizing(nodes, parsed)
 	mergeIAMPolicies(nodes, parsed)
 
 	annotations, err := parseAnnotations(dir)
@@ -360,6 +362,8 @@ func buildNode(r ParsedResource, mapping providers.ResourceMapping) core.Node {
 	}
 }
 
+const trustPolicyArgument = "assume_role_policy"
+
 // buildTrustPolicy is PC-133's own addition: an aws_iam_role's own real
 // assume_role_policy attribute is a literal JSON document string (Terraform's
 // jsonencode()/heredoc), already captured verbatim in r.Attributes like any other
@@ -367,7 +371,7 @@ func buildNode(r ParsedResource, mapping providers.ResourceMapping) core.Node {
 // opaque raw string. Returns nil for any resource without this attribute (everything
 // except aws_iam_role) — never a guessed or empty policy.
 func buildTrustPolicy(r ParsedResource, prov core.Provenance) *core.PolicyDocument {
-	raw, ok := r.Attributes["assume_role_policy"].(string)
+	raw, ok := r.Attributes[trustPolicyArgument].(string)
 	if !ok || raw == "" {
 		return nil
 	}

@@ -10,9 +10,12 @@ import (
 	"maps"
 	"net/url"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -81,32 +84,51 @@ func parseServices(files fs.FS) (rawServices, error) {
 	if !slices.Contains(names, directoryName) {
 		return raw, fmt.Errorf("services: %s is missing", directoryName)
 	}
-	var problems []error
-	for _, name := range names { // fs.Glob returns sorted names
-		data, err := fs.ReadFile(files, name)
-		if err != nil {
-			return raw, err
+	// Reading the files is nearly all the work of a load, and no file needs another one, so they are read side by side.
+	// What each of them says is put together in the order of their names.
+	records, errs := make([]serviceFile, len(names)), make([]error, len(names))
+	var next atomic.Int64
+	var working sync.WaitGroup
+	for range min(runtime.GOMAXPROCS(0), len(names)) {
+		working.Go(func() {
+			for i := int(next.Add(1)) - 1; i < len(names); i = int(next.Add(1)) - 1 {
+				records[i], errs[i] = raw.read(files, names[i])
+			}
+		})
+	}
+	working.Wait()
+	for i, name := range names { // fs.Glob returns sorted names
+		if records[i].file != "" {
+			raw.files = append(raw.files, records[i])
 		}
-		switch name {
-		case directoryName:
-			err = decodeStrict(data, &raw.directory)
-		case groupsName:
-			var g groupsFile
-			err = decodeStrict(data, &g)
-			raw.groups = g.Groups
-		case addressesName:
-			raw.addresses = &addressesFile{}
-			err = decodeStrict(data, raw.addresses)
-		default:
-			f := serviceFile{file: name}
-			err = decodeStrict(data, &f)
-			raw.files = append(raw.files, f)
-		}
-		if err != nil {
-			problems = append(problems, fmt.Errorf("%s: %w", name, err))
+		if errs[i] != nil {
+			errs[i] = fmt.Errorf("%s: %w", name, errs[i])
 		}
 	}
-	return raw, errors.Join(problems...)
+	return raw, errors.Join(errs...)
+}
+
+// read decodes one file: a shared one into its own place in raw, or the record of a service.
+func (raw *rawServices) read(files fs.FS, name string) (serviceFile, error) {
+	data, err := fs.ReadFile(files, name)
+	if err != nil {
+		return serviceFile{}, err
+	}
+	switch name {
+	case directoryName:
+		return serviceFile{}, decodeStrict(data, &raw.directory)
+	case groupsName:
+		var g groupsFile
+		err := decodeStrict(data, &g)
+		raw.groups = g.Groups
+		return serviceFile{}, err
+	case addressesName:
+		raw.addresses = &addressesFile{}
+		return serviceFile{}, decodeStrict(data, raw.addresses)
+	}
+	f := serviceFile{file: name}
+	err = decodeStrict(data, &f)
+	return f, err
 }
 
 // decodeStrict refuses keys the format does not have and anything after the first document.
@@ -154,7 +176,7 @@ func (b *serviceBuilder) problem(format string, args ...any) {
 
 // prepare reads what every record is checked against: the directory, the groups, and who reviews what.
 func (raw rawServices) prepare() *serviceBuilder {
-	b := &serviceBuilder{docsHost: raw.directory.DocsHost, directory: map[string]directoryIdentity{}, available: map[string]*Availability{}, outside: map[string][]core.ConnectionEvidence{}, groups: map[string]serviceGroup{},
+	b := &serviceBuilder{docsHost: raw.directory.DocsHost, directory: make(map[string]directoryIdentity, len(raw.directory.Identities)), available: make(map[string]*Availability, len(raw.directory.Identities)), outside: map[string][]core.ConnectionEvidence{}, groups: map[string]serviceGroup{},
 		owner: map[string]*serviceFile{}, usedValue: map[string]bool{}, usedGroup: map[string]bool{}, lost: map[core.ConnectionEvidence]bool{}}
 	b.readDirectory(raw.directory)
 	b.readGroups(raw.groups)
@@ -181,7 +203,7 @@ func (b *serviceBuilder) finish(raw rawServices, records []*core.ServiceRecord) 
 		return ServiceData{}, errors.Join(b.problems...)
 	}
 
-	out := ServiceData{Citations: b.citations, Listings: b.listings()}
+	out := ServiceData{Citations: b.citations, Listings: b.listings(), Services: make([]core.CatalogueService, 0, len(raw.directory.Identities))}
 	for _, d := range raw.directory.Identities {
 		s := core.CatalogueService{ID: d.ID, Name: d.Name, Provider: raw.directory.Provider, ProviderName: cmp.Or(raw.directory.ProviderName, raw.directory.Provider), Role: core.ServiceRole(d.Role)}
 		for i := range raw.files {
@@ -1105,6 +1127,16 @@ func (b *serviceBuilder) date(day string) {
 	}
 }
 
+// fewerWords reports whether text has fewer than n words, without making a list of them.
+func fewerWords(text string, n int) bool {
+	for range strings.FieldsSeq(text) {
+		if n--; n <= 0 {
+			return false
+		}
+	}
+	return n > 0
+}
+
 // sources checks and converts the citations of one fact.
 func (b *serviceBuilder) sources(sources []source) []core.ConnectionEvidence {
 	if len(sources) == 0 {
@@ -1116,7 +1148,7 @@ func (b *serviceBuilder) sources(sources []source) []core.ConnectionEvidence {
 		if err != nil || u.Scheme != "https" || u.Host != b.docsHost || u.RawQuery != "" || len(u.Path) < 2 {
 			b.problem("url %q is not a page on %s", s.URL, b.docsHost)
 		}
-		if words := strings.Fields(s.Quote); len(words) < 5 || strings.TrimSpace(s.Quote) != s.Quote ||
+		if fewerWords(s.Quote, 5) || strings.TrimSpace(s.Quote) != s.Quote ||
 			strings.Contains(s.Quote, "...") || strings.Contains(s.Quote, "…") || strings.Contains(s.Quote, "TODO") {
 			b.problem("quote must be one unbroken run of at least five words from the page, got %q", s.Quote)
 		}
@@ -1165,7 +1197,7 @@ func (b *serviceBuilder) checkUnused(raw rawServices) {
 
 // checkTogether looks for facts in different files that contradict each other.
 func (b *serviceBuilder) checkTogether(services []core.CatalogueService) {
-	byID := map[string]core.CatalogueService{}
+	byID := make(map[string]core.CatalogueService, len(services))
 	for _, s := range services {
 		byID[s.ID] = s
 	}

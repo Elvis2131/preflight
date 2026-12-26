@@ -3,6 +3,8 @@ package core_test
 import (
 	"testing"
 
+	"github.com/go-playground/validator/v10"
+
 	"preflight/core"
 )
 
@@ -119,5 +121,26 @@ func TestAssessmentEnvelopeRoundTrip(t *testing.T) {
 	}
 	if err := malformed.Validate(); err == nil {
 		t.Fatal("expected validation error: assessed envelope carrying a Reason")
+	}
+}
+
+// NewProvenance answers the plain cases itself. It must accept and refuse exactly what the tags on the type say.
+func TestNewProvenance_AgreesWithTheValidator(t *testing.T) {
+	kinds := []core.Kind{core.KindStated, core.KindDerived, core.KindAssumed, core.KindLLMReasoned, core.KindObserved, "", "guessed", "Stated", "stated "}
+	for _, kind := range kinds {
+		for _, source := range []string{"", " ", "workload.yaml:regions"} {
+			p := core.Provenance{Kind: kind, Source: source}
+			want := validator.New().StructPartial(p, "Kind", "Source") == nil
+			made := func() (ok bool) {
+				defer func() { ok = recover() == nil }()
+				if got := core.NewProvenance(kind, source); got != p {
+					t.Errorf("%q from %q became %+v", kind, source, got)
+				}
+				return
+			}()
+			if made != want {
+				t.Errorf("%q from %q: made %t, and the tags say %t", kind, source, made, want)
+			}
+		}
 	}
 }

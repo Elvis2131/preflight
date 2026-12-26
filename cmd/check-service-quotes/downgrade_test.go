@@ -187,6 +187,7 @@ const (
 )
 
 func TestDowngrade_AQuoteThatHasGone(t *testing.T) {
+	t.Parallel()
 	root := repository(t)
 	cat, citations := load(t, root)
 	d := newDocs(t, citations)
@@ -238,6 +239,7 @@ func TestDowngrade_AQuoteThatHasGone(t *testing.T) {
 
 // What the directory says about the end of a service is checked like every other quote.
 func TestDowngrade_TheEndOfAService(t *testing.T) {
+	t.Parallel()
 	root := repository(t)
 	_, citations := load(t, root)
 	d, before := newDocs(t, citations), files(t, root)
@@ -263,6 +265,7 @@ func TestDowngrade_TheEndOfAService(t *testing.T) {
 }
 
 func TestDowngrade_AListThatHasChanged(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		old, new string
 		marks    int
@@ -315,6 +318,7 @@ func TestDowngrade_AListThatHasChanged(t *testing.T) {
 
 // A fact with two quotes needs both.
 func TestDowngrade_TheSecondQuoteOfAFact(t *testing.T) {
+	t.Parallel()
 	root := repository(t)
 	cat, citations := load(t, root)
 	const quote = "On the details page for an Amazon SQS queue, you can view the pipes that use that queue as their source."
@@ -335,6 +339,7 @@ func TestDowngrade_TheSecondQuoteOfAFact(t *testing.T) {
 
 // Only a page that was really read can show that something has gone from it.
 func TestDowngrade_APageThatCannotBeReadChangesNothing(t *testing.T) {
+	t.Parallel()
 	root := repository(t)
 	_, citations := load(t, root)
 	before := files(t, root)
@@ -373,6 +378,7 @@ func TestDowngrade_APageThatCannotBeReadChangesNothing(t *testing.T) {
 }
 
 func TestDowngrade_APageThatMoved(t *testing.T) {
+	t.Parallel()
 	root := repository(t)
 	_, citations := load(t, root)
 	page := citation(t, citations, "aws/sqs.yaml", "connection queue_metrics").URL
@@ -392,6 +398,7 @@ func TestDowngrade_APageThatMoved(t *testing.T) {
 
 // A list split in two is found by the words above each part. If those have changed, nobody knows whether the items have.
 func TestDowngrade_TheWordsAboveHalfAList(t *testing.T) {
+	t.Parallel()
 	root := repository(t)
 	cat, citations := load(t, root)
 	const topic, messages, backup = "aws_sns_topic", "aws_service:end-user-messaging-sms", "aws_service:backup"
@@ -419,6 +426,7 @@ func TestDowngrade_TheWordsAboveHalfAList(t *testing.T) {
 }
 
 func TestDowngrade_NotEverythingAtOnce(t *testing.T) {
+	t.Parallel()
 	root := repository(t)
 	_, citations := load(t, root)
 	before := files(t, root)
@@ -436,6 +444,7 @@ func TestDowngrade_NotEverythingAtOnce(t *testing.T) {
 
 // Each site is counted for itself: all of a small one is still less than a tenth of everything.
 func TestDowngrade_NotAWholeSmallSite(t *testing.T) {
+	t.Parallel()
 	var r report
 	for i := range 122 {
 		page := fmt.Sprintf("https://small.example.test/%d", i)
@@ -463,6 +472,7 @@ func TestFetch_AnotherSite(t *testing.T) {
 // What a table lists has no quote of its own in _addresses.yaml. Every such citation can be marked all the same, and
 // what rested on it is then not known: how a call gets there, never whether the two services connect.
 func TestDowngrade_AnEntryOfATableOfAddresses(t *testing.T) {
+	t.Parallel()
 	root := repository(t)
 	cat, citations := load(t, root)
 	d := newDocs(t, citations)

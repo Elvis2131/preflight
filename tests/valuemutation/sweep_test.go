@@ -13,8 +13,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/hashicorp/hcl/v2"
@@ -56,17 +59,22 @@ func traceVerdict(tr core.Trace) string {
 	return "deny"
 }
 
+// mappings is the provider mapping, which no run changes, read once.
+var mappings = sync.OnceValues(awsprovider.Load)
+
 // observe runs ingest and every assessment over dir. insufficient is true when the bundle no longer
 // clears the minimum viable graph (an honest, structured not-assessable response, never a pass).
 func observe(t *testing.T, dir string, workload core.Workload, blind bool) (obs observation, insufficient bool) {
 	t.Helper()
-	reg, err := awsprovider.Load()
+	reg, err := mappings()
 	if err != nil {
-		t.Fatal(err)
+		t.Error(err)
+		return nil, true
 	}
 	res, err := ingest.Ingest(dir, reg, 1)
 	if err != nil {
-		t.Fatalf("ingest %s: %v", dir, err)
+		t.Errorf("ingest %s: %v", dir, err) // not Fatal: the sweeps call this from several goroutines
+		return nil, true
 	}
 	if res.IR == nil {
 		return nil, true
@@ -245,31 +253,34 @@ func raw(s string) hclwrite.Tokens {
 	return hclwrite.Tokens{{Type: hclsyntax.TokenIdent, Bytes: []byte(s)}}
 }
 
-func writeMutated(t *testing.T, srcDir, dstDir string, files map[string]string, tg target, kind, expr string) bool {
+// writeBundle writes a bundle as it is.
+func writeBundle(t *testing.T, dstDir string, files map[string]string) {
 	t.Helper()
 	for name, src := range files {
-		out := src
-		if name == tg.file {
-			f, diags := hclwrite.ParseConfig([]byte(src), name, hcl.InitialPos)
-			if diags.HasErrors() {
-				t.Fatalf("parse %s: %v", name, diags)
-			}
-			body := bodyAt(f, tg.path)
-			if kind == "partial" {
-				orig := strings.TrimSpace(string(body.GetAttribute(tg.attr).Expr().BuildTokens(nil).Bytes()))
-				if strings.Contains(orig, "\n") {
-					return false // multi-line values (documents, objects) are covered by the other kinds
-				}
-				expr = "concat(" + orig + ", var.unreadable_value)"
-			}
-			body.SetAttributeRaw(tg.attr, raw(expr))
-			out = string(f.Bytes())
-		}
-		if err := os.WriteFile(filepath.Join(dstDir, name), []byte(out), 0o644); err != nil {
-			t.Fatal(err)
+		if err := os.WriteFile(filepath.Join(dstDir, name), []byte(src), 0o644); err != nil {
+			t.Error(err)
 		}
 	}
-	return true
+}
+
+// mutated is the text of the target's file with the target changed, or false when this kind does not apply to it.
+func mutated(t *testing.T, files map[string]string, tg target, kind, expr string) (string, bool) {
+	t.Helper()
+	f, diags := hclwrite.ParseConfig([]byte(files[tg.file]), tg.file, hcl.InitialPos)
+	if diags.HasErrors() {
+		t.Errorf("parse %s: %v", tg.file, diags)
+		return "", false
+	}
+	body := bodyAt(f, tg.path)
+	if kind == "partial" {
+		orig := strings.TrimSpace(string(body.GetAttribute(tg.attr).Expr().BuildTokens(nil).Bytes()))
+		if strings.Contains(orig, "\n") {
+			return "", false // multi-line values (documents, objects) are covered by the other kinds
+		}
+		expr = "concat(" + orig + ", var.unreadable_value)"
+	}
+	body.SetAttributeRaw(tg.attr, raw(expr))
+	return string(f.Bytes()), true
 }
 
 func readBundle(t *testing.T, dir string) map[string]string {
@@ -306,31 +317,56 @@ func sweep(t *testing.T, bundle string, workload core.Workload, blind bool, only
 	}
 	sort.Strings(names)
 
-	found = map[string][]string{}
-	scratch := t.TempDir()
+	type mutation struct {
+		target
+		kind string
+	}
+	var todo []mutation
 	for _, name := range names {
 		for _, tg := range enumerate(name, files[name]) {
-			for kind, expr := range kinds {
+			for kind := range kinds {
 				if kind == "json" && !strings.Contains(tg.attr, "policy") {
 					continue // malformed-JSON text only makes sense for a document-valued attribute
 				}
 				if only != nil && !only(tg, kind) {
 					continue
 				}
-				if !writeMutated(t, bundle, scratch, files, tg, kind, expr) {
-					continue
-				}
-				total++
-				got, insufficient := observe(t, scratch, workload, blind)
-				if insufficient {
-					continue // below the minimum viable graph: a structured not-assessable response
-				}
-				if v := violations(base, got); len(v) > 0 {
-					found[tg.label+" ["+kind+"]"] = v
-				}
+				todo = append(todo, mutation{tg, kind})
 			}
 		}
 	}
+
+	// Every worker has a copy of the bundle to itself, in which one file at a time is changed and put back.
+	found = map[string][]string{}
+	var lock sync.Mutex // found and total
+	var next atomic.Int64
+	var working sync.WaitGroup
+	for range min(runtime.GOMAXPROCS(0), len(todo)) {
+		scratch := t.TempDir()
+		writeBundle(t, scratch, files)
+		working.Go(func() {
+			for i := int(next.Add(1)) - 1; i < len(todo); i = int(next.Add(1)) - 1 {
+				m := todo[i]
+				src, ok := mutated(t, files, m.target, m.kind, kinds[m.kind])
+				if !ok {
+					continue
+				}
+				writeBundle(t, scratch, map[string]string{m.file: src})
+				got, insufficient := observe(t, scratch, workload, blind)
+				writeBundle(t, scratch, map[string]string{m.file: files[m.file]})
+				var v []string
+				if !insufficient { // below the minimum viable graph is a structured not-assessable response
+					v = violations(base, got)
+				}
+				lock.Lock()
+				if total++; len(v) > 0 {
+					found[m.label+" ["+m.kind+"]"] = v
+				}
+				lock.Unlock()
+			}
+		})
+	}
+	working.Wait()
 	return found, total
 }
 
@@ -459,10 +495,13 @@ func TestSweep_DeclaredDependenciesBecomeNotAssessable(t *testing.T) {
 				}
 				hit = true
 				for _, kind := range []string{"fn", "ref", "partial"} {
-					scratch := t.TempDir()
-					if !writeMutated(t, bundle, scratch, files, tg, kind, kinds[kind]) {
+					src, ok := mutated(t, files, tg, kind, kinds[kind])
+					if !ok {
 						continue
 					}
+					scratch := t.TempDir()
+					writeBundle(t, scratch, files)
+					writeBundle(t, scratch, map[string]string{tg.file: src})
 					got, insufficient := observe(t, scratch, w, false)
 					if insufficient {
 						t.Fatalf("%s [%s]: bundle became insufficient", d.attr, kind)

@@ -507,26 +507,6 @@ a:focus-visible,
 .local-coverage-badge[data-coverage="real_backend"] { border-color: var(--success-ink); color: var(--success-ink); }
 .local-coverage-badge[data-coverage="not_emulated"] { border-style: dashed; }
 
-/* PC-173: local environment panel */
-.local-run-panel { position: fixed; right: 16px; bottom: 16px; width: min(420px, calc(100vw - 32px)); max-height: 70vh; overflow: auto; z-index: 30;
-  background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; box-shadow: 0 8px 30px rgba(0,0,0,.18); }
-.local-run-panel header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
-.local-run-steps { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 8px; }
-.local-step-head { display: flex; gap: 8px; align-items: baseline; }
-.local-step-state { font-size: 11px; min-width: 74px; color: var(--muted); }
-.local-step-label { flex: 1; }
-.local-step-time, .local-step-progress { font-size: 11px; color: var(--muted); }
-.local-step-done .local-step-state { color: var(--success-ink); }
-.local-step-failed .local-step-state { color: var(--danger-ink); font-weight: 600; }
-.local-step-running .local-step-state { color: var(--accent); }
-.local-step-body { padding: 8px 8px 2px; font-size: 12px; }
-.local-step-log { margin: 4px 0; padding-left: 16px; }
-.local-step-log li[data-kind="error"] { color: var(--danger-ink); }
-.local-failure pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; }
-.local-failure-ai { border-left: 3px solid var(--purple-ink); padding-left: 8px; margin: 6px 0; }
-/* Between the buttons of the toolbar, so that it lies on none of them. */
-.local-toast { position: fixed; top: 78px; left: 50%; transform: translateX(-50%); z-index: 40; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 8px 8px 14px; display: flex; align-items: center; gap: 10px; }
-
 /* Settings: k6 image and language-model endpoint */
 .endpoint-field input:disabled { opacity: .6; }
 .settings-dialog section + section { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 10px; }
@@ -693,9 +673,36 @@ a:focus-visible,
 .open-design label { margin-top: 8px; font-size: 12px; font-weight: 600; }
 .open-design textarea { box-sizing: border-box; width: 100%; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--ink); font: 11px/1.5 ui-monospace, monospace; resize: vertical; }
 .open-design .mode-error { margin-top: 6px; color: var(--danger-ink); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
-.export-dialog { width: 640px; }
-.export-dialog input:not([type="checkbox"]) { min-height: 36px; }
-:is(.local-run-panel, .analyze-page) :is(input:not([type="checkbox"]), select, textarea), .export-dialog input:not([type="checkbox"]) { box-sizing: border-box; min-width: 0; padding: 5px 8px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--surface); color: var(--ink); font: inherit; font-size: 12px; }
+/* Export: what is in the repository scrolls, the buttons stay. */
+.template-confirmation.export-dialog { width: 640px; overflow: hidden; }
+.export-dialog[open] { display: flex; flex-direction: column; }
+.export-dialog .template-confirmation-actions { flex: none; margin-top: 16px; }
+.export-body { min-height: 0; margin: 0 -24px; padding: 0 24px; overflow: auto; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.export-body p { margin: 0; line-height: inherit; }
+.export-body section p { color: var(--ink); }
+.export-state { display: grid; gap: 18px; margin-top: 18px; }
+.export-state .export-state { margin: 0; }
+.export-body h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; }
+.export-body ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.export-body section > :is(p, details):not(:nth-child(2)) { margin-top: 8px; }
+.export-body section li details { margin-top: 6px; }
+.export-body strong { font-weight: 600; }
+.export-state > .answer { align-items: center; }
+.export-state > .answer .status-icon { flex: none; }
+.export-names { margin-left: 4px; color: var(--ink-secondary); }
+.export-body .export-parts { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px 20px; }
+.export-parts li, .export-steps li { display: flex; align-items: flex-start; gap: 8px; }
+.export-steps li { align-items: center; }
+.export-steps li > .export-names { margin-left: auto; }
+.export-steps li[data-status="passed"] svg { color: var(--success-ink); }
+.export-steps li[data-status="failed"] svg { color: var(--danger-ink); }
+.export-failure + .export-failure, .export-failure details { margin-top: 8px; }
+.export-body pre { margin: 0; padding: 10px 12px; overflow: auto; border-radius: 8px; background: var(--surface-soft); font-size: 11px; line-height: 1.5; white-space: pre-wrap; }
+.export-body fieldset { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; }
+.export-push { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
+.export-push label { display: grid; gap: 3px; font-size: 12px; font-weight: 600; }
+.export-dialog input { min-height: 36px; font-weight: 400; }
+:is(.local-run-panel, .analyze-page) :is(input:not([type="checkbox"]), select, textarea), .export-dialog input { box-sizing: border-box; min-width: 0; padding: 5px 8px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--surface); color: var(--ink); font: inherit; font-size: 12px; }
 
 /* Workload: targets, traffic paths and capacity */
 .workload-drawer { width: 380px !important; flex-basis: 380px; }

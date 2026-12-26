@@ -275,12 +275,13 @@ func (c ServiceCatalogue) ownerOf(name string) *CatalogueService {
 	if name == "" {
 		return nil
 	}
-	for _, id := range c.IDs() {
-		if s, _ := c.Service(id); s.Record != nil && s.Record.Address.takes(name) {
-			return &s
+	var first *CatalogueService // by id, without sorting them all: every endpoint of a design asks
+	for id, s := range c.services {
+		if (first == nil || id < first.ID) && s.Record != nil && s.Record.Address.takes(name) {
+			first = &s
 		}
 	}
-	return nil
+	return first
 }
 
 // takes reports whether an endpoint of this name is one for the service, or for a part of it.

@@ -44,6 +44,9 @@ func (s search) unreadableACLRules(d *sketch, id string) []found {
 			if r.Action == "deny" || r.FromPort != 0 || r.ToPort != 0 { // to let everything in is nothing anybody said
 				fixed.FromPort, fixed.ToPort = readablePorts(r.FromPort, r.ToPort)
 			}
+			if meant, ok := meantRange(r.CIDRBlock); ok && rangeTrouble(r.CIDRBlock) != "" {
+				fixed.CIDRBlock = meant
+			}
 			if _, still := readNACLRule(rawACLRule(fixed)); still != "" {
 				u.gone++
 				text := name + " is taken out."
@@ -53,7 +56,14 @@ func (s search) unreadableACLRules(d *sketch, id string) []found {
 				u.said = append(u.said, text)
 				continue
 			}
-			u.said = append(u.said, fmt.Sprintf("%s is for %s.", name, crossing{protocol: r.Protocol, from: fixed.FromPort, to: fixed.ToPort}.portsWords()))
+			isFor := crossing{protocol: r.Protocol, from: fixed.FromPort, to: fixed.ToPort}.portsWords()
+			switch samePorts := r.FromPort == fixed.FromPort && r.ToPort == fixed.ToPort; {
+			case samePorts:
+				isFor = fixed.CIDRBlock
+			case r.CIDRBlock != fixed.CIDRBlock:
+				isFor = ruleWords(r.Direction, r.Protocol, fixed.FromPort, fixed.ToPort, fixed.CIDRBlock)
+			}
+			u.said = append(u.said, fmt.Sprintf("%s is for %s.", name, isFor))
 		}
 		if r.Number < NACLRuleNumberMin || r.Number > NACLRuleNumberMax {
 			u.wrong = append(u.wrong, fmt.Sprintf("the number %d is not from %d to %d", r.Number, NACLRuleNumberMin, NACLRuleNumberMax))
@@ -68,12 +78,60 @@ func (s search) unreadableACLRules(d *sketch, id string) []found {
 		}
 		kept = append(kept, fixed)
 	}
+	kept = u.numbersUsedTwice(kept)
 	return s.unreadableProblem(d, id, "network ACL", u, func(n *CanvasNode) { n.NACLRules = slices.Clone(kept) }, func(n *CanvasNode) (added []string) {
 		for _, r := range n.NACLRules[min(len(kept), len(n.NACLRules)):] {
 			added = append(added, ruleWords(r.Direction, r.Protocol, r.FromPort, r.ToPort, r.CIDRBlock))
 		}
 		return added
 	})
+}
+
+// numbersUsedTwice gives rules that share a number one of their own. They are read in the order they stand in, so that is the
+// order they keep.
+func (u *badRules) numbersUsedTwice(rules []CanvasNACLRule) []CanvasNACLRule {
+	out := slices.Clone(rules)
+	for _, direction := range []string{"ingress", "egress"} {
+		var places []int
+		for i, r := range rules {
+			if r.Direction == direction {
+				places = append(places, i)
+			}
+		}
+		slices.SortStableFunc(places, func(a, b int) int { return cmp.Compare(rules[a].Number, rules[b].Number) })
+		same, last := []string{}, 0
+		for k, i := range places {
+			number := rules[i].Number
+			if k > 0 && number == rules[places[k-1]].Number {
+				same = append(same, fmt.Sprintf("two %s rules have the number %d", directionName(direction), number))
+				if before := rules[places[k-1]]; before.Action != rules[i].Action {
+					u.byHand = true // which of the two comes first is for a person to say
+				}
+			}
+			out[i].Number = max(number, last+1)
+			last = out[i].Number
+		}
+		if len(same) == 0 {
+			continue
+		}
+		if last > NACLRuleNumberMax {
+			for k, i := range places {
+				out[i].Number = (k + 1) * (NACLRuleNumberMax / (len(places) + 1))
+			}
+		}
+		u.wrong = append(u.wrong, once(same)...)
+		for _, i := range places {
+			if out[i].Number != rules[i].Number {
+				u.said = append(u.said, fmt.Sprintf("Rule %d (%s) gets the number %d.", rules[i].Number, aclRuleDoes(rules[i]), out[i].Number))
+			}
+		}
+	}
+	return out
+}
+
+// aclRuleDoes is what a rule does in a few words: "deny TCP 1024-65535 out to 0.0.0.0/0".
+func aclRuleDoes(r CanvasNACLRule) string {
+	return r.Action + " " + ruleWords(r.Direction, r.Protocol, r.FromPort, r.ToPort, r.CIDRBlock)
 }
 
 func (s search) unreadableGroupRules(d *sketch, id string) []found {
@@ -128,6 +186,9 @@ func (s search) unreadableProblem(d *sketch, id, kind string, u badRules, clean 
 	if r, ok := s.Facts.Rules["acl_number"]; ok && slices.ContainsFunc(u.wrong, func(w string) bool { return strings.HasPrefix(w, "the number") }) {
 		p.Source = &r
 	}
+	if r, ok := s.Facts.Rules["acl_number_used"]; ok && slices.ContainsFunc(u.wrong, func(w string) bool { return strings.HasPrefix(w, "two ") }) {
+		p.Source = &r
+	}
 	p.Title = fmt.Sprintf("The %s %q has a rule %s would not take", kind, d.name(id), s.Facts.Provider)
 	if len(u.wrong) > 1 {
 		p.Title = fmt.Sprintf("The %s %q has %d rules %s would not take", kind, d.name(id), len(u.wrong), s.Facts.Provider)
@@ -141,9 +202,14 @@ func (s search) unreadableProblem(d *sketch, id, kind string, u badRules, clean 
 	var needed []repair
 	if u.gone > 0 {
 		for _, missing := range s.traffic(after) {
-			if missing.About[0] == id {
-				needed = append(needed, missing.repairs[0])
+			if missing.About[0] != id {
+				continue
 			}
+			add := missing.repairs[0]
+			if missing.adds.apply != nil {
+				add = missing.adds
+			}
+			needed = append(needed, add)
 		}
 	}
 	apply := func(d *sketch) {

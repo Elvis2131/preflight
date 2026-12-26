@@ -181,7 +181,7 @@ func (s search) spread(d *sketch) (out []found) {
 		if unknown || (len(zones) >= place.Zones && !tooMany) {
 			continue
 		}
-		p := s.problem(ProblemMustFix, "too_few_zones", n.ID, "", append([]string{n.ID}, in...)...)
+		p := s.problem(ProblemMustFix, ProblemTooFewZones, n.ID, "", append([]string{n.ID}, in...)...)
 		p.Source = &place.ZonesRule
 		p.Arrows = s.arrowsOf(d, []string{n.ID})
 		p.Title = fmt.Sprintf("%s needs subnets in %d zones, and it has %s", d.name(n.ID), place.Zones, zonesWords(len(zones)))
