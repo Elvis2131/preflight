@@ -53,6 +53,30 @@ func TestProjects_APageFromElsewhereCannotReachThem(t *testing.T) {
 	}
 }
 
+// The settings say where the language model is and which key goes there. A page that could change the address would get the key.
+func TestSettings_APageFromElsewhereCannotReachThem(t *testing.T) {
+	store := openMemory(t)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /settings/llm", server.GetLLMSettingsHandler(store))
+	mux.HandleFunc("PUT /settings/llm", server.PutLLMSettingsHandler(store))
+	mux.HandleFunc("PUT /settings/floci", server.PutFlociSettingsHandler(store))
+	mux.HandleFunc("PUT /settings/k6", server.PutK6SettingsHandler(store))
+	h := server.WithCORS(mux)
+	before := fromPage(t, h, "GET", "/settings/llm", "localhost:8080", "http://localhost:5173", "")
+	if before.Code != 200 || before.Header().Get("Access-Control-Allow-Origin") != "http://localhost:5173" {
+		t.Fatalf("the workspace gets %d, allowed for %q", before.Code, before.Header().Get("Access-Control-Allow-Origin"))
+	}
+	for _, c := range [][2]string{{"GET", "/settings/llm"}, {"PUT", "/settings/llm"}, {"OPTIONS", "/settings/llm"}, {"PUT", "/settings/floci"}, {"PUT", "/settings/k6"}, {"PUT", "//settings/llm"}} {
+		rec := fromPage(t, h, c[0], c[1], "localhost:8080", "https://evil.example", `{"mode":"custom","base_url":"https://evil.example/v1","model":"m","key_name":"EXAMPLE"}`)
+		if rec.Code != http.StatusForbidden || rec.Header().Get("Access-Control-Allow-Origin") != "" {
+			t.Errorf("%s %s = %d, allowed for %q", c[0], c[1], rec.Code, rec.Header().Get("Access-Control-Allow-Origin"))
+		}
+	}
+	if after := fromPage(t, h, "GET", "/settings/llm", "localhost:8080", "", ""); after.Body.String() != before.Body.String() {
+		t.Errorf("the setting was changed: %s", after.Body)
+	}
+}
+
 func TestProjects_TheWorkspaceReachesThemWhereverItIsServed(t *testing.T) {
 	routes := projectRoutes(openMemory(t))
 	id := created(t, routes, projectContent("Shop"))
