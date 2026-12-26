@@ -8,12 +8,17 @@ const OTHER = 0.5;
 
 const minutes = (spec) => Object.entries(MINUTES).find(([p]) => spec.startsWith(p))?.[1] ?? OTHER;
 
+// These build in the local AWS or start containers.
+export const needsDocker = (spec) => /^(2[3-689]|27|52)-/.test(spec);
+
+export const longestFirst = (specs) => [...specs].sort((a, b) => minutes(b) - minutes(a) || (a < b ? -1 : 1));
+
 export function shard(specs, which) {
   const [, part, of] = /^(\d+)\/(\d+)$/.exec(which) ?? [];
   if (!(+part >= 1 && +part <= +of)) throw new Error(`E2E_SHARD is "${which}". Write it as 2/6: the second of six parts.`);
   const parts = Array.from({ length: +of }, () => ({ specs: [], time: 0 }));
-  // The longest first, each to the part with the least to do so far.
-  for (const spec of [...specs].sort((a, b) => minutes(b) - minutes(a) || (a < b ? -1 : 1))) {
+  // Each to the part with the least to do so far.
+  for (const spec of longestFirst(specs)) {
     const least = parts.reduce((a, b) => (b.time < a.time ? b : a));
     least.specs.push(spec);
     least.time += minutes(spec);
