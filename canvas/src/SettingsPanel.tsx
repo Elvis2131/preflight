@@ -82,7 +82,8 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
         <h3 id="floci-heading">Local AWS (Floci)</h3>
         <p className="setting-help">Where your design is built when you run it locally.</p>
 
-        <fieldset className="mode-choice">
+        {/* Not before the stored choice is here: it would replace what was picked meanwhile. */}
+        <fieldset className="mode-choice" disabled={!saved && !error}>
           <legend className="visually-hidden">Where Floci runs</legend>
           {(["managed", "external"] as const).map((m) => (
             <label key={m} className="mode-option">
