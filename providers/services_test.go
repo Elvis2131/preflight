@@ -226,6 +226,7 @@ func TestLoadServices_RefusesMistakes(t *testing.T) {
 		{"settings that must match, but nobody is told", db, "    conditions:\n      - The copy must have the same deployment option.\n", "    conditions: []\n", "a condition has to tell the reader what must match"},
 		{"settings that must match in a refusal", db, "to: [example_store]\n    purpose: [request]", "to: [{service: example_database, when: any, same: deployment}]\n    purpose: [request]", "same belongs to connections only"},
 		{"code as the sender", db, "from: [\"group:servers\"]", "from: [\"group:servers\", \"runs:customer_code\"]", "from cannot be runs:customer_code"},
+		{"a program of yours that the cloud is said to run", db, "summary: Example Metrics reads the database's change stream.   # shown to users\n    to: [example_metrics]", "summary: A program you run reads the change stream.\n    to: [\"runs:customer_code\"]", "sent_by is customer_code"},
 		{"a connection with an exception nobody wrote", db, "except: [no_web_calls_to_store] ", "except: [no_web_calls] ", `except names "no_web_calls"`},
 		{"an API nobody says how to reach", adr, "services:\n  - id: example_worker\n", "services:\n  - id: example_database\n", "is called only through its API"},
 		{"an address of a service that is not called there", adr, "services:\n  - id: example_worker\n", "services:\n  - id: example_database\n", "takes no data_api traffic"},

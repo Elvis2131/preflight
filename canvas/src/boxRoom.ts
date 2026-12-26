@@ -343,9 +343,10 @@ class Drawing {
   // seatOnEdge puts a gateway endpoint on the upper edge of its VPC, from the right corner on. Half of it is in the VPC, so
   // the box does not grow for it. Where somebody drops it in the VPC, it stays. When the edge is full, it goes inside.
   private seatOnEdge(id: string, vpc: string, drop: boolean) {
-    const card = this.at.get(id)!, box = this.at.get(vpc)!, fine = (at: Rect) => this.free(id, at) && this.clear(id, at, [], vpc) && this.under(id, at).vpc === vpc;
-    const first = { ...card, x: right(box) - PAD - card.w, y: Math.round(box.y - card.h / 2) };
-    const to = (drop ? this.nearest(card, around(card, NEAR), fine) : null) ?? this.nearest(first, { ...first, x: box.x + PAD, w: box.w - 2 * PAD, h: card.h }, fine);
+    const card = this.at.get(id)!, box = this.at.get(vpc)!, fits = (at: Rect) => this.free(id, at) && this.under(id, at).vpc === vpc, fine = (at: Rect) => fits(at) && this.clear(id, at, [], vpc);
+    const first = { ...card, x: right(box) - PAD - card.w, y: Math.round(box.y - card.h / 2) }, edge = { ...first, x: box.x + PAD, w: box.w - 2 * PAD, h: card.h };
+    // A card with a long name comes close to the subnets under the edge. Only other cards make the edge full.
+    const to = (drop ? this.nearest(card, around(card, NEAR), fine) : null) ?? this.nearest(first, edge, fine) ?? this.nearest(first, edge, fits);
     if (to) this.put(id, to);
     else this.seatInside(id, vpc, card, drop);
   }

@@ -228,7 +228,7 @@ connections:
     purpose: [event]                    # request, event, log_or_export, replication, administration
     when: {deployment: [node_based]}
     opened_by: target                   # who opens the network connection: source, target or service_side
-    sent_by: service                    # customer_code: something you wrote makes the call. service: the cloud does
+    sent_by: service                    # customer_code: something you wrote makes the call, so its own way out decides. service: the cloud does
     conditions:
       - Turn on the change stream.
     sources:

@@ -458,6 +458,53 @@ func TestDesignTest_AnswersADesignWhoseNetworkCannotBeBuilt(t *testing.T) {
 	}
 }
 
+// What is missing for an answer is said to be missing in the design only when the design can give it, and to be a limit of
+// Preflight only when it cannot.
+func TestDesignTest_WhoCanGiveTheMissingAnswer(t *testing.T) {
+	canvas := core.CanvasDocument{}
+	add := func(typ core.NodeType, services ...string) {
+		for _, s := range services {
+			canvas.Nodes = append(canvas.Nodes, core.CanvasNode{ID: s, Type: typ, Label: s, ServiceID: s, Capability: map[string]string{}})
+		}
+	}
+	add(core.NodeTypeExternalDependency, "aws_sfn_state_machine")
+	add(core.NodeTypeManagedDatabase, "aws_dynamodb_table")
+	add(core.NodeTypeQueueStream, "aws_kinesis_firehose_delivery_stream", "aws_kinesis_stream")
+	add(core.NodeTypeCompute, "aws_kinesisanalyticsv2_application")
+	arrow := func(id, from, to string, purpose core.ConnectionPurpose) {
+		canvas.Edges = append(canvas.Edges, core.CanvasEdge{ID: id, Type: core.EdgeTypeReadsWrites, From: from, To: to, Purpose: purpose})
+	}
+	arrow("says nothing", "aws_dynamodb_table", "aws_sfn_state_machine", "")
+	arrow("says it", "aws_dynamodb_table", "aws_sfn_state_machine", core.PurposeEvent)
+	arrow("a place nobody recorded", "aws_kinesis_stream", "aws_kinesis_firehose_delivery_stream", "")
+	arrow("traffic nobody modelled", "aws_kinesisanalyticsv2_application", "aws_dynamodb_table", "")
+	got := tested(t, memoryStore(t), canvas, workloadWith())
+	for id, want := range map[string]struct {
+		kind  core.GapKind
+		about []string
+		says  string
+	}{
+		"says nothing":            {core.GapPurpose, []string{"aws_dynamodb_table", "aws_sfn_state_machine"}, "depends on what it is for"},
+		"says it":                 {},
+		"a place nobody recorded": {core.GapPreflight, []string{"aws_kinesis_firehose_delivery_stream"}, "Preflight has no record of where it makes it from"},
+		"traffic nobody modelled": {core.GapPreflight, []string{"aws_kinesisanalyticsv2_application"}, "Preflight can't follow traffic to or from aws_kinesisanalyticsv2_application yet"},
+	} {
+		i := slices.IndexFunc(got.Connections, func(c core.CheckedConnection) bool { return c.EdgeID == id })
+		if i < 0 {
+			t.Errorf("%s: not checked", id)
+			continue
+		}
+		switch c := got.Connections[i]; {
+		case want.kind == "":
+			if c.Gap != nil || c.Status != core.HopWorks {
+				t.Errorf("%s: %s, %+v", id, c.Status, c.Gap)
+			}
+		case c.Gap == nil || c.Gap.Kind != want.kind || !slices.Equal(c.Gap.About, want.about) || !strings.HasSuffix(strings.Split(c.Gap.Reason, ", and the design")[0], want.says):
+			t.Errorf("%s: %s, %+v, want %s about %v, saying %q", id, c.Status, c.Gap, want.kind, want.about, want.says)
+		}
+	}
+}
+
 // misplacedSubnet is the subnet that is in no VPC.
 func misplacedSubnet(doc core.CanvasDocument) string {
 	for _, v := range core.ValidateCanvasPlacement(doc) {

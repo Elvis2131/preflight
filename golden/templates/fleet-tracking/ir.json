@@ -1,7 +1,7 @@
 {
   "schema_version": "1.5.0",
   "version_number": 1,
-  "version_hash": "sha256:388cb38bc018230998bfbb0e679243ca956bcb22dd1e920d24a170a0e127b308",
+  "version_hash": "sha256:a698a63310d95e9b0a0f09778112b8aa77e02cac008049c300ce1c2b0a6a3d10",
   "nodes": [
     {
       "id": "aws_vpc.fleet",
@@ -1067,7 +1067,7 @@
         "control_plane_private_access": "true",
         "control_plane_public_access": "false",
         "design_runs": "The fleet API, the live map and the planning of jobs, each as its own deployment in both zones.",
-        "design_security_group": "The group is on the pods or on the nodes, not only on the cluster."
+        "design_security_group": "The group is on the pods or on the nodes, together with the cluster security group and not instead of it: Kubernetes checks the pods and reaches the nodes through that one."
       },
       "provenance": {
         "kind": "stated",
@@ -2026,7 +2026,7 @@
     },
     {
       "id": "db-group",
-      "type": "depends_on",
+      "type": "contained_in",
       "from": "aws_db_instance.fleet",
       "to": "aws_db_subnet_group.fleet",
       "resolution": "known",
@@ -2115,8 +2115,7 @@
       "provenance": {
         "kind": "stated",
         "source": "canvas"
-      },
-      "purpose": "event"
+      }
     },
     {
       "id": "w8",

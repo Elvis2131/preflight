@@ -66,8 +66,15 @@ func (d designRun) gap(hop Hop, c CheckedConnection) *ConnectionGap {
 		case !d.settingUnread(source) && !d.settingUnread(dest):
 			out.Kind = GapPreflight
 		}
+	case c.Network.Step == stepCapability && d.purposeDecides(hop):
+		out.Kind, out.About, out.Reason = GapPurpose, ends, "Whether this works depends on what it is for, and the design does not say"
 	case c.Network.Step == stepCapability:
-		out.Kind, out.Reason = GapPreflight, "Preflight can't follow traffic to or from "+joinWith(out.About, "and")+" yet"
+		out.Kind = GapPreflight
+		if nowhere := callFromNowhereKnown(c.Network.At); c.Network.Reason == trafficNotModelled(c.Network.At) {
+			out.Reason = "Preflight can't follow traffic to or from " + c.Network.At + " yet"
+		} else if strings.HasPrefix(c.Network.Reason, nowhere) {
+			out.Reason = nowhere
+		}
 	case c.Network.Step == stepOpener:
 		out.Kind, out.About = GapPurpose, ends
 	default:
@@ -106,6 +113,15 @@ func (d designRun) purposeSettles(hop Hop, source, dest Node) bool {
 	return hop.Purpose == "" && slices.ContainsFunc(connectionUses, func(use string) bool {
 		hop.Purpose = ConnectionPurpose(use)
 		return CheckConnection(d.cat, hop.question(source, dest)).Verdict != ConnectionNotAssessable
+	})
+}
+
+// purposeDecides reports whether saying what an arrow is for would tell whether its traffic gets there.
+func (d designRun) purposeDecides(hop Hop) bool {
+	return hop.Purpose == "" && slices.ContainsFunc(connectionUses, func(use string) bool {
+		hop.Purpose = ConnectionPurpose(use)
+		status := hopStatus(CheckHop(d.ir, d.cat, hop))
+		return status == HopWorks || status == HopBlocked
 	})
 }
 

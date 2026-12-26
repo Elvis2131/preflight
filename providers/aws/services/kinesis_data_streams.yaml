@@ -33,7 +33,7 @@ connections:
     covers_ends_because: The quotes are about applications, and the client library runs wherever your code runs.
     purpose: [request, event, log_or_export]
     opened_by: target
-    sent_by: service
+    sent_by: customer_code
     conditions:
       - The program needs permission to read the stream.
       - A queue needs a stream in on-demand mode.

@@ -510,7 +510,7 @@
         "control_plane_public_access": "false",
         "control_plane_private_access": "true",
         "design_runs": "The fleet API, the live map and the planning of jobs, each as its own deployment in both zones.",
-        "design_security_group": "The group is on the pods or on the nodes, not only on the cluster."
+        "design_security_group": "The group is on the pods or on the nodes, together with the cluster security group and not instead of it: Kubernetes checks the pods and reaches the nodes through that one."
       },
       "service_id": "aws_eks_cluster",
       "sizing": {
@@ -981,7 +981,7 @@
     },
     {
       "id": "db-group",
-      "type": "depends_on",
+      "type": "contained_in",
       "from": "aws_db_instance.fleet",
       "to": "aws_db_subnet_group.fleet"
     },
@@ -1030,8 +1030,7 @@
       "id": "w7",
       "type": "reads/writes",
       "from": "aws_kinesis_stream.telemetry",
-      "to": "aws_eks_cluster.services",
-      "purpose": "event"
+      "to": "aws_eks_cluster.services"
     },
     {
       "id": "w8",

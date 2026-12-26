@@ -68,7 +68,7 @@ connections:
     purpose: [request, event]
     when: any
     opened_by: target
-    sent_by: service
+    sent_by: customer_code
     conditions:
       - The program needs a broker user and a network path to the broker.
     sources:
