@@ -223,9 +223,19 @@ func (s *Store) holds(v StoredVersion, ir *core.IR, workload core.Workload, snap
 }
 
 // pricedWith reports whether a version's costs are from the snapshot a caller asks for. One who asks for none takes
-// what is there.
+// what is there, but not a version without prices that was made before there were any.
 func (s *Store) pricedWith(v StoredVersion, snapshot string) bool {
-	return snapshot == "" || s.pricingStore == nil || (v.Cost != nil && v.Cost.SnapshotID == snapshot)
+	if s.pricingStore == nil {
+		return true
+	}
+	if snapshot != "" {
+		return v.Cost != nil && v.Cost.SnapshotID == snapshot
+	}
+	if v.Cost != nil {
+		return true
+	}
+	_, now, err := s.pricingStore.ActiveSnapshot()
+	return err != nil || !now
 }
 
 // sameDesign compares what two versions describe. The order their parts are listed in is not part of a design: the
