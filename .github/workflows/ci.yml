@@ -126,8 +126,11 @@ jobs:
       # real (PC-24): ubuntu-latest ships Docker + a docker-compose shim already, so
       # that test's own docker/docker-compose availability check passes here rather
       # than skipping — no separate CI step needed to stand up its stack.
+      #
+      # -timeout: go's own limit is 10 minutes for a package. providers/ withdraws every reviewed fact in turn and
+      # asks again, which takes 2 minutes on ten cores and more than 10 on this runner.
       - name: go test
-        run: go test ./...
+        run: go test -timeout 30m ./...
 
       # I1's own "defense in depth" half (CLAUDE.md §4/ADR-004) — depguard blocks
       # core/ from importing the impure process packages, forbidigo blocks core/ from

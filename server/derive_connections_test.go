@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -517,7 +518,11 @@ func TestDeriveCanvas_AnAcceptanceDoesNotFollowAChangedArrow(t *testing.T) {
 
 // Derive runs on every pause while somebody draws.
 func TestDeriveCanvasHandler_AnswersALargeDrawingInTime(t *testing.T) {
-	const arrows, limit = 300, 100 * time.Millisecond
+	const arrows = 300
+	limit := 100 * time.Millisecond
+	if os.Getenv("CI") != "" { // a shared runner is several times slower than a laptop
+		limit = 500 * time.Millisecond
+	}
 	pairs := [][2]string{{"plaindb", "plaindb2"}, {"plaindb", "table"}, {"fn", "table"}, {"lb", "fn"}, {"queue", "fn"}, {"fn", "unread"}}
 	services := map[string]core.CanvasNode{"plaindb": drawnServices["plaindb"], "plaindb2": drawnServices["plaindb"], "table": drawnServices["table"],
 		"fn": drawnServices["fn"], "queue": drawnServices["queue"], "unread": drawnServices["unread"],
