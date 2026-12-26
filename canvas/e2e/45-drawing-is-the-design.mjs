@@ -41,11 +41,16 @@ function placeOf(doc, id) {
   const of = (kind) => [...found].filter((x) => service.get(x) === kind).sort();
   return { subnets: of("aws_subnet"), vpc: of("aws_vpc")[0] };
 }
-// A part lies in a box when a third of it does. What cannot be seen from where it lies stands on the card.
+// A part lies in a box when a third of it does, or when it bridges the space between two of them and each has three
+// eighths of what can lie on both. What cannot be seen from where it lies stands on the card.
 async function agrees(what, { read, drawn }) {
   const doc = await read(), shown = await drawn(), label = new Map(doc.nodes.map((x) => [x.id, x.label])), wrong = [];
   const share = (p, b) => { const w = Math.min(p.x + p.w, b.x + b.w) - Math.max(p.x, b.x), h = Math.min(p.y + p.h, b.y + b.h) - Math.max(p.y, b.y); return w > 0 && h > 0 ? w * h / (p.w * p.h) : 0; };
-  const under = (p, kind) => shown.filter((b) => b.box === kind && b.id !== p.id && share(p, b) >= 1 / 3 - 1e-6).map((b) => b.id).sort();
+  const both = (p, a, b) => [["x", "w"], ["y", "h"]].some(([at, long]) => {
+    const gap = Math.max(a[at], b[at]) - Math.min(a[at] + a[long], b[at] + b[long]), enough = Math.min(1 / 3, 3 / 8 * (1 - gap / p[long])) - 1e-6;
+    return gap >= 0 && gap < p[long] && Math.min(share(p, a), share(p, b)) >= Math.max(enough, 1e-6);
+  });
+  const under = (p, kind) => { const boxes = shown.filter((b) => b.box === kind && b.id !== p.id); return boxes.filter((b) => share(p, b) >= 1 / 3 - 1e-6 || (kind === "aws_subnet" && boxes.some((o) => o !== b && both(p, o, b)))).map((b) => b.id).sort(); };
   for (const p of shown) {
     if (!label.has(p.id)) { wrong.push(`${p.id} is not in the design`); continue; }
     const place = placeOf(doc, p.id), kind = doc.nodes.find((x) => x.id === p.id).service_id;

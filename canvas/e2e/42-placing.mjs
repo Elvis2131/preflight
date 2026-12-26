@@ -1,6 +1,6 @@
 // Where a service lies on the drawing is where it runs. Real drags with the mouse: into a subnet, across two, out again,
 // with a word before the drop and one line with Undo after it. Being inside something is never a line, on any step.
-import { UI, open, openAsProject, breakIt, project, check, done, mode, drop, select, connect, tool, fit, loadTemplate, testDesign } from "./lib.mjs";
+import { UI, API, open, openAsProject, breakIt, project, check, done, mode, drop, select, connect, tool, fit, loadTemplate, testDesign } from "./lib.mjs";
 
 const { page, close } = await open();
 const card = (id) => page.locator(`.react-flow__node[data-id="${id}"]`);
@@ -318,6 +318,115 @@ await page.waitForTimeout(400);
 check("a drag that is let go over the library adds nothing", (await servers()).length === 2, (await servers()).join());
 await search.fill("");
 check("without a search the line says both ways", (await page.locator(".library-drag-hint").innerText()) === "Click a service to add it, or drag it to where you want it.", await page.locator(".library-drag-hint").innerText());
+}
+
+// ---- two subnets that stand apart ---------------------------------------------------------------------------------------------------
+// Drawn by hand, with 88 px between the zones: too far for a third of a card on each. The entry and the store are in both
+// zones and were stored outside them. Opening puts these two right, and nothing else.
+{
+const node = (id, type, service_id, label, capability = {}) => ({ id, type, service_id, label, capability }), at = (x, y, width, height) => ({ x, y, ...(width ? { width, height } : {}), placed: true });
+const inBoxes = { "zone-a": ["net"], "zone-b": ["net"], "data-a": ["net"], "data-b": ["net"], entry: ["zone-a", "zone-b"], "web-a": ["data-a"], "web-b": ["data-b"], store: ["data-a", "data-b"] };
+const apart = {
+  canvas: {
+    nodes: [node("net", "network_boundary", "aws_vpc", "Apart network", { cidr_block: "10.0.0.0/16" }),
+      ...[["zone-a", "Front A", "a", 0], ["zone-b", "Front B", "b", 1], ["data-a", "Back A", "a", 2], ["data-b", "Back B", "b", 3]].map(([id, label, zone, i]) => node(id, "network_boundary", "aws_subnet", label, { cidr_block: `10.0.${i}.0/24`, availability_zone: `eu-west-1${zone}` })),
+      node("entry", "load_balancer", "aws_lb", "Apart entry"), node("web-a", "compute", "aws_instance", "Web one"), node("web-b", "compute", "aws_instance", "Web two"), node("store", "managed_database", "aws_rds_cluster", "Apart store")],
+    edges: [...Object.entries(inBoxes).flatMap(([from, boxes]) => boxes.map((to) => ({ id: `${from}-${to}`, from, to, type: "contained_in" }))),
+      ...[["entry", "web-a"], ["entry", "web-b"], ["web-a", "store"], ["web-b", "store"]].map(([from, to]) => ({ id: `${from}-${to}`, from, to, type: "routes_to" }))],
+  },
+  layout: { net: at(-210, -239, 1092, 865), "zone-a": at(-129, -25, 414, 237), "zone-b": at(373, -25, 414, 237), "data-a": at(-129, 240, 417, 210), "data-b": at(373, 240, 416, 212),
+    entry: at(211, -193), "web-a": at(-32, 311), "web-b": at(470, 309), store: at(211, 489) },
+  view: { network: true },
+};
+const drawn = async (p = page) => Object.fromEntries(await p.locator(".react-flow__node").evaluateAll((all) => all.map((el) => {
+  const { e, f } = new DOMMatrix(getComputedStyle(el).transform);
+  return [el.dataset.id, { x: e, y: f, w: el.offsetWidth, h: el.offsetHeight, text: el.innerText }];
+})));
+// The same design, whatever order its parts and their fields are in.
+const plain = (v) => Array.isArray(v) ? v.map(plain).sort((x, y) => x?.id < y?.id ? -1 : x?.id > y?.id ? 1 : 0) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, plain(v[k])])) : v;
+const stored = async (id) => (await fetch(`${API}/projects/${id}`)).json();
+// Over both boxes, below their titles, on no other part, and without words about the place.
+const liesOver = (d, id, a, b) => {
+  const c = d[id], on = (o) => Math.min(c.x + c.w, d[o].x + d[o].w) - Math.max(c.x, d[o].x);
+  return on(a) >= 40 && on(b) >= 40 && [a, b].every((o) => c.y >= d[o].y + 46 && c.y + c.h <= d[o].y + d[o].h) && !/subnets/.test(c.text)
+    && Object.keys(d).every((o) => [id, a, b, "net"].includes(o) || c.x >= d[o].x + d[o].w || d[o].x >= c.x + c.w || c.y >= d[o].y + d[o].h || d[o].y >= c.y + c.h);
+};
+const stands = (d, but = []) => JSON.stringify(Object.keys(apart.layout).filter((id) => !but.includes(id)).map((id) => [id, d[id].x, d[id].y, ...(apart.layout[id].width ? [d[id].w, d[id].h] : [])]));
+const asStored = (but) => JSON.stringify(Object.keys(apart.layout).filter((id) => !but.includes(id)).map((id) => { const l = apart.layout[id]; return [id, l.x, l.y, ...(l.width ? [l.width, l.height] : [])]; }));
+const go = async (id, p = page) => { await p.goto(`${UI}/#/project/${id}`); await p.getByTestId("project-menu").waitFor(); await p.waitForTimeout(1200); };
+const savedAs = async (id, revision) => { for (let i = 0; i < 40 && (await stored(id)).revision < revision; i++) await page.waitForTimeout(250); return stored(id); };
+
+const id = await project(apart), before = await stored(id);
+await go(id);
+let d = await drawn();
+check("a saved design opens with a card over both of its subnets, also when they stand apart", liesOver(d, "entry", "zone-a", "zone-b") && liesOver(d, "store", "data-a", "data-b"), JSON.stringify([d.entry, d.store]));
+check("and with every box and every other card where it stood", stands(d, ["entry", "store"]) === asStored(["entry", "store"]), stands(d, ["entry", "store"]));
+const after = await savedAs(id, before.revision + 1);
+await page.waitForTimeout(1500);
+check("that is saved once, by itself, and the design stays as it was", (await stored(id)).revision === before.revision + 1 && JSON.stringify(plain(after.content.canvas)) === JSON.stringify(plain(before.content.canvas))
+  && after.content.layout.entry.x === d.entry.x && after.content.layout.entry.y === d.entry.y, JSON.stringify([before.revision, (await stored(id)).revision, after.content]));
+check("without a question or a line", await said() === "" && await page.getByRole("dialog").count() === 0 && await page.getByText(/another window|not saved/i).count() === 0, await said());
+await page.reload();
+await page.waitForTimeout(3000);
+check("the next time there is nothing to put right", JSON.stringify(await drawn()) === JSON.stringify(d) && (await stored(id)).revision === before.revision + 1, (await stored(id)).revision);
+
+// Two windows that open it at once both put it right the same way, and neither is asked anything.
+const twice = await project(apart), first = (await stored(twice)).revision;
+const together = await page.context().browser().newContext({ viewport: { width: 1800, height: 1050 }, colorScheme: process.env.E2E_THEME === "dark" ? "dark" : "light" });
+const windows = [await together.newPage(), await together.newPage()];
+await Promise.all(windows.map((w) => go(twice, w)));
+await savedAs(twice, first + 1);
+await page.waitForTimeout(2500);
+const [here, there] = await Promise.all(windows.map(drawn));
+check("two windows at once show the same, and it is saved once", stands(here) === stands(there) && liesOver(here, "entry", "zone-a", "zone-b") && (await stored(twice)).revision === first + 1, JSON.stringify([(await stored(twice)).revision, first]));
+check("and neither says that the other one changed it", (await Promise.all(windows.map((p) => p.getByText(/another window|not saved/i).count()))).join() === "0,0");
+await together.close();
+
+// The settings: the card goes where it is said to be, at once, and each choice is one step.
+await go(id);
+await select(page, "entry");
+await settings.getByRole("button", { name: "Unassign Front B", exact: true }).click();
+await page.waitForTimeout(500);
+let one = await drawn();
+check("a subnet that is taken away leaves the card inside the other one", one.entry.x >= one["zone-a"].x && one.entry.x + one.entry.w <= one["zone-a"].x + one["zone-a"].w && one.entry.y >= one["zone-a"].y + 46 && await said() === "Apart entry is now in Front A.", JSON.stringify([one.entry, await said()]));
+await settings.getByRole("combobox", { name: "Assign Subnets", exact: true }).selectOption("zone-b");
+await page.waitForTimeout(500);
+let two = await drawn();
+check("a second subnet that is chosen lays it over both at once, and moves nothing else", liesOver(two, "entry", "zone-a", "zone-b") && stands(two, ["entry"]) === stands(one, ["entry"]) && await said() === "Apart entry is now in Front A and Front B.", JSON.stringify([two.entry, await said()]));
+await closeSettings();
+await page.locator(".react-flow__pane").click({ position: { x: 8, y: 300 } });
+await page.keyboard.press("ControlOrMeta+z");
+await page.waitForTimeout(500);
+check("one Undo takes back the place and the subnet", stands(await drawn()) === stands(one) && placesOf(await read(), "entry").join() === "zone-a", JSON.stringify((await drawn()).entry));
+await page.keyboard.press("ControlOrMeta+Shift+z");
+await page.waitForTimeout(500);
+check("and the usual keys bring both again", stands(await drawn()) === stands(two) && placesOf(await read(), "entry").join() === "zone-a,zone-b" && await said() === "Apart entry is now in Front A and Front B.", JSON.stringify([(await drawn()).entry, await said()]));
+
+// A card over both stays in both while it still lies over both. Dragged into one, it is in that one.
+await dismiss();
+await fit(page);
+let c = await box("entry");
+hints = await drag("entry", { x: c.x + 12, y: c.y + 30 });
+check("moved a little, it is still in both, and nothing is said", hints.length === 0 && await said() === "" && placesOf(await read(), "entry").join() === "zone-a,zone-b", `${hints} ${await said()}`);
+const [left, right] = [await box("zone-a"), await box("zone-b")];
+c = await box("entry");
+hints = await drag("entry", { x: right.x + (right.width - c.width) / 2, y: c.y });
+check("dragged into one of them, it is in that one", hints.join() === "Into Front B" && await said() === "Apart entry is now in Front B." && placesOf(await read(), "entry").join() === "zone-b", `${hints} ${await said()}`);
+hints = await drag("entry", { x: (left.x + left.width + right.x - c.width) / 2, y: c.y });
+check("and let go over the space between them, it is in both", hints.sort().join("|") === "Into Front A|and Front B" && placesOf(await read(), "entry").join() === "zone-a,zone-b", `${hints} ${await said()}`);
+
+// Where there is no room the subnets grow, and what stands below them goes down. Here a server stands in the way in each.
+const full = { ...apart, layout: { ...apart.layout, "zone-a": at(-129, -25, 414, 140), "zone-b": at(373, -25, 414, 140), "data-a": at(-129, 140, 417, 210), "data-b": at(373, 140, 416, 212), "web-a": at(60, 21), "web-b": at(380, 21), store: at(211, 210) },
+  canvas: { ...apart.canvas, edges: apart.canvas.edges.filter((e) => e.id !== "entry-zone-b").map((e) => /^web-.-data-.$/.test(e.id) ? { ...e, to: e.to.replace("data", "zone") } : e) } };
+await go(await project(full));
+one = await drawn();
+await select(page, "entry");
+await settings.getByRole("combobox", { name: "Assign Subnets", exact: true }).selectOption("zone-b");
+await page.waitForTimeout(500);
+two = await drawn();
+const lower = ["data-a", "data-b", "store"], down = lower.map((o) => two[o].y - one[o].y);
+check("without room for the card the subnets grow, and all that is below goes down with its boxes", liesOver(two, "entry", "zone-a", "zone-b") && down[0] > 0 && new Set(down).size === 1 && lower.every((o) => two[o].x === one[o].x) && ["web-a", "web-b"].every((o) => two[o].x === one[o].x && two[o].y === one[o].y) && two["data-a"].y >= two["zone-a"].y + two["zone-a"].h, JSON.stringify([two.entry, two["zone-a"], down, two["web-a"]]));
+await closeSettings();
 }
 
 await close();
