@@ -16,8 +16,8 @@ import (
 // TestGenerate_NetworkTemplates_Partial pins the network slices of PC-164: every
 // primitive, load balancer, database, subnet group and IAM role node generates, the
 // partial bundle passes terraform validate, generation is deterministic, and exactly the
-// nodes with no emitter yet are reported (aws_instance has none). No round trip yet:
-// the unsupported nodes' edges are dropped, so findings cannot match.
+// nodes with no emitter yet are reported. No round trip against the fixtures: the edges of a node that is left out are
+// dropped, and the role of the simple network states its trust policy, which only the code reader reads.
 func TestGenerate_NetworkTemplates_Partial(t *testing.T) {
 	if _, err := exec.LookPath("terraform"); err != nil {
 		t.Skip("terraform not on PATH")

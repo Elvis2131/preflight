@@ -40,7 +40,7 @@ func loadBalancer(c *structCtx, n core.CanvasNode, _ string, res *hclwrite.Body)
 		return
 	}
 	port := c.targetPort(n, to.targets)
-	c.portAndProtocol(g, owner, "target_port", "target_protocol", port, to.typ, "its targets")
+	c.portAndProtocol(g, owner, "target_port", "target_protocol", port, to.typ, "its targets listen on", "its targets speak")
 	if vpc := c.vpcOf(n); vpc != "" {
 		c.ref(g, owner, "vpc_id", vpc)
 	} else {
@@ -56,7 +56,7 @@ func loadBalancer(c *structCtx, n core.CanvasNode, _ string, res *hclwrite.Body)
 
 const (
 	targetFunction = "lambda"
-	portQuestion   = " (not stated by the design — supplied at deploy time)"
+	certificate    = "the ARN of the certificate its listener shows, such as arn:aws:acm:us-east-1:123456789012:certificate/01234567-89ab-cdef-0123-456789abcdef."
 )
 
 // listener is where clients reach the load balancer. It passes everything to the one target group.
@@ -65,16 +65,16 @@ func (c *structCtx) listener(n core.CanvasNode, to passing, group string) {
 	addr, _ := c.companionFor("aws_lb_listener", n.ID)
 	l := c.companionAt(addr)
 	l.SetAttributeTraversal("load_balancer_arn", attrRef(owner, "arn"))
-	protocol := c.portAndProtocol(l, owner, "listener_port", "listener_protocol", c.listenerPort(n), to.typ, "its clients")
+	protocol := c.portAndProtocol(l, owner, "listener_port", "listener_protocol", c.listenerPort(n), to.typ, "it listens on", "its clients speak")
 	arg := varName(owner, "certificate_arn")
 	switch {
 	case protocol == "":
 		l.SetAttributeTraversal("certificate_arn", varRef(arg))
-		c.declare(arg, "string", fmt.Sprintf("%s: the ARN of the certificate its listener shows. Needed for %s, and left empty for any other protocol", owner, listOf(c.lb(n).NeedCertificate, "and"))).
+		c.declare(arg, "string", fmt.Sprintf("%s: %s It is needed for %s, and left out for any other protocol.", owner, certificate, listOf(c.lb(n).NeedCertificate, "and"))).
 			SetAttributeValue("default", cty.NullVal(cty.String))
 	case slices.Contains(c.lb(n).NeedCertificate, protocol):
 		l.SetAttributeTraversal("certificate_arn", varRef(arg))
-		c.declare(arg, "string", fmt.Sprintf("%s: the ARN of the certificate its %s listener shows%s", owner, protocol, portQuestion))
+		c.declare(arg, "string", owner+": "+certificate)
 	}
 	action := l.AppendNewBlock("default_action", nil).Body()
 	action.SetAttributeValue("type", cty.StringVal("forward"))
@@ -193,13 +193,13 @@ type portAnswer struct {
 func (c *structCtx) listenerPort(n core.CanvasNode) portAnswer {
 	groups := c.outgoing(n, core.EdgeTypeDependsOn, "aws_security_group")
 	if len(groups) == 0 {
-		return portAnswer{why: "It has no security group that says it"}
+		return portAnswer{why: "it has no security group"}
 	}
 	in, only := openPorts(c.inbound(groups, func(core.CanvasSecurityGroupRule) bool { return true }))
 	if only {
 		return portAnswer{port: in[0]}
 	}
-	return portAnswer{why: fmt.Sprintf("Its security group %s lets in %s", c.names(groups), portList(in))}
+	return portAnswer{why: fmt.Sprintf("its security group %s lets in %s", c.names(groups), portList(in))}
 }
 
 // targetPort is the port the targets listen on: what their security groups let in from the load balancer. A rule that
@@ -297,14 +297,14 @@ func within(inner, outer string) bool {
 }
 
 // portAndProtocol writes both arguments, each as what the drawing gives or as an input. It returns the protocol it wrote,
-// or "" when that is an input. of says whose port it is, for the person who fills it in.
-func (c *structCtx) portAndProtocol(res *hclwrite.Body, owner, portVar, protocolVar string, a portAnswer, typ providers.LoadBalancerType, of string) string {
+// or "" when that is an input. of and spoken say whose they are, for the person who fills them in.
+func (c *structCtx) portAndProtocol(res *hclwrite.Body, owner, portVar, protocolVar string, a portAnswer, typ providers.LoadBalancerType, of, spoken string) string {
 	if a.port > 0 {
 		res.SetAttributeValue("port", cty.NumberIntVal(int64(a.port)))
 	} else {
 		v := varName(owner, portVar)
 		res.SetAttributeTraversal("port", varRef(v))
-		c.declare(v, "number", fmt.Sprintf("%s: the port for %s%s. %s", owner, of, portQuestion, a.why))
+		c.declare(v, "number", fmt.Sprintf("%s: the port %s, such as 8080. The drawing leaves it open: %s.", owner, of, a.why))
 	}
 	if protocol := typ.ProtocolOfPort[a.port]; protocol != "" {
 		res.SetAttributeValue("protocol", cty.StringVal(protocol))
@@ -312,6 +312,6 @@ func (c *structCtx) portAndProtocol(res *hclwrite.Body, owner, portVar, protocol
 	}
 	v := varName(owner, protocolVar)
 	res.SetAttributeTraversal("protocol", varRef(v))
-	c.declare(v, "string", fmt.Sprintf("%s: the protocol for %s%s", owner, of, portQuestion))
+	c.declare(v, "string", fmt.Sprintf("%s: the protocol %s: %s.", owner, spoken, listOf(typ.Protocols, "or")))
 	return ""
 }

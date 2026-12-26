@@ -140,7 +140,7 @@ func TestGate_AFailedStepBlocksTheExport_WithTheToolsOwnWords(t *testing.T) {
 		t.Fatal("a failed validate still passed the gate")
 	}
 	s := step(r, "terraform-validate")
-	if s.Status != Failed || !strings.Contains(s.Detail, "undeclared resource") || strings.Contains(s.Detail, "hunter2hunter2") {
+	if s.Status != Failed || !strings.Contains(s.Output, "undeclared resource") || strings.Contains(s.Output, "hunter2hunter2") {
 		t.Errorf("failed step = %+v", s)
 	}
 	if step(r, "tofu-validate").Status != Passed {
@@ -161,7 +161,7 @@ func TestGate_ATestThatFailsFailsTheGate(t *testing.T) {
 	fr := &fakeRunner{fail: map[string]string{"tofu test": "run \"design_holds\"... fail\n  aws_db_instance.x: multi_az is true in the design"}}
 	g, _ := Start(context.Background(), export(), Options{Runner: fr, LookPath: found, Apply: okApply})
 	r := wait(t, g)
-	if r.Passed || step(r, "tofu-test").Status != Failed || !strings.Contains(step(r, "tofu-test").Detail, "multi_az") {
+	if r.Passed || step(r, "tofu-test").Status != Failed || !strings.Contains(step(r, "tofu-test").Output, "multi_az") {
 		t.Errorf("result = %+v", r)
 	}
 }
@@ -242,5 +242,59 @@ func TestRegistry_OneGateAtATime_AndOldOnesAreForgotten(t *testing.T) {
 	}
 	if _, ok := reg.Get("nope"); ok {
 		t.Error("an unknown gate was found")
+	}
+}
+
+// Whoever reads a failure learns what did not work, in which part of their design, and what to do. The tool's own words are
+// kept apart from that.
+func TestGate_AFailureIsSaidInWords_ForThePartOfTheDesign(t *testing.T) {
+	policy := `Error: "assume_role_policy" contains an invalid JSON policy: not a JSON object
+
+  with aws_iam_role.config_27,
+  on identity.tf line 6, in resource "aws_iam_role" "config_27":
+   6:   assume_role_policy = var.aws_iam_role_config_27_assume_role_policy
+`
+	o := Options{
+		Addresses: map[string]string{"config-27": "aws_iam_role.config_27", "config-2": "aws_nat_gateway.config_2", "sg": "aws_security_group.web"},
+		Labels:    map[string]string{"config-27": "Compute\n role", "config-2": "NAT", "sg": "Web"},
+	}
+	const itsSettings = " and look at what is filled in. If that is right, the fault is in the code that Preflight writes, not in your design."
+	for _, tc := range []struct{ fails, output, step, detail, todo string }{
+		{"tofu test", policy, "tofu-test", "The code for Compute role did not pass its own tests in OpenTofu.", "Open the settings of Compute role" + itsSettings},
+		{"terraform validate", "Error in aws_eip.config_2", "terraform-validate", "Terraform does not accept the code for NAT.", "Open the settings of NAT" + itsSettings},
+		{"tflint", "main.tf:3 aws_security_group_rule.web_ingress_0", "tflint", "tflint found a mistake in the code for Web.", "Open the settings of Web" + itsSettings},
+		{"terraform fmt", "main.tf", "terraform-fmt", "The files are not laid out the way Terraform writes them.", "The fault is in the code that Preflight writes, not in your design. The details say what has to be repaired."},
+		{"tofu init", "Error: Failed to query available provider packages", "tofu-init", "OpenTofu could not download the AWS provider, which the other checks need.", "Make sure that this computer is online, then export again."},
+	} {
+		run := o
+		run.Runner, run.LookPath, run.Apply = &fakeRunner{fail: map[string]string{tc.fails: tc.output}}, found, okApply
+		g, err := Start(context.Background(), export(), run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := step(wait(t, g), tc.step)
+		if s.Status != Failed || s.Detail != tc.detail || s.Todo != tc.todo || s.Output != strings.TrimSpace(tc.output) {
+			t.Errorf("%s:\n got %+v\nwant %s %s", tc.fails, s, tc.detail, tc.todo)
+		}
+	}
+}
+
+// What was not checked says why, in words, and never shows a tool's text as the reason.
+func TestGate_WhatWasNotCheckedSaysWhy(t *testing.T) {
+	for _, tc := range []struct{ code, raw, why string }{
+		{locallab.CodeFlociUnavailable, "Floci did not start: Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?", "Docker is not running on this computer, and the local AWS runs in it. Start Docker and export again to have this checked."},
+		{locallab.CodeFlociUnavailable, "Floci did not become healthy within 1m0s", "The local AWS did not start or did not answer."},
+		{locallab.CodeInputsMissing, "No local value for required input(s): aws_lb_x_subnets", "Preflight has no value to try out for something the design leaves open."},
+		{locallab.CodeTofuMissing, "", "OpenTofu is not installed on this computer, and Preflight builds with it."},
+		{"something_new", "context canceled", "The build did not get to an end."},
+	} {
+		apply := func(context.Context, map[string][]byte, Options) (string, string, error) {
+			return tc.code, tc.raw, errors.New("boom")
+		}
+		g, _ := Start(context.Background(), export(), Options{Runner: &fakeRunner{}, LookPath: found, Apply: apply})
+		s := step(wait(t, g), "floci-apply")
+		if s.Status != NotVerified || s.Detail != tc.why || s.Output != tc.raw {
+			t.Errorf("%s: %+v, want %s", tc.code, s, tc.why)
+		}
 	}
 }

@@ -34,6 +34,9 @@ var serviceStructure = map[string]structure{
 			c.refAttr(res, c.addrs[n.ID], "role", role, "arn")
 		} else {
 			c.input(res, c.addrs[n.ID], "role", "string")
+			if roles := c.outgoing(n, core.EdgeTypeAuthenticatesVia, roleService); len(roles) > 1 {
+				c.stillNeeds(n, "one role. The drawing gives it "+c.names(roles)+", and a function runs with only one")
+			}
 		}
 		if n.ServiceSettings["vpc_attached"] != "true" {
 			return

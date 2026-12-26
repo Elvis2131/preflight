@@ -19,6 +19,8 @@ type LoadBalancingMapping struct {
 
 // LoadBalancerType is one type of load balancer. A type that is not listed is one the generator writes no listener for.
 type LoadBalancerType struct {
+	// Protocols are the ones its listeners and its targets can speak.
+	Protocols []string `yaml:"protocols"`
 	// ProtocolOfPort is the protocol a port stands for. A port that is not listed can carry any of the type's protocols.
 	ProtocolOfPort map[int]string `yaml:"protocol_of_port,omitempty"`
 	// TargetTypes is the target_type under which a resource of each type is registered.
@@ -44,8 +46,13 @@ func (m ResourceMapping) validateLoadBalancing() error {
 		return fmt.Errorf("mapping %s: load_balancing requires types and sources", m.ResourceType)
 	}
 	for name, t := range lb.Types {
-		if len(t.TargetTypes) == 0 {
-			return fmt.Errorf("mapping %s: load_balancing type %q requires target_types", m.ResourceType, name)
+		if len(t.TargetTypes) == 0 || len(t.Protocols) == 0 {
+			return fmt.Errorf("mapping %s: load_balancing type %q requires protocols and target_types", m.ResourceType, name)
+		}
+		for port, p := range t.ProtocolOfPort {
+			if !slices.Contains(t.Protocols, p) {
+				return fmt.Errorf("mapping %s: load_balancing type %q has %s on port %d, which is none of its protocols", m.ResourceType, name, p, port)
+			}
 		}
 	}
 	for _, s := range lb.Sources {

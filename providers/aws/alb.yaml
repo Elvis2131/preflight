@@ -93,10 +93,12 @@ load_balancing:
   need_certificate: [HTTPS, TLS]
   types:
     application:
+      protocols: [HTTP, HTTPS]
       protocol_of_port: {80: HTTP, 443: HTTPS}
       target_types: {aws_instance: instance, aws_lambda_function: lambda}
     # No protocol_of_port: TCP and TLS can both be on any port, 443 too.
     network:
+      protocols: [TCP, TLS, UDP, TCP_UDP]
       target_types: {aws_instance: instance}
   sources:
     - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-listeners.html
@@ -114,6 +116,11 @@ load_balancing:
       quote: >-
         If you must ensure that the targets decrypt TLS traffic instead of the load balancer, you can create a TCP
         listener on port 443 instead of creating a TLS listener.
+      checked: "2026-12-26"
+    - url: https://registry.terraform.io/providers/hashicorp/aws/5.100.0/docs/resources/lb_listener
+      quote: >-
+        For Application Load Balancers, valid values are `HTTP` and `HTTPS`, with a default of `HTTP`. For Network Load
+        Balancers, valid values are `TCP`, `TLS`, `UDP`, and `TCP_UDP`.
       checked: "2026-12-26"
     - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/APIReference/API_CreateTargetGroup.html
       quote: >-
