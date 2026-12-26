@@ -69,7 +69,7 @@ func BuildFindings(ir *IR, cat ServiceCatalogue, workload Workload) []Finding {
 
 	// PC-135: least-privilege IAM controls, evaluated purely via PC-134's own
 	// evaluator (see core/iam_compliance_findings.go's own boundary-rule doc comment).
-	findings = append(findings, IAMLeastPrivilegeFindings(ir)...)
+	findings = append(findings, IAMLeastPrivilegeFindings(ir, cat)...)
 
 	// PC-130: per-journey configuration blast surface (single SG/NACL rule changes
 	// that would break it) — see core/config_fault_findings.go's own doc comment.

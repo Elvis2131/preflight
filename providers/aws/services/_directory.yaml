@@ -5,6 +5,9 @@
 # other names AWS pages use, so the loader can tell whether a quote names the service.
 # searched_as lists the words people look for a service with, such as "bucket". They are not names, so no quote rests on them.
 # role: network_part and role: identity are judged by the routing and permission engines instead.
+# permissions: policy_documents marks the identities whose permissions the permission engine can read: "Identity-based
+# policies are JSON permissions policy documents that control what actions an identity (users, groups of users, and roles)
+# can perform" (docs.aws.amazon.com/IAM/latest/UserGuide/access_policies.html, read 2026-12-26).
 #
 # availability says what AWS says about a service that it has ended, will end or has closed to new customers. People read
 # it in the library; it changes no answer about a design.
@@ -175,6 +178,7 @@ identities:
   - id: aws_iam_role
     name: AWS IAM role
     role: identity
+    permissions: policy_documents
   - id: aws_instance
     name: Amazon EC2
     also_called: [EC2 instance, instance IDs]

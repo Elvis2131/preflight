@@ -62,6 +62,9 @@ type CatalogueService struct {
 	// ProviderName is what people call the provider, for sentences.
 	ProviderName string
 	Role         ServiceRole
+	// PolicyDocuments is set for an identity whose permissions are written in policy documents, the only kind the permission
+	// engine reads.
+	PolicyDocuments bool
 	// States are settings the identity itself settles, e.g. a serverless variant that has its own resource type.
 	States map[string]string
 	Record *ServiceRecord

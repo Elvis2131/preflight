@@ -57,10 +57,11 @@ func databaseNodes(ir *IR) []Node {
 	return out
 }
 
-func identityNodes(ir *IR) []Node {
+// roleNodes lists what can hold permissions. The type identity alone does not say so (permissionsOf).
+func roleNodes(ir *IR, cat ServiceCatalogue) []Node {
 	var out []Node
 	for _, n := range ir.Nodes {
-		if n.Type == NodeTypeIdentity {
+		if cat.permissionsOf(n) != holdsNone {
 			out = append(out, n)
 		}
 	}
@@ -227,15 +228,15 @@ func checkPublicFacingBehindWAF(ir *IR, c ctl, prov Provenance) []ComplianceCont
 // checkLeastPrivilege reuses PC-135's IAM evaluation verbatim: does any identity policy grant
 // every action on every resource. A grant is a definite failure; its absence supports least
 // privilege but cannot show that access is assigned by job function (process evidence).
-func checkLeastPrivilege(ir *IR, c ctl, prov Provenance) []ComplianceControlResult {
-	roles := identityNodes(ir)
+func checkLeastPrivilege(ir *IR, cat ServiceCatalogue, c ctl, prov Provenance) []ComplianceControlResult {
+	roles := roleNodes(ir, cat)
 	if len(roles) == 0 {
-		return []ComplianceControlResult{c.result("", ComplianceNotAssessable, "this IR has no identity node to evaluate", prov)}
+		return []ComplianceControlResult{c.result("", ComplianceNotAssessable, "this design has no role to evaluate", prov)}
 	}
 	var out []ComplianceControlResult
 	for _, role := range roles {
 		evalProv := NewProvenance(KindDerived, "core/iam_evaluate:"+c.id+":"+role.ID)
-		res := EvaluateIAMRequest(ir, IAMRequest{PrincipalID: role.ID, Action: "*", ResourceARN: "*"}, evalProv)
+		res := mayDoEverything(ir, cat, role, evalProv)
 		status, rationale := iamDecisionToCompliance(res,
 			"no identity policy statement grants every action on every resource",
 			"an identity policy statement grants every action on every resource — full administrative access")

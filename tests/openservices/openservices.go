@@ -12,6 +12,9 @@ import (
 // anyService is the identity a part of a test design gets when the test gives it none.
 const anyService = "test:service"
 
+// anyRole is the identity every role of a test design gets.
+const anyRole = "test:role"
+
 var evidence = []core.ConnectionEvidence{{URL: "https://docs.example.test/anything", Quote: "Anything connects to anything.", Checked: "2026-01-02"}}
 
 // service can connect to every other one for any purpose, and takes every protocol. They all share one name, so an
@@ -30,15 +33,22 @@ func service(id string) core.CatalogueService {
 func Like(real core.ServiceCatalogue) core.ServiceCatalogue {
 	var services []core.CatalogueService
 	for _, id := range real.IDs() {
-		services = append(services, service(id))
+		s := service(id)
+		if r, _ := real.Service(id); r.Role == core.RoleIdentity {
+			s.Role, s.PolicyDocuments = r.Role, r.PolicyDocuments
+		}
+		services = append(services, s)
 	}
 	return core.NewServiceCatalogue(services)
 }
 
-// For returns ir with an identity on every part that has none, and a catalogue that knows them all. ir itself is
-// not changed.
+// For returns ir with an identity on every part that has none, and a catalogue that knows them all. A part of the type
+// identity is always a role with policy documents, whatever the design calls it: only the catalogue under providers/ knows
+// which ones are. ir itself is not changed.
 func For(ir *core.IR) (*core.IR, core.ServiceCatalogue) {
-	services := []core.CatalogueService{service(anyService)}
+	role := service(anyRole)
+	role.Role, role.PolicyDocuments = core.RoleIdentity, true
+	services := []core.CatalogueService{service(anyService), role}
 	if ir == nil {
 		return nil, core.NewServiceCatalogue(services)
 	}
@@ -46,7 +56,11 @@ func For(ir *core.IR) (*core.IR, core.ServiceCatalogue) {
 	out.Nodes = slices.Clone(ir.Nodes)
 	for i := range out.Nodes {
 		n := &out.Nodes[i]
-		if n.Service == nil {
+		switch {
+		case n.Type == core.NodeTypeIdentity:
+			n.Service = &core.NodeService{ID: anyRole, Provenance: n.Provenance}
+			continue
+		case n.Service == nil:
 			n.Service = &core.NodeService{ID: anyService, Provenance: n.Provenance}
 		}
 		services = append(services, service(n.Service.ID))
@@ -122,6 +136,11 @@ func Simulate(ir *core.IR, workload core.Workload, faults []core.Fault, prov cor
 func BuildFindings(ir *core.IR, workload core.Workload) []core.Finding {
 	ir, cat := For(ir)
 	return core.BuildFindings(ir, cat, workload)
+}
+
+func IAMLeastPrivilegeFindings(ir *core.IR) []core.Finding {
+	ir, cat := For(ir)
+	return core.IAMLeastPrivilegeFindings(ir, cat)
 }
 
 // WithScenarios adds a report's saved scenarios.

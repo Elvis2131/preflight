@@ -34,7 +34,7 @@ func distinct(results []core.ComplianceControlResult) map[string]core.Compliance
 // standard) plus a "rest of Requirement N" row per principal requirement that has one, and a single row
 // for each requirement with no architecture-evidenced sub-requirement. 19 rows: 1 assessable, 6 partial, 12 not.
 func TestPCIDSS4Catalog_ClassifiedAtSubRequirementGranularity(t *testing.T) {
-	results := core.BuildPCIDSS4Catalog(&core.IR{}, core.Workload{})
+	results := core.BuildPCIDSS4Catalog(&core.IR{}, core.ServiceCatalogue{}, core.Workload{})
 	counts := core.SummarizeComplianceCatalogCounts(results)
 	if got := counts.Assessable + counts.Partial + counts.NotAssessable; got != 19 {
 		t.Fatalf("got %d distinct controls, want 19", got)
@@ -74,7 +74,7 @@ func TestPCIDSS4Catalog_ClassifiedAtSubRequirementGranularity(t *testing.T) {
 // SOC 2: Security (CC1.1 to CC9.2, 33 criteria), Availability (A1.1 to A1.3) and Confidentiality (C1.1,
 // C1.2) from the 2017 Trust Services Criteria. 38 rows: none assessable, 5 partial, 33 not.
 func TestSOC2Catalog_ClassifiedPerCriterion(t *testing.T) {
-	results := core.BuildSOC2Catalog(&core.IR{}, core.Workload{})
+	results := core.BuildSOC2Catalog(&core.IR{}, core.ServiceCatalogue{}, core.Workload{})
 	counts := core.SummarizeComplianceCatalogCounts(results)
 	if got := counts.Assessable + counts.Partial + counts.NotAssessable; got != 38 {
 		t.Fatalf("got %d distinct controls, want 38", got)
@@ -107,7 +107,7 @@ func TestSOC2Catalog_ClassifiedPerCriterion(t *testing.T) {
 // (the rest are not_assessable rows with none), so the registry's cost is the logic, not the row count.
 func TestComplianceCatalogs_TotalControlCount_UnderOPARevisitTrigger(t *testing.T) {
 	ir := &core.IR{}
-	all := append(core.BuildPCIDSS4Catalog(ir, core.Workload{}), core.BuildSOC2Catalog(ir, core.Workload{})...)
+	all := append(core.BuildPCIDSS4Catalog(ir, core.ServiceCatalogue{}, core.Workload{}), core.BuildSOC2Catalog(ir, core.ServiceCatalogue{}, core.Workload{})...)
 	all = append(all, core.BuildCISAWSCatalog(ir, core.Workload{})...)
 	total := len(distinct(all))
 	logic := 0
@@ -129,7 +129,7 @@ func TestComplianceCatalogs_TotalControlCount_UnderOPARevisitTrigger(t *testing.
 // paste of full control language before it ships.
 func TestComplianceCatalog_NoVerbatimControlText(t *testing.T) {
 	ir := &core.IR{}
-	all := append(core.BuildPCIDSS4Catalog(ir, core.Workload{}), core.BuildSOC2Catalog(ir, core.Workload{})...)
+	all := append(core.BuildPCIDSS4Catalog(ir, core.ServiceCatalogue{}, core.Workload{}), core.BuildSOC2Catalog(ir, core.ServiceCatalogue{}, core.Workload{})...)
 	all = append(all, core.BuildCISAWSCatalog(ir, core.Workload{})...)
 	for _, r := range all {
 		if len(r.Title) > 120 {
@@ -140,7 +140,7 @@ func TestComplianceCatalog_NoVerbatimControlText(t *testing.T) {
 
 func TestSummarizeComplianceResults_NotAssessableNeverCountedSatisfied(t *testing.T) {
 	ir := &core.IR{}
-	all := append(core.BuildPCIDSS4Catalog(ir, core.Workload{}), core.BuildSOC2Catalog(ir, core.Workload{})...)
+	all := append(core.BuildPCIDSS4Catalog(ir, core.ServiceCatalogue{}, core.Workload{}), core.BuildSOC2Catalog(ir, core.ServiceCatalogue{}, core.Workload{})...)
 	counts := core.SummarizeComplianceResults(all)
 
 	// An empty IR: every assessable control has no resource to evaluate, so every
@@ -250,8 +250,8 @@ func TestPCIDSSAndSOC2_GoldenBundle_HandVerified(t *testing.T) {
 		pci = append(pci, expectedResult{"pci_dss_4:7.2.2", r, want})
 		soc2 = append(soc2, expectedResult{"soc2:CC6.3", r, want})
 	}
-	assertResults(t, core.BuildPCIDSS4Catalog(ir, core.Workload{}), pci)
-	assertResults(t, core.BuildSOC2Catalog(ir, core.Workload{}), soc2)
+	assertResults(t, core.BuildPCIDSS4Catalog(ir, core.ServiceCatalogue{}, core.Workload{}), pci)
+	assertResults(t, core.BuildSOC2Catalog(ir, core.ServiceCatalogue{}, core.Workload{}), soc2)
 }
 
 // Hand-verified against golden/aws-broken, which is deliberately defective:
@@ -285,8 +285,8 @@ func TestPCIDSSAndSOC2_BrokenBundle_HandVerified(t *testing.T) {
 		{"soc2:CC6.7", "", core.ComplianceNotAssessable},
 		{"soc2:A1.2", db, core.ComplianceNotAssessable},
 	}
-	assertResults(t, core.BuildPCIDSS4Catalog(ir, core.Workload{}), pci)
-	assertResults(t, core.BuildSOC2Catalog(ir, core.Workload{}), soc2)
+	assertResults(t, core.BuildPCIDSS4Catalog(ir, core.ServiceCatalogue{}, core.Workload{}), pci)
+	assertResults(t, core.BuildSOC2Catalog(ir, core.ServiceCatalogue{}, core.Workload{}), soc2)
 }
 
 // The Card's rule, on real bundles and not just an empty IR: a not-assessable-from-architecture control is
@@ -294,7 +294,7 @@ func TestPCIDSSAndSOC2_BrokenBundle_HandVerified(t *testing.T) {
 // say is applicable (the architecture supports it), because the rest needs evidence a diagram cannot show.
 func TestCatalogs_NeverReportSatisfiedBeyondWhatADiagramCanShow(t *testing.T) {
 	for name, ir := range map[string]*core.IR{"aws": realGoldenIR(t), "aws-broken": goldenBrokenIR(t)} {
-		all := append(core.BuildPCIDSS4Catalog(ir, core.Workload{}), core.BuildSOC2Catalog(ir, core.Workload{})...)
+		all := append(core.BuildPCIDSS4Catalog(ir, core.ServiceCatalogue{}, core.Workload{}), core.BuildSOC2Catalog(ir, core.ServiceCatalogue{}, core.Workload{})...)
 		for _, r := range all {
 			switch r.Classification {
 			case core.ClassificationNotAssessable:

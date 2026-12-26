@@ -5,7 +5,8 @@ package server_test
 // and every checked hop (core.CheckHop) ask it. Everything else about a finding, journey, trace, simulation, load, cost
 // or report must not depend on them. So these tests hold every other answer this product gives, for every design in the
 // repository, against the same design without them, with a catalogue in which every service can connect to every other:
-// what is left is what must not change.
+// what is left is what must not change. Which identities are roles is the one other thing the catalogue settles
+// (identity_roles_test.go); in that catalogue they all are.
 
 import (
 	"encoding/json"
@@ -131,7 +132,7 @@ func answers(t *testing.T, ir *core.IR, w core.Workload, traceFrom []string) map
 	add("cost", cost)
 	add("cost findings", core.BuildCostBudgetFindings(&cost, w.Requirements))
 	add("compliance catalogue", core.BuildCISAWSCatalog(ir, w))
-	add("least privilege", core.IAMLeastPrivilegeFindings(ir))
+	add("least privilege", openservices.IAMLeastPrivilegeFindings(ir))
 	add("subnets", core.DeriveSubnetFacts(ir))
 	add("journeys", openservices.ComputeAllJourneyFlows(ir, w, nil))
 	add("load", openservices.ComputeComponentLoad(ir, w, nil))

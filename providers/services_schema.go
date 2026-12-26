@@ -24,6 +24,8 @@ type directoryIdentity struct {
 	AlsoCalled []string `yaml:"also_called"`
 	SearchedAs []string `yaml:"searched_as"` // words people look for it with, which are not its names: no quote rests on them
 	Role       string   `yaml:"role"`
+	// Permissions is policy_documents for an identity whose permissions are written in those (core.PolicyDocument).
+	Permissions string `yaml:"permissions"`
 	// Availability is there when the provider has ended the service, will end it or has closed it to new customers.
 	Availability *availabilityFact `yaml:"availability"`
 }
