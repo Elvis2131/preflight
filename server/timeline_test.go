@@ -106,12 +106,12 @@ func TestTimeline_AFinishedRun_EveryStepHasItsStatusAndRealDurations(t *testing.
 			t.Errorf("box n-%s = %+v, want ready", id, n)
 		}
 	}
-	// Per-resource lines are in the step's detail, with the time each took.
+	// Per-resource lines are in the step's detail, with the service each is about and the time it took.
 	var lines []string
 	for _, l := range step(tl, "create_resources").Detail {
-		lines = append(lines, l.Text)
+		lines = append(lines, l.NodeID+": "+l.Text)
 	}
-	if !strings.Contains(strings.Join(lines, "\n"), "Created aws_x.b (1.0s)") {
+	if !strings.Contains(strings.Join(lines, "\n"), "n-b: Created (1.0s)") {
 		t.Errorf("detail = %v; want per-resource lines with their times", lines)
 	}
 }
@@ -444,7 +444,7 @@ func TestTimeline_APartThatIsLeftOutIsNamedAndTheBuildIsReady(t *testing.T) {
 	if n := tl.Nodes["queue"]; n.State != "ready" {
 		t.Errorf("the queue shows as %+v", n)
 	}
-	if len(tl.Notices) != 3 || tl.Notices[0] != db || tl.Notices[1] != front || !strings.Contains(tl.Notices[2], "does not mean that something is wrong with your design") {
+	if len(tl.Notices) != 1 || !strings.Contains(tl.Notices[0], "does not mean that something is wrong with your design") { // each part says its own sentence, once
 		t.Errorf("notices = %q", tl.Notices)
 	}
 	for _, st := range tl.Steps {

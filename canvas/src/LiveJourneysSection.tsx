@@ -25,7 +25,7 @@ export function LiveJourneysSection({ journeys, ready, busy, report, stale, erro
   const allPicked = journeys.length > 0 && picked.size === journeys.length;
 
   return (
-    <section data-testid="live-journeys" aria-labelledby="live-journeys-heading" style={{ borderTop: "1px solid var(--line)", marginTop: 10, paddingTop: 8 }}>
+    <section className="live-journeys" data-testid="live-journeys" aria-labelledby="live-journeys-heading">
       <h3 id="live-journeys-heading" style={{ fontSize: 13, margin: "0 0 4px" }}>Traffic paths on your machine</h3>
       {journeys.length === 0 ? (
         <p data-testid="live-journeys-none" style={{ fontSize: 12 }}>No traffic path is described. Add one in Traffic and limits to send a real request along it.</p>

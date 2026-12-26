@@ -221,8 +221,8 @@ const (
 )
 
 // leftOutMeans is what a person has to know about it: nobody has created such a part in the local AWS before
-// (untried_locally in the provider data), so the refusal is no verdict on the design.
-const leftOutMeans = "The rest of the design is built. Preflight had not created these in the local AWS before, so this does not mean that something is wrong with your design. Export as code still has them."
+// (untried_locally in the provider data), so the refusal is no verdict on the design. The parts stand under it (Nodes).
+const leftOutMeans = "The local AWS did not create everything. The rest of the design is built. Preflight had not tried these parts there before, so this does not mean that something is wrong with your design. The export as code still has them."
 
 // NodeState is what to show on one canvas box.
 type NodeState struct {
@@ -447,9 +447,10 @@ func applyLab(t *Timeline, e *LabEvent, at time.Time,
 				finish(&t.Steps[i], StepDone, at)
 			}
 		case "skipped":
-			if i := stepIndex(e.Step); i >= 0 && (t.Steps[i].Status == StepWaiting) {
+			if i := stepIndex(e.Step); i >= 0 && t.Steps[i].Status == StepWaiting {
 				t.Steps[i].Status = StepSkipped
 				line(e.Step, at, "", e.Message, "info")
+				return // and it is said once
 			}
 		}
 	}
@@ -467,6 +468,9 @@ func applyLab(t *Timeline, e *LabEvent, at time.Time,
 			} else {
 				setNode(e.NodeID, "ready", "Created")
 				text := e.Message
+				if e.NodeID != "" {
+					text = "Created" // the service has a name; what Preflight adds next to it has only an address
+				}
 				if e.ElapsedMs > 0 {
 					text += fmt.Sprintf(" (%.1fs)", float64(e.ElapsedMs)/1000)
 				}
@@ -494,7 +498,6 @@ func applyLab(t *Timeline, e *LabEvent, at time.Time,
 		if e.Error != nil && e.Error.Detail != "" {
 			line("create_resources", at, e.NodeID, e.Error.Detail, "log")
 		}
-		t.Notices = append(t.Notices, e.Message)
 	case "applied":
 		if st := &t.Steps[stepIndex("create_resources")]; st.Progress != nil {
 			st.Progress.Done = st.Progress.Total

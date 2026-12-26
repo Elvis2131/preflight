@@ -23,9 +23,14 @@ const openAll = async (scope) => {
 const step = (id, label, status, more = {}) => ({ id, label, status, detail: [], ...more });
 const localRun = (status, steps, more = {}) => ({ runnerAvailable: true, active: status !== "idle", timeline: { generation: 1, status, pendingChanges: false, steps, nodes: {}, notices: [], hasEnvironment: status === "ready", ...more } });
 const FAILED_RUN = localRun("failed", [step("plan", "Plan the design", "done", { durationMs: 2100, detail: [{ at: "", text: "8 parts", kind: "ok" }] }), step("apply", "Build the services", "failed", {
-  failures: [{ nodeId: "aws_instance.app", code: "x", explanation: "The machine image does not exist.", fix: "Choose another image.", raw: "InvalidAMIID.NotFound", logTail: ["exit 1"] }],
-})]);
-const READY_RUN = localRun("ready", [step("plan", "Plan the design", "done", { durationMs: 2100 })]);
+  detail: [{ at: "", text: "Created", kind: "ok" }],
+  failures: [{ nodeId: "aws_eks_cluster.app", code: "x", explanation: "The version does not exist.", fix: "Choose another version.", next: "design", raw: "InvalidParameterException", logTail: ["exit 1"] },
+    { code: "disk_full", explanation: "This computer has no disk space left.", fix: "Free some space, then press Build locally.", next: "retry", raw: "no space left on device" }],
+})], { nodes: { "aws_eks_cluster.app": { state: "failed", failure: { nodeId: "aws_eks_cluster.app", code: "x", explanation: "The version does not exist.", fix: "Choose another version.", next: "design", raw: "InvalidParameterException" } } } });
+const READY_RUN = localRun("ready", [step("plan", "Plan the design", "done", { durationMs: 2100 })], { notBuilt: ["aws_lb.web"] });
+const NEEDS = { needs: [
+  { code: "docker_missing", what: "Docker is not installed on this computer.", todo: "Install Docker and start it, then press Build locally.", next: "retry", link: { label: "Get Docker", url: "https://docs.docker.com/get-docker/" } },
+  { code: "server_silent", what: "Nothing answers at the address of your Floci server.", todo: "Start that server, or correct the address in Settings. Then press Build locally.", next: "settings", details: "10.0.0.5:4566: connection refused" }] };
 const stream = (view) => (route) => route.fulfill({ status: 200, contentType: "text/event-stream", body: `retry: 200\nevent: view\ndata: ${JSON.stringify(view())}\n\n` });
 const LIVE = { journeys: [{ journeyId: "web", name: "Open the shop", mismatches: 1, requestSent: true, timingLabel: "on this machine", evidenceTier: "local", startedAt: "2026-01-01T00:00:00Z",
   hops: [{ from: "aws_lb.web", to: "aws_eks_cluster.app", static: { evaluated: true, allowed: true }, live: { from: "", to: "", status: "failed", reason: "Connection refused" }, verdict: "mismatch", explanation: "The design allows it." }] }] };
@@ -615,23 +620,37 @@ async function preferences(page, look) {
 
 async function localEnvironment(page, look) {
   const panel = page.getByTestId("local-run-panel");
-  await during(page, { "**/local/stream": stream(() => FAILED_RUN), "**/local": json(FAILED_RUN) }, async () => {
+  await during(page, { "**/local/check": json(NEEDS), "**/local/stream": stream(() => FAILED_RUN), "**/local": json(FAILED_RUN) }, async () => {
     await tool(page, "open-local-run");
-    await panel.getByTestId("local-failure").waitFor();
+    await panel.getByTestId("local-run-need").first().waitFor();
+    await openAll(panel);
+    await look("a computer that lacks what a local environment needs");
+    await panel.getByTestId("local-run-close").click();
+  });
+  await during(page, { "**/local/check": json({ needs: [] }), "**/local/stream": stream(() => FAILED_RUN), "**/local": json(FAILED_RUN) }, async () => {
+    await tool(page, "open-local-run");
+    await panel.getByTestId("local-failure").first().waitFor();
     await openAll(panel);
     await look("a local environment that failed");
+    await panel.getByTestId("local-failure-jump").click();
+    await page.getByTestId("local-problem").waitFor();
+    await look("a service that was not built locally");
+    await page.getByTestId("local-problem").getByRole("button", { name: "Local environment" }).click();
     await panel.getByTestId("local-run-close").click();
   });
   let now = localRun("running", [step("plan", "Plan the design", "running")]);
   await during(page, {
-    "**/local/stream": stream(() => now), "**/local": (route) => json(now)(route), "**/journeys/live": json(LIVE), "**/catalog/local-faults": json(FAULTS),
+    "**/local/check": json({ needs: [] }), "**/local/stream": stream(() => now), "**/local": (route) => json(now)(route), "**/journeys/live": json(LIVE), "**/catalog/local-faults": json(FAULTS),
     "**/loadtests/local": json({ runId: "l1" }), "**/loadtests/local/l1": json({ ...LOAD, status: "running" }),
   }, async () => {
     await tool(page, "open-local-run");
     await panel.locator('[data-status="running"]').first().waitFor();
     await look("a local environment that is being built");
+    await select(page, "aws_eks_cluster.app"); // its settings have the place of the panel now
     now = READY_RUN;
     await page.getByTestId("local-toast").waitFor();
+    await look("a local environment that is done, seen from the settings of a service");
+    await page.getByTestId("local-toast").getByRole("button", { name: "Show" }).click();
     await openAll(panel);
     await panel.getByTestId("live-journey-all").check();
     await panel.getByTestId("live-journeys-run").click();

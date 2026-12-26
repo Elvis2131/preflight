@@ -266,6 +266,36 @@ endpoint to loopback, so that is not possible today.
   users, not just between builds. The answer is per-run isolation on the server (separate
   accounts or namespaces), which Floci would have to offer; reopen decision 3 then.
 
+## Amendment 2026-12-26: what a build needs is looked for before the build
+
+A person pressed "Build locally" on a computer where Docker was not running. The panel found that out
+late, after other errors, and showed it as a raw error. It read as if the design were at fault.
+
+### Decision
+
+1. **The runner looks first.** `POST /v1/local/needs` (P3, loopback, the same header rules as the
+   connection test) asks `docker version` and `tofu version`, and for a server of the person's own
+   whether anything listens at its address. It answers within 1.8 seconds with what is missing. It
+   starts nothing, Docker included, and changes nothing.
+2. **The states are kept apart**: Docker is not installed, is installed and does not run, runs and
+   refuses, or gives no answer in time; OpenTofu is not there, or does not start; nothing listens at the
+   address. Each has its own sentence and what to do about it, by operating system.
+3. **Docker is only asked for when it is used.** With a server of the person's own (the amendment
+   above), a design needs Docker only when an app is linked to one of its services.
+4. **P1 asks before it records anything.** A build that cannot start is no run: the answer is 409
+   `computer_not_ready` with the list, no check, no event, and no mark on a service. The page asks the
+   same question when the panel opens (`POST /sessions/{id}/local/check`) and again while something is
+   missing.
+5. **The words are P1's.** P3 sends codes and what the tool wrote. The table is in `server/localwords.go`;
+   the words for a value the design does not have are data of the provider
+   (`providers/aws/localwords/arguments.yaml`). A tool's own text is only ever shown under "Details".
+
+### Consequences
+
+- Docker can still stop between the look and the build. Then the build fails with the same codes and the
+  sentence says that Docker was not running when the build needed it.
+- A runner that cannot answer the question does not stop a build. The build then finds out by itself.
+
 ## Amendment 2026-12-26: a type nobody has tried there does not end the build
 
 **Status:** Accepted. Extends §1.

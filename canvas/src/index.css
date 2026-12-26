@@ -507,26 +507,6 @@ a:focus-visible,
 .local-coverage-badge[data-coverage="real_backend"] { border-color: var(--success-ink); color: var(--success-ink); }
 .local-coverage-badge[data-coverage="not_emulated"] { border-style: dashed; }
 
-/* PC-173: local environment panel */
-.local-run-panel { position: fixed; right: 16px; bottom: 16px; width: min(420px, calc(100vw - 32px)); max-height: 70vh; overflow: auto; z-index: 30;
-  background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; box-shadow: 0 8px 30px rgba(0,0,0,.18); }
-.local-run-panel header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
-.local-run-steps { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 8px; }
-.local-step-head { display: flex; gap: 8px; align-items: baseline; }
-.local-step-state { font-size: 11px; min-width: 74px; color: var(--muted); }
-.local-step-label { flex: 1; }
-.local-step-time, .local-step-progress { font-size: 11px; color: var(--muted); }
-.local-step-done .local-step-state { color: var(--success-ink); }
-.local-step-failed .local-step-state { color: var(--danger-ink); font-weight: 600; }
-.local-step-running .local-step-state { color: var(--accent); }
-.local-step-body { padding: 8px 8px 2px; font-size: 12px; }
-.local-step-log { margin: 4px 0; padding-left: 16px; }
-.local-step-log li[data-kind="error"] { color: var(--danger-ink); }
-.local-failure pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; }
-.local-failure-ai { border-left: 3px solid var(--purple-ink); padding-left: 8px; margin: 6px 0; }
-/* Between the buttons of the toolbar, so that it lies on none of them. */
-.local-toast { position: fixed; top: 78px; left: 50%; transform: translateX(-50%); z-index: 40; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 8px 8px 14px; display: flex; align-items: center; gap: 10px; }
-
 /* Settings: k6 image and language-model endpoint */
 .endpoint-field input:disabled { opacity: .6; }
 .settings-dialog section + section { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 10px; }

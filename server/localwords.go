@@ -102,7 +102,11 @@ var failureText = map[string]failureWords{
 		"Open its settings and check the repository and the branch. A private repository needs a token as well.", NextDesign},
 	"path_escape":        {"The link points to something outside the app's folder.", "Open its settings and use a Dockerfile and a build context inside that folder.", NextDesign},
 	"dockerfile_missing": {"The Dockerfile was not found.", "Open its settings and correct the Dockerfile and the build context.", NextDesign},
-	"docker_unavailable": {"Docker is not running, or not installed.", "Start Docker, then " + tryAgain + ".", NextRetry},
+	// Docker answered before the build, and not when the build needed it. needWords has the words for now.
+	"docker_unavailable": {"Docker was not running when the build needed it.", "Start Docker, then " + tryAgain + ".", NextRetry},
+	"docker_stopped":     {"Docker was not running when the build needed it.", "Start Docker, then " + tryAgain + ".", NextRetry},
+	"docker_missing":     {"Docker was not there when the build needed it.", "Install Docker and start it, then " + tryAgain + ".", NextRetry},
+	"docker_refused":     {"Docker refused Preflight during the build.", "See whether Docker is paused or asks for something, then " + tryAgain + ".", NextRetry},
 	"build_failed":       {"Docker could not build the app.", "The details are the end of the build log. Correct the app, then " + tryAgain + ".", NextRetry},
 	"start_failed":       {"The app was built, but it did not start.", "Look at the details, correct the app, then " + tryAgain + ".", NextRetry},
 }
@@ -119,13 +123,14 @@ var noDetail = map[string]bool{"clone_failed": true, "path_escape": true, "docke
 
 // failureOf puts a runner's error into words.
 func failureOf(e *LabEventError) StepFailure {
-	w, link := needWords(e.Code, "")
-	if w.Explanation == "" {
-		known := false
-		if w, known = failureText[e.Code+"/"+e.Kind]; !known {
-			if w, known = failureText[e.Code]; !known {
-				w = failureText["internal"]
-			}
+	var link *HelpLink
+	w, known := failureText[e.Code+"/"+e.Kind]
+	if !known {
+		w, known = failureText[e.Code]
+	}
+	if !known {
+		if w, link = needWords(e.Code, ""); w.Explanation == "" {
+			w = failureText["internal"]
 		}
 	}
 	f := StepFailure{Code: e.Code, Explanation: w.Explanation, Fix: w.Fix, Next: w.Next, Link: link, Raw: e.Output}

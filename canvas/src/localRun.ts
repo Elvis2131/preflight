@@ -1,8 +1,7 @@
-// Presentation helpers for the local run timeline (PC-173). Pure functions over the server's
-// projection (api.ts Timeline): wording, durations, and the two rules the canvas owns — when a
-// finished run deserves a notification, and which failed step opens by itself. Nothing here
-// decides what happened.
-import type { RunStatus, StepState, Timeline, TimelineStep } from "./api";
+// Words and order for the local environment (PC-173). Pure functions over the server's projection (api.ts Timeline)
+// and its list of what this computer lacks. The server decided what happened and what helps next; this file only says
+// it in one line, and chooses the button that stands out.
+import type { LocalNeed, NodeRunState, RunStatus, StepFailure, StepState, Timeline, TimelineStep } from "./api";
 
 export function formatDuration(ms: number): string {
   if (ms < 1000) return "under a second";
@@ -16,18 +15,34 @@ export const STEP_STATE_LABEL: Record<StepState, string> = {
   running: "In progress",
   done: "Done",
   failed: "Failed",
-  skipped: "Skipped",
+  skipped: "Not needed",
 };
 
-export const RUN_STATUS_LABEL: Record<RunStatus, string> = {
-  idle: "Nothing is running",
-  running: "Building your environment…",
-  ready: "Environment ready",
-  failed: "The build failed",
-  cancelling: "Cancelling…",
-  cancelled: "Cancelled",
-  stopped: "Environment stopped",
+const at = (t: Timeline, status: StepState) => {
+  const i = t.steps.findIndex((s) => s.status === status);
+  return i < 0 ? undefined : { step: t.steps[i], where: `${i + 1} of ${t.steps.length}` };
 };
+
+// One line that says where the run is.
+export function statusLine(t: Timeline): string {
+  switch (t.status) {
+    case "idle": return "Nothing is running yet.";
+    case "running": {
+      const now = at(t, "running"), p = now?.step.progress;
+      if (!now) return "Getting ready to build.";
+      return `Step ${now.where}: ${now.step.label}${p && p.total > 0 ? `, ${p.done} of ${p.total}` : ""}`;
+    }
+    case "ready": return t.pendingChanges ? "Running. Your changes are built when you pause." : "Your environment is running.";
+    case "failed": {
+      const stop = at(t, "failed");
+      if (stop?.step.id === "check_design") return "This design cannot be built yet.";
+      return stop ? `Stopped at step ${stop.where}: ${stop.step.label}` : "The build stopped.";
+    }
+    case "cancelling": return "Stopping the build.";
+    case "cancelled": return "The build was cancelled.";
+    case "stopped": return "The environment is stopped.";
+  }
+}
 
 // The time line for one step: what it took, or an estimate that comes from a real earlier run.
 // A step that never ran has no time at all — nothing is made up.
@@ -38,13 +53,24 @@ export function stepTiming(s: TimelineStep): string {
   return "";
 }
 
-// The step a person should see first: the earliest failed one, otherwise nothing opens itself.
-export function stepToOpen(t: Timeline): string | undefined {
-  return t.steps.find((s) => s.status === "failed")?.id;
-}
-
 export function isBusy(status: RunStatus): boolean {
   return status === "running" || status === "cancelling";
+}
+
+export const failuresOf = (t: Timeline): StepFailure[] => t.steps.flatMap((s) => s.failures ?? []);
+
+// The one button that stands out: what helps next. A failure in the design is put right at its service first; once the
+// design has changed since that build, building again is next. While something runs, nothing has to be pressed.
+export type MainAction = { is: "build" | "settings" | "none" } | { is: "show"; nodeId: string };
+export function mainAction(t: Timeline, needs: LocalNeed[], changed: boolean, drawn: (nodeId: string) => boolean): MainAction {
+  if (isBusy(t.status)) return { is: "none" };
+  if (needs.length > 0) return { is: needs.every((n) => n.next === "settings") ? "settings" : "build" };
+  if (t.status === "ready") return { is: "none" };
+  if (t.status !== "failed" || changed) return { is: "build" };
+  const failures = failuresOf(t);
+  if (failures.some((f) => f.next === "settings")) return { is: "settings" };
+  const wrong = failures.find((f) => f.next === "design" && f.nodeId && drawn(f.nodeId));
+  return wrong ? { is: "show", nodeId: wrong.nodeId! } : { is: "build" };
 }
 
 // finishedTransition says whether moving from one status to another is worth a notification:
@@ -56,5 +82,17 @@ export function finishedTransition(prev: RunStatus | undefined, next: RunStatus)
   return undefined;
 }
 
-// Box colours: grey while waiting, an accent while building, green when ready, red when failed.
-export const NODE_STATE_LABEL = { waiting: "Waiting", building: "Building…", ready: "Running locally", failed: "Failed to build", left_out: "Not in the local environment", partly: "Partly running locally" } as const;
+// Two services can have the same name. Where it is one of those, the kind is said as well.
+export function namesWithKind(services: { id: string; name: string; kind: string }[]): (id: string) => string | undefined {
+  const count = new Map<string, number>();
+  for (const s of services) count.set(s.name, (count.get(s.name) ?? 0) + 1);
+  const names = new Map(services.map((s) => [s.id, count.get(s.name)! > 1 && s.kind && s.kind !== s.name ? `${s.name} (${s.kind})` : s.name]));
+  return (id) => names.get(id);
+}
+
+// Box colours: grey while waiting, an accent while building, green when ready, red when failed, and grey again for what the
+// local AWS did not create, or not all of.
+export const NODE_STATE_LABEL: Record<NodeRunState["state"], string> = { waiting: "Waiting to be built", building: "Building", ready: "Running locally", failed: "Not built", left_out: "Not in the local environment", partly: "Partly running locally" };
+
+// What the local AWS did not create, in the order of the server. The build went on without it.
+export const leftOutOf = (t: Timeline) => Object.entries(t.nodes).flatMap(([nodeId, n]) => (n.state === "left_out" || n.state === "partly") && n.message ? [{ nodeId, message: n.message }] : []);
