@@ -23,7 +23,7 @@ func TestEveryUntriedTypeHasAProbe(t *testing.T) {
 	aws, _ := registries(t)
 	untried := aws.UntriedLocally()
 	if len(untried) == 0 {
-		t.Fatal("the registry has no untried type left: take the probes in untried.go, and this test, away")
+		t.Fatal("the registry has no untried type left: take Untried in companions.go, and this test, away")
 	}
 	recorded := map[string]bool{}
 	for _, p := range probe.All() {

@@ -17,6 +17,7 @@ func All() []Probe {
 		sqsProbe, s3Probe, dynamoProbe, snsProbe, lambdaProbe, rdsProbe, elasticacheProbe,
 		ec2NetworkProbe, ec2InstanceProbe, elbProbe, route53Probe, iamProbe, eksProbe, wafProbe,
 		dbSubnetGroupProbe, elasticacheSubnetGroupProbe,
+		auroraClusterProbe, auroraInstanceProbe, instanceProfileProbe, targetGroupProbe, listenerProbe, attachmentProbe,
 	}
 }
 

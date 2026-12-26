@@ -27,7 +27,12 @@ import (
 
 func webTiersBundle(t *testing.T, change func(*core.CanvasDocument)) generate.Bundle {
 	t.Helper()
-	raw, err := os.ReadFile("../../golden/designs/web-tiers/canvas.json")
+	return bundleOf(t, "../../golden/designs/web-tiers/canvas.json", change)
+}
+
+func bundleOf(t *testing.T, path string, change func(*core.CanvasDocument)) generate.Bundle {
+	t.Helper()
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,13 +150,23 @@ func (r *pretendAWS) Run(ctx context.Context, dir string, env []string, stdout i
 	return nil
 }
 
+// nobodyTried is a list of untried types for these tests, whatever the provider data lists today.
+var nobodyTried = map[string]providers.UntriedLocally{
+	"aws_instance": {}, "aws_rds_cluster": {},
+	"aws_rds_cluster_instance":       {Name: "its instances"},
+	"aws_iam_instance_profile":       {Name: "the role it uses"},
+	"aws_lb_listener":                {Name: "its listener"},
+	"aws_lb_target_group":            {Name: "its target group"},
+	"aws_lb_target_group_attachment": {Name: "the targets attached to it"},
+}
+
 // upWithout builds a bundle in a local AWS that refuses some of it.
 func upWithout(t *testing.T, b generate.Bundle, r *pretendAWS) (*Result, []Event, error) {
 	t.Helper()
 	r.parts, _ = partsOf(b.Files)
 	var events []Event
 	l := NewLab("run-1", func(e Event) { events = append(events, e) })
-	l.Runner, l.Port, l.StartTimeout = r, fakeFloci(t, validate.FlociVersion(), FlociAccount), 5*time.Second
+	l.Runner, l.Port, l.StartTimeout, l.Untried = r, fakeFloci(t, validate.FlociVersion(), FlociAccount), 5*time.Second, nobodyTried
 	res, err := l.Up(context.Background(), b)
 	_ = l.Down(context.Background())
 	return res, events, err
@@ -440,10 +455,11 @@ func TestTheLocalCopyOfTheWebTiersIsValid(t *testing.T) {
 	}
 }
 
-// Live: a web design with instances, an Aurora cluster and a load balancer, in the real pinned Floci. Whatever that Floci
-// can create of it, the build succeeds. What it created and what it refused is the finding, and goes to the page of the run
-// on GitHub: a type that is created there can lose its untried_locally entry in providers/aws.
-func TestLab_Live_WebTiers(t *testing.T) {
+// Live: the two designs that hold what the generator writes beside a service, in the real pinned Floci. The first is a web
+// design with instances, an Aurora cluster and an HTTPS load balancer, the second has functions behind a load balancer and
+// behind a queue. What was created, what was refused and how long each took goes to the page of the run on GitHub: an
+// untried type that is created there can lose its untried_locally entry in providers/aws.
+func TestLab_Live_Designs(t *testing.T) {
 	if os.Getenv("PREFLIGHT_LOCALLAB_LIVE") == "" {
 		t.Skip("PREFLIGHT_LOCALLAB_LIVE not set")
 	}
@@ -452,9 +468,17 @@ func TestLab_Live_WebTiers(t *testing.T) {
 			t.Skip(bin + " not on PATH")
 		}
 	}
-	b := webTiersBundle(t, nil)
+	for _, d := range []struct{ name, path string }{
+		{"web-tiers", "../../golden/designs/web-tiers/canvas.json"},
+		{"event-driven", "../../golden/templates/event-driven/canvas.json"},
+	} {
+		t.Run(d.name, func(t *testing.T) { liveBuild(t, d.name, bundleOf(t, d.path, nil)) })
+	}
+}
+
+func liveBuild(t *testing.T, name string, b generate.Bundle) {
 	var events []Event
-	l := NewLab("web-tiers-"+strconv.FormatInt(time.Now().UnixNano(), 36), func(e Event) { events = append(events, e) })
+	l := NewLab(name+"-"+strconv.FormatInt(time.Now().UnixNano(), 36), func(e Event) { events = append(events, e) })
 	l.Runner = ExecRunner{}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
@@ -463,28 +487,33 @@ func TestLab_Live_WebTiers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Up: %v (last event %+v)", err, events[len(events)-1])
 	}
-	created := map[string]int{}
-	for _, e := range events {
-		if strings.HasPrefix(e.Message, "Created ") {
-			typ, _, _ := strings.Cut(e.Resource, ".")
-			created[typ]++
-		}
-	}
-	page := "### What the local AWS creates of a web design\n\n| Type nobody had created there | Created | Refused |\n|---|---|---|\n"
 	refused := map[string]string{}
 	for _, lo := range res.LeftOut {
 		t.Logf("left out: %s: %s (%s)", lo.Address, lo.Message, lo.Detail)
-		typ, _, _ := strings.Cut(lo.Address, ".")
-		refused[typ] = strings.Join(strings.Fields(strings.ReplaceAll(cmp.Or(lo.Detail, lo.Message), "|", "/")), " ")
+		refused[lo.Address] = strings.Join(strings.Fields(strings.ReplaceAll(cmp.Or(lo.Detail, lo.Message), "|", "/")), " ")
 	}
-	parts, _ := partsOf(b.Files)
-	for _, typ := range slices.Sorted(maps.Keys(l.Untried)) {
-		used := slices.ContainsFunc(slices.Collect(maps.Keys(parts)), func(a string) bool { return strings.HasPrefix(a, typ+".") })
-		if !used {
-			continue
+	// The slowest first, with the moment each was there: together they show what a build waits for.
+	var created []Event
+	var began time.Time
+	for _, e := range events {
+		if e.Phase == PhaseApplying && began.IsZero() {
+			began = e.At
 		}
-		t.Logf("%-34s created %d, refused %q", typ, created[typ], refused[typ])
-		page += fmt.Sprintf("| `%s` | %d | %s |\n", typ, created[typ], refused[typ])
+		if strings.HasPrefix(e.Message, "Created ") {
+			created = append(created, e)
+		}
+	}
+	slices.SortStableFunc(created, func(a, b Event) int { return cmp.Compare(b.ElapsedMs, a.ElapsedMs) })
+	page := "### A local build of " + name + "\n\n| Resource | Took | Was there after | Nobody had built one |\n|---|---:|---:|---|\n"
+	for _, e := range created {
+		typ, _, _ := strings.Cut(e.Resource, ".")
+		_, untried := l.Untried[typ]
+		took, after := time.Duration(e.ElapsedMs)*time.Millisecond, e.At.Sub(began).Round(time.Second)
+		t.Logf("%-70s took %5s, there after %5s, untried until now: %v", e.Resource, took, after, untried)
+		page += fmt.Sprintf("| `%s` | %s | %s | %v |\n", e.Resource, took, after, untried)
+	}
+	for _, addr := range slices.Sorted(maps.Keys(refused)) {
+		page += fmt.Sprintf("| `%s` | refused: %s | | |\n", addr, refused[addr])
 	}
 	if name := os.Getenv("GITHUB_STEP_SUMMARY"); name != "" {
 		f, err := os.OpenFile(name, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)

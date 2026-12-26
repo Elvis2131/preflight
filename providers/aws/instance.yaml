@@ -22,9 +22,6 @@ capability_level: REQUEST_SIMULATION
 # PC-178. Observed by a probe against the pinned Floci; see validate/locallab/probe/coverage.json.
 # Probe: Floci stores the resource but carries no real traffic through it in the lab configuration (validate/locallab/probe).
 local_coverage: api_only
-untried_locally:
-  - {type: aws_instance, why: "the probe has only sent RunInstances, and OpenTofu asks for much more when it creates one"}
-  - {type: aws_iam_instance_profile, name: the role it uses, why: no run has created one in the local AWS yet}
 public_address_model: launch_attribute
 track_unresolved:
   - associate_public_ip_address

@@ -40,6 +40,10 @@
       "level": "api_only",
       "evidence": "ElastiCache CreateCacheSubnetGroup is accepted and stored; no probe shows real traffic through it, so it is api_only"
     },
+    "aws_iam_instance_profile": {
+      "level": "api_only",
+      "evidence": "IAM AddRoleToInstanceProfile is accepted and stored; no probe shows real traffic through it, so it is api_only"
+    },
     "aws_iam_role": {
       "level": "api_only",
       "evidence": "IAM CreateRole is accepted and stored; no probe shows real traffic through it, so it is api_only"
@@ -60,6 +64,18 @@
       "level": "api_only",
       "evidence": "ELBv2 CreateLoadBalancer is accepted and stored; no probe shows real traffic through it, so it is api_only"
     },
+    "aws_lb_listener": {
+      "level": "api_only",
+      "evidence": "ELBv2 CreateListener is accepted and stored; no probe shows real traffic through it, so it is api_only"
+    },
+    "aws_lb_target_group": {
+      "level": "api_only",
+      "evidence": "ELBv2 CreateTargetGroup is accepted and stored; no probe shows real traffic through it, so it is api_only"
+    },
+    "aws_lb_target_group_attachment": {
+      "level": "api_only",
+      "evidence": "ELBv2 RegisterTargets is accepted and stored; no probe shows real traffic through it, so it is api_only"
+    },
     "aws_nat_gateway": {
       "level": "api_only",
       "evidence": "VPCs, subnets, gateways, route tables, security groups, network ACLs and addresses are accepted and stored; no probe shows packets being routed or filtered, so none is treated as enforced"
@@ -67,6 +83,14 @@
     "aws_network_acl": {
       "level": "api_only",
       "evidence": "VPCs, subnets, gateways, route tables, security groups, network ACLs and addresses are accepted and stored; no probe shows packets being routed or filtered, so none is treated as enforced"
+    },
+    "aws_rds_cluster": {
+      "level": "api_only",
+      "evidence": "RDS CreateDBCluster is accepted and stored; no probe shows real traffic through it, so it is api_only"
+    },
+    "aws_rds_cluster_instance": {
+      "level": "api_only",
+      "evidence": "RDS CreateDBInstance in a cluster is accepted and stored; no probe shows real traffic through it, so it is api_only"
     },
     "aws_route53_record": {
       "level": "api_only",

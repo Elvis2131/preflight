@@ -233,10 +233,10 @@ jobs:
         run: tests/container/check.sh npm run e2e
 
   # What the local AWS can create. For some resource types nobody knows yet (untried_locally in providers/aws). This
-  # asks the pinned Floci for each of them, builds a web design there with OpenTofu, and puts the answers on the page
-  # of this run. It also asks again for every service whose coverage is recorded. It does not block: a refusal is a
-  # finding about Floci, not a mistake in this repository. When a type works, record it and take its entry away.
-  # A job of its own, beside the others: it takes long, and no browser spec has to wait for it.
+  # asks the pinned Floci for each of them, builds two designs there with OpenTofu, and puts the answers and the time
+  # each resource took on the page of this run. It also asks again for every service whose coverage is recorded. It does
+  # not block: a refusal is a finding about Floci, not a mistake in this repository. When a type works, record it and
+  # take its entry away. A job of its own, beside the others: it takes long, and no browser spec has to wait for it.
   local-aws-coverage:
     name: what the local AWS can create (reports, does not block)
     runs-on: ubuntu-latest
@@ -260,4 +260,4 @@ jobs:
         continue-on-error: true
         env:
           PREFLIGHT_LOCALLAB_LIVE: "1"
-        run: go test ./validate/locallab/... -count=1 -timeout 40m -v -run 'TestProbe_Live|TestLab_Live_WebTiers'
+        run: go test ./validate/locallab/... -count=1 -timeout 40m -v -run 'TestProbe_Live|TestLab_Live_Designs'

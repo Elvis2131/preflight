@@ -8,19 +8,17 @@ import (
 	"time"
 )
 
-// Untried is a probe for every resource type the generator writes that nobody has created in the local AWS yet
-// (untried_locally in providers/aws). They stand apart from All because nothing is recorded for them: what they find is
-// a finding to read, not a promise to keep. When a run shows that a type works, move its probe to All, record it, and take
-// its untried_locally entry away.
-//
-// The calls and their parameters are those of the API references (checked 2026-12-26): Elastic Load Balancing 2015-12-01
-// (CreateTargetGroup, CreateListener, RegisterTargets), Amazon RDS 2014-10-31 (CreateDBCluster, CreateDBInstance), IAM
-// 2010-05-08 (CreateInstanceProfile, AddRoleToInstanceProfile), Lambda 2015-03-31 (AddPermission, CreateEventSourceMapping).
+// The parts the generator writes beside a service, and Aurora. The calls and their parameters are those of the API
+// references (checked 2026-12-26): Elastic Load Balancing 2015-12-01 (CreateTargetGroup, CreateListener, RegisterTargets),
+// Amazon RDS 2014-10-31 (CreateDBCluster, CreateDBInstance), IAM 2010-05-08 (CreateInstanceProfile,
+// AddRoleToInstanceProfile), Lambda 2015-03-31 (AddPermission, CreateEventSourceMapping).
+
+// Untried is a probe for every resource type that no build has created in the local AWS yet (untried_locally in
+// providers/aws). They stand apart from All because nothing is recorded for them: what they find is a finding to read, not
+// a promise to keep. When a build has created a type, move its probe to All, record it, and take its untried_locally entry
+// away.
 func Untried() []Probe {
-	return []Probe{
-		auroraClusterProbe, auroraInstanceProbe, instanceProfileProbe,
-		targetGroupProbe, listenerProbe, attachmentProbe, lambdaPermissionProbe, eventSourceProbe,
-	}
+	return []Probe{lambdaPermissionProbe, eventSourceProbe}
 }
 
 func elb(c *Client, ctx context.Context, action string, p map[string]string) (resp, error) {

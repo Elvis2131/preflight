@@ -8,10 +8,8 @@
 resource_type: aws_rds_cluster
 node_type: managed_database
 capability_level: REQUEST_SIMULATION
-local_coverage_unprobed: the answer of the probe for an Aurora cluster is not recorded yet
-untried_locally:
-  - {type: aws_rds_cluster, why: no run has created one in the local AWS yet}
-  - {type: aws_rds_cluster_instance, name: its instances, why: no run has created one in the local AWS yet}
+# Probe: Floci stores the resource but carries no real traffic through it in the lab configuration (validate/locallab/probe).
+local_coverage: api_only
 
 # The attribute is only for Multi-AZ DB clusters. An Aurora instance states its own (aws_rds_cluster_instance), and AWS
 # gives no single default.

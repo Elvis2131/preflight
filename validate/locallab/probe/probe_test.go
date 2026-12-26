@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -45,6 +46,10 @@ func nodeMappings(r providers.Registry) map[string]providers.ResourceMapping {
 	return out
 }
 
+// companions are the types the generator writes beside a service. They are no service on the canvas, so the registry has no
+// mapping for them, and what is recorded for them is used by nobody but the next run of the probes.
+var companions = []string{"aws_iam_instance_profile", "aws_lb_listener", "aws_lb_target_group", "aws_lb_target_group_attachment", "aws_rds_cluster_instance"}
+
 // The registry's local_coverage is exactly what the probes last observed: no service is
 // claimed beyond a recorded observation, and no observation is left unused.
 func TestRegistryLocalCoverageEqualsRecordedObservations(t *testing.T) {
@@ -71,7 +76,7 @@ func TestRegistryLocalCoverageEqualsRecordedObservations(t *testing.T) {
 		}
 	}
 	for rt := range cov.Services {
-		if _, ok := nodes[rt]; !ok {
+		if _, ok := nodes[rt]; !ok && !slices.Contains(companions, rt) {
 			t.Errorf("coverage.json records %s, which is not an AWS node mapping in the registry", rt)
 		}
 	}
@@ -95,7 +100,7 @@ func TestEveryRegistryServiceHasExactlyOneProbe(t *testing.T) {
 		}
 	}
 	for rt, name := range seen {
-		if _, ok := aws[rt]; !ok {
+		if _, ok := aws[rt]; !ok && !slices.Contains(companions, rt) {
 			t.Errorf("probe %s names %s, which is not in the AWS registry", name, rt)
 		}
 	}
