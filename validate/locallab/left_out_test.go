@@ -352,6 +352,14 @@ resource "terraform_data" "net" {
 
 // Building this design locally asks the person for nothing, whichever way the load balancer works.
 func TestBuildInputs_TheWebTiersNeedNothingFromThePerson(t *testing.T) {
+	asDrawn := webTiersBundle(t, nil)
+	dir := t.TempDir()
+	if err := asDrawn.WriteDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, filled, missing, _, err := BuildInputs(dir, "us-east-1", asDrawn.Addresses); err != nil || len(missing) != 0 || len(filled) != 10 {
+		t.Errorf("as drawn: missing %+v, %d values tried out, %v", missing, len(filled), err)
+	}
 	for kind, protocol := range map[string]string{"application": `"HTTP"`, "network": `"TCP"`} {
 		b := webTiersBundle(t, func(doc *core.CanvasDocument) {
 			for i := range doc.Nodes {
