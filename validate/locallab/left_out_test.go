@@ -515,6 +515,17 @@ func liveBuild(t *testing.T, name string, b generate.Bundle) {
 	for _, addr := range slices.Sorted(maps.Keys(refused)) {
 		page += fmt.Sprintf("| `%s` | refused: %s | | |\n", addr, refused[addr])
 	}
+	if err := l.Down(ctx); err != nil {
+		t.Errorf("Down: %v", err)
+	}
+	// And the time of the whole, from one thing it says to the next, without the resources.
+	page += "\n| Step | Took |\n|---|---:|\n"
+	steps := slices.DeleteFunc(slices.Clone(events), func(e Event) bool { return e.Resource != "" })
+	for i, e := range steps[:len(steps)-1] {
+		took := steps[i+1].At.Sub(e.At).Round(100 * time.Millisecond)
+		t.Logf("%7s  %s", took, e.Message)
+		page += fmt.Sprintf("| %s | %s |\n", e.Message, took)
+	}
 	if name := os.Getenv("GITHUB_STEP_SUMMARY"); name != "" {
 		f, err := os.OpenFile(name, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 		if err != nil {
@@ -524,8 +535,5 @@ func liveBuild(t *testing.T, name string, b generate.Bundle) {
 		if _, err := f.WriteString(page + "\n"); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if err := l.Down(ctx); err != nil {
-		t.Errorf("Down: %v", err)
 	}
 }
