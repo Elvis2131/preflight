@@ -96,6 +96,51 @@ func withoutTargets(req server.ExportRequest) server.ExportRequest {
 	return req
 }
 
+// AWS refuses a load balancer or a database with subnets in one zone. The checks of the code cannot see that, so the export says it.
+func TestExport_SaysThatAPartStandsInTooFewZones(t *testing.T) {
+	store, _ := exportStore(t)
+	about := func(zoneOfTheSecond string) (needs []string) {
+		req := template(t, "simple-aws-network")
+		req.PlanOnly = true
+		balancer, seen := "", map[string]bool{}
+		for _, n := range req.Canvas.Nodes {
+			if n.ServiceID == "aws_lb" {
+				balancer = n.ID
+			}
+		}
+		for i := range req.Canvas.Nodes {
+			n := &req.Canvas.Nodes[i]
+			for _, e := range req.Canvas.Edges {
+				if e.From == balancer && e.Type == core.EdgeTypeContainedIn && e.To == n.ID && n.ServiceID == "aws_subnet" {
+					if seen["one"] && zoneOfTheSecond != "" {
+						n.AvailabilityZone = zoneOfTheSecond
+					}
+					seen["one"] = true
+				}
+			}
+		}
+		v, err := store.StartExport(context.Background(), "s", req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, o := range v.Omitted {
+			if o.NodeID == balancer && strings.Contains(o.Reason, "zone") {
+				needs = append(needs, o.Reason)
+				if !o.Incomplete || o.NotInCode {
+					t.Errorf("not said as something to add: %+v", o)
+				}
+			}
+		}
+		return needs
+	}
+	if got := about(""); len(got) != 0 {
+		t.Errorf("in two zones: %q", got)
+	}
+	if got := about("eu-west-1a"); len(got) != 1 || got[0] != "subnets in more zones. With one zone, everything is lost with it. AWS asks for more than one." {
+		t.Errorf("in one zone: %q", got)
+	}
+}
+
 func TestExport_APassingCheckHandsOverARepoWithEverythingTheGateChecked(t *testing.T) {
 	store, g := exportStore(t)
 	v, err := store.StartExport(context.Background(), "s", orders(t))

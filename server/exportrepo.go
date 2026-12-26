@@ -125,6 +125,35 @@ func fileNames(files map[string][]byte) []string {
 	return out
 }
 
+// zonesShort lists the parts whose subnets are in too few zones, or not one in each. Their code is valid and a local AWS builds
+// it, so nothing but this says before the deployment that the provider refuses it.
+func zonesShort(doc core.CanvasDocument, b generate.Bundle) ([]generate.Unsupported, error) {
+	problems, _, err := designProblems(doc, nil)
+	if err != nil {
+		return nil, err
+	}
+	nodes := map[string]core.CanvasNode{}
+	for _, n := range doc.Nodes {
+		nodes[n.ID] = n
+	}
+	var out []generate.Unsupported
+	for _, p := range problems {
+		if p.Code != core.ProblemTooFewZones || len(p.About) == 0 || b.Addresses[p.About[0]] == "" {
+			continue
+		}
+		zones := map[string]bool{}
+		for _, subnet := range p.About[1:] {
+			zones[nodes[subnet].AvailabilityZone] = true
+		}
+		what := "subnets in more zones. "
+		if len(zones) > 1 {
+			what = "only one subnet in each zone. "
+		}
+		out = append(out, generate.Unsupported{NodeID: p.About[0], ServiceID: nodes[p.About[0]].ServiceID, Reason: what + p.Why, Incomplete: true})
+	}
+	return out, nil
+}
+
 // StartExport builds the repository and starts checking it.
 func (s *Store) StartExport(ctx context.Context, sessionID string, in ExportRequest) (ExportView, error) {
 	reg, err := awsprovider.Load()
@@ -135,6 +164,11 @@ func (s *Store) StartExport(ctx context.Context, sessionID string, in ExportRequ
 	if err != nil {
 		return ExportView{}, newAPIError(http.StatusUnprocessableEntity, "cannot_generate", "Preflight could not turn this design into code: %s", err.Error())
 	}
+	short, err := zonesShort(in.Canvas, bundle)
+	if err != nil {
+		return ExportView{}, newAPIError(http.StatusInternalServerError, "provider_load_failed", "server: %s", err.Error())
+	}
+	bundle.Incomplete = append(bundle.Incomplete, short...)
 	r, err := repo.Build(in.Canvas, bundle, repo.Meta{Name: in.Name, SessionID: sessionID, Version: in.Version})
 	switch {
 	case errors.Is(err, repo.ErrNothingToExport) && in.PlanOnly:
