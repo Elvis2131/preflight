@@ -150,6 +150,10 @@ jobs:
         working-directory: canvas
         run: npm run build
 
+      - name: canvas lint
+        working-directory: canvas
+        run: npm run lint
+
       - name: canvas unit tests
         working-directory: canvas
         run: npm test
