@@ -4,6 +4,7 @@ package exportgate
 // What the tool itself wrote is kept apart (Step.Output).
 
 import (
+	"cmp"
 	"regexp"
 	"strings"
 
@@ -77,16 +78,24 @@ func (o Options) label(node string) string {
 
 // notBuilt says why there was no build in a local AWS. raw is what the lab reported.
 func notBuilt(code, raw string) string {
-	switch {
-	case code == locallab.CodeTofuMissing:
-		return "OpenTofu is not installed on this computer, and Preflight builds with it."
-	case code == locallab.CodeInputsMissing:
-		return "Preflight has no value to try out for something the design leaves open."
-	case code == locallab.CodeGuardRefused:
-		return "The local AWS named in the settings is not one that Preflight can safely build in."
-	case strings.Contains(strings.ToLower(raw), "docker"):
+	switch cmp.Or(locallab.DockerProblemIn(raw), code) {
+	case locallab.CodeDockerMissing:
+		return "Docker is not installed on this computer, and the local AWS runs in it."
+	case locallab.CodeDockerStopped:
 		return "Docker is not running on this computer, and the local AWS runs in it. Start Docker and check again."
-	case code == locallab.CodeFlociUnavailable:
+	case locallab.CodeDockerRefused:
+		return "Docker is running on this computer, and it refused Preflight. The local AWS runs in Docker."
+	case locallab.CodeImageDownload:
+		return "Docker could not download the image of the local AWS. " + tryAgain
+	case locallab.CodeDiskFull:
+		return "This computer has no disk space left for a build."
+	case locallab.CodeTofuMissing:
+		return "OpenTofu is not installed on this computer, and Preflight builds with it."
+	case locallab.CodeInputsMissing:
+		return "Preflight has no value to try out for something the design leaves open."
+	case locallab.CodeGuardRefused:
+		return "The local AWS named in the settings is not one that Preflight can safely build in."
+	case locallab.CodeFlociUnavailable:
 		return "The local AWS did not start or did not answer."
 	}
 	return "The build did not get to an end."

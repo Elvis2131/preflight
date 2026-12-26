@@ -15,6 +15,7 @@ package exportgate
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -328,7 +329,7 @@ func labApply(ctx context.Context, files map[string][]byte, o Options) (string, 
 	mu.Lock()
 	defer mu.Unlock()
 	if lastErr != nil {
-		return lastErr.Code, lastErr.Detail, err
+		return lastErr.Code, cmp.Or(lastErr.Output, lastErr.Detail), err
 	}
 	return "", err.Error(), err
 }

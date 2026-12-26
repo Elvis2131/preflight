@@ -302,7 +302,13 @@ func TestGate_AFailureIsSaidInWords_ForThePartOfTheDesign(t *testing.T) {
 func TestGate_WhatWasNotCheckedSaysWhy(t *testing.T) {
 	for _, tc := range []struct{ code, raw, why string }{
 		{locallab.CodeFlociUnavailable, "Floci did not start: Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?", "Docker is not running on this computer, and the local AWS runs in it. Start Docker and check again."},
+		{locallab.CodeDockerStopped, "Floci did not start: error during connect", "Docker is not running on this computer, and the local AWS runs in it. Start Docker and check again."},
+		{locallab.CodeDockerMissing, `Floci did not start: exec: "docker": executable file not found in $PATH`, "Docker is not installed on this computer, and the local AWS runs in it."},
+		{locallab.CodeDockerRefused, "Floci did not start: permission denied while trying to connect to the Docker daemon", "Docker is running on this computer, and it refused Preflight. The local AWS runs in Docker."},
+		{locallab.CodeImageDownload, "Floci did not start: Get \"https://registry-1.docker.io/v2/\": no such host", "Docker could not download the image of the local AWS. Make sure that this computer is online, then check again."},
+		{locallab.CodeFlociUnavailable, "Floci did not start: docker: port is already allocated", "The local AWS did not start or did not answer."},
 		{locallab.CodeFlociUnavailable, "Floci did not become healthy within 1m0s", "The local AWS did not start or did not answer."},
+		{locallab.CodeDiskFull, "no space left on device", "This computer has no disk space left for a build."},
 		{locallab.CodeInputsMissing, "No local value for required input(s): aws_lb_x_subnets", "Preflight has no value to try out for something the design leaves open."},
 		{locallab.CodeTofuMissing, "", "OpenTofu is not installed on this computer, and Preflight builds with it."},
 		{"something_new", "context canceled", "The build did not get to an end."},
