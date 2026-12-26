@@ -1,59 +1,59 @@
 {
   "aws_vpc.fleet": {
-    "x": 900,
-    "y": 730,
+    "x": 1020,
+    "y": 770,
     "width": 736,
     "height": 872,
-    "network_x": 900,
-    "network_y": 730
+    "network_x": 1020,
+    "network_y": 770
   },
   "aws_subnet.public_a": {
-    "x": 956,
-    "y": 790,
+    "x": 1076,
+    "y": 830,
     "width": 300,
     "height": 176,
-    "network_x": 956,
-    "network_y": 790
+    "network_x": 1076,
+    "network_y": 830
   },
   "aws_subnet.public_b": {
-    "x": 1280,
-    "y": 790,
+    "x": 1400,
+    "y": 830,
     "width": 300,
     "height": 176,
-    "network_x": 1280,
-    "network_y": 790
+    "network_x": 1400,
+    "network_y": 830
   },
   "aws_subnet.app_a": {
-    "x": 956,
-    "y": 986,
+    "x": 1076,
+    "y": 1026,
     "width": 300,
     "height": 262,
-    "network_x": 956,
-    "network_y": 986
+    "network_x": 1076,
+    "network_y": 1026
   },
   "aws_subnet.app_b": {
-    "x": 1280,
-    "y": 986,
+    "x": 1400,
+    "y": 1026,
     "width": 300,
     "height": 262,
-    "network_x": 1280,
-    "network_y": 986
+    "network_x": 1400,
+    "network_y": 1026
   },
   "aws_subnet.data_a": {
-    "x": 956,
-    "y": 1268,
+    "x": 1076,
+    "y": 1308,
     "width": 300,
     "height": 310,
-    "network_x": 956,
-    "network_y": 1268
+    "network_x": 1076,
+    "network_y": 1308
   },
   "aws_subnet.data_b": {
-    "x": 1280,
-    "y": 1268,
+    "x": 1400,
+    "y": 1308,
     "width": 300,
     "height": 310,
-    "network_x": 1280,
-    "network_y": 1268
+    "network_x": 1400,
+    "network_y": 1308
   },
   "aws_internet_gateway.fleet": {
     "x": 2200,
@@ -104,243 +104,243 @@
     "y": 220
   },
   "aws_service:iot-core.gateway": {
-    "x": 300,
-    "y": 170,
-    "service_x": 300,
-    "service_y": 170,
-    "network_x": 300,
-    "network_y": 170
+    "x": 350,
+    "y": 180,
+    "service_x": 350,
+    "service_y": 180,
+    "network_x": 350,
+    "network_y": 180
   },
   "aws_service:iot-greengrass.vehicles": {
     "x": 0,
-    "y": 170,
+    "y": 180,
     "service_x": 0,
-    "service_y": 170,
+    "service_y": 180,
     "network_x": 0,
-    "network_y": 170
+    "network_y": 180
   },
   "aws_kinesis_stream.telemetry": {
-    "x": 600,
-    "y": 170,
-    "service_x": 600,
-    "service_y": 170,
-    "network_x": 600,
-    "network_y": 170
+    "x": 700,
+    "y": 180,
+    "service_x": 700,
+    "service_y": 180,
+    "network_x": 700,
+    "network_y": 180
   },
   "aws_service:location-service.geofences": {
-    "x": 600,
-    "y": 340,
-    "service_x": 600,
-    "service_y": 340,
-    "network_x": 600,
-    "network_y": 340
+    "x": 700,
+    "y": 360,
+    "service_x": 700,
+    "service_y": 360,
+    "network_x": 700,
+    "network_y": 360
   },
   "aws_sqs_queue.unread_telemetry": {
-    "x": 600,
-    "y": 510,
-    "service_x": 600,
-    "service_y": 510,
-    "network_x": 600,
-    "network_y": 510
+    "x": 700,
+    "y": 540,
+    "service_x": 700,
+    "service_y": 540,
+    "network_x": 700,
+    "network_y": 540
   },
   "aws_lambda_function.position_writer": {
-    "x": 900,
-    "y": 510,
-    "service_x": 900,
-    "service_y": 510,
-    "network_x": 900,
-    "network_y": 510
+    "x": 1090,
+    "y": 540,
+    "service_x": 1090,
+    "service_y": 540,
+    "network_x": 1090,
+    "network_y": 540
   },
   "aws_dynamodb_table.positions": {
-    "x": 1200,
-    "y": 510,
-    "service_x": 1200,
-    "service_y": 510,
-    "network_x": 1200,
-    "network_y": 510
+    "x": 1510,
+    "y": 540,
+    "service_x": 1510,
+    "service_y": 540,
+    "network_x": 1510,
+    "network_y": 540
   },
   "aws_kinesisanalyticsv2_application.trips": {
-    "x": 900,
-    "y": 170,
-    "service_x": 900,
-    "service_y": 170,
-    "network_x": 900,
-    "network_y": 170
+    "x": 1090,
+    "y": 180,
+    "service_x": 1090,
+    "service_y": 180,
+    "network_x": 1090,
+    "network_y": 180
   },
   "aws_kinesis_firehose_delivery_stream.lake": {
-    "x": 900,
+    "x": 1090,
     "y": 0,
-    "service_x": 900,
+    "service_x": 1090,
     "service_y": 0,
-    "network_x": 900,
+    "network_x": 1090,
     "network_y": 0
   },
   "aws_s3_bucket.lake": {
-    "x": 1200,
+    "x": 1510,
     "y": 0,
-    "service_x": 1200,
+    "service_x": 1510,
     "service_y": 0,
-    "network_x": 1200,
+    "network_x": 1510,
     "network_y": 0
   },
   "aws_service:athena.reports": {
-    "x": 1500,
+    "x": 1860,
     "y": 0,
-    "service_x": 1500,
+    "service_x": 1860,
     "service_y": 0,
-    "network_x": 1500,
+    "network_x": 1860,
     "network_y": 0
   },
   "aws_cloudwatch_event_bus.fleet": {
-    "x": 1200,
-    "y": 170,
-    "service_x": 1200,
-    "service_y": 170,
-    "network_x": 1200,
-    "network_y": 170
+    "x": 1510,
+    "y": 180,
+    "service_x": 1510,
+    "service_y": 180,
+    "network_x": 1510,
+    "network_y": 180
   },
   "aws_sqs_queue.alerts": {
-    "x": 1500,
-    "y": 170,
-    "service_x": 1500,
-    "service_y": 170,
-    "network_x": 1500,
-    "network_y": 170
+    "x": 1860,
+    "y": 180,
+    "service_x": 1860,
+    "service_y": 180,
+    "network_x": 1860,
+    "network_y": 180
   },
   "aws_sqs_queue.alerts_failed": {
-    "x": 1800,
-    "y": 170,
-    "service_x": 1800,
-    "service_y": 170,
-    "network_x": 1800,
-    "network_y": 170
+    "x": 2210,
+    "y": 180,
+    "service_x": 2210,
+    "service_y": 180,
+    "network_x": 2210,
+    "network_y": 180
   },
   "aws_lambda_function.alert_handler": {
-    "x": 1500,
-    "y": 340,
-    "service_x": 1500,
-    "service_y": 340,
-    "network_x": 1500,
-    "network_y": 340
+    "x": 1860,
+    "y": 360,
+    "service_x": 1860,
+    "service_y": 360,
+    "network_x": 1860,
+    "network_y": 360
   },
   "aws_dynamodb_table.alerts": {
-    "x": 1800,
-    "y": 510,
-    "service_x": 1800,
-    "service_y": 510,
-    "network_x": 1800,
-    "network_y": 510
+    "x": 2210,
+    "y": 540,
+    "service_x": 2210,
+    "service_y": 540,
+    "network_x": 2210,
+    "network_y": 540
   },
   "aws_sns_topic.alerts": {
-    "x": 1800,
-    "y": 340,
-    "service_x": 1800,
-    "service_y": 340,
-    "network_x": 1800,
-    "network_y": 340
+    "x": 2210,
+    "y": 360,
+    "service_x": 2210,
+    "service_y": 360,
+    "network_x": 2210,
+    "network_y": 360
   },
   "aws_route53_record.app": {
-    "x": 210,
-    "y": 1020,
-    "service_x": 210,
-    "service_y": 1020,
-    "network_x": 510,
-    "network_y": 848
+    "x": 245,
+    "y": 1080,
+    "service_x": 245,
+    "service_y": 1080,
+    "network_x": 595,
+    "network_y": 888
   },
   "aws_wafv2_web_acl.app": {
-    "x": 600,
-    "y": 1190,
-    "service_x": 600,
-    "service_y": 1190,
-    "network_x": 1740,
-    "network_y": 916
+    "x": 700,
+    "y": 1260,
+    "service_x": 700,
+    "service_y": 1260,
+    "network_x": 1856,
+    "network_y": 956
   },
   "aws_lb.app": {
-    "x": 600,
-    "y": 1020,
-    "service_x": 600,
-    "service_y": 1020,
-    "network_x": 1158,
-    "network_y": 848
+    "x": 700,
+    "y": 1080,
+    "service_x": 700,
+    "service_y": 1080,
+    "network_x": 1278,
+    "network_y": 888
   },
   "aws_cognito_user_pool.staff": {
-    "x": 900,
-    "y": 1020,
-    "service_x": 900,
-    "service_y": 1020,
-    "network_x": 1740,
-    "network_y": 780
+    "x": 1090,
+    "y": 1080,
+    "service_x": 1090,
+    "service_y": 1080,
+    "network_x": 1856,
+    "network_y": 820
   },
   "aws_eks_cluster.services": {
-    "x": 900,
-    "y": 680,
-    "service_x": 900,
-    "service_y": 680,
-    "network_x": 1158,
-    "network_y": 1044
+    "x": 1090,
+    "y": 720,
+    "service_x": 1090,
+    "service_y": 720,
+    "network_x": 1278,
+    "network_y": 1084
   },
   "aws_db_instance.fleet": {
-    "x": 1200,
-    "y": 850,
-    "service_x": 1200,
-    "service_y": 850,
-    "network_x": 1158,
-    "network_y": 1320
+    "x": 1510,
+    "y": 900,
+    "service_x": 1510,
+    "service_y": 900,
+    "network_x": 1278,
+    "network_y": 1360
   },
   "aws_elasticache_replication_group.live": {
-    "x": 1200,
-    "y": 680,
-    "service_x": 1200,
-    "service_y": 680,
-    "network_x": 1158,
-    "network_y": 1454
+    "x": 1510,
+    "y": 720,
+    "service_x": 1510,
+    "service_y": 720,
+    "network_x": 1278,
+    "network_y": 1494
   },
   "aws_secretsmanager_secret.db": {
-    "x": 1200,
-    "y": 1020,
-    "service_x": 1200,
-    "service_y": 1020,
-    "network_x": 1740,
-    "network_y": 1044
+    "x": 1510,
+    "y": 1080,
+    "service_x": 1510,
+    "service_y": 1080,
+    "network_x": 1856,
+    "network_y": 1084
   },
   "aws_sqs_queue.commands": {
-    "x": 600,
-    "y": 680,
-    "service_x": 600,
-    "service_y": 680,
-    "network_x": 600,
-    "network_y": 1044
+    "x": 700,
+    "y": 720,
+    "service_x": 700,
+    "service_y": 720,
+    "network_x": 700,
+    "network_y": 1084
   },
   "aws_lambda_function.command_sender": {
-    "x": 300,
-    "y": 680,
-    "service_x": 300,
-    "service_y": 680,
-    "network_x": 300,
-    "network_y": 1044
+    "x": 350,
+    "y": 720,
+    "service_x": 350,
+    "service_y": 720,
+    "network_x": 350,
+    "network_y": 1084
   },
   "aws_sqs_queue.commands_failed": {
-    "x": 600,
-    "y": 850,
-    "service_x": 600,
-    "service_y": 850,
-    "network_x": 600,
-    "network_y": 1214
+    "x": 700,
+    "y": 900,
+    "service_x": 700,
+    "service_y": 900,
+    "network_x": 700,
+    "network_y": 1264
   },
   "aws_db_subnet_group.fleet": {
     "x": 2200,
     "y": 330
   },
   "aws_vpc_endpoint.dynamodb": {
-    "x": 1440,
-    "y": 698,
-    "network_x": 1440,
-    "network_y": 698
+    "x": 1530,
+    "y": 738,
+    "network_x": 1530,
+    "network_y": 738
   },
   "aws_vpc_endpoint.kinesis": {
-    "x": 1178,
-    "y": 1176,
-    "network_x": 1178,
-    "network_y": 1176
+    "x": 1298,
+    "y": 1216,
+    "network_x": 1298,
+    "network_y": 1216
   }
 }

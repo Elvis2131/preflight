@@ -654,278 +654,6 @@
     }
   },
   {
-    "id": "finding.compliance.iam-least-privilege-wildcard-admin.aws_cognito_user_pool.staff",
-    "title": "IAM role aws_cognito_user_pool.staff: least-privilege check for wildcard administrative access",
-    "dimensions": {
-      "trigger": "a compromised or misused credential for this role has unrestricted access to every resource",
-      "affected_components": [
-        "aws_cognito_user_pool.staff"
-      ],
-      "detection": "modeled",
-      "impact": {
-        "state": "not_assessable",
-        "reason": "impact dimension not evaluated by this compliance check",
-        "provenance": {
-          "kind": "derived",
-          "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_cognito_user_pool.staff"
-        }
-      },
-      "likelihood": {
-        "state": "not_assessable",
-        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
-        "provenance": {
-          "kind": "derived",
-          "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_cognito_user_pool.staff"
-        }
-      },
-      "detectability": {
-        "state": "assessed",
-        "value": "high — this simulator models the failure directly",
-        "provenance": {
-          "kind": "derived",
-          "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_cognito_user_pool.staff"
-        }
-      },
-      "recoverability": {
-        "failover_path_exists": {
-          "state": "not_assessable",
-          "reason": "recoverability not evaluated by this compliance check",
-          "provenance": {
-            "kind": "derived",
-            "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_cognito_user_pool.staff"
-          }
-        },
-        "rpo_feasible": {
-          "state": "not_assessable",
-          "reason": "recoverability not evaluated by this compliance check",
-          "provenance": {
-            "kind": "derived",
-            "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_cognito_user_pool.staff"
-          }
-        }
-      }
-    },
-    "evidence": [
-      {
-        "node_id": "aws_cognito_user_pool.staff",
-        "description": "no identity policy statement grants every action (\"*\") on every resource (\"*\")",
-        "attribute": "iam_identity_policies"
-      }
-    ],
-    "outcome": {
-      "state": "assessed",
-      "value": "satisfied",
-      "provenance": {
-        "kind": "derived",
-        "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_cognito_user_pool.staff"
-      }
-    }
-  },
-  {
-    "id": "finding.compliance.iam-least-privilege-assumable-by-any-principal.aws_cognito_user_pool.staff",
-    "title": "IAM role aws_cognito_user_pool.staff: least-privilege check for an overly broad trust policy",
-    "dimensions": {
-      "trigger": "any AWS principal, not just the intended one, can assume this role",
-      "affected_components": [
-        "aws_cognito_user_pool.staff"
-      ],
-      "detection": "modeled",
-      "impact": {
-        "state": "not_assessable",
-        "reason": "impact dimension not evaluated by this compliance check",
-        "provenance": {
-          "kind": "derived",
-          "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_cognito_user_pool.staff"
-        }
-      },
-      "likelihood": {
-        "state": "not_assessable",
-        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
-        "provenance": {
-          "kind": "derived",
-          "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_cognito_user_pool.staff"
-        }
-      },
-      "detectability": {
-        "state": "assessed",
-        "value": "high — this simulator models the failure directly",
-        "provenance": {
-          "kind": "derived",
-          "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_cognito_user_pool.staff"
-        }
-      },
-      "recoverability": {
-        "failover_path_exists": {
-          "state": "not_assessable",
-          "reason": "recoverability not evaluated by this compliance check",
-          "provenance": {
-            "kind": "derived",
-            "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_cognito_user_pool.staff"
-          }
-        },
-        "rpo_feasible": {
-          "state": "not_assessable",
-          "reason": "recoverability not evaluated by this compliance check",
-          "provenance": {
-            "kind": "derived",
-            "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_cognito_user_pool.staff"
-          }
-        }
-      }
-    },
-    "evidence": [
-      {
-        "node_id": "aws_cognito_user_pool.staff",
-        "description": "the design does not show a trust policy for the role \"aws_cognito_user_pool.staff\"",
-        "attribute": "iam_trust_policy"
-      }
-    ],
-    "outcome": {
-      "state": "not_assessable",
-      "reason": "the design does not show a trust policy for the role \"aws_cognito_user_pool.staff\"",
-      "provenance": {
-        "kind": "derived",
-        "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_cognito_user_pool.staff"
-      }
-    }
-  },
-  {
-    "id": "finding.compliance.iam-least-privilege-wildcard-admin.aws_secretsmanager_secret.db",
-    "title": "IAM role aws_secretsmanager_secret.db: least-privilege check for wildcard administrative access",
-    "dimensions": {
-      "trigger": "a compromised or misused credential for this role has unrestricted access to every resource",
-      "affected_components": [
-        "aws_secretsmanager_secret.db"
-      ],
-      "detection": "modeled",
-      "impact": {
-        "state": "not_assessable",
-        "reason": "impact dimension not evaluated by this compliance check",
-        "provenance": {
-          "kind": "derived",
-          "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_secretsmanager_secret.db"
-        }
-      },
-      "likelihood": {
-        "state": "not_assessable",
-        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
-        "provenance": {
-          "kind": "derived",
-          "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_secretsmanager_secret.db"
-        }
-      },
-      "detectability": {
-        "state": "assessed",
-        "value": "high — this simulator models the failure directly",
-        "provenance": {
-          "kind": "derived",
-          "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_secretsmanager_secret.db"
-        }
-      },
-      "recoverability": {
-        "failover_path_exists": {
-          "state": "not_assessable",
-          "reason": "recoverability not evaluated by this compliance check",
-          "provenance": {
-            "kind": "derived",
-            "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_secretsmanager_secret.db"
-          }
-        },
-        "rpo_feasible": {
-          "state": "not_assessable",
-          "reason": "recoverability not evaluated by this compliance check",
-          "provenance": {
-            "kind": "derived",
-            "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_secretsmanager_secret.db"
-          }
-        }
-      }
-    },
-    "evidence": [
-      {
-        "node_id": "aws_secretsmanager_secret.db",
-        "description": "no identity policy statement grants every action (\"*\") on every resource (\"*\")",
-        "attribute": "iam_identity_policies"
-      }
-    ],
-    "outcome": {
-      "state": "assessed",
-      "value": "satisfied",
-      "provenance": {
-        "kind": "derived",
-        "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_secretsmanager_secret.db"
-      }
-    }
-  },
-  {
-    "id": "finding.compliance.iam-least-privilege-assumable-by-any-principal.aws_secretsmanager_secret.db",
-    "title": "IAM role aws_secretsmanager_secret.db: least-privilege check for an overly broad trust policy",
-    "dimensions": {
-      "trigger": "any AWS principal, not just the intended one, can assume this role",
-      "affected_components": [
-        "aws_secretsmanager_secret.db"
-      ],
-      "detection": "modeled",
-      "impact": {
-        "state": "not_assessable",
-        "reason": "impact dimension not evaluated by this compliance check",
-        "provenance": {
-          "kind": "derived",
-          "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_secretsmanager_secret.db"
-        }
-      },
-      "likelihood": {
-        "state": "not_assessable",
-        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
-        "provenance": {
-          "kind": "derived",
-          "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_secretsmanager_secret.db"
-        }
-      },
-      "detectability": {
-        "state": "assessed",
-        "value": "high — this simulator models the failure directly",
-        "provenance": {
-          "kind": "derived",
-          "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_secretsmanager_secret.db"
-        }
-      },
-      "recoverability": {
-        "failover_path_exists": {
-          "state": "not_assessable",
-          "reason": "recoverability not evaluated by this compliance check",
-          "provenance": {
-            "kind": "derived",
-            "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_secretsmanager_secret.db"
-          }
-        },
-        "rpo_feasible": {
-          "state": "not_assessable",
-          "reason": "recoverability not evaluated by this compliance check",
-          "provenance": {
-            "kind": "derived",
-            "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_secretsmanager_secret.db"
-          }
-        }
-      }
-    },
-    "evidence": [
-      {
-        "node_id": "aws_secretsmanager_secret.db",
-        "description": "the design does not show a trust policy for the role \"aws_secretsmanager_secret.db\"",
-        "attribute": "iam_trust_policy"
-      }
-    ],
-    "outcome": {
-      "state": "not_assessable",
-      "reason": "the design does not show a trust policy for the role \"aws_secretsmanager_secret.db\"",
-      "provenance": {
-        "kind": "derived",
-        "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_secretsmanager_secret.db"
-      }
-    }
-  },
-  {
     "id": "finding.resilience.configuration-blast-surface.position",
     "title": "Journey \"A vehicle reports where it is\": rules it depends on",
     "dimensions": {
@@ -1125,12 +853,12 @@
     },
     "evidence": [
       {
-        "description": "whether journey \"driving_alert\" flows today is not known (Couldn't check aws_kinesis_stream.telemetry: the provider makes this call for aws_kinesisanalyticsv2_application.trips, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known). Which rules it depends on can only be worked out for a journey that flows"
+        "description": "whether journey \"driving_alert\" flows today is not known (Couldn't check aws_kinesisanalyticsv2_application.trips: the provider makes this call for aws_kinesisanalyticsv2_application.trips, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known). Which rules it depends on can only be worked out for a journey that flows"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "whether journey \"driving_alert\" flows today is not known (Couldn't check aws_kinesis_stream.telemetry: the provider makes this call for aws_kinesisanalyticsv2_application.trips, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known). Which rules it depends on can only be worked out for a journey that flows",
+      "reason": "whether journey \"driving_alert\" flows today is not known (Couldn't check aws_kinesisanalyticsv2_application.trips: the provider makes this call for aws_kinesisanalyticsv2_application.trips, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known). Which rules it depends on can only be worked out for a journey that flows",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:driving_alert"
@@ -1529,12 +1257,12 @@
     },
     "evidence": [
       {
-        "description": "whether journey \"history\" flows today is not known (Couldn't check aws_kinesis_stream.telemetry: the provider makes this call for aws_kinesis_firehose_delivery_stream.lake, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known). Which rules it depends on can only be worked out for a journey that flows"
+        "description": "whether journey \"history\" flows today is not known (Couldn't check aws_kinesis_firehose_delivery_stream.lake: the provider makes this call for aws_kinesis_firehose_delivery_stream.lake, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known). Which rules it depends on can only be worked out for a journey that flows"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "whether journey \"history\" flows today is not known (Couldn't check aws_kinesis_stream.telemetry: the provider makes this call for aws_kinesis_firehose_delivery_stream.lake, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known). Which rules it depends on can only be worked out for a journey that flows",
+      "reason": "whether journey \"history\" flows today is not known (Couldn't check aws_kinesis_firehose_delivery_stream.lake: the provider makes this call for aws_kinesis_firehose_delivery_stream.lake, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known). Which rules it depends on can only be worked out for a journey that flows",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:history"

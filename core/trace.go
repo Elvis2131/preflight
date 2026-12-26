@@ -216,11 +216,11 @@ func hopNetwork(l *stepList, ir *IR, caller, callee Node, sourceCIDR, protocol s
 	const capability = "check whether this service supports request simulation"
 	for _, n := range []Node{callee, caller} {
 		if n.ID != "" && !requestSimulationCapable(n) {
-			l.add("capability_check", n.ID, capability, TraceNotAssessable, trafficNotModelled(n.ID), "")
+			l.add(stepCapability, n.ID, capability, TraceNotAssessable, trafficNotModelled(n.ID), "")
 			return
 		}
 	}
-	l.add("capability_check", callee.ID, capability, TraceAllow, "traffic to and from this service is modelled", "")
+	l.add(stepCapability, callee.ID, capability, TraceAllow, "traffic to and from this service is modelled", "")
 
 	// The way in, for a request from the internet: an internet gateway route and a public address. It has no
 	// source subnet, so there is no route to select.

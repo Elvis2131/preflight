@@ -193,9 +193,13 @@ func (r hopRun) callService(l *stepList, opener ConnectionOpener, caller, callee
 	add := func(decision TraceDecision, reason string, evidence []ConnectionEvidence) {
 		l.add(stepServiceAddress, callee.ID, operation, decision, reason, firstURL(evidence))
 	}
+	// notFollowed is for what Preflight does not know about a service. Nothing in the design would change it.
+	notFollowed := func(id, reason string) {
+		l.add(stepCapability, id, operation, TraceNotAssessable, reason, "")
+	}
 	address := r.serviceAddress(callee)
 	if address == nil {
-		add(TraceNotAssessable, "calls to "+callee.ID+" go to an address the provider runs, not to a place in this design, and Preflight has not reviewed the ways there", nil)
+		notFollowed(callee.ID, "calls to "+callee.ID+" go to an address the provider runs, not to a place in this design, and Preflight has not reviewed the ways there")
 		return
 	}
 	service, _ := r.cat.Service(callee.Service.ID)
@@ -205,7 +209,7 @@ func (r hopRun) callService(l *stepList, opener ConnectionOpener, caller, callee
 		unconfirmed = cmp.Or(unconfirmed, n.Unconfirmed)
 	}
 	notConfirmed := func() {
-		add(TraceNotAssessable, "how calls reach "+callee.ID+" is not known at the moment. "+strings.TrimSuffix(unconfirmed, "."), nil)
+		notFollowed(callee.ID, "how calls reach "+callee.ID+" is not known at the moment. "+strings.TrimSuffix(unconfirmed, "."))
 	}
 	if caller.ID == "" {
 		if unconfirmed != "" {
@@ -218,6 +222,9 @@ func (r hopRun) callService(l *stepList, opener ConnectionOpener, caller, callee
 	}
 	place, unknown := r.callerPlace(opener, caller, callee)
 	switch {
+	case unknown != "" && place.notFollowed:
+		notFollowed(caller.ID, unknown)
+		return
 	case unknown != "":
 		add(TraceNotAssessable, unknown, nil)
 		return
@@ -329,7 +336,8 @@ func (r hopRun) mechanisms(opener ConnectionOpener) []string {
 // foundPlace is where one call comes from.
 type foundPlace struct {
 	CallerPlace
-	byProvider bool // the provider makes the call, not code in the component
+	byProvider  bool // the provider makes the call, not code in the component
+	notFollowed bool // where it comes from is not known, because Preflight does not know enough about the caller
 }
 
 // callerPlace says where the call comes from, or why that is not known. A call the provider makes from its own network
@@ -341,12 +349,12 @@ func (r hopRun) callerPlace(opener ConnectionOpener, caller, callee Node) (found
 			continue
 		}
 		if evidence := r.fromProvider(w, caller, callee); evidence != nil {
-			return foundPlace{CallerPlace{Evidence: evidence}, true}, ""
+			return foundPlace{CallerPlace: CallerPlace{Evidence: evidence}, byProvider: true}, ""
 		}
 		service, custom = service || w.Sender == SenderService, custom || w.Sender == SenderCustomerCode
 	}
 	if service && !custom {
-		return foundPlace{}, "the provider makes this call for " + caller.ID + ", and Preflight has no record of where it makes it from, so whether it reaches " + callee.ID + " is not known"
+		return foundPlace{notFollowed: true}, "the provider makes this call for " + caller.ID + ", and Preflight has no record of where it makes it from, so whether it reaches " + callee.ID + " is not known"
 	}
 	placed, unknown := placedSubnets(r.ir, caller.ID)
 	if caller.Service != nil {
@@ -355,7 +363,7 @@ func (r hopRun) callerPlace(opener ConnectionOpener, caller, callee Node) (found
 		}
 	}
 	if !requestSimulationCapable(caller) {
-		return foundPlace{}, trafficNotModelled(caller.ID)
+		return foundPlace{notFollowed: true}, trafficNotModelled(caller.ID)
 	}
 	return foundPlace{CallerPlace: CallerPlace{OwnSubnets: true}}, ""
 }
@@ -414,7 +422,7 @@ func (r hopRun) statedPlace(caller Node, s CatalogueService, placed []string, un
 	case !places[0].OwnSubnets && len(placed) > 0:
 		return foundPlace{}, caller.ID + " is placed in " + joinWith(placed, "and") + ", but " + joinWith(labels, "and") + " says it is not, so where it runs is not known"
 	case places[0].Unconfirmed != "":
-		return foundPlace{}, "where " + caller.ID + " runs is not known at the moment. " + strings.TrimSuffix(places[0].Unconfirmed, ".")
+		return foundPlace{notFollowed: true}, "where " + caller.ID + " runs is not known at the moment. " + strings.TrimSuffix(places[0].Unconfirmed, ".")
 	}
 	return foundPlace{CallerPlace: places[0]}, ""
 }

@@ -29,10 +29,10 @@ func BuildOutboundTrace(ir *IR, cat ServiceCatalogue, sourceID, protocol string,
 func outboundNetwork(l *stepList, ir *IR, caller Node, protocol string, port int) {
 	const capability = "check whether this service supports request simulation"
 	if !requestSimulationCapable(caller) {
-		l.add("capability_check", caller.ID, capability, TraceNotAssessable, trafficNotModelled(caller.ID), "")
+		l.add(stepCapability, caller.ID, capability, TraceNotAssessable, trafficNotModelled(caller.ID), "")
 		return
 	}
-	l.add("capability_check", caller.ID, capability, TraceAllow, "traffic to and from this service is modelled", "")
+	l.add(stepCapability, caller.ID, capability, TraceAllow, "traffic to and from this service is modelled", "")
 
 	subnets, unknown := trafficSubnets(ir, caller.ID)
 	if unknown != "" {

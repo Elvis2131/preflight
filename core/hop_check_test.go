@@ -121,9 +121,9 @@ func TestCheckHop_TwoAnswers(t *testing.T) {
 			protocol: "sctp", undecided: true, connection: ConnectionPossible, network: NetworkBlocked, step: stepProtocol},
 
 		{name: "a call to the provider's own API: sensible, network not checked", design: hopDesign{aService: "fn", bService: "store", intoB: allIn},
-			protocol: "tcp", undecided: true, connection: ConnectionPossible, network: NetworkCouldNotCheck, step: "provider_api", says: "an address the provider runs"},
+			protocol: "tcp", undecided: true, connection: ConnectionPossible, network: NetworkCouldNotCheck, step: stepCapability, says: "an address the provider runs"},
 		{name: "the target polls the source, so the source's firewall decides", design: hopDesign{aService: "store", bService: "fn"},
-			protocol: "tcp", undecided: true, connection: ConnectionPossible, network: NetworkCouldNotCheck, step: "provider_api", at: "a", says: "calls to a go to"},
+			protocol: "tcp", undecided: true, connection: ConnectionPossible, network: NetworkCouldNotCheck, step: stepCapability, at: "a", says: "calls to a go to"},
 		{name: "the provider delivers it: the design's firewall plays no part", purpose: PurposeReplication,
 			design:   hopDesign{aService: "db", aSettings: map[string]string{"engine": "alpha"}, bService: "db", bSettings: map[string]string{"engine": "alpha"}},
 			protocol: "tcp", allowed: true, connection: ConnectionPossible, network: NetworkOpen, networkSay: "on its own network"},
@@ -405,7 +405,7 @@ func TestCheckHop_ANetworkThatIsNotModelledIsSaidBeforeAMissingPort(t *testing.T
 			}
 		}
 		got := CheckHop(ir, inventedCatalogue(), Hop{From: "a", To: "b", Protocol: "tcp"})
-		if got.Allowed || got.Network != NetworkCouldNotCheck || got.NetworkStep != "capability_check" || !strings.Contains(got.NetworkReason, trafficNotModelled(unmodelled)) {
+		if got.Allowed || got.Network != NetworkCouldNotCheck || got.NetworkStep != stepCapability || !strings.Contains(got.NetworkReason, trafficNotModelled(unmodelled)) {
 			t.Errorf("%s not modelled, no port: allowed=%v network=%s at %s: %s", unmodelled, got.Allowed, got.Network, got.NetworkStep, got.NetworkReason)
 		}
 	}

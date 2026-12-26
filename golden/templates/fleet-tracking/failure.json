@@ -109,7 +109,7 @@
   },
   "traffic": {
     "state": "not_assessable",
-    "reason": "the declared journeys cannot be judged as a whole: whether journey \"geofence_alert\" flowed before the fault could not be decided (Couldn't check aws_service:location-service.geofences: calls to aws_service:location-service.geofences go to an address the provider runs, not to a place in this design, and Preflight has not reviewed the ways there); whether journey \"driving_alert\" flowed before the fault could not be decided (Couldn't check aws_kinesis_stream.telemetry: the provider makes this call for aws_kinesisanalyticsv2_application.trips, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known); whether journey \"history\" flowed before the fault could not be decided (Couldn't check aws_kinesis_stream.telemetry: the provider makes this call for aws_kinesis_firehose_delivery_stream.lake, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known). The fault does stop \"plan_trip\"",
+    "reason": "the declared journeys cannot be judged as a whole: whether journey \"geofence_alert\" flowed before the fault could not be decided (Couldn't check aws_service:location-service.geofences: calls to aws_service:location-service.geofences go to an address the provider runs, not to a place in this design, and Preflight has not reviewed the ways there); whether journey \"driving_alert\" flowed before the fault could not be decided (Couldn't check aws_kinesisanalyticsv2_application.trips: the provider makes this call for aws_kinesisanalyticsv2_application.trips, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known); whether journey \"history\" flowed before the fault could not be decided (Couldn't check aws_kinesis_firehose_delivery_stream.lake: the provider makes this call for aws_kinesis_firehose_delivery_stream.lake, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known). The fault does stop \"plan_trip\"",
     "provenance": {
       "kind": "derived",
       "source": "template-fixture"
@@ -395,7 +395,7 @@
           "Reason": "Couldn't check aws_service:location-service.geofences: calls to aws_service:location-service.geofences go to an address the provider runs, not to a place in this design, and Preflight has not reviewed the ways there",
           "GroupIndex": 1,
           "NotAssessable": true,
-          "Step": "provider_api",
+          "Step": "capability_check",
           "Connection": {
             "verdict": "possible",
             "reason": "There are 2 documented ways. A rule in IoT Core passes the positions that devices send on to a tracker. An IoT rule passes device messages on to the service.",
@@ -508,10 +508,10 @@
           "From": "aws_kinesis_stream.telemetry",
           "To": "aws_kinesisanalyticsv2_application.trips",
           "Allowed": false,
-          "Reason": "Couldn't check aws_kinesis_stream.telemetry: the provider makes this call for aws_kinesisanalyticsv2_application.trips, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known",
+          "Reason": "Couldn't check aws_kinesisanalyticsv2_application.trips: the provider makes this call for aws_kinesisanalyticsv2_application.trips, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known",
           "GroupIndex": 1,
           "NotAssessable": true,
-          "Step": "provider_api",
+          "Step": "capability_check",
           "Connection": {
             "verdict": "possible",
             "reason": "A Flink application reads the stream.",
@@ -568,7 +568,7 @@
         []
       ],
       "BlockedAt": "aws_kinesisanalyticsv2_application.trips",
-      "BlockedReason": "Couldn't check aws_kinesis_stream.telemetry: the provider makes this call for aws_kinesisanalyticsv2_application.trips, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known",
+      "BlockedReason": "Couldn't check aws_kinesisanalyticsv2_application.trips: the provider makes this call for aws_kinesisanalyticsv2_application.trips, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known",
       "NotAssessable": true
     },
     {
@@ -1516,10 +1516,10 @@
           "From": "aws_kinesis_stream.telemetry",
           "To": "aws_kinesis_firehose_delivery_stream.lake",
           "Allowed": false,
-          "Reason": "Couldn't check aws_kinesis_stream.telemetry: the provider makes this call for aws_kinesis_firehose_delivery_stream.lake, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known",
+          "Reason": "Couldn't check aws_kinesis_firehose_delivery_stream.lake: the provider makes this call for aws_kinesis_firehose_delivery_stream.lake, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known",
           "GroupIndex": 1,
           "NotAssessable": true,
-          "Step": "provider_api",
+          "Step": "capability_check",
           "Connection": {
             "verdict": "possible",
             "reason": "Firehose reads the stream and delivers the records.",
@@ -1576,7 +1576,7 @@
         []
       ],
       "BlockedAt": "aws_kinesis_firehose_delivery_stream.lake",
-      "BlockedReason": "Couldn't check aws_kinesis_stream.telemetry: the provider makes this call for aws_kinesis_firehose_delivery_stream.lake, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known",
+      "BlockedReason": "Couldn't check aws_kinesis_firehose_delivery_stream.lake: the provider makes this call for aws_kinesis_firehose_delivery_stream.lake, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known",
       "NotAssessable": true
     }
   ],
@@ -1674,7 +1674,7 @@
   "baseline": {
     "summary": {
       "state": "not_assessable",
-      "reason": "whether every declared journey flows without a fault is not known: journey \"geofence_alert\" (Couldn't check aws_service:location-service.geofences: calls to aws_service:location-service.geofences go to an address the provider runs, not to a place in this design, and Preflight has not reviewed the ways there); journey \"driving_alert\" (Couldn't check aws_kinesis_stream.telemetry: the provider makes this call for aws_kinesisanalyticsv2_application.trips, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known); journey \"history\" (Couldn't check aws_kinesis_stream.telemetry: the provider makes this call for aws_kinesis_firehose_delivery_stream.lake, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known)",
+      "reason": "whether every declared journey flows without a fault is not known: journey \"geofence_alert\" (Couldn't check aws_service:location-service.geofences: calls to aws_service:location-service.geofences go to an address the provider runs, not to a place in this design, and Preflight has not reviewed the ways there); journey \"driving_alert\" (Couldn't check aws_kinesisanalyticsv2_application.trips: the provider makes this call for aws_kinesisanalyticsv2_application.trips, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known); journey \"history\" (Couldn't check aws_kinesis_firehose_delivery_stream.lake: the provider makes this call for aws_kinesis_firehose_delivery_stream.lake, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known)",
       "provenance": {
         "kind": "derived",
         "source": "template-fixture"
@@ -1695,7 +1695,7 @@
         "journey_id": "driving_alert",
         "status": "not_assessable",
         "baseline_blocked_at": "aws_kinesisanalyticsv2_application.trips",
-        "baseline_reason": "Couldn't check aws_kinesis_stream.telemetry: the provider makes this call for aws_kinesisanalyticsv2_application.trips, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known"
+        "baseline_reason": "Couldn't check aws_kinesisanalyticsv2_application.trips: the provider makes this call for aws_kinesisanalyticsv2_application.trips, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known"
       },
       {
         "journey_id": "open_map",
@@ -1719,7 +1719,7 @@
         "journey_id": "history",
         "status": "not_assessable",
         "baseline_blocked_at": "aws_kinesis_firehose_delivery_stream.lake",
-        "baseline_reason": "Couldn't check aws_kinesis_stream.telemetry: the provider makes this call for aws_kinesis_firehose_delivery_stream.lake, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known"
+        "baseline_reason": "Couldn't check aws_kinesis_firehose_delivery_stream.lake: the provider makes this call for aws_kinesis_firehose_delivery_stream.lake, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known"
       }
     ]
   }

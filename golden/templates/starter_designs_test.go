@@ -13,8 +13,8 @@ import (
 // The designs people start from have to pass the tool they start with.
 
 // knownLimits are the only things a test of a starter design may leave undecided, per template: a reason has to have all
-// the words of one entry. Each names something Preflight does not work out yet, for any design. A missing fact of the design itself (a port, a purpose, a journey,
-// or where a function runs) is not one: the template has to state it.
+// the words of one entry. Each names something Preflight does not work out yet, for any design. A missing fact of the
+// design itself (a port, a purpose, a journey, or where a function runs) is not one: the template has to state it.
 var knownLimits = map[string][][]string{
 	"enterprise-aws-network": {{"the network traffic of", "is not modelled"}},
 	"fleet-tracking": {
@@ -62,6 +62,10 @@ func TestStarterDesigns_PassTheirOwnTool(t *testing.T) {
 				case core.HopWorks:
 				case core.HopNetworkNotChecked, core.HopCouldNotCheck:
 					undecided(c.EdgeID, c.Reason)
+					// Nobody is asked to put right what the design cannot change.
+					if c.Gap == nil || c.Gap.Kind != core.GapPreflight {
+						t.Errorf("%s is said to be waiting for something in the design: %+v", c.EdgeID, c.Gap)
+					}
 				default:
 					t.Errorf("%s is %s: %s", c.EdgeID, c.Status, c.Reason)
 				}
