@@ -237,6 +237,47 @@ func TestAppsStage_ABrokenBuildIsPinnedToItsBoxWithItsLog_NothingStarts(t *testi
 	}
 }
 
+// Docker that went away between the check and the app part is named as that, not as a broken app.
+func TestAppsStage_DockerThatIsGoneIsNamed(t *testing.T) {
+	const gone = "failed to connect to the docker API at unix:///x/docker.sock; check if the path is correct and if the daemon is running: dial unix /x/docker.sock: connect: no such file or directory"
+	for name, runners := range map[string]func() (*fake, *fake){
+		"while building": func() (*fake, *fake) {
+			return &fake{fn: func(_ run, out io.Writer) error {
+				io.WriteString(out, "ERROR: "+gone+"\n")
+				return errors.New("exit status 1")
+			}}, &fake{}
+		},
+		"while starting": func() (*fake, *fake) {
+			return &fake{}, &fake{fn: func(r run, out io.Writer) error {
+				if r.args[0] != "run" {
+					return nil
+				}
+				io.WriteString(out, gone+"\n")
+				return errors.New("exit status 125")
+			}}
+		},
+	} {
+		doc, b := design(t, appDir(t), appDir(t))
+		build, rt := runners()
+		emit, evs := collect()
+		if _, err := stage(t, doc, b, build, rt).Run(context.Background(), env(), emit); err == nil {
+			t.Fatalf("%s: the stage succeeded", name)
+		}
+		n := 0
+		for _, e := range *evs {
+			if e.Phase == locallab.PhaseAppFailed {
+				n++
+				if e.Error == nil || e.Error.Code != locallab.CodeDockerStopped {
+					t.Errorf("%s: error = %+v; want docker_stopped", name, e.Error)
+				}
+			}
+		}
+		if n == 0 {
+			t.Errorf("%s: no app failed", name)
+		}
+	}
+}
+
 // What the lab can only configure is said plainly, per app, with the coverage the registry recorded.
 func TestAppsStage_SaysWhatTheAppCannotUseLocally_FromTheCoverageRecord(t *testing.T) {
 	doc, b := design(t, appDir(t), appDir(t))

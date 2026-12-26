@@ -111,6 +111,7 @@ func main() {
 	mux.HandleFunc("GET /sessions/{id}/code-analysis", server.GetCodeAnalysisHandler(store))
 	mux.HandleFunc("POST /sessions/{id}/code-analysis", server.RunCodeAnalysisHandler(store))
 	mux.HandleFunc("PUT /sessions/{id}/local/design", server.PutLocalDesignHandler(store))
+	mux.HandleFunc("POST /sessions/{id}/local/check", server.CheckLocalHandler(store))
 	mux.HandleFunc("POST /sessions/{id}/local/cancel", server.CancelLocalHandler(store))
 	mux.HandleFunc("POST /sessions/{id}/local/stop", server.StopLocalHandler(store))
 	mux.HandleFunc("GET /sessions/{id}/local", server.GetLocalHandler(store))

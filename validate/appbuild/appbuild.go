@@ -256,7 +256,7 @@ func (b *Builder) Build(ctx context.Context, spec Spec) (string, error) {
 		if ctx.Err() != nil {
 			return fail(CodeBuildFailed, "the build was cancelled")
 		}
-		if t := strings.Join(tail.lines(), "\n"); strings.Contains(t, "Cannot connect to the Docker daemon") || strings.Contains(t, "docker daemon") && strings.Contains(t, "running") || errors.Is(err, exec.ErrNotFound) {
+		if t := strings.Join(tail.lines(), "\n"); noDocker.MatchString(t) || errors.Is(err, exec.ErrNotFound) {
 			return fail(CodeDockerUnavailable, "Docker is not running or not installed")
 		}
 		return fail(CodeBuildFailed, "docker build did not succeed; the build log is on the box")
@@ -264,6 +264,9 @@ func (b *Builder) Build(ctx context.Context, spec Spec) (string, error) {
 	b.emit(Event{NodeID: spec.NodeID, Label: spec.Label, Phase: PhaseBuilt, Message: spec.label() + ": image built", Image: tag})
 	return tag, nil
 }
+
+// noDocker is what the docker command writes when nothing answers it, in Docker 29 and before.
+var noDocker = regexp.MustCompile(`(?i)cannot connect to the docker daemon|is the docker daemon running|failed to connect to the docker api|permission denied while trying to connect to the docker`)
 
 func (s Spec) label() string {
 	if s.Label != "" {
@@ -302,7 +305,7 @@ func (b *Builder) resolveSource(ctx context.Context, spec Spec, token string, sc
 
 	// GitHub.
 	if src.TokenEnv != "" && token == "" {
-		return "", nil, CodeTokenMissing, "the environment variable " + src.TokenEnv + " is not set in the runner's environment"
+		return "", nil, CodeTokenMissing, "the environment variable " + src.TokenEnv + ", which holds the token for the repository, is not set"
 	}
 	dir, err := b.MkdirTemp("", "preflight-app-*")
 	if err != nil {
@@ -394,7 +397,7 @@ func resolveInside(root, rel string, wantDir bool) (abs, code, detail string) {
 		return "", CodeDockerfileMissing, "was not found at " + rel
 	}
 	if real != root && !strings.HasPrefix(real, root+string(filepath.Separator)) {
-		return "", CodePathEscape, "resolves outside the source root"
+		return "", CodePathEscape, "is outside the app's folder"
 	}
 	fi, err := os.Stat(real)
 	if err != nil {

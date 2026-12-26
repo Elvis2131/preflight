@@ -8,6 +8,7 @@
 package pipeline
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -117,7 +118,11 @@ func (a *AppsStage) Run(ctx context.Context, env locallab.StageEnv, emit func(lo
 		case appbuild.PhaseFailed:
 			ev.Phase, ev.LogTail = locallab.PhaseAppFailed, e.LogTail
 			if e.Error != nil {
-				ev.Error = &locallab.EventError{Code: e.Error.Code, Resource: e.NodeID, Detail: e.Error.Detail}
+				code := e.Error.Code
+				if code == appbuild.CodeDockerUnavailable {
+					code = cmp.Or(locallab.DockerProblemIn(strings.Join(e.LogTail, "\n")), code)
+				}
+				ev.Error = &locallab.EventError{Code: code, Resource: e.NodeID, Detail: e.Error.Detail}
 			}
 		default:
 			ev.Phase = locallab.PhaseAppBuilding
@@ -172,7 +177,7 @@ func (a *AppsStage) Run(ctx context.Context, env locallab.StageEnv, emit func(lo
 			ev.Phase = locallab.PhaseAppRunning
 		case apprun.PhaseFailed:
 			ev.Phase = locallab.PhaseAppFailed
-			ev.Error = &locallab.EventError{Code: "start_failed", Resource: e.NodeID, Detail: e.Message}
+			ev.Error = &locallab.EventError{Code: cmp.Or(locallab.DockerProblemIn(e.Output), "start_failed"), Resource: e.NodeID, Detail: e.Message, Output: e.Output}
 		default:
 			return // the stopped notice belongs to teardown, not to this step
 		}

@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,6 +24,8 @@ type mgrRunner struct {
 	applies int
 	// apply is called with the 1-based apply number; it may block until ctx is done.
 	apply func(ctx context.Context, n int, stdout io.Writer) error
+	// destroy, when set, runs in place of tofu destroy; it may block.
+	destroy func()
 }
 
 func (r *mgrRunner) Run(ctx context.Context, _ string, _ []string, stdout io.Writer, name string, args ...string) error {
@@ -33,7 +36,7 @@ func (r *mgrRunner) Run(ctx context.Context, _ string, _ []string, stdout io.Wri
 		r.applies++
 		n = r.applies
 	}
-	apply := r.apply
+	apply, destroy := r.apply, r.destroy
 	r.mu.Unlock()
 	if name != "tofu" {
 		return nil
@@ -46,6 +49,10 @@ func (r *mgrRunner) Run(ctx context.Context, _ string, _ []string, stdout io.Wri
 			return apply(ctx, n, stdout)
 		}
 		io.WriteString(stdout, applyOK)
+	case "destroy":
+		if destroy != nil {
+			destroy()
+		}
 	case "output":
 		io.WriteString(stdout, `{"bucket":{"value":"assets"}}`)
 	}
@@ -290,6 +297,10 @@ func TestManager_CancelStopsAndCleansUp(t *testing.T) {
 	if !h.has(PhaseCancelling, 2) || !h.has(PhaseCancelled, 2) {
 		t.Errorf("cancel events missing; phases %v", h.phases())
 	}
+	// Said at once, so that the error of the tofu that was cut off is not taken for a failure.
+	if p := h.phases(); slices.Index(p, PhaseCancelling) > slices.Index(p, PhaseFailed) || p[len(p)-1] != PhaseCancelled {
+		t.Errorf("phases = %v; want cancelling before what it cuts off, and cancelled last", p)
+	}
 	if h.m.Current() != first {
 		t.Error("cancel replaced the last good environment")
 	}
@@ -301,6 +312,26 @@ func TestManager_CancelStopsAndCleansUp(t *testing.T) {
 	time.Sleep(120 * time.Millisecond)
 	if n := h.r.count("docker", "run"); n != 2 {
 		t.Errorf("builds = %d after cancel, want 2", n)
+	}
+}
+
+// A Cancel that comes when the build has already failed and is being cleaned up still ends the stream.
+func TestManager_ACancelThatComesTooLateDoesNotLeaveItCancelling(t *testing.T) {
+	h := newMgr(t)
+	inCleanup, release := make(chan struct{}), make(chan struct{})
+	h.r.apply = func(context.Context, int, io.Writer) error { return errors.New("exit status 1") }
+	h.r.destroy = func() { close(inCleanup); <-release }
+	h.m.Submit(h.design())
+	<-inCleanup
+	done := make(chan error)
+	go func() { done <- h.m.Cancel(context.Background()) }()
+	h.waitFor(PhaseCancelling, 1)
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if p := h.phases(); p[len(p)-1] != PhaseCancelled {
+		t.Errorf("phases = %v; the last one must not be cancelling", p)
 	}
 }
 
@@ -631,6 +662,9 @@ func TestManager_Stage_AFailingStageFailsTheBuild_KeepsThePreviousEnvironment_An
 	h.waitFor(PhaseKeptPrevious, 2)
 	if h.m.Current() != first {
 		t.Error("a build whose stage failed replaced the previous environment")
+	}
+	if !h.has(PhaseFailed, 2) {
+		t.Errorf("phases = %v; a stage that stops without a word still has to be reported as failed", h.phases())
 	}
 	if got := st.stopped(); len(got) != 1 || got[0] != 2 {
 		t.Errorf("stopped = %v; want only the failed generation's apps stopped (the previous ones keep running)", got)
