@@ -1,0 +1,149 @@
+{
+  "schema_version": "1.0.0",
+  "name": "fleet-tracking",
+  "criticality": "tier1",
+  "data_classification": "confidential",
+  "regions": [
+    "eu-west-1"
+  ],
+  "requirements": [
+    {
+      "id": "availability.target",
+      "value": 99.95,
+      "priority": "hard"
+    },
+    {
+      "id": "rto_seconds",
+      "value": 300,
+      "priority": "hard"
+    },
+    {
+      "id": "rpo_seconds",
+      "value": 60,
+      "priority": "hard"
+    }
+  ],
+  "journeys": [
+    {
+      "id": "position",
+      "name": "A vehicle reports where it is",
+      "path": [
+        "internet",
+        "aws_service:iot-core.gateway",
+        "aws_kinesis_stream.telemetry",
+        "aws_lambda_function.position_writer",
+        "aws_dynamodb_table.positions"
+      ],
+      "protocol": "tcp",
+      "port": 443,
+      "hop_ports": {
+        "aws_service:iot-core.gateway": 8883
+      },
+      "criticality": "tier1"
+    },
+    {
+      "id": "geofence_alert",
+      "name": "A vehicle leaves its area and people are told",
+      "path": [
+        "aws_service:iot-core.gateway",
+        "aws_service:location-service.geofences",
+        "aws_cloudwatch_event_bus.fleet",
+        "aws_sqs_queue.alerts",
+        "aws_lambda_function.alert_handler",
+        "aws_sns_topic.alerts"
+      ],
+      "protocol": "tcp",
+      "port": 443,
+      "criticality": "tier1"
+    },
+    {
+      "id": "driving_alert",
+      "name": "Harsh driving is found in the stream",
+      "path": [
+        "aws_kinesis_stream.telemetry",
+        "aws_kinesisanalyticsv2_application.trips",
+        "aws_cloudwatch_event_bus.fleet",
+        "aws_sqs_queue.alerts",
+        "aws_lambda_function.alert_handler",
+        "aws_dynamodb_table.alerts"
+      ],
+      "protocol": "tcp",
+      "port": 443,
+      "criticality": "tier1"
+    },
+    {
+      "id": "open_map",
+      "name": "A dispatcher opens the live map",
+      "path": [
+        "internet",
+        "aws_lb.app",
+        "aws_eks_cluster.services",
+        "aws_dynamodb_table.positions"
+      ],
+      "protocol": "tcp",
+      "port": 443,
+      "hop_ports": {
+        "aws_eks_cluster.services": 8080
+      },
+      "criticality": "tier1"
+    },
+    {
+      "id": "live_map",
+      "name": "The live map moves",
+      "path": [
+        "aws_kinesis_stream.telemetry",
+        "aws_eks_cluster.services",
+        "aws_elasticache_replication_group.live"
+      ],
+      "protocol": "tcp",
+      "port": 443,
+      "hop_ports": {
+        "aws_elasticache_replication_group.live": 6379
+      },
+      "criticality": "tier1"
+    },
+    {
+      "id": "plan_trip",
+      "name": "A dispatcher plans a trip",
+      "path": [
+        "internet",
+        "aws_lb.app",
+        "aws_eks_cluster.services",
+        "aws_db_instance.fleet"
+      ],
+      "protocol": "tcp",
+      "port": 443,
+      "hop_ports": {
+        "aws_eks_cluster.services": 8080,
+        "aws_db_instance.fleet": 5432
+      },
+      "criticality": "tier1"
+    },
+    {
+      "id": "send_command",
+      "name": "A command goes out through the vehicle gateway",
+      "path": [
+        "aws_eks_cluster.services",
+        "aws_sqs_queue.commands",
+        "aws_lambda_function.command_sender",
+        "aws_service:iot-core.gateway"
+      ],
+      "protocol": "tcp",
+      "port": 443,
+      "criticality": "tier1"
+    },
+    {
+      "id": "history",
+      "name": "Every position is kept for reports",
+      "path": [
+        "aws_kinesis_stream.telemetry",
+        "aws_kinesis_firehose_delivery_stream.lake",
+        "aws_s3_bucket.lake",
+        "aws_service:athena.reports"
+      ],
+      "protocol": "tcp",
+      "port": 443,
+      "criticality": "tier2"
+    }
+  ]
+}

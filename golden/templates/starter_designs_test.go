@@ -12,11 +12,16 @@ import (
 
 // The designs people start from have to pass the tool they start with.
 
-// knownLimits are the only things a test of a starter design may leave undecided, per template. Each names something
-// Preflight does not work out yet, for any design. A missing fact of the design itself (a port, a purpose, a journey,
+// knownLimits are the only things a test of a starter design may leave undecided, per template: a reason has to have all
+// the words of one entry. Each names something Preflight does not work out yet, for any design. A missing fact of the design itself (a port, a purpose, a journey,
 // or where a function runs) is not one: the template has to state it.
-var knownLimits = map[string][]string{
-	"enterprise-aws-network": {"the network traffic of", "is not modelled"},
+var knownLimits = map[string][][]string{
+	"enterprise-aws-network": {{"the network traffic of", "is not modelled"}},
+	"fleet-tracking": {
+		{"the network traffic of", "is not modelled"},
+		{"go to an address the provider runs", "Preflight has not reviewed the ways there"},
+		{"the provider makes this call for", "Preflight has no record of where it makes it from"},
+	},
 }
 
 func checkedTemplate(t *testing.T, id string) (templates.Template, core.DesignCheck) {
@@ -36,8 +41,9 @@ func namesAKnownLimit(id, reason string) bool {
 	if strings.Contains(reason, "more than one way") {
 		return false // the design can say which one it means
 	}
-	words := knownLimits[id]
-	return len(words) > 0 && !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(reason, w) })
+	return slices.ContainsFunc(knownLimits[id], func(words []string) bool {
+		return !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(reason, w) })
+	})
 }
 
 // No arrow of a starter design is refused or warned about, and one that could not be checked names a limit of the tool.

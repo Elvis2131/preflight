@@ -1,0 +1,1649 @@
+[
+  {
+    "id": "finding.zone-kill.eu-west-1a",
+    "title": "AZ loss: eu-west-1a",
+    "dimensions": {
+      "trigger": "availability zone loss",
+      "affected_components": [
+        "aws_subnet.app_a",
+        "aws_subnet.data_a",
+        "aws_subnet.public_a"
+      ],
+      "blast_radius": [
+        "aws_db_instance.fleet",
+        "aws_eks_cluster.services",
+        "aws_elasticache_replication_group.live",
+        "aws_lb.app",
+        "aws_nat_gateway.a"
+      ],
+      "detection": "modeled",
+      "existing_mitigation": "none stated",
+      "impact": {
+        "state": "assessed",
+        "value": "5 component(s) in blast radius; workload criticality \"tier1\"",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/zone_loss:eu-west-1a"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/zone_loss:eu-west-1a"
+        }
+      },
+      "detectability": {
+        "state": "assessed",
+        "value": "high — this simulator models the failure directly",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/zone_loss:eu-west-1a"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "recoverability is evaluated per affected resource, not at the zone-kill level — see per-resource RTO/RPO findings",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/zone_loss:eu-west-1a"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "recoverability is evaluated per affected resource, not at the zone-kill level",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/zone_loss:eu-west-1a"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "node_id": "aws_subnet.app_a",
+        "description": "this subnet is in eu-west-1a"
+      },
+      {
+        "node_id": "aws_subnet.data_a",
+        "description": "this subnet is in eu-west-1a"
+      },
+      {
+        "node_id": "aws_subnet.public_a",
+        "description": "this subnet is in eu-west-1a"
+      },
+      {
+        "description": "Stops: aws_nat_gateway.a. Keeps running in another zone, though how much capacity is left is not known: aws_db_instance.fleet, aws_dynamodb_table.alerts, aws_dynamodb_table.positions, aws_eks_cluster.services, aws_elasticache_replication_group.live, aws_lambda_function.alert_handler, aws_lambda_function.command_sender, aws_lambda_function.position_writer, aws_lb.app, aws_route53_record.app, aws_s3_bucket.lake, aws_sns_topic.alerts, aws_sqs_queue.alerts, aws_sqs_queue.alerts_failed, aws_sqs_queue.commands, aws_sqs_queue.commands_failed, aws_sqs_queue.unread_telemetry. Could not be decided: aws_cloudwatch_event_bus.fleet (the design does not say which zone it runs in), aws_cognito_user_pool.staff (the design does not say which zone it runs in), aws_kinesis_firehose_delivery_stream.lake (the design does not say which zone it runs in), aws_kinesis_stream.telemetry (the design does not say which zone it runs in), aws_kinesisanalyticsv2_application.trips (the design does not say which zone it runs in), aws_secretsmanager_secret.db (the design does not say which zone it runs in)."
+      }
+    ],
+    "outcome": {
+      "state": "assessed",
+      "value": "5 component(s) affected",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/zone_loss:eu-west-1a"
+      }
+    }
+  },
+  {
+    "id": "finding.zone-kill.eu-west-1b",
+    "title": "AZ loss: eu-west-1b",
+    "dimensions": {
+      "trigger": "availability zone loss",
+      "affected_components": [
+        "aws_subnet.app_b",
+        "aws_subnet.data_b",
+        "aws_subnet.public_b"
+      ],
+      "blast_radius": [
+        "aws_db_instance.fleet",
+        "aws_eks_cluster.services",
+        "aws_elasticache_replication_group.live",
+        "aws_lb.app",
+        "aws_nat_gateway.b"
+      ],
+      "detection": "modeled",
+      "existing_mitigation": "none stated",
+      "impact": {
+        "state": "assessed",
+        "value": "5 component(s) in blast radius; workload criticality \"tier1\"",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/zone_loss:eu-west-1b"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/zone_loss:eu-west-1b"
+        }
+      },
+      "detectability": {
+        "state": "assessed",
+        "value": "high — this simulator models the failure directly",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/zone_loss:eu-west-1b"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "recoverability is evaluated per affected resource, not at the zone-kill level — see per-resource RTO/RPO findings",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/zone_loss:eu-west-1b"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "recoverability is evaluated per affected resource, not at the zone-kill level",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/zone_loss:eu-west-1b"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "node_id": "aws_subnet.app_b",
+        "description": "this subnet is in eu-west-1b"
+      },
+      {
+        "node_id": "aws_subnet.data_b",
+        "description": "this subnet is in eu-west-1b"
+      },
+      {
+        "node_id": "aws_subnet.public_b",
+        "description": "this subnet is in eu-west-1b"
+      },
+      {
+        "description": "Stops: aws_nat_gateway.b. Keeps running in another zone, though how much capacity is left is not known: aws_db_instance.fleet, aws_dynamodb_table.alerts, aws_dynamodb_table.positions, aws_eks_cluster.services, aws_elasticache_replication_group.live, aws_lambda_function.alert_handler, aws_lambda_function.command_sender, aws_lambda_function.position_writer, aws_lb.app, aws_route53_record.app, aws_s3_bucket.lake, aws_sns_topic.alerts, aws_sqs_queue.alerts, aws_sqs_queue.alerts_failed, aws_sqs_queue.commands, aws_sqs_queue.commands_failed, aws_sqs_queue.unread_telemetry. Could not be decided: aws_cloudwatch_event_bus.fleet (the design does not say which zone it runs in), aws_cognito_user_pool.staff (the design does not say which zone it runs in), aws_kinesis_firehose_delivery_stream.lake (the design does not say which zone it runs in), aws_kinesis_stream.telemetry (the design does not say which zone it runs in), aws_kinesisanalyticsv2_application.trips (the design does not say which zone it runs in), aws_secretsmanager_secret.db (the design does not say which zone it runs in)."
+      }
+    ],
+    "outcome": {
+      "state": "assessed",
+      "value": "5 component(s) affected",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/zone_loss:eu-west-1b"
+      }
+    }
+  },
+  {
+    "id": "finding.compliance.nat-gateway-redundancy",
+    "title": "NAT gateway redundancy across availability zones",
+    "dimensions": {
+      "trigger": "the availability zone of a NAT gateway is lost",
+      "affected_components": [
+        "aws_subnet.app_a",
+        "aws_subnet.app_b"
+      ],
+      "detection": "modeled",
+      "impact": {
+        "state": "not_assessable",
+        "reason": "impact dimension not evaluated by this compliance check",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/analyse:nat-gateway-redundancy"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/analyse:nat-gateway-redundancy"
+        }
+      },
+      "detectability": {
+        "state": "assessed",
+        "value": "high — this simulator models the failure directly",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/analyse:nat-gateway-redundancy"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this compliance check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/analyse:nat-gateway-redundancy"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this compliance check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/analyse:nat-gateway-redundancy"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "description": "losing one availability zone does not cut off internet access for subnets in another: the 2 subnet(s) that use a NAT gateway each use one in their own zone"
+      }
+    ],
+    "outcome": {
+      "state": "assessed",
+      "value": "satisfied",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/analyse:nat-gateway-redundancy"
+      }
+    }
+  },
+  {
+    "id": "finding.compliance.managed-database-storage-encryption.aws_dynamodb_table.positions",
+    "title": "managed database storage encryption at rest",
+    "dimensions": {
+      "trigger": "unencrypted storage exposed via snapshot, backup, or storage compromise",
+      "affected_components": [
+        "aws_dynamodb_table.positions"
+      ],
+      "detection": "modeled",
+      "impact": {
+        "state": "not_assessable",
+        "reason": "impact dimension not evaluated by this compliance check",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/analyse:storage-encryption-check:aws_dynamodb_table.positions"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/analyse:storage-encryption-check:aws_dynamodb_table.positions"
+        }
+      },
+      "detectability": {
+        "state": "assessed",
+        "value": "high — this simulator models the failure directly",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/analyse:storage-encryption-check:aws_dynamodb_table.positions"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this compliance check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/analyse:storage-encryption-check:aws_dynamodb_table.positions"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this compliance check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/analyse:storage-encryption-check:aws_dynamodb_table.positions"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "node_id": "aws_dynamodb_table.positions",
+        "description": "this service always encrypts what it stores, and nobody can turn that off",
+        "attribute": "encryption_mechanism",
+        "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/encryption.usagenotes.html",
+        "quote": "Server-side encryption at rest is enabled on all DynamoDB table data and cannot be disabled.",
+        "checked": "2026-12-25"
+      }
+    ],
+    "outcome": {
+      "state": "assessed",
+      "value": "satisfied",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/analyse:storage-encryption-check:aws_dynamodb_table.positions"
+      }
+    }
+  },
+  {
+    "id": "finding.compliance.managed-database-rpo-feasibility.aws_dynamodb_table.positions",
+    "title": "managed database can meet the data loss you accept (RPO)",
+    "dimensions": {
+      "trigger": "primary database failure with an infeasible replication mode for the declared RPO",
+      "affected_components": [
+        "aws_dynamodb_table.positions"
+      ],
+      "detection": "modeled",
+      "impact": {
+        "state": "not_assessable",
+        "reason": "impact dimension not evaluated by this compliance check",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/analyse:rpo-feasibility:aws_dynamodb_table.positions"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/analyse:rpo-feasibility:aws_dynamodb_table.positions"
+        }
+      },
+      "detectability": {
+        "state": "assessed",
+        "value": "high — this simulator models the failure directly",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/analyse:rpo-feasibility:aws_dynamodb_table.positions"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "see this finding's own Outcome for this same underlying check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/analyse:rpo-feasibility:aws_dynamodb_table.positions"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "how this database keeps a second copy of its data is not known, so neither is whether the target can be met",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/analyse:rpo-feasibility:aws_dynamodb_table.positions"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "node_id": "aws_dynamodb_table.positions",
+        "description": "how this database keeps a second copy of its data is not known, so neither is whether the target can be met"
+      }
+    ],
+    "outcome": {
+      "state": "not_assessable",
+      "reason": "how this database keeps a second copy of its data is not known, so neither is whether the target can be met",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/analyse:rpo-feasibility:aws_dynamodb_table.positions"
+      }
+    }
+  },
+  {
+    "id": "finding.compliance.managed-database-storage-encryption.aws_dynamodb_table.alerts",
+    "title": "managed database storage encryption at rest",
+    "dimensions": {
+      "trigger": "unencrypted storage exposed via snapshot, backup, or storage compromise",
+      "affected_components": [
+        "aws_dynamodb_table.alerts"
+      ],
+      "detection": "modeled",
+      "impact": {
+        "state": "not_assessable",
+        "reason": "impact dimension not evaluated by this compliance check",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/analyse:storage-encryption-check:aws_dynamodb_table.alerts"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/analyse:storage-encryption-check:aws_dynamodb_table.alerts"
+        }
+      },
+      "detectability": {
+        "state": "assessed",
+        "value": "high — this simulator models the failure directly",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/analyse:storage-encryption-check:aws_dynamodb_table.alerts"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this compliance check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/analyse:storage-encryption-check:aws_dynamodb_table.alerts"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this compliance check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/analyse:storage-encryption-check:aws_dynamodb_table.alerts"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "node_id": "aws_dynamodb_table.alerts",
+        "description": "this service always encrypts what it stores, and nobody can turn that off",
+        "attribute": "encryption_mechanism",
+        "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/encryption.usagenotes.html",
+        "quote": "Server-side encryption at rest is enabled on all DynamoDB table data and cannot be disabled.",
+        "checked": "2026-12-25"
+      }
+    ],
+    "outcome": {
+      "state": "assessed",
+      "value": "satisfied",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/analyse:storage-encryption-check:aws_dynamodb_table.alerts"
+      }
+    }
+  },
+  {
+    "id": "finding.compliance.managed-database-rpo-feasibility.aws_dynamodb_table.alerts",
+    "title": "managed database can meet the data loss you accept (RPO)",
+    "dimensions": {
+      "trigger": "primary database failure with an infeasible replication mode for the declared RPO",
+      "affected_components": [
+        "aws_dynamodb_table.alerts"
+      ],
+      "detection": "modeled",
+      "impact": {
+        "state": "not_assessable",
+        "reason": "impact dimension not evaluated by this compliance check",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/analyse:rpo-feasibility:aws_dynamodb_table.alerts"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/analyse:rpo-feasibility:aws_dynamodb_table.alerts"
+        }
+      },
+      "detectability": {
+        "state": "assessed",
+        "value": "high — this simulator models the failure directly",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/analyse:rpo-feasibility:aws_dynamodb_table.alerts"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "see this finding's own Outcome for this same underlying check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/analyse:rpo-feasibility:aws_dynamodb_table.alerts"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "how this database keeps a second copy of its data is not known, so neither is whether the target can be met",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/analyse:rpo-feasibility:aws_dynamodb_table.alerts"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "node_id": "aws_dynamodb_table.alerts",
+        "description": "how this database keeps a second copy of its data is not known, so neither is whether the target can be met"
+      }
+    ],
+    "outcome": {
+      "state": "not_assessable",
+      "reason": "how this database keeps a second copy of its data is not known, so neither is whether the target can be met",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/analyse:rpo-feasibility:aws_dynamodb_table.alerts"
+      }
+    }
+  },
+  {
+    "id": "finding.compliance.rds-storage-encryption.aws_db_instance.fleet",
+    "title": "RDS storage encryption at rest",
+    "dimensions": {
+      "trigger": "unencrypted storage exposed via snapshot, backup, or storage compromise",
+      "affected_components": [
+        "aws_db_instance.fleet"
+      ],
+      "detection": "modeled",
+      "impact": {
+        "state": "not_assessable",
+        "reason": "impact dimension not evaluated by this compliance check",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/analyse:storage-encryption-check:aws_db_instance.fleet"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/analyse:storage-encryption-check:aws_db_instance.fleet"
+        }
+      },
+      "detectability": {
+        "state": "assessed",
+        "value": "high — this simulator models the failure directly",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/analyse:storage-encryption-check:aws_db_instance.fleet"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this compliance check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/analyse:storage-encryption-check:aws_db_instance.fleet"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this compliance check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/analyse:storage-encryption-check:aws_db_instance.fleet"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "node_id": "aws_db_instance.fleet",
+        "description": "storage encryption is enabled — data at rest, snapshots, and automated backups are protected",
+        "attribute": "storage_encrypted"
+      }
+    ],
+    "outcome": {
+      "state": "assessed",
+      "value": "satisfied",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/analyse:storage-encryption-check:aws_db_instance.fleet"
+      }
+    }
+  },
+  {
+    "id": "finding.compliance.rds-rpo-feasibility.aws_db_instance.fleet",
+    "title": "RDS can meet the data loss you accept (RPO)",
+    "dimensions": {
+      "trigger": "primary database failure with an infeasible replication mode for the declared RPO",
+      "affected_components": [
+        "aws_db_instance.fleet"
+      ],
+      "detection": "modeled",
+      "impact": {
+        "state": "not_assessable",
+        "reason": "impact dimension not evaluated by this compliance check",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/analyse:rpo-feasibility:aws_db_instance.fleet"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/analyse:rpo-feasibility:aws_db_instance.fleet"
+        }
+      },
+      "detectability": {
+        "state": "assessed",
+        "value": "high — this simulator models the failure directly",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/analyse:rpo-feasibility:aws_db_instance.fleet"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "see this finding's own Outcome for this same underlying check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/analyse:rpo-feasibility:aws_db_instance.fleet"
+          }
+        },
+        "rpo_feasible": {
+          "state": "assessed",
+          "value": true,
+          "provenance": {
+            "kind": "derived",
+            "source": "core/analyse:rpo-feasibility:aws_db_instance.fleet"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "node_id": "aws_db_instance.fleet",
+        "description": "declared rpo_seconds requirement is feasible given this resource's replication mode"
+      }
+    ],
+    "outcome": {
+      "state": "assessed",
+      "value": "satisfied",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/analyse:rpo-feasibility:aws_db_instance.fleet"
+      }
+    }
+  },
+  {
+    "id": "finding.compliance.iam-least-privilege-wildcard-admin.aws_cognito_user_pool.staff",
+    "title": "IAM role aws_cognito_user_pool.staff: least-privilege check for wildcard administrative access",
+    "dimensions": {
+      "trigger": "a compromised or misused credential for this role has unrestricted access to every resource",
+      "affected_components": [
+        "aws_cognito_user_pool.staff"
+      ],
+      "detection": "modeled",
+      "impact": {
+        "state": "not_assessable",
+        "reason": "impact dimension not evaluated by this compliance check",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_cognito_user_pool.staff"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_cognito_user_pool.staff"
+        }
+      },
+      "detectability": {
+        "state": "assessed",
+        "value": "high — this simulator models the failure directly",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_cognito_user_pool.staff"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this compliance check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_cognito_user_pool.staff"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this compliance check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_cognito_user_pool.staff"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "node_id": "aws_cognito_user_pool.staff",
+        "description": "no identity policy statement grants every action (\"*\") on every resource (\"*\")",
+        "attribute": "iam_identity_policies"
+      }
+    ],
+    "outcome": {
+      "state": "assessed",
+      "value": "satisfied",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_cognito_user_pool.staff"
+      }
+    }
+  },
+  {
+    "id": "finding.compliance.iam-least-privilege-assumable-by-any-principal.aws_cognito_user_pool.staff",
+    "title": "IAM role aws_cognito_user_pool.staff: least-privilege check for an overly broad trust policy",
+    "dimensions": {
+      "trigger": "any AWS principal, not just the intended one, can assume this role",
+      "affected_components": [
+        "aws_cognito_user_pool.staff"
+      ],
+      "detection": "modeled",
+      "impact": {
+        "state": "not_assessable",
+        "reason": "impact dimension not evaluated by this compliance check",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_cognito_user_pool.staff"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_cognito_user_pool.staff"
+        }
+      },
+      "detectability": {
+        "state": "assessed",
+        "value": "high — this simulator models the failure directly",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_cognito_user_pool.staff"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this compliance check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_cognito_user_pool.staff"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this compliance check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_cognito_user_pool.staff"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "node_id": "aws_cognito_user_pool.staff",
+        "description": "the design does not show a trust policy for the role \"aws_cognito_user_pool.staff\"",
+        "attribute": "iam_trust_policy"
+      }
+    ],
+    "outcome": {
+      "state": "not_assessable",
+      "reason": "the design does not show a trust policy for the role \"aws_cognito_user_pool.staff\"",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_cognito_user_pool.staff"
+      }
+    }
+  },
+  {
+    "id": "finding.compliance.iam-least-privilege-wildcard-admin.aws_secretsmanager_secret.db",
+    "title": "IAM role aws_secretsmanager_secret.db: least-privilege check for wildcard administrative access",
+    "dimensions": {
+      "trigger": "a compromised or misused credential for this role has unrestricted access to every resource",
+      "affected_components": [
+        "aws_secretsmanager_secret.db"
+      ],
+      "detection": "modeled",
+      "impact": {
+        "state": "not_assessable",
+        "reason": "impact dimension not evaluated by this compliance check",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_secretsmanager_secret.db"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_secretsmanager_secret.db"
+        }
+      },
+      "detectability": {
+        "state": "assessed",
+        "value": "high — this simulator models the failure directly",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_secretsmanager_secret.db"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this compliance check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_secretsmanager_secret.db"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this compliance check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_secretsmanager_secret.db"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "node_id": "aws_secretsmanager_secret.db",
+        "description": "no identity policy statement grants every action (\"*\") on every resource (\"*\")",
+        "attribute": "iam_identity_policies"
+      }
+    ],
+    "outcome": {
+      "state": "assessed",
+      "value": "satisfied",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/iam_evaluate:least-privilege-wildcard-admin:aws_secretsmanager_secret.db"
+      }
+    }
+  },
+  {
+    "id": "finding.compliance.iam-least-privilege-assumable-by-any-principal.aws_secretsmanager_secret.db",
+    "title": "IAM role aws_secretsmanager_secret.db: least-privilege check for an overly broad trust policy",
+    "dimensions": {
+      "trigger": "any AWS principal, not just the intended one, can assume this role",
+      "affected_components": [
+        "aws_secretsmanager_secret.db"
+      ],
+      "detection": "modeled",
+      "impact": {
+        "state": "not_assessable",
+        "reason": "impact dimension not evaluated by this compliance check",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_secretsmanager_secret.db"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_secretsmanager_secret.db"
+        }
+      },
+      "detectability": {
+        "state": "assessed",
+        "value": "high — this simulator models the failure directly",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_secretsmanager_secret.db"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this compliance check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_secretsmanager_secret.db"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this compliance check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_secretsmanager_secret.db"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "node_id": "aws_secretsmanager_secret.db",
+        "description": "the design does not show a trust policy for the role \"aws_secretsmanager_secret.db\"",
+        "attribute": "iam_trust_policy"
+      }
+    ],
+    "outcome": {
+      "state": "not_assessable",
+      "reason": "the design does not show a trust policy for the role \"aws_secretsmanager_secret.db\"",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_secretsmanager_secret.db"
+      }
+    }
+  },
+  {
+    "id": "finding.resilience.configuration-blast-surface.position",
+    "title": "Journey \"A vehicle reports where it is\": rules it depends on",
+    "dimensions": {
+      "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
+      "affected_components": [
+        "internet",
+        "aws_service:iot-core.gateway",
+        "aws_kinesis_stream.telemetry",
+        "aws_lambda_function.position_writer",
+        "aws_dynamodb_table.positions"
+      ],
+      "detection": "unknown",
+      "impact": {
+        "state": "not_assessable",
+        "reason": "impact dimension not evaluated by this check",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/config_blast_surface:position"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/config_blast_surface:position"
+        }
+      },
+      "detectability": {
+        "state": "not_assessable",
+        "reason": "no detection mechanism is known or declared for this failure",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/config_blast_surface:position"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/config_blast_surface:position"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/config_blast_surface:position"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "description": "none of the 0 security group and network ACL rules on this journey's path breaks it if changed alone"
+      }
+    ],
+    "outcome": {
+      "state": "assessed",
+      "value": "none of the 0 security group and network ACL rules on this journey's path breaks it if changed alone",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/config_blast_surface:position"
+      }
+    }
+  },
+  {
+    "id": "finding.resilience.configuration-blast-surface.geofence_alert",
+    "title": "Journey \"A vehicle leaves its area and people are told\": rules it depends on",
+    "dimensions": {
+      "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
+      "affected_components": [
+        "aws_service:iot-core.gateway",
+        "aws_service:location-service.geofences",
+        "aws_cloudwatch_event_bus.fleet",
+        "aws_sqs_queue.alerts",
+        "aws_lambda_function.alert_handler",
+        "aws_sns_topic.alerts"
+      ],
+      "detection": "unknown",
+      "impact": {
+        "state": "not_assessable",
+        "reason": "impact dimension not evaluated by this check",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/config_blast_surface:geofence_alert"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/config_blast_surface:geofence_alert"
+        }
+      },
+      "detectability": {
+        "state": "not_assessable",
+        "reason": "no detection mechanism is known or declared for this failure",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/config_blast_surface:geofence_alert"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/config_blast_surface:geofence_alert"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/config_blast_surface:geofence_alert"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "description": "whether journey \"geofence_alert\" flows today is not known (Couldn't check aws_service:location-service.geofences: calls to aws_service:location-service.geofences go to an address the provider runs, not to a place in this design, and Preflight has not reviewed the ways there). Which rules it depends on can only be worked out for a journey that flows"
+      }
+    ],
+    "outcome": {
+      "state": "not_assessable",
+      "reason": "whether journey \"geofence_alert\" flows today is not known (Couldn't check aws_service:location-service.geofences: calls to aws_service:location-service.geofences go to an address the provider runs, not to a place in this design, and Preflight has not reviewed the ways there). Which rules it depends on can only be worked out for a journey that flows",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/config_blast_surface:geofence_alert"
+      }
+    }
+  },
+  {
+    "id": "finding.resilience.configuration-blast-surface.driving_alert",
+    "title": "Journey \"Harsh driving is found in the stream\": rules it depends on",
+    "dimensions": {
+      "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
+      "affected_components": [
+        "aws_kinesis_stream.telemetry",
+        "aws_kinesisanalyticsv2_application.trips",
+        "aws_cloudwatch_event_bus.fleet",
+        "aws_sqs_queue.alerts",
+        "aws_lambda_function.alert_handler",
+        "aws_dynamodb_table.alerts"
+      ],
+      "detection": "unknown",
+      "impact": {
+        "state": "not_assessable",
+        "reason": "impact dimension not evaluated by this check",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/config_blast_surface:driving_alert"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/config_blast_surface:driving_alert"
+        }
+      },
+      "detectability": {
+        "state": "not_assessable",
+        "reason": "no detection mechanism is known or declared for this failure",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/config_blast_surface:driving_alert"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/config_blast_surface:driving_alert"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/config_blast_surface:driving_alert"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "description": "whether journey \"driving_alert\" flows today is not known (Couldn't check aws_kinesis_stream.telemetry: the provider makes this call for aws_kinesisanalyticsv2_application.trips, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known). Which rules it depends on can only be worked out for a journey that flows"
+      }
+    ],
+    "outcome": {
+      "state": "not_assessable",
+      "reason": "whether journey \"driving_alert\" flows today is not known (Couldn't check aws_kinesis_stream.telemetry: the provider makes this call for aws_kinesisanalyticsv2_application.trips, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known). Which rules it depends on can only be worked out for a journey that flows",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/config_blast_surface:driving_alert"
+      }
+    }
+  },
+  {
+    "id": "finding.resilience.configuration-blast-surface.open_map",
+    "title": "Journey \"A dispatcher opens the live map\": rules it depends on",
+    "dimensions": {
+      "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
+      "affected_components": [
+        "internet",
+        "aws_lb.app",
+        "aws_eks_cluster.services",
+        "aws_dynamodb_table.positions"
+      ],
+      "detection": "unknown",
+      "impact": {
+        "state": "not_assessable",
+        "reason": "impact dimension not evaluated by this check",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/config_blast_surface:open_map"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/config_blast_surface:open_map"
+        }
+      },
+      "detectability": {
+        "state": "not_assessable",
+        "reason": "no detection mechanism is known or declared for this failure",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/config_blast_surface:open_map"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/config_blast_surface:open_map"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/config_blast_surface:open_map"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "description": "4 of 11 security group and network ACL rules on this journey's path (every rule on those groups, not only the ones it uses) would break it if removed alone"
+      },
+      {
+        "node_id": "aws_security_group.lb",
+        "description": "removing this rule (ingress tcp) alone breaks the journey",
+        "attribute": "security_group_rules"
+      },
+      {
+        "node_id": "aws_security_group.lb",
+        "description": "removing this rule (egress tcp) alone breaks the journey",
+        "attribute": "security_group_rules"
+      },
+      {
+        "node_id": "aws_security_group.services",
+        "description": "removing this rule (ingress tcp) alone breaks the journey",
+        "attribute": "security_group_rules"
+      },
+      {
+        "node_id": "aws_security_group.services",
+        "description": "removing this rule (egress tcp) alone breaks the journey",
+        "attribute": "security_group_rules"
+      }
+    ],
+    "outcome": {
+      "state": "assessed",
+      "value": "4 of the 11 security group and network ACL rules on this journey's path would break it if changed alone",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/config_blast_surface:open_map"
+      }
+    }
+  },
+  {
+    "id": "finding.resilience.configuration-blast-surface.live_map",
+    "title": "Journey \"The live map moves\": rules it depends on",
+    "dimensions": {
+      "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
+      "affected_components": [
+        "aws_kinesis_stream.telemetry",
+        "aws_eks_cluster.services",
+        "aws_elasticache_replication_group.live"
+      ],
+      "detection": "unknown",
+      "impact": {
+        "state": "not_assessable",
+        "reason": "impact dimension not evaluated by this check",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/config_blast_surface:live_map"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/config_blast_surface:live_map"
+        }
+      },
+      "detectability": {
+        "state": "not_assessable",
+        "reason": "no detection mechanism is known or declared for this failure",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/config_blast_surface:live_map"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/config_blast_surface:live_map"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/config_blast_surface:live_map"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "description": "2 of 9 security group and network ACL rules on this journey's path (every rule on those groups, not only the ones it uses) would break it if removed alone"
+      },
+      {
+        "node_id": "aws_security_group.services",
+        "description": "removing this rule (egress tcp) alone breaks the journey",
+        "attribute": "security_group_rules"
+      },
+      {
+        "node_id": "aws_security_group.cache",
+        "description": "removing this rule (ingress tcp) alone breaks the journey",
+        "attribute": "security_group_rules"
+      }
+    ],
+    "outcome": {
+      "state": "assessed",
+      "value": "2 of the 9 security group and network ACL rules on this journey's path would break it if changed alone",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/config_blast_surface:live_map"
+      }
+    }
+  },
+  {
+    "id": "finding.resilience.configuration-blast-surface.plan_trip",
+    "title": "Journey \"A dispatcher plans a trip\": rules it depends on",
+    "dimensions": {
+      "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
+      "affected_components": [
+        "internet",
+        "aws_lb.app",
+        "aws_eks_cluster.services",
+        "aws_db_instance.fleet"
+      ],
+      "detection": "unknown",
+      "impact": {
+        "state": "not_assessable",
+        "reason": "impact dimension not evaluated by this check",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/config_blast_surface:plan_trip"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/config_blast_surface:plan_trip"
+        }
+      },
+      "detectability": {
+        "state": "not_assessable",
+        "reason": "no detection mechanism is known or declared for this failure",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/config_blast_surface:plan_trip"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/config_blast_surface:plan_trip"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/config_blast_surface:plan_trip"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "description": "5 of 12 security group and network ACL rules on this journey's path (every rule on those groups, not only the ones it uses) would break it if removed alone"
+      },
+      {
+        "node_id": "aws_security_group.lb",
+        "description": "removing this rule (ingress tcp) alone breaks the journey",
+        "attribute": "security_group_rules"
+      },
+      {
+        "node_id": "aws_security_group.lb",
+        "description": "removing this rule (egress tcp) alone breaks the journey",
+        "attribute": "security_group_rules"
+      },
+      {
+        "node_id": "aws_security_group.services",
+        "description": "removing this rule (ingress tcp) alone breaks the journey",
+        "attribute": "security_group_rules"
+      },
+      {
+        "node_id": "aws_security_group.services",
+        "description": "removing this rule (egress tcp) alone breaks the journey",
+        "attribute": "security_group_rules"
+      },
+      {
+        "node_id": "aws_security_group.db",
+        "description": "removing this rule (ingress tcp) alone breaks the journey",
+        "attribute": "security_group_rules"
+      }
+    ],
+    "outcome": {
+      "state": "assessed",
+      "value": "5 of the 12 security group and network ACL rules on this journey's path would break it if changed alone",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/config_blast_surface:plan_trip"
+      }
+    }
+  },
+  {
+    "id": "finding.resilience.configuration-blast-surface.send_command",
+    "title": "Journey \"A command goes out through the vehicle gateway\": rules it depends on",
+    "dimensions": {
+      "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
+      "affected_components": [
+        "aws_eks_cluster.services",
+        "aws_sqs_queue.commands",
+        "aws_lambda_function.command_sender",
+        "aws_service:iot-core.gateway"
+      ],
+      "detection": "unknown",
+      "impact": {
+        "state": "not_assessable",
+        "reason": "impact dimension not evaluated by this check",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/config_blast_surface:send_command"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/config_blast_surface:send_command"
+        }
+      },
+      "detectability": {
+        "state": "not_assessable",
+        "reason": "no detection mechanism is known or declared for this failure",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/config_blast_surface:send_command"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/config_blast_surface:send_command"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/config_blast_surface:send_command"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "description": "1 of 8 security group and network ACL rules on this journey's path (every rule on those groups, not only the ones it uses) would break it if removed alone"
+      },
+      {
+        "node_id": "aws_security_group.services",
+        "description": "removing this rule (egress tcp) alone breaks the journey",
+        "attribute": "security_group_rules"
+      }
+    ],
+    "outcome": {
+      "state": "assessed",
+      "value": "1 of the 8 security group and network ACL rules on this journey's path would break it if changed alone",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/config_blast_surface:send_command"
+      }
+    }
+  },
+  {
+    "id": "finding.resilience.configuration-blast-surface.history",
+    "title": "Journey \"Every position is kept for reports\": rules it depends on",
+    "dimensions": {
+      "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
+      "affected_components": [
+        "aws_kinesis_stream.telemetry",
+        "aws_kinesis_firehose_delivery_stream.lake",
+        "aws_s3_bucket.lake",
+        "aws_service:athena.reports"
+      ],
+      "detection": "unknown",
+      "impact": {
+        "state": "not_assessable",
+        "reason": "impact dimension not evaluated by this check",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/config_blast_surface:history"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/config_blast_surface:history"
+        }
+      },
+      "detectability": {
+        "state": "not_assessable",
+        "reason": "no detection mechanism is known or declared for this failure",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/config_blast_surface:history"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/config_blast_surface:history"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/config_blast_surface:history"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "description": "whether journey \"history\" flows today is not known (Couldn't check aws_kinesis_stream.telemetry: the provider makes this call for aws_kinesis_firehose_delivery_stream.lake, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known). Which rules it depends on can only be worked out for a journey that flows"
+      }
+    ],
+    "outcome": {
+      "state": "not_assessable",
+      "reason": "whether journey \"history\" flows today is not known (Couldn't check aws_kinesis_stream.telemetry: the provider makes this call for aws_kinesis_firehose_delivery_stream.lake, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known). Which rules it depends on can only be worked out for a journey that flows",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/config_blast_surface:history"
+      }
+    }
+  },
+  {
+    "id": "finding.connections.summary",
+    "title": "Every connection between services is documented",
+    "dimensions": {
+      "trigger": "the design declares a connection the provider does not document",
+      "affected_components": [
+        "aws_cloudwatch_event_bus.fleet",
+        "aws_db_instance.fleet",
+        "aws_dynamodb_table.alerts",
+        "aws_dynamodb_table.positions",
+        "aws_eks_cluster.services",
+        "aws_elasticache_replication_group.live",
+        "aws_kinesis_firehose_delivery_stream.lake",
+        "aws_kinesis_stream.telemetry",
+        "aws_kinesisanalyticsv2_application.trips",
+        "aws_lambda_function.alert_handler",
+        "aws_lambda_function.command_sender",
+        "aws_lambda_function.position_writer",
+        "aws_lb.app",
+        "aws_route53_record.app",
+        "aws_s3_bucket.lake",
+        "aws_service:athena.reports",
+        "aws_service:iot-core.gateway",
+        "aws_service:iot-greengrass.vehicles",
+        "aws_service:location-service.geofences",
+        "aws_sns_topic.alerts",
+        "aws_sqs_queue.alerts",
+        "aws_sqs_queue.alerts_failed",
+        "aws_sqs_queue.commands",
+        "aws_sqs_queue.commands_failed",
+        "aws_sqs_queue.unread_telemetry"
+      ],
+      "detection": "modeled",
+      "impact": {
+        "state": "not_assessable",
+        "reason": "impact not evaluated by the connection check",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/connection_findings:summary"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/connection_findings:summary"
+        }
+      },
+      "detectability": {
+        "state": "assessed",
+        "value": "high — this simulator models the failure directly",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/connection_findings:summary"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by the connection check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/connection_findings:summary"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by the connection check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/connection_findings:summary"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "description": "35 connections declared: 35 documented."
+      },
+      {
+        "node_id": "aws_sns_topic.alerts",
+        "description": "Only one service is connected to the queue or topic aws_sns_topic.alerts: aws_lambda_function.alert_handler."
+      },
+      {
+        "node_id": "aws_sqs_queue.alerts_failed",
+        "description": "Only one service is connected to the queue or topic aws_sqs_queue.alerts_failed: aws_sqs_queue.alerts."
+      },
+      {
+        "node_id": "aws_sqs_queue.commands_failed",
+        "description": "Only one service is connected to the queue or topic aws_sqs_queue.commands_failed: aws_sqs_queue.commands."
+      },
+      {
+        "description": "These services send to each other in a loop: aws_eks_cluster.services, aws_kinesis_stream.telemetry, aws_lambda_function.command_sender, aws_service:iot-core.gateway, aws_service:iot-greengrass.vehicles, aws_sqs_queue.commands."
+      }
+    ],
+    "outcome": {
+      "state": "assessed",
+      "value": "satisfied",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/connection_findings:summary"
+      }
+    }
+  }
+]

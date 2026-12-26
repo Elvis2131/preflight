@@ -1,0 +1,1726 @@
+{
+  "journeys": [
+    {
+      "entry_point": "aws_route53_record.app",
+      "target": "aws_cloudwatch_event_bus.fleet",
+      "survives": true,
+      "status": "survives"
+    },
+    {
+      "entry_point": "aws_route53_record.app",
+      "target": "aws_db_instance.fleet",
+      "survives": false,
+      "status": "lost"
+    },
+    {
+      "entry_point": "aws_route53_record.app",
+      "target": "aws_dynamodb_table.alerts",
+      "survives": true,
+      "status": "survives"
+    },
+    {
+      "entry_point": "aws_route53_record.app",
+      "target": "aws_dynamodb_table.positions",
+      "survives": true,
+      "status": "survives"
+    },
+    {
+      "entry_point": "aws_route53_record.app",
+      "target": "aws_elasticache_replication_group.live",
+      "survives": true,
+      "status": "survives"
+    },
+    {
+      "entry_point": "aws_route53_record.app",
+      "target": "aws_kinesis_firehose_delivery_stream.lake",
+      "survives": true,
+      "status": "survives"
+    },
+    {
+      "entry_point": "aws_route53_record.app",
+      "target": "aws_kinesis_stream.telemetry",
+      "survives": true,
+      "status": "survives"
+    },
+    {
+      "entry_point": "aws_route53_record.app",
+      "target": "aws_s3_bucket.lake",
+      "survives": true,
+      "status": "survives"
+    },
+    {
+      "entry_point": "aws_route53_record.app",
+      "target": "aws_sns_topic.alerts",
+      "survives": true,
+      "status": "survives"
+    },
+    {
+      "entry_point": "aws_route53_record.app",
+      "target": "aws_sqs_queue.alerts",
+      "survives": true,
+      "status": "survives"
+    },
+    {
+      "entry_point": "aws_route53_record.app",
+      "target": "aws_sqs_queue.alerts_failed",
+      "survives": true,
+      "status": "survives"
+    },
+    {
+      "entry_point": "aws_route53_record.app",
+      "target": "aws_sqs_queue.commands",
+      "survives": true,
+      "status": "survives"
+    },
+    {
+      "entry_point": "aws_route53_record.app",
+      "target": "aws_sqs_queue.commands_failed",
+      "survives": true,
+      "status": "survives"
+    },
+    {
+      "entry_point": "aws_route53_record.app",
+      "target": "aws_sqs_queue.unread_telemetry",
+      "survives": true,
+      "status": "survives"
+    }
+  ],
+  "capacity": {
+    "state": "not_assessable",
+    "reason": "capacity_unknown: \"app_node_rps\" is not declared in the workload, and the number of instances does not say how much they can carry",
+    "provenance": {
+      "kind": "derived",
+      "source": "template-fixture"
+    }
+  },
+  "severed_paths": [
+    "aws_db_instance.fleet"
+  ],
+  "cascade": [
+    "aws_db_instance.fleet"
+  ],
+  "verdict": {
+    "state": "assessed",
+    "value": "degraded",
+    "provenance": {
+      "kind": "derived",
+      "source": "template-fixture"
+    }
+  },
+  "traffic": {
+    "state": "not_assessable",
+    "reason": "the declared journeys cannot be judged as a whole: whether journey \"geofence_alert\" flowed before the fault could not be decided (Couldn't check aws_service:location-service.geofences: calls to aws_service:location-service.geofences go to an address the provider runs, not to a place in this design, and Preflight has not reviewed the ways there); whether journey \"driving_alert\" flowed before the fault could not be decided (Couldn't check aws_kinesis_stream.telemetry: the provider makes this call for aws_kinesisanalyticsv2_application.trips, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known); whether journey \"history\" flowed before the fault could not be decided (Couldn't check aws_kinesis_stream.telemetry: the provider makes this call for aws_kinesis_firehose_delivery_stream.lake, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known). The fault does stop \"plan_trip\"",
+    "provenance": {
+      "kind": "derived",
+      "source": "template-fixture"
+    }
+  },
+  "flow_detail": [
+    {
+      "JourneyID": "position",
+      "Flows": true,
+      "Hops": [
+        {
+          "From": "internet",
+          "To": "aws_service:iot-core.gateway",
+          "Allowed": true,
+          "Reason": "Allowed: internet -\u003e aws_service:iot-core.gateway reaches its destination, at the address the provider runs.",
+          "GroupIndex": 1,
+          "Network": "open",
+          "NetworkReason": "the address of AWS IoT Core is public, so the internet can reach it. Whether a caller may use it is not checked, because no permission is given for this call"
+        },
+        {
+          "From": "aws_service:iot-core.gateway",
+          "To": "aws_kinesis_stream.telemetry",
+          "Allowed": true,
+          "Reason": "Allowed: aws_service:iot-core.gateway -\u003e aws_kinesis_stream.telemetry reaches its destination, delivered by the provider.",
+          "GroupIndex": 2,
+          "Connection": {
+            "verdict": "possible",
+            "reason": "An IoT rule passes device messages on to the service.",
+            "conditions": [
+              "Create an IoT rule with an action for the service, in the same Region, and give AWS IoT permission to use it."
+            ],
+            "evidence": [
+              {
+                "url": "https://docs.aws.amazon.com/iot/latest/developerguide/iot-rule-actions.html",
+                "quote": "AWS IoT supports the following actions in AWS Regions where the action's service is available.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/iot/latest/developerguide/opensearch-rule-action.html",
+                "quote": "The OpenSearch (openSearch) action cannot be used to deliver data to VPC Elasticsearch clusters.",
+                "checked": "2026-12-25"
+              }
+            ],
+            "purposes": [
+              "event",
+              "log_or_export",
+              "request"
+            ],
+            "opener": "service_side",
+            "ways": [
+              {
+                "mechanism": "rule_action",
+                "summary": "An IoT rule passes device messages on to the service.",
+                "purposes": [
+                  "event",
+                  "log_or_export",
+                  "request"
+                ],
+                "opener": "service_side",
+                "sender": "service",
+                "conditions": [
+                  "Create an IoT rule with an action for the service, in the same Region, and give AWS IoT permission to use it."
+                ],
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/iot/latest/developerguide/iot-rule-actions.html",
+                    "quote": "AWS IoT supports the following actions in AWS Regions where the action's service is available.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/iot/latest/developerguide/opensearch-rule-action.html",
+                    "quote": "The OpenSearch (openSearch) action cannot be used to deliver data to VPC Elasticsearch clusters.",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              }
+            ],
+            "provenance": {
+              "kind": "derived",
+              "source": "connection_check:aws_service:iot-core-\u003eaws_kinesis_stream"
+            }
+          },
+          "Network": "open",
+          "NetworkReason": "the provider delivers this on its own network, so the routes, network ACLs and security groups in the design play no part"
+        },
+        {
+          "From": "aws_kinesis_stream.telemetry",
+          "To": "aws_lambda_function.position_writer",
+          "Allowed": true,
+          "Reason": "Allowed: aws_kinesis_stream.telemetry -\u003e aws_lambda_function.position_writer reaches its destination. aws_lambda_function.position_writer opens the connection, to the address of aws_kinesis_stream.telemetry.",
+          "GroupIndex": 3,
+          "Connection": {
+            "verdict": "possible",
+            "reason": "Lambda reads the queue or stream and passes the records to your function.",
+            "conditions": [
+              "Create an event source mapping for the function.",
+              "The function's execution role must allow reading from the source."
+            ],
+            "evidence": [
+              {
+                "url": "https://docs.aws.amazon.com/lambda/latest/dg/invocation-eventsourcemapping.html",
+                "quote": "The following services use event source mappings to invoke Lambda Event Functions",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/lambda/latest/dg/with-ddb.html",
+                "quote": "Lambda polls shards in your DynamoDB stream for records at a base rate of 4 times per second.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/lambda/latest/dg/with-sqs.html",
+                "quote": "With Amazon SQS event source mappings, Lambda polls the queue and invokes your function synchronously with an event.",
+                "checked": "2026-12-25"
+              }
+            ],
+            "purposes": [
+              "event",
+              "log_or_export",
+              "request"
+            ],
+            "opener": "target",
+            "ways": [
+              {
+                "mechanism": "event_source_mapping",
+                "summary": "Lambda reads the queue or stream and passes the records to your function.",
+                "purposes": [
+                  "event",
+                  "log_or_export",
+                  "request"
+                ],
+                "opener": "target",
+                "sender": "service",
+                "conditions": [
+                  "Create an event source mapping for the function.",
+                  "The function's execution role must allow reading from the source."
+                ],
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/lambda/latest/dg/invocation-eventsourcemapping.html",
+                    "quote": "The following services use event source mappings to invoke Lambda Event Functions",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/lambda/latest/dg/with-ddb.html",
+                    "quote": "Lambda polls shards in your DynamoDB stream for records at a base rate of 4 times per second.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/lambda/latest/dg/with-sqs.html",
+                    "quote": "With Amazon SQS event source mappings, Lambda polls the queue and invokes your function synchronously with an event.",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              }
+            ],
+            "provenance": {
+              "kind": "derived",
+              "source": "connection_check:aws_kinesis_stream-\u003eaws_lambda_function"
+            }
+          },
+          "Network": "open",
+          "NetworkReason": "the provider makes this call for aws_lambda_function.position_writer in the provider's own network, which reaches the public address of Amazon Kinesis Data Streams. Whether aws_lambda_function.position_writer may use it is not checked, because no permission is given for this call"
+        },
+        {
+          "From": "aws_lambda_function.position_writer",
+          "To": "aws_dynamodb_table.positions",
+          "Allowed": true,
+          "Reason": "Allowed: aws_lambda_function.position_writer -\u003e aws_dynamodb_table.positions reaches its destination, at the address the provider runs.",
+          "GroupIndex": 4,
+          "Connection": {
+            "verdict": "possible",
+            "reason": "Code you run in AWS Lambda can reach Amazon DynamoDB with calls to its API.",
+            "conditions": [
+              "The function's execution role must allow the call.",
+              "To reach a private address, attach the function to the VPC. Otherwise it reaches only public ones.",
+              "The caller needs permission for the table."
+            ],
+            "evidence": [
+              {
+                "url": "https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_PutItem.html",
+                "quote": "Creates a new item, or replaces an old item with a new item.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Programming.LowLevelAPI.html",
+                "quote": "At this level, every HTTP(S) request must be correctly formatted and carry a valid digital signature.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/lambda/latest/dg/configuration-vpc-internet.html",
+                "quote": "By default, Lambda functions run in a Lambda-managed VPC that has internet access.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/lambda/latest/dg/welcome.html",
+                "quote": "With Lambda, you can run code without provisioning or managing servers.",
+                "checked": "2026-12-25"
+              }
+            ],
+            "purposes": [
+              "event",
+              "log_or_export",
+              "request"
+            ],
+            "opener": "source",
+            "ways": [
+              {
+                "mechanism": "customer_code_data_api",
+                "summary": "Code you run in AWS Lambda can reach Amazon DynamoDB with calls to its API.",
+                "purposes": [
+                  "event",
+                  "log_or_export",
+                  "request"
+                ],
+                "opener": "source",
+                "sender": "customer_code",
+                "conditions": [
+                  "The function's execution role must allow the call.",
+                  "To reach a private address, attach the function to the VPC. Otherwise it reaches only public ones.",
+                  "The caller needs permission for the table."
+                ],
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_PutItem.html",
+                    "quote": "Creates a new item, or replaces an old item with a new item.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Programming.LowLevelAPI.html",
+                    "quote": "At this level, every HTTP(S) request must be correctly formatted and carry a valid digital signature.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/lambda/latest/dg/configuration-vpc-internet.html",
+                    "quote": "By default, Lambda functions run in a Lambda-managed VPC that has internet access.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/lambda/latest/dg/welcome.html",
+                    "quote": "With Lambda, you can run code without provisioning or managing servers.",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              }
+            ],
+            "provenance": {
+              "kind": "derived",
+              "source": "connection_check:aws_lambda_function-\u003eaws_dynamodb_table"
+            }
+          },
+          "Network": "open",
+          "NetworkReason": "aws_lambda_function.position_writer runs in the provider's own network, which reaches the public address of Amazon DynamoDB. Whether aws_lambda_function.position_writer may use it is not checked, because no permission is given for this call"
+        }
+      ],
+      "ReachedByGroup": [
+        [
+          "internet"
+        ],
+        [
+          "aws_service:iot-core.gateway"
+        ],
+        [
+          "aws_kinesis_stream.telemetry"
+        ],
+        [
+          "aws_lambda_function.position_writer"
+        ],
+        [
+          "aws_dynamodb_table.positions"
+        ]
+      ],
+      "BlockedAt": "",
+      "BlockedReason": ""
+    },
+    {
+      "JourneyID": "geofence_alert",
+      "Flows": false,
+      "Hops": [
+        {
+          "From": "aws_service:iot-core.gateway",
+          "To": "aws_service:location-service.geofences",
+          "Allowed": false,
+          "Reason": "Couldn't check aws_service:location-service.geofences: calls to aws_service:location-service.geofences go to an address the provider runs, not to a place in this design, and Preflight has not reviewed the ways there",
+          "GroupIndex": 1,
+          "NotAssessable": true,
+          "Step": "provider_api",
+          "Connection": {
+            "verdict": "possible",
+            "reason": "There are 2 documented ways. A rule in IoT Core passes the positions that devices send on to a tracker. An IoT rule passes device messages on to the service.",
+            "evidence": [
+              {
+                "url": "https://docs.aws.amazon.com/iot/latest/developerguide/iot-rule-actions.html",
+                "quote": "AWS IoT supports the following actions in AWS Regions where the action's service is available.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/iot/latest/developerguide/location-rule-action.html",
+                "quote": "The Location (location) action sends your geographical location data to Amazon Location Service.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/iot/latest/developerguide/opensearch-rule-action.html",
+                "quote": "The OpenSearch (openSearch) action cannot be used to deliver data to VPC Elasticsearch clusters.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/location/latest/developerguide/send-location-updates.html",
+                "quote": "Send MQTT updates to an AWS IoT Core resource and link it to your tracker resource.",
+                "checked": "2026-12-25"
+              }
+            ],
+            "purposes": [
+              "event",
+              "log_or_export",
+              "request"
+            ],
+            "opener": "unknown",
+            "ways": [
+              {
+                "mechanism": "device_positions",
+                "summary": "A rule in IoT Core passes the positions that devices send on to a tracker.",
+                "purposes": [
+                  "event",
+                  "log_or_export",
+                  "request"
+                ],
+                "opener": "source",
+                "sender": "service",
+                "conditions": [
+                  "Create a rule with the Location action and a role that may update the tracker."
+                ],
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/iot/latest/developerguide/location-rule-action.html",
+                    "quote": "The Location (location) action sends your geographical location data to Amazon Location Service.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/location/latest/developerguide/send-location-updates.html",
+                    "quote": "Send MQTT updates to an AWS IoT Core resource and link it to your tracker resource.",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              },
+              {
+                "mechanism": "rule_action",
+                "summary": "An IoT rule passes device messages on to the service.",
+                "purposes": [
+                  "event",
+                  "log_or_export",
+                  "request"
+                ],
+                "opener": "service_side",
+                "sender": "service",
+                "conditions": [
+                  "Create an IoT rule with an action for the service, in the same Region, and give AWS IoT permission to use it."
+                ],
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/iot/latest/developerguide/iot-rule-actions.html",
+                    "quote": "AWS IoT supports the following actions in AWS Regions where the action's service is available.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/iot/latest/developerguide/opensearch-rule-action.html",
+                    "quote": "The OpenSearch (openSearch) action cannot be used to deliver data to VPC Elasticsearch clusters.",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              }
+            ],
+            "provenance": {
+              "kind": "derived",
+              "source": "connection_check:aws_service:iot-core-\u003eaws_service:location-service"
+            }
+          },
+          "Network": "could_not_check",
+          "NetworkReason": "calls to aws_service:location-service.geofences go to an address the provider runs, not to a place in this design, and Preflight has not reviewed the ways there"
+        }
+      ],
+      "ReachedByGroup": [
+        [
+          "aws_service:iot-core.gateway"
+        ],
+        []
+      ],
+      "BlockedAt": "aws_service:location-service.geofences",
+      "BlockedReason": "Couldn't check aws_service:location-service.geofences: calls to aws_service:location-service.geofences go to an address the provider runs, not to a place in this design, and Preflight has not reviewed the ways there",
+      "NotAssessable": true
+    },
+    {
+      "JourneyID": "driving_alert",
+      "Flows": false,
+      "Hops": [
+        {
+          "From": "aws_kinesis_stream.telemetry",
+          "To": "aws_kinesisanalyticsv2_application.trips",
+          "Allowed": false,
+          "Reason": "Couldn't check aws_kinesis_stream.telemetry: the provider makes this call for aws_kinesisanalyticsv2_application.trips, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known",
+          "GroupIndex": 1,
+          "NotAssessable": true,
+          "Step": "provider_api",
+          "Connection": {
+            "verdict": "possible",
+            "reason": "A Flink application reads the stream.",
+            "conditions": [
+              "Write an application that reads the stream, and give it permission to do so."
+            ],
+            "evidence": [
+              {
+                "url": "https://docs.aws.amazon.com/streams/latest/dev/kda-consumer.html",
+                "quote": "You can use an Amazon Managed Service for Apache Flink application to process and analyze data in a Kinesis stream using SQL, Java, or Scala.",
+                "checked": "2026-12-25"
+              }
+            ],
+            "purposes": [
+              "event",
+              "request"
+            ],
+            "opener": "target",
+            "ways": [
+              {
+                "mechanism": "flink_source",
+                "summary": "A Flink application reads the stream.",
+                "purposes": [
+                  "event",
+                  "request"
+                ],
+                "opener": "target",
+                "sender": "service",
+                "conditions": [
+                  "Write an application that reads the stream, and give it permission to do so."
+                ],
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/streams/latest/dev/kda-consumer.html",
+                    "quote": "You can use an Amazon Managed Service for Apache Flink application to process and analyze data in a Kinesis stream using SQL, Java, or Scala.",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              }
+            ],
+            "provenance": {
+              "kind": "derived",
+              "source": "connection_check:aws_kinesis_stream-\u003eaws_kinesisanalyticsv2_application"
+            }
+          },
+          "Network": "could_not_check",
+          "NetworkReason": "the provider makes this call for aws_kinesisanalyticsv2_application.trips, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known"
+        }
+      ],
+      "ReachedByGroup": [
+        [
+          "aws_kinesis_stream.telemetry"
+        ],
+        []
+      ],
+      "BlockedAt": "aws_kinesisanalyticsv2_application.trips",
+      "BlockedReason": "Couldn't check aws_kinesis_stream.telemetry: the provider makes this call for aws_kinesisanalyticsv2_application.trips, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known",
+      "NotAssessable": true
+    },
+    {
+      "JourneyID": "open_map",
+      "Flows": true,
+      "Hops": [
+        {
+          "From": "internet",
+          "To": "aws_lb.app",
+          "Allowed": true,
+          "Reason": "Allowed: internet -\u003e aws_lb.app:443/tcp reaches its destination.",
+          "GroupIndex": 1,
+          "Network": "open",
+          "NetworkReason": "the routes, network ACLs and security groups in the design let it through"
+        },
+        {
+          "From": "aws_lb.app",
+          "To": "aws_eks_cluster.services",
+          "Allowed": true,
+          "Reason": "Allowed: aws_lb.app -\u003e aws_eks_cluster.services:8080/tcp reaches its destination.",
+          "GroupIndex": 2,
+          "Connection": {
+            "verdict": "possible",
+            "reason": "The load balancer forwards each web request to a registered server or container.",
+            "conditions": [
+              "Register it in a target group.",
+              "Its security group must allow the load balancer in."
+            ],
+            "evidence": [
+              {
+                "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html",
+                "quote": "The following are the possible target types: instance The targets are specified by instance ID. ip The targets are IP addresses. lambda The target is a Lambda function.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/userguide/what-is-load-balancing.html",
+                "quote": "Elastic Load Balancing automatically distributes your incoming traffic across multiple targets, such as EC2 instances, containers, and IP addresses, in one or more Availability Zones.",
+                "checked": "2026-12-25"
+              }
+            ],
+            "purposes": [
+              "request"
+            ],
+            "opener": "source",
+            "ways": [
+              {
+                "mechanism": "application_target",
+                "summary": "The load balancer forwards each web request to a registered server or container.",
+                "purposes": [
+                  "request"
+                ],
+                "opener": "source",
+                "sender": "service",
+                "conditions": [
+                  "Register it in a target group.",
+                  "Its security group must allow the load balancer in."
+                ],
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html",
+                    "quote": "The following are the possible target types: instance The targets are specified by instance ID. ip The targets are IP addresses. lambda The target is a Lambda function.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/userguide/what-is-load-balancing.html",
+                    "quote": "Elastic Load Balancing automatically distributes your incoming traffic across multiple targets, such as EC2 instances, containers, and IP addresses, in one or more Availability Zones.",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              }
+            ],
+            "hint": "This pair is documented for another purpose: events.",
+            "provenance": {
+              "kind": "derived",
+              "source": "connection_check:aws_lb-\u003eaws_eks_cluster"
+            }
+          },
+          "Network": "open",
+          "NetworkReason": "the routes, network ACLs and security groups in the design let it through"
+        },
+        {
+          "From": "aws_eks_cluster.services",
+          "To": "aws_dynamodb_table.positions",
+          "Allowed": true,
+          "Reason": "Allowed: aws_eks_cluster.services -\u003e aws_dynamodb_table.positions reaches its destination through the VPC endpoint (aws_vpc_endpoint.dynamodb), at the address the provider runs.",
+          "GroupIndex": 3,
+          "Connection": {
+            "verdict": "possible",
+            "reason": "Code you run in Amazon EKS can reach Amazon DynamoDB with calls to its API.",
+            "conditions": [
+              "The pod's role must allow the call if the other end is an AWS service.",
+              "The security groups and routes of the nodes or pods must let the connection out.",
+              "The caller needs permission for the table."
+            ],
+            "evidence": [
+              {
+                "url": "https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_PutItem.html",
+                "quote": "Creates a new item, or replaces an old item with a new item.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Programming.LowLevelAPI.html",
+                "quote": "At this level, every HTTP(S) request must be correctly formatted and carry a valid digital signature.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html",
+                "quote": "Amazon Elastic Kubernetes Service (EKS) provides a fully managed Kubernetes service that eliminates the complexity of operating Kubernetes clusters.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html",
+                "quote": "Deploy applications faster with less operational overhead",
+                "checked": "2026-12-25"
+              }
+            ],
+            "purposes": [
+              "event",
+              "log_or_export",
+              "request"
+            ],
+            "opener": "source",
+            "ways": [
+              {
+                "mechanism": "customer_code_data_api",
+                "summary": "Code you run in Amazon EKS can reach Amazon DynamoDB with calls to its API.",
+                "purposes": [
+                  "event",
+                  "log_or_export",
+                  "request"
+                ],
+                "opener": "source",
+                "sender": "customer_code",
+                "conditions": [
+                  "The pod's role must allow the call if the other end is an AWS service.",
+                  "The security groups and routes of the nodes or pods must let the connection out.",
+                  "The caller needs permission for the table."
+                ],
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_PutItem.html",
+                    "quote": "Creates a new item, or replaces an old item with a new item.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Programming.LowLevelAPI.html",
+                    "quote": "At this level, every HTTP(S) request must be correctly formatted and carry a valid digital signature.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html",
+                    "quote": "Amazon Elastic Kubernetes Service (EKS) provides a fully managed Kubernetes service that eliminates the complexity of operating Kubernetes clusters.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html",
+                    "quote": "Deploy applications faster with less operational overhead",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              }
+            ],
+            "provenance": {
+              "kind": "derived",
+              "source": "connection_check:aws_eks_cluster-\u003eaws_dynamodb_table"
+            }
+          },
+          "Network": "open",
+          "NetworkReason": "aws_eks_cluster.services reaches the address of Amazon DynamoDB through the VPC endpoint (aws_vpc_endpoint.dynamodb), on port 443. Whether aws_eks_cluster.services may use it is not checked, because no permission is given for this call"
+        }
+      ],
+      "ReachedByGroup": [
+        [
+          "internet"
+        ],
+        [
+          "aws_lb.app"
+        ],
+        [
+          "aws_eks_cluster.services"
+        ],
+        [
+          "aws_dynamodb_table.positions"
+        ]
+      ],
+      "BlockedAt": "",
+      "BlockedReason": ""
+    },
+    {
+      "JourneyID": "live_map",
+      "Flows": true,
+      "Hops": [
+        {
+          "From": "aws_kinesis_stream.telemetry",
+          "To": "aws_eks_cluster.services",
+          "Allowed": true,
+          "Reason": "Allowed: aws_kinesis_stream.telemetry -\u003e aws_eks_cluster.services reaches its destination, delivered by the provider.",
+          "GroupIndex": 1,
+          "Connection": {
+            "verdict": "possible",
+            "reason": "An EventBridge pipe reads the stream and sends each record to a web address you choose.",
+            "conditions": [
+              "Create an EventBridge pipe with the stream as its source and an API destination as its target.",
+              "The address must use HTTPS, with a certificate that is publicly trusted, and answer within 5 seconds.",
+              "A private address needs a VPC Lattice resource configuration."
+            ],
+            "evidence": [
+              {
+                "url": "https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html",
+                "quote": "you can create a connection to access an HTTPS-based application behind an Amazon Elastic Load Balancer",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-api-destinations.html",
+                "quote": "EventBridge API destinations are HTTPS endpoints. You can invoke one as the target of an event bus rule or pipe",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-kinesis.html",
+                "quote": "You can use EventBridge Pipes to receive records in a Kinesis data stream.",
+                "checked": "2026-12-25"
+              }
+            ],
+            "purposes": [
+              "event",
+              "request"
+            ],
+            "opener": "service_side",
+            "ways": [
+              {
+                "mechanism": "pipe_to_web_address",
+                "summary": "An EventBridge pipe reads the stream and sends each record to a web address you choose.",
+                "purposes": [
+                  "event",
+                  "request"
+                ],
+                "opener": "service_side",
+                "sender": "service",
+                "conditions": [
+                  "Create an EventBridge pipe with the stream as its source and an API destination as its target.",
+                  "The address must use HTTPS, with a certificate that is publicly trusted, and answer within 5 seconds.",
+                  "A private address needs a VPC Lattice resource configuration."
+                ],
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html",
+                    "quote": "you can create a connection to access an HTTPS-based application behind an Amazon Elastic Load Balancer",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-api-destinations.html",
+                    "quote": "EventBridge API destinations are HTTPS endpoints. You can invoke one as the target of an event bus rule or pipe",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-kinesis.html",
+                    "quote": "You can use EventBridge Pipes to receive records in a Kinesis data stream.",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              }
+            ],
+            "provenance": {
+              "kind": "derived",
+              "source": "connection_check:aws_kinesis_stream-\u003eaws_eks_cluster"
+            }
+          },
+          "Network": "open",
+          "NetworkReason": "the provider delivers this on its own network, so the routes, network ACLs and security groups in the design play no part"
+        },
+        {
+          "From": "aws_eks_cluster.services",
+          "To": "aws_elasticache_replication_group.live",
+          "Allowed": true,
+          "Reason": "Allowed: aws_eks_cluster.services -\u003e aws_elasticache_replication_group.live:6379/tcp reaches its destination.",
+          "GroupIndex": 2,
+          "Connection": {
+            "verdict": "possible",
+            "reason": "Code you run in Amazon EKS can reach Amazon ElastiCache with TCP connections.",
+            "conditions": [
+              "The pod's role must allow the call if the other end is an AWS service.",
+              "The security groups and routes of the nodes or pods must let the connection out."
+            ],
+            "evidence": [
+              {
+                "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.corecomponents.html",
+                "quote": "Your application connects to the cache through your VPC.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/accessing-elasticache.html",
+                "quote": "When you launch an Amazon EC2 instance into your Amazon VPC, that instance will be able to connect to your ElastiCache cluster.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/serverless-public-endpoints-chapter.html",
+                "quote": "With a public endpoint, you can connect to an ElastiCache Serverless cache directly over the internet without a VPC.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/set-up.html",
+                "quote": "ElastiCache for Memcached uses the 11211 and 11212 ports to accept Memcached commands.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/set-up.html",
+                "quote": "ElastiCache node-based clusters use port 6379 for Valkey and Redis OSS commands, and ElastiCache serverless uses both port 6379 and port 6380.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html",
+                "quote": "Amazon Elastic Kubernetes Service (EKS) provides a fully managed Kubernetes service that eliminates the complexity of operating Kubernetes clusters.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html",
+                "quote": "Deploy applications faster with less operational overhead",
+                "checked": "2026-12-25"
+              }
+            ],
+            "purposes": [
+              "event",
+              "log_or_export",
+              "request"
+            ],
+            "opener": "source",
+            "ways": [
+              {
+                "mechanism": "customer_code_tcp",
+                "summary": "Code you run in Amazon EKS can reach Amazon ElastiCache with TCP connections.",
+                "purposes": [
+                  "event",
+                  "log_or_export",
+                  "request"
+                ],
+                "opener": "source",
+                "sender": "customer_code",
+                "conditions": [
+                  "The pod's role must allow the call if the other end is an AWS service.",
+                  "The security groups and routes of the nodes or pods must let the connection out.",
+                  "The caller must use TLS and reach the cache through its VPC, unless you chose a public endpoint.",
+                  "The security group must let the caller in on port 11212 as well as 11211."
+                ],
+                "only_if": "Only if the deployment option of Amazon ElastiCache is serverless and the cache engine of Amazon ElastiCache is Memcached.",
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.corecomponents.html",
+                    "quote": "Your application connects to the cache through your VPC.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/serverless-public-endpoints-chapter.html",
+                    "quote": "With a public endpoint, you can connect to an ElastiCache Serverless cache directly over the internet without a VPC.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/set-up.html",
+                    "quote": "ElastiCache for Memcached uses the 11211 and 11212 ports to accept Memcached commands.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html",
+                    "quote": "Amazon Elastic Kubernetes Service (EKS) provides a fully managed Kubernetes service that eliminates the complexity of operating Kubernetes clusters.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html",
+                    "quote": "Deploy applications faster with less operational overhead",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              },
+              {
+                "mechanism": "customer_code_tcp",
+                "summary": "Code you run in Amazon EKS can reach Amazon ElastiCache with TCP connections.",
+                "purposes": [
+                  "event",
+                  "log_or_export",
+                  "request"
+                ],
+                "opener": "source",
+                "sender": "customer_code",
+                "conditions": [
+                  "The pod's role must allow the call if the other end is an AWS service.",
+                  "The security groups and routes of the nodes or pods must let the connection out.",
+                  "The caller must use TLS and reach the cache through its VPC, unless you chose a public endpoint.",
+                  "The security group must let the caller in on port 6380 as well as 6379. Many clients use both."
+                ],
+                "only_if": "Only if the deployment option of Amazon ElastiCache is serverless and the cache engine of Amazon ElastiCache is Valkey or Redis OSS.",
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.corecomponents.html",
+                    "quote": "Your application connects to the cache through your VPC.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/serverless-public-endpoints-chapter.html",
+                    "quote": "With a public endpoint, you can connect to an ElastiCache Serverless cache directly over the internet without a VPC.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/set-up.html",
+                    "quote": "ElastiCache node-based clusters use port 6379 for Valkey and Redis OSS commands, and ElastiCache serverless uses both port 6379 and port 6380.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html",
+                    "quote": "Amazon Elastic Kubernetes Service (EKS) provides a fully managed Kubernetes service that eliminates the complexity of operating Kubernetes clusters.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html",
+                    "quote": "Deploy applications faster with less operational overhead",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              },
+              {
+                "mechanism": "customer_code_tcp",
+                "summary": "Code you run in Amazon EKS can reach Amazon ElastiCache with TCP connections.",
+                "purposes": [
+                  "event",
+                  "log_or_export",
+                  "request"
+                ],
+                "opener": "source",
+                "sender": "customer_code",
+                "conditions": [
+                  "The pod's role must allow the call if the other end is an AWS service.",
+                  "The security groups and routes of the nodes or pods must let the connection out.",
+                  "The cluster's security group must let the caller in, and the caller must be able to reach the cluster's VPC."
+                ],
+                "only_if": "Only if the deployment option of Amazon ElastiCache is node-based.",
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/accessing-elasticache.html",
+                    "quote": "When you launch an Amazon EC2 instance into your Amazon VPC, that instance will be able to connect to your ElastiCache cluster.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html",
+                    "quote": "Amazon Elastic Kubernetes Service (EKS) provides a fully managed Kubernetes service that eliminates the complexity of operating Kubernetes clusters.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html",
+                    "quote": "Deploy applications faster with less operational overhead",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              }
+            ],
+            "provenance": {
+              "kind": "derived",
+              "source": "connection_check:aws_eks_cluster-\u003eaws_elasticache_replication_group"
+            }
+          },
+          "Network": "open",
+          "NetworkReason": "the routes, network ACLs and security groups in the design let it through"
+        }
+      ],
+      "ReachedByGroup": [
+        [
+          "aws_kinesis_stream.telemetry"
+        ],
+        [
+          "aws_eks_cluster.services"
+        ],
+        [
+          "aws_elasticache_replication_group.live"
+        ]
+      ],
+      "BlockedAt": "",
+      "BlockedReason": ""
+    },
+    {
+      "JourneyID": "plan_trip",
+      "Flows": false,
+      "Hops": [
+        {
+          "From": "internet",
+          "To": "aws_lb.app",
+          "Allowed": true,
+          "Reason": "Allowed: internet -\u003e aws_lb.app:443/tcp reaches its destination.",
+          "GroupIndex": 1,
+          "Network": "open",
+          "NetworkReason": "the routes, network ACLs and security groups in the design let it through"
+        },
+        {
+          "From": "aws_lb.app",
+          "To": "aws_eks_cluster.services",
+          "Allowed": true,
+          "Reason": "Allowed: aws_lb.app -\u003e aws_eks_cluster.services:8080/tcp reaches its destination.",
+          "GroupIndex": 2,
+          "Connection": {
+            "verdict": "possible",
+            "reason": "The load balancer forwards each web request to a registered server or container.",
+            "conditions": [
+              "Register it in a target group.",
+              "Its security group must allow the load balancer in."
+            ],
+            "evidence": [
+              {
+                "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html",
+                "quote": "The following are the possible target types: instance The targets are specified by instance ID. ip The targets are IP addresses. lambda The target is a Lambda function.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/userguide/what-is-load-balancing.html",
+                "quote": "Elastic Load Balancing automatically distributes your incoming traffic across multiple targets, such as EC2 instances, containers, and IP addresses, in one or more Availability Zones.",
+                "checked": "2026-12-25"
+              }
+            ],
+            "purposes": [
+              "request"
+            ],
+            "opener": "source",
+            "ways": [
+              {
+                "mechanism": "application_target",
+                "summary": "The load balancer forwards each web request to a registered server or container.",
+                "purposes": [
+                  "request"
+                ],
+                "opener": "source",
+                "sender": "service",
+                "conditions": [
+                  "Register it in a target group.",
+                  "Its security group must allow the load balancer in."
+                ],
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html",
+                    "quote": "The following are the possible target types: instance The targets are specified by instance ID. ip The targets are IP addresses. lambda The target is a Lambda function.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/userguide/what-is-load-balancing.html",
+                    "quote": "Elastic Load Balancing automatically distributes your incoming traffic across multiple targets, such as EC2 instances, containers, and IP addresses, in one or more Availability Zones.",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              }
+            ],
+            "hint": "This pair is documented for another purpose: events.",
+            "provenance": {
+              "kind": "derived",
+              "source": "connection_check:aws_lb-\u003eaws_eks_cluster"
+            }
+          },
+          "Network": "open",
+          "NetworkReason": "the routes, network ACLs and security groups in the design let it through"
+        },
+        {
+          "From": "aws_eks_cluster.services",
+          "To": "aws_db_instance.fleet",
+          "Allowed": false,
+          "Reason": "Blocked at aws_db_instance.fleet: it is lost in this fault",
+          "GroupIndex": 3,
+          "Connection": {
+            "verdict": "possible",
+            "reason": "Code you run in Amazon EKS can reach Amazon RDS with TCP connections.",
+            "conditions": [
+              "The pod's role must allow the call if the other end is an AWS service.",
+              "The security groups and routes of the nodes or pods must let the connection out.",
+              "The database's security group must let the caller in, and the caller needs a database user."
+            ],
+            "evidence": [
+              {
+                "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_CommonTasks.Connect.html",
+                "quote": "After Amazon RDS provisions your DB instance, use any standard client application or utility for your DB engine to connect to the DB instance.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html",
+                "quote": "Amazon Elastic Kubernetes Service (EKS) provides a fully managed Kubernetes service that eliminates the complexity of operating Kubernetes clusters.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html",
+                "quote": "Deploy applications faster with less operational overhead",
+                "checked": "2026-12-25"
+              }
+            ],
+            "purposes": [
+              "event",
+              "log_or_export",
+              "request"
+            ],
+            "opener": "source",
+            "ways": [
+              {
+                "mechanism": "customer_code_tcp",
+                "summary": "Code you run in Amazon EKS can reach Amazon RDS with TCP connections.",
+                "purposes": [
+                  "event",
+                  "log_or_export",
+                  "request"
+                ],
+                "opener": "source",
+                "sender": "customer_code",
+                "conditions": [
+                  "The pod's role must allow the call if the other end is an AWS service.",
+                  "The security groups and routes of the nodes or pods must let the connection out.",
+                  "The database's security group must let the caller in, and the caller needs a database user."
+                ],
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_CommonTasks.Connect.html",
+                    "quote": "After Amazon RDS provisions your DB instance, use any standard client application or utility for your DB engine to connect to the DB instance.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html",
+                    "quote": "Amazon Elastic Kubernetes Service (EKS) provides a fully managed Kubernetes service that eliminates the complexity of operating Kubernetes clusters.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html",
+                    "quote": "Deploy applications faster with less operational overhead",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              }
+            ],
+            "ports": [
+              {
+                "number": 5432,
+                "protocol": "tcp",
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_CreateDBInstance.html",
+                    "quote": "RDS for PostgreSQL - 5432",
+                    "checked": "2026-12-25"
+                  }
+                ],
+                "provenance": {
+                  "kind": "assumed",
+                  "source": "https://docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_CreateDBInstance.html",
+                  "reason": "Documented default port of Amazon RDS. Change it if yours differs."
+                }
+              }
+            ],
+            "provenance": {
+              "kind": "derived",
+              "source": "connection_check:aws_eks_cluster-\u003eaws_db_instance"
+            }
+          },
+          "Network": "not_reached",
+          "NetworkReason": "not checked, because aws_db_instance.fleet is lost in this fault"
+        }
+      ],
+      "ReachedByGroup": [
+        [
+          "internet"
+        ],
+        [
+          "aws_lb.app"
+        ],
+        [
+          "aws_eks_cluster.services"
+        ],
+        []
+      ],
+      "BlockedAt": "aws_db_instance.fleet",
+      "BlockedReason": "Blocked at aws_db_instance.fleet: it is lost in this fault"
+    },
+    {
+      "JourneyID": "send_command",
+      "Flows": true,
+      "Hops": [
+        {
+          "From": "aws_eks_cluster.services",
+          "To": "aws_sqs_queue.commands",
+          "Allowed": true,
+          "Reason": "Allowed: aws_eks_cluster.services -\u003e aws_sqs_queue.commands reaches its destination through NAT gateway aws_nat_gateway.a and NAT gateway aws_nat_gateway.b, at the address the provider runs.",
+          "GroupIndex": 1,
+          "Connection": {
+            "verdict": "possible",
+            "reason": "Code you run in Amazon EKS can reach Amazon SQS with calls to its API.",
+            "conditions": [
+              "The pod's role must allow the call if the other end is an AWS service.",
+              "The security groups and routes of the nodes or pods must let the connection out.",
+              "The caller needs permission to send messages to the queue."
+            ],
+            "evidence": [
+              {
+                "url": "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/APIReference/API_SendMessage.html",
+                "quote": "Delivers a message to the specified queue.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/welcome.html",
+                "quote": "It provides a generic web services API that you can access using any programming language that the AWS SDK supports.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html",
+                "quote": "Amazon Elastic Kubernetes Service (EKS) provides a fully managed Kubernetes service that eliminates the complexity of operating Kubernetes clusters.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html",
+                "quote": "Deploy applications faster with less operational overhead",
+                "checked": "2026-12-25"
+              }
+            ],
+            "purposes": [
+              "event",
+              "log_or_export",
+              "request"
+            ],
+            "opener": "source",
+            "ways": [
+              {
+                "mechanism": "customer_code_data_api",
+                "summary": "Code you run in Amazon EKS can reach Amazon SQS with calls to its API.",
+                "purposes": [
+                  "event",
+                  "log_or_export",
+                  "request"
+                ],
+                "opener": "source",
+                "sender": "customer_code",
+                "conditions": [
+                  "The pod's role must allow the call if the other end is an AWS service.",
+                  "The security groups and routes of the nodes or pods must let the connection out.",
+                  "The caller needs permission to send messages to the queue."
+                ],
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/APIReference/API_SendMessage.html",
+                    "quote": "Delivers a message to the specified queue.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/welcome.html",
+                    "quote": "It provides a generic web services API that you can access using any programming language that the AWS SDK supports.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html",
+                    "quote": "Amazon Elastic Kubernetes Service (EKS) provides a fully managed Kubernetes service that eliminates the complexity of operating Kubernetes clusters.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html",
+                    "quote": "Deploy applications faster with less operational overhead",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              }
+            ],
+            "provenance": {
+              "kind": "derived",
+              "source": "connection_check:aws_eks_cluster-\u003eaws_sqs_queue"
+            }
+          },
+          "Network": "open",
+          "NetworkReason": "aws_eks_cluster.services reaches the address of Amazon SQS through NAT gateway aws_nat_gateway.a and NAT gateway aws_nat_gateway.b, on port 443. Whether aws_eks_cluster.services may use it is not checked, because no permission is given for this call"
+        },
+        {
+          "From": "aws_sqs_queue.commands",
+          "To": "aws_lambda_function.command_sender",
+          "Allowed": true,
+          "Reason": "Allowed: aws_sqs_queue.commands -\u003e aws_lambda_function.command_sender reaches its destination. aws_lambda_function.command_sender opens the connection, to the address of aws_sqs_queue.commands.",
+          "GroupIndex": 2,
+          "Connection": {
+            "verdict": "possible",
+            "reason": "Lambda reads the queue or stream and passes the records to your function.",
+            "conditions": [
+              "Create an event source mapping for the function.",
+              "The function's execution role must allow reading from the source."
+            ],
+            "evidence": [
+              {
+                "url": "https://docs.aws.amazon.com/lambda/latest/dg/invocation-eventsourcemapping.html",
+                "quote": "The following services use event source mappings to invoke Lambda Event Functions",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/lambda/latest/dg/with-ddb.html",
+                "quote": "Lambda polls shards in your DynamoDB stream for records at a base rate of 4 times per second.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/lambda/latest/dg/with-sqs.html",
+                "quote": "With Amazon SQS event source mappings, Lambda polls the queue and invokes your function synchronously with an event.",
+                "checked": "2026-12-25"
+              }
+            ],
+            "purposes": [
+              "event",
+              "log_or_export",
+              "request"
+            ],
+            "opener": "target",
+            "ways": [
+              {
+                "mechanism": "event_source_mapping",
+                "summary": "Lambda reads the queue or stream and passes the records to your function.",
+                "purposes": [
+                  "event",
+                  "log_or_export",
+                  "request"
+                ],
+                "opener": "target",
+                "sender": "service",
+                "conditions": [
+                  "Create an event source mapping for the function.",
+                  "The function's execution role must allow reading from the source."
+                ],
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/lambda/latest/dg/invocation-eventsourcemapping.html",
+                    "quote": "The following services use event source mappings to invoke Lambda Event Functions",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/lambda/latest/dg/with-ddb.html",
+                    "quote": "Lambda polls shards in your DynamoDB stream for records at a base rate of 4 times per second.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/lambda/latest/dg/with-sqs.html",
+                    "quote": "With Amazon SQS event source mappings, Lambda polls the queue and invokes your function synchronously with an event.",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              }
+            ],
+            "provenance": {
+              "kind": "derived",
+              "source": "connection_check:aws_sqs_queue-\u003eaws_lambda_function"
+            }
+          },
+          "Network": "open",
+          "NetworkReason": "the provider makes this call for aws_lambda_function.command_sender in the provider's own network, which reaches the public address of Amazon SQS. Whether aws_lambda_function.command_sender may use it is not checked, because no permission is given for this call"
+        },
+        {
+          "From": "aws_lambda_function.command_sender",
+          "To": "aws_service:iot-core.gateway",
+          "Allowed": true,
+          "Reason": "Allowed: aws_lambda_function.command_sender -\u003e aws_service:iot-core.gateway reaches its destination, at the address the provider runs.",
+          "GroupIndex": 3,
+          "Connection": {
+            "verdict": "possible",
+            "reason": "Code you run in AWS Lambda can reach AWS IoT Core with calls to its API.",
+            "conditions": [
+              "The function's execution role must allow the call.",
+              "To reach a private address, attach the function to the VPC. Otherwise it reaches only public ones.",
+              "The caller signs in with a certificate, with IAM or with an authorizer of yours, and its policy must allow the topic.",
+              "Programs that use MQTT connect on port 443 or 8883. HTTPS can only publish."
+            ],
+            "evidence": [
+              {
+                "url": "https://docs.aws.amazon.com/iot/latest/developerguide/protocols.html",
+                "quote": "AWS IoT Core supports devices and clients that use the MQTT and the MQTT over WebSocket Secure (WSS) protocols to publish and subscribe to messages, devices and clients that use the HTTPS protocol to publish messages",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/lambda/latest/dg/configuration-vpc-internet.html",
+                "quote": "By default, Lambda functions run in a Lambda-managed VPC that has internet access.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/lambda/latest/dg/welcome.html",
+                "quote": "With Lambda, you can run code without provisioning or managing servers.",
+                "checked": "2026-12-25"
+              }
+            ],
+            "purposes": [
+              "event",
+              "log_or_export",
+              "request"
+            ],
+            "opener": "source",
+            "ways": [
+              {
+                "mechanism": "customer_code_data_api",
+                "summary": "Code you run in AWS Lambda can reach AWS IoT Core with calls to its API.",
+                "purposes": [
+                  "event",
+                  "log_or_export",
+                  "request"
+                ],
+                "opener": "source",
+                "sender": "customer_code",
+                "conditions": [
+                  "The function's execution role must allow the call.",
+                  "To reach a private address, attach the function to the VPC. Otherwise it reaches only public ones.",
+                  "The caller signs in with a certificate, with IAM or with an authorizer of yours, and its policy must allow the topic.",
+                  "Programs that use MQTT connect on port 443 or 8883. HTTPS can only publish."
+                ],
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/iot/latest/developerguide/protocols.html",
+                    "quote": "AWS IoT Core supports devices and clients that use the MQTT and the MQTT over WebSocket Secure (WSS) protocols to publish and subscribe to messages, devices and clients that use the HTTPS protocol to publish messages",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/lambda/latest/dg/configuration-vpc-internet.html",
+                    "quote": "By default, Lambda functions run in a Lambda-managed VPC that has internet access.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/lambda/latest/dg/welcome.html",
+                    "quote": "With Lambda, you can run code without provisioning or managing servers.",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              }
+            ],
+            "provenance": {
+              "kind": "derived",
+              "source": "connection_check:aws_lambda_function-\u003eaws_service:iot-core"
+            }
+          },
+          "Network": "open",
+          "NetworkReason": "aws_lambda_function.command_sender runs in the provider's own network, which reaches the public address of AWS IoT Core. Whether aws_lambda_function.command_sender may use it is not checked, because no permission is given for this call"
+        }
+      ],
+      "ReachedByGroup": [
+        [
+          "aws_eks_cluster.services"
+        ],
+        [
+          "aws_sqs_queue.commands"
+        ],
+        [
+          "aws_lambda_function.command_sender"
+        ],
+        [
+          "aws_service:iot-core.gateway"
+        ]
+      ],
+      "BlockedAt": "",
+      "BlockedReason": ""
+    },
+    {
+      "JourneyID": "history",
+      "Flows": false,
+      "Hops": [
+        {
+          "From": "aws_kinesis_stream.telemetry",
+          "To": "aws_kinesis_firehose_delivery_stream.lake",
+          "Allowed": false,
+          "Reason": "Couldn't check aws_kinesis_stream.telemetry: the provider makes this call for aws_kinesis_firehose_delivery_stream.lake, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known",
+          "GroupIndex": 1,
+          "NotAssessable": true,
+          "Step": "provider_api",
+          "Connection": {
+            "verdict": "possible",
+            "reason": "Firehose reads the stream and delivers the records.",
+            "conditions": [
+              "Choose the stream as the source when you create the Firehose stream."
+            ],
+            "evidence": [
+              {
+                "url": "https://docs.aws.amazon.com/streams/latest/dev/kdf-consumer.html",
+                "quote": "You can use a Firehose to read and process records from a Kinesis stream.",
+                "checked": "2026-12-25"
+              }
+            ],
+            "purposes": [
+              "event",
+              "log_or_export"
+            ],
+            "opener": "target",
+            "ways": [
+              {
+                "mechanism": "firehose_source",
+                "summary": "Firehose reads the stream and delivers the records.",
+                "purposes": [
+                  "event",
+                  "log_or_export"
+                ],
+                "opener": "target",
+                "sender": "service",
+                "conditions": [
+                  "Choose the stream as the source when you create the Firehose stream."
+                ],
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/streams/latest/dev/kdf-consumer.html",
+                    "quote": "You can use a Firehose to read and process records from a Kinesis stream.",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              }
+            ],
+            "provenance": {
+              "kind": "derived",
+              "source": "connection_check:aws_kinesis_stream-\u003eaws_kinesis_firehose_delivery_stream"
+            }
+          },
+          "Network": "could_not_check",
+          "NetworkReason": "the provider makes this call for aws_kinesis_firehose_delivery_stream.lake, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known"
+        }
+      ],
+      "ReachedByGroup": [
+        [
+          "aws_kinesis_stream.telemetry"
+        ],
+        []
+      ],
+      "BlockedAt": "aws_kinesis_firehose_delivery_stream.lake",
+      "BlockedReason": "Couldn't check aws_kinesis_stream.telemetry: the provider makes this call for aws_kinesis_firehose_delivery_stream.lake, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known",
+      "NotAssessable": true
+    }
+  ],
+  "load": [],
+  "latency": [
+    {
+      "journey_id": "position",
+      "result": {
+        "state": "not_assessable",
+        "reason": "no peak rate (peak_rps) is declared for journey \"position\"",
+        "provenance": {
+          "kind": "derived",
+          "source": "template-fixture"
+        }
+      }
+    },
+    {
+      "journey_id": "geofence_alert",
+      "result": {
+        "state": "not_assessable",
+        "reason": "no peak rate (peak_rps) is declared for journey \"geofence_alert\"",
+        "provenance": {
+          "kind": "derived",
+          "source": "template-fixture"
+        }
+      }
+    },
+    {
+      "journey_id": "driving_alert",
+      "result": {
+        "state": "not_assessable",
+        "reason": "no peak rate (peak_rps) is declared for journey \"driving_alert\"",
+        "provenance": {
+          "kind": "derived",
+          "source": "template-fixture"
+        }
+      }
+    },
+    {
+      "journey_id": "open_map",
+      "result": {
+        "state": "not_assessable",
+        "reason": "no peak rate (peak_rps) is declared for journey \"open_map\"",
+        "provenance": {
+          "kind": "derived",
+          "source": "template-fixture"
+        }
+      }
+    },
+    {
+      "journey_id": "live_map",
+      "result": {
+        "state": "not_assessable",
+        "reason": "no peak rate (peak_rps) is declared for journey \"live_map\"",
+        "provenance": {
+          "kind": "derived",
+          "source": "template-fixture"
+        }
+      }
+    },
+    {
+      "journey_id": "plan_trip",
+      "result": {
+        "state": "not_assessable",
+        "reason": "no peak rate (peak_rps) is declared for journey \"plan_trip\"",
+        "provenance": {
+          "kind": "derived",
+          "source": "template-fixture"
+        }
+      }
+    },
+    {
+      "journey_id": "send_command",
+      "result": {
+        "state": "not_assessable",
+        "reason": "no peak rate (peak_rps) is declared for journey \"send_command\"",
+        "provenance": {
+          "kind": "derived",
+          "source": "template-fixture"
+        }
+      }
+    },
+    {
+      "journey_id": "history",
+      "result": {
+        "state": "not_assessable",
+        "reason": "no peak rate (peak_rps) is declared for journey \"history\"",
+        "provenance": {
+          "kind": "derived",
+          "source": "template-fixture"
+        }
+      }
+    }
+  ],
+  "baseline": {
+    "summary": {
+      "state": "not_assessable",
+      "reason": "whether every declared journey flows without a fault is not known: journey \"geofence_alert\" (Couldn't check aws_service:location-service.geofences: calls to aws_service:location-service.geofences go to an address the provider runs, not to a place in this design, and Preflight has not reviewed the ways there); journey \"driving_alert\" (Couldn't check aws_kinesis_stream.telemetry: the provider makes this call for aws_kinesisanalyticsv2_application.trips, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known); journey \"history\" (Couldn't check aws_kinesis_stream.telemetry: the provider makes this call for aws_kinesis_firehose_delivery_stream.lake, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known)",
+      "provenance": {
+        "kind": "derived",
+        "source": "template-fixture"
+      }
+    },
+    "journeys": [
+      {
+        "journey_id": "position",
+        "status": "flows_before_and_after"
+      },
+      {
+        "journey_id": "geofence_alert",
+        "status": "not_assessable",
+        "baseline_blocked_at": "aws_service:location-service.geofences",
+        "baseline_reason": "Couldn't check aws_service:location-service.geofences: calls to aws_service:location-service.geofences go to an address the provider runs, not to a place in this design, and Preflight has not reviewed the ways there"
+      },
+      {
+        "journey_id": "driving_alert",
+        "status": "not_assessable",
+        "baseline_blocked_at": "aws_kinesisanalyticsv2_application.trips",
+        "baseline_reason": "Couldn't check aws_kinesis_stream.telemetry: the provider makes this call for aws_kinesisanalyticsv2_application.trips, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known"
+      },
+      {
+        "journey_id": "open_map",
+        "status": "flows_before_and_after"
+      },
+      {
+        "journey_id": "live_map",
+        "status": "flows_before_and_after"
+      },
+      {
+        "journey_id": "plan_trip",
+        "status": "broken_by_fault",
+        "after_fault_blocked_at": "aws_db_instance.fleet",
+        "after_fault_reason": "Blocked at aws_db_instance.fleet: it is lost in this fault"
+      },
+      {
+        "journey_id": "send_command",
+        "status": "flows_before_and_after"
+      },
+      {
+        "journey_id": "history",
+        "status": "not_assessable",
+        "baseline_blocked_at": "aws_kinesis_firehose_delivery_stream.lake",
+        "baseline_reason": "Couldn't check aws_kinesis_stream.telemetry: the provider makes this call for aws_kinesis_firehose_delivery_stream.lake, and Preflight has no record of where it makes it from, so whether it reaches aws_kinesis_stream.telemetry is not known"
+      }
+    ]
+  }
+}

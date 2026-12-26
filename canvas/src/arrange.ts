@@ -47,10 +47,16 @@ export function arrangedWith(next: { nodes: ServiceNode[]; edges: ServiceEdge[] 
   return drawn.some((n) => containerRank(n.data.serviceID) > 0) && drawn.every(there) ? arrangeUnseen(next.nodes, next.edges, outside) : null;
 }
 
+// Which boxes a part is in, by the design. A place in the view with the network is only good for as long as this is the same.
+const homeOf = (n: ServiceNode, design: { nodes: ServiceNode[]; edges: ServiceEdge[] }) => { const { subnets, vpc } = placeOf(n.id, design); return [vpc, ...subnets].join(" "); };
+
 // openView lays out a design that is opened. Without a choice of the person, its network is shown when the whole drawing
-// can be read with it.
-export function openView(nodes: ServiceNode[], edges: ServiceEdge[], choice: boolean | null, outside: Outside): { nodes: ServiceNode[]; network: boolean } {
-  const withNetwork = arrangeUnseen(nodes, edges, outside), network = choice ?? readable(visibleServiceNodes(withNetwork, true));
+// can be read with it. A template can say itself where everything stands with the network. Then it is drawn like that.
+export function openView(opened: ServiceNode[], edges: ServiceEdge[], choice: boolean | null, outside: Outside): { nodes: ServiceNode[]; network: boolean } {
+  const drawn = visibleServiceNodes(opened, true, edges), placed = drawn.length > 0 && drawn.every((n) => n.data.networkPosition);
+  const nodes = placed ? opened.map((n) => n.data.networkPosition ? { ...n, data: { ...n.data, networkPosition: { ...n.data.networkPosition, place: homeOf(n, { nodes: opened, edges }) } } } : n) : opened;
+  const withNetwork = placed ? nodes.map((n) => { const at = n.data.networkPosition; return at ? { ...n, position: { x: at.x, y: at.y } } : n; }) : arrangeUnseen(nodes, edges, outside);
+  const network = choice ?? readable(visibleServiceNodes(withNetwork, true));
   const plain = arrangeServices(nodes, edges).map((n) => n.data.servicePosition ?? n.position);
   return { network, nodes: network ? withNetwork.map((n, i) => ({ ...n, data: { ...n.data, servicePosition: plain[i] } })) : nodes.map((n, i) => ({ ...n, position: plain[i] })) };
 }
@@ -72,7 +78,7 @@ export function straightened(nodes: ServiceNode[], edges: ServiceEdge[], outside
 // since then, or has another place in it, is put where it belongs. Without the network for the first time, the services
 // stay where they are.
 export function switchView(nodes: ServiceNode[], edges: ServiceEdge[], network: boolean, outside: Outside): ServiceNode[] {
-  const placeNow = (n: ServiceNode) => { const { subnets, vpc } = placeOf(n.id, { nodes, edges }); return [vpc, ...subnets].join(" "); };
+  const placeNow = (n: ServiceNode) => homeOf(n, { nodes, edges });
   const kept = nodes.map((n) => ({ ...n, data: { ...n.data, ...(network ? { servicePosition: n.position } : { networkPosition: { ...n.position, place: placeNow(n) } }) } }));
   const drawn = visibleServiceNodes(kept, network, edges), seen = (n: ServiceNode) => network ? n.data.networkPosition : n.data.servicePosition;
   if (!drawn.some(seen)) return network && drawn.some((n) => containerRank(n.data.serviceID) > 0) ? arrangeUnseen(kept, edges, outside) : kept;
