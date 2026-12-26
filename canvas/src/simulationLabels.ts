@@ -16,14 +16,14 @@ export const SCENARIO_DELETED = "This scenario has been deleted.";
 export const RATES_ADD_UP = "Where journeys share a component, their peak rates add up. A peak rate of 0 means the journey's traffic is already counted in another journey.";
 
 const TRAFFIC = new Map<unknown, ResultLabel>([
-  ["all_journeys_flow", { text: "Traffic still flows on every journey.", tone: "ok" }],
+  ["all_journeys_flow", { text: "Traffic still flows on every traffic path.", tone: "ok" }],
   // Also the answer when a journey only works through its fallback path; the reason says which.
-  ["some_journeys_broken", { text: "The fault breaks or weakens some journeys.", tone: "warn" }],
-  ["all_journeys_broken", { text: "The fault breaks every journey.", tone: "bad" }],
+  ["some_journeys_broken", { text: "The fault breaks or weakens some traffic paths.", tone: "warn" }],
+  ["all_journeys_broken", { text: "The fault breaks every traffic path.", tone: "bad" }],
 ]);
 
 export function trafficLabel(traffic: AssessmentEnvelope | null | undefined): ResultLabel {
-  if (!traffic) return { text: "No traffic result: the server did not say whether journeys survive the fault.", tone: "unknown" };
+  if (!traffic) return { text: "No traffic result: the server did not say whether traffic survives the fault.", tone: "unknown" };
   if (traffic.state !== "assessed") return { text: "Could not check whether traffic survives the fault.", tone: "unknown", reason: traffic.reason };
   const label = TRAFFIC.get(traffic.value) ?? { text: `Traffic result not recognised: ${String(traffic.value)}`, tone: "unknown" };
   return traffic.reason ? { ...label, reason: traffic.reason } : label;
@@ -72,23 +72,32 @@ export function groupDestinations(journeys: Journey[] | null): DestinationGroups
   return groups;
 }
 
-// Where a request stopped and why, in the drawing's names. The server's line starts with the place, "Blocked at
-// <component>: " or "Could not be checked at <component>: "; when it does not, the place is `at`. An undecided
-// request was not blocked, so it reads "stopped at", or gives its reason alone.
+// The server starts a reason with its answer and the place: "Blocked at <component>: ", "No documented way to
+// <component>: ", "Not supported: " or "Couldn't check <component>: ". An older one says "Could not be checked at".
+const START = /^(Blocked at|No documented way to|Not supported|Couldn't check|Could not be checked at)(?: (.+?))?: ([\s\S]*)$/;
+export function splitReason(reason = ""): { start?: string; place?: string; why: string } {
+  const [, start, place, why] = START.exec(reason) ?? [];
+  return { start, place, why: why ?? reason };
+}
+
+// Where a request stopped and why, in the drawing's names. When the server's line does not start with the place, it is
+// `at`. An undecided request was not blocked: only the check stopped there, or its reason stands alone.
 export function stopText(reason: string | undefined, at: string | undefined, unchecked: boolean | undefined, labelForNode: (id: string) => string): string {
-  const [, place, why] = /^(?:Blocked|Could not be checked) at (.+?): ([\s\S]*)$/.exec(reason ?? "") ?? [undefined, undefined, reason];
+  const { start, place, why } = splitReason(reason);
   if (unchecked && why && !place) return namesIn(why, labelForNode);
-  return `${unchecked ? "stopped" : "blocked"} at ${labelForNode(place ?? at ?? "")}${why ? `: ${namesIn(why, labelForNode)}` : ""}`;
+  const name = labelForNode(place ?? at ?? "");
+  const stopped = unchecked ? `the check stopped at ${name}` : start === "No documented way to" ? `no documented way to ${name}` : start === "Not supported" ? "not supported" : `blocked at ${name}`;
+  return `${stopped}${why ? `: ${namesIn(why, labelForNode)}` : ""}`;
 }
 
 // stopText at the start of a sentence. A reason that starts with a component's name is left as it is.
-export const sentence = (text: string) => text.replace(/^(?:stopped|blocked) at /, (start) => start[0].toUpperCase() + start.slice(1));
+export const sentence = (text: string) => text.replace(/^(?:the check stopped at |blocked at |no documented way to |not supported:)/, (start) => start[0].toUpperCase() + start.slice(1));
 
 // One flow's answer in words. Undecided is its own answer: neither a pass nor a block.
 export function flowLabel(flow: JourneyFlowResult, labelForNode: (id: string) => string): ResultLabel {
-  if (flow.Flows) return { text: "Flows end to end.", tone: "ok" };
-  if (flow.NotAssessable) return { text: `Could not check: ${stopText(flow.BlockedReason, flow.BlockedAt, true, labelForNode)}`, tone: "unknown" };
-  return { text: `Does not flow: ${stopText(flow.BlockedReason, flow.BlockedAt, false, labelForNode)}`, tone: "bad" };
+  if (flow.Flows) return { text: "Works from end to end.", tone: "ok" };
+  if (flow.NotAssessable) return { text: `Couldn't check: ${stopText(flow.BlockedReason, flow.BlockedAt, true, labelForNode)}`, tone: "unknown" };
+  return { text: sentence(stopText(flow.BlockedReason, flow.BlockedAt, false, labelForNode)), tone: splitReason(flow.BlockedReason).start === "No documented way to" ? "warn" : "bad" };
 }
 
 // What the server could not give for a component's load, or nothing when it gave a utilisation.
@@ -118,3 +127,20 @@ export function namesIn(text: string, labelForNode: (id: string) => string): str
     return name === word && word.startsWith('"') ? `"${namesIn(word.slice(1, -1), labelForNode)}"` : name;
   });
 }
+
+// The server's sentences carry the date of a check. Only that date is rewritten: a name can hold one too.
+export const plainDates = (text: string) => text.replace(/\(checked (\d{4}-\d\d-\d\d)\)/g, (_, date: string) => `(checked ${plainDate(date)})`);
+
+export function plainDate(date: string): string {
+  const parsed = new Date(date);
+  return Number.isNaN(parsed.getTime()) ? date : parsed.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+}
+
+// The server says "journey" for what the workload form and the results call a traffic path. A name in quotes stays. What
+// only the server's own data or its authors use is left out: a code in brackets, the number of a ticket or a decision.
+export const plainWords = (text: string) => plainDates(text).split(/("[^"]*")/).map((part) => part.startsWith('"') ? part
+  : part.replace(/\bjourney's path\b/g, "traffic path").replace(/\b(?:declared )?journey/g, "traffic path").replace(/\bJourney/g, "Traffic path")
+    .replace(/ \((?:[a-z]+(?:_[a-z]+)+|(?:PC|ADR)-\d+[^)]*)\)/g, "").replace(/ — cost_unknown(?:, never a default)?/g, "").replace(/\bcapacity_unknown: /g, "")
+    .replace(/\brpo_seconds\b/g, "RPO").replace(/\brto_seconds\b/g, "RTO").replace(/\bworkload\.yaml\b/g, "Workload").replace(/\bNACLs\b/g, "network ACLs").replace(/ -> /g, " → ")
+    .replace(/\b(?:cache_node|load_balancer|instance)_(?:type|class)\b/g, (field) => field.replaceAll("_", " "))
+    .replace(/\b(\d+) (\w+)\(s\)/g, (_, n: string, what: string) => `${n} ${what}${n === "1" ? "" : "s"}`)).join("");

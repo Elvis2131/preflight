@@ -13,6 +13,7 @@ package providers
 import (
 	"embed"
 	"fmt"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -249,6 +250,8 @@ type EdgeMapping struct {
 	// produce its edge (an endpoint is a variable, a function, or a resource outside the bundle) is
 	// recorded on every node it could concern, so nothing silently reads as "not associated".
 	Affects string `yaml:"affects,omitempty"`
+	// AffectsRole is the network_role of the nodes it could concern: the from end. Unset means a subnet.
+	AffectsRole string `yaml:"affects_role,omitempty"`
 }
 
 // UnresolvedMatter names one attribute of a node mapping that the engine reads, and what it affects
@@ -296,6 +299,133 @@ type DefaultException struct {
 	Reason    string `yaml:"reason"`
 }
 
+// NoInternetAccess names the setting that makes a gateway of this type no way to the internet (a private NAT gateway).
+// Citation is shown to the user, so it holds the provider's own words and where they are.
+type NoInternetAccess struct {
+	Attribute string `yaml:"attribute"`
+	Value     string `yaml:"value"`
+	Citation  string `yaml:"citation"`
+}
+
+func (m ResourceMapping) validateNoInternetAccess() error {
+	x := m.NoInternetAccess
+	if x == nil {
+		return nil
+	}
+	if x.Attribute == "" || x.Value == "" || x.Citation == "" {
+		return fmt.Errorf("mapping %s: no_internet_access requires attribute, value and citation", m.ResourceType)
+	}
+	for _, um := range m.UnresolvedMatters {
+		if um.Attribute == x.Attribute && um.Affects == core.AffectsInternetAccess && um.Value {
+			return nil
+		}
+	}
+	return fmt.Errorf("mapping %s: no_internet_access attribute %q must be listed in unresolved_matters as an internet_access value, or an unreadable value would look like a gateway to the internet", m.ResourceType, x.Attribute)
+}
+
+// ServiceEndpointMapping says how a private endpoint for a service of the provider states which service it is for, and
+// which calls it takes. Ingest turns it into core.ServiceEndpointAttr.
+type ServiceEndpointMapping struct {
+	Service struct {
+		Attribute string `yaml:"attribute"`
+		Label     string `yaml:"label"` // shown to users, as in service_settings
+		// Prefix stands in front of a service of the provider itself. The part after it is a region, then the name.
+		Prefix string `yaml:"prefix"`
+	} `yaml:"service"`
+	Kind struct {
+		Attribute string `yaml:"attribute"`
+		Label     string `yaml:"label"`
+		// Values maps the provider's words to core.EndpointKindRoute and core.EndpointKindAddress. Any other word is a
+		// kind that no call to a service goes through.
+		Values  map[string]string `yaml:"values"`
+		Default string            `yaml:"default"`
+	} `yaml:"kind"`
+	// UsualName is the setting that makes calls to the usual name of the service go to the endpoint.
+	UsualName struct {
+		Attribute string `yaml:"attribute"`
+		Label     string `yaml:"label"`
+		Default   bool   `yaml:"default"`
+		// OutsideOnly is a setting that keeps that to calls from outside the network the endpoint is in.
+		OutsideOnly string `yaml:"outside_only"`
+	} `yaml:"usual_name"`
+	// Policy is the attribute that holds the endpoint's own policy; PolicyResource can hold it instead.
+	Policy string `yaml:"policy"`
+	// OtherRegion is the attribute that makes the endpoint one for the service in a region of its choice.
+	OtherRegion    string                 `yaml:"other_region"`
+	PolicyResource EndpointPolicyResource `yaml:"policy_resource"`
+	Citation       string                 `yaml:"citation"`
+}
+
+// EndpointPolicyResource is a resource type that states the policy of an endpoint.
+type EndpointPolicyResource struct {
+	Type     string `yaml:"type"`
+	Endpoint string `yaml:"endpoint"`
+	Policy   string `yaml:"policy"`
+}
+
+func (m ResourceMapping) validateServiceEndpoint() error {
+	e := m.ServiceEndpoint
+	if (e != nil) != (m.NetworkRole == core.NetworkRoleServiceEndpoint) {
+		return fmt.Errorf("mapping %s: service_endpoint and network_role %q go together", m.ResourceType, core.NetworkRoleServiceEndpoint)
+	}
+	if e == nil {
+		return nil
+	}
+	if e.Service.Attribute == "" || e.Service.Prefix == "" || e.Kind.Attribute == "" || len(e.Kind.Values) == 0 || e.UsualName.Attribute == "" ||
+		e.Service.Label == "" || e.Kind.Label == "" || e.UsualName.Label == "" || e.OtherRegion == "" ||
+		e.Policy == "" || e.PolicyResource.Type == "" || e.PolicyResource.Endpoint == "" || e.PolicyResource.Policy == "" || e.Citation == "" {
+		return fmt.Errorf("mapping %s: service_endpoint requires service, kind, usual_name, other_region, policy, policy_resource and citation", m.ResourceType)
+	}
+	for word, kind := range e.Kind.Values {
+		if kind != core.EndpointKindRoute && kind != core.EndpointKindAddress {
+			return fmt.Errorf("mapping %s: service_endpoint kind %s: %q must be %s or %s", m.ResourceType, word, kind, core.EndpointKindRoute, core.EndpointKindAddress)
+		}
+	}
+	if e.Kind.Default != "" && e.Kind.Values[e.Kind.Default] == "" {
+		return fmt.Errorf("mapping %s: service_endpoint kind default %q is not one of its values", m.ResourceType, e.Kind.Default)
+	}
+	for _, attr := range []string{e.Kind.Attribute, e.UsualName.Attribute, e.UsualName.OutsideOnly} {
+		if attr != "" && !slices.Contains(m.UnresolvedMatters, UnresolvedMatter{Attribute: attr, Affects: core.AffectsServiceEndpoint, Value: true}) {
+			return fmt.Errorf("mapping %s: service_endpoint attribute %q must be listed in unresolved_matters as a service_endpoint value, or an unreadable value would look undeclared", m.ResourceType, attr)
+		}
+	}
+	return nil
+}
+
+// NameLookupMapping names the two settings of a network (network_role vpc) that names in it need before they lead to a
+// private endpoint: that names are looked up at all, and that the network has host names of its own. Default is what a
+// bundle that leaves the setting out gets.
+type NameLookupMapping struct {
+	Resolution NameLookupSetting `yaml:"resolution"`
+	Hostnames  NameLookupSetting `yaml:"hostnames"`
+	Citation   string            `yaml:"citation"`
+}
+
+// NameLookupSetting is a true/false attribute.
+type NameLookupSetting struct {
+	Attribute string `yaml:"attribute"`
+	Label     string `yaml:"label"` // shown to users, as in service_settings
+	Default   bool   `yaml:"default"`
+}
+
+// Settings are the two, in the order users see them.
+func (m NameLookupMapping) Settings() []NameLookupSetting {
+	return []NameLookupSetting{m.Hostnames, m.Resolution}
+}
+
+func (m ResourceMapping) validateNameLookup() error {
+	x := m.NameLookup
+	switch {
+	case x == nil && m.NetworkRole != "vpc":
+		return nil
+	case m.NetworkRole != "vpc":
+		return fmt.Errorf("mapping %s: name_lookup is about a network, so it needs network_role vpc", m.ResourceType)
+	case x == nil || x.Resolution.Attribute == "" || x.Hostnames.Attribute == "" || x.Resolution.Label == "" || x.Hostnames.Label == "" || x.Citation == "":
+		return fmt.Errorf("mapping %s: network_role vpc requires name_lookup with resolution and hostnames, each with a label, and a citation", m.ResourceType)
+	}
+	return nil
+}
+
 func (m ResourceMapping) validatePublicAddress() error {
 	switch m.PublicAddressModel {
 	case "", PublicAddressLaunchAttribute:
@@ -334,6 +464,10 @@ type ResourceMapping struct {
 	Workers      *WorkersMapping     `yaml:"workers,omitempty"`
 	Edge         *EdgeMapping        `yaml:"edge,omitempty"`
 
+	// StatesConnections is for a resource whose whole job is to join two services, such as a subscription. It produces
+	// neither a node nor an edge: the connection is checked, and nothing is simulated from it.
+	StatesConnections []StatedConnectionMapping `yaml:"states_connections,omitempty"`
+
 	// ServiceSettings lists where a resource of this type states the settings that change what it can connect to.
 	ServiceSettings []ServiceSettingSource `yaml:"service_settings,omitempty"`
 
@@ -353,7 +487,7 @@ type ResourceMapping struct {
 	IngestOnly bool `yaml:"ingest_only,omitempty"`
 
 	// NetworkRole names a structural role core needs to recognise without knowing a
-	// provider's resource names (PC-151): "subnet", "vpc", "route_table", "elastic_ip", "web_acl" or "name_resolution" (a DNS record). Ingest stamps it on the node
+	// provider's resource names (PC-151): one of networkRoles. Ingest stamps it on the node
 	// as RawAttributes["network_role"]. Before this, core could only identify a subnet by
 	// its having an explicit route table association, so a subnet relying on the VPC's
 	// implicit main route table was not recognised as a subnet at all.
@@ -380,6 +514,15 @@ type ResourceMapping struct {
 	// PublicAddressFlag is required by, and only allowed with, the "declared_flag" model.
 	PublicAddressFlag *PublicAddressFlag `yaml:"public_address_flag,omitempty"`
 
+	// NoInternetAccess is set for a gateway that leads to the internet unless one of its settings says otherwise.
+	NoInternetAccess *NoInternetAccess `yaml:"no_internet_access,omitempty"`
+
+	// ServiceEndpoint is set for a private endpoint for a service of the provider (network_role service_endpoint).
+	ServiceEndpoint *ServiceEndpointMapping `yaml:"service_endpoint,omitempty"`
+
+	// NameLookup is set for a network whose settings decide where names in it lead (network_role vpc).
+	NameLookup *NameLookupMapping `yaml:"name_lookup,omitempty"`
+
 	// TrackUnresolved lists attribute names whose presence-but-not-literal state must be
 	// recorded on the node (RawAttributes["unresolved_attributes"]). A non-literal attribute is
 	// otherwise indistinguishable from an absent one, and absence means a documented default
@@ -398,10 +541,16 @@ type ResourceMapping struct {
 	// as observed by a probe against the pinned Floci in the lab's own configuration.
 	// Required for every node mapping, forbidden for an edge mapping.
 	LocalCoverage LocalCoverage `yaml:"local_coverage,omitempty"`
+	// LocalCoverageUnprobed stands in its place while no probe has seen the service, and says why. Nothing may then be
+	// claimed about it from a local run.
+	LocalCoverageUnprobed string `yaml:"local_coverage_unprobed,omitempty"`
 }
 
-// IsEdgeMapping reports whether this mapping produces an edge rather than a node.
-func (m ResourceMapping) IsEdgeMapping() bool { return m.Edge != nil }
+// networkRoles: name_resolution is a DNS record, service_endpoint a private endpoint for a service of the provider.
+var networkRoles = []string{"subnet", "vpc", "route_table", "elastic_ip", "web_acl", core.NetworkRoleNameResolution, core.NetworkRoleServiceEndpoint}
+
+// IsEdgeMapping reports whether this mapping produces no node: it is an edge, or it only states connections.
+func (m ResourceMapping) IsEdgeMapping() bool { return m.Edge != nil || len(m.StatesConnections) > 0 }
 
 // validate enforces PC-13's acceptance criterion structurally: every capability field
 // in every mapping carries an explicit provenance tag (OnAbsent), and an "assumed"
@@ -412,6 +561,10 @@ func (m ResourceMapping) IsEdgeMapping() bool { return m.Edge != nil }
 func (m ResourceMapping) validate() error {
 	if m.ResourceType == "" {
 		return fmt.Errorf("mapping is missing resource_type")
+	}
+
+	if len(m.StatesConnections) > 0 {
+		return m.validateStatedConnections()
 	}
 
 	if m.Edge != nil {
@@ -427,10 +580,13 @@ func (m ResourceMapping) validate() error {
 		if m.Edge.Affects != "" && !validAffects(m.Edge.Affects) {
 			return fmt.Errorf("mapping %s: edge.affects %q is not a valid core.Affects value", m.ResourceType, m.Edge.Affects)
 		}
+		if m.Edge.AffectsRole != "" && (m.Edge.Affects == "" || !slices.Contains(networkRoles, m.Edge.AffectsRole)) {
+			return fmt.Errorf("mapping %s: edge.affects_role %q needs an affects and must be one of %s", m.ResourceType, m.Edge.AffectsRole, strings.Join(networkRoles, ", "))
+		}
 		if m.CapabilityLevel != "" {
 			return fmt.Errorf("mapping %s: capability_level is not permitted on an edge mapping — an edge produces no node to have a capability level", m.ResourceType)
 		}
-		if m.LocalCoverage != "" {
+		if m.LocalCoverage != "" || m.LocalCoverageUnprobed != "" {
 			return fmt.Errorf("mapping %s: local_coverage is not permitted on an edge mapping — an edge produces no node to cover", m.ResourceType)
 		}
 		if m.ZoneSpread != nil {
@@ -457,14 +613,14 @@ func (m ResourceMapping) validate() error {
 	if ceiling := core.MaxImplementedCapabilityLevel(m.NodeType); !ceiling.AtLeast(m.CapabilityLevel) {
 		return fmt.Errorf("mapping %s: capability_level %q exceeds the real ceiling %q for node_type %q (core.MaxImplementedCapabilityLevel) — no engine in this codebase implements that much behaviour for this structural type yet", m.ResourceType, m.CapabilityLevel, ceiling, m.NodeType)
 	}
-	if m.LocalCoverage == "" {
-		return fmt.Errorf("mapping %s: local_coverage is required (PC-178)", m.ResourceType)
+	if (m.LocalCoverage == "") != (m.LocalCoverageUnprobed != "") {
+		return fmt.Errorf("mapping %s: local_coverage is required (PC-178), or local_coverage_unprobed with the reason, and not both", m.ResourceType)
 	}
-	if !m.LocalCoverage.Valid() {
+	if m.LocalCoverage != "" && !m.LocalCoverage.Valid() {
 		return fmt.Errorf("mapping %s: local_coverage %q must be not_emulated, api_only or real_backend", m.ResourceType, m.LocalCoverage)
 	}
-	if m.NetworkRole != "" && m.NetworkRole != "subnet" && m.NetworkRole != "vpc" && m.NetworkRole != "route_table" && m.NetworkRole != "elastic_ip" && m.NetworkRole != "web_acl" && m.NetworkRole != core.NetworkRoleNameResolution {
-		return fmt.Errorf("mapping %s: network_role %q must be \"subnet\", \"vpc\", \"route_table\", \"elastic_ip\", \"web_acl\" or %q", m.ResourceType, m.NetworkRole, core.NetworkRoleNameResolution)
+	if m.NetworkRole != "" && !slices.Contains(networkRoles, m.NetworkRole) {
+		return fmt.Errorf("mapping %s: network_role %q must be one of %s", m.ResourceType, m.NetworkRole, strings.Join(networkRoles, ", "))
 	}
 	for _, um := range m.UnresolvedMatters {
 		if um.Attribute == "" || !validAffects(um.Affects) {
@@ -475,6 +631,15 @@ func (m ResourceMapping) validate() error {
 		return fmt.Errorf("mapping %s: default_nacl is only meaningful on a network_boundary node", m.ResourceType)
 	}
 	if err := m.validatePublicAddress(); err != nil {
+		return err
+	}
+	if err := m.validateNoInternetAccess(); err != nil {
+		return err
+	}
+	if err := m.validateServiceEndpoint(); err != nil {
+		return err
+	}
+	if err := m.validateNameLookup(); err != nil {
 		return err
 	}
 	if err := m.validateServiceSettings(); err != nil {
@@ -638,7 +803,8 @@ func (r Registry) Lookup(resourceType string) (ResourceMapping, bool) {
 func validAffects(a string) bool {
 	switch a {
 	case core.AffectsPlacement, core.AffectsZone, core.AffectsSecurityGroups, core.AffectsSGRules, core.AffectsRouting,
-		core.AffectsRoutes, core.AffectsNACL, core.AffectsTierLabel, core.AffectsExposure, core.AffectsCost, core.AffectsResourcePolicy:
+		core.AffectsRoutes, core.AffectsNACL, core.AffectsTierLabel, core.AffectsExposure, core.AffectsCost, core.AffectsResourcePolicy,
+		core.AffectsInternetAccess, core.AffectsServiceEndpoint:
 		return true
 	}
 	return false

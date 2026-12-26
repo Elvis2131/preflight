@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 func TestComputeComponentLoad_HandVerified_SingleJourney(t *testing.T) {
@@ -22,7 +23,7 @@ func TestComputeComponentLoad_HandVerified_SingleJourney(t *testing.T) {
 			core.JourneyCapacityKey(core.NodeTypeManagedDatabase): 150,
 		},
 	}
-	loads := core.ComputeComponentLoad(ir, workload, nil)
+	loads := openservices.ComputeComponentLoad(ir, workload, nil)
 
 	byID := map[string]core.ComponentLoad{}
 	for _, l := range loads {
@@ -59,7 +60,7 @@ func TestComputeComponentLoad_SumsAcrossMultipleJourneys(t *testing.T) {
 			core.JourneyCapacityKey(core.NodeTypeManagedDatabase): 500,
 		},
 	}
-	loads := core.ComputeComponentLoad(ir, workload, nil)
+	loads := openservices.ComputeComponentLoad(ir, workload, nil)
 	for _, l := range loads {
 		if l.NodeID == "db" && l.OfferedRPS != 150 {
 			t.Errorf("db: OfferedRPS = %v, want 150 (100+50, hand-verified sum across two journeys)", l.OfferedRPS)
@@ -75,7 +76,7 @@ func TestComputeComponentLoad_MissingCapacity_NotAssessable(t *testing.T) {
 		},
 		// No declared capacity at all.
 	}
-	loads := core.ComputeComponentLoad(ir, workload, nil)
+	loads := openservices.ComputeComponentLoad(ir, workload, nil)
 	for _, l := range loads {
 		if l.Utilization != nil {
 			t.Errorf("%s: Utilization = %v, want nil (no declared capacity)", l.NodeID, l.Utilization)
@@ -97,7 +98,7 @@ func TestComputeComponentLoad_JourneyMissingPeakRPS_ContributesNoLoad(t *testing
 			core.JourneyCapacityKey(core.NodeTypeManagedDatabase): 500,
 		},
 	}
-	loads := core.ComputeComponentLoad(ir, workload, nil)
+	loads := openservices.ComputeComponentLoad(ir, workload, nil)
 	if len(loads) != 0 {
 		t.Fatalf("got %+v, want no components at all — a journey with no declared peak_rps must never contribute a guessed load", loads)
 	}
@@ -114,7 +115,7 @@ func TestComputeComponentLoad_BlockedHop_ContributesNoLoadPastTheBlock(t *testin
 			core.JourneyCapacityKey(core.NodeTypeManagedDatabase): 500,
 		},
 	}
-	loads := core.ComputeComponentLoad(ir, workload, nil)
+	loads := openservices.ComputeComponentLoad(ir, workload, nil)
 	for _, l := range loads {
 		if l.NodeID == "db" {
 			t.Fatalf("db must not receive any load — the only hop reaching it is blocked by SG, got %+v", l)
@@ -137,7 +138,7 @@ func TestComputeComponentLoad_FaultRecompute_HandVerified(t *testing.T) {
 		},
 	}
 
-	before := core.ComputeComponentLoad(ir, workload, nil)
+	before := openservices.ComputeComponentLoad(ir, workload, nil)
 	var dbBefore *core.ComponentLoad
 	for i := range before {
 		if before[i].NodeID == "db" {
@@ -149,7 +150,7 @@ func TestComputeComponentLoad_FaultRecompute_HandVerified(t *testing.T) {
 	}
 
 	// db's own subnet is killed — the journey can no longer reach it at all.
-	after := core.ComputeComponentLoad(ir, workload, map[string]bool{"db": true})
+	after := openservices.ComputeComponentLoad(ir, workload, map[string]bool{"db": true})
 	for _, l := range after {
 		if l.NodeID == "db" {
 			t.Fatalf("db is in the killed set — it must not appear in the load report at all (a dead component has no utilisation), got %+v", l)
@@ -228,7 +229,7 @@ func TestSimulate_ListsAComponentWhoseLoadIsUnknown(t *testing.T) {
 		Journeys: []core.DeclaredJourney{{ID: "web", Path: []string{"app", "db"}, Protocol: "tcp", Port: 5432, PeakRPS: &peak}},
 		Capacity: map[string]float64{"managed_database_rps": 400},
 	}
-	res := core.Simulate(ir, w, nil, core.NewProvenance(core.KindDerived, "test"))
+	res := openservices.Simulate(ir, w, nil, core.NewProvenance(core.KindDerived, "test"))
 	if !res.FlowDetail[0].NotAssessable {
 		t.Fatalf("flow = %+v, want not_assessable", res.FlowDetail[0])
 	}
@@ -261,7 +262,7 @@ func TestSimulate_UnknownCapacityStillSaysThatMoreMayArrive(t *testing.T) {
 		{ID: "export", Path: []string{"db", "app"}, Protocol: "tcp", Port: 443, PeakRPS: &peak},
 		{ID: "unrated", Path: []string{"db", "app"}, Protocol: "tcp", Port: 443},
 	}}
-	for _, l := range core.Simulate(ir, w, nil, core.NewProvenance(core.KindDerived, "test")).Load {
+	for _, l := range openservices.Simulate(ir, w, nil, core.NewProvenance(core.KindDerived, "test")).Load {
 		if l.NodeID != "db" {
 			continue
 		}

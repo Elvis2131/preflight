@@ -37,6 +37,7 @@ const SPECS: Record<string, ConfigurationSpec> = {
   db_subnet_group: { id: "db_subnet_group", label: "DB subnet group", serviceID: "aws_db_subnet_group", nodeType: "network_boundary", edgeType: "contained_in" },
   cache_subnet_group: { id: "cache_subnet_group", label: "Cache subnet group", serviceID: "aws_elasticache_subnet_group", nodeType: "network_boundary", edgeType: "contained_in" },
   route_table: { id: "route_table", label: "Route table", serviceID: "aws_route_table", nodeType: "network_boundary", edgeType: "depends_on" },
+  route_tables: { id: "route_tables", label: "Route tables", serviceID: "aws_route_table", nodeType: "network_boundary", edgeType: "depends_on", multiple: true },
   network_acl: { id: "network_acl", label: "Network ACL", serviceID: "aws_network_acl", nodeType: "network_boundary", edgeType: "depends_on" },
   internet_gateway: { id: "internet_gateway", label: "Internet gateway", serviceID: "aws_internet_gateway", nodeType: "network_boundary", edgeType: "contained_in", reverse: true },
   nat_gateway: { id: "nat_gateway", label: "NAT gateway", serviceID: "aws_nat_gateway", nodeType: "network_boundary", edgeType: "contained_in", reverse: true },
@@ -49,6 +50,12 @@ export function configurationSpecs(node: ServiceNode): ConfigurationSpec[] {
   if (service === "aws_subnet") return [SPECS.vpc, SPECS.route_table, SPECS.network_acl, SPECS.nat_gateway];
   if (service === "aws_db_subnet_group" || service === "aws_elasticache_subnet_group") return [SPECS.subnets];
   if (service === "aws_nat_gateway") return [SPECS.subnets];
+  if (service === "aws_vpc_endpoint") {
+    // A gateway endpoint is a route in route tables; an interface endpoint is an address in subnets.
+    const route = [SPECS.vpc, SPECS.route_tables], address = [SPECS.subnets, SPECS.security_groups];
+    const type = node.data.serviceSettings?.vpc_endpoint_type;
+    return type === "Gateway" ? route : type === "Interface" ? address : [...route, ...address];
+  }
   if (isConfigurationNode(node)) return [];
   if (["compute", "container_workload", "managed_database", "cache", "load_balancer"].includes(node.data.nodeType)) {
     const network = service === "aws_db_instance" ? SPECS.db_subnet_group

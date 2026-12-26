@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 // twoVPCs is one app and one database, each in its own VPC, with wide-open security groups and network
@@ -198,7 +199,7 @@ func TestHopBetweenVPCs(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			tr := core.BuildTrace(twoVPCsIR(t, c.over), c.from, c.to, "", "tcp", 5432)
+			tr := openservices.BuildTrace(twoVPCsIR(t, c.over), c.from, c.to, "", "tcp", 5432)
 			s := blockedStep(tr)
 			if s.Decision != c.want || (c.want != allow && s.Step != "route_selection") {
 				t.Fatalf("got %s at %q (%s), want %s at route_selection", s.Decision, s.Step, s.Reason, c.want)
@@ -241,7 +242,7 @@ func TestHopBetweenVPCs_Drawn(t *testing.T) {
 		{"a line drawn from VPC to VPC", withArrow(apart(), core.EdgeTypeRoutesTo, "aws_vpc.main", "aws_vpc.data"), core.TraceNotAssessable},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			s := blockedStep(core.BuildTrace(canvasIR(t, c.doc), ttApp, ttDB, "", "tcp", 5432))
+			s := blockedStep(openservices.BuildTrace(canvasIR(t, c.doc), ttApp, ttDB, "", "tcp", 5432))
 			if s.Decision != c.want || s.Step != "route_selection" {
 				t.Errorf("got %s at %q (%s), want %s at route_selection", s.Decision, s.Step, s.Reason, c.want)
 			}
@@ -268,7 +269,7 @@ func TestHopBetweenVPCs_DrawnConnectorKnownByNameOnly(t *testing.T) {
 				ir.Nodes[i].RawAttributes = map[string]any{"capability_level": string(level)}
 			}
 		}
-		s := blockedStep(core.BuildTrace(ir, ttApp, ttDB, "", "tcp", 5432))
+		s := blockedStep(openservices.BuildTrace(ir, ttApp, ttDB, "", "tcp", 5432))
 		if s.Decision != core.TraceNotAssessable || !strings.Contains(s.Reason, tgw) {
 			t.Errorf("%s: got %s (%s), want not assessable, naming the gateway", level, s.Decision, s.Reason)
 		}

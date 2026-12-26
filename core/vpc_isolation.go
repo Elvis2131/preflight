@@ -135,8 +135,12 @@ func drawnLinkBetweenVPCs(ir *IR, a, b string) string {
 		byID[n.ID] = n
 	}
 	// A component that is only identified or configured says nothing about what it connects.
+	// A private endpoint is only modelled as a way to a service of the provider, and one can also lead into another VPC.
 	unmodelled := func(id string) bool {
 		n, ok := byID[id]
+		if n.RawAttributes["network_role"] == NetworkRoleServiceEndpoint {
+			return true
+		}
 		level, _ := n.RawAttributes["capability_level"].(string)
 		return ok && !CapabilityLevel(level).AtLeast(CapabilityConnectivity) && (n.Type == NodeTypeNetworkBoundary || n.Type == NodeTypeExternalDependency)
 	}

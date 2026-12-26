@@ -73,10 +73,11 @@ connections:
     summary: Delivery to an Iceberg table checks each record against a schema kept in Glue.
     to: [aws_glue_job]
     covers_ends_because: The schema registry is part of AWS Glue.
-    purpose: [request]
+    only_when_stated: [request]
     opened_by: source
     sent_by: service
     conditions:
+      - This only looks up a schema. The records do not go to Glue.
       - Only delivery to an Iceberg table does this. Register the schema in the Glue Schema Registry first.
     sources:
       - url: https://docs.aws.amazon.com/streams/latest/dev/data-delivery-st-about.html
@@ -183,14 +184,46 @@ connections:
     sent_by: service
     conditions:
       - Create an EventBridge pipe with the stream as its source and the other service as its target.
-      - For ECS, the pipe starts a separate task. It does not reach a service that is already running.
-      - An SNS topic must be a standard one, not FIFO.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The pipe starts a separate task. It does not reach a service that is already running.
+      - ends: [aws_sns_topic]
+        conditions:
+          - The topic must be a standard one, not FIFO.
     sources:
       - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-target.html
         quote: You can configure the following targets when setting up a pipe in EventBridge
         checked: 2026-12-25
       - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-kinesis.html
         quote: You can use EventBridge Pipes to receive records in a Kinesis data stream.
+        checked: 2026-12-25
+
+  - mechanism: pipe_to_web_address
+    summary: An EventBridge pipe reads the stream and sends each record to a web address you choose.
+    to:
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - "group:load_balancer_targets"
+    maybe_also: ["accepts:https", "runs:customer_code"]
+    covers_ends_because: A program on a server or in a container can answer at a web address. The third quote names an application behind a load balancer.
+    only_when_stated: [request, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an EventBridge pipe with the stream as its source and an API destination as its target.
+      - The address must use HTTPS, with a certificate that is publicly trusted, and answer within 5 seconds.
+      - A private address needs a VPC Lattice resource configuration.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-kinesis.html
+        quote: You can use EventBridge Pipes to receive records in a Kinesis data stream.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-api-destinations.html
+        quote: EventBridge API destinations are HTTPS endpoints. You can invoke one as the target of an event bus rule or pipe
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html
+        quote: you can create a connection to access an HTTPS-based application behind an Amazon Elastic Load Balancer
         checked: 2026-12-25
 
   - mechanism: encryption_key
@@ -249,7 +282,7 @@ outbound_survey:
   fix: Put a function, a Firehose stream or a program that reads the stream between them.
   covers:
     requests:
-      found: [stream_consumer, table_schema, encryption_key, pipe_to_target]
+      found: [stream_consumer, table_schema, encryption_key, pipe_to_target, pipe_to_web_address]
       sources:
         - url: https://docs.aws.amazon.com/streams/latest/dev/introduction.html
           quote: You can use Amazon Kinesis Data Streams to collect and process large streams of data records in real time.
@@ -264,7 +297,7 @@ outbound_survey:
           quote: You can monitor your data streams in Amazon Kinesis Data Streams using the following features
           checked: 2026-12-25
     events:
-      found: [firehose_source, flink_source, emr_source, glue_source, redshift_source, pipe_to_target]
+      found: [firehose_source, flink_source, emr_source, glue_source, redshift_source, pipe_to_target, pipe_to_web_address]
       sources:
         - url: https://docs.aws.amazon.com/streams/latest/dev/building-consumers.html
           quote: You can also develop consumers using other AWS services such as AWS Lambda, Amazon Managed Service for Apache Flink, and Amazon Data Firehose.

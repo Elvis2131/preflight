@@ -12,6 +12,7 @@ import (
 	"preflight/golden/templates"
 	"preflight/ingest"
 	awsprovider "preflight/providers/aws"
+	"preflight/tests/openservices"
 )
 
 const (
@@ -88,14 +89,14 @@ func journeyOver(port int, path ...string) core.DeclaredJourney {
 }
 
 func TestJourney_FollowsADrawnArrow(t *testing.T) {
-	flow := core.ComputeJourneyFlow(canvasIR(t, threeTierDoc(t)), journeyOver(5432, ttApp, ttDB), nil)
+	flow := openservices.ComputeJourneyFlow(canvasIR(t, threeTierDoc(t)), journeyOver(5432, ttApp, ttDB), nil)
 	if !flow.Flows {
 		t.Fatalf("app -> database is drawn and open, got blocked: %s", flow.BlockedReason)
 	}
 }
 
 func TestJourney_AgainstTheArrowIsDenied(t *testing.T) {
-	flow := core.ComputeJourneyFlow(canvasIR(t, threeTierDoc(t)), journeyOver(8080, ttDB, ttApp), nil)
+	flow := openservices.ComputeJourneyFlow(canvasIR(t, threeTierDoc(t)), journeyOver(8080, ttDB, ttApp), nil)
 	if flow.Flows || flow.NotAssessable {
 		t.Fatalf("got %+v, want a deny", flow)
 	}
@@ -119,7 +120,7 @@ func TestJourney_AgainstTheArrowIsDenied(t *testing.T) {
 }
 
 func TestJourney_OverALineNeverDrawnIsDenied(t *testing.T) {
-	flow := core.ComputeJourneyFlow(canvasIR(t, withoutArrow(threeTierDoc(t), ttApp, ttDB)), journeyOver(5432, ttApp, ttDB), nil)
+	flow := openservices.ComputeJourneyFlow(canvasIR(t, withoutArrow(threeTierDoc(t), ttApp, ttDB)), journeyOver(5432, ttApp, ttDB), nil)
 	if flow.Flows || flow.NotAssessable || !strings.Contains(flow.BlockedReason, "no connection is drawn from "+ttApp+" to "+ttDB) {
 		t.Fatalf("got %+v, want a deny naming the missing connection", flow)
 	}
@@ -131,7 +132,7 @@ func TestJourney_OverALineNeverDrawnIsDenied(t *testing.T) {
 // "Depends on" says one service needs another. It does not say traffic flows, so it proves neither.
 func TestJourney_OverADependsOnArrowIsNotAssessable(t *testing.T) {
 	doc := withArrow(withoutArrow(threeTierDoc(t), ttApp, ttDB), core.EdgeTypeDependsOn, ttApp, ttDB)
-	flow := core.ComputeJourneyFlow(canvasIR(t, doc), journeyOver(5432, ttApp, ttDB), nil)
+	flow := openservices.ComputeJourneyFlow(canvasIR(t, doc), journeyOver(5432, ttApp, ttDB), nil)
 	if flow.Flows || !flow.NotAssessable || !strings.Contains(flow.BlockedReason, "Depends on") {
 		t.Fatalf("got %+v, want not assessable, naming the Depends on connection", flow)
 	}
@@ -139,20 +140,20 @@ func TestJourney_OverADependsOnArrowIsNotAssessable(t *testing.T) {
 
 func TestJourney_InternetHopsNeedNoArrow(t *testing.T) {
 	ir := canvasIR(t, threeTierDoc(t))
-	if flow := core.ComputeJourneyFlow(ir, journeyOver(443, core.JourneyInternetSentinel, ttLB), nil); !flow.Flows {
+	if flow := openservices.ComputeJourneyFlow(ir, journeyOver(443, core.JourneyInternetSentinel, ttLB), nil); !flow.Flows {
 		t.Errorf("internet -> load balancer blocked: %s", flow.BlockedReason)
 	}
-	if flow := core.ComputeJourneyFlow(ir, journeyOver(443, ttApp, core.JourneyInternetSentinel), nil); !flow.Flows {
+	if flow := openservices.ComputeJourneyFlow(ir, journeyOver(443, ttApp, core.JourneyInternetSentinel), nil); !flow.Flows {
 		t.Errorf("app -> internet blocked: %s", flow.BlockedReason)
 	}
 }
 
 func TestJourney_NameLookupUsesTheRecordsArrow(t *testing.T) {
 	path := journeyOver(443, core.JourneyInternetSentinel, ttRecord, ttLB)
-	if flow := core.ComputeJourneyFlow(canvasIR(t, threeTierDoc(t)), path, nil); !flow.Flows {
+	if flow := openservices.ComputeJourneyFlow(canvasIR(t, threeTierDoc(t)), path, nil); !flow.Flows {
 		t.Fatalf("the record points at the load balancer, got blocked: %s", flow.BlockedReason)
 	}
-	flow := core.ComputeJourneyFlow(canvasIR(t, withoutArrow(threeTierDoc(t), ttRecord, ttLB)), path, nil)
+	flow := openservices.ComputeJourneyFlow(canvasIR(t, withoutArrow(threeTierDoc(t), ttRecord, ttLB)), path, nil)
 	if flow.Flows || !strings.Contains(flow.BlockedReason, "no connection is drawn from "+ttRecord+" to "+ttLB) {
 		t.Errorf("got %+v, want a deny: the record points nowhere", flow)
 	}
@@ -164,12 +165,12 @@ func TestJourney_ParallelMembersNeedNotAllBeConnected(t *testing.T) {
 	path := journeyOver(8080, ttLB, ttApp+"|"+app2)
 
 	// Only the first member is connected: the journey runs through it, and the other is not reached.
-	flow := core.ComputeJourneyFlow(canvasIR(t, doc), path, nil)
+	flow := openservices.ComputeJourneyFlow(canvasIR(t, doc), path, nil)
 	if !flow.Flows || !reflect.DeepEqual(flow.ReachedByGroup[1], []string{ttApp}) {
 		t.Fatalf("flows=%v reached=%v (%s), want only %s reached", flow.Flows, flow.ReachedByGroup, flow.BlockedReason, ttApp)
 	}
 	// Losing the connected member must not be hidden by one no arrow reaches.
-	if lost := core.ComputeJourneyFlow(canvasIR(t, doc), path, map[string]bool{ttApp: true}); lost.Flows {
+	if lost := openservices.ComputeJourneyFlow(canvasIR(t, doc), path, map[string]bool{ttApp: true}); lost.Flows {
 		t.Error("the journey survived through a member no connection reaches")
 	}
 
@@ -177,7 +178,7 @@ func TestJourney_ParallelMembersNeedNotAllBeConnected(t *testing.T) {
 	both := withArrow(doc, core.EdgeTypeRoutesTo, ttLB, app2)
 	full := journeyOver(8080, ttLB, ttApp+"|"+app2, ttDB)
 	full.HopPorts = map[string]int{ttDB: 5432}
-	if flow := core.ComputeJourneyFlow(canvasIR(t, both), full, nil); !flow.Flows {
+	if flow := openservices.ComputeJourneyFlow(canvasIR(t, both), full, nil); !flow.Flows {
 		t.Errorf("blocked: %s", flow.BlockedReason)
 	}
 }
@@ -190,11 +191,11 @@ func TestJourney_FallbackPathNeedsNoArrow(t *testing.T) {
 	j.Fallback = &core.JourneyFallback{Path: []string{ttLB, app2}, Description: "standby cluster"}
 	// The standby must be a registered target for the load balancer check itself to pass.
 	ir := canvasIR(t, withArrow(doc, core.EdgeTypeRoutesTo, ttLB, app2))
-	if flow := core.ComputeJourneyFlow(ir, j, map[string]bool{ttApp: true}); !flow.Degraded {
+	if flow := openservices.ComputeJourneyFlow(ir, j, map[string]bool{ttApp: true}); !flow.Degraded {
 		t.Fatalf("got %+v, want degraded via the fallback", flow)
 	}
 	j.Path, j.Port, j.Fallback.Path = []string{ttDB, ttApp}, 5432, []string{app2, ttDB}
-	if flow := core.ComputeJourneyFlow(canvasIR(t, doc), j, nil); !flow.Degraded {
+	if flow := openservices.ComputeJourneyFlow(canvasIR(t, doc), j, nil); !flow.Degraded {
 		t.Fatalf("got %+v, want the undrawn fallback evaluated by the network checks alone", flow)
 	}
 }
@@ -205,7 +206,7 @@ func TestJourney_DeregisteredTargetIsNotReportedAsUndrawn(t *testing.T) {
 	if !ok {
 		t.Fatal("precondition: the app is a registered target of the load balancer")
 	}
-	flow := core.ComputeJourneyFlow(ir, journeyOver(8080, ttLB, ttApp), nil)
+	flow := openservices.ComputeJourneyFlow(ir, journeyOver(8080, ttLB, ttApp), nil)
 	if flow.Flows || stoppedStep(flow) != "target_registration" {
 		t.Fatalf("got %+v, want blocked at target_registration", flow)
 	}
@@ -219,7 +220,7 @@ func TestJourney_TerraformIsNotHeldToDrawnArrows(t *testing.T) {
 			t.Fatalf("precondition: the golden Terraform now draws %+v", e)
 		}
 	}
-	if flow := core.ComputeJourneyFlow(ir, goldenJourney(t, "checkout"), nil); !flow.Flows {
+	if flow := openservices.ComputeJourneyFlow(ir, goldenJourney(t, "checkout"), nil); !flow.Flows {
 		t.Fatalf("golden checkout blocked: %s", flow.BlockedReason)
 	}
 }

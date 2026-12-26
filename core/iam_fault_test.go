@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 func TestWithIAMStatementRemoved(t *testing.T) {
@@ -90,14 +91,14 @@ func TestSimulate_IAMPolicyChangeFault_BreaksOnlyDependentJourney(t *testing.T) 
 		},
 	}
 
-	before := core.Simulate(ir, workload, nil, syntheticProv())
+	before := openservices.Simulate(ir, workload, nil, syntheticProv())
 	for _, f := range before.FlowDetail {
 		if !f.Flows {
 			t.Fatalf("before the fault, journey %q unexpectedly does not flow: %+v", f.JourneyID, f)
 		}
 	}
 
-	after := core.Simulate(ir, workload, []core.Fault{
+	after := openservices.Simulate(ir, workload, []core.Fault{
 		{Type: "iam_policy_change", Target: "policyA", IAMRemoveStatementSid: "AllowGet"},
 	}, syntheticProv())
 
@@ -123,7 +124,7 @@ func TestSimulate_IAMPolicyChangeFault_BreaksOnlyDependentJourney(t *testing.T) 
 
 func TestResolveFaults_IAMPolicyChange_UnknownTarget_ReturnsError(t *testing.T) {
 	ir := &core.IR{}
-	resp := core.Simulate(ir, core.Workload{}, []core.Fault{
+	resp := openservices.Simulate(ir, core.Workload{}, []core.Fault{
 		{Type: "iam_policy_change", Target: "no-such-policy", IAMRemoveStatementSid: "x"},
 	}, syntheticProv())
 	if resp.Verdict.State != core.AssessmentStateNotAssessable {
@@ -133,7 +134,7 @@ func TestResolveFaults_IAMPolicyChange_UnknownTarget_ReturnsError(t *testing.T) 
 
 func TestResolveFaults_IAMPolicyChange_RequiresExactlyOneMutation(t *testing.T) {
 	ir := &core.IR{}
-	resp := core.Simulate(ir, core.Workload{}, []core.Fault{
+	resp := openservices.Simulate(ir, core.Workload{}, []core.Fault{
 		{Type: "iam_policy_change", Target: "policy"}, // neither remove nor add specified
 	}, syntheticProv())
 	if resp.Verdict.State != core.AssessmentStateNotAssessable {

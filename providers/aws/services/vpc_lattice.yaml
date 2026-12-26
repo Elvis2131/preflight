@@ -69,7 +69,10 @@ connections:
     conditions:
       - Register the target in a target group and add a listener that sends requests to it.
       - The target's security groups must let VPC Lattice in.
-      - A load balancer must be internal.
+    conditions_for:
+      - ends: [aws_lb]
+        conditions:
+          - The load balancer must be internal.
     sources:
       - url: https://docs.aws.amazon.com/vpc-lattice/latest/ug/target-groups.html
         quote: The supported target types include EC2 instances, IP addresses, Lambda functions, Application Load Balancers, Amazon ECS tasks, and Kubernetes Pods.

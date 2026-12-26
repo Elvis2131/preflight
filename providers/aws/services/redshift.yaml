@@ -160,10 +160,13 @@ connections:
   - mechanism: unload
     summary: SQL in Redshift writes query results or Iceberg tables to an S3 bucket.
     to: [aws_s3_bucket]
-    purpose: [request, log_or_export]
+    purpose: [request, log_or_export, replication]
     opened_by: source
     sent_by: customer_code
-    conditions: *s3_conditions
+    conditions:
+      - Give the cluster an IAM role for the bucket.
+      - If you turn on enhanced VPC routing, the cluster's subnets need a route to S3.
+      - This is a copy of the data at one moment. It is not kept up to date.
     sources:
       - url: https://docs.aws.amazon.com/redshift/latest/dg/c_unloading_data.html
         quote: To unload data from database tables to a set of files in an Amazon S3 bucket, you can use the UNLOAD command
@@ -216,11 +219,12 @@ connections:
   - mechanism: copy_from_emr
     summary: SQL in Redshift loads files from an EMR cluster's own file system.
     from: [aws_emr_cluster]
-    purpose: [request, log_or_export]
+    purpose: [request, log_or_export, replication]
     opened_by: target
     sent_by: customer_code
-    conditions: &ssh_conditions
+    conditions:
       - Add the cluster's public key to the server, and let the cluster's addresses in over SSH.
+      - This is a copy of the data at one moment. It is not kept up to date.
     sources:
       - url: https://docs.aws.amazon.com/redshift/latest/dg/loading-data-from-emr.html
         quote: You can use the COPY command to load data in parallel from an Amazon EMR cluster
@@ -238,7 +242,8 @@ connections:
     purpose: [request, log_or_export]
     opened_by: target
     sent_by: customer_code
-    conditions: *ssh_conditions
+    conditions: &ssh_conditions
+      - Add the cluster's public key to the server, and let the cluster's addresses in over SSH.
     sources: &ssh_sources
       - url: https://docs.aws.amazon.com/redshift/latest/dg/loading-data-from-remote-hosts.html
         quote: You can use the COPY command to load data in parallel from one or more remote hosts, such as Amazon EC2 instances or other computers.
@@ -276,13 +281,16 @@ connections:
 
   - mechanism: streaming_ingestion
     summary: Redshift reads a stream or a Kafka topic into a materialized view.
-    from: [aws_kinesis_stream, aws_msk_cluster]
+    from: [aws_kinesis_stream, {service: aws_msk_cluster, when: any}]
     purpose: [event, log_or_export, request, replication]
     opened_by: target
     sent_by: service
     conditions:
       - Create an external schema and a materialized view for the stream, and give the cluster an IAM role for it.
-      - For Kafka, the cluster must also be able to reach the brokers over the network.
+    conditions_for:
+      - ends: [aws_msk_cluster]
+        conditions:
+          - The cluster must also be able to reach the brokers over the network.
     sources:
       - url: https://docs.aws.amazon.com/redshift/latest/dg/materialized-view-streaming-ingestion.html
         quote: Streaming ingestion provides low-latency, high-speed data ingestion from Amazon Kinesis Data Streams or Amazon Managed Streaming for Apache Kafka
@@ -386,14 +394,96 @@ connections:
         quote: Zero-ETL integration uses Amazon EventBridge to manage event notifications to keep you up-to-date regarding changes in your integrations.
         checked: 2026-12-25
 
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about finished SQL statements to the target.
+    to:
+      - {service: "group:event_rule_targets", when: any}
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about finished SQL statements and zero-ETL integrations, not changes to your data.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-redshift.html
+        quote: Amazon Redshift sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: event_rule_web_address
+    summary: An EventBridge rule sends events about finished SQL statements to a web address you choose.
+    to:
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - "group:load_balancer_targets"
+    maybe_also: ["accepts:https", "runs:customer_code"]
+    covers_ends_because: A program on a server or in a container can answer at a web address. The third quote names an application behind a load balancer.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about finished SQL statements and zero-ETL integrations, not changes to your data.
+      - Create an EventBridge rule for these events, with an API destination as its target.
+      - The address must use HTTPS, with a certificate that is publicly trusted, and answer within 5 seconds.
+      - A private address needs a VPC Lattice resource configuration.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-redshift.html
+        quote: Amazon Redshift sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-api-destinations.html
+        quote: EventBridge API destinations are HTTPS endpoints. You can invoke one as the target of an event bus rule or pipe
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html
+        quote: you can create a connection to access an HTTPS-based application behind an Amazon Elastic Load Balancer
+        checked: 2026-12-25
+
+  - mechanism: event_rule_api_action
+    summary: EventBridge calls an API action for each event about finished SQL statements, such as writing an item.
+    to:
+      - aws_dynamodb_global_table
+      - aws_dynamodb_table
+      - aws_s3_bucket
+      - aws_service:bedrock-agentcore
+    maybe_also: ["accepts:data_api"]
+    covers_ends_because: The third quote names a table and a bucket, and the fourth names AgentCore. AWS blocks some services and actions without listing them, so a service the page does not name is left open.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about finished SQL statements and zero-ETL integrations, not changes to your data.
+      - Create a Custom Event Bus with an event source for this service, and a subscriber with a universal target that calls the API action. A rule on the default bus cannot do this.
+      - The delivery role must allow the action.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-redshift.html
+        quote: Amazon Redshift sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-event-sources.html
+        quote: An AWS service event source ingests the events that one AWS service, such as aws.s3 or aws.ec2, emits for your account.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: A subscriber can write an item to a DynamoDB table, put an object in an Amazon S3 bucket, publish to an Amazon SNS topic, or start a Step Functions execution without a Lambda function in the path.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: 'Examples that work: sqs, sns, s3, dynamodb, bedrockagentcore.'
+        checked: 2026-12-25
+
   - mechanism: aws_backup
     summary: AWS Backup takes and keeps snapshots of the cluster.
     to: ["aws_service:backup"]
-    purpose: [log_or_export]
+    purpose: [log_or_export, replication]
     opened_by: service_side
     sent_by: service
     conditions:
       - Add the cluster to a backup plan.
+      - This is a copy of the data at one moment. It is not kept up to date.
     sources:
       - url: https://docs.aws.amazon.com/redshift/latest/mgmt/managing-aws-backup.html
         quote: Using AWS Backup for Amazon Redshift, you can configure data protection policies and monitor activity for different Amazon Redshift resources in one place.
@@ -491,7 +581,7 @@ outbound_survey:
           quote: Amazon Redshift logs information about connections and user activities in your database.
           checked: 2026-12-25
     events:
-      found: [warehouse_event_bus]
+      found: [warehouse_event_bus, event_rule, event_rule_web_address, event_rule_api_action]
       sources:
         - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-redshift.html
           quote: Amazon Redshift sends service events directly to EventBridge, as well as via AWS CloudTrail.

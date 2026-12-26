@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 const naclBundle = `
@@ -200,7 +201,7 @@ resource "aws_instance" "b" {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			tr := core.BuildTrace(bundle(c.cidr), "aws_instance.a", "aws_instance.b", "", "tcp", 8080)
+			tr := openservices.BuildTrace(bundle(c.cidr), "aws_instance.a", "aws_instance.b", "", "tcp", 8080)
 			var got core.TraceDecision = core.TraceAllow
 			for _, s := range tr.Steps {
 				if s.Decision != core.TraceAllow {

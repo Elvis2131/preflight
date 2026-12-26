@@ -1,5 +1,10 @@
 import { useState, useEffect } from "react";
 import { listFullVersions, type AssessResponse } from "./api";
+import type { RiskAcceptance } from "../api";
+import { Answer } from "../AnswerMark";
+import { Details } from "../Details";
+import { changeWords, findingName, statusWords } from "../findingWords";
+import { plainDate } from "../simulationLabels";
 import { buildTimeline } from "./timeline";
 import { GraphView } from "./GraphView";
 import { NarrativesPanel } from "./NarrativesPanel";
@@ -12,29 +17,23 @@ import { NarrativesPanel } from "./NarrativesPanel";
 // the workspace's session, so switching modes never loses which design is being looked at;
 // `latestVersion` changing (a new assessment ran in another mode) reloads it.
 
-const KIND_COLOR: Record<string, string> = {
-  improvement: "var(--success-ink)",
-  resolved_risk: "var(--cyan-ink)",
-  regression: "var(--danger-ink)",
-  new_risk: "var(--danger-ink)",
-  unchanged: "var(--muted)",
-  not_assessable: "var(--subtle)",
-};
-
-function StatusCell({ status, deltaKind }: { status: string | null; deltaKind?: string }) {
-  if (status === null) {
-    return <td style={{ padding: "4px 8px", color: "var(--line-strong)", fontSize: 12 }}>—</td>;
-  }
-  const color = deltaKind ? KIND_COLOR[deltaKind] : "var(--ink)";
+function StatusCell({ status, deltaKind, accepted, nameOf }: { status: string | null; deltaKind?: string; accepted?: RiskAcceptance; nameOf: (id: string) => string }) {
+  if (status === null) return <td><span className="visually-hidden">Not in this version</span><span aria-hidden>—</span></td>;
+  const change = deltaKind ? changeWords(deltaKind) : undefined;
   return (
-    <td style={{ padding: "4px 8px", fontSize: 12, borderLeft: "1px solid var(--surface-soft)" }}>
-      <div style={{ color, fontWeight: deltaKind && deltaKind !== "unchanged" ? 700 : 400 }}>{status}</div>
-      {deltaKind && <div style={{ fontSize: 10, color, opacity: 0.8 }}>{deltaKind}</div>}
+    <td>
+      <Answer words={statusWords(status, nameOf)} accepted={!!accepted} />
+      {change && <div className="timeline-change" data-tone={change.tone}>{change.text}</div>}
+      {accepted && (
+        <div className="timeline-note" data-testid="accepted-risk">
+          Still a warning. Accepted by {accepted.accepted_by} on {plainDate(accepted.accepted_at)}: {accepted.reason}
+        </div>
+      )}
     </td>
   );
 }
 
-export function AnalyzeView({ sessionID, latestVersion }: { sessionID: string; latestVersion: number | null }) {
+export function AnalyzeView({ sessionID, latestVersion, nameOf }: { sessionID: string; latestVersion: number | null; nameOf: (id: string) => string }) {
   const [versions, setVersions] = useState<AssessResponse[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedVersion, setSelectedVersion] = useState<number | null>(null);
@@ -65,75 +64,66 @@ export function AnalyzeView({ sessionID, latestVersion }: { sessionID: string; l
   if (latestVersion === null) {
     return (
       <div className="mode-empty" style={{ padding: 16, fontSize: 13, color: "var(--muted)" }} data-testid="analyze-empty">
-        Nothing to analyse yet — this design has not been assessed. Run a baseline in Simulate or inject a fault
-        in Failure Lab (each assesses the current design), then come back.
+        Nothing to analyze yet. Test the design first, then come back.
       </div>
     );
   }
 
   const rows = versions ? buildTimeline(versions) : null;
   const current = versions?.find((x) => x.version_number === selectedVersion) ?? null;
+  // The newest version says it best; a finding that is gone still has the name it had.
+  const found = [...versions ?? []].reverse().flatMap((v) => v.findings);
+  const nameOfFinding = (id: string) => findingName(id, found, nameOf);
 
   return (
-    <div className="evidence-view" style={{ padding: 24, fontSize: 13, maxWidth: 1100, margin: "0 auto", overflowY: "auto", flex: 1 }}>
-      <h1 style={{ fontSize: 18, margin: "0 0 4px" }}>Analyze — scorecard timeline</h1>
+    <div className="evidence-view" style={{ padding: 24, fontSize: 13, maxWidth: 1100, margin: "0 auto", boxSizing: "border-box" }}>
+      <h1 style={{ fontSize: 18, margin: "0 0 4px" }}>What Preflight checked, version by version</h1>
       <p style={{ fontSize: 12, color: "var(--muted)", margin: "0 0 16px" }}>
-        Read-only. Per-finding status across every stored version of this session, coloured by the server's own
-        assurance-delta classification — nothing here is combined into a single trend line or score.
+        One row for each check, one column for each version of the design you tested. The small word says how it changed since
+        the version before. Nothing is added up into one number.
         {busy && " Loading…"}
       </p>
-      {error && <div className="mode-error" style={{ padding: 10, background: "var(--danger-soft)", color: "var(--danger-ink)", fontSize: 12, marginBottom: 12 }}>{error}</div>}
+      {error && <div className="mode-error" role="alert" style={{ padding: 10, background: "var(--danger-soft)", color: "var(--danger-ink)", fontSize: 12, marginBottom: 12 }}>
+        <strong>Couldn't check just now.</strong> {error}</div>}
 
       {rows && versions && versions.length > 0 && (
         <div style={{ overflowX: "auto" }}>
-          <table style={{ borderCollapse: "collapse", width: "100%" }} data-testid="timeline">
+          <table className="timeline" data-testid="timeline">
             <thead>
               <tr>
-                <th style={{ textAlign: "left", padding: "4px 8px", fontSize: 12, borderBottom: "2px solid var(--line)" }}>finding_id</th>
-                {versions.map((v) => (
-                  <th key={v.version_number} style={{ textAlign: "left", padding: "4px 8px", fontSize: 12, borderBottom: "2px solid var(--line)" }}>
-                    V{v.version_number}
-                  </th>
-                ))}
+                <th scope="col">Check</th>
+                {versions.map((v) => <th key={v.version_number} scope="col">Version {v.version_number}</th>)}
               </tr>
             </thead>
             <tbody>
               {rows.map((row) => (
-                <tr key={row.findingID}>
-                  <td style={{ padding: "4px 8px", fontSize: 11, fontFamily: "monospace", color: "var(--ink)" }}>{row.findingID}</td>
+                <tr key={row.findingID} data-finding={row.findingID}>
+                  <th scope="row">{nameOfFinding(row.findingID)}</th>
                   {row.cells.map((cell, i) => (
-                    <StatusCell key={i} status={cell.status} deltaKind={cell.deltaKind} />
+                    <StatusCell key={i} status={cell.status} deltaKind={cell.deltaKind} accepted={cell.accepted} nameOf={nameOf} />
                   ))}
                 </tr>
               ))}
             </tbody>
           </table>
+          <Details value={versions.map((v) => ({ version: v.version_number, scorecard: v.scorecard.entries, changes: v.assurance_delta }))} />
         </div>
       )}
-
-      <div style={{ marginTop: 16, fontSize: 11, color: "var(--muted)" }}>
-        <strong>Legend:</strong>{" "}
-        {Object.entries(KIND_COLOR).map(([k, c]) => (
-          <span key={k} style={{ marginRight: 12, color: c }}>
-            ● {k}
-          </span>
-        ))}
-      </div>
 
       {versions && versions.length > 0 && (
         <div style={{ marginTop: 32, borderTop: "1px solid var(--line)", paddingTop: 16 }}>
           <label style={{ display: "block", marginBottom: 12 }}>
-            graph version:{" "}
+            Version{" "}
             <select value={selectedVersion ?? ""} onChange={(e) => setSelectedVersion(Number(e.target.value))} style={{ fontSize: 12 }}>
               {versions.map((v) => (
                 <option key={v.version_number} value={v.version_number}>
-                  V{v.version_number}
+                  {v.version_number}
                 </option>
               ))}
             </select>
           </label>
-          {current && <GraphView version={current} />}
-          {current && <NarrativesPanel sessionID={sessionID} version={current.version_number} />}
+          {current && <GraphView version={current} nameOf={nameOf} nameOfFinding={nameOfFinding} />}
+          {current && <NarrativesPanel sessionID={sessionID} version={current.version_number} nameOf={nameOf} nameOfFinding={nameOfFinding} />}
         </div>
       )}
     </div>

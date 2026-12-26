@@ -56,6 +56,12 @@ func TestRegistryLocalCoverageEqualsRecordedObservations(t *testing.T) {
 	nodes := nodeMappings(aws)
 	for rt, m := range nodes {
 		obs, ok := cov.Services[rt]
+		if m.LocalCoverageUnprobed != "" {
+			if ok {
+				t.Errorf("%s says no probe has seen it, but the probe recorded %q: write that as its local_coverage", rt, obs.Level)
+			}
+			continue
+		}
 		if !ok {
 			t.Errorf("%s has local_coverage %q but no recorded probe observation", rt, m.LocalCoverage)
 			continue
@@ -71,7 +77,7 @@ func TestRegistryLocalCoverageEqualsRecordedObservations(t *testing.T) {
 	}
 }
 
-// Every AWS node mapping has a probe, and no probe names an unknown service.
+// Every AWS node mapping has a probe, unless it says that nothing was observed, and no probe names an unknown service.
 func TestEveryRegistryServiceHasExactlyOneProbe(t *testing.T) {
 	aws, _ := registries(t)
 	seen := map[string]string{}
@@ -83,8 +89,8 @@ func TestEveryRegistryServiceHasExactlyOneProbe(t *testing.T) {
 			seen[rt] = p.Name
 		}
 	}
-	for rt := range nodeMappings(aws) {
-		if _, ok := seen[rt]; !ok {
+	for rt, m := range nodeMappings(aws) {
+		if _, ok := seen[rt]; !ok && m.LocalCoverageUnprobed == "" {
 			t.Errorf("registry service %s has no probe; add one to probe.All() before claiming any local coverage", rt)
 		}
 	}

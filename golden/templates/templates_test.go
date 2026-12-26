@@ -12,7 +12,9 @@ import (
 	"preflight/golden/templates"
 	"preflight/ingest"
 	awsprovider "preflight/providers/aws"
+	"preflight/providers/catalogue"
 	"preflight/server"
+	"preflight/tests/openservices"
 )
 
 func registry(t *testing.T) awsprovider.Registry {
@@ -22,6 +24,16 @@ func registry(t *testing.T) awsprovider.Registry {
 		t.Fatalf("load registry: %v", err)
 	}
 	return r
+}
+
+// catalogueOf is what the server knows about every service.
+func catalogueOf(t *testing.T) core.ServiceCatalogue {
+	t.Helper()
+	cat, err := catalogue.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cat
 }
 
 func mustIDs(t *testing.T) []string {
@@ -70,7 +82,7 @@ func TestTemplates_AtLeastThree_AllLoadable(t *testing.T) {
 func TestTemplates_FixturesAreByteIdenticalToAFreshDerivation(t *testing.T) {
 	reg := registry(t)
 	for _, id := range mustIDs(t) {
-		d, err := templates.Derive(id, reg)
+		d, err := templates.Derive(id, reg, catalogueOf(t))
 		if err != nil {
 			t.Fatalf("derive %s: %v", id, err)
 		}
@@ -103,7 +115,7 @@ func TestTemplates_TamperedInputNoLongerMatchesFixture(t *testing.T) {
 			tpl.Canvas.Nodes[i].Capability = map[string]string{"storage_encrypted": "false", "multi_az": "true"}
 		}
 	}
-	d, err := templates.DeriveFrom(tpl, reg)
+	d, err := templates.DeriveFrom(tpl, reg, catalogueOf(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,14 +193,14 @@ func TestThreeTier_JourneysFlow_AndEachNetworkControlIsLoadBearing(t *testing.T)
 		}
 		out := map[string]core.JourneyFlowResult{}
 		for _, j := range tpl.Workload.Journeys {
-			out[j.ID] = core.ComputeJourneyFlow(res.IR, j, nil)
+			out[j.ID] = openservices.ComputeJourneyFlow(res.IR, j, nil)
 		}
 		return out
 	}
 
 	base := flows(load())
-	if len(base) != 3 {
-		t.Fatalf("want 3 declared journeys, got %d", len(base))
+	if len(base) != 4 {
+		t.Fatalf("want 4 declared journeys, got %d", len(base))
 	}
 	for id, f := range base {
 		if !f.Flows {
@@ -218,6 +230,10 @@ func TestThreeTier_JourneysFlow_AndEachNetworkControlIsLoadBearing(t *testing.T)
 			mutate("aws_security_group.db", func(n *core.CanvasNode) {
 				n.SecurityGroupRules = n.SecurityGroupRules[1:] // drops the 5432 ingress rule, keeps egress
 			}), "data", "aws_db_instance.db: no inbound security group rule allows it"},
+		{"remove the only rule letting the app reach the cache (SG)",
+			mutate("aws_security_group.cache", func(n *core.CanvasNode) {
+				n.SecurityGroupRules = n.SecurityGroupRules[1:]
+			}), "cache", "aws_elasticache_replication_group.cache: no inbound security group rule allows it"},
 		{"turn the NACL's ingress allow into a deny",
 			mutate("aws_network_acl.default", func(n *core.CanvasNode) {
 				n.NACLRules[0].Action = "deny"
@@ -261,7 +277,7 @@ func TestThreeTier_MissingNetworkControlsAreNotAssessable_AndReturnPathIsEvaluat
 		if err != nil || res.IR == nil {
 			t.Fatalf("ingest: %v / %+v", err, res.Insufficient)
 		}
-		return core.BuildTrace(res.IR, "aws_lb.web", "aws_eks_cluster.app", "", "tcp", 8080).Steps
+		return openservices.BuildTrace(res.IR, "aws_lb.web", "aws_eks_cluster.app", "", "tcp", 8080).Steps
 	}
 	step := func(steps []core.TraceStep, name string) (core.TraceStep, bool) {
 		for _, s := range steps {

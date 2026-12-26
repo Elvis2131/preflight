@@ -51,11 +51,112 @@ connections:
     sent_by: service
     conditions:
       - Add a notification to the bucket, and allow S3 to use the destination.
-      - Queues and topics must be the standard kind, not FIFO.
       - The event says which object changed. The receiver has to fetch the object itself.
+    conditions_for:
+      - ends: [aws_sns_topic]
+        conditions:
+          - The topic must be a standard one, not FIFO.
+      - ends: [aws_sqs_queue]
+        conditions:
+          - The queue must be a standard one, not FIFO.
     sources:
       - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/notification-how-to-event-types-and-destinations.html
         quote: Amazon S3 can send event notification messages to the following destinations.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about objects in the bucket to the target.
+    to:
+      - aws_api_gateway_rest_api
+      - aws_batch_job_definition
+      - aws_ecs_service
+      - aws_ecs_task_definition
+      - aws_redshift_cluster
+      - aws_service:appsync
+      - aws_service:cloudwatch
+      - aws_service:codebuild
+      - aws_service:codepipeline
+      - aws_service:ec2-image-builder
+      - aws_service:sagemaker-ai
+      - aws_service:systems-manager-incident-manager
+    covers_ends_because: The second page lists these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about objects in the bucket, such as a new file. The receiver has to fetch the object itself.
+      - Turn on EventBridge for the bucket.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/EventBridge.html
+        quote: Amazon S3 can send events to Amazon EventBridge whenever certain events happen in your bucket.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: event_rule_web_address
+    summary: An EventBridge rule sends events about objects in the bucket to a web address you choose.
+    to:
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - "group:load_balancer_targets"
+    maybe_also: ["accepts:https", "runs:customer_code"]
+    covers_ends_because: A program on a server or in a container can answer at a web address. The third quote names an application behind a load balancer.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about objects in the bucket, such as a new file. The receiver has to fetch the object itself.
+      - Turn on EventBridge for the bucket.
+      - Create an EventBridge rule for these events, with an API destination as its target.
+      - The address must use HTTPS, with a certificate that is publicly trusted, and answer within 5 seconds.
+      - A private address needs a VPC Lattice resource configuration.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/EventBridge.html
+        quote: Amazon S3 can send events to Amazon EventBridge whenever certain events happen in your bucket.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-api-destinations.html
+        quote: EventBridge API destinations are HTTPS endpoints. You can invoke one as the target of an event bus rule or pipe
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html
+        quote: you can create a connection to access an HTTPS-based application behind an Amazon Elastic Load Balancer
+        checked: 2026-12-25
+
+  - mechanism: event_rule_api_action
+    summary: EventBridge calls an API action for each event about objects in the bucket, such as writing an item.
+    to:
+      - aws_dynamodb_global_table
+      - aws_dynamodb_table
+      - aws_s3_bucket
+      - aws_service:bedrock-agentcore
+    maybe_also: ["accepts:data_api"]
+    covers_ends_because: The third quote names a table and a bucket, and the fourth names AgentCore. AWS blocks some services and actions without listing them, so a service the page does not name is left open.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about objects in the bucket, such as a new file. The receiver has to fetch the object itself.
+      - Turn on EventBridge for the bucket.
+      - Create a Custom Event Bus with an event source for this service, and a subscriber with a universal target that calls the API action. A rule on the default bus cannot do this.
+      - The delivery role must allow the action.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/EventBridge.html
+        quote: Amazon S3 can send events to Amazon EventBridge whenever certain events happen in your bucket.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-event-sources.html
+        quote: An AWS service event source ingests the events that one AWS service, such as aws.s3 or aws.ec2, emits for your account.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: A subscriber can write an item to a DynamoDB table, put an object in an Amazon S3 bucket, publish to an Amazon SNS topic, or start a Step Functions execution without a Lambda function in the path.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: 'Examples that work: sqs, sns, s3, dynamodb, bedrockagentcore.'
         checked: 2026-12-25
 
   - mechanism: batch_operations_lambda
@@ -123,8 +224,14 @@ connections:
     opened_by: service_side
     sent_by: service
     conditions:
-      - Turn on server access logging. A bucket that S3 writes the text logs to must be in the same Region and account.
-      - Firehose is reached only through the CloudWatch Logs way of delivering these logs.
+      - Turn on server access logging.
+    conditions_for:
+      - ends: [aws_s3_bucket]
+        conditions:
+          - The bucket for the text logs must be in the same Region and account.
+      - ends: [aws_kinesis_firehose_delivery_stream]
+        conditions:
+          - This works only through the CloudWatch Logs way of delivering these logs.
     sources:
       - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/ServerLogs.html
         quote: You can deliver logs to Amazon CloudWatch Logs or to an Amazon S3 general purpose bucket.
@@ -153,7 +260,11 @@ connections:
     opened_by: service_side
     sent_by: service
     conditions:
-      - Turn on the export in the Storage Lens dashboard. Publishing to CloudWatch needs the paid tier.
+      - Turn on the export in the Storage Lens dashboard.
+    conditions_for:
+      - ends: [aws_service:cloudwatch]
+        conditions:
+          - This needs the paid tier.
     sources:
       - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/storage_lens.html
         quote: You can also send a daily metrics report in CSV or Parquet format to a general purpose S3 bucket
@@ -224,10 +335,6 @@ closed_lists:
         services:
           - {service: aws_lambda_function, when: any}
       - {text: Amazon EventBridge, services: [aws_cloudwatch_event_bus]}
-    stated_by:
-      purpose: [event]
-      because: Every event about a bucket leaves S3 for one of these four. What a rule or a function then passes on is recorded on its own.
-    fix: Send the event to EventBridge, SNS, SQS or a Lambda function, and pass it on from there.
     sources:
       - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/notification-how-to-event-types-and-destinations.html
         quote: Amazon S3 can send event notification messages to the following destinations.
@@ -244,7 +351,7 @@ outbound_survey:
           quote: S3 Batch Operations can perform a single operation on lists of Amazon S3 objects that you specify.
           checked: 2026-12-25
     events:
-      found: [event_notifications]
+      found: [event_notifications, event_rule, event_rule_web_address, event_rule_api_action]
       sources:
         - url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/EventNotifications.html
           quote: You can use the Amazon S3 Event Notifications feature to receive notifications when certain events happen in your S3 bucket.

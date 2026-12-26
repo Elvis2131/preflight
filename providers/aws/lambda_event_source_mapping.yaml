@@ -1,0 +1,17 @@
+# aws_lambda_event_source_mapping: the function reads the queue, stream or topic.
+resource_type: aws_lambda_event_source_mapping
+states_connections:
+  - from:
+      attribute: event_source_arn
+      through: {aws_kinesis_stream_consumer: stream_arn}
+    to:
+      attribute: function_name
+      through: {aws_lambda_alias: function_name}
+    purpose: event
+    citation: >-
+      AWS Lambda API Reference, CreateEventSourceMapping: "EventSourceArn The Amazon Resource Name (ARN) of the event
+      source.", "Amazon Kinesis – The ARN of the data stream or a stream consumer." and "FunctionName The name or ARN
+      of the Lambda function."
+      docs.aws.amazon.com/lambda/latest/api/API_CreateEventSourceMapping.html (fetched 2026-12-25).
+      Terraform names the two attributes event_source_arn and function_name: hashicorp/terraform-provider-aws v5.100.0,
+      website/docs/r/lambda_event_source_mapping.html.markdown (fetched 2026-12-25).

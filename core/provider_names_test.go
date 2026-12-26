@@ -33,14 +33,13 @@ var providerNamesInCore = map[string]int{
 	"report_html.go":             2,
 	"report_localrun.go":         2,
 	"routing.go":                 1,
-	"simulate_structure.go":      2,
-	"trace.go":                   1,
 	"trace_outbound.go":          1,
 	"usage_cost.go":              4,
 	"vpc_isolation.go":           1,
 }
 
-var providerName = regexp.MustCompile(`(?i)aws|amazon|azure|\bec2\b|\becs\b|\beks\b|\brds\b|\bs3\b|\bsqs\b|\bsns\b|\balb\b|\bnlb\b|lambda|dynamodb|elasticache|cloudwatch|cloudfront|route53|fargate|aurora|\bwaf\b|kinesis|eventbridge|\baks\b|cosmos`)
+// The "aws" in "draws" is not a provider. The one in "providerAWS" is.
+var providerName = regexp.MustCompile(`(?i)(?:^|[^r]|(?:^|[^d])r)aws|amazon|azure|\bec2\b|\becs\b|\beks\b|\brds\b|\bs3\b|\bsqs\b|\bsns\b|\balb\b|\bnlb\b|lambda|dynamodb|elasticache|cloudwatch|cloudfront|route53|fargate|aurora|\bwaf\b|kinesis|eventbridge|\baks\b|cosmos`)
 
 func TestProviderNamesInCoreOnlyDecrease(t *testing.T) {
 	found := map[string]int{}

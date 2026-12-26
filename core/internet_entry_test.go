@@ -13,6 +13,7 @@ import (
 	"preflight/golden/templates"
 	"preflight/ingest"
 	awsprovider "preflight/providers/aws"
+	"preflight/tests/openservices"
 )
 
 func ingestHCL(t *testing.T, src string) *core.IR {
@@ -35,8 +36,8 @@ func ingestHCL(t *testing.T, src string) *core.IR {
 	return res.IR
 }
 
-// entryBundle has one VPC, two subnets (each with its own route table) and wide-open security groups,
-// so only routing and public addresses can decide.
+// entryBundle has one VPC, two subnets (each with its own route table), a third one for the NAT gateway, and wide-open
+// security groups, so only routing and public addresses can decide.
 const entryBundle = `
 resource "aws_vpc" "v" {
   cidr_block = "10.0.0.0/16"
@@ -47,9 +48,22 @@ resource "aws_internet_gateway" "igw" {
   %IGW%
 }
 resource "aws_eip" "nat" { domain = "vpc" }
+resource "aws_subnet" "edge" {
+  vpc_id     = aws_vpc.v.id
+  cidr_block = "10.0.9.0/24"
+}
+resource "aws_route_table" "edge" {
+  vpc_id = aws_vpc.v.id
+  %ROUTE_EDGE%
+}
+resource "aws_route_table_association" "edge" {
+  subnet_id      = aws_subnet.edge.id
+  route_table_id = aws_route_table.edge.id
+}
 resource "aws_nat_gateway" "nat" {
-  subnet_id     = aws_subnet.a.id
+  subnet_id     = aws_subnet.edge.id
   allocation_id = aws_eip.nat.id
+  %NAT%
 }
 resource "aws_subnet" "a" {
   vpc_id     = aws_vpc.v.id
@@ -118,7 +132,7 @@ resource "aws_db_instance" "db" {
 }
 resource "aws_instance" "app" {
   subnet_id              = aws_subnet.a.id
-  vpc_security_group_ids = [aws_security_group.open.id]
+  vpc_security_group_ids = [aws_security_group.%APP_GROUP%.id]
   %INSTANCE%
 }
 resource "aws_eks_node_group" "app" {
@@ -170,11 +184,12 @@ func moduleGiven(inputs string) string {
 	return "module \"m\" {\n  source = \"./m\"\n  given  = [" + inputs + "]\n}\n"
 }
 
-// entryIR fills the bundle. Unless a case says otherwise both subnets are public.
+// entryIR fills the bundle. Unless a case says otherwise both subnets are public, and names in the VPC lead to its private
+// endpoints.
 func entryIR(t *testing.T, over entry) *core.IR {
 	t.Helper()
-	vals := entry{"ROUTE_A": routeToIGW, "ROUTE_B": routeToIGW, "ASSOCIATIONS": bothAssociated, "LB_SUBNETS": bothSubnets,
-		"LB": "", "DB": "", "INSTANCE": "", "SUBNET": "", "IGW_VPC": "aws_vpc.v.id", "IGW": "", "VPC": "", "EXTRA": ""}
+	vals := entry{"ROUTE_A": routeToIGW, "ROUTE_B": routeToIGW, "ROUTE_EDGE": routeToIGW, "ASSOCIATIONS": bothAssociated, "LB_SUBNETS": bothSubnets,
+		"LB": "", "DB": "", "INSTANCE": "", "NAT": "", "SUBNET": "", "IGW_VPC": "aws_vpc.v.id", "IGW": "", "VPC": "enable_dns_hostnames = true", "APP_GROUP": "open", "EXTRA": ""}
 	for k, v := range over {
 		vals[k] = v
 	}
@@ -270,7 +285,7 @@ func TestInternetEntry(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			tr := core.BuildTrace(entryIR(t, c.over), "", c.dest, "0.0.0.0/0", "tcp", 443)
+			tr := openservices.BuildTrace(entryIR(t, c.over), "", c.dest, "0.0.0.0/0", "tcp", 443)
 			s := blockedStep(tr)
 			if s.Decision != c.want || (c.want != allow && s.Step != c.step) {
 				t.Fatalf("got %s at %q (%s), want %s at %q", s.Decision, s.Step, s.Reason, c.want, c.step)
@@ -288,7 +303,7 @@ func TestInternetEntry(t *testing.T) {
 // The scheme default is a documented AWS default, not something the design said, and the step says so.
 func TestInternetEntry_UndeclaredSchemeIsTaggedAssumed(t *testing.T) {
 	step := func(over entry) core.TraceStep {
-		return publicAddressStep(t, core.BuildTrace(entryIR(t, over), "", "aws_lb.web", "0.0.0.0/0", "tcp", 443))
+		return publicAddressStep(t, openservices.BuildTrace(entryIR(t, over), "", "aws_lb.web", "0.0.0.0/0", "tcp", 443))
 	}
 	undeclared := step(nil)
 	if undeclared.Provenance.Kind != core.KindAssumed || !strings.Contains(undeclared.Reason, "The default is an Internet-facing load balancer") {
@@ -306,7 +321,7 @@ func TestInternetEntry_UndeclaredSchemeIsTaggedAssumed(t *testing.T) {
 func TestInternetEntry_DeletingTheGatewayAndRouteStopsTraffic(t *testing.T) {
 	doc := threeTierDoc(t)
 	path := journeyOver(443, core.JourneyInternetSentinel, ttLB)
-	if flow := core.ComputeJourneyFlow(canvasIR(t, doc), path, nil); !flow.Flows {
+	if flow := openservices.ComputeJourneyFlow(canvasIR(t, doc), path, nil); !flow.Flows {
 		t.Fatalf("precondition: blocked: %s", flow.BlockedReason)
 	}
 	const igw = "aws_internet_gateway.igw"
@@ -322,7 +337,7 @@ func TestInternetEntry_DeletingTheGatewayAndRouteStopsTraffic(t *testing.T) {
 	}
 	doc.Nodes = nodes
 	doc = withoutArrow(doc, igw, "aws_vpc.main")
-	flow := core.ComputeJourneyFlow(canvasIR(t, doc), path, nil)
+	flow := openservices.ComputeJourneyFlow(canvasIR(t, doc), path, nil)
 	if flow.Flows || flow.NotAssessable || stoppedStep(flow) != "route_selection" {
 		t.Fatalf("got %+v, want a deny at the route", flow)
 	}
@@ -338,7 +353,7 @@ func TestInternetEntry_PrivateDatabaseStaysUnreachableWithOpenRules(t *testing.T
 			}
 		}
 	}
-	flow := core.ComputeJourneyFlow(canvasIR(t, doc), journeyOver(5432, core.JourneyInternetSentinel, ttDB), nil)
+	flow := openservices.ComputeJourneyFlow(canvasIR(t, doc), journeyOver(5432, core.JourneyInternetSentinel, ttDB), nil)
 	if flow.Flows || flow.NotAssessable || stoppedStep(flow) != "route_selection" {
 		t.Fatalf("got %+v, want a deny at the route", flow)
 	}
@@ -350,12 +365,12 @@ func TestInternetEntry_CanvasGatewayMustBeAttached(t *testing.T) {
 	path := journeyOver(443, core.JourneyInternetSentinel, ttLB)
 
 	loose := withoutArrow(threeTierDoc(t), igw, "aws_vpc.main")
-	if flow := core.ComputeJourneyFlow(canvasIR(t, loose), path, nil); flow.Flows || !flow.NotAssessable || !strings.Contains(flow.BlockedReason, igw) {
+	if flow := openservices.ComputeJourneyFlow(canvasIR(t, loose), path, nil); flow.Flows || !flow.NotAssessable || !strings.Contains(flow.BlockedReason, igw) {
 		t.Errorf("not attached: got %+v, want not assessable, naming the gateway", flow)
 	}
 	elsewhere := withArrow(loose, core.EdgeTypeContainedIn, igw, "aws_vpc.other")
 	elsewhere.Nodes = append(elsewhere.Nodes, core.CanvasNode{ID: "aws_vpc.other", Type: core.NodeTypeNetworkBoundary, Label: "Other", ServiceID: "aws_vpc"})
-	if flow := core.ComputeJourneyFlow(canvasIR(t, elsewhere), path, nil); flow.Flows || flow.NotAssessable || !strings.Contains(flow.BlockedReason, "attached to aws_vpc.other") {
+	if flow := openservices.ComputeJourneyFlow(canvasIR(t, elsewhere), path, nil); flow.Flows || flow.NotAssessable || !strings.Contains(flow.BlockedReason, "attached to aws_vpc.other") {
 		t.Errorf("attached elsewhere: got %+v, want a deny", flow)
 	}
 }
@@ -371,7 +386,7 @@ func TestInternetEntry_CanvasSchemeText(t *testing.T) {
 				doc.Nodes[i].Capability = map[string]string{"internal": value}
 			}
 		}
-		s := blockedStep(core.BuildTrace(canvasIR(t, doc), "", ttLB, "0.0.0.0/0", "tcp", 443))
+		s := blockedStep(openservices.BuildTrace(canvasIR(t, doc), "", ttLB, "0.0.0.0/0", "tcp", 443))
 		if s.Decision != want {
 			t.Errorf("internal=%q: got %s (%s), want %s", value, s.Decision, s.Reason, want)
 		}
@@ -382,7 +397,7 @@ func TestInternetEntry_CanvasSchemeText(t *testing.T) {
 func TestInternetEntry_RemovedRouteDenies(t *testing.T) {
 	ir := core.WithRouteRemoved(entryIR(t, entry{"ROUTE_B": routeToIGW}), "aws_route_table.a", "0.0.0.0/0")
 	ir = core.WithRouteRemoved(ir, "aws_route_table.b", "0.0.0.0/0")
-	s := blockedStep(core.BuildTrace(ir, "", "aws_lb.web", "0.0.0.0/0", "tcp", 443))
+	s := blockedStep(openservices.BuildTrace(ir, "", "aws_lb.web", "0.0.0.0/0", "tcp", 443))
 	if s.Decision != core.TraceDeny || s.Step != "route_selection" || strings.Contains(s.Reason, "!!") {
 		t.Errorf("got %s at %q (%s), want a readable deny at the route", s.Decision, s.Step, s.Reason)
 	}
@@ -403,7 +418,7 @@ func TestInternetEntry_SourceAddress(t *testing.T) {
 		{"10.0.9.9/32", core.TraceNotAssessable},
 		{"not-an-address", core.TraceNotAssessable},
 	} {
-		if s := blockedStep(core.BuildTrace(ir, "", "aws_lb.web", c.cidr, "tcp", 443)); s.Decision != c.want {
+		if s := blockedStep(openservices.BuildTrace(ir, "", "aws_lb.web", c.cidr, "tcp", 443)); s.Decision != c.want {
 			t.Errorf("from %s: got %s at %q (%s), want %s", c.cidr, s.Decision, s.Step, s.Reason, c.want)
 		}
 	}
@@ -432,7 +447,7 @@ func TestInternetEntry_ShippedDesigns(t *testing.T) {
 		{"enterprise-aws-network", "aws_lb.production", "aws_internet_gateway.prod", template("enterprise-aws-network"), false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			tr := core.BuildTrace(c.ir, "", c.entry, "0.0.0.0/0", "tcp", 443)
+			tr := openservices.BuildTrace(c.ir, "", c.entry, "0.0.0.0/0", "tcp", 443)
 			if !tr.Allowed {
 				t.Fatalf("blocked: %s", tr.Concise)
 			}

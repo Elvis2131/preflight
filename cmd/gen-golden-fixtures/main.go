@@ -30,6 +30,7 @@ import (
 	"preflight/providers"
 	awsprovider "preflight/providers/aws"
 	azureprovider "preflight/providers/azure"
+	"preflight/providers/catalogue"
 )
 
 // goldenReportGraphPlaceholder must stay identical to the one in core/report_golden_test.go.
@@ -72,6 +73,10 @@ func generate() ([]fixture, error) {
 	if err != nil {
 		return nil, fmt.Errorf("load Azure provider mappings: %w", err)
 	}
+	cat, err := catalogue.Load()
+	if err != nil {
+		return nil, err
+	}
 	workload, err := ingest.LoadWorkload(filepath.Join("golden", "workload.yaml"))
 	if err != nil {
 		return nil, fmt.Errorf("load workload: %w", err)
@@ -113,9 +118,10 @@ func generate() ([]fixture, error) {
 			return nil, err
 		}
 
-		findings := core.BuildFindings(result.IR, workload)
+		findings := core.BuildFindings(result.IR, cat, workload)
 		findings = append(findings, core.BuildUnsupportedRouteFindings(toUnsupportedRouteInfos(result.UnsupportedRoutes))...)
-		findings = append(findings, core.LoadFindingsFor(result.IR, workload)...)
+		findings = append(findings, core.LoadFindingsFor(result.IR, cat, workload)...)
+		findings = append(findings, core.ReviewConnections(result.IR, cat, workload, result.StatedConnections).Findings()...)
 		if err := add(b.findName, fmt.Sprintf(" (%d findings)", len(findings)), findings); err != nil {
 			return nil, err
 		}
@@ -134,7 +140,7 @@ func generate() ([]fixture, error) {
 			// fixture that embedded them could only ever be true on the machine that made it
 			// (the first CI run failed exactly that way). The real diagram is covered in render/.
 			graphSVG := goldenReportGraphPlaceholder
-			report := core.BuildReport("golden", 1, graphSVG, result.IR, workload, findings, scorecard, nil, core.PriceTable{}, nil)
+			report := core.BuildReport("golden", 1, graphSVG, result.IR, cat, workload, findings, scorecard, nil, core.PriceTable{}, nil)
 			if err := add("aws.report.json", "", report); err != nil {
 				return nil, err
 			}
@@ -159,6 +165,11 @@ func generate() ([]fixture, error) {
 			out = append(out, fixture{name: "aws.report.localrun.html", data: []byte(lhtml)})
 		}
 	}
+	// The canvas has no YAML reader, so its own tests read the golden workload from here.
+	if err := add("workload.json", "", workload); err != nil {
+		return nil, err
+	}
+
 	return out, nil
 }
 

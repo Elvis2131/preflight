@@ -39,7 +39,11 @@ connections:
     sent_by: service
     conditions:
       - Subscribe the other service to the topic, and allow SNS to use it.
-      - A FIFO topic delivers only to SQS queues.
+    conditions_for:
+      - ends: [aws_kinesis_firehose_delivery_stream, aws_lambda_function, aws_service:end-user-messaging-sms,
+               aws_service:q-developer-in-chat-applications]
+        conditions:
+          - The topic must be a standard one. A FIFO topic delivers only to SQS queues.
     sources:
       - url: https://docs.aws.amazon.com/sns/latest/dg/sns-event-destinations.html
         quote: Amazon SQS supports receiving events from both SNS standard and FIFO topics.

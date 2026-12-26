@@ -9,13 +9,20 @@ package render
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"os/exec"
+	"time"
 )
 
+// layoutLimit is the longest one drawing may take. Graphviz draws 500 components in about 5 seconds, but one with
+// 1000 components and 5000 connections can keep it busy for many minutes.
+var layoutLimit = 15 * time.Second
+
 // SVG invokes `dot -Tsvg` with dot as its stdin and returns the SVG it prints to
-// stdout. A missing Graphviz install, or any other invocation failure, returns a
-// real, specific error naming what happened — never a silently-empty or fabricated
+// stdout. A missing Graphviz install, a design too big to draw within layoutLimit, or
+// any other invocation failure, returns a real, specific error naming what happened — never a silently-empty or fabricated
 // SVG string standing in for a real one.
 //
 // Determinism scope, stated precisely rather than implied more broadly: verified
@@ -41,12 +48,18 @@ func SVG(dot string) (string, error) {
 		return "", fmt.Errorf("render: graphviz's \"dot\" binary not found on PATH: %w", err)
 	}
 
-	cmd := exec.Command("dot", "-Tsvg")
+	ctx, cancel := context.WithTimeout(context.Background(), layoutLimit)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "dot", "-Tsvg")
+	cmd.WaitDelay = time.Second
 	cmd.Stdin = bytes.NewBufferString(dot)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return "", fmt.Errorf("render: this design is too big to draw: the layout was not finished after %s", layoutLimit)
+		}
 		return "", fmt.Errorf("render: dot -Tsvg failed: %w (stderr: %s)", err, stderr.String())
 	}
 	return stdout.String(), nil

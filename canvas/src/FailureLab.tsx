@@ -10,7 +10,8 @@ import {
   type ScenarioResult,
 } from "./api";
 import { Details } from "./Details";
-import { connectionLabel, DESIGN_CHANGED, namesIn, SCENARIO_CHANGED, SCENARIO_DELETED, trafficLabel } from "./simulationLabels";
+import { serverText } from "./designTest";
+import { connectionLabel, DESIGN_CHANGED, SCENARIO_CHANGED, SCENARIO_DELETED, trafficLabel } from "./simulationLabels";
 import { FAULT_KINDS, targetsFor, registeredTargets, buildFault, describeFault, ruleLabel, type FaultKind } from "./faultBuilder";
 
 // FailureLab (PC-131) is the Failure Lab mode's scenario panel: pick faults from the
@@ -62,8 +63,8 @@ export function FailureLab({
   const saved = savedList ?? [];
   const [error, setError] = useState<string | null>(null);
 
-  const targets = targetsFor(kind, nodes, regions, edges);
-  const lbTargets = kind === "target_deregistration" ? registeredTargets(target, nodes, edges) : [];
+  const targets = targetsFor(kind, nodes, regions, edges, labelForNode);
+  const lbTargets = kind === "target_deregistration" ? registeredTargets(target, nodes, edges, labelForNode) : [];
   const targetNode = nodes.find((n) => n.id === target);
   const rules = targetNode?.data.securityGroupRules ?? [];
 
@@ -109,7 +110,7 @@ export function FailureLab({
 
   return (
     <div className="result-panel" style={{ padding: 16, fontSize: 12 }} data-testid="failure-lab">
-      <h3 style={{ fontSize: 13, margin: "0 0 8px" }}>Failure Lab — scenario</h3>
+      <h3 style={{ fontSize: 13, margin: "0 0 8px" }}>What should break?</h3>
 
       <div className="lab-card" style={box}>
         <div style={small}>Pick a fault from the architecture, then add it. A scenario can combine several.</div>
@@ -135,7 +136,7 @@ export function FailureLab({
           <select value={ruleIndex} onChange={(e) => setRuleIndex(Number(e.target.value))} data-testid="fault-rule" style={{ width: "100%", marginBottom: 6 }}>
             {rules.map((r, i) => (
               <option key={i} value={i}>
-                {ruleLabel(r)}
+                {ruleLabel(r, labelForNode)}
               </option>
             ))}
           </select>
@@ -171,7 +172,7 @@ export function FailureLab({
           {busy ? "Running…" : "Run scenario"}
         </button>
         <div style={{ display: "flex", gap: 4, marginTop: 6 }}>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="scenario name" data-testid="scenario-name" style={{ flex: 1, fontSize: 12 }} />
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name this scenario" aria-label="Scenario name" data-testid="scenario-name" style={{ flex: 1, fontSize: 12 }} />
           <button onClick={save} disabled={!name.trim() || faults.length === 0} data-testid="save-scenario">
             Save
           </button>
@@ -212,14 +213,13 @@ export function FailureLab({
 
       {results && resultsStale && (
         <div className="lab-card result-card" style={box} data-testid="scenario-results-stale" role="status">
-          <strong>Results for v{resultsVersion}</strong>
+          <strong>Results for version {resultsVersion}</strong>
           <div>{DESIGN_CHANGED}</div>
         </div>
       )}
       {results && !resultsStale && (
         <div className="lab-card result-card" style={box} data-testid="scenario-results">
-          <strong>Results — current design (v{resultsVersion})</strong>
-          <div style={small}>Computed by the server just now, from the saved definitions.</div>
+          <strong>Results for the design as it is now (version {resultsVersion})</strong>
           <ScenarioResults results={results} saved={savedList} labelForNode={labelForNode} journeyLabel={journeyLabel} />
         </div>
       )}
@@ -249,7 +249,7 @@ export function ScenarioResults({ results, saved, labelForNode, journeyLabel }: 
           <div style={small}>{r.faults.map((f) => describeFault(f, labelForNode)).join(" + ")}</div>
           <ScenarioOutcome result={r} labelForNode={labelForNode} />
           {r.failed_journeys.length > 0 && <div style={{ color: "var(--danger-ink)" }}>broken by the fault: {names(r.failed_journeys)}</div>}
-          {r.degraded_journeys.length > 0 && <div style={{ color: "var(--warning-ink)" }}>degraded journeys: {names(r.degraded_journeys)}</div>}
+          {r.degraded_journeys.length > 0 && <div style={{ color: "var(--warning-ink)" }}>now works only through its fallback path: {names(r.degraded_journeys)}</div>}
           {(r.already_blocked_journeys?.length ?? 0) > 0 && <div style={{ color: "var(--warning-ink)" }} data-testid="scenario-already-blocked">already blocked before the fault (not a result of it): {names(r.already_blocked_journeys!)}</div>}
           {(r.unchecked_journeys?.length ?? 0) > 0 && <div style={{ color: "var(--subtle)" }}>could not be checked: {names(r.unchecked_journeys!)}</div>}
           <Details value={r} />
@@ -269,8 +269,8 @@ export function ScenarioOutcome({ result: r, labelForNode }: { result: ScenarioR
   const journeysListed = [r.failed_journeys, r.degraded_journeys, r.already_blocked_journeys, r.unchecked_journeys].some((l) => l?.length);
   return <>
     {(r.traffic || !journeysListed) && <div style={{ color: TONE_COLOR[traffic.tone] }} data-testid="scenario-traffic" data-tone={traffic.tone}>
-      {traffic.text}{traffic.reason && traffic.reason !== connections.reason ? ` ${namesIn(traffic.reason, labelForNode)}` : ""}
+      {traffic.text}{traffic.reason && traffic.reason !== connections.reason ? ` ${serverText(traffic.reason, labelForNode)}` : ""}
     </div>}
-    <div style={{ color: "var(--muted)" }} data-testid="scenario-connections">Connections only: {connections.text}{connections.reason ? ` ${namesIn(connections.reason, labelForNode)}` : ""}</div>
+    <div style={{ color: "var(--muted)" }} data-testid="scenario-connections">Connections only: {connections.text}{connections.reason ? ` ${serverText(connections.reason, labelForNode)}` : ""}</div>
   </>;
 }

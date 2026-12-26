@@ -11,13 +11,14 @@ import (
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 func TestComputeConfigurationBlastSurface_Synthetic_FindsRealBreakingRule(t *testing.T) {
 	ir := buildFlowTestIR(true, true)
 	j := core.DeclaredJourney{ID: "j1", Name: "j1", Path: []string{"app", "db"}, Protocol: "tcp", Port: 5432, Criticality: "tier1"}
 
-	surface := core.ComputeConfigurationBlastSurface(ir, j, nil)
+	surface := openservices.ComputeConfigurationBlastSurface(ir, j, nil)
 	if surface.RulesConsidered == 0 {
 		t.Fatal("RulesConsidered = 0, want at least the fixture's own known SG/NACL rules")
 	}
@@ -50,7 +51,7 @@ func TestComputeConfigurationBlastSurface_RedundantRuleDoesNotBreakIt(t *testing
 	ir.Nodes[idx] = node
 
 	j := core.DeclaredJourney{ID: "j1", Name: "j1", Path: []string{"app", "db"}, Protocol: "tcp", Port: 5432, Criticality: "tier1"}
-	surface := core.ComputeConfigurationBlastSurface(ir, j, nil)
+	surface := openservices.ComputeConfigurationBlastSurface(ir, j, nil)
 
 	// Two independently-sufficient rules now grant this connection — removing
 	// EITHER one alone must leave the other still permitting it, so NEITHER should
@@ -66,7 +67,7 @@ func TestComputeConfigurationBlastSurface_BaselineDoesNotFlow_EmptyResult(t *tes
 	ir := buildFlowTestIR(false, true) // SG already denies at baseline
 	j := core.DeclaredJourney{ID: "j1", Name: "j1", Path: []string{"app", "db"}, Protocol: "tcp", Port: 5432, Criticality: "tier1"}
 
-	surface := core.ComputeConfigurationBlastSurface(ir, j, nil)
+	surface := openservices.ComputeConfigurationBlastSurface(ir, j, nil)
 	if len(surface.BreakingChanges) != 0 || surface.RulesConsidered != 0 {
 		t.Fatalf("got %+v, want an empty result — a blast surface is not meaningful without a working baseline", surface)
 	}
@@ -83,11 +84,11 @@ func TestComputeConfigurationBlastSurface_GoldenCheckout_HandVerified(t *testing
 		ID: "checkout", Name: "checkout", Protocol: "tcp", Port: 443, Criticality: "tier1",
 		Path: []string{core.JourneyInternetSentinel, "aws_lb.payments"},
 	}
-	baseline := core.ComputeJourneyFlow(ir, j, nil)
+	baseline := openservices.ComputeJourneyFlow(ir, j, nil)
 	if baseline.Flows {
 		t.Skip("golden/aws's checkout journey now flows at baseline — PC-125's own documented NACL gap must have been closed; this test's own premise no longer holds and should be revisited")
 	}
-	surface := core.ComputeConfigurationBlastSurface(ir, j, nil)
+	surface := openservices.ComputeConfigurationBlastSurface(ir, j, nil)
 	if len(surface.BreakingChanges) != 0 || surface.RulesConsidered != 0 {
 		t.Fatalf("got %+v, want empty — journey does not flow at baseline", surface)
 	}
@@ -108,7 +109,7 @@ func TestComputeConfigurationBlastSurface_CapRespected(t *testing.T) {
 	ir.Nodes[idx] = node
 
 	j := core.DeclaredJourney{ID: "j1", Name: "j1", Path: []string{"app", "db"}, Protocol: "tcp", Port: 5432, Criticality: "tier1"}
-	surface := core.ComputeConfigurationBlastSurface(ir, j, nil)
+	surface := openservices.ComputeConfigurationBlastSurface(ir, j, nil)
 	if !surface.Capped {
 		t.Fatalf("Capped = false, want true — %d candidate rules exceeds the cap of %d", surface.RulesConsidered, core.ConfigBlastSurfaceCap)
 	}

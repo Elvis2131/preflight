@@ -1,5 +1,7 @@
 # Amazon ElastiCache. Serverless and node-based caches differ in nearly every integration, and often one has exactly
-# what the other lacks. Which one it is follows from the resource type, so no attribute states it.
+# what the other lacks. Which one it is follows from the resource type, so no attribute states it. A replication group in
+# Terraform runs Valkey or Redis OSS only, but the canvas draws a Memcached cluster with the same box, so the engine
+# counts for node-based caches too.
 id: aws_elasticache_replication_group
 
 also:
@@ -27,33 +29,80 @@ settings:
       - url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.deployment.html
         quote: "Amazon ElastiCache has two deployment options: serverless and node-based clusters."
         checked: 2026-12-25
+  - key: engine
+    label: cache engine
+    terraform_attribute: engine
+    values:
+      - {value: valkey, label: Valkey}
+      - {value: redis, label: Redis OSS}
+      - {value: memcached, label: Memcached}
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.corecomponents.html
+        quote: Amazon ElastiCache works with the Valkey, Memcached, and Redis OSS engines.
+        checked: 2026-12-25
 
 accepts:
   - traffic: tcp
-    when: {deployment: [node_based]}
-    conditions:
+    when: {deployment: [node_based], engine: [valkey, redis]}
+    except: [elasticache_needs_a_function_in_the_vpc]
+    conditions: &let_caller_in
       - The cluster's security group must let the caller in, and the caller must be able to reach the cluster's VPC.
     default_port:
       number: 6379
-      sources:
-        - url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/accessing-elasticache.html
-          quote: The default port for Valkey and Redis OSS is 6379.
+      sources: &valkey_and_redis_port
+        - url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/elasticache-vpc-accessing.html
+          quote: The default port for Valkey and Redis OSS caches is 6379.
           checked: 2026-12-25
-    sources:
+    sources: &from_an_instance
       - url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/accessing-elasticache.html
         quote: When you launch an Amazon EC2 instance into your Amazon VPC, that instance will be able to connect to your ElastiCache cluster.
         checked: 2026-12-25
-  # No port here: Valkey and Redis OSS use 6379, but a serverless cache can also run Memcached, which uses 11211.
   - traffic: tcp
-    when: {deployment: [serverless]}
+    when: {deployment: [node_based], engine: [memcached]}
+    except: [elasticache_needs_a_function_in_the_vpc]
+    conditions: *let_caller_in
+    default_port:
+      number: 11211
+      sources: &memcached_port
+        - url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/elasticache-vpc-accessing.html
+          quote: The default port for Memcached caches is 11211.
+          checked: 2026-12-25
+    sources: *from_an_instance
+  - traffic: tcp
+    when: {deployment: [serverless], engine: [valkey, redis]}
+    except: [elasticache_needs_a_function_in_the_vpc]
     conditions:
-      - The caller must use TLS and reach the cache through its VPC, unless you chose a public endpoint.
+      - &over_tls The caller must use TLS and reach the cache through its VPC, unless you chose a public endpoint.
+      - The security group must let the caller in on port 6380 as well as 6379. Many clients use both.
+    default_port:
+      number: 6379
+      sources: *valkey_and_redis_port
     sources:
-      - url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.corecomponents.html
+      - &through_its_vpc
+        url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.corecomponents.html
         quote: Your application connects to the cache through your VPC.
         checked: 2026-12-25
-      - url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/serverless-public-endpoints-chapter.html
+      - &public_endpoint
+        url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/serverless-public-endpoints-chapter.html
         quote: With a public endpoint, you can connect to an ElastiCache Serverless cache directly over the internet without a VPC.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/set-up.html
+        quote: ElastiCache node-based clusters use port 6379 for Valkey and Redis OSS commands, and ElastiCache serverless uses both port 6379 and port 6380.
+        checked: 2026-12-25
+  - traffic: tcp
+    when: {deployment: [serverless], engine: [memcached]}
+    except: [elasticache_needs_a_function_in_the_vpc]
+    conditions:
+      - *over_tls
+      - The security group must let the caller in on port 11212 as well as 11211.
+    default_port:
+      number: 11211
+      sources: *memcached_port
+    sources:
+      - *through_its_vpc
+      - *public_endpoint
+      - url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/set-up.html
+        quote: ElastiCache for Memcached uses the 11211 and 11212 ports to accept Memcached commands.
         checked: 2026-12-25
   - traffic: management_api
     when: any
@@ -151,6 +200,90 @@ connections:
         quote: You can choose to monitor, ingest, transform, and act on ElastiCache events using Amazon EventBridge.
         checked: 2026-12-25
 
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about the cache itself to the target.
+    to:
+      - {service: "group:event_rule_targets", when: any}
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    when: {deployment: [serverless]}
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the cache itself, not changes to your data.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/serverless-metrics-events-redis.html
+        quote: You can choose to monitor, ingest, transform, and act on ElastiCache events using Amazon EventBridge.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: event_rule_web_address
+    summary: An EventBridge rule sends events about the cache itself to a web address you choose.
+    to:
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - "group:load_balancer_targets"
+    maybe_also: ["accepts:https", "runs:customer_code"]
+    covers_ends_because: A program on a server or in a container can answer at a web address. The third quote names an application behind a load balancer.
+    only_when_stated: [event]
+    when: {deployment: [serverless]}
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the cache itself, not changes to your data.
+      - Create an EventBridge rule for these events, with an API destination as its target.
+      - The address must use HTTPS, with a certificate that is publicly trusted, and answer within 5 seconds.
+      - A private address needs a VPC Lattice resource configuration.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/serverless-metrics-events-redis.html
+        quote: You can choose to monitor, ingest, transform, and act on ElastiCache events using Amazon EventBridge.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-api-destinations.html
+        quote: EventBridge API destinations are HTTPS endpoints. You can invoke one as the target of an event bus rule or pipe
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html
+        quote: you can create a connection to access an HTTPS-based application behind an Amazon Elastic Load Balancer
+        checked: 2026-12-25
+
+  - mechanism: event_rule_api_action
+    summary: EventBridge calls an API action for each event about the cache itself, such as writing an item.
+    to:
+      - aws_dynamodb_global_table
+      - aws_dynamodb_table
+      - aws_s3_bucket
+      - aws_service:bedrock-agentcore
+    maybe_also: ["accepts:data_api"]
+    covers_ends_because: The third quote names a table and a bucket, and the fourth names AgentCore. AWS blocks some services and actions without listing them, so a service the page does not name is left open.
+    only_when_stated: [event]
+    when: {deployment: [serverless]}
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the cache itself, not changes to your data.
+      - Create a Custom Event Bus with an event source for this service, and a subscriber with a universal target that calls the API action. A rule on the default bus cannot do this.
+      - The delivery role must allow the action.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/serverless-metrics-events-redis.html
+        quote: You can choose to monitor, ingest, transform, and act on ElastiCache events using Amazon EventBridge.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-event-sources.html
+        quote: An AWS service event source ingests the events that one AWS service, such as aws.s3 or aws.ec2, emits for your account.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: A subscriber can write an item to a DynamoDB table, put an object in an Amazon S3 bucket, publish to an Amazon SNS topic, or start a Step Functions execution without a Lambda function in the path.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: 'Examples that work: sqs, sns, s3, dynamodb, bedrockagentcore.'
+        checked: 2026-12-25
+
   - mechanism: api_call_events
     summary: Calls that administer the cache reach EventBridge through CloudTrail.
     to: [aws_cloudwatch_event_bus]
@@ -191,12 +324,13 @@ connections:
   - mechanism: seeded_from_file
     summary: ElastiCache fills a new cluster from a backup file in an S3 bucket.
     from: [aws_s3_bucket]
-    purpose: [log_or_export]
+    purpose: [log_or_export, replication]
     when: {deployment: [node_based]}
     opened_by: service_side
     sent_by: service
     conditions:
       - This only works when you create the cluster. ElastiCache must be allowed to read the file.
+      - This is a copy of the data at one moment. It is not kept up to date.
     sources:
       - url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/backups-seeding-redis.html
         quote: When you create a new Valkey or Redis OSS node-based cluster, you can seed it with data from a Valkey or Redis OSS .rdb backup file.
@@ -305,6 +439,20 @@ connections:
         checked: 2026-12-25
 
 not_supported:
+  - mechanism: elasticache_needs_a_function_in_the_vpc
+    statement: A Lambda function that is not attached to your VPC cannot reach a node-based cluster.
+    from: [{service: aws_lambda_function, when: {vpc_attached: ["false"]}}]
+    purpose: [request, event, log_or_export]
+    when: {deployment: [node_based]}
+    fix: Attach the function to the cluster's VPC.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/accessing-elasticache.html
+        quote: Opening up the ElastiCache cluster to 0.0.0.0/0 does not expose the cluster to the Internet because it has no public IP address and therefore cannot be accessed from outside the VPC
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/lambda/latest/dg/configuration-vpc-internet.html
+        quote: By default, Lambda functions run in a Lambda-managed VPC that has internet access.
+        checked: 2026-12-25
+
   - mechanism: no_log_delivery_from_serverless
     statement: ElastiCache Serverless cannot deliver its logs to Firehose.
     to: [aws_kinesis_firehose_delivery_stream]
@@ -338,7 +486,7 @@ outbound_survey:
           quote: This section describes the logging destinations that you can choose for your ElastiCache logs.
           checked: 2026-12-25
     events:
-      found: [cache_event_bus, api_call_events]
+      found: [cache_event_bus, api_call_events, event_rule, event_rule_web_address, event_rule_api_action]
       sources:
         - url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/MonitoringECMetrics.html
           quote: ElastiCache generates events when significant changes happen on your cache resources

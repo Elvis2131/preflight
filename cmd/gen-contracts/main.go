@@ -42,11 +42,11 @@ func main() {
 	contracts := []contract{
 		{"ir.schema.json", core.IR{}, "1.5.0"}, // Node.service, Edge.purpose — see CHANGELOG.md
 		{"provenance.schema.json", core.TaggedEnvelope{}, "1.0.0"},
-		{"workload.schema.json", core.Workload{}, "1.7.0"}, // node_capacity_rps, optional criticality — see CHANGELOG.md
-		{"finding.schema.json", core.Finding{}, "1.2.0"},   // PC-18: EvidenceRef.Attribute added — see CHANGELOG.md
+		{"workload.schema.json", core.Workload{}, "1.8.0"}, // a journey's criticality is optional — see CHANGELOG.md
+		{"finding.schema.json", core.Finding{}, "1.3.0"},   // EvidenceRef.url, quote and checked added — see CHANGELOG.md
 		{"adr.schema.json", adrAndWaiver{}, "1.0.0"},
-		{"canvas.schema.json", core.CanvasDocument{}, "1.9.0"}, // directory service_id, service_settings, purpose — see CHANGELOG.md
-		{"report.schema.json", core.Report{}, "1.12.0"},        // PC-120: seventh frozen contract — see CHANGELOG.md
+		{"canvas.schema.json", core.CanvasDocument{}, "1.12.0"}, // a VPC's DNS settings — see CHANGELOG.md
+		{"report.schema.json", core.Report{}, "1.14.0"},         // PC-120: seventh frozen contract — see CHANGELOG.md
 	}
 
 	for _, c := range contracts {

@@ -1,4 +1,4 @@
-import { open, check, done, loadTemplate } from "./lib.mjs";
+import { open, check, done, loadTemplate, tool } from "./lib.mjs";
 
 // PC-173: the local environment's progress timeline, against the REAL stack: assessd (P1), the
 // runner (P3), real OpenTofu and a real Floci in Docker. Needs Docker; the first run pulls Floci.
@@ -7,7 +7,7 @@ import { open, check, done, loadTemplate } from "./lib.mjs";
 const { page, close } = await open();
 await loadTemplate(page, "event-driven");
 
-await page.getByTestId("open-local-run").click();
+await tool(page, "open-local-run");
 const panel = page.getByTestId("local-run-panel");
 check("the Local environment button opens the panel", await panel.isVisible());
 check("nothing is running before Build is pressed", (await page.getByTestId("local-run-cancel").isDisabled()) && (await page.getByTestId("local-run-stop").isDisabled()));
@@ -26,7 +26,7 @@ await page.getByTestId("local-toast").waitFor({ timeout: Number(process.env.RUN_
 const toast = await page.getByTestId("local-toast").innerText();
 check("a toast announces the result without the panel being open", toast.includes("ready") || toast.includes("failed"));
 
-await page.getByTestId("open-local-run").click();
+await tool(page, "open-local-run");
 await page.getByTestId("local-run-status").waitFor();
 const end = await page.getByTestId("local-run-status").getAttribute("data-status");
 check("the run finished ready (the run kept going with the panel closed)", end === "ready");
@@ -52,7 +52,7 @@ check("no box claims to be running locally any more", (await page.getByTestId("l
 // A design the generator cannot build fails in a named step, with the reason in words.
 await page.getByTestId("local-run-close").click();
 await loadTemplate(page, "three-tier-vpc");
-await page.getByTestId("open-local-run").click();
+await tool(page, "open-local-run");
 await page.getByTestId("local-run-build").click();
 await page.waitForFunction(() => {
   const s = document.querySelector('[data-testid="local-run-status"]')?.getAttribute("data-status");

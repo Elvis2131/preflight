@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { open, check, done, loadTemplate, select, mode } from "./lib.mjs";
+import { open, check, done, loadTemplate, select, mode, tool } from "./lib.mjs";
 
 // PC-171 + PC-172 against the REAL stack: assessd (P1), the runner (P3), real OpenTofu and Floci in
 // Docker, and the sample app in samples/orders-api built and started as a container. Only the
@@ -50,7 +50,7 @@ check("what was sent is in the sent-code log", runs >= 1);
 
 // ---- PC-172: journeys end to end ------------------------------------------------------------
 await mode(page, "design");
-await page.getByTestId("open-local-run").click();
+await tool(page, "open-local-run");
 await page.getByTestId("local-run-build").click();
 await page.waitForFunction(() => ["ready", "failed", "cancelled"].includes(document.querySelector('[data-testid="local-run-status"]')?.getAttribute("data-status") ?? ""), null, { timeout: 600000 });
 if ((await page.getByTestId("local-run-status").getAttribute("data-status")) !== "ready") console.log("BUILD DID NOT FINISH READY:\n" + (await page.getByTestId("local-run-panel").innerText()));
@@ -77,7 +77,9 @@ check("the hop into the table passed because an item really arrived", (await hop
 check("timings are labelled as measured on this machine", (await checkout.innerText()).includes("measured on your machine"));
 check("results are typed functional", (await checkout.innerText()).includes("Result type: functional"));
 check("the static side and the live side are side by side", (await hop(checkout, "aws_sqs_queue.orders").getByTestId("live-hop-static").innerText()).length > 0);
-check("hops the design could not decide are not compared", (await checkout.locator('[data-verdict="agree"], [data-verdict="mismatch"]').count()) === 0);
+const compared = await checkout.getByTestId("live-hop").evaluateAll((rows) => rows.map((r) => ({ verdict: r.dataset.verdict, live: r.dataset.live, undecided: r.innerText.includes("Could not be decided") })));
+check("hops the design could not decide, or this machine could not test, are not compared", compared.length === 4 && compared.every((h) => (!h.undecided && h.live !== "cant_test_locally") || h.verdict === "not_compared"), JSON.stringify(compared));
+check("the load balancer in front is 'can't test locally': the request goes straight to the app", (await hop(checkout, "aws_lb.orders").evaluateAll((rows) => rows.length === 2 && rows.every((r) => r.getAttribute("data-live") === "cant_test_locally"))));
 
 // A request the app cannot serve: the hop fails honestly instead of passing.
 await journeys.getByTestId("live-request-path").fill("/nope");

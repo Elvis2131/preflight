@@ -59,8 +59,20 @@ connections:
     sent_by: service
     conditions:
       - Create a rule with this target, and a role or policy that lets EventBridge use it.
-      - A Custom Event Bus of the newer kind has subscribers instead of rules. They reach only SQS, Lambda, SNS, Kinesis, Firehose, Kafka, Step Functions, API Gateway, web addresses and other buses in this way.
-      - For ECS, the event starts a separate task. It does not reach a service that is already running.
+    conditions_for:
+      - ends: [aws_sqs_queue, aws_lambda_function, aws_sns_topic, aws_kinesis_stream,
+               aws_kinesis_firehose_delivery_stream, aws_sfn_state_machine, aws_api_gateway_rest_api]
+        conditions:
+          - A Custom Event Bus of the newer kind has subscribers instead of rules. Create a subscriber with this target there.
+      - ends: [aws_batch_job_definition, aws_ecs_service, aws_ecs_task_definition, aws_glue_job, aws_redshift_cluster,
+               aws_service:appsync, aws_service:cloudwatch, aws_service:codebuild, aws_service:codepipeline,
+               aws_service:ec2-image-builder, aws_service:sagemaker-ai, aws_service:systems-manager,
+               aws_service:systems-manager-incident-manager]
+        conditions:
+          - A Custom Event Bus of the newer kind cannot do this. It has subscribers instead of rules, and they reach only a few services.
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
     sources:
       - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
         quote: "You can have EventBridge send events to a number of AWS service resources. These include:"
@@ -74,7 +86,7 @@ connections:
 
   - mechanism: msk_target
     summary: A subscriber on the bus writes each event to a Kafka topic.
-    to: [aws_msk_cluster]
+    to: [{service: aws_msk_cluster, when: any}]
     purpose: [event]
     opened_by: service_side
     sent_by: service
@@ -195,14 +207,17 @@ connections:
     from:
       - aws_kinesis_stream
       - {service: aws_mq_broker, when: any}
-      - aws_msk_cluster
+      - {service: aws_msk_cluster, when: any}
     covers_ends_because: The page lists them under the first quote. The other two say how the records are fetched.
     purpose: [event]
     opened_by: target
     sent_by: service
     conditions:
       - Create a pipe with it as the source, and a role that may read it.
-      - A broker or cluster in private subnets needs a NAT gateway or VPC endpoints for the pipe, and its security group must allow the broker port.
+    conditions_for:
+      - ends: [aws_mq_broker, aws_msk_cluster]
+        conditions:
+          - In private subnets it needs a NAT gateway or VPC endpoints for the pipe, and its security group must allow the broker port.
     sources:
       - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-source.html
         quote: The following AWS services can be specified as sources for EventBridge Pipes
@@ -238,8 +253,16 @@ connections:
     sent_by: service
     conditions:
       - Create a pipe with this target. A pipe has one source and one target.
-      - For ECS, the pipe starts a separate task. It does not reach a service that is already running.
-      - SNS topics must be the standard kind, and an event bus must be in the same account and Region and not a Custom Event Bus of the newer kind.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The pipe starts a separate task. It does not reach a service that is already running.
+      - ends: [aws_sns_topic]
+        conditions:
+          - The topic must be a standard one, not FIFO.
+      - ends: [aws_cloudwatch_event_bus]
+        conditions:
+          - The bus must be in the same account and Region, and not a Custom Event Bus of the newer kind.
     sources:
       - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-target.html
         quote: You can configure the following targets when setting up a pipe in EventBridge
@@ -256,7 +279,11 @@ connections:
     opened_by: service_side
     sent_by: service
     conditions:
-      - Add an enrichment step to the pipe. A state machine must be an Express workflow.
+      - Add an enrichment step to the pipe.
+    conditions_for:
+      - ends: [aws_sfn_state_machine]
+        conditions:
+          - The state machine must be an Express workflow.
     sources:
       - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/pipes-enrichment.html
         quote: You can configure the following enrichments when setting up a pipe in EventBridge
@@ -284,7 +311,10 @@ connections:
     sent_by: service
     conditions:
       - Create a schedule, with a role that may call the target. This runs at set times, not for each event.
-      - For ECS, the schedule starts a separate task. It does not reach a service that is already running.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The schedule starts a separate task. It does not reach a service that is already running.
     sources:
       - url: https://docs.aws.amazon.com/scheduler/latest/UserGuide/managing-targets-templated.html
         quote: The following is a complete list of all templated targets that EventBridge Scheduler supports

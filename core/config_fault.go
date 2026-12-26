@@ -175,7 +175,8 @@ type registrationState int
 
 const (
 	// registrationUnmodelled: the IR carries no registration facts for this load balancer at all
-	// (an HCL bundle with no attachment resources, or controller-managed targets). No claim.
+	// (an HCL bundle with no attachment resources, or controller-managed targets), or the design sends the
+	// destination something by an arrow that does not say "target". No claim.
 	registrationUnmodelled registrationState = iota
 	registrationRegistered
 	// registrationDeregistered: the destination WAS registered and a deregistration fault removed it.
@@ -209,6 +210,9 @@ func targetRegistration(ir *IR, lbID, destID string) registrationState {
 		if e.To == removedRouteTargetPrefix+destID {
 			return registrationDeregistered
 		}
+	}
+	if hasArrow(ir, lbID, destID, carriesData) {
+		return registrationUnmodelled // drawn as an arrow of another type: the design does send traffic there
 	}
 	for _, e := range edges {
 		if e.RawAttributes["registration_scope"] != registrationAttachmentsOnly {

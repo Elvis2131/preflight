@@ -1,22 +1,115 @@
-# The Azure services Preflight maps from Terraform. None is reviewed yet, so every connection question about one
-# is answered with "Preflight has not reviewed this". See ../../README.md.
+# The Azure services a design can name. The first eight are the ones Preflight maps from Terraform. The others are
+# here because a page we cite connects one of the eight to them. A service without its own file here has an identity
+# only: what it does by itself has not been reviewed. See ../../README.md.
 provider: azure
+provider_name: Azure
 docs_host: learn.microsoft.com
 identities:
   - id: azurerm_application_gateway
     name: Azure Application Gateway
+    also_called: [Application Gateway, application gateway]
   - id: azurerm_dns_a_record
     name: Azure DNS
   - id: azurerm_kubernetes_cluster
     name: Azure Kubernetes Service
+    also_called: [AKS]
   - id: azurerm_mssql_database
     name: Azure SQL Database
   - id: azurerm_redis_cache
     name: Azure Cache for Redis
+    also_called: [Azure Redis]
   - id: azurerm_servicebus_queue
     name: Azure Service Bus
+    also_called: [Service Bus]
   - id: azurerm_web_application_firewall_policy
     name: Azure Web Application Firewall
+    also_called: [WAF]
   - id: azurerm_role_assignment
     name: Azure role assignment
     role: identity
+
+  - id: azurerm_servicebus_topic
+    name: Azure Service Bus topic
+    also_called: [Service Bus topic]
+  - id: azurerm_eventgrid_system_topic
+    name: Azure Event Grid
+    also_called: [Event Grid]
+  - id: azurerm_eventhub
+    name: Azure Event Hubs
+    also_called: [Event Hubs, event hub]
+  - id: azurerm_key_vault
+    name: Azure Key Vault
+    also_called: [Key Vault]
+  - id: azurerm_key_vault_managed_hardware_security_module
+    name: Azure Key Vault Managed HSM
+    also_called: [Managed HSM, Managed Hardware Security Module]
+  - id: azurerm_linux_function_app
+    name: Azure Functions
+  - id: azurerm_log_analytics_workspace
+    name: Azure Monitor
+    also_called: [Log Analytics]
+  - id: azurerm_logic_app_workflow
+    name: Azure Logic Apps
+    also_called: [Logic Apps]
+  - id: azurerm_storage_account
+    name: Azure Storage
+    also_called: [storage account, Azure Blob Storage]
+  - id: azurerm_application_load_balancer
+    name: Azure Application Gateway for Containers
+    also_called: [Application Gateway for Containers]
+  - id: azurerm_cdn_frontdoor_profile
+    name: Azure Front Door
+  - id: azurerm_cdn_profile
+    name: Azure Content Delivery Network
+    also_called: [Azure CDN]
+  - id: azurerm_container_app
+    name: Azure Container Apps
+  - id: azurerm_linux_virtual_machine
+    name: Azure virtual machine
+    also_called: [Azure VM, virtual machine]
+  - id: azurerm_linux_virtual_machine_scale_set
+    name: Azure virtual machine scale set
+    also_called: [virtual machine scale set]
+  - id: azurerm_linux_web_app
+    name: Azure App Service
+  - id: azurerm_lb
+    name: Azure Load Balancer
+    also_called: [Load Balancer]
+  - id: azurerm_public_ip
+    name: Azure public IP address
+    also_called: [public IP]
+    role: network_part
+  - id: azurerm_traffic_manager_profile
+    name: Azure Traffic Manager
+    also_called: [Traffic Manager]
+  - id: azurerm_container_registry
+    name: Azure Container Registry
+  - id: azurerm_data_protection_backup_vault
+    name: Azure Backup
+    also_called: [Backup vault]
+  - id: azurerm_managed_disk
+    name: Azure managed disk
+    also_called: [Azure Disk]
+  - id: azurerm_monitor_workspace
+    name: Azure Monitor workspace
+  - id: azurerm_api_management
+    name: Azure API Management
+    also_called: [API Management]
+  - id: azurerm_cognitive_account
+    name: Azure AI Services
+    also_called: [Azure OpenAI]
+  - id: azurerm_container_group
+    name: Azure Container Instances
+  - id: azurerm_eventgrid_topic
+    name: Azure Event Grid custom topic
+  - id: azurerm_fabric_capacity
+    name: Microsoft Fabric
+    also_called: [Fabric]
+  - id: azurerm_mssql_managed_instance
+    name: Azure SQL Managed Instance
+  - id: azurerm_search_service
+    name: Azure AI Search
+  - id: azurerm_static_web_app
+    name: Azure Static Web Apps
+  - id: azurerm_synapse_workspace
+    name: Azure Synapse Analytics

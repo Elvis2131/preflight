@@ -1,6 +1,9 @@
 package generate
 
 import (
+	"cmp"
+	"strings"
+
 	"github.com/hashicorp/hcl/v2/hclwrite"
 
 	"preflight/core"
@@ -48,4 +51,16 @@ var serviceStructure = map[string]structure{
 			c.input(res, c.addrs[n.ID], "assume_role_policy", "string")
 		}
 	},
+}
+
+// listenerAndTargets is what a load balancer needs before it passes a request on. The design does not state any of it,
+// and nothing here writes it. "If your load balancer has no listeners, it can't receive traffic from clients"
+// (Elastic Load Balancing, load-balancer-listeners.html, for application and network load balancers).
+func listenerAndTargets(c *structCtx, n core.CanvasNode) string {
+	parts := []string{"its listener", "its target group", "the targets attached to it"}
+	for _, id := range c.outgoing(n, core.EdgeTypeRoutesTo, "aws_lambda_function") {
+		parts = append(parts, "the permission to call "+cmp.Or(c.nodes[id].Label, id))
+	}
+	last := len(parts) - 1
+	return strings.Join(parts[:last], ", ") + " and " + parts[last] + ". The design does not state them, and a load balancer without a listener receives no traffic. Add them before you deploy"
 }

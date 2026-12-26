@@ -12,5 +12,33 @@
       "value": 99.9,
       "priority": "hard"
     }
+  ],
+  "journeys": [
+    {
+      "id": "ingest",
+      "name": "Take in a job",
+      "path": [
+        "internet",
+        "aws_route53_record.ingest",
+        "aws_lb.ingest",
+        "aws_lambda_function.producer",
+        "aws_sqs_queue.jobs"
+      ],
+      "protocol": "tcp",
+      "port": 443,
+      "criticality": "tier2"
+    },
+    {
+      "id": "process",
+      "name": "Work on a job",
+      "path": [
+        "aws_sqs_queue.jobs",
+        "aws_lambda_function.consumer",
+        "aws_dynamodb_table.results"
+      ],
+      "protocol": "tcp",
+      "port": 443,
+      "criticality": "tier2"
+    }
   ]
 }

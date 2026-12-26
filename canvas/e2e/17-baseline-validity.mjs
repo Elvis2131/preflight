@@ -2,7 +2,7 @@
 // A working design: journeys flow before and one is broken by the fault. Then the design is made to never
 // carry one journey (a hop port its security group does not admit): the result names it as already blocked, withholds the
 // survival verdict, and the Failure Lab does not list it as failed by the scenario.
-import { open, check, done, mode, select, loadTemplate } from "./lib.mjs";
+import { open, check, done, mode, select, loadTemplate, testDesign, lastStepPort } from "./lib.mjs";
 
 const { page, close } = await open();
 await loadTemplate(page, "three-tier-vpc");
@@ -20,7 +20,7 @@ const status = (id) => page.locator(`[data-testid="baseline-journey-${id}"]`).ge
 await loseDatabase();
 const summary = page.getByTestId("baseline-summary");
 check("the baseline is the first thing in the result", await summary.count() === 1 && (await page.getByTestId("simulation-status").innerText()).startsWith("Does traffic flow before the fault?"));
-check("a working design: traffic flows before the fault", (await summary.getAttribute("data-state")) === "assessed" && (await summary.innerText()).includes("Traffic flows through every declared journey before the fault."));
+check("a working design: traffic flows before the fault", (await summary.getAttribute("data-state")) === "assessed" && (await summary.innerText()).includes("Every traffic path gets through before the fault."));
 check("web flowed before and after", (await status("web")) === "flows_before_and_after");
 check("data flowed before and the fault breaks it", (await status("data")) === "broken_by_fault");
 
@@ -28,11 +28,7 @@ check("data flowed before and the fault breaks it", (await status("data")) === "
 // never carried traffic.
 const setApiHopPort = async (value) => {
   await mode(page, "design");
-  if (await page.locator(".journey-hop-ports").count() === 0) await page.locator('button:has-text("Workload")').first().click();
-  const api = page.locator(".journey-hop-ports").nth(1);
-  await api.locator("summary").click();
-  const inputs = api.locator('input[type="number"]');
-  await inputs.nth((await inputs.count()) - 1).fill(value);
+  await (await lastStepPort(page, "api")).fill(value);
   await mode(page, "failure_lab");
 };
 const rerun = async () => {
@@ -44,7 +40,7 @@ await rerun();
 check("api never carried traffic: already blocked, not a result of the fault", (await status("api")) === "already_blocked");
 check("the summary says some journeys never carried traffic", (await summary.getAttribute("data-tone")) === "warn" && (await summary.innerText()).includes("never carried traffic"));
 const text = await page.getByTestId("simulation-status").innerText();
-check("the survival verdict is withheld, not 'no impact'", text.includes("No survival verdict") && !/still flows on every journey|no data store loses/i.test(text), text.slice(0, 400));
+check("the survival verdict is withheld, not 'no impact'", text.includes("No survival verdict") && !/still flows on every traffic path|no data store loses/i.test(text), text.slice(0, 400));
 
 await lab.locator('[data-testid="scenario-name"]').fill("lose the database");
 await lab.locator('[data-testid="save-scenario"]').click();
@@ -69,10 +65,12 @@ check("and the summary says the baseline was not fully checked", (await summary.
 
 
 // With no fault there is nothing to survive: the result only says whether traffic flows.
-await page.getByTestId("run-baseline").click();
-await page.waitForTimeout(2500);
+await mode(page, "simulate");
+await testDesign(page);
+await mode(page, "failure_lab");
+await page.getByTestId("clear-result").click();
 const noFault = await page.getByTestId("simulation-status").innerText();
-check("a run with no fault asks only whether traffic flows", noFault.startsWith("Does traffic flow?") && noFault.includes("Baseline · no fault injected"));
+check("a run with no fault asks only whether traffic flows", noFault.startsWith("Does traffic flow?") && noFault.includes("With nothing broken"));
 check("and shows no survival verdict, cascade or 'before the fault' text", !/before the fault|survival|still flows|cascade|disconnected|connections only/i.test(noFault), noFault);
 
 await close();

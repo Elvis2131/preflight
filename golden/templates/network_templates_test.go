@@ -9,6 +9,7 @@ import (
 	"preflight/core"
 	"preflight/golden/templates"
 	"preflight/ingest"
+	"preflight/tests/openservices"
 )
 
 func networkTemplate(t *testing.T, id string) templates.Template {
@@ -181,7 +182,7 @@ func TestNetworkTemplates_ModelledFlowsAndHonestLimits(t *testing.T) {
 			}
 			flows := map[string]core.JourneyFlowResult{}
 			for _, j := range tpl.Workload.Journeys {
-				flows[j.ID] = core.ComputeJourneyFlow(res.IR, j, nil)
+				flows[j.ID] = openservices.ComputeJourneyFlow(res.IR, j, nil)
 			}
 			web := "simple_web"
 			if id == "enterprise-aws-network" {
@@ -191,8 +192,16 @@ func TestNetworkTemplates_ModelledFlowsAndHonestLimits(t *testing.T) {
 				t.Fatalf("HTTPS entry is blocked: %s", flows[web].BlockedReason)
 			}
 			if id == "simple-aws-network" {
-				if flows["simple_app"].Flows || !flows["simple_app"].NotAssessable || !strings.Contains(flows["simple_app"].BlockedReason, "the network traffic of aws_instance.simple is not modelled") {
-					t.Error("unmapped EC2 must not falsely claim request simulation")
+				// Load balancer -> instance -> database, all inside the VPC: a drawn instance needs no public
+				// address for it, so each hop is decided.
+				for _, id := range []string{"simple_app", "simple_data", "simple_request"} {
+					if !flows[id].Flows {
+						t.Errorf("%s is blocked: %s", id, flows[id].BlockedReason)
+					}
+				}
+				// The internet cannot reach it past the load balancer: its subnets only have a way out.
+				if in := openservices.BuildTrace(res.IR, "", "aws_instance.simple", "0.0.0.0/0", "tcp", 443); in.Allowed || in.Network != core.NetworkBlocked {
+					t.Errorf("internet to the instance = %s: %s", in.Network, in.Concise)
 				}
 			} else {
 				if !flows["production_api"].Flows {
@@ -205,7 +214,7 @@ func TestNetworkTemplates_ModelledFlowsAndHonestLimits(t *testing.T) {
 				if !flows["production_data"].Flows {
 					t.Errorf("the local route carries the app-to-database hop inside the VPC: %+v", flows["production_data"])
 				}
-				dataTrace := core.BuildTrace(res.IR, "aws_eks_cluster.production", "aws_db_instance.production", "", "tcp", 5432)
+				dataTrace := openservices.BuildTrace(res.IR, "aws_eks_cluster.production", "aws_db_instance.production", "", "tcp", 5432)
 				var routeStep core.TraceStep
 				for _, st := range dataTrace.Steps {
 					if st.Step == "route_selection" {
@@ -215,7 +224,7 @@ func TestNetworkTemplates_ModelledFlowsAndHonestLimits(t *testing.T) {
 				if routeStep.Provenance.Kind != core.KindAssumed || !strings.HasSuffix(routeStep.Provenance.Source, ":local-route") || strings.Contains(strings.ToLower(routeStep.Reason), "nat") {
 					t.Errorf("the data hop must rest on the assumed local route only: %+v", routeStep)
 				}
-				trace := core.BuildTrace(res.IR, "aws_eks_cluster.nonproduction", "aws_ec2_transit_gateway.hub", "", "tcp", 443)
+				trace := openservices.BuildTrace(res.IR, "aws_eks_cluster.nonproduction", "aws_ec2_transit_gateway.hub", "", "tcp", 443)
 				if trace.Allowed || trace.Steps[len(trace.Steps)-1].Decision != core.TraceNotAssessable {
 					t.Error("TGW network intent must not become an assessed allow")
 				}
@@ -226,11 +235,48 @@ func TestNetworkTemplates_ModelledFlowsAndHonestLimits(t *testing.T) {
 					}
 				}
 				mutated, _ := ingest.IngestCanvas(tpl.Canvas, reg, 2)
-				trace = core.BuildTrace(mutated.IR, "aws_lb.production", "aws_eks_cluster.production", "", "tcp", 8443)
+				trace = openservices.BuildTrace(mutated.IR, "aws_lb.production", "aws_eks_cluster.production", "", "tcp", 8443)
 				if trace.Allowed || !strings.Contains(trace.Concise, "no inbound security group rule allows it") {
 					t.Error("removing the app's TLS ingress rule must block at the SG step")
 				}
 			}
 		})
+	}
+}
+
+// Load balancer -> drawn EC2 instance -> database is decided from end to end with the real service records, once the
+// design says which engine the database runs.
+func TestSimpleNetwork_LoadBalancerToInstanceToDatabaseIsDecided(t *testing.T) {
+	reg, cat := registry(t), catalogueOf(t)
+	flow := func(engine string) core.JourneyFlowResult {
+		tpl := networkTemplate(t, "simple-aws-network")
+		for i := range tpl.Canvas.Nodes {
+			if n := &tpl.Canvas.Nodes[i]; n.ID == "aws_db_instance.simple" && engine != "" {
+				n.ServiceSettings = map[string]string{"engine": engine}
+			}
+		}
+		res, err := ingest.IngestCanvas(tpl.Canvas, reg, 1)
+		if err != nil || res.IR == nil {
+			t.Fatalf("ingest: %v", err)
+		}
+		for _, j := range tpl.Workload.Journeys {
+			if j.ID == "simple_request" {
+				return core.ComputeJourneyFlow(res.IR, cat, j, nil)
+			}
+		}
+		t.Fatal("no journey simple_request")
+		return core.JourneyFlowResult{}
+	}
+	got := flow("mysql")
+	if !got.Flows || len(got.Hops) != 3 {
+		t.Fatalf("with MySQL: %s", got.BlockedReason)
+	}
+	for _, h := range got.Hops[1:] {
+		if h.Connection == nil || h.Connection.Verdict != core.ConnectionPossible || h.Network != core.NetworkOpen {
+			t.Errorf("%s -> %s = %+v", h.From, h.To, h)
+		}
+	}
+	if got := flow("an engine nobody reviewed"); got.Flows || !got.NotAssessable {
+		t.Errorf("an unknown engine: %+v, want could not be checked", got)
 	}
 }

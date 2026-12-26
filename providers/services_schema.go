@@ -2,6 +2,7 @@ package providers
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -11,9 +12,10 @@ import (
 // providers/README.md explains every field to the person writing one. Unknown keys fail loading.
 
 type directoryFile struct {
-	Provider   string              `yaml:"provider"`
-	DocsHost   string              `yaml:"docs_host"`
-	Identities []directoryIdentity `yaml:"identities"`
+	Provider     string              `yaml:"provider"`
+	ProviderName string              `yaml:"provider_name"`
+	DocsHost     string              `yaml:"docs_host"`
+	Identities   []directoryIdentity `yaml:"identities"`
 }
 
 type directoryIdentity struct {
@@ -33,12 +35,95 @@ type serviceGroup struct {
 	Members []string `yaml:"members"`
 }
 
+// addressesFile says which services are called at an address the provider runs, and every way there from a design. It is
+// one file because the ways are the same for every service.
+type addressesFile struct {
+	Port   *defaultPort `yaml:"port"`
+	Public []source     `yaml:"public"`
+	WayOut []source     `yaml:"way_out"`
+	// The two kinds of private endpoint, calls that only an endpoint's own name reaches, and an endpoint's policy.
+	RouteEndpoint   []source `yaml:"route_endpoint"`
+	AddressEndpoint []source `yaml:"address_endpoint"`
+	OwnName         []source `yaml:"own_name"`
+	NameLookup      []source `yaml:"name_lookup"` // what names need in a network before they lead to an endpoint
+	Policy          []source `yaml:"policy"`
+	// EndpointNames is the page that lists every endpoint name, and what stands in front of a name there.
+	EndpointNames *endpointNames     `yaml:"endpoint_names"`
+	Services      []addressedService `yaml:"services"`
+	NotReviewed   []notReviewed      `yaml:"not_reviewed"`
+	CallsFrom     []callsFrom        `yaml:"calls_from"`
+	MadeByCloud   []madeByCloud      `yaml:"made_by_provider"`
+}
+
+type endpointNames struct {
+	URL     string `yaml:"url"`
+	Prefix  string `yaml:"prefix"`
+	Checked string `yaml:"checked"`
+	// Unconfirmed is the day the page no longer had the prefix. The same below, for a name and for the other names.
+	Unconfirmed string `yaml:"unconfirmed"`
+}
+
+type addressedService struct {
+	ID    string        `yaml:"id"`
+	Names []addressName `yaml:"names"`
+	// OtherNames are endpoint names for parts of the service, or for special addresses, that Names leaves out.
+	OtherNames []string `yaml:"other_names"`
+	// OtherNamesOn are more of them, on pages other than EndpointNames.
+	OtherNamesOn []namesOnPage `yaml:"other_names_on"`
+	Unconfirmed  string        `yaml:"unconfirmed"` // one of OtherNames is no longer on its page
+}
+
+type namesOnPage struct {
+	Page        string   `yaml:"page"`
+	Names       []string `yaml:"names"`
+	Checked     string   `yaml:"checked"`
+	Unconfirmed string   `yaml:"unconfirmed"`
+}
+
+type addressName struct {
+	Name          string   `yaml:"name"`
+	PublicAddress string   `yaml:"public_address"`
+	Page          string   `yaml:"page"` // lists the public address
+	Endpoints     []string `yaml:"endpoints"`
+	EndpointPage  string   `yaml:"endpoint_page"` // lists the endpoint name, when EndpointNames does not
+	OnlyFor       []string `yaml:"only_for"`
+	OwnNameOnly   []source `yaml:"own_name_only"`
+	NotEnough     *because `yaml:"not_enough"`
+	Checked       string   `yaml:"checked"`
+	Unconfirmed   string   `yaml:"unconfirmed"`
+}
+
+type because struct {
+	Because string   `yaml:"because"`
+	Sources []source `yaml:"sources"`
+}
+
+type notReviewed struct {
+	ID      string `yaml:"id"`
+	Because string `yaml:"because"`
+}
+
+type callsFrom struct {
+	ID              string   `yaml:"id"`
+	When            *when    `yaml:"when"`
+	Place           string   `yaml:"place"`
+	NoPublicAddress bool     `yaml:"no_public_address"`
+	Sources         []source `yaml:"sources"`
+}
+
+type madeByCloud struct {
+	ID         string   `yaml:"id"`
+	Mechanisms []string `yaml:"mechanisms"`
+	Sources    []source `yaml:"sources"`
+}
+
 type serviceFile struct {
 	ID                 string           `yaml:"id"`
 	Also               []alsoIdentity   `yaml:"also"`
 	RunsCustomerCode   *customerCode    `yaml:"runs_customer_code"`
 	Settings           []settingRecord  `yaml:"settings"`
 	Accepts            []acceptRecord   `yaml:"accepts"`
+	AcceptsFromNamed   []acceptRecord   `yaml:"accepts_from_named_callers"`
 	AdministrationOnly bool             `yaml:"administration_only"`
 	Connections        []connectionFact `yaml:"connections"`
 	NotSupported       []unsupported    `yaml:"not_supported"`
@@ -53,6 +138,8 @@ type source struct {
 	URL     string `yaml:"url"`
 	Quote   string `yaml:"quote"`
 	Checked string `yaml:"checked"`
+	// Unconfirmed is the day the words were no longer on the page. See unconfirmed.go for what that does.
+	Unconfirmed string `yaml:"unconfirmed"`
 }
 
 type alsoIdentity struct {
@@ -87,6 +174,7 @@ type acceptRecord struct {
 	Conditions  []string     `yaml:"conditions"`
 	DefaultPort *defaultPort `yaml:"default_port"`
 	Except      []string     `yaml:"except"`
+	Because     string       `yaml:"because"` // only in accepts_from_named_callers
 	Sources     []source     `yaml:"sources"`
 }
 
@@ -103,14 +191,25 @@ type connectionFact struct {
 	MaybeAlso  []otherEnd `yaml:"maybe_also"`
 	CoversEnds string     `yaml:"covers_ends_because"`
 	Purpose    []string   `yaml:"purpose"`
+	OnlyStated []string   `yaml:"only_when_stated"`
 	OpenedBy   string     `yaml:"opened_by"`
 	SentBy     string     `yaml:"sent_by"`
 	SignsIn    bool       `yaml:"signs_in"`
 	When       *when      `yaml:"when"`
 	Conditions []string   `yaml:"conditions"`
-	Except     []string   `yaml:"except"`
-	Sources    []source   `yaml:"sources"`
+	// ConditionsFor are more conditions, for some of the other ends only.
+	ConditionsFor []endConditions `yaml:"conditions_for"`
+	Except        []string        `yaml:"except"`
+	Sources       []source        `yaml:"sources"`
 }
+
+type endConditions struct {
+	Ends       []string `yaml:"ends"` // as to, from or a group names them
+	Conditions []string `yaml:"conditions"`
+}
+
+// purposes are what the connection is for, whether or not the arrow has to state it.
+func (c connectionFact) purposes() []string { return slices.Concat(c.Purpose, c.OnlyStated) }
 
 type unsupported struct {
 	Mechanism      string     `yaml:"mechanism"`
@@ -135,12 +234,16 @@ type closedList struct {
 	StatedBy   *statedBy        `yaml:"stated_by"`
 	Fix        string           `yaml:"fix"`
 	Sources    []source         `yaml:"sources"`
+	// Unconfirmed is the day the page's list was no longer the same as Items.
+	Unconfirmed string `yaml:"unconfirmed"`
 }
 
 type closedListItem struct {
 	Text       string     `yaml:"text"`
 	Services   []otherEnd `yaml:"services"`
 	NoIdentity bool       `yaml:"no_identity"`
+	// Unconfirmed is the day this item was no longer on the page's list.
+	Unconfirmed string `yaml:"unconfirmed"`
 }
 
 type statedBy struct {

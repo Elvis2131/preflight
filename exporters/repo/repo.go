@@ -15,7 +15,8 @@
 //     the properties the design states: encryption, Multi-AZ, public access. They do not prove the
 //     deployment works on AWS; applying the same code to the local AWS does that, as far as the
 //     local AWS goes (the export gate).
-//   - Services the generator cannot yet emit are left out and listed under "Not included".
+//   - Services the generator cannot yet emit, and what a written one still needs (a load balancer's listener), are
+//     listed under "Not included".
 package repo
 
 import (
@@ -47,7 +48,8 @@ type Meta struct {
 type Repo struct {
 	// Files maps a repo-relative path (forward slashes) to its contents.
 	Files map[string][]byte
-	// Omitted are nodes the generator could not emit; they are not in the repo.
+	// Omitted is everything the repo lacks, by node ID: the nodes the generator could not emit, and what the ones it
+	// did emit still need (Incomplete).
 	Omitted []generate.Unsupported
 	// Checks lists, in words, what the generated tests assert.
 	Checks []string
@@ -185,7 +187,9 @@ func Build(doc core.CanvasDocument, b generate.Bundle, m Meta) (Repo, error) {
 	files[".github/workflows/ci.yml"] = []byte(ciWorkflow)
 	files["terraform.tfvars.example"] = tfvarsExample(vars)
 
-	r := Repo{Files: files, Omitted: b.Unsupported, Concerns: concerns}
+	omitted := append(append([]generate.Unsupported(nil), b.Unsupported...), b.Incomplete...)
+	sort.SliceStable(omitted, func(i, j int) bool { return omitted[i].NodeID < omitted[j].NodeID })
+	r := Repo{Files: files, Omitted: omitted, Concerns: concerns}
 	for _, a := range asserts {
 		r.Checks = append(r.Checks, a.message)
 	}
@@ -483,7 +487,7 @@ func readme(doc core.CanvasDocument, m Meta, r Repo, vars []variable) []byte {
 	sort.Slice(nodes, func(i, j int) bool { return nodes[i].ID < nodes[j].ID })
 	omitted, names := map[string]bool{}, map[string]string{}
 	for _, o := range r.Omitted {
-		omitted[o.NodeID] = true
+		omitted[o.NodeID] = !o.Incomplete
 	}
 	for _, n := range nodes {
 		names[n.ID] = firstNonEmpty(n.Label, n.ID)
@@ -504,9 +508,9 @@ func readme(doc core.CanvasDocument, m Meta, r Repo, vars []variable) []byte {
 	b.WriteString("\n`variables.tf` lists what the design does not state and you must supply; `outputs.tf` the values it exposes; `preflight.tf` holds Preflight's design annotations, which Terraform ignores.\n\n")
 
 	if len(r.Omitted) > 0 {
-		b.WriteString("## Not included\n\nThese parts of the design could not be generated yet and are NOT in this repository:\n\n")
+		b.WriteString("## Not included\n\nThese parts of the design are NOT in this repository:\n\n")
 		for _, o := range r.Omitted {
-			fmt.Fprintf(&b, "- %s (`%s`): %s\n", mdEscape(names[o.NodeID]), o.NodeID, o.Reason)
+			fmt.Fprintf(&b, "- %s (`%s`): %s\n", mdEscape(names[o.NodeID]), o.NodeID, mdEscape(o.Reason))
 		}
 		b.WriteString("\n")
 	}

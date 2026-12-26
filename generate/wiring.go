@@ -8,10 +8,11 @@ package generate
 // Rules:
 //
 //   - Scoped by edges. An app is told about a resource only if the design has an edge FROM the
-//     app's box TO that resource (depends_on, routes_to, reads/writes or authenticates_via).
-//     An edge into the app, or no edge, means no variable. This is information scoping: all of
-//     Floci is reachable on one in-network address, so it limits what an app is TOLD, not what
-//     the network would let it reach.
+//     app's box TO that resource (depends_on, routes_to, reads/writes or authenticates_via), or
+//     an edge that carries data from a queue, table or database to the app: an arrow shows where
+//     data goes, and the app asks those for it. Any other edge into the app, or no edge, means no
+//     variable. This is information scoping: all of Floci is reachable on one in-network address,
+//     so it limits what an app is TOLD, not what the network would let it reach.
 //   - Predictable names: PREFLIGHT_<KIND>_<LABEL>_<FIELD> from the box's label, for example
 //     PREFLIGHT_QUEUE_JOBS_URL. Two boxes that would get the same name are told apart by a
 //     numeric suffix in node-ID order. The user can rename any variable (app_link.env_map); the
@@ -104,7 +105,9 @@ var (
 	wireField = map[string]string{
 		"url": "URL", "name": "NAME", "address": "HOST", "port": "PORT", "function_name": "NAME", "dns_name": "HOST",
 	}
-	nonName = regexp.MustCompile(`[^A-Z0-9]+`)
+	// askedFor are the kinds an app asks for their data: it opens the connection, whichever way the data goes.
+	askedFor = map[string]bool{"QUEUE": true, "TABLE": true, "DB": true}
+	nonName  = regexp.MustCompile(`[^A-Z0-9]+`)
 )
 
 func upperSnake(s string) string {
@@ -122,6 +125,11 @@ func reachableEdge(t core.EdgeType) bool {
 		return true
 	}
 	return false
+}
+
+// carriesData reports whether an edge of this type shows data going from one end to the other.
+func carriesData(t core.EdgeType) bool {
+	return t == core.EdgeTypeRoutesTo || t == core.EdgeTypeReadsWrites
 }
 
 // PlanWiring computes the wiring of every linked app in doc. bundle supplies the node ->
@@ -222,6 +230,9 @@ func PlanWiring(doc core.CanvasDocument, bundle Bundle, outputs map[string]strin
 		for _, e := range doc.Edges {
 			if e.From == app.ID && reachableEdge(e.Type) && e.To != app.ID {
 				targets[e.To] = true
+			}
+			if typ, _, _ := strings.Cut(bundle.Addresses[e.From], "."); e.To == app.ID && carriesData(e.Type) && askedFor[wireKind[typ]] {
+				targets[e.From] = true
 			}
 		}
 		tids := make([]string, 0, len(targets))

@@ -106,6 +106,7 @@ func buildCanvasNodesAndEdges(doc core.CanvasDocument, registry providers.Regist
 	}
 
 	edges = append(edges, canvasRouteEdges(doc, nodeExists, prov)...)
+	stampCanvasServiceEndpoints(nodes, edges, doc, registry)
 
 	return nodes, edges
 }
@@ -131,8 +132,9 @@ func IngestCanvas(doc core.CanvasDocument, registry providers.Registry, versionN
 // DeriveCanvasIR builds the IR a canvas document WOULD produce, WITHOUT the Minimum Viable
 // Graph gate IngestCanvas applies. It exists for derived read-only views of a design that
 // is still being drawn (PC-105: Region/AZ groupings and the public/private badge): such a
-// view must work on a half-built canvas, which IngestCanvas would refuse. It is never a
-// source of assessment results — nothing is stored and no verdict is derived from it.
+// view must work on a half-built canvas, which IngestCanvas would refuse. Nothing is stored
+// and it is never a source of assessment results; the one judgement made from it is whether each
+// arrow is a documented connection (ADR-009), by the same evaluator an assessment uses.
 func DeriveCanvasIR(doc core.CanvasDocument, registry providers.Registry) *core.IR {
 	nodes, edges := buildCanvasNodesAndEdges(doc, registry)
 	return &core.IR{SchemaVersion: irSchemaVersion, VersionNumber: 0, VersionHash: contentHash(nodes, edges), Nodes: nodes, Edges: edges}
@@ -231,7 +233,7 @@ func canvasServiceMapping(registry providers.Registry, serviceID string, nodeTyp
 	}
 	// An ingest-only mapping is one the canvas cannot author (the palette already hides it,
 	// server/catalog.go). Honouring it here keeps a hand-built canvas node of that service
-	// unmapped, so it never claims a capability the canvas cannot back (PC-156: aws_instance).
+	// unmapped, so it never claims a capability the canvas cannot back.
 	return mapping, !mapping.IngestOnly
 }
 
@@ -305,6 +307,7 @@ func resolveCanvasCapabilityLevel(raw map[string]any, registry providers.Registr
 	if mapping.DefaultNACL {
 		raw["default_nacl"] = true
 	}
+	raw = withNoInternetAccess(raw, mapping)
 	// The canvas offers no launch-time address setting, on an instance or its subnet, so the launch model
 	// would read "cannot be said here" as "no public address". Left unset, the answer is not_assessable.
 	if mapping.PublicAddressModel == providers.PublicAddressLaunchAttribute {

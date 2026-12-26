@@ -1,4 +1,4 @@
-import { listLocalCoverage, listServiceCatalog, type ServiceCatalogEntry } from "./api";
+import { listCatalogCoverage, listLocalCoverage, listServiceCatalog, type CloudCoverage, type ServedCatalogEntry, type ServiceCatalogEntry } from "./api";
 import { AWS_DIRECTORY_SERVICES } from "./awsServiceDirectory";
 
 export interface AWSServiceCatalogEntry extends ServiceCatalogEntry {
@@ -33,7 +33,10 @@ export const DEFAULT_AWS_SERVICE_CATALOG: ServiceCatalogEntry[] = [
   { resource_type: "aws_iam_role", node_type: "identity", capability_level: "UNMODELED" },
 ];
 
-export function awsOnlyCatalog(entries: ServiceCatalogEntry[]): AWSServiceCatalogEntry[] {
+// CatalogInput is an entry straight from the server, or one this function already completed.
+type CatalogInput = ServiceCatalogEntry | ServedCatalogEntry;
+
+export function awsOnlyCatalog(entries: CatalogInput[]): AWSServiceCatalogEntry[] {
   const byID = new Map<string, AWSServiceCatalogEntry>();
   for (const entry of AWS_DIRECTORY_SERVICES) {
     byID.set(entry.resource_type, { ...entry, capability_level: "UNMODELED" });
@@ -42,9 +45,11 @@ export function awsOnlyCatalog(entries: ServiceCatalogEntry[]): AWSServiceCatalo
     byID.set(entry.resource_type, { ...byID.get(entry.resource_type), ...entry, capability_level: "UNMODELED" });
   }
   for (const entry of entries) {
-    if (entry.resource_type.startsWith("aws_")) {
-      byID.set(entry.resource_type, { ...byID.get(entry.resource_type), ...entry });
-    }
+    if (!entry.resource_type.startsWith("aws_")) continue;
+    // The server lists some services by name only. Without a component type from it or the directory, there is
+    // nowhere in the palette to put one.
+    const { node_type, capability_level = "UNMODELED", ...known } = { ...byID.get(entry.resource_type), ...entry };
+    if (node_type) byID.set(entry.resource_type, { ...known, node_type, capability_level });
   }
   return Array.from(byID.values());
 }
@@ -55,6 +60,18 @@ export function awsOnlyCatalog(entries: ServiceCatalogEntry[]): AWSServiceCatalo
 export function withLocalCoverage<T extends ServiceCatalogEntry>(entries: T[], coverage: { resource_type: string; local_coverage: string }[]): T[] {
   const byType = new Map(coverage.map((c) => [c.resource_type, c.local_coverage]));
   return entries.map((e) => (e.local_coverage || !byType.has(e.resource_type) ? e : { ...e, local_coverage: byType.get(e.resource_type) }));
+}
+
+// Nobody has written down yet what this service connects to. The parts of a network (a subnet, a security group) are
+// simulated as what they are and do not connect to anything themselves, so they carry no such note.
+export const connectionsUnchecked = ({ coverage, connections_reviewed }: Pick<ServiceCatalogEntry, "coverage" | "connections_reviewed">) =>
+  !!coverage && !connections_reviewed && coverage !== "simulated";
+
+// loadCatalog asks for the services and for how much is known about them. Either can fail alone: what did not come is
+// undefined, and never takes the other with it.
+export async function loadCatalog(): Promise<{ entries?: AWSServiceCatalogEntry[]; coverage?: CloudCoverage }> {
+  const [entries, coverage] = await Promise.all([loadServiceCatalog().catch(() => undefined), listCatalogCoverage().catch(() => undefined)]);
+  return { entries, coverage: coverage?.find((c) => c.cloud === "aws") };
 }
 
 // loadServiceCatalog fetches the registry's services and its local coverage and merges them with

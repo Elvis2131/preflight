@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { acknowledgeExport, exportDownloadURL, getExport, pushExport, startExport, type ExportView } from "./api";
 import { labelForService } from "./awsIcons";
 import type { CanvasDocument } from "./types";
-import { branchHint, nextStep, repoHint, statusLine, STEP_STATUS_COPY } from "./exportRepo";
+import { branchHint, missingParts, nextStep, repoHint, statusLine, STEP_STATUS_COPY } from "./exportRepo";
 
 // ExportRepoDialog (PC-177): export the design as an infrastructure repository. The server builds it
 // from the same bundle the local environment applied and has it checked before handing it over; this
@@ -75,14 +75,14 @@ export function ExportRepoDialog({ sessionID, canvas, name, version, onClose }: 
           <strong data-testid="export-status-line">{statusLine(view)}</strong>
           {view.omitted.length > 0 && (
             <div data-testid="export-omitted">
-              <strong>Not in the repository:</strong>
-              <ul style={{ margin: "2px 0", paddingLeft: 16 }}>{view.omitted.map((o) => <li key={o.node_id}><code>{o.node_id}</code>{o.service_id ? ` (${labelForService(o.service_id)})` : ""}: {o.reason}</li>)}</ul>
+              {missingParts(view).map(({ title, parts }) => <div key={title}><strong>{title}</strong>
+                <ul style={{ margin: "2px 0", paddingLeft: 16 }}>{parts.map((o) => <li key={o.node_id}><strong>{canvas.nodes.find((n) => n.id === o.node_id)?.label || o.node_id}</strong>{o.service_id ? ` (${labelForService(o.service_id)})` : ""}: {o.reason}</li>)}</ul></div>)}
             </div>
           )}
           {next === "acknowledge_omitted" && (
             <>
-              <label><input type="checkbox" data-testid="export-ack-omitted" checked={ackOmitted} onChange={(e) => setAckOmitted(e.target.checked)} /> I understand these parts are not in the repository.</label>
-              <button data-testid="export-continue" disabled={!ackOmitted || busy} onClick={() => void begin(true)}>Check and export the rest</button>
+              <label><input type="checkbox" data-testid="export-ack-omitted" checked={ackOmitted} onChange={(e) => setAckOmitted(e.target.checked)} /> I understand that these parts are missing.</label>
+              <button data-testid="export-continue" disabled={!ackOmitted || busy} onClick={() => void begin(true)}>Check and export anyway</button>
             </>
           )}
           {view.steps.length > 0 && (

@@ -8,6 +8,7 @@ import (
 	"os"
 	"reflect"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -32,11 +33,16 @@ type sweep struct {
 // swept is everything the sweeps change: both clouds, and the example in the guide, which uses every part of the format.
 func swept(t *testing.T) map[string]sweep {
 	t.Helper()
+	// Every change loads all the records again and throws them away. With so little kept, the usual collector would run
+	// all the time. Letting one gigabyte of it pile up first takes a third off the time.
+	percent, limit := debug.SetGCPercent(-1), debug.SetMemoryLimit(1<<30)
+	t.Cleanup(func() { debug.SetGCPercent(percent); debug.SetMemoryLimit(limit) })
 	return map[string]sweep{"aws": newSweep(t, os.DirFS("aws/services")), "azure": newSweep(t, os.DirFS("azure/services")), "example": newSweep(t, readmeExample(t))}
 }
 
 func newSweep(t *testing.T, files fs.FS) sweep {
 	t.Helper()
+	files = withoutMarks(t, files) // the sweeps make their own, and each one that is there makes every load slower
 	s := sweep{trees: map[string]*yaml.Node{}}
 	var err error
 	if s.raw, err = parseServices(files); err != nil {
@@ -183,34 +189,8 @@ func inParallel(n int, do func(i int)) {
 }
 
 // ends lists every reviewed identity with every full set of settings. Settings left open need no question of their
-// own here: "possible" and "not supported" are only said when every full set agrees.
-func (s sweep) ends() []core.ConnectionEnd {
-	var ends []core.ConnectionEnd
-	for _, service := range s.data.Services {
-		if service.Record == nil {
-			continue
-		}
-		combos := []map[string]string{maps.Clone(service.States)}
-		for _, setting := range service.Record.Settings {
-			if service.States[setting.Key] != "" {
-				continue
-			}
-			var next []map[string]string
-			for _, c := range combos {
-				for _, v := range setting.Values {
-					with := map[string]string{setting.Key: v.Value}
-					maps.Copy(with, c)
-					next = append(next, with)
-				}
-			}
-			combos = next
-		}
-		for _, c := range combos {
-			ends = append(ends, core.ConnectionEnd{ServiceID: service.ID, Settings: c})
-		}
-	}
-	return ends
-}
+// own in the sweeps: "possible" and "not supported" are only said when every full set agrees.
+func (s sweep) ends() []core.ConnectionEnd { return reviewedEnds(s.data.Services) }
 
 // refs lists every other end a record writes about.
 func refs(r *core.ServiceRecord) []core.ServiceRef {
@@ -294,13 +274,16 @@ func (s sweep) partners(ends []core.ConnectionEnd) (partners map[string][]int, s
 	return partners, standsFor
 }
 
-// everyUse is every way an arrow that can carry traffic can be drawn.
+// everyUse is every way an arrow that can carry traffic can be drawn, and what a resource that is a connection can state.
 func everyUse() []core.ConnectionQuestion {
 	out := []core.ConnectionQuestion{{Edge: core.EdgeTypeReplicatesTo}}
 	for _, edge := range []core.EdgeType{core.EdgeTypeRoutesTo, core.EdgeTypeAuthenticatesVia} {
 		for _, purpose := range append([]string{""}, core.ConnectionUses()...) {
 			out = append(out, core.ConnectionQuestion{Edge: edge, Purpose: purpose})
 		}
+	}
+	for _, purpose := range core.ConnectionUses() {
+		out = append(out, core.ConnectionQuestion{Edge: core.EdgeTypeRoutesTo, Purpose: purpose, ByResource: true})
 	}
 	return out
 }
@@ -419,7 +402,8 @@ func TestServices_AGapNeverMakesAnAnswerBolder(t *testing.T) {
 			}
 		})
 		t.Logf("%s: %d deletions, %d still loaded, %d questions", cloud, len(places), loaded.Load(), asked.Load())
-		if cloud == "aws" && (len(places) < 3000 || loaded.Load() < 100 || asked.Load() < 10000) {
+		if cloud == "aws" && (len(places) < 3000 || loaded.Load() < 100 || asked.Load() < 10000) ||
+			cloud == "azure" && (len(places) < 1000 || loaded.Load() < 100 || asked.Load() < 10000) {
 			t.Errorf("the sweep is not reaching the data")
 		}
 	}
@@ -434,7 +418,7 @@ func TestServices_MisspelledKeysAreRefused(t *testing.T) {
 				t.Errorf("%s: misspelling %s was accepted", places[i].file, places[i].what)
 			}
 		})
-		if cloud == "aws" && len(places) < 1000 {
+		if cloud == "aws" && len(places) < 1000 || cloud == "azure" && len(places) < 500 {
 			t.Errorf("the sweep is not reaching the data: %d keys", len(places))
 		}
 	}

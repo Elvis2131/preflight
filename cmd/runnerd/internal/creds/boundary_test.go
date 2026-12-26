@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -111,6 +112,28 @@ func TestP1AndP2HaveZeroCloudSDKOrValidateImports(t *testing.T) {
 			if dep == "preflight/cmd/runnerd/internal/pricingfetch" {
 				t.Errorf("%s transitively imports %s — the pricing fetcher is P3-only (ADR-006 §2); P1/P2 must never depend on it", pkg, dep)
 			}
+			if dep == "preflight/cmd/runnerd/internal/candidatefetch" {
+				t.Errorf("%s transitively imports %s — the candidate fetcher is P3-only (ADR-011); P1/P2 must never depend on it", pkg, dep)
+			}
+		}
+	}
+}
+
+// Candidates are a reading list for people (ADR-011). No program may carry them.
+func TestNoProgramCarriesTheCandidates(t *testing.T) {
+	cmd := exec.Command("go", "list", "-f", `{{range .EmbedFiles}}{{$.ImportPath}}/{{.}}{{"\n"}}{{end}}`, "./...")
+	cmd.Dir = "../../../.."
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	embedded := strings.Fields(string(out))
+	if !slices.Contains(embedded, "preflight/providers/aws/services/_directory.yaml") {
+		t.Fatalf("the reviewed records are not in the list, so this test looks in the wrong place: %q", embedded)
+	}
+	for _, file := range embedded {
+		if strings.Contains(file, "/candidates/") {
+			t.Errorf("%s is built into a program", file)
 		}
 	}
 }

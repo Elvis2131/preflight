@@ -32,9 +32,8 @@ describe("workspace modes (PC-104)", () => {
 
   it("the hint only suggests what the mode can do", () => {
     // Simulate cannot inject a fault, so it must not tell the architect to pick a service to break.
-    expect(canvasHint("simulate", true)).toBe("Run a baseline to check every journey, or trace one flow. To see what a failure does, open Failure Lab.");
-    expect(canvasHint("simulate", false)).toBe("No journey is declared, so a baseline has nothing to check. Add one in Design → Workload, or use Trace a flow.");
-    expect(canvasHint("failure_lab", true)).toBe("Select a service on the canvas and kill it, or build a scenario in the Failure Lab panel.");
-    expect(canvasHint("failure_lab", false)).toContain("With no journey declared, only connections are checked, not traffic.");
+    for (const hasPaths of [true, false]) expect(canvasHint("simulate", hasPaths)).toBe("Select an arrow to see its answer. To see what a failure does, go to See what breaks.");
+    expect(canvasHint("failure_lab", true)).toBe("Select a service on the canvas and kill it, or put several faults together in the panel.");
+    expect(canvasHint("failure_lab", false)).toContain("With no traffic path described, only connections are checked, not traffic.");
   });
 });

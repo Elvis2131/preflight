@@ -64,9 +64,15 @@ connections:
     opened_by: source
     sent_by: service
     conditions:
-      - The origin must be reachable from the internet, unless it is a load balancer or an EC2 instance that you use as a VPC origin.
+      - The origin must be reachable from the internet, unless it is a VPC origin.
       - The origin's permissions or security groups must let CloudFront in.
-      - A Lambda function needs a function URL.
+    conditions_for:
+      - ends: [aws_lb, aws_instance]
+        conditions:
+          - A private one can be used as a VPC origin.
+      - ends: [aws_lambda_function]
+        conditions:
+          - The function needs a function URL.
     sources:
       - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistS3AndCustomOrigins.html
         quote: you can use an Amazon S3 bucket, a MediaStore container, a MediaPackage channel, an Application Load Balancer, or an AWS Lambda function URL
@@ -106,9 +112,15 @@ connections:
     opened_by: target
     sent_by: service
     conditions:
-      - The origin must be reachable from the internet, unless it is a load balancer or an EC2 instance that you use as a VPC origin.
+      - The origin must be reachable from the internet, unless it is a VPC origin.
       - The origin's permissions or security groups must let CloudFront in.
-      - A Lambda function needs a function URL.
+    conditions_for:
+      - ends: [aws_lb, aws_instance]
+        conditions:
+          - A private one can be used as a VPC origin.
+      - ends: [aws_lambda_function]
+        conditions:
+          - The function needs a function URL.
     sources:
       - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistS3AndCustomOrigins.html
         quote: you can use an Amazon S3 bucket, a MediaStore container, a MediaPackage channel, an Application Load Balancer, or an AWS Lambda function URL

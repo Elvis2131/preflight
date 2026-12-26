@@ -14,6 +14,7 @@ import (
 
 	"preflight/golden/templates"
 	awsprovider "preflight/providers/aws"
+	"preflight/providers/catalogue"
 )
 
 func main() {
@@ -21,12 +22,16 @@ func main() {
 	if err != nil {
 		fail(fmt.Errorf("load AWS provider mappings: %w", err))
 	}
+	cat, err := catalogue.Load()
+	if err != nil {
+		fail(err)
+	}
 	ids, err := templates.IDs()
 	if err != nil {
 		fail(err)
 	}
 	for _, id := range ids {
-		d, err := templates.Derive(id, registry)
+		d, err := templates.Derive(id, registry, cat)
 		if err != nil {
 			fail(err)
 		}

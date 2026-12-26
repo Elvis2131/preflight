@@ -11,7 +11,7 @@ import type { Fault, FaultSGRule } from "./api";
 export type FaultKind = "node_loss" | "external_dependency_outage" | "nat_gateway_loss" | "zone_loss" | "region_loss" | "sg_rule_removal" | "target_deregistration";
 
 export const FAULT_KINDS: ReadonlyArray<{ id: FaultKind; label: string }> = [
-  { id: "node_loss", label: "Node loss" },
+  { id: "node_loss", label: "Service loss" },
   { id: "external_dependency_outage", label: "External dependency outage" },
   { id: "nat_gateway_loss", label: "NAT gateway loss" },
   { id: "zone_loss", label: "Availability zone loss" },
@@ -19,6 +19,9 @@ export const FAULT_KINDS: ReadonlyArray<{ id: FaultKind; label: string }> = [
   { id: "sg_rule_removal", label: "Security group rule removal" },
   { id: "target_deregistration", label: "Load balancer target deregistration" },
 ];
+
+// The names on the drawing.
+type Names = (id: string) => string;
 
 export interface TargetOption {
   value: string;
@@ -28,8 +31,8 @@ export interface TargetOption {
 // targetsFor lists what the architect may pick for a kind, from what is actually on the
 // canvas (or declared in the workload, for a region; a zone is one the subnets state). An empty list means the design has
 // nothing that kind of fault could apply to.
-export function targetsFor(kind: FaultKind, nodes: Node<CanvasNodeData>[], regions: string[], edges: Edge<CanvasEdgeData>[] = []): TargetOption[] {
-  const opt = (n: Node<CanvasNodeData>) => ({ value: n.id, label: `${n.data.label} (${n.id})` });
+export function targetsFor(kind: FaultKind, nodes: Node<CanvasNodeData>[], regions: string[], edges: Edge<CanvasEdgeData>[] = [], labelForNode: Names = (id) => id): TargetOption[] {
+  const opt = (n: Node<CanvasNodeData>) => ({ value: n.id, label: labelForNode(n.id) });
   switch (kind) {
     case "node_loss":
       return nodes.filter((n) => n.data.serviceID !== "aws_vpc" && n.data.serviceID !== "aws_subnet").map(opt);
@@ -56,21 +59,22 @@ export function targetsFor(kind: FaultKind, nodes: Node<CanvasNodeData>[], regio
 // registeredTargets are the targets the architect drew for a load balancer: its
 // outgoing routes_to edges. This only NAMES what is on the canvas — whether removing
 // one breaks a journey is the server's answer.
-export function registeredTargets(lbID: string, nodes: Node<CanvasNodeData>[], edges: Edge<CanvasEdgeData>[]): TargetOption[] {
+export function registeredTargets(lbID: string, nodes: Node<CanvasNodeData>[], edges: Edge<CanvasEdgeData>[], labelForNode: Names = (id) => id): TargetOption[] {
   const byID = new Map(nodes.map((n) => [n.id, n]));
   const out: TargetOption[] = [];
   for (const e of edges) {
     if (e.source !== lbID || e.data?.edgeType !== "routes_to") continue;
     const t = byID.get(e.target);
-    if (t) out.push({ value: t.id, label: `${t.data.label} (${t.id})` });
+    if (t) out.push({ value: t.id, label: labelForNode(t.id) });
   }
   return out;
 }
 
-export function ruleLabel(r: CanvasSecurityGroupRule): string {
-  const ports = r.from_port === undefined ? "all ports" : r.from_port === r.to_port ? `port ${r.from_port}` : `ports ${r.from_port}-${r.to_port}`;
-  const src = r.source_security_group ? `from ${r.source_security_group}` : `from ${(r.cidr_blocks ?? []).join(", ") || "anywhere"}`;
-  return `${r.direction} ${r.protocol} ${ports} ${src}`;
+export function ruleLabel(r: CanvasSecurityGroupRule, labelForNode: Names = (id) => id): string {
+  const inbound = r.direction === "ingress", protocol = r.protocol === "-1" ? "any protocol" : r.protocol.toUpperCase();
+  const ports = r.from_port === undefined || r.protocol === "-1" ? "all ports" : r.from_port === r.to_port ? `port ${r.from_port}` : `ports ${r.from_port} to ${r.to_port}`;
+  const other = r.source_security_group ? labelForNode(r.source_security_group) : (r.cidr_blocks ?? []).join(", ") || "anywhere";
+  return `${inbound ? "Inbound" : "Outbound"} ${protocol}, ${ports}, ${inbound ? "from" : "to"} ${other}`;
 }
 
 // sgRuleToFault names the EXACT authored rule to remove, in core.SGRule's own (untagged)
@@ -99,7 +103,7 @@ export function buildFault(kind: FaultKind, target: string, rule?: CanvasSecurit
 }
 
 // describeFault says what a fault does, naming components as the drawing does. A zone or region is its own name.
-export function describeFault(f: Fault, labelForNode: (id: string) => string = (id) => id): string {
+export function describeFault(f: Fault, labelForNode: Names = (id) => id): string {
   const name = labelForNode(f.target);
   switch (f.type) {
     case "node_loss":
@@ -113,7 +117,7 @@ export function describeFault(f: Fault, labelForNode: (id: string) => string = (
     case "region_loss":
       return `lose region ${f.target}`;
     case "sg_rule_change":
-      return `remove an SG rule on ${name}`;
+      return `remove a security group rule on ${name}`;
     case "target_deregistration":
       return `deregister ${labelForNode(f.deregister_target ?? "")} from ${name}`;
     default:

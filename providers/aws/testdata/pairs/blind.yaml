@@ -1,0 +1,490 @@
+# What the blind answer key of 2026-12-25 taught us (testdata/blind). Each row is from the page named, read while
+# deciding who was right: the key or the records. The key itself is checked whole by TestBlindKey.
+
+# Events a service sends about itself, passed on by an EventBridge rule. They count only when the arrow says it stands
+# for events: without that, an arrow from a database means its data.
+- from: aws_db_instance
+  with: {engine: mysql}
+  to: aws_lambda_function
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-cloud-watch-events.html
+  why: The page has a tutorial that logs the state of an RDS instance with a function, through an EventBridge rule.
+- from: aws_db_instance
+  with: {engine: mysql}
+  to: aws_lambda_function
+  want: no_documented_path
+  why: Only PostgreSQL can call a function from SQL. An arrow that does not mention events means the data.
+- from: aws_db_instance
+  to: aws_dynamodb_table
+  want: no_documented_path
+  why: Nothing copies a relational database into a table by itself. This was the first question about this feature.
+- from: aws_db_instance
+  with: {engine: postgres}
+  to: aws_dynamodb_table
+  purpose: replication
+  want: no_documented_path
+  why: The list of zero-ETL targets has no DynamoDB, and events about the database are not its data.
+- from: aws_redshift_cluster
+  to: aws_kinesis_stream
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-redshift.html
+  why: Redshift sends its events straight to EventBridge, and a stream is a target for a rule.
+- from: aws_redshift_cluster
+  to: aws_kinesis_stream
+  never: [possible]
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-redshift.html
+  why: The events are about the warehouse. Rows do not travel this way.
+- from: aws_rds_cluster
+  to: aws_sfn_state_machine
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-rds.html
+  why: Aurora events reach EventBridge, and a state machine is a target for a rule.
+- from: aws_rds_cluster
+  with: {engine: aurora-mysql}
+  to: aws_kinesis_firehose_delivery_stream
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+  why: A Firehose stream is a target for a rule.
+- from: aws_docdb_cluster
+  to: aws_sqs_queue
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/documentdb/latest/devguide/docdb-migration-runbook.html
+  why: The page names EventBridge, under its earlier name, for events about the cluster. A queue is a target for a rule.
+- from: aws_elasticache_serverless_cache
+  to: aws_sqs_queue
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/serverless-metrics-events-redis.html
+  why: A serverless cache sends its events to EventBridge.
+- from: aws_elasticache_replication_group
+  with: {deployment: node_based}
+  to: aws_sqs_queue
+  purpose: event
+  never: [possible]
+  url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/self-designed-metrics-events.valkey-and-redis.html
+  why: The page says events of a node-based cluster are not published to EventBridge.
+- from: aws_dynamodb_table
+  to: aws_service:codebuild
+  purpose: event
+  never: [possible]
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-dynamodb.html
+  why: DynamoDB sends nothing to EventBridge directly, and a pipe from its stream cannot start a build.
+- from: aws_ecr_repository
+  to: aws_service:systems-manager
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/ecr-eventbridge.html
+  why: The page names Run Command as an action an ECR event can start.
+- from: aws_ecr_repository
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonECR/latest/userguide/ecr-eventbridge.html
+  why: A repository only sends events and images, so this stays possible without a purpose.
+- from: aws_service:x-ray
+  to: aws_dynamodb_table
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+  why: A subscriber on a Custom Event Bus can write an item for each event.
+- from: aws_service:cloudtrail
+  to: aws_lb
+  to_with: {load_balancer_type: application}
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html
+  why: AWS gives an application behind a load balancer as the example of a private address to call.
+- from: aws_s3_bucket
+  to: aws_db_instance
+  to_with: {engine: mysql}
+  purpose: event
+  want: no_documented_path
+  why: A database is not a target for a rule, and it has no web address. S3 events do reach other targets, so this is not a no.
+
+# An EventBridge pipe needs no code either.
+- from: aws_kinesis_stream
+  to: aws_lb
+  to_with: {load_balancer_type: application}
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-target.html
+  why: An API destination is a target for a pipe, and a load balancer can be its address.
+- from: aws_dynamodb_table
+  to: aws_lb
+  to_with: {load_balancer_type: application}
+  want: no_documented_path
+  why: Without a purpose this is most likely an arrow drawn the wrong way round.
+- from: aws_msk_cluster
+  to: aws_sqs_queue
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-source.html
+  why: A topic is a source for a pipe, and a queue is a target.
+- from: aws_mq_broker
+  to: aws_sfn_state_machine
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-source.html
+  why: A broker is a source for a pipe, and a state machine is a target.
+- from: aws_msk_cluster
+  to: aws_dynamodb_table
+  purpose: event
+  never: [possible]
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-target.html
+  why: A table is not on the list of targets for a pipe.
+
+# A copy made once. People call it replication too, so the arrow is possible, and a condition says it is made once.
+- from: aws_s3_bucket
+  to: aws_dynamodb_table
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/S3DataImport.HowItWorks.html
+  why: DynamoDB makes a new table from the files in a bucket.
+- from: aws_s3_bucket
+  to: aws_neptune_cluster
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/neptune/latest/userguide/bulk-load.html
+  why: The loader copies files from a bucket into the graph.
+- from: aws_db_instance
+  with: {engine: mysql}
+  to: aws_s3_bucket
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_ExportSnapshot.html
+  why: A snapshot can be exported to a bucket.
+- from: aws_redshift_cluster
+  to: aws_s3_bucket
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/redshift/latest/dg/r_UNLOAD.html
+  why: UNLOAD writes the rows of a table to files in a bucket.
+- from: aws_keyspaces_table
+  to: aws_s3_bucket
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/keyspaces/latest/devguide/S3-tutorial.html
+  why: A Glue job from AWS exports a table to a bucket.
+- from: aws_s3_bucket
+  to: aws_opensearch_domain
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/configure-client-s3.html
+  why: An ingestion pipeline reads the files of a bucket and writes them to the domain.
+- from: aws_service:elastic-file-system
+  to: aws_service:backup
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/efs/latest/ug/awsbackup.html
+  why: AWS Backup copies the file system to a vault.
+- from: aws_timestreamwrite_table
+  to: aws_service:backup
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/timestream/latest/developerguide/backups.html
+  why: AWS Backup copies the table to a vault.
+- from: aws_db_instance
+  to: aws_glue_job
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming-etl-connect-jdbc-home.html
+  why: A job reads the tables over JDBC.
+- from: aws_emr_cluster
+  to: aws_redshift_cluster
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/redshift/latest/dg/copy-parameters-data-source-emr.html
+  why: COPY loads files from the cluster's own file system.
+- from: aws_service:fsx
+  to: aws_s3_bucket
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/fsx/latest/LustreGuide/autoexport-data-repo-dra.html
+  why: FSx for Lustre copies changed files to the linked bucket.
+- from: aws_s3_bucket
+  to: aws_service:fsx
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/fsx/latest/LustreGuide/overview-dra-data-repo.html
+  why: FSx for Lustre brings in the objects of the linked bucket.
+- from: aws_service:transfer-family
+  to: aws_service:elastic-file-system
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/transfer/latest/userguide/what-is-aws-transfer-family.html
+  why: Files that arrive are stored in EFS.
+- from: aws_elasticache_serverless_cache
+  to: aws_elasticache_serverless_cache
+  purpose: replication
+  want: no_documented_path
+  why: Between two caches, replication means a copy that is kept up to date. A backup restored into a new cache is not that.
+
+# Some stores can only be reached from inside a VPC. A function that says it is outside one cannot get there. If the
+# design does not say, the answer names the setting.
+- from: aws_lambda_function
+  with: {vpc_attached: "false"}
+  to: aws_elasticache_replication_group
+  to_with: {deployment: node_based}
+  want: not_supported
+  url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/accessing-elasticache.html
+  why: The page says a cluster has no public address and cannot be reached from outside the VPC.
+- from: aws_lambda_function
+  to: aws_elasticache_replication_group
+  to_with: {deployment: node_based}
+  want: not_assessable
+  why: It works from inside the VPC only, and the design does not say where the function is.
+- from: aws_lambda_function
+  with: {vpc_attached: "false"}
+  to: aws_elasticache_serverless_cache
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/serverless-public-endpoints-chapter.html
+  why: A serverless cache can have a public endpoint.
+- from: aws_lambda_function
+  with: {vpc_attached: "false"}
+  to: aws_memorydb_cluster
+  want: not_supported
+  url: https://docs.aws.amazon.com/memorydb/latest/devguide/accessing-memorydb.html
+  why: The page says a cluster has no public address and cannot be reached from outside the VPC.
+- from: aws_lambda_function
+  with: {vpc_attached: "false"}
+  to: aws_docdb_cluster
+  want: not_supported
+  url: https://docs.aws.amazon.com/documentdb/latest/devguide/troubleshooting.connecting.html
+  why: The page says DocumentDB has no public endpoints.
+- from: aws_lambda_function
+  with: {vpc_attached: "true"}
+  to: aws_docdb_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/documentdb/latest/devguide/connect-from-outside-a-vpc.html
+  why: Services in the same VPC reach the cluster directly.
+- from: aws_lambda_function
+  with: {vpc_attached: "false"}
+  to: aws_neptune_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/neptune/latest/userguide/neptune-public-endpoints.html
+  why: Neptune can have a public endpoint, so this is a condition and not a refusal.
+- from: aws_lambda_function
+  with: {vpc_attached: "false"}
+  to: aws_opensearch_domain
+  to_with: {vpc_attached: "true"}
+  want: not_supported
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/vpc.html
+  why: The page says a domain in a VPC cannot be reached directly from outside it.
+- from: aws_lambda_function
+  with: {vpc_attached: "true"}
+  to: aws_opensearch_domain
+  to_with: {vpc_attached: "true"}
+  want: possible
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/vpc.html
+  why: Both are in the VPC.
+- from: aws_instance
+  to: aws_opensearch_domain
+  want: possible
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/vpc.html
+  why: The refusal is about functions only. A server keeps the general rule.
+- from: aws_lambda_function
+  with: {vpc_attached: "false"}
+  to: aws_service:elastic-file-system
+  want: not_assessable
+  url: https://docs.aws.amazon.com/lambda/latest/dg/configuration-filesystem-efs.html
+  why: A function connects to a file system over the network of a VPC. No page says no in words, so this is not a refusal.
+- from: aws_apprunner_service
+  to: aws_service:elastic-file-system
+  purpose: request
+  want: not_assessable
+  url: https://docs.aws.amazon.com/apprunner/latest/dg/develop.html
+  why: The page only offers storage that does not last. No page about App Runner names EFS.
+- from: aws_elastic_beanstalk_environment
+  to: aws_service:elastic-file-system
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/services-efs.html
+  why: Beanstalk has configuration files that mount a file system.
+- from: aws_service:sagemaker-ai
+  to: aws_service:elastic-file-system
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/sagemaker/latest/dg/model-access-training-data.html
+  why: SageMaker AI works with EFS.
+
+# Services that can only use a search domain with a public endpoint.
+- from: aws_service:appsync
+  to: aws_opensearch_domain
+  to_with: {vpc_attached: "true"}
+  purpose: request
+  want: not_supported
+  url: https://docs.aws.amazon.com/appsync/latest/devguide/tutorial-elasticsearch-resolvers-js.html
+  why: The page supports domains that do not exist inside a VPC.
+- from: aws_service:appsync
+  to: aws_opensearch_domain
+  to_with: {vpc_attached: "false"}
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/appsync/latest/devguide/tutorial-elasticsearch-resolvers-js.html
+  why: A public domain can be a data source.
+- from: aws_opensearch_domain
+  with: {vpc_attached: "true"}
+  to: aws_service:athena
+  purpose: request
+  want: not_supported
+  url: https://docs.aws.amazon.com/athena/latest/ug/connectors-opensearch.html
+  why: The page says the connector cannot be used with a VPC.
+- from: aws_opensearch_domain
+  with: {vpc_attached: "false"}
+  to: aws_service:athena
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/athena/latest/ug/connectors-opensearch.html
+  why: The connector queries a public domain.
+- from: aws_service:bedrock
+  to: aws_opensearch_domain
+  to_with: {vpc_attached: "true"}
+  purpose: request
+  want: not_supported
+  url: https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-setup.html
+  why: The page says domains behind a VPC are not supported for a knowledge base.
+- from: aws_opensearch_domain
+  with: {vpc_attached: "true"}
+  to: aws_service:bedrock
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/ml-amazon-connector.html
+  why: The other way round is a different feature. The domain asks a model, wherever the domain is.
+
+# A real feature that is not what the arrow says.
+- from: aws_keyspaces_table
+  to: aws_lambda_function
+  purpose: event
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/lambda/latest/dg/invocation-eventsourcemapping.html
+  why: The table's change stream is not on the list of streams that start a function.
+- from: aws_keyspaces_table
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/keyspaces/latest/devguide/cdc.html
+  why: A function run on a schedule can ask for the changes.
+- from: aws_keyspaces_table
+  to: aws_ecs_service
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/keyspaces/latest/devguide/cdc.html
+  why: A program that keeps running reads the stream.
+- from: aws_neptune_cluster
+  to: aws_lambda_function
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/neptune/latest/userguide/streams-consumer-setup.html
+  why: AWS has a template whose function keeps polling the stream.
+- from: aws_kinesis_firehose_delivery_stream
+  to: aws_glue_job
+  never: [possible]
+  url: https://docs.aws.amazon.com/firehose/latest/dev/create-name.html
+  why: Glue is not on the list of destinations. Firehose only looks up a schema there.
+- from: aws_kinesis_firehose_delivery_stream
+  to: aws_glue_job
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/firehose/latest/dev/record-format-conversion.html
+  why: Firehose reads a schema from the Glue Data Catalog to convert records.
+
+# A second look at WAF, which Azure's reviewer asked for. EventBridge hears of every call that changes the web ACL, and
+# a rule passes that on, so "no documented way" was wrong. Accelerators had the same mistake. Data stores keep the warning:
+# an event arrow from a store is read as "when my data changes", and these are not such events.
+- from: aws_wafv2_web_acl
+  to: aws_sqs_queue
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-wafv2.html
+  why: A rule can pass on the calls that change the web ACL. The conditions say that they are not the web requests.
+- from: aws_wafv2_web_acl
+  to: aws_sqs_queue
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/waf/latest/developerguide/logging.html
+  why: Without a purpose the arrow reads as WAF's own data, and its logs do not go to a queue.
+- from: aws_wafv2_web_acl
+  to: aws_instance
+  never: [possible]
+  url: https://docs.aws.amazon.com/waf/latest/developerguide/how-aws-waf-works-resources.html
+  why: A server is not a resource that a web ACL protects.
+- from: aws_globalaccelerator_accelerator
+  to: aws_sqs_queue
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-globalaccelerator.html
+  why: A rule can pass on the calls that change the accelerator.
+- from: aws_dsql_cluster
+  to: aws_lambda_function
+  purpose: event
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/cdc-streams.html
+  why: Changes to the data go only to a Kinesis stream. A record of an administration call is not a change to the data.
+
+# Documented ways that had no record.
+- from: aws_lb
+  with: {load_balancer_type: network}
+  to: aws_msk_cluster
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/msk/latest/developerguide/custom-domain-setup.html
+  why: A cluster with a name of its own is reached through a Network Load Balancer.
+- from: aws_cognito_user_pool
+  to: aws_lb
+  to_with: {load_balancer_type: application}
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/listener-authenticate-users.html
+  why: Designs draw the sign-in both ways, as they do for an API.
+- from: aws_cognito_user_pool
+  to: aws_cloudfront_distribution
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/example_cloudfront_functions_network_call_cognito_auth_section.html
+  why: A CloudFront function can ask Cognito whether a visitor's token is good.
+- from: aws_cloudfront_distribution
+  to: aws_cognito_user_pool
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/example_cloudfront_functions_network_call_cognito_auth_section.html
+  why: The same check, drawn from the side that asks.
+- from: aws_kinesis_firehose_delivery_stream
+  to: aws_lb
+  to_with: {load_balancer_type: application}
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/firehose/latest/dev/create-destination.html
+  why: Firehose delivers to a Splunk cluster behind an Application Load Balancer.
+- from: aws_kinesis_firehose_delivery_stream
+  to: aws_lb
+  to_with: {load_balancer_type: network}
+  purpose: log_or_export
+  never: [possible]
+  url: https://docs.aws.amazon.com/firehose/latest/dev/controlling-access.html
+  why: For Splunk it must be another type. For any other web address the page does not say.
+- from: aws_route53_resolver_endpoint
+  to: aws_directory_service_directory
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/simple_ad_dns.html
+  why: AWS recommends a rule that sends only the directory's own names to the directory.
+- from: aws_secretsmanager_secret
+  to: aws_mq_broker
+  to_with: {engine: rabbitmq}
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/arn-support-rabbitmq-configuration.html
+  why: Designs draw a secret both ways, and RabbitMQ reads its private key from one.
+- from: aws_secretsmanager_secret
+  to: aws_batch_job_definition
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/batch/latest/userguide/specifying-sensitive-data-secrets.html
+  why: Giving a container its secrets counts as setting it up, as it already did for ECS.
+- from: aws_secretsmanager_secret
+  to: aws_service:transfer-family
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/transfer/latest/userguide/sftp-connector-secret-procedure.html
+  why: Keeping a connector's password in a secret counts as setting it up.

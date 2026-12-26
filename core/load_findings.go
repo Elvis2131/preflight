@@ -15,8 +15,8 @@ import (
 // LoadFindingsFor checks every component declared traffic reaches, with no fault applied, against its
 // declared capacity. One it may reach but could not be followed to is not assessable. No journey with a
 // declared peak rate means no load to compare, so no findings.
-func LoadFindingsFor(ir *IR, workload Workload) []Finding {
-	confirmed, unconfirmed := componentLoads(ir, workload, nil)
+func LoadFindingsFor(ir *IR, cat ServiceCatalogue, workload Workload) []Finding {
+	confirmed, unconfirmed := componentLoads(ir, cat, workload, nil)
 	loads := append(confirmed, unconfirmed...)
 	sort.Slice(loads, func(a, b int) bool { return loads[a].NodeID < loads[b].NodeID })
 	return BuildLoadFindings(loads, NewProvenance(KindDerived, "core/load:capacity-check"))

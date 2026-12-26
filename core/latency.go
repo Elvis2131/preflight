@@ -92,8 +92,8 @@ type JourneyLatency struct {
 // input; no service time or capacity is ever defaulted. A journey that does not flow
 // under the fault has no latency to estimate: not_assessable, saying where it is
 // blocked (the flow result, not this function, owns that verdict).
-func ComputeDegradedLatency(ir *IR, workload Workload, killed map[string]bool, prov Provenance) []JourneyLatency {
-	return latencyUnderLoad(ir, workload, ComputeComponentLoad(ir, workload, killed), ComputeAllJourneyFlows(ir, workload, killed), prov)
+func ComputeDegradedLatency(ir *IR, cat ServiceCatalogue, workload Workload, killed map[string]bool, prov Provenance) []JourneyLatency {
+	return latencyUnderLoad(ir, workload, ComputeComponentLoad(ir, cat, workload, killed), ComputeAllJourneyFlows(ir, cat, workload, killed), prov)
 }
 
 // latencyUnderLoad is ComputeDegradedLatency with the load on each component and each journey's flow already

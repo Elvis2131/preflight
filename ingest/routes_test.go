@@ -123,6 +123,16 @@ func TestUnmodelledRoutes_AreRecordedOnTheTable(t *testing.T) {
 	entry := func(cidr, kind string) []map[string]any {
 		return []map[string]any{{"destination_cidr": cidr, "target_kind": kind}}
 	}
+	ipv6 := func(cidr, kind string) []map[string]any {
+		return []map[string]any{{"destination_cidr": cidr, "target_kind": kind, "ipv6": true}}
+	}
+	learned := []map[string]any{{"target_kind": "vpn_gateway", "learned": true}}
+	propagation := func(table string) string {
+		return `resource "aws_vpn_gateway_route_propagation" "p" {
+  vpn_gateway_id = aws_vpn_gateway.vpn.id
+  route_table_id = ` + table + `
+}`
+	}
 	for _, c := range []struct {
 		name, inTable, extra string
 		want                 []map[string]any
@@ -136,7 +146,19 @@ func TestUnmodelledRoutes_AreRecordedOnTheTable(t *testing.T) {
 		{"a gateway by id", route(all, `gateway_id = "igw-1"`), "", entry("0.0.0.0/0", "")},
 		{"a prefix list", route(`destination_prefix_list_id = "pl-1"`, `transit_gateway_id = "tgw-1"`), "", entry("", "transit_gateway")},
 		{"the VPC's own local route", route(`cidr_block = "10.0.0.0/16"`, `gateway_id = "local"`), "", nil},
-		{"an IPv6 route", route(`ipv6_cidr_block = "::/0"`, `egress_only_gateway_id = "eigw-1"`), "", nil},
+		{"an IPv6 route", route(`ipv6_cidr_block = "::/0"`, `egress_only_gateway_id = "eigw-1"`), "", ipv6("::/0", "egress_only_internet_gateway")},
+		{"an IPv6 route to a modelled gateway", route(`ipv6_cidr_block = "::/0"`, `gateway_id = aws_internet_gateway.igw.id`), "", ipv6("::/0", "")},
+		{"an IPv6 route whose range cannot be read", route(`ipv6_cidr_block = var.v6`, `egress_only_gateway_id = "eigw-1"`), "", ipv6("", "egress_only_internet_gateway")},
+		{"the VPC's own local IPv6 route", route(`ipv6_cidr_block = "2001:db8::/56"`, `gateway_id = "local"`), "", nil},
+		{"a separate IPv6 route resource", "", `resource "aws_route" "r" {
+  route_table_id              = aws_route_table.rt.id
+  destination_ipv6_cidr_block = "::/0"
+  egress_only_gateway_id      = "eigw-1"
+}`, ipv6("::/0", "egress_only_internet_gateway")},
+		{"a VPN gateway that adds routes", `propagating_vgws = [aws_vpn_gateway.vpn.id]`, "", learned},
+		{"no VPN gateway that adds routes", `propagating_vgws = []`, "", nil},
+		{"the same as a separate resource", "", propagation("aws_route_table.rt.id"), learned},
+		{"for a table that cannot be read", "", propagation("var.table"), learned},
 		{"a separate route resource", "", `resource "aws_route" "r" {
   route_table_id         = aws_route_table.rt.id
   destination_cidr_block = "0.0.0.0/0"

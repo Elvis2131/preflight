@@ -40,6 +40,8 @@ type Unsupported struct {
 	ServiceID    string   `json:"service_id,omitempty"`
 	Reason       string   `json:"reason"`
 	DroppedEdges []string `json:"dropped_edges,omitempty"`
+	// Incomplete is set when the resource itself is in the bundle, and Reason lists what it needs that is not.
+	Incomplete bool `json:"incomplete,omitempty"`
 }
 
 // Bundle is a generated Terraform bundle: file name -> contents, plus the per-node
@@ -47,6 +49,8 @@ type Unsupported struct {
 type Bundle struct {
 	Files       map[string][]byte
 	Unsupported []Unsupported
+	// Incomplete lists the generated resources that apply but do not work yet, by node ID, and what each still needs.
+	Incomplete []Unsupported
 	// Addresses maps canvas node ID -> generated resource address.
 	Addresses map[string]string
 }
@@ -79,6 +83,8 @@ type emitter struct {
 	// handles are the structured canvas fields structure writes; any other one set on
 	// a node makes it unsupported (unemittedFeatures).
 	handles []string
+	// lacks says what the written resource needs before it works and the bundle does not have, or "".
+	lacks func(c *structCtx, n core.CanvasNode) string
 	// sizing maps canvas sizing keys to the argument ingest's buildSizing reads them
 	// from. Any other sizing key except region makes the node unsupported.
 	sizing map[string]string
@@ -103,7 +109,7 @@ var emitters = map[string]emitter{
 	"aws_network_acl":      {structure: networkStructure["aws_network_acl"], handles: []string{"nacl_rules"}},
 
 	// Tiers on the network (services.go).
-	"aws_lb": {structure: serviceStructure["aws_lb"], sizing: map[string]string{"load_balancer_type": "load_balancer_type"}},
+	"aws_lb": {structure: serviceStructure["aws_lb"], lacks: listenerAndTargets, sizing: map[string]string{"load_balancer_type": "load_balancer_type"}},
 	"aws_db_instance": {
 		inputs:    []requiredInput{{Arg: "engine", Type: "string"}, {Arg: "username", Type: "string"}, {Arg: "password", Type: "string", Sensitive: true}},
 		rawArgs:   []string{"publicly_accessible"},
@@ -248,6 +254,11 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 		if p.emitter.structure != nil {
 			p.emitter.structure(sc, p.node, p.name, res)
 		}
+		if p.emitter.lacks != nil {
+			if missing := p.emitter.lacks(sc, p.node); missing != "" {
+				b.Incomplete = append(b.Incomplete, Unsupported{NodeID: p.node.ID, ServiceID: p.node.ServiceID, Reason: missing, Incomplete: true})
+			}
+		}
 	}
 
 	// preflight.tf — the ADR-008 annotation carrier.
@@ -371,6 +382,8 @@ type nodePlan struct {
 	settings, annotatedSettings map[string]string
 }
 
+const notWritten = "Preflight cannot write Terraform for this service yet"
+
 // planNode decides whether n can be generated and, if so, which real arguments and
 // design annotations carry its capability values. A non-empty reason means it cannot.
 func planNode(n core.CanvasNode, registry providers.Registry, byID map[string]core.CanvasNode) (nodePlan, string) {
@@ -379,7 +392,7 @@ func planNode(n core.CanvasNode, registry providers.Registry, byID map[string]co
 	}
 	mapping, ok := registry.Lookup(n.ServiceID)
 	if !ok {
-		return nodePlan{}, "Preflight cannot write Terraform for this service yet"
+		return nodePlan{}, notWritten
 	}
 	if mapping.IsEdgeMapping() || mapping.IngestOnly {
 		return nodePlan{}, fmt.Sprintf("%s is not a canvas-placeable node type in the registry", n.ServiceID)
@@ -389,7 +402,7 @@ func planNode(n core.CanvasNode, registry providers.Registry, byID map[string]co
 	}
 	em, ok := emitters[n.ServiceID]
 	if !ok {
-		return nodePlan{}, fmt.Sprintf("no generator emitter for %s yet", n.ServiceID)
+		return nodePlan{}, notWritten
 	}
 	if f := unemittedFeatures(n, em); len(f) > 0 {
 		return nodePlan{}, "generator cannot yet emit this node's " + strings.Join(f, ", ")
@@ -404,6 +417,11 @@ func planNode(n core.CanvasNode, registry providers.Registry, byID map[string]co
 	argOf := map[string]string{}
 	for _, s := range mapping.ServiceSettings {
 		argOf[s.Key] = s.Argument()
+	}
+	if m := mapping.NameLookup; m != nil {
+		for _, s := range m.Settings() {
+			argOf[s.Attribute] = s.Attribute
+		}
 	}
 	for k, v := range ingest.CanvasServiceSettings(n, mapping) {
 		if arg := argOf[k]; arg != "" {

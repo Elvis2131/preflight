@@ -1,0 +1,197 @@
+# An Azure Web Application Firewall policy for Application Gateway. It is a set of rules, attached to a gateway that
+# checks each web request against them. It takes no application traffic of its own.
+id: azurerm_web_application_firewall_policy
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://learn.microsoft.com/en-us/azure/web-application-firewall/ag/policy-overview
+      quote: Web Application Firewall Policies contain all the WAF settings and configurations.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://learn.microsoft.com/en-us/rest/api/application-gateway/web-application-firewall-policies/create-or-update
+        quote: Creates or update policy with specified rule set name within a resource group.
+        checked: 2026-12-25
+
+connections:
+  # Designs draw this both ways: the firewall in front, or the gateway asking it. Microsoft documents one mechanism.
+  - mechanism: waf_policy_association
+    summary: The gateway checks each web request against the policy before it passes the request on.
+    to: &protected
+      - azurerm_application_gateway
+      - azurerm_application_load_balancer
+    from: *protected
+    # Both are on Microsoft's list. No page we read says whether this kind of policy, made for Application Gateway,
+    # can be attached to them.
+    maybe_also: [azurerm_cdn_frontdoor_profile, azurerm_cdn_profile]
+    covers_ends_because: The first page names Application Gateway and the third names Application Gateway for Containers.
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Associate the policy with the gateway, one of its listeners or a path.
+    conditions_for:
+      - ends: [azurerm_application_gateway]
+        conditions:
+          - The gateway must be of the WAF_v2 kind.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/web-application-firewall/ag/policy-overview
+        quote: These policies are then associated to an application gateway (global), a listener (per-site), or a path-based rule (per-URI) for them to take effect.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/web-application-firewall/ag/policy-overview
+        quote: WAF policy associations are only supported for the Application Gateway WAF_v2 SKU.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/web-application-firewall/ag/waf-application-gateway-for-containers-overview
+        quote: All of these protections exist as part of a web application firewall (WAF) policy that's attached to your Application Gateway for Containers deployment via a SecurityPolicy resource.
+        checked: 2026-12-25
+
+  - mechanism: waf_logs
+    summary: The gateway sends the firewall's log where its diagnostic setting says.
+    to: ["group:diagnostic_destinations"]
+    covers_ends_because: The quoted sentence names a storage account, an event hub and Log Analytics.
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a diagnostic setting on the gateway and choose the firewall log. The policy itself has none.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/web-application-firewall/ag/ag-overview
+        quote: You can access WAF logs from a storage account, an event hub, or Log Analytics.
+        checked: 2026-12-25
+
+  # Every resource in Azure has these. They are about the policy being changed, never about a web request.
+  - mechanism: resource_change_events
+    summary: Azure tells Event Grid when somebody creates, changes or deletes the policy.
+    to: [azurerm_eventgrid_system_topic]
+    maybe_also: []
+    covers_ends_because: The page is about a subscription as an Event Grid source, and a policy is a resource in one.
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: &changes
+      - Create an Event Grid subscription on the Azure subscription or the resource group, filtered to this policy.
+      - The event says that the policy was changed, not which web requests it blocked.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/event-grid/event-schema-subscriptions
+        quote: Azure subscriptions emit management events from Azure Resource Manager, such as when a VM is created or a storage account is deleted.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/event-grid/event-schema-subscriptions
+        quote: Resource events are created for PUT, PATCH, POST, and DELETE operations that are sent to management.azure.com.
+        checked: 2026-12-25
+
+  - mechanism: event_grid_notification
+    summary: Event Grid passes on that somebody created, changed or deleted the policy.
+    to: ["group:event_grid_handlers"]
+    maybe_also: ["accepts:https"]       # Event Grid can also call any HTTPS address
+    covers_ends_because: Event Grid delivers events from every source to the same handlers, which the second page lists.
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: *changes
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/event-grid/event-schema-subscriptions
+        quote: Resource events are created for PUT, PATCH, POST, and DELETE operations that are sent to management.azure.com.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/event-grid/event-handlers
+        quote: "Here are the supported event handlers:"
+        checked: 2026-12-25
+
+  - mechanism: metric_alert
+    summary: Azure Monitor watches how many requests the firewall blocks and calls the other service when a limit is passed.
+    to: [azurerm_eventhub, azurerm_linux_function_app, azurerm_logic_app_workflow]
+    maybe_also: ["accepts:https"]       # an alert can call any HTTPS address
+    covers_ends_because: The second and third sentences name an Azure Function, a Logic Apps workflow and Event Hubs.
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an alert rule on the gateway with an action group. The policy itself has no metrics.
+      - The alert says that a limit was passed. It does not hold the web requests.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/web-application-firewall/ag/application-gateway-waf-metrics
+        quote: Set up alerts on Azure Application Gateway by selecting Monitoring >> Alerts.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/action-groups
+        quote: Automated actions can trigger a webhook, an Azure Function, or a Logic Apps workflow that posts a message to Microsoft Teams.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/action-groups
+        quote: An Event Hubs action publishes notifications to Event Hubs.
+        checked: 2026-12-25
+
+closed_lists:
+  - mechanisms: [waf_policy_association]
+    summary: Microsoft lists every service its web application firewall works with.
+    limits: [to, from]
+    count: 4
+    items:
+      - {text: Azure Application Gateway, services: [azurerm_application_gateway]}
+      - {text: Azure Application Gateway for Containers, services: [azurerm_application_load_balancer]}
+      - {text: Azure Front Door, services: [azurerm_cdn_frontdoor_profile]}
+      - {text: Azure Content Delivery Network, services: [azurerm_cdn_profile]}
+    stated_by:
+      purpose: [request]
+      because: Checking the web requests that a gateway receives is the only thing a policy does with requests.
+    fix: Associate the policy with the gateway that sits in front of this service.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/web-application-firewall/overview
+        quote: "Azure Web Application Firewall can be deployed with these Microsoft services:"
+        checked: 2026-12-25
+
+outbound_survey:
+  checked: 2026-12-25
+  fix: Associate the policy with the gateway that receives the web requests. To act on what it blocks, use the gateway's logs, or an Azure Monitor alert.
+  covers:
+    requests:
+      found: [waf_policy_association]
+      sources:
+        - url: https://learn.microsoft.com/en-us/azure/web-application-firewall/overview
+          quote: "Azure Web Application Firewall can be deployed with these Microsoft services:"
+          checked: 2026-12-25
+    logs:
+      found: [waf_logs]
+      sources:
+        - url: https://learn.microsoft.com/en-us/azure/web-application-firewall/ag/web-application-firewall-logs
+          quote: You can also use an event hub, a storage account, or a partner solution to save the resource logs.
+          checked: 2026-12-25
+    events:
+      found: [resource_change_events, event_grid_notification]
+      sources:
+        # The firewall and its gateway are not on this list. Azure subscriptions and resource groups are.
+        - url: https://learn.microsoft.com/en-us/azure/event-grid/system-topics
+          quote: The following Azure services support system topics.
+          checked: 2026-12-25
+    notifications:
+      found: [metric_alert, event_grid_notification]
+      sources:
+        - url: https://learn.microsoft.com/en-us/azure/web-application-firewall/ag/application-gateway-waf-metrics
+          quote: Set up alerts on Azure Application Gateway by selecting Monitoring >> Alerts.
+          checked: 2026-12-25
+    backup_export:
+      found: []
+      sources:
+        - url: https://learn.microsoft.com/en-us/azure/web-application-firewall/secure-web-application-firewall
+          quote: Export WAF policies as Azure Resource Manager templates or Bicep and store them in source control.
+          checked: 2026-12-25
+    ml:
+      found: []
+      sources:
+        # Security Copilot reads the firewall's log from the Log Analytics workspace. It is not a service in a design.
+        - url: https://learn.microsoft.com/en-us/azure/web-application-firewall/waf-copilot
+          quote: Azure Web Application Firewall (WAF) integration in Microsoft Security Copilot enables deep investigation of Azure WAF events.
+          checked: 2026-12-25
+
+inbound_survey:
+  checked: 2026-12-25
+  found: [waf_policy_association]
+  sources:
+    - url: https://learn.microsoft.com/en-us/azure/web-application-firewall/ag/policy-overview
+      quote: Web Application Firewall Policies contain all the WAF settings and configurations.
+      checked: 2026-12-25
+    - url: https://learn.microsoft.com/en-us/azure/web-application-firewall/ag/bot-protection-overview
+      quote: The IP addresses are sourced from the Microsoft Threat Intelligence feed.
+      checked: 2026-12-25

@@ -1,7 +1,7 @@
 {
   "schema_version": "1.5.0",
   "version_number": 1,
-  "version_hash": "sha256:e796e497c6081109d9e67af9da507aa9219540d3239710390b9e872feda24742",
+  "version_hash": "sha256:8088d610afaf0637be4dc4971172715825263e37323792e61eda4e4a3e2c88ae",
   "nodes": [
     {
       "id": "aws_vpc.prod",
@@ -10,6 +10,24 @@
       "capability": {},
       "service": {
         "id": "aws_vpc",
+        "settings": [
+          {
+            "key": "enable_dns_hostnames",
+            "value": "true",
+            "provenance": {
+              "kind": "stated",
+              "source": "canvas"
+            }
+          },
+          {
+            "key": "enable_dns_support",
+            "value": "true",
+            "provenance": {
+              "kind": "stated",
+              "source": "canvas"
+            }
+          }
+        ],
         "provenance": {
           "kind": "stated",
           "source": "canvas"
@@ -22,8 +40,6 @@
         "design_flow_log_destination": "aws_s3_bucket.network_logs",
         "design_flow_log_traffic_type": "ALL",
         "design_transit_attachment": "{\"transit_gateway_id\":\"aws_ec2_transit_gateway.hub\",\"subnet_ids\":[\"aws_subnet.prod_transit_a\",\"aws_subnet.prod_transit_b\"],\"route_table\":\"production\"}",
-        "enable_dns_hostnames": "true",
-        "enable_dns_support": "true",
         "network_role": "vpc"
       },
       "provenance": {
@@ -230,6 +246,24 @@
       "capability": {},
       "service": {
         "id": "aws_vpc",
+        "settings": [
+          {
+            "key": "enable_dns_hostnames",
+            "value": "true",
+            "provenance": {
+              "kind": "stated",
+              "source": "canvas"
+            }
+          },
+          {
+            "key": "enable_dns_support",
+            "value": "true",
+            "provenance": {
+              "kind": "stated",
+              "source": "canvas"
+            }
+          }
+        ],
         "provenance": {
           "kind": "stated",
           "source": "canvas"
@@ -242,8 +276,6 @@
         "design_flow_log_destination": "aws_s3_bucket.network_logs",
         "design_flow_log_traffic_type": "ALL",
         "design_transit_attachment": "{\"transit_gateway_id\":\"aws_ec2_transit_gateway.hub\",\"subnet_ids\":[\"aws_subnet.nonprod_transit_a\",\"aws_subnet.nonprod_transit_b\"],\"route_table\":\"nonproduction\"}",
-        "enable_dns_hostnames": "true",
-        "enable_dns_support": "true",
         "network_role": "vpc"
       },
       "provenance": {
@@ -402,6 +434,24 @@
       "capability": {},
       "service": {
         "id": "aws_vpc",
+        "settings": [
+          {
+            "key": "enable_dns_hostnames",
+            "value": "true",
+            "provenance": {
+              "kind": "stated",
+              "source": "canvas"
+            }
+          },
+          {
+            "key": "enable_dns_support",
+            "value": "true",
+            "provenance": {
+              "kind": "stated",
+              "source": "canvas"
+            }
+          }
+        ],
         "provenance": {
           "kind": "stated",
           "source": "canvas"
@@ -414,8 +464,6 @@
         "design_flow_log_destination": "aws_s3_bucket.network_logs",
         "design_flow_log_traffic_type": "ALL",
         "design_transit_attachment": "{\"transit_gateway_id\":\"aws_ec2_transit_gateway.hub\",\"subnet_ids\":[\"aws_subnet.shared_transit_a\",\"aws_subnet.shared_transit_b\"],\"route_table\":\"shared\"}",
-        "enable_dns_hostnames": "true",
-        "enable_dns_support": "true",
         "network_role": "vpc"
       },
       "provenance": {

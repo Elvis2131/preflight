@@ -22,13 +22,28 @@ reasoning).
 
 ## Connections
 
-Drag from a service's output port to another service's input port. A popup at the
-destination names both services and asks for the connection type. Selecting a type
-creates the connection; Escape, Cancel or clicking outside discards it. Pending
-connections never enter the saved architecture document. Click a connection or its
-label to change its type while retaining its ID and endpoints. Drawing the same
-connection again opens its editor instead of adding a duplicate. Editing remains
-available only in Design. Connections use rounded paths and larger hit areas.
+Drag from a service's output port to another service's input port, or choose the other
+service under **Connect to** in Service settings. A card names both services and asks
+what goes from one to the other. The server's suggestions come first, each with its
+reason; the rest is under **More types**. Choosing one draws the connection; Escape,
+Cancel or clicking outside discards it. Pending connections never enter the saved
+design. Nothing is ever refused: a connection without a documented way can be drawn,
+and carries the warning.
+
+Arrows show where data flows. In Draw each arrow shows the server's answer
+(`POST /canvas/derive`): nothing when it makes sense, otherwise "No documented way",
+"Not supported", or a "?" when it could not be checked. When the server does not
+answer, every arrow says so and the line under the canvas offers Retry. That line also
+counts the arrows that need a look; a click goes to the next one.
+
+Click a connection to open its card: why, what it needs, the settings that would change
+the answer, the AWS pages with the date they were read, and the type and purpose. A
+warning can be accepted with a name and a reason, for a design that was tested. It stays
+a warning. A "Not supported" cannot be accepted. Drawing the same connection again opens
+its card instead of adding a duplicate.
+
+The words for every status are in `src/connectionWords.ts`. The browser never works out
+an answer.
 
 ## Service view and attributes
 
@@ -36,6 +51,10 @@ Templates open in a service view that arranges the main services along their tra
 paths. Network and access resources remain in the design and are configured from the
 selected service's **Service settings** panel. **Arrange** restores the service-flow
 layout. The expanded Infrastructure view and its toggle have been removed.
+
+A template marked **partly checkable** has connections Preflight cannot fully check yet.
+The server works that out by testing the design as it ships; **About this template** says
+how many.
 
 Select an EC2 or container service to assign an IAM role, security groups and subnets.
 Choose an existing resource or use **+ New** to create and assign one. Click an assigned
@@ -45,7 +64,7 @@ cache services keep their subnet-group relationships. Shared-resource edits appl
 every attached service; unassigning a resource retains it for other services.
 
 Selecting a service focuses its settings and closes the Workload panel. **Workload**
-reopens workload requirements and capacity without losing their values. Moving cards
+reopens the targets, traffic paths and capacities without losing their values. Moving cards
 in service view changes only layout, leaving subnet membership intact. Resources
 explicitly dragged from the library remain visible, including configuration resources.
 
@@ -73,12 +92,12 @@ blocking and restoring a journey by changing a security group rule.
 - **`src/GoldenNode.tsx`** — one custom node component for every golden type
   (deliberately one, not eleven — a per-type component list would just move
   CLAUDE.md's own "giant service conditional" anti-pattern into the canvas).
-- **`src/App.tsx`** — the palette (drag source), the canvas (drop target + edge
-  drawing with an explicit edge-type selector), a live `CanvasDocument` JSON preview
-  panel, and (PC-88) click-a-node-to-select + "Kill selected node".
+- **`src/App.tsx`** — the palette (drag source), the canvas (drop target and arrows,
+  whose type is chosen on the connection card), the three steps, **More**, **View JSON**
+  (the live `CanvasDocument`), and (PC-88) click-a-node-to-select + "Kill selected service".
 - **`src/api.ts`** — the ONLY place this app calls assessd's HTTP routes (PC-88): thin
-  `fetch` wrappers around `POST /sessions/{id}/canvas` (PC-86) and `POST /simulate`
-  (PC-82/PC-88's `node_loss` fault) — no fault logic of its own, matching this
+  `fetch` wrappers around routes such as `POST /sessions/{id}/test`, `POST /canvas/derive`
+  and `POST /simulate` — no fault logic of its own, matching this
   project's "MCP tools and HTTP routes must call identical underlying functions"
   discipline extended to this second client.
 
@@ -94,13 +113,10 @@ UI-only fields). Screenshots taken and inspected, not just the JSON. The driver 
 itself was scratch-only and not committed — the unit tests in `serialize.test.ts` are
 what's kept.
 
-## Explicitly out of scope for this ticket
+## Not there
 
-- **No node-level capability form.** Nodes carry an empty `capability: {}` — a later
-  capability-editing ticket owns giving these real, typed, per-node-type structure.
-  (PC-87 gave the WORKLOAD its own form; per-node capability is still unaddressed.)
-- **No persistence.** Refreshing the page loses the canvas — this is a shell, not a
-  saved-document product yet.
+- **No persistence.** Refreshing the page loses the canvas. **View JSON** shows the
+  document, and the server keeps the versions of a session.
 
 ## Backend wiring (PC-86)
 
@@ -111,87 +127,115 @@ contract (`contracts/canvas.schema.json`), consumed server-side by
 already uses. Live-verified end to end: a real browser-captured `CanvasDocument`
 (`contracts/samples/canvas.sample.json`) posted via curl against a running `assessd`
 produced real findings honestly reflecting the canvas's entered/missing capability
-data. This app itself still makes no HTTP calls of its own — PC-86 only proves the
-server-side half is ready for a future ticket to wire the "Assess" button up to it.
+data. **Test design** posts the same document to `POST /sessions/{id}/test`, which runs
+the same pipeline.
 
-## NFR form (PC-87)
+## The Workload drawer (PC-87)
 
-`src/WorkloadForm.tsx` + `src/workloadTypes.ts` — a form over the exact
-`workload.schema.json` shape (`core.Workload`), not a new or looser schema: same
-`name`/`criticality`/`data_classification`/`regions`/`compliance_profiles`/
-`requirements`/`capacity` fields, same semantics. Two things this ticket's own
-Conversation named as easy to get wrong, both handled explicitly:
+A form over the exact `workload.schema.json` shape (`core.Workload`), not a new or looser schema. Only a name and a
+region are needed. Everything else may stay blank, and the server then says what it could not check.
 
-- **A blank capacity field is `capacity_unknown`, never zero.** `buildWorkload`
-  (`WorkloadForm.tsx`) drops a capacity row from the output map entirely when its
-  value is left blank — it never becomes a `0` entry. Unit-tested and
-  negative-controlled (`WorkloadForm.test.ts`: temporarily made a blank value coerce
-  to `0`, confirmed the test caught it, restored). Verified live too: filling in the
-  form with `app_node_rps` left blank, killing a node, and reading back `/simulate`'s
-  own real `capacity` field showed `capacity_unknown: "app_node_rps" was not
-  declared...` — not just a form-side check.
-- **Hard vs. preference requirements are visually and functionally distinct**, not a
-  dropdown: separate red/blue panels, and `rank` only ever appears (and is only ever
-  sent) for a preference requirement — a hard requirement can never carry a `rank`
-  key at all, matching `core.Requirement`'s own `excluded_if` tag.
+| Tab | What it holds |
+|---|---|
+| Targets | Name, regions, business importance. Checked by the test: data loss (RPO) and monthly budget, each with "If missed: Fail the design / Just tell me" (`hard` / `preference`). Recorded, not checked yet: recovery time and availability. Any other declared requirement is listed with Remove. Compliance frameworks and data classification change no result, and the form says so |
+| Traffic and capacity | Traffic paths (journeys), picked on the drawing or chosen from a list, and what each service can handle. The same capacity field is in the service's settings |
+
+- **A blank number is left out, never sent as 0.** `buildWorkload` (`workloadModel.ts`) is the only way from the form to
+  a workload. No capacity means "unknown" to the server.
+- **An unfinished path stays on the screen and is not sent.** Its card says "Not used yet: needs a port".
+  `pathGaps` decides both, so the card and what is sent cannot differ.
+- **Nothing declared is lost.** Fields the form does not show, such as ranks, service times, a declared fallback or a
+  permission check, travel with the loaded workload and are sent back unchanged. The read-only ones are listed.
+  `workloadModel.test.ts` checks this field by field for every template, the golden workload and the contract sample.
+- **A capacity belongs to one service** (`node_capacity_rps`) and is deleted with it. A value a loaded workload sets for
+  a whole type is shown as "For every database". A service's own value wins, and its row says so.
+- **A path's id is made once and never typed.** A path with no name of its own is named after its two ends.
+
+`WorkloadForm.tsx` holds the tabs, `WorkloadTargets.tsx` and `WorkloadTraffic.tsx` their content, and
+`useWorkloadPanel.ts` the state App uses. `awsRegions.ts` is copied from the AWS regions page; any other region can be
+typed. Browser coverage: `e2e/37-workload-form.mjs`.
 
 The server's own `AssessCanvasRequest` gained a `workload` field (an inline
 `core.Workload`, alongside the existing `workload_path`) since a browser form has no
 way to hand the server a server-filesystem path — validated with the identical
 `Workload.Validate()` call the file-based path already used (`server/canvas.go`).
 
+## Draw, Test, See what breaks
+
+The work has three steps, with the same names in the toolbar, the navigation and the buttons.
+
+**Test design** is one click. The server checks every connection, every path through the drawing and the traffic
+the workload describes (`POST /sessions/{id}/test`), and then works out the load of the same version
+(`POST /sessions/{id}/simulate` with no fault). The page opens **Test** with the answers beside the drawing. The button
+is then **Test again**. An empty canvas cannot be tested, and the button says why.
+
+The results read from top to bottom: a headline; how many connections have each answer (a click filters); the
+connections, worst first; the paths; the traffic the workload describes, with its load; arrows that are not traffic;
+services that nothing connects to. The server gives two answers for a connection, shown apart: "Does it make
+sense?" and "Is the network open?". A test opens the worst one, with what to do, the setting or the
+port that would settle it, and the AWS pages it rests on. A port you state is added to Workload as a traffic path, and
+the design is tested again. **Open connection** goes to the arrow's own card.
+
+The words are always the same, on the arrows and in the results (`connectionWords.ts`): Works, Blocked, No documented
+way, Not supported, Couldn't check, "Makes sense. Network not checked", Not traffic. An answer that is missing, that
+failed or that this page does not know reads as "Couldn't check". An arrow the server did not mention reads "Not part
+of the test". When the load cannot be worked out, the connections stay and the load says so.
+
+Editing the design hides the answers and says "Design changed. Test again." Testing the same design again keeps its
+version.
+
 ## Follow traffic
 
-Click **Follow traffic** in Design to assess the current architecture and replay a
-declared journey on the canvas. In Simulate or Failure Lab it replays the current
-assessment, including faults. Pick a journey, play/pause, change playback speed,
-replay, or use **Next hop** and the numbered steps. The viewport focuses on the chosen
-path; **Focus path** restores it after panning or zooming. Internet entry points are visible;
-packets follow arrows from source to destination and the current services carry hop
-badges. Parallel branches play together. A rejected hop has a stationary stop marker
-and the backend's reason. A hop the backend could not decide has a grey question mark
-and reads "Could not check", never "stopped" or "does not flow"; it never receives a packet.
-When the replay ends, the server's answer for the whole journey is shown next to it, because a journey can
-stay undecided even when every hop it lists is allowed.
+**Follow** on a path plays it on the canvas, with the server's steps. In See what breaks it plays the path under the
+fault. Play or pause, change the speed, replay, or use **Next step** and the numbered steps. The view moves to the
+chosen path; **Focus path** brings it back. Packets follow arrows from source to destination, and
+parallel branches play together. A step that is not let through has a stop marker and the server's reason. A step the
+server could not decide has a grey question mark and reads "Couldn't check", never "stopped"; it never receives a packet.
+When the replay ends, the server's answer for the whole path is shown next to it, because a path can stay undecided
+even when every step it lists is allowed.
 
-Traffic checks project `/simulate`'s returned `Hops`/`GroupIndex`/`Allowed` fields.
-It computes no reachability, capacity, security decision or latency. Display-only
-entry cards and hop edges never enter the authored document or assessment input.
-Changing the design or workload invalidates the old replay. Reduced-motion users
-can step through the same results without moving packets. Playback speed is visual
-pacing, not network timing.
+The replay shows `/simulate`'s returned `Hops`/`GroupIndex`/`Allowed` fields. It works out no reachability, capacity,
+security decision or latency. Entry cards and the replay's own arrows never enter the design. Changing the design or
+the workload ends the replay. With reduced motion you step through the same results without moving packets. The speed is
+visual, not network timing.
 
 The simple and enterprise network templates show Internet clients connected to Route 53
 for DNS, then separately to the ALB for HTTPS. Saved `design_dns_client` / `design_alias`
 values describe this lookup. The blue DNS replay step illustrates declared architecture
 and explicitly says DNS resolution is unassessed; it never creates an `Allowed` result
 or sends HTTPS through Route 53. The client and DNS connection also remain visible in
-Design, using the declared internet origin without adding a resource to the backend graph.
+Draw, using the declared internet origin without adding a resource to the backend graph.
 The following traffic checks use the declared per-hop ports and stop at the current
 backend's modelling limits.
 Existing single-hop checks remain individually selectable.
 **Ports along this journey** in Workload preserves the template's per-hop ports and
 lets you edit them, with a blank field using the journey's declared default port.
 
-**Trace a flow.** The toolbar's *Trace a flow* lets you pick where traffic starts (a service, or Internet
+**Check one path.** In Test, *Check one path* lets you pick where traffic starts (a service, or Internet
 clients) and where it should end, with no journey declared first. The server finds the connections the
 design draws between the two (`POST /sessions/{id}/flow/paths`: `routes_to` and `reads/writes` between
 services, in their direction, never subnets, security groups, identity or replication) and, for the path
 you choose, gives the same per-hop verdict a declared journey gets (`POST /sessions/{id}/flow/check`,
-`core.ComputeJourneyFlow`), which then plays in the traffic replay. Nothing is saved to the workload.
+`core.ComputeJourneyFlow`), which then plays in the traffic replay. Each step
+has both answers; the steps after the one it stopped at are listed as not checked. Nothing is saved to the workload.
 Rules: the browser never searches or decides; a path the design does not draw is refused; with no
-connection it says so instead of inventing one; **ports are never assumed** — you type them, and a port a
-declared journey already uses for that destination is pre-filled and labelled with its source; the
+connection it says so instead of inventing one, and when the drawing leads there only through parts of the network,
+such as a subnet, it names them; a port is yours to state. One that a declared
+journey already uses for that destination is pre-filled and labelled with the journey; otherwise the provider's
+documented default is pre-filled when there is exactly one, labelled as a default with a link to its source, and
+the answer repeats that nobody stated it; without either you are asked for it. When the design draws more paths than
+the five that are listed, the panel says so; the
 Internet can start a flow only through a DNS record or load balancer nothing else routes to. A DNS record on
-the path is a name lookup, not a hop, so it takes no port and no security group.
+the path is a name lookup, not a hop, so it takes no port and no security group. A hop the
+provider delivers itself, or a call to a service's own API, needs no port either, and the panel says why.
 
-**Baseline first (PC-161).** A simulation result opens with "Does traffic flow before the fault?", the
-server's own answer for each declared journey: flowed before and after, never carried traffic even
-before the fault (with the hop and the reason), broken by the fault, running on a fallback, or could not
-be checked. A journey that was already blocked is never reported as having survived, and the headline
-reads "No survival verdict: the design was already broken before the fault". With no journey declared the
-panel says traffic flow was not checked. In the Failure Lab and the report, a scenario lists such journeys
-separately from the ones the fault broke. "Could not be checked" (an unreadable or unmodelled input) is
+**Before the fault first (PC-161).** What a fault does opens with "Does traffic flow before the fault?", the
+server's own answer for each described traffic path: it got through before and after, never carried traffic even
+before the fault (with the step and the reason), broken by the fault, running on a fallback, or could not
+be checked. A path that was already blocked is never reported as having survived, and the headline
+reads "No survival verdict: the design was already broken before the fault". With no path described the
+panel says traffic was not checked. In See what breaks and the report, a scenario lists such paths
+separately from the ones the fault broke. "Couldn't check" (an unreadable or unmodelled input) is
 different from "blocked" (a real deny); the canvas shows what the server says and decides neither.
 
 After a fault, the headline is the server's `traffic` answer: what the fault did to the declared journeys.
@@ -202,27 +246,27 @@ checked. A field an older server does not send reads as "not reported", never as
 list reads "None" only when the server could work the structure out ("Not known" otherwise). A journey the
 fault does break is still named when the answer for the design as a whole cannot be given.
 
-The Failure Lab can lose one availability zone (`zone_loss`). It offers the zones the design's subnets state;
+See what breaks can lose one availability zone (`zone_loss`). It offers the zones the design's subnets state;
 a design whose subnets state none has nothing to pick, and the form says so. How much capacity the other
 zones have left is never claimed.
 
-A run with no fault has nothing to survive, so it only answers "Does traffic flow?": no survival verdict,
-cascade or "before the fault" text.
+The no-fault run is part of Test design. It has nothing to survive, so it gives no survival verdict, cascade or
+"before the fault" text.
 
 Missing capacity is shown as unset, with **Set capacity** opening Workload; instance counts never substitute
-for tested throughput. The Journey panel also lists components whose capacity is unknown, with the traffic
+for tested throughput. The results also list components whose capacity is unknown, with the traffic
 arriving at them and the server's reason. When none of the arriving traffic is certain it shows no rate. When no
-load could be worked out at all, it says why for each journey (no peak rate declared, or where its traffic stops).
+load could be worked out at all, it says why for each path (no peak rate declared, or where its traffic stops).
 
 **Peak rates add up.** Where two journeys share a component, both peak rates are counted there. Give a journey a
 peak rate of 0 when its traffic is already counted in another journey (a sub-path declared only to check its own
-ports). The Workload form and the Journey panel both say so.
+ports). The Workload form says so.
 
 Results name components as the drawing does. **Details** keeps the ids, the name of the check that decided
 (`Step` on a hop) and the server's own values and reasons.
 
 A result belongs to the design it was run on. Editing the design or workload replaces it with "Design changed.
-Test again." (simulation, traced flow, scenario results) and removes the fault marks from the canvas; undoing
+Test again." (test, checked path, fault and scenario results) and removes the fault marks from the canvas; undoing
 the edit brings it back. A saved scenario's result also belongs to the faults it was run with: saving the scenario
 again with other faults, or deleting it, replaces the result with a sentence that says so. Loading a template or clearing the design drops every earlier result, and any answer
 still on its way for the design it replaced.
@@ -266,7 +310,7 @@ Unit-tested and negative-controlled (`api.test.ts`).
 
 ## Kill-node simulation (PC-88)
 
-Clicking a node selects it; "Kill selected node" re-assesses the current canvas
+Clicking a node selects it; "Kill selected service" re-assesses the current canvas
 (`POST /sessions/{id}/canvas`) to get a fresh version, then calls `POST /simulate`
 with `{type: "node_loss", target: <clicked node's id>}` — a fault type added to
 `core.Simulate` specifically for this ticket (region_loss's whole-graph semantics
@@ -276,8 +320,7 @@ as returned — killed node in red, `severed_paths` nodes greyed with a dashed b
 any other `cascade` member (unreachable but not itself a stateful target) in a lighter
 grey — never reinterpreted or summarised differently for the canvas.
 
-Requires assessd running locally (`go run ./cmd/assessd` from the repo root, so
-`workload_path` — defaulting to `golden/workload.yaml` in the toolbar — resolves) on
+Requires assessd running locally (`go run ./cmd/assessd` from the repo root) on
 its default port 8080; `server.WithCORS` (added for this ticket) is what lets the
 Vite dev origin call it directly from the browser.
 
@@ -303,4 +346,4 @@ Requires a working Node.js — if your system `node`/`npm` are broken (a common 
 a Homebrew library version mismatch), point PATH at a working install explicitly
 rather than assuming the default resolves correctly.
 
-In Design, **Clear design** clears all services and connections, resets the template workload, and removes assessment results. Selecting a sample over an existing design opens an in-app confirmation naming the sample and explaining what will be replaced. **Keep current design** or Escape cancels; **Switch sample** loads it. An empty canvas loads a sample directly.
+In Draw, **More**, **Clear design** clears all services and connections, resets the template workload, and removes assessment results. Selecting a sample over an existing design opens an in-app confirmation naming the sample and explaining what will be replaced. **Keep current design** or Escape cancels; **Switch sample** loads it. An empty canvas loads a sample directly.

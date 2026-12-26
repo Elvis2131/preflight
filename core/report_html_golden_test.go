@@ -15,13 +15,14 @@ func buildGoldenReportForHTML(t *testing.T, sessionID string) core.Report {
 	t.Helper()
 	ir := realGoldenIR(t)
 	workload := loadGoldenWorkload(t)
-	findings := append(core.BuildFindings(ir, workload), core.LoadFindingsFor(ir, workload)...)
+	cat := realServices(t)
+	findings := goldenReportFindings(t, ir, cat, workload)
 	scorecard := core.BuildScorecard(findings, 1)
 
 	// The same fixed placeholder diagram the generator embeds (see goldenReportGraphPlaceholder).
 	svg := goldenReportGraphSVG(t, ir)
 
-	return core.BuildReport(sessionID, 1, svg, ir, workload, findings, scorecard, nil, core.PriceTable{}, nil)
+	return core.BuildReport(sessionID, 1, svg, ir, cat, workload, findings, scorecard, nil, core.PriceTable{}, nil)
 }
 
 func TestGoldenReportHTML_ByteIdentical(t *testing.T) {

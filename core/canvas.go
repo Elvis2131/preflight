@@ -59,7 +59,7 @@ type CanvasNode struct {
 
 	// ServiceSettings are design facts that change what the service can connect to. A blank value means not
 	// stated. A load balancer's type is stated once, in Sizing["load_balancer_type"], which ingest reads here too.
-	ServiceSettings map[string]string `json:"service_settings,omitempty" jsonschema:"description=Design facts that change what this service can connect to: engine (a database) or deployment (a cache: node_based or serverless) or vpc_attached (a function: true or false). Blank or absent means not stated. State a load balancer's type in sizing.load_balancer_type instead; it is read as this setting and wins over a value given here. Needs a service_id."`
+	ServiceSettings map[string]string `json:"service_settings,omitempty" jsonschema:"description=Design facts that change what this service can connect to: engine (a database or a cache or a message broker) or deployment (a cache: node_based or serverless) or client_authentication (a Kafka cluster: iam or scram or tls or plaintext) or vpc_attached (a function or an OpenSearch domain: true or false). A private endpoint (aws_vpc_endpoint) states here what it is for: service_name and vpc_endpoint_type and private_dns_enabled. A VPC (aws_vpc) states here whether names in it can lead to an endpoint: enable_dns_hostnames and enable_dns_support (true or false). Blank or absent means not stated. State a load balancer's type in sizing.load_balancer_type instead; it is read as this setting and wins over a value given here. Needs a service_id."`
 
 	// SecurityGroupRules is PC-137's own addition: real, structured Security Group
 	// rules the architect authored on this node — mirrors ingest/securitygroups.go's

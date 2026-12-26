@@ -81,9 +81,9 @@
 - from: aws_s3_bucket
   to: aws_dynamodb_table
   purpose: event
-  want: not_supported
-  url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/notification-how-to-event-types-and-destinations.html
-  why: A table is not a destination for bucket events, and it is not on the list of targets for a rule either.
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+  why: S3 sends its events to EventBridge, and a subscriber on a Custom Event Bus can write an item to a table for each.
 - from: aws_ecr_repository
   to: aws_sqs_queue
   purpose: event
@@ -207,6 +207,36 @@
   never: [no_documented_path, not_supported]
   url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Appendix.PostgreSQL.CommonDBATasks.Extensions.foreign-data-wrappers.html
   why: PostgreSQL can query another PostgreSQL server, and nobody has checked whether Aurora DSQL is one of them. No warning.
+
+# A load balancer. An arrow without a purpose is the requests it forwards. EventBridge passes on records of calls that
+# change it, and those count only when the arrow says "events".
+- from: aws_lb
+  with: {load_balancer_type: application}
+  to: aws_sqs_queue
+  want: no_documented_path
+  url: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html
+  why: A queue is not one of the target types, so a load balancer cannot forward requests to it.
+- from: aws_lb
+  with: {load_balancer_type: application}
+  to: aws_sqs_queue
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-elasticloadbalancing.html
+  why: Load balancer events reach EventBridge through CloudTrail, and a rule can send them to a queue.
+- from: aws_lb
+  with: {load_balancer_type: network}
+  to: aws_lambda_function
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-elasticloadbalancing.html
+  why: The function cannot be a target of a Network Load Balancer, but a rule can call it with the events about one.
+- from: aws_lb
+  with: {load_balancer_type: network}
+  to: aws_lambda_function
+  purpose: request
+  want: not_supported
+  url: https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-target-groups.html
+  why: The events do not change what AWS says about requests.
 
 # Warnings that are right, with the page that was read again for them.
 - from: aws_s3_bucket

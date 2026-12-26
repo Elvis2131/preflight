@@ -9,6 +9,7 @@ import (
 	"preflight/core"
 	"preflight/ingest"
 	awsprovider "preflight/providers/aws"
+	"preflight/tests/openservices"
 )
 
 func TestSimulate_RegionLoss_AgainstGoldenAWSBundle(t *testing.T) {
@@ -30,7 +31,7 @@ func TestSimulate_RegionLoss_AgainstGoldenAWSBundle(t *testing.T) {
 	}
 
 	prov := core.NewProvenance(core.KindDerived, "test:simulate-region-loss")
-	resp := core.Simulate(result.IR, workload, []core.Fault{{Type: "region_loss", Target: "eu-west-1"}}, prov)
+	resp := openservices.Simulate(result.IR, workload, []core.Fault{{Type: "region_loss", Target: "eu-west-1"}}, prov)
 
 	// Hand-verified: golden/aws declares exactly one region and has no cross-region
 	// failover for anything — a real region_loss must be a total outage, not a
@@ -116,7 +117,7 @@ func TestSimulate_NodeLoss_AgainstGoldenAWSBundle_KillsOnlyThatNode(t *testing.T
 	}
 
 	prov := core.NewProvenance(core.KindDerived, "test:simulate-node-loss")
-	resp := core.Simulate(result.IR, workload, []core.Fault{{Type: "node_loss", Target: cacheID}}, prov)
+	resp := openservices.Simulate(result.IR, workload, []core.Fault{{Type: "node_loss", Target: cacheID}}, prov)
 
 	// golden/aws is Terraform: it declares no traffic connection, so whether RDS and SQS are still in use
 	// after the cache is gone is not something the graph can answer. This used to read "degraded", which
@@ -154,7 +155,7 @@ func TestSimulate_NonRegionLossFault_AgainstGoldenAWSBundle_IsNotAssessable(t *t
 	}
 
 	prov := core.NewProvenance(core.KindDerived, "test:simulate-unimplemented-fault")
-	resp := core.Simulate(result.IR, workload, []core.Fault{{Type: "az_loss", Target: "eu-west-1a"}}, prov)
+	resp := openservices.Simulate(result.IR, workload, []core.Fault{{Type: "az_loss", Target: "eu-west-1a"}}, prov)
 
 	if resp.Verdict.State != core.AssessmentStateNotAssessable {
 		t.Errorf("Verdict.State = %q, want not_assessable — az_loss is not implemented in this version (PC-82's own stated scope)", resp.Verdict.State)

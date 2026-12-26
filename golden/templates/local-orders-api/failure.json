@@ -39,8 +39,8 @@
     }
   },
   "traffic": {
-    "state": "not_assessable",
-    "reason": "the declared journeys cannot be judged as a whole: whether journey \"checkout\" flowed before the fault could not be decided (Could not be checked at aws_lambda_function.api: the network traffic of aws_lambda_function.api is not modelled); whether journey \"order_record\" flowed before the fault could not be decided (Could not be checked at aws_lambda_function.api: the network traffic of aws_lambda_function.api is not modelled)",
+    "state": "assessed",
+    "value": "all_journeys_broken",
     "provenance": {
       "kind": "derived",
       "source": "template-fixture"
@@ -53,10 +53,77 @@
       "Hops": [
         {
           "From": "internet",
+          "To": "aws_lb.orders",
+          "Allowed": true,
+          "Reason": "Allowed: internet -\u003e aws_lb.orders:443/tcp reaches its destination.",
+          "GroupIndex": 2,
+          "Network": "open",
+          "NetworkReason": "the routes, network ACLs and security groups in the design let it through"
+        },
+        {
+          "From": "aws_lb.orders",
           "To": "aws_lambda_function.api",
           "Allowed": false,
           "Reason": "Blocked at aws_lambda_function.api: it is lost in this fault",
-          "GroupIndex": 2
+          "GroupIndex": 3,
+          "Connection": {
+            "verdict": "possible",
+            "reason": "The load balancer calls the function for each web request.",
+            "conditions": [
+              "Register the function in a target group of type lambda and allow the load balancer to invoke it.",
+              "The function and the target group must be in the same account and Region."
+            ],
+            "evidence": [
+              {
+                "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/lambda-functions.html",
+                "quote": "The load balancer invokes the Lambda function directly instead of using a network connection.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html",
+                "quote": "When the load balancer receives a request for the Lambda function, it invokes the Lambda function.",
+                "checked": "2026-12-25"
+              }
+            ],
+            "purposes": [
+              "request"
+            ],
+            "opener": "service_side",
+            "ways": [
+              {
+                "mechanism": "application_lambda_target",
+                "summary": "The load balancer calls the function for each web request.",
+                "purposes": [
+                  "request"
+                ],
+                "opener": "service_side",
+                "sender": "service",
+                "conditions": [
+                  "Register the function in a target group of type lambda and allow the load balancer to invoke it.",
+                  "The function and the target group must be in the same account and Region."
+                ],
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/lambda-functions.html",
+                    "quote": "The load balancer invokes the Lambda function directly instead of using a network connection.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html",
+                    "quote": "When the load balancer receives a request for the Lambda function, it invokes the Lambda function.",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              }
+            ],
+            "hint": "This arrow can also stand for events: An EventBridge rule passes records of calls that change the load balancer to the target. Set the purpose of the connection to events if you mean that.",
+            "provenance": {
+              "kind": "derived",
+              "source": "connection_check:aws_lb-\u003eaws_lambda_function"
+            }
+          },
+          "Network": "not_reached",
+          "NetworkReason": "not checked, because aws_lambda_function.api is lost in this fault"
         }
       ],
       "ReachedByGroup": [
@@ -65,6 +132,9 @@
         ],
         [
           "aws_route53_record.orders"
+        ],
+        [
+          "aws_lb.orders"
         ],
         []
       ],
@@ -77,10 +147,77 @@
       "Hops": [
         {
           "From": "internet",
+          "To": "aws_lb.orders",
+          "Allowed": true,
+          "Reason": "Allowed: internet -\u003e aws_lb.orders:443/tcp reaches its destination.",
+          "GroupIndex": 2,
+          "Network": "open",
+          "NetworkReason": "the routes, network ACLs and security groups in the design let it through"
+        },
+        {
+          "From": "aws_lb.orders",
           "To": "aws_lambda_function.api",
           "Allowed": false,
           "Reason": "Blocked at aws_lambda_function.api: it is lost in this fault",
-          "GroupIndex": 2
+          "GroupIndex": 3,
+          "Connection": {
+            "verdict": "possible",
+            "reason": "The load balancer calls the function for each web request.",
+            "conditions": [
+              "Register the function in a target group of type lambda and allow the load balancer to invoke it.",
+              "The function and the target group must be in the same account and Region."
+            ],
+            "evidence": [
+              {
+                "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/lambda-functions.html",
+                "quote": "The load balancer invokes the Lambda function directly instead of using a network connection.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html",
+                "quote": "When the load balancer receives a request for the Lambda function, it invokes the Lambda function.",
+                "checked": "2026-12-25"
+              }
+            ],
+            "purposes": [
+              "request"
+            ],
+            "opener": "service_side",
+            "ways": [
+              {
+                "mechanism": "application_lambda_target",
+                "summary": "The load balancer calls the function for each web request.",
+                "purposes": [
+                  "request"
+                ],
+                "opener": "service_side",
+                "sender": "service",
+                "conditions": [
+                  "Register the function in a target group of type lambda and allow the load balancer to invoke it.",
+                  "The function and the target group must be in the same account and Region."
+                ],
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/lambda-functions.html",
+                    "quote": "The load balancer invokes the Lambda function directly instead of using a network connection.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html",
+                    "quote": "When the load balancer receives a request for the Lambda function, it invokes the Lambda function.",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              }
+            ],
+            "hint": "This arrow can also stand for events: An EventBridge rule passes records of calls that change the load balancer to the target. Set the purpose of the connection to events if you mean that.",
+            "provenance": {
+              "kind": "derived",
+              "source": "connection_check:aws_lb-\u003eaws_lambda_function"
+            }
+          },
+          "Network": "not_reached",
+          "NetworkReason": "not checked, because aws_lambda_function.api is lost in this fault"
         }
       ],
       "ReachedByGroup": [
@@ -89,6 +226,9 @@
         ],
         [
           "aws_route53_record.orders"
+        ],
+        [
+          "aws_lb.orders"
         ],
         []
       ],
@@ -123,8 +263,8 @@
   ],
   "baseline": {
     "summary": {
-      "state": "not_assessable",
-      "reason": "whether every declared journey flows without a fault is not known: journey \"checkout\" (Could not be checked at aws_lambda_function.api: the network traffic of aws_lambda_function.api is not modelled); journey \"order_record\" (Could not be checked at aws_lambda_function.api: the network traffic of aws_lambda_function.api is not modelled)",
+      "state": "assessed",
+      "value": "all_declared_journeys_flow",
       "provenance": {
         "kind": "derived",
         "source": "template-fixture"
@@ -133,15 +273,15 @@
     "journeys": [
       {
         "journey_id": "checkout",
-        "status": "not_assessable",
-        "baseline_blocked_at": "aws_lambda_function.api",
-        "baseline_reason": "Could not be checked at aws_lambda_function.api: the network traffic of aws_lambda_function.api is not modelled"
+        "status": "broken_by_fault",
+        "after_fault_blocked_at": "aws_lambda_function.api",
+        "after_fault_reason": "Blocked at aws_lambda_function.api: it is lost in this fault"
       },
       {
         "journey_id": "order_record",
-        "status": "not_assessable",
-        "baseline_blocked_at": "aws_lambda_function.api",
-        "baseline_reason": "Could not be checked at aws_lambda_function.api: the network traffic of aws_lambda_function.api is not modelled"
+        "status": "broken_by_fault",
+        "after_fault_blocked_at": "aws_lambda_function.api",
+        "after_fault_reason": "Blocked at aws_lambda_function.api: it is lost in this fault"
       }
     ]
   }

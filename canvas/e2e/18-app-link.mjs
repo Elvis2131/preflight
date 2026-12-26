@@ -1,4 +1,4 @@
-import { open, check, done } from "./lib.mjs";
+import { open, check, done, tool } from "./lib.mjs";
 
 // PC-168 UI half: linking a compute/container box to a Dockerfile (UI-side only; the
 // canvas contract does not carry the link yet, so the document must stay unchanged).
@@ -16,7 +16,7 @@ check("an unlinked box says 'No app attached' and is not an error", (await node.
 await node.click();
 const panel = page.getByTestId("app-link-panel");
 check("the inspector offers the app-code panel", await panel.isVisible());
-await page.getByTestId("canvas-json-toggle").click();
+await tool(page, "canvas-json-toggle");
 const before = await page.locator("pre").innerText();
 
 await panel.getByRole("button", { name: "Link GitHub repo" }).click();

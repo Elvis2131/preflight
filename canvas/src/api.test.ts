@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { APIError, describeSimError } from "./api";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import { APIError, deriveCanvas, describeSimError } from "./api";
 
 // PC-95's own acceptance criterion, verbatim: "Canvas UI updated to branch on the new
 // structured signal for at least one case (e.g. session-not-found), as proof it's
@@ -35,5 +35,25 @@ describe("describeSimError", () => {
 
   it("stringifies a non-Error thrown value", () => {
     expect(describeSimError("just a string")).toBe("just a string");
+  });
+});
+
+describe("deriveCanvas", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const doc = { nodes: [], edges: [] };
+  const sent = async (...ask: Parameters<typeof deriveCanvas> extends [unknown, ...infer Rest] ? Rest : never) => {
+    const fetched = vi.fn(async (_url: string, _init: RequestInit) => new Response(JSON.stringify({ subnets: [], connections: [] })));
+    vi.stubGlobal("fetch", fetched);
+    await deriveCanvas(doc, ...ask);
+    return JSON.parse(String(fetched.mock.calls[0][1].body));
+  };
+
+  it("sends the drawing alone unless something is asked about it", async () => {
+    expect(await sent()).toEqual({ canvas: doc });
+  });
+
+  it("can ask what an arrow about to be drawn could mean, and which warnings this session accepted", async () => {
+    expect(await sent({ sessionID: "s", candidate: { from: "db", to: "table" } }))
+      .toEqual({ canvas: doc, session_id: "s", candidate: { from: "db", to: "table" } });
   });
 });

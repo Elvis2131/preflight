@@ -10,11 +10,11 @@ import (
 	"math"
 	"testing"
 
-	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 func TestGoldenWorkload_ComponentLoad_HandVerified(t *testing.T) {
-	loads := core.ComputeComponentLoad(realGoldenIR(t), loadGoldenWorkload(t), nil)
+	loads := openservices.ComputeComponentLoad(realGoldenIR(t), loadGoldenWorkload(t), nil)
 	want := map[string]struct{ capacity, utilization float64 }{
 		"aws_lb.payments":          {2000, 0.4},
 		"aws_eks_cluster.payments": {500, 1.6},

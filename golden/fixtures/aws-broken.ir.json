@@ -1,7 +1,7 @@
 {
   "schema_version": "1.5.0",
   "version_number": 1,
-  "version_hash": "sha256:92d67bfae7239b9f77606014ba2b5a5f3f57144c66763a041828ce98ccb73306",
+  "version_hash": "sha256:5df4a0797f2bd8827af03601c86a0e5e028f79e73c2d5d36215ffd7aba1833e8",
   "nodes": [
     {
       "id": "aws_db_instance.payments",
@@ -184,6 +184,14 @@
               "kind": "derived",
               "source": "golden/aws-broken/cache.tf:16:aws_elasticache_replication_group.payments",
               "reason": "Terraform AWS provider docs, aws_elasticache_replication_group: \"node_type - (Optional) Instance class to be used.\"; a serverless cache is a separate resource, aws_elasticache_serverless_cache. Amazon ElastiCache User Guide: \"Amazon ElastiCache has two deployment options: serverless and node-based clusters.\" docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.deployment.html (fetched 2026-12-25)."
+            }
+          },
+          {
+            "key": "engine",
+            "value": "redis",
+            "provenance": {
+              "kind": "stated",
+              "source": "golden/aws-broken/cache.tf:16:aws_elasticache_replication_group.payments"
             }
           }
         ],

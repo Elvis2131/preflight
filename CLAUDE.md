@@ -68,7 +68,7 @@ An engine that:
 4. Adds LLM narrative *annotation* on top of the deterministic result — never in place of it.
 5. Versions every assessment and computes an Assurance Delta between iterations, so an architect or an agent can self-correct.
 6. Validates its own predictions empirically, at the cheapest rung that answers the question (§13).
-7. Checks whether two connected services can talk to each other at all, from cited provider documentation (ADR-009/010; built, not yet used by traces or assessments). Missing evidence is `not_assessable`, never a refusal.
+7. Checks whether two connected services can talk to each other at all, from cited provider documentation (ADR-009/010). Assessments, drawings, traces, simulations and reports all give the same answer. Missing evidence is `not_assessable`, never a refusal.
 8. Reports on traffic flow, cost, and a shareable per-version report (PC-97–101) — all of these are projections of results core already computes, never a new verdict source (§9's non-goals rule extends to every one of them).
 
 ### What this project IS NOT

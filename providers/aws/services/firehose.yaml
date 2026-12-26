@@ -81,7 +81,7 @@ connections:
 
   - mechanism: opensearch_destination
     summary: Firehose adds records to an OpenSearch index.
-    to: [aws_opensearch_domain]
+    to: [{service: aws_opensearch_domain, when: any}]
     purpose: [event, log_or_export, replication]
     opened_by: source
     sent_by: service
@@ -112,6 +112,24 @@ connections:
         quote: any custom HTTP endpoint or HTTP endpoints owned by supported third-party service providers
         checked: 2026-12-25
 
+  - mechanism: splunk_behind_load_balancer
+    summary: Firehose sends records to a Splunk cluster behind the load balancer.
+    to: [{service: aws_lb, when: {load_balancer_type: [application]}}]
+    maybe_also: []
+    purpose: [event, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - This is for a Splunk cluster.
+      - Turn on duration-based sticky sessions on the load balancer.
+    sources:
+      - url: https://docs.aws.amazon.com/firehose/latest/dev/create-destination.html
+        quote: Firehose delivers data to Splunk clusters configured with Classic Load Balancer or an Application Load Balancer.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/firehose/latest/dev/controlling-access.html
+        quote: Also, enable duration-based sticky sessions
+        checked: 2026-12-25
+
   - mechanism: record_transformation
     summary: Firehose calls your function to change each batch of records before it delivers them.
     to:
@@ -129,10 +147,11 @@ connections:
   - mechanism: table_schema
     summary: Firehose reads the table definition from the Glue Data Catalog.
     to: [aws_glue_job]
-    purpose: [request]
+    only_when_stated: [request]
     opened_by: source
     sent_by: service
     conditions:
+      - Firehose only looks up a schema. It cannot send its records to a Glue job.
       - This is for converting records to another file format, or for delivery to Iceberg tables.
     sources:
       - url: https://docs.aws.amazon.com/firehose/latest/dev/record-format-conversion.html
@@ -141,7 +160,7 @@ connections:
 
   - mechanism: msk_source
     summary: Firehose reads a Kafka topic and delivers the records.
-    from: [aws_msk_cluster]
+    from: [{service: aws_msk_cluster, when: any}]
     purpose: [event, log_or_export]
     opened_by: target
     sent_by: service
@@ -245,8 +264,8 @@ closed_lists:
     limits: [to]
     count: 19
     items:
-      - {text: Amazon OpenSearch Service, services: [aws_opensearch_domain]}
-      - {text: Amazon OpenSearch Serverless, services: [aws_opensearch_domain]}
+      - {text: Amazon OpenSearch Service, services: [{service: aws_opensearch_domain, when: any}]}
+      - {text: Amazon OpenSearch Serverless, services: [{service: aws_opensearch_domain, when: any}]}
       - {text: Amazon Redshift, services: [aws_redshift_cluster]}
       - {text: Amazon S3, services: [aws_s3_bucket]}
       - {text: Apache Iceberg Tables, services: [aws_s3_bucket]}

@@ -10,6 +10,7 @@ import (
 	"preflight/ingest"
 	awsprovider "preflight/providers/aws"
 	"preflight/tests/aws-conformance/harness"
+	"preflight/tests/openservices"
 )
 
 // Two VPCs, open security groups and AWS's own default network ACLs, so that only the rule under test can
@@ -167,7 +168,7 @@ func check(t *testing.T, spec harness.Spec, what string, tr core.Trace, step str
 }
 
 func fromInternet(ir *core.IR, dest string) core.Trace {
-	return core.BuildTrace(ir, "", dest, "0.0.0.0/0", "tcp", 443)
+	return openservices.BuildTrace(ir, "", dest, "0.0.0.0/0", "tcp", 443)
 }
 
 func TestInternetGateway_001_NoRouteNoInternet(t *testing.T) {
@@ -247,7 +248,7 @@ func TestLoadBalancerScheme_001_InternalIsNotPublic(t *testing.T) {
 	})
 	ir := design(t, settings{"LB": "internal = true", "ROUTE_A1": toGateway, "ROUTE_A2": toGateway})
 	check(t, spec, "from the internet", fromInternet(ir, webLB), "public_address", core.TraceDeny)
-	if tr := core.BuildTrace(ir, webInstance, webLB, "", "tcp", 443); !tr.Allowed {
+	if tr := openservices.BuildTrace(ir, webInstance, webLB, "", "tcp", 443); !tr.Allowed {
 		t.Errorf("%s: a client inside the VPC must reach an internal load balancer: %s", spec.ID, tr.Concise)
 	}
 }
@@ -354,9 +355,9 @@ func TestVPC_001_IsolatedFromOtherVPCs(t *testing.T) {
 		Expected:      "Both denied at route_selection. The same trace inside one VPC is allowed.",
 	})
 	ir := design(t, nil)
-	check(t, spec, "A to B", core.BuildTrace(ir, webInstance, dbInB, "", "tcp", 5432), "route_selection", core.TraceDeny)
-	check(t, spec, "B to A", core.BuildTrace(ir, dbInB, webInstance, "", "tcp", 5432), "route_selection", core.TraceDeny)
-	if tr := core.BuildTrace(ir, webInstance, dbInA, "", "tcp", 5432); !tr.Allowed {
+	check(t, spec, "A to B", openservices.BuildTrace(ir, webInstance, dbInB, "", "tcp", 5432), "route_selection", core.TraceDeny)
+	check(t, spec, "B to A", openservices.BuildTrace(ir, dbInB, webInstance, "", "tcp", 5432), "route_selection", core.TraceDeny)
+	if tr := openservices.BuildTrace(ir, webInstance, dbInA, "", "tcp", 5432); !tr.Allowed {
 		t.Errorf("%s: within one VPC the same request must pass: %s", spec.ID, tr.Concise)
 	}
 }
@@ -379,7 +380,7 @@ func TestVPC_002_PeeringNeedsRoutes(t *testing.T) {
 		"peered, no route": {"EXTRA": peering},
 		"peered, routed":   {"EXTRA": peering, "ROUTE_A1": route},
 	} {
-		tr := core.BuildTrace(design(t, set), webInstance, dbInB, "", "tcp", 5432)
+		tr := openservices.BuildTrace(design(t, set), webInstance, dbInB, "", "tcp", 5432)
 		check(t, spec, what, tr, "route_selection", core.TraceNotAssessable)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 // A component may run in several subnets, and the design does not say which one carries a request. A hop has
@@ -94,7 +95,7 @@ func TestTrace_EverySubnetEitherEndMayUseIsChecked(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			ir := manySubnetIR(c.source, c.dest)
-			tr := core.BuildTrace(ir, "app", "db", "", "tcp", 5432)
+			tr := openservices.BuildTrace(ir, "app", "db", "", "tcp", 5432)
 			if got := traceDecision(tr); got != c.want {
 				t.Fatalf("decision = %s, want %s: %s", got, c.want, tr.Concise)
 			}
@@ -105,7 +106,7 @@ func TestTrace_EverySubnetEitherEndMayUseIsChecked(t *testing.T) {
 			}
 			slices.Reverse(ir.Edges)
 			slices.Reverse(ir.Nodes)
-			if back := core.BuildTrace(ir, "app", "db", "", "tcp", 5432); traceDecision(back) != c.want || back.Concise != tr.Concise {
+			if back := openservices.BuildTrace(ir, "app", "db", "", "tcp", 5432); traceDecision(back) != c.want || back.Concise != tr.Concise {
 				t.Errorf("the answer depends on the order of the design: %q, then %q", tr.Concise, back.Concise)
 			}
 		})
@@ -114,7 +115,7 @@ func TestTrace_EverySubnetEitherEndMayUseIsChecked(t *testing.T) {
 
 // Every network ACL that was read shows in an allowed trace, not only the first subnet's.
 func TestTrace_AllowedThroughSeveralSubnets_ListsEachACL(t *testing.T) {
-	tr := core.BuildTrace(manySubnetIR([]bool{true}, []bool{true, true}), "app", "db", "", "tcp", 5432)
+	tr := openservices.BuildTrace(manySubnetIR([]bool{true}, []bool{true, true}), "app", "db", "", "tcp", 5432)
 	seen := map[string]bool{}
 	for _, s := range tr.Steps {
 		seen[s.Component] = true
@@ -127,14 +128,14 @@ func TestTrace_AllowedThroughSeveralSubnets_ListsEachACL(t *testing.T) {
 func TestTrace_OneSubnetThatCannotBeReadLeavesTheHopUndecided(t *testing.T) {
 	ir := manySubnetIR([]bool{true}, []bool{true, true})
 	setAttr(ir, "acl-dest2", core.UnresolvedInputsAttr, []string{core.AffectsNACL + ": rule 100 is a variable"})
-	tr := core.BuildTrace(ir, "app", "db", "", "tcp", 5432)
+	tr := openservices.BuildTrace(ir, "app", "db", "", "tcp", 5432)
 	if got := traceDecision(tr); got != core.TraceNotAssessable || !strings.Contains(tr.Concise, "dest2") {
 		t.Errorf("unread ACL on the second subnet: %s %q, want not_assessable naming dest2", got, tr.Concise)
 	}
 	// Certain in one subnet, unknown in the other: still unknown.
 	ir = manySubnetIR([]bool{true}, []bool{false, true})
 	setAttr(ir, "acl-dest2", core.UnresolvedInputsAttr, []string{core.AffectsNACL + ": rule 100 is a variable"})
-	if got := traceDecision(core.BuildTrace(ir, "app", "db", "", "tcp", 5432)); got != core.TraceNotAssessable {
+	if got := traceDecision(openservices.BuildTrace(ir, "app", "db", "", "tcp", 5432)); got != core.TraceNotAssessable {
 		t.Errorf("one shut, one unread = %s, want not_assessable", got)
 	}
 }
@@ -142,7 +143,7 @@ func TestTrace_OneSubnetThatCannotBeReadLeavesTheHopUndecided(t *testing.T) {
 func TestTrace_APlacementTheDesignDoesNotDescribeLeavesTheHopUndecided(t *testing.T) {
 	ir := manySubnetIR([]bool{true}, []bool{true})
 	ir.Edges = append(ir.Edges, core.Edge{ID: "gone", Type: core.EdgeTypeContainedIn, From: "db", To: "aws_subnet.elsewhere", Resolution: core.ResolutionUnresolved, Provenance: syntheticProv()})
-	tr := core.BuildTrace(ir, "app", "db", "", "tcp", 5432)
+	tr := openservices.BuildTrace(ir, "app", "db", "", "tcp", 5432)
 	if got := traceDecision(tr); got != core.TraceNotAssessable || !strings.Contains(tr.Concise, "aws_subnet.elsewhere") {
 		t.Errorf("a subnet that is not in the design: %s %q, want not_assessable naming it", got, tr.Concise)
 	}
@@ -159,7 +160,7 @@ func TestTrace_RoutingIsCheckedForEverySubnet(t *testing.T) {
 			ir.Edges[i].To = "other-vpc"
 		}
 	}
-	tr := core.BuildTrace(ir, "app", "db", "", "tcp", 5432)
+	tr := openservices.BuildTrace(ir, "app", "db", "", "tcp", 5432)
 	last := lastStep(tr)
 	if last.Step != "route_selection" || last.Decision != core.TraceNotAssessable || !strings.Contains(last.Reason, "db in dest2") {
 		t.Errorf("last step = %+v, want route_selection not_assessable naming db in dest2", last)
@@ -172,7 +173,7 @@ func TestTrace_SecurityGroupRangeIsCheckedForEverySubnet(t *testing.T) {
 	setAttr(ir, "sgDb", "security_group_rules", []map[string]any{
 		{"direction": "ingress", "protocol": "tcp", "from_port": 5432, "to_port": 5432, "cidr_blocks": []any{"10.0.10.0/24"}},
 	})
-	tr := core.BuildTrace(ir, "app", "db", "", "tcp", 5432)
+	tr := openservices.BuildTrace(ir, "app", "db", "", "tcp", 5432)
 	last := lastStep(tr)
 	if last.Step != "sg_dest_ingress" || last.Decision != core.TraceNotAssessable || !strings.Contains(last.Reason, "app in source2") {
 		t.Errorf("last step = %+v, want sg_dest_ingress not_assessable naming app in source2", last)
@@ -184,7 +185,7 @@ func TestTrace_InternetReachesEverySubnetOrIsUndecided(t *testing.T) {
 	setAttr(ir, "sgDb", "security_group_rules", []map[string]any{
 		{"direction": "ingress", "protocol": "-1", "cidr_blocks": []any{"0.0.0.0/0"}},
 	})
-	tr := core.BuildTrace(ir, "", "db", "0.0.0.0/0", "tcp", 5432)
+	tr := openservices.BuildTrace(ir, "", "db", "0.0.0.0/0", "tcp", 5432)
 	if got := traceDecision(tr); got != core.TraceNotAssessable || !strings.Contains(tr.Concise, "db in dest2") {
 		t.Errorf("internet -> db with one shut subnet: %s %q, want not_assessable naming db in dest2", got, tr.Concise)
 	}
@@ -195,7 +196,7 @@ func TestOutboundTrace_EverySourceSubnetIsChecked(t *testing.T) {
 	ir := realGoldenIR(t)
 	const cluster = "aws_eks_cluster.payments"
 	for _, z := range []string{"a", "b", "c"} {
-		tr := core.BuildOutboundTrace(core.WithNATGatewayLost(ir, "aws_nat_gateway.nat_"+z), cluster, "tcp", 443)
+		tr := openservices.BuildOutboundTrace(core.WithNATGatewayLost(ir, "aws_nat_gateway.nat_"+z), cluster, "tcp", 443)
 		last := lastStep(tr)
 		if last.Decision != core.TraceNotAssessable || !strings.Contains(last.Reason, cluster+" in aws_subnet.private_"+z) {
 			t.Errorf("nat_%s lost: %+v, want not_assessable naming private_%s", z, last, z)
@@ -205,7 +206,7 @@ func TestOutboundTrace_EverySourceSubnetIsChecked(t *testing.T) {
 	for _, z := range []string{"a", "b", "c"} {
 		none = core.WithNATGatewayLost(none, "aws_nat_gateway.nat_"+z)
 	}
-	if got := traceDecision(core.BuildOutboundTrace(none, cluster, "tcp", 443)); got != core.TraceDeny {
+	if got := traceDecision(openservices.BuildOutboundTrace(none, cluster, "tcp", 443)); got != core.TraceDeny {
 		t.Errorf("every NAT gateway lost = %s, want deny", got)
 	}
 }
@@ -215,7 +216,7 @@ func TestTrace_WorkerNodeSubnetsAreChecked(t *testing.T) {
 	ir := manySubnetIR([]bool{true, false}, []bool{true})
 	ir.Edges = slices.DeleteFunc(ir.Edges, func(e core.Edge) bool { return e.From == "app" && e.To == "source2" })
 	setAttr(ir, "app", core.WorkerSubnetsAttr, []string{"source2"})
-	tr := core.BuildTrace(ir, "app", "db", "", "tcp", 5432)
+	tr := openservices.BuildTrace(ir, "app", "db", "", "tcp", 5432)
 	if got := traceDecision(tr); got != core.TraceNotAssessable || !strings.Contains(tr.Concise, "app in source2") {
 		t.Errorf("worker nodes in a shut subnet: %s %q, want not_assessable naming app in source2", got, tr.Concise)
 	}
@@ -226,7 +227,7 @@ func TestTrace_ClusterWithoutWorkerNodes_IsNotDecided(t *testing.T) {
 	for _, open := range []bool{true, false} {
 		ir := manySubnetIR([]bool{open}, []bool{true})
 		setAttr(ir, "app", core.WorkerSubnetsAttr, []string{})
-		tr := core.BuildTrace(ir, "app", "db", "", "tcp", 5432)
+		tr := openservices.BuildTrace(ir, "app", "db", "", "tcp", 5432)
 		if got := traceDecision(tr); got != core.TraceNotAssessable || !strings.Contains(tr.Concise, "where its worker nodes run") {
 			t.Errorf("cluster subnet open=%v: %s %q, want not_assessable about its worker nodes", open, got, tr.Concise)
 		}
@@ -266,7 +267,7 @@ func TestUsageCost_OnlySomeSubnetsUseANATGateway_IsUnknown(t *testing.T) {
 	ir.Edges = append(ir.Edges, syntheticEdge("aws_instance.app", "aws_subnet.b", core.EdgeTypeContainedIn))
 	j := core.DeclaredJourney{ID: "out", Path: []string{"aws_instance.app", core.JourneyInternetSentinel}, Protocol: "tcp", Port: 443,
 		SteadyRPS: steadyRPS(10), AvgRequestBytes: avgBytes(1000), AvgResponseBytes: avgBytes(4000)}
-	for _, r := range core.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil) {
+	for _, r := range openservices.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil) {
 		if r.Kind == core.UsageCostNATDataProcessing {
 			if r.Decision != core.CostUnknown || !strings.Contains(r.Reason, "aws_subnet.a") || !strings.Contains(r.Reason, "aws_subnet.b") {
 				t.Errorf("NAT cost = %+v, want unknown naming both subnets", r)
@@ -280,7 +281,7 @@ func TestUsageCost_OnlySomeSubnetsUseANATGateway_IsUnknown(t *testing.T) {
 // Removing a rule from the ACL of one of two subnets stops part of a journey, not all of it.
 func TestBlastSurface_RuleOfOneSubnetOnly_StopsPartOfTheTraffic(t *testing.T) {
 	ir := manySubnetIR([]bool{true}, []bool{true, true})
-	got := core.ComputeConfigurationBlastSurface(ir, core.DeclaredJourney{ID: "j", Path: []string{"app", "db"}, Protocol: "tcp", Port: 5432}, nil)
+	got := openservices.ComputeConfigurationBlastSurface(ir, core.DeclaredJourney{ID: "j", Path: []string{"app", "db"}, Protocol: "tcp", Port: 5432}, nil)
 	acls, part := map[string]bool{}, 0
 	for _, c := range got.BreakingChanges {
 		if c.NACLNodeID != "" {
@@ -293,7 +294,7 @@ func TestBlastSurface_RuleOfOneSubnetOnly_StopsPartOfTheTraffic(t *testing.T) {
 	if !acls["acl-dest1"] || !acls["acl-dest2"] || acls["acl-source1"] || part != 4 {
 		t.Errorf("partial = %v (%d), want both rules of each destination ACL and none of the source's", acls, part)
 	}
-	f := core.BuildConfigurationBlastSurfaceFindings(ir, core.Workload{Journeys: []core.DeclaredJourney{{ID: "j", Path: []string{"app", "db"}, Protocol: "tcp", Port: 5432}}})
+	f := openservices.BuildConfigurationBlastSurfaceFindings(ir, core.Workload{Journeys: []core.DeclaredJourney{{ID: "j", Path: []string{"app", "db"}, Protocol: "tcp", Port: 5432}}})
 	if v, _ := f[0].Outcome.Value.(string); !strings.Contains(v, "and 4 more may stop part of its traffic") {
 		t.Errorf("finding = %q, want the partial ones counted apart", v)
 	}
@@ -367,7 +368,7 @@ func TestTrace_CopiesOfOneSubnetAreNotOneSubnet(t *testing.T) {
 		"the VPC is not known":                    {"var.vpc_id", allowAll, core.TraceNotAssessable},
 	} {
 		ir := ingestHCL(t, strings.NewReplacer("VPC", c.vpc, "RULES", c.rules).Replace(copiedSubnetsHCL))
-		tr := core.BuildTrace(ir, "aws_instance.app", "aws_db_instance.db", "", "tcp", 5432)
+		tr := openservices.BuildTrace(ir, "aws_instance.app", "aws_db_instance.db", "", "tcp", 5432)
 		if got := traceDecision(tr); got != c.want {
 			t.Errorf("%s: %s %q, want %s", name, got, tr.Concise, c.want)
 		}
@@ -394,7 +395,7 @@ func TestTrace_TwoNetworkACLsOnOneSubnet_AreNotDecided(t *testing.T) {
 		acl.RawAttributes = aclRules(second)
 		ir.Nodes = append(ir.Nodes, acl)
 		ir.Edges = append(ir.Edges, syntheticEdge("dest1", "acl-second", core.EdgeTypeDependsOn))
-		tr := core.BuildTrace(ir, "app", "db", "", "tcp", 5432)
+		tr := openservices.BuildTrace(ir, "app", "db", "", "tcp", 5432)
 		if got := traceDecision(tr); got != core.TraceNotAssessable || !strings.Contains(tr.Concise, "dest1") {
 			t.Errorf("second ACL open=%v: %s %q, want not_assessable naming dest1", second, got, tr.Concise)
 		}
@@ -410,7 +411,7 @@ func TestResolveSubnetRouteTable_TwoTablesOnOneSubnet_AreNotDecided(t *testing.T
 	if id, _, ok := core.ResolveSubnetRouteTable(ir, "source1"); ok {
 		t.Errorf("two tables = %q, want not known", id)
 	}
-	tr := core.BuildOutboundTrace(ir, "app", "tcp", 443)
+	tr := openservices.BuildOutboundTrace(ir, "app", "tcp", 443)
 	if got := traceDecision(tr); got != core.TraceNotAssessable || !strings.Contains(tr.Concise, "source1") {
 		t.Errorf("way out of a subnet with two tables: %s %q, want not_assessable naming source1", got, tr.Concise)
 	}

@@ -111,7 +111,7 @@ func stampModuleInputs(nodes []core.Node, calls []moduleCall, byKey map[string]P
 		}
 		sort.Strings(ids)
 		for _, id := range ids {
-			record(id, core.UnmodelledLinksAttr, map[string]any{"resource": call.key, "hub": true})
+			record(id, core.UnmodelledLinksAttr, map[string]any{"resource": call.key, "hub": true, "module": true})
 		}
 	}
 }

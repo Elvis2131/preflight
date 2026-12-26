@@ -61,7 +61,15 @@ func natGatewaysOf(ir *IR, subnetID string) (gateways []string, unknown string) 
 		unknown = unmodelled.mayCover(tableID, "the internet traffic of "+subnetID)
 	}
 	for _, r := range tableRoutes(ir, tableID) {
-		if r.modelled && r.kind == "nat_gateway" && !r.dest.Addr().IsPrivate() && !slices.Contains(gateways, r.target) {
+		if !r.modelled || r.kind != "nat_gateway" || r.dest.Addr().IsPrivate() || slices.Contains(gateways, r.target) {
+			continue
+		}
+		n, _ := findNode(ir, r.target)
+		private, unread := noInternetAccess(n)
+		if unread != "" {
+			unknown = unread
+		}
+		if private == "" {
 			gateways = append(gateways, r.target)
 		}
 	}

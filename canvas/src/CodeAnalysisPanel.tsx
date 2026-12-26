@@ -31,7 +31,7 @@ export function CodeAnalysisPanel({ sessionID, canvas }: { sessionID: string; ca
   };
 
   return (
-    <section data-testid="code-analysis-panel" aria-labelledby="code-analysis-heading" style={{ padding: "16px 20px", maxWidth: 820 }}>
+    <section data-testid="code-analysis-panel" aria-labelledby="code-analysis-heading">
       <h2 id="code-analysis-heading" style={{ fontSize: 15, margin: "0 0 4px" }}>Code analysis</h2>
       <p style={{ fontSize: 12, margin: "0 0 8px", color: "var(--muted)" }}>
         Looks at your own app code for things a diagram cannot show, like calls with no timeout or retries without backoff.

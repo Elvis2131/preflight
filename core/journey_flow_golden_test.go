@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 func goldenJourney(t *testing.T, id string) core.DeclaredJourney {
@@ -28,7 +29,7 @@ func goldenJourney(t *testing.T, id string) core.DeclaredJourney {
 }
 
 func TestGoldenWorkload_CheckoutJourney_StructuralFlow_HandVerified(t *testing.T) {
-	flow := core.ComputeJourneyFlow(realGoldenIR(t), goldenJourney(t, "checkout"), nil)
+	flow := openservices.ComputeJourneyFlow(realGoldenIR(t), goldenJourney(t, "checkout"), nil)
 	if !flow.Flows {
 		t.Fatalf("the golden checkout journey must flow end to end with its declared per-hop ports: %+v", flow)
 	}
@@ -43,7 +44,7 @@ func TestGoldenWorkload_CheckoutJourney_StructuralFlow_HandVerified(t *testing.T
 }
 
 func TestGoldenWorkload_SettlementJourney_StaysNotAssessable(t *testing.T) {
-	flow := core.ComputeJourneyFlow(realGoldenIR(t), goldenJourney(t, "settlement"), nil)
+	flow := openservices.ComputeJourneyFlow(realGoldenIR(t), goldenJourney(t, "settlement"), nil)
 	if flow.Flows || flow.BlockedAt != "aws_sqs_queue.settlement" || stoppedStep(flow) != "route_selection" {
 		t.Fatalf("EKS -> SQS must stay blocked at route_selection (a regional endpoint has no subnet): %+v", flow)
 	}

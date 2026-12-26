@@ -9,6 +9,7 @@ import (
 	"preflight/ingest"
 	awsprovider "preflight/providers/aws"
 	"preflight/tests/aws-conformance/harness"
+	"preflight/tests/openservices"
 )
 
 func lbIR(scope string, targets ...string) *core.IR {
@@ -65,14 +66,14 @@ func TestElbTargetGroup_001_DeregisteredTargetReceivesNoRequests(t *testing.T) {
 		Expected:      "Before: target_registration allows and the trace is Allowed. After: target_registration denies and the trace is blocked there.",
 	})
 	ir := lbIR("attachments", "web")
-	if tr := core.BuildTrace(ir, "lb", "web", "", "tcp", 8080); !tr.Allowed {
+	if tr := openservices.BuildTrace(ir, "lb", "web", "", "tcp", 8080); !tr.Allowed {
 		t.Fatalf("%s: registered target must be reachable: %+v — see %s", spec.ID, tr.Steps, spec.Source)
 	}
 	mutated, ok := core.WithTargetDeregistered(ir, "lb", "web")
 	if !ok {
 		t.Fatalf("%s: deregistration refused for a real registration", spec.ID)
 	}
-	tr := core.BuildTrace(mutated, "lb", "web", "", "tcp", 8080)
+	tr := openservices.BuildTrace(mutated, "lb", "web", "", "tcp", 8080)
 	s, found := step(tr)
 	if tr.Allowed || !found || s.Decision != core.TraceDeny {
 		t.Errorf("%s (%s): deregistered target must be denied at target_registration, got allowed=%v step=%+v", spec.ID, spec.Rule, tr.Allowed, s)
@@ -89,11 +90,11 @@ func TestElbTargetGroup_002_AttachmentsDoNotProveAbsence(t *testing.T) {
 		Request:       "Trace lb -> other on tcp/8080.",
 		Expected:      "target_registration is not_assessable (the instance may have been registered by an Auto Scaling group), never a deny. With canvas-authored (complete) registration the same unlisted instance IS denied.",
 	})
-	partial := core.BuildTrace(lbIR("attachments", "web"), "lb", "other", "", "tcp", 8080)
+	partial := openservices.BuildTrace(lbIR("attachments", "web"), "lb", "other", "", "tcp", 8080)
 	if s, found := step(partial); !found || s.Decision != core.TraceNotAssessable {
 		t.Errorf("%s (%s): unlisted target under attachments-only registration must be not_assessable, got %+v found=%v", spec.ID, spec.Rule, s, found)
 	}
-	complete := core.BuildTrace(lbIR("", "web"), "lb", "other", "", "tcp", 8080)
+	complete := openservices.BuildTrace(lbIR("", "web"), "lb", "other", "", "tcp", 8080)
 	if s, found := step(complete); !found || s.Decision != core.TraceDeny {
 		t.Errorf("%s: unlisted target under complete registration must be denied, got %+v found=%v", spec.ID, s, found)
 	}

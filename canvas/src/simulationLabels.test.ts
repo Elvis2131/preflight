@@ -4,9 +4,9 @@ import { connectionLabel, drawingNames, flowLabel, groupDestinations, loadNote, 
 
 describe("trafficLabel", () => {
   it("has a label and tone for each answer the server gives", () => {
-    expect(trafficLabel({ state: "assessed", value: "all_journeys_flow" })).toMatchObject({ text: "Traffic still flows on every journey.", tone: "ok" });
-    expect(trafficLabel({ state: "assessed", value: "some_journeys_broken", reason: "Web now uses its fallback path" })).toEqual({ text: "The fault breaks or weakens some journeys.", tone: "warn", reason: "Web now uses its fallback path" });
-    expect(trafficLabel({ state: "assessed", value: "all_journeys_broken" })).toMatchObject({ text: "The fault breaks every journey.", tone: "bad" });
+    expect(trafficLabel({ state: "assessed", value: "all_journeys_flow" })).toMatchObject({ text: "Traffic still flows on every traffic path.", tone: "ok" });
+    expect(trafficLabel({ state: "assessed", value: "some_journeys_broken", reason: "Web now uses its fallback path" })).toEqual({ text: "The fault breaks or weakens some traffic paths.", tone: "warn", reason: "Web now uses its fallback path" });
+    expect(trafficLabel({ state: "assessed", value: "all_journeys_broken" })).toMatchObject({ text: "The fault breaks every traffic path.", tone: "bad" });
     expect(trafficLabel({ state: "not_assessable", reason: "no journey is declared" })).toEqual({ text: "Could not check whether traffic survives the fault.", tone: "unknown", reason: "no journey is declared" });
   });
   it("never reads a missing or unrecognised answer as a success", () => {
@@ -56,19 +56,24 @@ describe("flowLabel", () => {
   const flow = (over: Partial<JourneyFlowResult>): JourneyFlowResult => ({ JourneyID: "f", Flows: false, Hops: [], ReachedByGroup: [], BlockedAt: "fn", BlockedReason: "Blocked at sg_app: no inbound security group rule allows it", ...over });
   const name = (id: string) => ({ fn: "Orders function", sg_app: "App firewall" })[id] ?? id;
   it("keeps 'could not check' apart from 'does not flow'", () => {
-    expect(flowLabel(flow({ Flows: true, BlockedAt: "", BlockedReason: "" }), name)).toEqual({ text: "Flows end to end.", tone: "ok" });
-    expect(flowLabel(flow({}), name)).toEqual({ text: "Does not flow: blocked at App firewall: no inbound security group rule allows it", tone: "bad" });
-    const unknown = flowLabel(flow({ NotAssessable: true, BlockedReason: "Could not be checked at fn: the network traffic of fn is not modelled" }), name);
-    expect(unknown).toEqual({ text: "Could not check: stopped at Orders function: the network traffic of Orders function is not modelled", tone: "unknown" });
+    expect(flowLabel(flow({ Flows: true, BlockedAt: "", BlockedReason: "" }), name)).toEqual({ text: "Works from end to end.", tone: "ok" });
+    expect(flowLabel(flow({}), name)).toEqual({ text: "Blocked at App firewall: no inbound security group rule allows it", tone: "bad" });
+    const unknown = flowLabel(flow({ NotAssessable: true, BlockedReason: "Couldn't check fn: the network traffic of fn is not modelled" }), name);
+    expect(unknown).toEqual({ text: "Couldn't check: the check stopped at Orders function: the network traffic of Orders function is not modelled", tone: "unknown" });
     expect(unknown.text).not.toMatch(/blocked|does not flow/i);
   });
   it("names the component when the server sends no reason", () => {
-    expect(flowLabel(flow({ BlockedReason: "" }), name).text).toBe("Does not flow: blocked at Orders function");
-    expect(flowLabel(flow({ BlockedReason: "", NotAssessable: true }), name).text).toBe("Could not check: stopped at Orders function");
+    expect(flowLabel(flow({ BlockedReason: "" }), name).text).toBe("Blocked at Orders function");
+    expect(flowLabel(flow({ BlockedReason: "", NotAssessable: true }), name).text).toBe("Couldn't check: the check stopped at Orders function");
   });
   it("gives a reason that names no place as it is, and says where when the answer is a block", () => {
     expect(stopText("it depends on fn, which may be in the lost zone", "fn", true, name)).toBe("it depends on Orders function, which may be in the lost zone");
     expect(stopText("fn is lost in this fault", "fn", false, name)).toBe("blocked at Orders function: Orders function is lost in this fault");
+  });
+  it("keeps the answer the server starts its reason with", () => {
+    expect(flowLabel(flow({ BlockedReason: "No documented way to fn: we found none" }), name)).toEqual({ text: "No documented way to Orders function: we found none", tone: "warn" });
+    expect(flowLabel(flow({ BlockedReason: "Not supported: fn cannot be called this way" }), name)).toEqual({ text: "Not supported: Orders function cannot be called this way", tone: "bad" });
+    expect(flowLabel(flow({ NotAssessable: true, BlockedReason: "Couldn't check fn: no port is stated" }), name)).toEqual({ text: "Couldn't check: the check stopped at Orders function: no port is stated", tone: "unknown" });
   });
   it("reads a place whose id has spaces", () => {
     expect(stopText("Blocked at my db: network ACL rule 100: denies it", "my db", false, (id) => id)).toBe("blocked at my db: network ACL rule 100: denies it");

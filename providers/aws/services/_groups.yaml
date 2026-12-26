@@ -12,3 +12,26 @@ groups:
       - aws_eks_node_group
       - aws_instance
       - aws_service:fargate
+  - name: event_rule_targets
+    meaning: The AWS services an EventBridge rule can send an event to directly.
+    members:
+      - aws_api_gateway_rest_api
+      - aws_batch_job_definition
+      - aws_ecs_service
+      - aws_ecs_task_definition
+      - aws_glue_job
+      - aws_kinesis_firehose_delivery_stream
+      - aws_kinesis_stream
+      - aws_lambda_function
+      - aws_redshift_cluster
+      - aws_service:appsync
+      - aws_service:cloudwatch
+      - aws_service:codebuild
+      - aws_service:codepipeline
+      - aws_service:ec2-image-builder
+      - aws_service:sagemaker-ai
+      - aws_service:systems-manager
+      - aws_service:systems-manager-incident-manager
+      - aws_sfn_state_machine
+      - aws_sns_topic
+      - aws_sqs_queue

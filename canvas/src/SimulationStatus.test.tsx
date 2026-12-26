@@ -23,46 +23,46 @@ describe("baseline validity (PC-161)", () => {
       { journey_id: "data", status: "broken_by_fault", after_fault_blocked_at: "db" },
     ] } });
     expect(t).toContain("Does traffic flow before the fault?");
-    expect(t).toContain("Traffic flows through every declared journey before the fault.");
+    expect(t).toContain("Every traffic path gets through before the fault.");
     expect(t).toContain("web: traffic flowed before the fault and still flows.");
     expect(t).toContain("data: flowed before the fault, and the fault breaks it at Private database.");
   });
   it("names a journey that never worked and withholds the survival verdict", () => {
     const t = text({ ...result, verdict: { state: "not_assessable", reason: "journey was already blocked" },
       baseline: { summary: blocked, journeys: [{ journey_id: "api", status: "already_blocked", baseline_blocked_at: "app", baseline_reason: "no rule matched" }] } });
-    expect(t).toContain("Some declared journeys never carried traffic");
+    expect(t).toContain("Some traffic paths never carried traffic");
     expect(t).toContain("api: never carried traffic, even before the fault. Blocked at Application: no rule matched");
     expect(t).toContain("No survival verdict: the design was already broken before the fault");
     expect(t).not.toMatch(/still flows|No data store loses/);
   });
   it("says plainly when nothing was checked, and when a journey could not be checked", () => {
     const none = text({ ...result, baseline: { summary: { state: "not_assessable", reason: "no journey is declared, so whether traffic flows through this design was not checked" }, journeys: [] } });
-    expect(none).toContain("Traffic flow before the fault was not fully checked: no journey is declared");
+    expect(none).toContain("Traffic flow before the fault was not fully checked: no traffic path is declared");
     const unsure = text({ ...result, baseline: { summary: { state: "not_assessable", reason: "undecided" }, journeys: [{ journey_id: "settle", status: "not_assessable", baseline_reason: "no resolvable route table" }] } });
     expect(unsure).toContain("settle: could not be checked before the fault. no resolvable route table");
   });
   it("gives each unchecked journey's reason once, on that journey's own line", () => {
-    const why = "Could not be checked at app: the network traffic of app is not modelled";
+    const why = "Couldn't check app: the network traffic of app is not modelled";
     const unsure: SimulateResponse = { ...result,
       traffic: { state: "not_assessable", reason: `the declared journeys cannot be judged as a whole: whether web flowed before the fault could not be decided (${why})` },
       baseline: { summary: { state: "not_assessable", reason: `whether every declared journey flows without a fault is not known: web (${why})` }, journeys: [{ journey_id: "web", status: "not_assessable", baseline_reason: why }] } };
     for (const [t, summary] of [[visibleText(render(unsure, "baseline")), "Whether traffic flows"], [text(unsure), "Traffic flow before the fault"]] as const) {
-      expect(t).toContain(`${summary} was not fully checked. Each journey is listed below.`);
+      expect(t).toContain(`${summary} was not fully checked. Each traffic path is listed below.`);
       expect(t.split("not modelled")).toHaveLength(2);
       expect(t).not.toContain("Blocked at");
       expect(t).not.toContain('data-tone="ok"');
     }
     expect(text(unsure)).toContain("Could not check whether traffic survives the fault.");
-    expect(text(unsure)).toContain("The journeys that could not be checked are listed above.");
+    expect(text(unsure)).toContain("The traffic paths that could not be checked are listed above.");
   });
   it("keeps the server's traffic reason when no listed journey explains it", () => {
     const t = text({ ...result, traffic: { state: "not_assessable", reason: "the fault could not be applied" }, baseline: { summary: flow, journeys: [{ journey_id: "web", status: "flows_before_and_after" }] } });
-    expect(t).toContain("the fault could not be applied");
+    expect(t).toContain("The fault could not be applied.");
     expect(t).not.toContain("listed above");
   });
   it("does not say a journey was unchecked before the fault when only the result after it is unknown", () => {
-    const t = text({ ...result, baseline: { summary: flow, journeys: [{ journey_id: "web", status: "not_assessable", after_fault_reason: "Could not be checked at app: the network traffic of app is not modelled" }] } });
-    expect(t).toContain("web: flowed before the fault, but whether it still does could not be checked: stopped at Application: the network traffic of Application is not modelled");
+    const t = text({ ...result, baseline: { summary: flow, journeys: [{ journey_id: "web", status: "not_assessable", after_fault_reason: "Couldn't check app: the network traffic of app is not modelled" }] } });
+    expect(t).toContain("web: flowed before the fault, but whether it still does could not be checked: the check stopped at Application: the network traffic of Application is not modelled");
     expect(t).not.toMatch(/could not be checked before the fault|Blocked at/);
   });
   it("shows nothing extra against an older server that sends no baseline", () => {
@@ -77,9 +77,9 @@ describe("a run with no fault", () => {
   it("says whether traffic flows, with no survival verdict, cascade or 'before the fault' text", () => {
     const markup = everything(noFault);
     expect(markup).toContain("Does traffic flow?");
-    expect(markup).toContain("Traffic flows through every declared journey.");
+    expect(markup).toContain("Every traffic path gets through.");
     expect(markup).toContain("web: traffic flows.");
-    expect(markup).toContain("Baseline · no fault injected");
+    expect(markup).toContain("With nothing broken");
     // The whole markup, technical details included.
     expect(markup).not.toMatch(/before the fault|still flows|survive|cascade|Disconnected|Connections only|unaffected|verdict/i);
   });
@@ -88,7 +88,7 @@ describe("a run with no fault", () => {
       { journey_id: "api", status: "already_blocked", baseline_blocked_at: "app", baseline_reason: "no rule matched" },
       { journey_id: "data", status: "not_assessable", baseline_reason: "no route table" },
     ] } }));
-    expect(markup).toContain("Traffic does not flow through every declared journey.");
+    expect(markup).toContain("Some traffic paths do not get through.");
     expect(markup).toContain("api: traffic does not flow. Blocked at Application: no rule matched");
     expect(markup).toContain("data: could not be checked. no route table");
     expect(markup).not.toMatch(/fault(?! injected)/);
@@ -105,7 +105,7 @@ describe("a run with no fault", () => {
   });
   it("explains missing capacity without exposing internal text", () => {
     const markup = render();
-    expect(visibleText(markup)).toContain("Baseline · no fault injected");
+    expect(visibleText(markup)).toContain("With nothing broken");
     expect(visibleText(markup)).toContain("Application capacity is not set");
     expect(visibleText(markup)).not.toMatch(/CLAUDE\.md|workload\.yaml|capacity_unknown|severed_paths/);
     expect(markup).toContain("CLAUDE.md §9"); // Original evidence remains available.
@@ -120,21 +120,21 @@ describe("the result of a fault", () => {
 
   it("leads with the traffic answer even when no connection is lost", () => {
     const t = text({ ...flowed, traffic: { state: "assessed", value: "all_journeys_broken" } });
-    expect(t).toContain("The fault breaks every journey.");
+    expect(t).toContain("The fault breaks every traffic path.");
     expect(t).toContain("Connections only: No data store loses its connection.");
-    expect(t.indexOf("The fault breaks every journey.")).toBeLessThan(t.indexOf("Connections only"));
+    expect(t.indexOf("The fault breaks every traffic path.")).toBeLessThan(t.indexOf("Connections only"));
     expect(t).toContain("says nothing about ports, security groups, network ACLs or routes");
     expect(t).not.toContain("No structural impact detected");
   });
   it("shows an unchecked traffic result as unknown, with its reason, however good the structure looks", () => {
     const t = text({ ...result, traffic: { state: "not_assessable", reason: "no journey is declared" } });
     expect(t).toContain("Could not check whether traffic survives the fault.");
-    expect(t).toContain("no journey is declared");
+    expect(t).toContain("No traffic path is declared");
     expect(t).not.toContain('data-tone="ok"');
   });
   it("against an older server with no traffic answer, says so and never implies success", () => {
     const t = text({ ...result, journeys: [journey("db", undefined, true)] });
-    expect(t).toContain("No traffic result: the server did not say whether journeys survive the fault.");
+    expect(t).toContain("No traffic result: the server did not say whether traffic survives the fault.");
     expect(t).toContain("Connection state not reported: Private database");
     expect(t).not.toMatch(/Still connected|still flows|data-tone="ok"/);
   });
@@ -150,7 +150,7 @@ describe("the result of a fault", () => {
     const unsure = text({ ...result, traffic: { state: "not_assessable", reason: "whether data flowed before the fault could not be decided. The fault does stop web" },
       baseline: { summary: { state: "not_assessable", reason: "undecided" }, journeys: [broken, { journey_id: "data", status: "not_assessable", baseline_reason: "no route table" }] } });
     expect(unsure).toContain("Could not check whether traffic survives the fault.");
-    expect(unsure).toContain("The fault does break web. The journeys that could not be checked are listed above.");
+    expect(unsure).toContain("The fault does break web. The traffic paths that could not be checked are listed above.");
     const already = text({ ...result, traffic: { state: "not_assessable", reason: "api was already blocked before the fault" },
       baseline: { summary: blocked, journeys: [broken, { journey_id: "api", status: "already_blocked", baseline_blocked_at: "app", baseline_reason: "no rule matched" }] } });
     expect(already).toContain("No survival verdict: the design was already broken before the fault");
@@ -176,7 +176,7 @@ describe("the result of a fault", () => {
   });
   it("says the structure could not be checked, with the reason, when the design declares no traffic connections", () => {
     const t = text({ ...result, verdict: { state: "not_assessable", reason: "this design declares no traffic connections" } });
-    expect(t).toContain("Connections only: Could not be checked. this design declares no traffic connections");
+    expect(t).toContain("Connections only: Could not be checked. This design declares no traffic connections");
   });
   it("does not repeat one reason for every part of the answer", () => {
     const na = { state: "not_assessable" as const, reason: "that service is not in this design" };

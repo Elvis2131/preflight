@@ -1,4 +1,4 @@
-import { open, check, done, mode } from "./lib.mjs";
+import { open, check, done, mode, tool } from "./lib.mjs";
 
 const { page, close } = await open();
 async function drop(nodeType, serviceID, x, y) {
@@ -15,9 +15,9 @@ await drop("container_workload", "aws_eks_cluster", 180, 180);
 await drop("managed_database", "aws_db_instance", 380, 430);
 await page.locator(".react-flow__pane").click({ position: { x: 12, y: 12 } });
 await page.waitForTimeout(500);
-await page.getByTestId("arrange-canvas").click();
+await tool(page, "arrange-canvas");
 await page.waitForTimeout(500);
-await page.getByTestId("canvas-json-toggle").click();
+await tool(page, "canvas-json-toggle");
 const read = async () => JSON.parse(await page.locator("pre").innerText());
 const initial = await read();
 const source = initial.nodes.find((node) => node.service_id === "aws_eks_cluster").id;
@@ -32,10 +32,13 @@ async function connect(from, to) {
   try { await page.getByRole("dialog").waitFor({ timeout: 3000 }); }
   catch (error) { await page.screenshot({ path: "/tmp/preflight-connection-debug.png" }); console.log("Handle positions", a, b); throw error; }
 }
-const choose = (type) => page.getByRole("dialog").locator(`[data-connection-type="${type}"]`).click();
+const choose = (type) => page.getByRole("dialog").locator(`[data-connection-type="${type}"]:not([data-purpose])`).click();
+// An existing arrow's card stays open after a change, so that the new answer can be read.
+const meaning = page.getByTestId("connection-meaning");
+const change = async (type) => { await meaning.selectOption(type); await page.keyboard.press("Escape"); };
 await connect(source, target);
-check("finishing a drag opens the connection picker", await page.getByRole("heading", { name: "Choose the connection type" }).isVisible());
-check("the picker names both endpoints", (await page.locator(".connection-endpoints").innerText()).includes("Amazon EKS") && (await page.locator(".connection-endpoints").innerText()).includes("Amazon RDS"));
+check("finishing a drag opens the connection picker", await page.getByRole("heading", { name: "What goes from Amazon EKS to Amazon RDS?" }).waitFor({ timeout: 3000 }).then(() => true, () => false));
+check("the picker names both endpoints", /Amazon EKS\s*→\s*(to\s+)?Amazon RDS/.test(await page.getByRole("dialog").getByRole("heading", { level: 2 }).innerText()));
 check("an unconfirmed connection never enters the saved document", (await read()).edges.length === 0);
 const pickerBox = await page.getByRole("dialog").boundingBox();
 check("all connection options fit within the viewport", pickerBox.y >= 0 && pickerBox.y + pickerBox.height <= page.viewportSize().height);
@@ -53,14 +56,14 @@ await choose("routes_to");
 let doc = await read();
 const original = doc.edges[0];
 check("choosing a type creates exactly one correctly directed connection", doc.edges.length === 1 && original.type === "routes_to" && original.from === source && original.to === target);
-await page.locator(`.react-flow__edge[data-id="${original.id}"] .react-flow__edge-textwrapper`).click();
+await page.locator(`.arrow-label[data-edge="${original.id}"]`).click();
 await page.getByRole("dialog").waitFor();
-check("clicking a connector shows its current type", await page.locator('[data-connection-type="routes_to"]').getAttribute("aria-pressed") === "true");
-await choose("reads/writes");
+check("clicking a connector shows its current type", await meaning.inputValue() === "routes_to");
+await change("reads/writes");
 doc = await read();
 check("editing updates the existing connection without changing its ID or endpoints", doc.edges.length === 1 && doc.edges[0].id === original.id && doc.edges[0].type === "reads/writes" && doc.edges[0].from === source && doc.edges[0].to === target);
 await connect(source, target);
-await choose("depends_on");
+await change("depends_on");
 check("drawing the same connection edits rather than duplicates it", (await read()).edges.length === 1 && (await read()).edges[0].id === original.id);
 await connect(target, source);
 await page.getByRole("button", { name: "Cancel connection" }).click();
@@ -68,9 +71,9 @@ check("cancelling a new connection preserves existing connections", (await read(
 await page.locator(`.react-flow__edge[data-id="${original.id}"]`).focus();
 await page.keyboard.press("Enter");
 await page.getByRole("dialog").waitFor();
-check("focused connections can be edited with the keyboard", await page.locator('[data-connection-type="depends_on"]').getAttribute("aria-pressed") === "true");
+check("focused connections can be edited with the keyboard", await meaning.inputValue() === "depends_on");
 await page.keyboard.press("Escape");
-await page.getByTestId("canvas-json-toggle").click();
+await tool(page, "canvas-json-toggle");
 await mode(page, "simulate");
 await page.locator(`.react-flow__edge[data-id="${original.id}"]`).dispatchEvent("click");
 check("simulation cannot change connection types", await page.getByRole("dialog").count() === 0);

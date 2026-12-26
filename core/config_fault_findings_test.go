@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 // The blast surface is reported as a count, never as a verdict: a working least-privilege
@@ -20,7 +21,7 @@ func TestBuildConfigurationBlastSurfaceFindings_DescriptiveNotAVerdict(t *testin
 		},
 	}
 
-	findings := core.BuildConfigurationBlastSurfaceFindings(ir, workload)
+	findings := openservices.BuildConfigurationBlastSurfaceFindings(ir, workload)
 	f := findFinding(findings, "finding.resilience.configuration-blast-surface.j1")
 	if f == nil {
 		t.Fatal("expected a configuration-blast-surface finding for j1")
@@ -53,7 +54,7 @@ func TestBuildConfigurationBlastSurfaceFindings_NotAssessableWhenBaselineBroken(
 		},
 	}
 
-	findings := core.BuildConfigurationBlastSurfaceFindings(ir, workload)
+	findings := openservices.BuildConfigurationBlastSurfaceFindings(ir, workload)
 	f := findFinding(findings, "finding.resilience.configuration-blast-surface.j1")
 	if f == nil {
 		t.Fatal("expected a configuration-blast-surface finding for j1")
@@ -65,7 +66,7 @@ func TestBuildConfigurationBlastSurfaceFindings_NotAssessableWhenBaselineBroken(
 
 func TestBuildConfigurationBlastSurfaceFindings_NoJourneys_Empty(t *testing.T) {
 	ir := buildFlowTestIR(true, true)
-	findings := core.BuildConfigurationBlastSurfaceFindings(ir, core.Workload{})
+	findings := openservices.BuildConfigurationBlastSurfaceFindings(ir, core.Workload{})
 	if len(findings) != 0 {
 		t.Fatalf("got %d findings, want 0 — no journeys declared", len(findings))
 	}

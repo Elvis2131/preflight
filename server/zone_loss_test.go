@@ -15,6 +15,7 @@ import (
 	"preflight/core"
 	"preflight/golden/templates"
 	"preflight/server"
+	"preflight/tests/openservices"
 )
 
 func TestFaultTypes_AreNamedEverywhere(t *testing.T) {
@@ -79,6 +80,7 @@ func mcpClient(t *testing.T, store *server.Store) *mcp.ClientSession {
 }
 
 func TestZoneLoss_ThreeTierTemplate_EndToEnd(t *testing.T) {
+	server.UseServices(t, openservices.Like) // about the zone, not about which services were reviewed
 	store, err := server.OpenStore(":memory:")
 	if err != nil {
 		t.Fatal(err)

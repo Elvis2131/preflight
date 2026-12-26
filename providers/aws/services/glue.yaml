@@ -34,19 +34,24 @@ connections:
       - aws_docdb_cluster
       - aws_dynamodb_table
       - aws_kinesis_stream
-      - aws_msk_cluster
-      - aws_opensearch_domain
+      - {service: aws_msk_cluster, when: any}
+      - {service: aws_opensearch_domain, when: any}
       - {service: aws_rds_cluster, when: any}
       - aws_redshift_cluster
       - aws_s3_bucket
     maybe_also: []
     covers_ends_because: The Kafka page of the guide is also the one for Amazon Managed Streaming for Apache Kafka, which the list of connection types names.
-    purpose: [request, log_or_export]
+    purpose: [request, log_or_export, replication]
     opened_by: target
     sent_by: customer_code
     conditions:
       - The role of the job needs permission to use the store.
-      - A store in a VPC needs a Glue connection to that VPC.
+      - Each run copies the data as it is then. Nothing keeps the copy up to date in between.
+    conditions_for:
+      - ends: [aws_db_instance, aws_docdb_cluster, aws_msk_cluster, aws_opensearch_domain, aws_rds_cluster,
+               aws_redshift_cluster]
+        conditions:
+          - A store in a VPC needs a Glue connection to that VPC.
     sources:
       - url: https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming-etl-connect-s3-home.html
         quote: You can use AWS Glue for Spark to read and write files in Amazon S3.
@@ -83,19 +88,24 @@ connections:
       - aws_docdb_cluster
       - aws_dynamodb_table
       - aws_kinesis_stream
-      - aws_msk_cluster
-      - aws_opensearch_domain
+      - {service: aws_msk_cluster, when: any}
+      - {service: aws_opensearch_domain, when: any}
       - {service: aws_rds_cluster, when: any}
       - aws_redshift_cluster
       - aws_s3_bucket
     maybe_also: []
     covers_ends_because: The Kafka page of the guide is also the one for Amazon Managed Streaming for Apache Kafka, which the list of connection types names.
-    purpose: [request, log_or_export]
+    purpose: [request, log_or_export, replication]
     opened_by: source
     sent_by: customer_code
     conditions:
       - The role of the job needs permission to use the store.
-      - A store in a VPC needs a Glue connection to that VPC.
+      - Each run copies the data as it is then. Nothing keeps the copy up to date in between.
+    conditions_for:
+      - ends: [aws_db_instance, aws_docdb_cluster, aws_msk_cluster, aws_opensearch_domain, aws_rds_cluster,
+               aws_redshift_cluster]
+        conditions:
+          - A store in a VPC needs a Glue connection to that VPC.
     sources:
       - url: https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming-etl-connect-s3-home.html
         quote: You can use AWS Glue for Spark to read and write files in Amazon S3.
@@ -187,7 +197,7 @@ connections:
 
   - mechanism: schema_check
     summary: Producers and consumers look up message schemas in the Glue Schema Registry.
-    to: [aws_kinesis_stream, aws_msk_cluster]
+    to: [aws_kinesis_stream, {service: aws_msk_cluster, when: any}]
     purpose: [request]
     opened_by: service_side
     sent_by: customer_code

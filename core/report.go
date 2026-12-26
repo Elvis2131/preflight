@@ -58,6 +58,16 @@ type ReportFailureModesSection struct {
 	Available         bool      `json:"available"`
 	UnavailableReason string    `json:"unavailable_reason,omitempty"`
 	Findings          []Finding `json:"findings,omitempty"`
+
+	// AcceptedRisks lists the warnings above that a person accepted. The findings stay as they are: an accepted
+	// warning is still a warning.
+	AcceptedRisks []ReportAcceptedRisk `json:"accepted_risks,omitempty" jsonschema:"description=The findings above that a person accepted. Each is still a warning and never counts as satisfied."`
+}
+
+// ReportAcceptedRisk is one accepted finding.
+type ReportAcceptedRisk struct {
+	FindingID string `json:"finding_id" validate:"required" jsonschema:"required"`
+	RiskAcceptance
 }
 
 // ReportTrafficSection wraps PC-125/126's own ComputeAllJourneyFlows/
@@ -176,6 +186,9 @@ type Report struct {
 	LocalRun    *ReportLocalRun    `json:"local_run,omitempty"`
 	Assumptions []ReportAssumption `json:"assumptions"`
 	Provenance  Provenance         `json:"provenance" validate:"required" jsonschema:"required"`
+
+	// What the workload calls its journeys, for the printed page. The JSON has their ids only.
+	journeyNames map[string]string
 }
 
 // Validate checks this Report against the same struct tags contracts/
@@ -185,9 +198,9 @@ func (r Report) Validate() error {
 }
 
 // WithScenarios returns r with its saved scenarios evaluated against r's own version.
-func (r Report) WithScenarios(ir *IR, workload Workload, saved []SavedScenario) Report {
+func (r Report) WithScenarios(ir *IR, cat ServiceCatalogue, workload Workload, saved []SavedScenario) Report {
 	prov := NewProvenance(KindDerived, "core/report:scenarios")
-	r.Scenarios = EvaluateScenarios(ir, workload, saved, prov)
+	r.Scenarios = EvaluateScenarios(ir, cat, workload, saved, prov)
 	return r
 }
 
@@ -206,7 +219,7 @@ func (r Report) WithNarratives(set LLMAnnotationSet) Report {
 // (server/store.go) persisted for this version; delta is exactly what
 // GetStoredVersion already computed against the prior version, reused verbatim, not
 // recomputed here.
-func BuildReport(sessionID string, versionNumber int, graphSVG string, ir *IR, workload Workload, findings []Finding, scorecard Scorecard, cost *CostReport, priceTable PriceTable, delta []DeltaEntry) Report {
+func BuildReport(sessionID string, versionNumber int, graphSVG string, ir *IR, cat ServiceCatalogue, workload Workload, findings []Finding, scorecard Scorecard, cost *CostReport, priceTable PriceTable, delta []DeltaEntry) Report {
 	prov := NewProvenance(KindDerived, "core/report")
 
 	// No null in JSON (this codebase's established discipline — see e.g.
@@ -243,8 +256,8 @@ func BuildReport(sessionID string, versionNumber int, graphSVG string, ir *IR, w
 		traffic.UnavailableReason = "no journeys are declared in this version's workload — traffic and capacity have nothing to compute over"
 	} else {
 		traffic.Available = true
-		traffic.Flows = ComputeAllJourneyFlows(ir, workload, nil)
-		traffic.Load = RankBottlenecks(ComputeComponentLoad(ir, workload, nil))
+		traffic.Flows = ComputeAllJourneyFlows(ir, cat, workload, nil)
+		traffic.Load = RankBottlenecks(ComputeComponentLoad(ir, cat, workload, nil))
 	}
 
 	costSection := ReportCostSection{Disclaimer: costDisclaimer, UsageBasedCharges: []UsageBasedCostEntry{}}
@@ -254,13 +267,16 @@ func BuildReport(sessionID string, versionNumber int, graphSVG string, ir *IR, w
 		costSection.Available = true
 		costSection.Report = cost
 		if len(workload.Journeys) > 0 && priceTable.SnapshotID != "" {
-			costSection.UsageBasedCharges = ComputeUsageBasedCost(ir, workload, priceTable, nil)
+			costSection.UsageBasedCharges = ComputeUsageBasedCost(ir, cat, workload, priceTable, nil)
 		}
 	}
 
 	scorecardCounts := map[string]int{}
 	for _, e := range scorecard.Entries {
 		scorecardCounts[e.Status]++
+		if e.Accepted != nil {
+			failureModes.AcceptedRisks = append(failureModes.AcceptedRisks, ReportAcceptedRisk{FindingID: e.FindingID, RiskAcceptance: *e.Accepted})
+		}
 	}
 
 	nfrEvaluated, nfrNotEvaluated := 0, 0
@@ -291,6 +307,10 @@ func BuildReport(sessionID string, versionNumber int, graphSVG string, ir *IR, w
 		Provenance: prov,
 	}
 	report.Assumptions = gatherReportAssumptions(report)
+	report.journeyNames = map[string]string{}
+	for _, j := range workload.Journeys {
+		report.journeyNames[j.ID] = j.Name
+	}
 	return report
 }
 
@@ -365,7 +385,10 @@ func gatherReportAssumptions(report Report) []ReportAssumption {
 	return out
 }
 
-var provenanceType = reflect.TypeOf(Provenance{})
+var (
+	provenanceType    = reflect.TypeOf(Provenance{})
+	suggestedPortType = reflect.TypeOf(SuggestedPort{})
+)
 
 func walkForAssumedOrStatedProvenance(v reflect.Value, out *[]ReportAssumption, seen map[string]bool) {
 	if !v.IsValid() {
@@ -388,6 +411,9 @@ func walkForAssumedOrStatedProvenance(v reflect.Value, out *[]ReportAssumption, 
 				}
 			}
 			return
+		}
+		if v.Type() == suggestedPortType {
+			return // an offer, not something any answer rests on
 		}
 		for i := 0; i < v.NumField(); i++ {
 			if v.Type().Field(i).PkgPath != "" {

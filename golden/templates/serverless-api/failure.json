@@ -31,25 +31,139 @@
     }
   },
   "traffic": {
-    "state": "not_assessable",
-    "reason": "no journey is declared, so what the fault does to real traffic was not checked. Declare a journey to check it",
+    "state": "assessed",
+    "value": "all_journeys_broken",
     "provenance": {
       "kind": "derived",
       "source": "template-fixture"
     }
   },
-  "flow_detail": [],
+  "flow_detail": [
+    {
+      "JourneyID": "request",
+      "Flows": false,
+      "Hops": [
+        {
+          "From": "internet",
+          "To": "aws_lb.api",
+          "Allowed": true,
+          "Reason": "Allowed: internet -\u003e aws_lb.api:443/tcp reaches its destination.",
+          "GroupIndex": 2,
+          "Network": "open",
+          "NetworkReason": "the routes, network ACLs and security groups in the design let it through"
+        },
+        {
+          "From": "aws_lb.api",
+          "To": "aws_lambda_function.handler",
+          "Allowed": false,
+          "Reason": "Blocked at aws_lambda_function.handler: it is lost in this fault",
+          "GroupIndex": 3,
+          "Connection": {
+            "verdict": "possible",
+            "reason": "The load balancer calls the function for each web request.",
+            "conditions": [
+              "Register the function in a target group of type lambda and allow the load balancer to invoke it.",
+              "The function and the target group must be in the same account and Region."
+            ],
+            "evidence": [
+              {
+                "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/lambda-functions.html",
+                "quote": "The load balancer invokes the Lambda function directly instead of using a network connection.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html",
+                "quote": "When the load balancer receives a request for the Lambda function, it invokes the Lambda function.",
+                "checked": "2026-12-25"
+              }
+            ],
+            "purposes": [
+              "request"
+            ],
+            "opener": "service_side",
+            "ways": [
+              {
+                "mechanism": "application_lambda_target",
+                "summary": "The load balancer calls the function for each web request.",
+                "purposes": [
+                  "request"
+                ],
+                "opener": "service_side",
+                "sender": "service",
+                "conditions": [
+                  "Register the function in a target group of type lambda and allow the load balancer to invoke it.",
+                  "The function and the target group must be in the same account and Region."
+                ],
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/lambda-functions.html",
+                    "quote": "The load balancer invokes the Lambda function directly instead of using a network connection.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html",
+                    "quote": "When the load balancer receives a request for the Lambda function, it invokes the Lambda function.",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              }
+            ],
+            "hint": "This arrow can also stand for events: An EventBridge rule passes records of calls that change the load balancer to the target. Set the purpose of the connection to events if you mean that.",
+            "provenance": {
+              "kind": "derived",
+              "source": "connection_check:aws_lb-\u003eaws_lambda_function"
+            }
+          },
+          "Network": "not_reached",
+          "NetworkReason": "not checked, because aws_lambda_function.handler is lost in this fault"
+        }
+      ],
+      "ReachedByGroup": [
+        [
+          "internet"
+        ],
+        [
+          "aws_route53_record.api"
+        ],
+        [
+          "aws_lb.api"
+        ],
+        []
+      ],
+      "BlockedAt": "aws_lambda_function.handler",
+      "BlockedReason": "Blocked at aws_lambda_function.handler: it is lost in this fault"
+    }
+  ],
   "load": [],
-  "latency": [],
+  "latency": [
+    {
+      "journey_id": "request",
+      "result": {
+        "state": "not_assessable",
+        "reason": "no peak rate (peak_rps) is declared for journey \"request\"",
+        "provenance": {
+          "kind": "derived",
+          "source": "template-fixture"
+        }
+      }
+    }
+  ],
   "baseline": {
     "summary": {
-      "state": "not_assessable",
-      "reason": "no journey is declared, so whether traffic flows through this design was not checked; the rest of this result only says which services are joined up, and nothing about ports, security groups, network ACLs or routes",
+      "state": "assessed",
+      "value": "all_declared_journeys_flow",
       "provenance": {
         "kind": "derived",
         "source": "template-fixture"
       }
     },
-    "journeys": []
+    "journeys": [
+      {
+        "journey_id": "request",
+        "status": "broken_by_fault",
+        "after_fault_blocked_at": "aws_lambda_function.handler",
+        "after_fault_reason": "Blocked at aws_lambda_function.handler: it is lost in this fault"
+      }
+    ]
   }
 }

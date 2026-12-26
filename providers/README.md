@@ -5,11 +5,13 @@ Everything Preflight knows about a cloud is data in this folder, not code.
 | Where | What it says |
 |---|---|
 | `<cloud>/*.yaml` | How a Terraform resource maps onto the model: its type, its attributes, how it fails |
-| `<cloud>/services/*.yaml` | What a service can connect to, with a citation for every fact |
+| `<cloud>/services/*.yaml` | What a service can connect to and how calls reach it, with a citation for every fact |
+| `aws/candidates/*.yaml` | Ideas for service records, written by a program. Nothing reads them but people |
 
 This page is about the second kind. It is for the person writing a service record. The decisions behind it are
-[ADR-009](../docs/adr/ADR-009-connection-policy-and-evidence.md) (what counts as evidence) and
-[ADR-010](../docs/adr/ADR-010-service-catalogue.md) (the catalogue).
+[ADR-009](../docs/adr/ADR-009-connection-policy-and-evidence.md) (what counts as evidence),
+[ADR-010](../docs/adr/ADR-010-service-catalogue.md) (the catalogue) and
+[ADR-012](../docs/adr/ADR-012-calls-to-provider-addresses.md) (services called at an address the cloud runs).
 
 ## The one rule
 
@@ -23,7 +25,7 @@ reads both services' records and gives one answer:
 
 | Answer | What has to be in the data |
 |---|---|
-| possible | A `connections` entry that fits; or the sender runs customer code and the receiver `accepts` something |
+| possible | A `connections` entry that fits, whose purpose the arrow states if it asks for that; or the sender runs customer code and the receiver `accepts` something |
 | not supported (red) | A `not_supported` entry about what the arrow is for; or a `closed_lists` entry with `stated_by`, when the design states that purpose, the sender runs no customer code and the other end has been surveyed too |
 | no documented way (amber) | Nothing fits, **and** the sender has an `outbound_survey`, **and** the receiver has an `inbound_survey` |
 | could not check | Anything else |
@@ -45,6 +47,7 @@ mistake this data can make.
 ```sh
 go test ./core ./providers/...          # the loader, and sweeps over every pair of services
 go run ./cmd/check-service-quotes sqs.yaml   # fetches the pages this file cites and looks for every quote
+go run ./cmd/check-service-quotes azure      # the same for one cloud; azure/dns.yaml is one file of it
 go run ./cmd/check-service-quotes            # the same for every file, which is slow
 ```
 
@@ -85,6 +88,7 @@ An invented cloud, so nothing here is a claim about a real one. This example is 
 ```yaml
 # _directory.yaml
 provider: example
+provider_name: Example                 # what people call it, for sentences such as "Example uses 5000 for ..."
 docs_host: docs.example.test            # the only site citations may come from
 identities:
   - id: example_database                # the id designs use: a Terraform resource type or a palette id
@@ -106,6 +110,8 @@ identities:
     name: Example Cluster
   - id: example_firewall
     name: Example Firewall
+  - id: example_worker
+    name: Example Worker
   - id: example_subnet
     name: Example Subnet
     role: network_part                  # network_part or identity: judged by the routing and permission checks instead
@@ -156,7 +162,8 @@ settings:
     sources:
       - {url: https://docs.example.test/database/serverless, quote: You choose the deployment option when you create the database., checked: 2026-01-15}
 
-# What it takes from any caller that is allowed in. This is what makes "a function calls it" possible.
+# What it takes from any caller that is allowed in. This is what makes "a function calls it" possible. Traces read it
+# too: a request over UDP is refused unless the list has udp, so a service that takes HTTP/3 needs both https and udp.
 accepts:
   - traffic: tcp                        # http, https, tcp, udp, data_api or management_api
     when: any                           # required once the service has settings
@@ -175,6 +182,15 @@ accepts:
     sources:
       - {url: https://docs.example.test/database/api, quote: Use the API to create and delete databases., checked: 2026-01-15}
 
+# What code cannot simply call, although it is allowed in. Only a sender that a connection names can use it.
+accepts_from_named_callers:
+  - traffic: udp
+    because: The fast protocol needs a driver that has to be installed first.   # required here; shown to users
+    when: any
+    conditions: []
+    sources:
+      - {url: https://docs.example.test/database/fast, quote: The driver talks to the database over UDP., checked: 2026-01-15}
+
 connections:
   # The other service does the work: it reads from the database. Data still flows out, so it is still "to".
   - mechanism: change_stream            # a short, stable name for this one feature
@@ -187,6 +203,7 @@ connections:
     conditions:
       - Turn on the change stream.
     sources:
+      # unconfirmed: 2026-03-01           # next to checked: the words were gone that day. See "When a page changes"
       - {url: https://docs.example.test/database/streams, quote: Example Metrics polls the change stream for new records., checked: 2026-01-15}
 
   # Data flows in, so the other end is "from".
@@ -200,6 +217,20 @@ connections:
     conditions: []
     sources:
       - {url: https://docs.example.test/database/load, quote: You can load data into a table from object storage., checked: 2026-01-15}
+
+  # An arrow from a database to a file store means its data. These reports are about the database, so they only count
+  # when the arrow says it is a log or export. Without that the answer stays as it was and says how to state it.
+  - mechanism: usage_report
+    summary: The database writes a daily report about its own use to a bucket.
+    to: [example_store]
+    only_when_stated: [log_or_export]   # instead of purpose, never next to it
+    when: {deployment: [node_based]}
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are reports about the database itself, not its data. Turn them on.
+    sources:
+      - {url: https://docs.example.test/database/reports, quote: The database can write its usage report to object storage., checked: 2026-01-15}
 
   # The page leaves the list open, so this names what it says and admits the rest.
   - mechanism: sql_web_call
@@ -225,6 +256,10 @@ connections:
     opened_by: source
     sent_by: customer_code
     conditions: []
+    conditions_for:                     # what only some of the other ends need, on top of conditions
+      - ends: [example_cluster]         # as to, from or a group names them
+        conditions:
+          - Run the client in a container of the cluster.
     sources:
       - {url: https://docs.example.test/database/copy, quote: Install the client on a machine and run the copy command., checked: 2026-01-15}
 
@@ -319,9 +354,9 @@ outbound_survey:
       sources:
         - {url: https://docs.example.test/database/alerts, quote: Alerts are shown in the console only., checked: 2026-01-15}
     backup_export:
-      found: []
+      found: [usage_report]
       sources:
-        - {url: https://docs.example.test/database/backup, quote: Backups stay inside the database service., checked: 2026-01-15}
+        - {url: https://docs.example.test/database/reports, quote: The report is the only file the database exports., checked: 2026-01-15}
     ml:
       found: []
       sources:
@@ -363,6 +398,157 @@ accepts:
       - {url: https://docs.example.test/firewall/api, quote: Use the API to create and change rules., checked: 2026-01-15}
 ```
 
+### A service called at an address the cloud runs
+
+```yaml
+# example_worker.yaml
+id: example_worker
+runs_customer_code:
+  answer: true
+  conditions: []
+  sources:
+    - {url: https://docs.example.test/worker/overview, quote: Example Worker runs the program you upload., checked: 2026-01-15}
+settings:
+  - key: vpc_attached
+    label: network setting
+    terraform_attribute: network
+    values:
+      - {value: "true", label: in a network of yours}
+      - {value: "false", label: outside your networks}
+    sources:
+      - {url: https://docs.example.test/worker/network, quote: You can attach a worker to a network of yours., checked: 2026-01-15}
+accepts:
+  - traffic: data_api
+    when: any
+    conditions: []
+    sources:
+      - {url: https://docs.example.test/worker/api, quote: Start a worker with a call to the API., checked: 2026-01-15}
+connections:
+  - mechanism: store_reader
+    summary: The worker service reads new files from a bucket and starts the worker with them.
+    from: [example_store]
+    purpose: [event]
+    when: any
+    opened_by: target
+    sent_by: service
+    conditions: []
+    sources:
+      - {url: https://docs.example.test/worker/store, quote: The service reads new files from Example Store and starts your worker., checked: 2026-01-15}
+```
+
+### `_addresses.yaml`: how calls reach such a service
+
+A call to these services leaves the design, so the question is whether the caller has a way out: from the cloud's own
+network, over a route to a gateway, or through a private endpoint. Those ways are the same for every service, so they
+are one file. A service that is called only through `data_api` has to be in `services` or in `not_reviewed`. An entry of
+a table is not a sentence, so `name`, `other_names` and `public_address` are copied from the page as they stand there, and
+`check-service-quotes` looks for them.
+
+```yaml
+# _addresses.yaml
+port:                                   # the port of every address below
+  number: 443
+  sources:
+    - {url: https://docs.example.test/network/addresses, quote: Every service address answers on port 443., checked: 2026-01-15}
+public:                                 # the addresses are public
+  - {url: https://docs.example.test/network/addresses, quote: Most services have a public address in each region., checked: 2026-01-15}
+way_out:                                # so a caller in a network needs a route out
+  - {url: https://docs.example.test/network/addresses, quote: Your network needs a gateway to reach a public address., checked: 2026-01-15}
+route_endpoint:                         # a private endpoint that is a route in a route table
+  - {url: https://docs.example.test/network/private, quote: A route endpoint adds a route to the service to your table., checked: 2026-01-15}
+address_endpoint:                       # a private endpoint that is an address in a subnet
+  - {url: https://docs.example.test/network/private, quote: An address endpoint has an address in each of your subnets., checked: 2026-01-15}
+own_name:                               # which calls an address endpoint takes
+  - {url: https://docs.example.test/network/private, quote: With private names on the usual name leads to the endpoint., checked: 2026-01-15}
+name_lookup:                            # what a network needs before names in it lead to a private endpoint
+  - {url: https://docs.example.test/network/private, quote: Turn on host names in your network to use private names., checked: 2026-01-15}
+policy:                                 # what an endpoint without a policy of its own lets through
+  - {url: https://docs.example.test/network/private, quote: An endpoint without a policy gives full access., checked: 2026-01-15}
+endpoint_names:                         # the page that lists every endpoint name, and what stands before a name there
+  url: https://docs.example.test/network/private-names
+  prefix: test.example.
+  checked: 2026-01-15
+services:
+  - id: example_worker
+    names:
+      - name: worker                    # as endpoint_names lists it, without the prefix
+        public_address: worker.example.test     # as page lists it
+        page: https://docs.example.test/network/addresses
+        endpoints: [route, address]     # the kinds of private endpoint this name has; leave out if none
+        own_name_only:                  # an address endpoint never takes calls to the usual name; leave out if it can
+          - {url: https://docs.example.test/worker/private, quote: Private names are not available for Example Worker., checked: 2026-01-15}
+        checked: 2026-01-15
+      - name: worker-files
+        public_address: files.worker.example.test
+        page: https://docs.example.test/network/addresses
+        endpoints: [address]
+        endpoint_page: https://docs.example.test/worker/private     # lists the endpoint name; leave out if endpoint_names does
+        only_for: [store_reader]        # mechanisms of this service whose calls go here, and no others
+        not_enough:                     # what else a call needs; shown to users after "is not enough by itself:"
+          because: the files themselves come from Example Store, which needs a way of its own
+          sources:
+            - {url: https://docs.example.test/worker/private, quote: Workers also need a way to Example Store., checked: 2026-01-15}
+        checked: 2026-01-15
+    other_names: [worker-admin]         # names of parts nobody worked out: an endpoint for one gives "could not check"
+    other_names_on:                     # more of them, on pages other than endpoint_names
+      - {page: https://docs.example.test/worker/private, names: [worker-secure], checked: 2026-01-15}
+not_reviewed: []                        # {id: ..., because: ...} for a service whose address was not worked out
+calls_from:                             # where customer code runs, when a setting decides it and not the drawing
+  - id: example_worker
+    when: {vpc_attached: ["false"]}
+    place: provider_network             # which has internet access; or own_subnets
+    sources:
+      - {url: https://docs.example.test/worker/network, quote: Without a network the worker runs in ours with internet access., checked: 2026-01-15}
+  - id: example_worker
+    when: {vpc_attached: ["true"]}
+    place: own_subnets
+    no_public_address: true             # so an internet gateway does not serve it
+    sources:
+      - {url: https://docs.example.test/worker/network, quote: A worker in your network never gets a public address., checked: 2026-01-15}
+made_by_provider:                       # connections (sent_by: service) the cloud makes from a network of its own
+  - id: example_worker
+    mechanisms: [store_reader]
+    sources:
+      - {url: https://docs.example.test/worker/store, quote: The reader runs in a network that we manage., checked: 2026-01-15}
+```
+## When a page changes
+
+Every Monday a job (`.github/workflows/service-quotes.yml`) opens every cited page and looks for the quotes and the
+complete lists. If one has gone, it opens a pull request that adds one line to that entry:
+
+```yaml
+      - url: https://docs.example.test/database/streams
+        quote: Example Metrics polls the change stream for new records.
+        unconfirmed: 2026-03-01
+        checked: 2026-01-15
+```
+
+From then on whatever rested on that entry gives "could not check", and nothing else changes. A list that no longer
+matches the page gets the line above its `count`, and an item that is no longer on it gets one of its own. A page that
+could not be fetched changes nothing.
+
+In `_addresses.yaml` the line goes into the entry that uses the word from the table: the name, `endpoint_names`, or the
+service itself when it is one of its `other_names`. A call to a name with the line cannot be checked, and neither can one
+from a place whose words have gone. A line in what every address shares (`port`, `public`, the two kinds of endpoint and
+so on) takes all of them. Whether two services connect rests on none of this and stays.
+
+A person then reads the page and settles it, in the same pull request if you like:
+
+- The page says the same in other words: copy the new quote, set `checked` to today, and remove `unconfirmed`.
+- A list has new items or lost some: change `items`, `count` and the connection to match, and do the same.
+- The page no longer says it anywhere: remove the entry. Read the survey again first, because without the entry the
+  survey claims that there is no way.
+
+Never remove the line without reading the page. To see what the job would do, run
+`go run ./cmd/check-service-quotes -downgrade` and look at `git diff`.
+
+## Where to look for what is missing
+
+`go run ./cmd/runnerd -fetch-candidates` reads three public AWS repositories and rewrites `aws/candidates/`. It lists
+connections that AWS's own tools mention and these records do not, and services that are not in the directory. That is
+a reading list, not knowledge: a candidate changes no answer. To use one, read the documentation page and write the
+record as described above ([ADR-011](../docs/adr/ADR-011-knowledge-upkeep.md)).
+
 ## Choosing the right words
 
 **Which file does a connection go in?** The file of the service that does the work, and only there. Lambda polls SQS,
@@ -387,14 +573,45 @@ tells you to open a security group, it is not `service_side`.
 announced when it happens is `event`. A second copy kept up to date is `replication`. Changing or operating the other
 service is `administration`.
 
+**`only_when_stated`.** Write it instead of `purpose` when the feature is real but is not what an arrow without a
+purpose most likely means. The usual case is a service telling EventBridge about itself: an arrow from a database to a
+queue means rows, and an event about a failover is not a row. Such a way
+
+- counts only when the arrow states one of its purposes, and then the answer is possible with its conditions;
+- never changes the answer to an arrow without a purpose. A warning or a refusal stays, and the answer says that the way
+  exists and which purpose to choose;
+- still belongs in the survey, under `found`.
+
+Its first condition says what is really sent: "These are events about the database itself, not changes to your data."
+
+**`conditions` and `conditions_for`.** `conditions` holds what has to be set up for every other end, and is shown with
+each of them. When a feature covers several services and one needs something of its own, that goes in `conditions_for`,
+with the ends it is for: nobody who connects a queue wants to read about the stream of a table. A condition in
+`conditions` that names one of several ends is refused.
+
 **A service id, `group:`, `accepts:` or `runs:customer_code`?** A service id when the page names it: a fact that names
 the other end beats a general one for the same purpose. `group:NAME` when the page treats the members alike.
 `accepts:https` (or http, tcp, udp, data_api) when the page says any address of that kind works. `runs:customer_code`
 when the page says your own code does it, wherever the code runs. That one is only for `to`, meaning data the code
 fetches, such as reading messages. Code calling *into* a service is already covered by `accepts`.
 
-**Settings.** The keys a design can state are `deployment` (`node_based`, `serverless`), `engine`,
-`load_balancer_type` and `vpc_attached` (`"true"`, `"false"`, with the quotes). Once a service has settings, every
+**Records of administration calls.** Many services tell EventBridge only that somebody called their API, through
+CloudTrail. If the service holds no data, such as a firewall, record the rule that passes these on with
+`only_when_stated: [event]`. If it holds data, record the event bus only: people read an "events" arrow from a store as
+"when my data changes", and these records are not that.
+
+**`accepts` means any code that is let in.** A function, a container and a build job all count as callers. If a caller
+needs more than a network path, such as a file system that has to be mounted, record it in
+`accepts_from_named_callers` with the reason, and name the callers the pages name in `connections`. Any other service that runs code then gives "could not check".
+
+**An address inside a network.** If the pages say a service can only be reached from inside a VPC, a caller that says it
+is outside one is a refusal: `from: [{service: aws_lambda_function, when: {vpc_attached: ["false"]}}]`, with
+`except` on the `accepts` entry. Give the refusal a name no other file uses, and write one refusal for each direction:
+`except` finds it by name, and has to notice when it is gone. If the service can also have a public address, it is a condition, not a refusal.
+
+**Settings.** The keys a design can state are `client_authentication` (`iam`, `scram`, `tls`, `plaintext`),
+`deployment` (`node_based`, `serverless`), `engine`, `load_balancer_type` and `vpc_attached` (`"true"`, `"false"`, with
+the quotes). Once a service has settings, every
 fact about it, in every file, must say `when`. If you add settings to a service that other files already name, those
 files stop loading until each one says which settings it is about. That is on purpose. A value nobody listed gives
 "could not check".
@@ -413,6 +630,25 @@ between the same two services: the loader compares them.
 **`when_unstated`.** What to say when the design leaves the setting open. `warn` keeps the amber answer and names the
 exception; use it when the excepted choices are the unusual ones. `not_assessable` asks the user to choose first.
 
+**Resources that join two services.** Some Terraform resources are a connection: an event source mapping, a topic
+subscription, a pipe. Their file in `<cloud>/<resource>.yaml` has `states_connections` and nothing else. It says which
+attribute names each end, which way the data goes, and what for:
+
+```yaml
+resource_type: example_subscription
+states_connections:
+  - from: {attribute: topic}
+    to:
+      attribute: endpoint
+      through: {example_function_alias: function} # an alias only stands for its function
+    purpose: event
+    only_when: {attribute: protocol, values: [function, queue]}
+    citation: "the page that says what the attributes hold, its words, and the day you read it"
+```
+
+It does not say whether the connection works: your service record does. An end nobody can read gives "could not
+check". `block.attribute` reads a nested block, and each block is a connection of its own.
+
 ## Closed lists
 
 A list is closed only when the page says it is complete: "the following are supported", "one of these destinations",
@@ -421,8 +657,8 @@ examples is not closed.
 
 Leave `stated_by` out unless a design that states the purpose cannot mean anything else. The loader refuses it if
 another connection in the same file has that purpose and reaches something that is not on the list. Without `stated_by`
-the list refuses nothing. Either way `check-service-quotes` compares it with the page. If it says `LIST CHANGED`,
-remove `stated_by` until somebody has read the page again.
+the list refuses nothing. Either way `check-service-quotes` compares it with the page. If it says `LIST CHANGED`, the
+list has to be marked until somebody has read the page again: see "When a page changes".
 
 Each source's quote must be the words directly above the list or table on the page. If the page splits the list over
 several tables, cite the words above each one, in order, and write all the items as one list. A feature that works in
@@ -464,6 +700,8 @@ Ask somebody else to read your record against the pages, looking for these:
 - a list treated as closed that only looks complete
 - a refusal that is true for one feature while another feature does the job
 - a group with a member the page does not mean
+- in `_addresses.yaml`, a missing `own_name_only`, `not_enough` or `other_names`: the answer is then more certain than the
+  pages are
 
 Being listed is not being reviewed, and being reviewed is not being simulated: a record here says two services can be
 connected. It does not say Preflight can predict what happens when one of them fails.

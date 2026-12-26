@@ -78,7 +78,7 @@ connections:
   - mechanism: secret_injection_received
     summary: Batch puts the secret into the container when the job starts.
     from: [aws_secretsmanager_secret, "aws_service:systems-manager"]
-    purpose: [request]
+    purpose: [request, administration]
     opened_by: target
     sent_by: service
     conditions:

@@ -1,5 +1,6 @@
 import type { NodeType, EdgeType } from "./goldenVocabulary";
 import type { SubnetFact } from "./api";
+import type { ArrowMark } from "./connectionAnswers";
 import type { AppLink, AppBuild, WireAppLink } from "./appLink";
 
 // CanvasDocument is the ONLY shape this app ever serializes to — PC-85's own
@@ -43,8 +44,11 @@ export interface CanvasNode {
   // the server has no model for never carries a capability level.
   service_id?: string;
   // service_settings: what the design states about the service that decides what it can connect
-  // to (engine, deployment, vpc_attached). Absent or blank means not stated. A load balancer's
-  // type stays in sizing.load_balancer_type, which the server reads as the same setting.
+  // to (engine, deployment, client_authentication, vpc_attached). Absent or blank means not
+  // stated. A load balancer's type stays in sizing.load_balancer_type, which the server reads
+  // as the same setting. A private endpoint states what it is for here (service_name,
+  // vpc_endpoint_type, private_dns_enabled), and a VPC whether names in it can lead to one
+  // (enable_dns_hostnames, enable_dns_support).
   service_settings?: Record<string, string>;
   // security_group_rules: PC-137's own addition — real, structured Security Group
   // rules authored on this node, mirroring core.CanvasSecurityGroupRule field for
@@ -181,6 +185,10 @@ export interface CanvasEdgeData extends Record<string, unknown> {
   purpose?: ConnectionPurpose;
   severed?: boolean;
   journeyOnPath?: boolean;
+  // What the arrow shows about the server's answer. Added when it is drawn, never stored or sent.
+  mark?: ArrowMark;
+  // Where the label goes, when the middle of the arrow is not a good place. Worked out when it is drawn.
+  labelAt?: { x: number; y: number };
   traffic?: {
     active: boolean;
     allowed?: boolean;

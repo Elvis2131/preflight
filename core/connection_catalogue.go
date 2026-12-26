@@ -1,6 +1,9 @@
 package core
 
-import "sort"
+import (
+	"slices"
+	"sort"
+)
 
 // ServiceCatalogue is what is known about every service a design can name (ADR-010). It is plain data handed in
 // by the caller: core never loads it and never names a provider or a service itself.
@@ -48,10 +51,26 @@ type CatalogueService struct {
 	ID       string
 	Name     string
 	Provider string
-	Role     ServiceRole
+	// ProviderName is what people call the provider, for sentences.
+	ProviderName string
+	Role         ServiceRole
 	// States are settings the identity itself settles, e.g. a serverless variant that has its own resource type.
 	States map[string]string
 	Record *ServiceRecord
+	// Unconfirmed are the questions about sending from this service that nobody can answer until a changed page has
+	// been read again (ADR-011).
+	Unconfirmed []UnconfirmedAnswer
+}
+
+// UnconfirmedAnswer is a question whose answer rested on words that are no longer on their page. It holds for these
+// two services, for the settings it names and for exactly these purposes, with "" for an arrow that states none.
+type UnconfirmedAnswer struct {
+	To           string
+	When, ToWhen SettingMatch
+	SignIn       bool // asked about an authenticates_via arrow
+	ByResource   bool // asked about a resource that is the connection
+	Purposes     []string
+	Reason       string
 }
 
 // ConnectionEvidence is one cited sentence: the words, where they are, and the day somebody read them there.
@@ -74,6 +93,10 @@ type ServiceRecord struct {
 	// then "we found no documented way" can never be said.
 	Outbound *ServiceSurvey
 	Inbound  *ServiceSurvey
+	// Address is how calls to its API are reached, when they go to an address the provider runs.
+	Address *ServiceAddress
+	// CallsFrom says where code running in this service calls from. Empty means from where the design places it.
+	CallsFrom []CallerPlace
 }
 
 // CitedAnswer is a yes or no with its evidence.
@@ -122,8 +145,11 @@ type AcceptedTraffic struct {
 	Conditions []string
 	Port       *DocumentedPort
 	// Except names not-supported mechanisms this general rule must never paper over.
-	Except   []string
-	Evidence []ConnectionEvidence
+	Except []string
+	// NamedCallersOnly says why code cannot simply call the service: only a sender that a connection names can use it.
+	// Empty means any code that is let in can.
+	NamedCallersOnly string
+	Evidence         []ConnectionEvidence
 }
 
 // DocumentedPort is the port a provider documents as the default. It is only ever suggested, never assumed silently.
@@ -187,17 +213,41 @@ type DocumentedConnection struct {
 	Summary   string
 	To, From  []ServiceRef
 	// MaybeAlso are ends the provider's own wording leaves open. They are never "possible" and never warned about.
-	MaybeAlso  []ServiceRef
-	Purposes   []string
-	Opener     ConnectionOpener
-	Sender     ConnectionSender
-	When       SettingMatch
+	MaybeAlso []ServiceRef
+	Purposes  []string
+	// OnlyWhenStated keeps the mechanism out of the answer until the arrow states one of its purposes: an arrow without
+	// one most likely means something else, such as the data in a database and not events about the database itself.
+	OnlyWhenStated bool
+	Opener         ConnectionOpener
+	Sender         ConnectionSender
+	When           SettingMatch
+	// Conditions are what has to be set up for every other end, and OnlyFor what some of them need as well.
 	Conditions []string
+	OnlyFor    []EndConditions
 	// Except names not-supported mechanisms a fact about a kind of service must never paper over.
 	Except []string
 	// SignsIn marks the mechanisms an authenticates_via arrow can mean.
 	SignsIn  bool
 	Evidence []ConnectionEvidence
+	// FromProvider is the provider saying it makes this call from its own network, wherever the component is placed.
+	FromProvider []ConnectionEvidence
+}
+
+// EndConditions are what has to be set up when the other end is one of these.
+type EndConditions struct {
+	Ends       []ServiceRef
+	Conditions []string
+}
+
+// conditionsFor lists what has to be set up when other is the other end.
+func (c DocumentedConnection) conditionsFor(other CatalogueService) []string {
+	out := slices.Clone(c.Conditions)
+	for _, only := range c.OnlyFor {
+		if namesEnd(only.Ends, other) {
+			out = append(out, only.Conditions...)
+		}
+	}
+	return out
 }
 
 // UnsupportedConnection is the provider saying no.

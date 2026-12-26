@@ -29,23 +29,15 @@ func EvaluateConnection(initiator, responder SGProfile, initiatorCIDR, responder
 // core/routing.go's EffectiveRouteTableID already established (a node's ROLE is found
 // by what it structurally IS in the graph, never by a provider-specific ID check).
 func SecurityGroupProfile(nodes []Node, edges []Edge, resourceID string) SGProfile {
-	byID := map[string]Node{}
-	for _, n := range nodes {
-		byID[n.ID] = n
-	}
-
 	var sgIDs []string
 	var unresolved []string
-	if self, ok := byID[resourceID]; ok {
+	if self, ok := nodeIn(nodes, resourceID); ok {
 		for _, u := range UnresolvedInputs(self, AffectsSecurityGroups) {
 			unresolved = append(unresolved, resourceID+": "+u)
 		}
 	}
-	for _, e := range edges {
-		if e.Type != EdgeTypeDependsOn || e.From != resourceID {
-			continue
-		}
-		if n, ok := byID[e.To]; ok {
+	for e := range outgoing(edges, EdgeTypeDependsOn, resourceID) {
+		if n, ok := nodeIn(nodes, e.To); ok {
 			_, hasRules := n.RawAttributes["security_group_rules"]
 			if hasRules || len(UnresolvedInputs(n, AffectsSGRules)) > 0 {
 				sgIDs = append(sgIDs, n.ID)
@@ -55,7 +47,7 @@ func SecurityGroupProfile(nodes []Node, edges []Edge, resourceID string) SGProfi
 
 	profile := SGProfile{SGIDs: sgIDs, Unresolved: unresolved}
 	for _, sgID := range sgIDs {
-		node := byID[sgID]
+		node, _ := nodeIn(nodes, sgID)
 		for _, u := range UnresolvedInputs(node, AffectsSGRules) {
 			profile.Unresolved = append(profile.Unresolved, sgID+": "+u)
 		}

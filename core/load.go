@@ -69,14 +69,14 @@ type ComponentLoad struct {
 // only if the certain part alone already exceeds its capacity. More may arrive from a hop that could not be
 // DECIDED (not_assessable, as opposed to denied), from a journey switched to its fallback path (that load is not
 // modelled), or from a journey with no declared peak rate.
-func ComputeComponentLoad(ir *IR, workload Workload, killed map[string]bool) []ComponentLoad {
-	confirmed, _ := componentLoads(ir, workload, killed)
+func ComputeComponentLoad(ir *IR, cat ServiceCatalogue, workload Workload, killed map[string]bool) []ComponentLoad {
+	confirmed, _ := componentLoads(ir, cat, workload, killed)
 	return confirmed
 }
 
 // componentLoads also returns the components that declared traffic may reach but none is confirmed to: their
 // load is unknown, not 0.
-func componentLoads(ir *IR, workload Workload, killed map[string]bool) (confirmed, unconfirmed []ComponentLoad) {
+func componentLoads(ir *IR, cat ServiceCatalogue, workload Workload, killed map[string]bool) (confirmed, unconfirmed []ComponentLoad) {
 	byID := make(map[string]Node, len(ir.Nodes))
 	for _, n := range ir.Nodes {
 		byID[n.ID] = n
@@ -105,7 +105,7 @@ func componentLoads(ir *IR, workload Workload, killed map[string]bool) (confirme
 			}
 		}
 
-		flow := ComputeJourneyFlow(ir, j, killed)
+		flow := ComputeJourneyFlow(ir, cat, j, killed)
 		reached := map[string]bool{}
 		// Each reached member of each Path position is credited EXACTLY ONCE, with
 		// *j.PeakRPS divided by however many members of that same position were
@@ -166,10 +166,8 @@ func componentLoads(ir *IR, workload Workload, killed map[string]bool) (confirme
 		}
 
 		if !flow.Flows && j.Fallback != nil {
-			fallback := j
-			fallback.Path, fallback.Fallback = j.Fallback.Path, nil
-			if f := ComputeJourneyFlow(ir, fallback, killed); f.Flows || f.NotAssessable {
-				for _, hop := range fallback.Path {
+			if f := fallbackFlow(ir, cat, j, killed); f.Flows || f.NotAssessable {
+				for _, hop := range j.Fallback.Path {
 					for _, m := range splitJourneyHopGroup(hop) {
 						if receives(m) && !killed[m] && !reached[m] {
 							doubt(m)

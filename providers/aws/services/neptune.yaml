@@ -72,7 +72,7 @@ connections:
 
   - mechanism: full_text_search
     summary: A graph query searches an index in OpenSearch.
-    to: [aws_opensearch_domain]
+    to: [{service: aws_opensearch_domain, when: any}]
     purpose: [request]
     opened_by: source
     sent_by: customer_code
@@ -85,7 +85,7 @@ connections:
 
   - mechanism: search_index_updates
     summary: A function from an AWS template copies graph changes into OpenSearch.
-    to: [aws_opensearch_domain]
+    to: [{service: aws_opensearch_domain, when: any}]
     purpose: [replication, event, log_or_export]
     opened_by: target
     sent_by: customer_code
@@ -182,11 +182,12 @@ connections:
   - mechanism: neptune_bulk_load
     summary: Neptune loads files from an S3 bucket into the graph.
     from: [aws_s3_bucket]
-    purpose: [log_or_export, request]
+    purpose: [log_or_export, request, replication]
     opened_by: target
     sent_by: customer_code
-    conditions: &s3_access
+    conditions:
       - Give the cluster a role for the bucket, and an S3 endpoint in its VPC.
+      - This is a copy of the data at one moment. It is not kept up to date.
     sources:
       - url: https://docs.aws.amazon.com/neptune/latest/userguide/bulk-load.html
         quote: The Neptune DB instance assumes the IAM role to load the data from the bucket.
@@ -218,7 +219,10 @@ connections:
     sent_by: customer_code
     conditions:
       - The file must be in the same Region, at an https address the VPC can reach.
-      - For S3, the bucket must be public or the address signed.
+    conditions_for:
+      - ends: [aws_s3_bucket]
+        conditions:
+          - The bucket must be public or the address signed.
     sources:
       - url: https://docs.aws.amazon.com/neptune/latest/userguide/sparql-api-reference-update-load.html
         quote: You can use SPARQL UPDATE LOAD to load data directly from Amazon S3, or from files obtained from a self-hosted web server.
@@ -227,10 +231,12 @@ connections:
   - mechanism: native_export
     summary: Neptune writes the graph or a query's result to an S3 bucket.
     to: [aws_s3_bucket]
-    purpose: [log_or_export, request]
+    purpose: [log_or_export, request, replication]
     opened_by: source
     sent_by: customer_code
-    conditions: *s3_access
+    conditions:
+      - Give the cluster a role for the bucket, and an S3 endpoint in its VPC.
+      - This is a copy of the data at one moment. It is not kept up to date.
     sources:
       - url: https://docs.aws.amazon.com/neptune/latest/userguide/neptune-native-export.html
         quote: The Neptune export API enables you to export data from your Neptune database to Amazon S3.
@@ -280,11 +286,12 @@ connections:
   - mechanism: aws_backup
     summary: AWS Backup takes and keeps backups of the cluster.
     to: ["aws_service:backup"]
-    purpose: [log_or_export]
+    purpose: [log_or_export, replication]
     opened_by: service_side
     sent_by: service
     conditions:
       - Add the cluster to a backup plan.
+      - This is a copy of the data at one moment. It is not kept up to date.
     sources:
       - url: https://docs.aws.amazon.com/neptune/latest/userguide/integrations.html
         quote: AWS Backup lets you to create automated periodic snapshots of Neptune clusters

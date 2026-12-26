@@ -114,7 +114,10 @@
       "id": "aws_elasticache_replication_group.cache",
       "type": "cache",
       "label": "Cache",
-      "capability": {},
+      "capability": {
+        "automatic_failover_enabled": "true",
+        "multi_az_enabled": "true"
+      },
       "service_id": "aws_elasticache_replication_group"
     },
     {
@@ -247,6 +250,29 @@
           "protocol": "tcp",
           "from_port": 5432,
           "to_port": 5432,
+          "source_security_group": "aws_security_group.app"
+        },
+        {
+          "direction": "egress",
+          "protocol": "-1",
+          "cidr_blocks": [
+            "0.0.0.0/0"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "aws_security_group.cache",
+      "type": "network_boundary",
+      "label": "Cache security group",
+      "capability": {},
+      "service_id": "aws_security_group",
+      "security_group_rules": [
+        {
+          "direction": "ingress",
+          "protocol": "tcp",
+          "from_port": 6379,
+          "to_port": 6379,
           "source_security_group": "aws_security_group.app"
         },
         {
@@ -505,6 +531,12 @@
       "type": "depends_on",
       "from": "aws_db_instance.db",
       "to": "aws_security_group.db"
+    },
+    {
+      "id": "sg-cache",
+      "type": "depends_on",
+      "from": "aws_elasticache_replication_group.cache",
+      "to": "aws_security_group.cache"
     }
   ]
 }

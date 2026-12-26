@@ -32,13 +32,10 @@ func (a ADR) Validate() error {
 }
 
 // Waiver is PRD §4's second lifecycle object: "an evidence object: who accepted which
-// finding, when, why, against which version, with optional expiry." PRD §4 is explicit
-// about scope: "v1 defines the schema and displays waived findings as accepted;
-// enforcement (auto-expiry on material change) is P2" — this ticket (PC-20) builds
-// exactly that v1 half, via Applies/ApplyWaivers below; the P2 half (auto-invalidating
-// a waiver when the finding it names has materially changed since AgainstVersion,
-// which needs a real "did this finding change" diff engine — a separate, larger piece
-// of work) is not built here.
+// finding, when, why, against which version, with optional expiry." It ends
+// by itself when ExpiresAt passes. What makes it lapse when the design changes is the basis AcceptedRisk keeps with
+// it (accepted_risk.go), the only kind of waiver this product records: a person accepting the warning that a
+// connection has no documented way.
 type Waiver struct {
 	AcceptedBy string `json:"accepted_by" validate:"required" jsonschema:"required,minLength=1"`
 	FindingID  string `json:"finding_id" validate:"required" jsonschema:"required,minLength=1,description=Linked by ID, per PRD §4 — not an embedded Finding copy."`
@@ -53,11 +50,8 @@ type Waiver struct {
 	// stated reason for wanting this object ("stops reappearing as noise on every
 	// iteration") would otherwise be defeated the moment the very next /assess call
 	// bumped VersionNumber by one, as it does on every iteration of this project's own
-	// author/evaluate/modify/re-evaluate loop. What a same-version-only reading would
-	// actually buy — catching a waiver that's gone stale because the finding changed
-	// underneath it — is precisely P2's auto-expiry-on-material-change job, not this
-	// field's; until that engine exists, only ExpiresAt (below) or a fresh waiver
-	// record can end a waiver early.
+	// author/evaluate/modify/re-evaluate loop. A finding that changed underneath it is caught by the basis an
+	// AcceptedRisk keeps, not by this field.
 	AgainstVersion int `json:"against_version" validate:"gte=1" jsonschema:"required,minimum=1"`
 
 	// ExpiresAt is optional (PRD §4: "with optional expiry"). A nil value means no
@@ -74,8 +68,7 @@ func (w Waiver) Validate() error {
 }
 
 // Applies reports whether this waiver is in effect at versionNumber and now — the
-// exact rule ApplyWaivers (core/scorecard.go) uses to decide which scorecard entries
-// display as "accepted". See AgainstVersion's own doc comment above for why this is
+// rule AcceptedRisk uses for its version and expiry. See AgainstVersion's own doc comment above for why this is
 // versionNumber >= AgainstVersion rather than an exact match. An ExpiresAt that fails
 // to parse as RFC3339 is treated as expired, not as "no expiry" — a stated-but-
 // unreadable expiry is not an honest basis for "still valid."

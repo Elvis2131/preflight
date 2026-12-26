@@ -135,6 +135,15 @@ func TestValidate_LocalCoverage(t *testing.T) {
 			t.Errorf("local_coverage %q refused: %v", c, err)
 		}
 	}
+	unprobed := base
+	unprobed.LocalCoverageUnprobed = "nobody has run a probe"
+	if err := unprobed.validate(); err != nil {
+		t.Errorf("a mapping that says nothing was observed was refused: %v", err)
+	}
+	unprobed.LocalCoverage = LocalAPIOnly
+	if err := unprobed.validate(); err == nil {
+		t.Error("a mapping that was both probed and not was accepted")
+	}
 	edge := ResourceMapping{
 		ResourceType:  "test_widget_assoc",
 		Edge:          &EdgeMapping{Type: core.EdgeTypeDependsOn, FromAttribute: "a", ToAttribute: "b"},
@@ -195,7 +204,96 @@ func TestValidate_PublicAddressFlag(t *testing.T) {
 	}
 }
 
+// What an endpoint is for decides whether a call gets through, so a value ingest cannot read must never look undeclared.
+func TestValidate_ServiceEndpoint(t *testing.T) {
+	base := func() ResourceMapping {
+		e := &ServiceEndpointMapping{Policy: "policy", PolicyResource: EndpointPolicyResource{Type: "x_policy", Endpoint: "id", Policy: "policy"}, Citation: "the page says so", OtherRegion: "region"}
+		e.Service.Attribute, e.Service.Prefix = "name", "x."
+		e.Kind.Attribute, e.Kind.Values, e.Kind.Default = "kind", map[string]string{"Table": core.EndpointKindRoute}, "Table"
+		e.UsualName.Attribute = "names"
+		e.Service.Label, e.Kind.Label, e.UsualName.Label = "service", "kind", "names"
+		matter := func(attribute string) UnresolvedMatter {
+			return UnresolvedMatter{Attribute: attribute, Affects: core.AffectsServiceEndpoint, Value: true}
+		}
+		return ResourceMapping{ResourceType: "x_endpoint", NodeType: core.NodeTypeNetworkBoundary, CapabilityLevel: core.CapabilityConfiguration,
+			LocalCoverage: LocalAPIOnly, NetworkRole: core.NetworkRoleServiceEndpoint, ServiceEndpoint: e, UnresolvedMatters: []UnresolvedMatter{matter("kind"), matter("names")}}
+	}
+	if err := base().validate(); err != nil {
+		t.Fatalf("a complete entry was refused: %v", err)
+	}
+	for name, breakIt := range map[string]func(*ResourceMapping){
+		"role without the facts":       func(m *ResourceMapping) { m.ServiceEndpoint = nil },
+		"facts without the role":       func(m *ResourceMapping) { m.NetworkRole = "" },
+		"no service":                   func(m *ResourceMapping) { m.ServiceEndpoint.Service.Attribute = "" },
+		"no other region":              func(m *ResourceMapping) { m.ServiceEndpoint.OtherRegion = "" },
+		"no label":                     func(m *ResourceMapping) { m.ServiceEndpoint.Kind.Label = "" },
+		"no citation":                  func(m *ResourceMapping) { m.ServiceEndpoint.Citation = "" },
+		"no policy resource":           func(m *ResourceMapping) { m.ServiceEndpoint.PolicyResource.Type = "" },
+		"unknown kind":                 func(m *ResourceMapping) { m.ServiceEndpoint.Kind.Values["Other"] = "tunnel" },
+		"default that is no kind":      func(m *ResourceMapping) { m.ServiceEndpoint.Kind.Default = "Other" },
+		"unreadable would look unset":  func(m *ResourceMapping) { m.UnresolvedMatters = m.UnresolvedMatters[:1] },
+		"unreadable setting untracked": func(m *ResourceMapping) { m.ServiceEndpoint.UsualName.OutsideOnly = "outside" },
+	} {
+		m := base()
+		breakIt(&m)
+		if err := m.validate(); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	edge := ResourceMapping{ResourceType: "x_assoc", Edge: &EdgeMapping{Type: core.EdgeTypeDependsOn, FromAttribute: "a", ToAttribute: "b", Affects: core.AffectsServiceEndpoint, AffectsRole: "endpoint"}}
+	if err := edge.validate(); err == nil {
+		t.Error("an association that concerns an unknown role was accepted")
+	}
+}
+
+// Whether names lead to a private endpoint is decided by two settings of the network, so a network has to name both.
+func TestValidate_NameLookup(t *testing.T) {
+	base := func() ResourceMapping {
+		return ResourceMapping{ResourceType: "x_network", NodeType: core.NodeTypeNetworkBoundary, CapabilityLevel: core.CapabilityConfiguration, LocalCoverage: LocalAPIOnly, NetworkRole: "vpc",
+			NameLookup: &NameLookupMapping{Resolution: NameLookupSetting{Attribute: "names", Label: "names", Default: true}, Hostnames: NameLookupSetting{Attribute: "hosts", Label: "host names"}, Citation: "the page says so"}}
+	}
+	if err := base().validate(); err != nil {
+		t.Fatalf("a complete entry was refused: %v", err)
+	}
+	for name, breakIt := range map[string]func(*ResourceMapping){
+		"a network without it": func(m *ResourceMapping) { m.NameLookup = nil },
+		"no network":           func(m *ResourceMapping) { m.NetworkRole = "subnet" },
+		"no resolution":        func(m *ResourceMapping) { m.NameLookup.Resolution.Attribute = "" },
+		"no host names":        func(m *ResourceMapping) { m.NameLookup.Hostnames.Attribute = "" },
+		"no words for a user":  func(m *ResourceMapping) { m.NameLookup.Hostnames.Label = "" },
+		"no citation":          func(m *ResourceMapping) { m.NameLookup.Citation = "" },
+	} {
+		m := base()
+		breakIt(&m)
+		if err := m.validate(); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
 // Where a service runs is a provider fact, so it comes with its source and says exactly one thing.
+func TestValidate_NoInternetAccess(t *testing.T) {
+	matters := []UnresolvedMatter{{Attribute: "kind", Affects: core.AffectsInternetAccess, Value: true}}
+	full := NoInternetAccess{Attribute: "kind", Value: "private", Citation: "the page says so"}
+	mapping := func(x NoInternetAccess, m []UnresolvedMatter) ResourceMapping {
+		return ResourceMapping{ResourceType: "x_gateway", NodeType: core.NodeTypeNetworkBoundary, CapabilityLevel: core.CapabilityConfiguration,
+			LocalCoverage: LocalAPIOnly, NoInternetAccess: &x, UnresolvedMatters: m}
+	}
+	if err := mapping(full, matters).validate(); err != nil {
+		t.Errorf("a complete entry was refused: %v", err)
+	}
+	for name, m := range map[string]ResourceMapping{
+		"no attribute":                mapping(NoInternetAccess{Value: "private", Citation: "x"}, matters),
+		"no value":                    mapping(NoInternetAccess{Attribute: "kind", Citation: "x"}, matters),
+		"no citation":                 mapping(NoInternetAccess{Attribute: "kind", Value: "private"}, matters),
+		"unreadable would look unset": mapping(full, nil),
+	} {
+		if err := m.validate(); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
 func TestValidate_ZoneSpread(t *testing.T) {
 	base := ResourceMapping{ResourceType: "test_widget", NodeType: "compute", CapabilityLevel: core.CapabilityConfiguration, LocalCoverage: LocalAPIOnly}
 	for name, c := range map[string]struct {

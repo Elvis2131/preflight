@@ -8,10 +8,11 @@
 
 export type Mode = "design" | "simulate" | "failure_lab" | "analyze" | "report";
 
+// The three steps of the work have one name each, here and in the toolbar.
 export const MODES: ReadonlyArray<{ id: Mode; label: string }> = [
-  { id: "design", label: "Design" },
-  { id: "simulate", label: "Simulate" },
-  { id: "failure_lab", label: "Failure Lab" },
+  { id: "design", label: "Draw" },
+  { id: "simulate", label: "Test" },
+  { id: "failure_lab", label: "See what breaks" },
   { id: "analyze", label: "Analyze" },
   { id: "report", label: "Report" },
 ];
@@ -55,12 +56,10 @@ export function capabilities(mode: Mode): ModeCapabilities {
 }
 
 // The line under the canvas in the two test modes: what the architect can do next, in this mode.
-export function canvasHint(mode: Mode, hasJourneys: boolean): string {
+export function canvasHint(mode: Mode, hasPaths: boolean): string {
   if (capabilities(mode).canInjectFaults) {
-    const next = "Select a service on the canvas and kill it, or build a scenario in the Failure Lab panel.";
-    return hasJourneys ? next : `${next} With no journey declared, only connections are checked, not traffic.`;
+    const next = "Select a service on the canvas and kill it, or put several faults together in the panel.";
+    return hasPaths ? next : `${next} With no traffic path described, only connections are checked, not traffic.`;
   }
-  return hasJourneys
-    ? "Run a baseline to check every journey, or trace one flow. To see what a failure does, open Failure Lab."
-    : "No journey is declared, so a baseline has nothing to check. Add one in Design → Workload, or use Trace a flow.";
+  return "Select an arrow to see its answer. To see what a failure does, go to See what breaks.";
 }

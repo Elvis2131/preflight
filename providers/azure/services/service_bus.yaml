@@ -1,0 +1,313 @@
+# Azure Service Bus. The namespace never calls anybody: consumers come and get the messages. What it does by itself
+# stays inside Azure: forwarding between its own queues, telling Event Grid that messages wait, logs and copies.
+# Azure makes a replication task from a template, so that is something it does by itself, although Logic Apps runs it.
+# The tier belongs to the namespace, which a design does not state on the queue, so tier limits are conditions here.
+# Functions and Logic Apps check the queue themselves, so that is in their own files.
+id: azurerm_servicebus_queue
+
+also:
+  - id: azurerm_servicebus_topic
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-messaging-overview
+        quote: Azure Service Bus is a fully managed enterprise message broker with message queues and publish-subscribe topics.
+        checked: 2026-12-25
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-messaging-overview
+      quote: Azure Service Bus is a fully managed enterprise message broker with message queues and publish-subscribe topics.
+      checked: 2026-12-25
+
+accepts:
+  # No default port: AMQP uses 5671 and 5672, and the HTTP API uses 443.
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to send messages to the queue or topic.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-faq
+        quote: "You can use the following protocols with Azure Service Bus to send and receive messages:"
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-rest-overview
+        quote: Send a message to a queue or topic.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://learn.microsoft.com/en-us/rest/api/servicebus/controlplane/queues/create-or-update
+        quote: Creates or updates a Service Bus queue. This operation is idempotent.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: consumer_receives
+    summary: A consumer you run asks Service Bus for messages and settles them when it is done.
+    to: [runs:customer_code]
+    covers_ends_because: The page speaks of worker processes that read the queue, whatever they run on.
+    purpose: [request, event]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - The consumer needs permission to receive messages.
+      - A topic needs a subscription. Consumers read the subscription, not the topic.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-queues-topics-subscriptions
+        quote: Multiple worker processes can read from the queue, with each message processed by only one worker.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-messaging-overview
+        quote: Messages are delivered in pull mode, so the system only delivers messages when requested.
+        checked: 2026-12-25
+
+  - mechanism: autoforwarding
+    summary: Service Bus moves each message on to another queue or topic.
+    to: [azurerm_servicebus_queue, azurerm_servicebus_topic]
+    covers_ends_because: The quoted words name both, a queue and a topic of Service Bus.
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Both must be in the same namespace, and the namespace cannot be in the Basic tier.
+      - Between two namespaces, a replication task or a function has to copy the messages.
+      - A queue or subscription with sessions cannot forward its messages.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-auto-forwarding
+        quote: The Service Bus autoforwarding feature chains a queue or subscription to another queue or topic in the same namespace.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-auto-forwarding
+        quote: The basic tier of Service Bus doesn't support the autoforwarding feature.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-auto-forwarding
+        quote: A session-enabled queue or subscription can't be the source of autoforwarding
+        checked: 2026-12-25
+
+  - mechanism: replication_task
+    summary: A replication task copies messages to a queue, a topic or an event hub, also in another region.
+    to: [azurerm_servicebus_queue, azurerm_servicebus_topic, azurerm_eventhub]
+    maybe_also: []                      # the templates are for these two services only
+    covers_ends_because: The second sentence names both services, and the table under it lists queues, topics and Event Hubs instances.
+    purpose: [event, replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create the task from its template on the namespace. It runs in a Logic Apps resource, which you pay for.
+      - From a queue, the task moves the messages and deletes them there. Use a topic to keep both.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/logic-apps/create-replication-tasks-azure-resources
+        quote: A replication task moves data, events, or messages, from a source resource in one region to a target resource in another region.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/logic-apps/create-replication-tasks-azure-resources
+        quote: "The following table lists some example replication task templates that are available for Azure Event Hubs and Azure Service Bus:"
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/logic-apps/create-replication-tasks-azure-resources
+        quote: When a queue is the source, a replication task doesn't copy messages but moves them from the source to the target and deletes them from the source.
+        checked: 2026-12-25
+
+  - mechanism: replication_task_from_event_hub
+    summary: A replication task copies events from an event hub to the queue or topic.
+    from: [azurerm_eventhub]
+    maybe_also: []
+    # The table has two such rows, to a "queue" and to an "article", which can only be a topic.
+    covers_ends_because: The second sentence names both services, and the table under it lists an Event Hubs instance to Service Bus.
+    purpose: [event, replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create the task from its template on the Event Hubs namespace. It runs in a Logic Apps resource, which you pay for.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/logic-apps/create-replication-tasks-azure-resources
+        quote: A replication task moves data, events, or messages, from a source resource in one region to a target resource in another region.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/logic-apps/create-replication-tasks-azure-resources
+        quote: "The following table lists some example replication task templates that are available for Azure Event Hubs and Azure Service Bus:"
+        checked: 2026-12-25
+
+  - mechanism: fabric_eventstream
+    summary: An eventstream in Microsoft Fabric reads the messages.
+    to: [azurerm_fabric_capacity]
+    covers_ends_because: An eventstream runs in a Fabric workspace, and the workspace runs on the capacity.
+    purpose: [event]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Add Service Bus as a source of the eventstream, with an access key of the namespace.
+    sources:
+      - url: https://learn.microsoft.com/en-us/fabric/real-time-intelligence/event-streams/add-source-azure-service-bus
+        quote: You can fetch messages from Service Bus into a Fabric eventstream and route them to various destinations within Fabric.
+        checked: 2026-12-25
+
+  - mechanism: geo_replication
+    summary: Service Bus keeps a copy of the namespace, with its messages, in another region.
+    to: [azurerm_servicebus_queue, azurerm_servicebus_topic]
+    maybe_also: []
+    covers_ends_because: The whole namespace is copied, so every queue and topic in it is copied to itself.
+    purpose: [replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The namespace must be in the Premium tier.
+      - It is one namespace with a copy. To keep the settings of two namespaces the same, use Geo-Disaster Recovery.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-geo-replication
+        quote: The Geo-Replication feature continuously replicates the metadata and data of a namespace from a primary region to one or more secondary regions.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-geo-replication
+        quote: This feature is available for the Premium tier of Azure Service Bus, including partitioned namespaces.
+        checked: 2026-12-25
+
+  - mechanism: geo_disaster_recovery
+    summary: Service Bus keeps the queues, topics and settings of a second namespace the same as the first.
+    to: [azurerm_servicebus_queue, azurerm_servicebus_topic]
+    maybe_also: []
+    covers_ends_because: The sentence says entities, which are the queues and topics of a namespace.
+    purpose: [replication, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Pair the two namespaces. Both must be in the Premium tier.
+      - The messages are not copied, only the queues, topics and settings.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-geo-dr
+        quote: The Geo-Disaster Recovery feature continuously replicates the entire configuration of a namespace (entities, configuration, properties) from a primary namespace to a secondary paired namespace.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-geo-dr
+        quote: This feature is available for the Premium tier of Azure Service Bus.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-geo-dr
+        quote: it doesn't replicate the messages held in queues or topic subscriptions, or dead-letter queues
+        checked: 2026-12-25
+
+  - mechanism: waiting_messages_event
+    summary: Service Bus tells Event Grid that messages are waiting.
+    to: [azurerm_eventgrid_system_topic]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The namespace must be in the Premium tier.
+      - The event says that messages are waiting. It does not hold the messages.
+      - One kind of event comes only when nobody is receiving. Another comes every 30 seconds while messages wait.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-to-event-grid-integration-concept
+        quote: Service Bus can emit events to Event Grid when there are messages in a queue or a subscription when no receivers are present.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/event-grid/event-schema-service-bus
+        quote: Raised every 30 seconds if there are active messages in a queue or subscription, even if there are active listeners on that specific queue or subscription.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-to-event-grid-integration-concept
+        quote: A Service Bus Premium namespace with at least one Service Bus queue or a Service Bus topic with at least one subscription.
+        checked: 2026-12-25
+
+  - mechanism: event_grid_notification
+    summary: Event Grid passes on the news that messages wait in Service Bus.
+    to: ["group:event_grid_handlers"]
+    maybe_also: ["accepts:https"]       # Event Grid can also call any HTTPS address
+    covers_ends_because: Event Grid delivers events from every source to the same handlers, which the second page lists.
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an Event Grid subscription for the namespace, with the other service as its handler.
+      - The namespace must be in the Premium tier.
+      - The event says that messages are waiting. It does not hold the messages.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-to-event-grid-integration-concept
+        quote: Service Bus can emit events to Event Grid when there are messages in a queue or a subscription when no receivers are present.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/event-grid/event-handlers
+        quote: "Here are the supported event handlers:"
+        checked: 2026-12-25
+
+  - mechanism: diagnostic_logs
+    summary: Service Bus sends its logs and metrics where a diagnostic setting says.
+    to: ["group:diagnostic_destinations"]
+    maybe_also: []                      # the partners are not Azure services a design can name
+    covers_ends_because: The two sentences name all three, with Azure Monitor Logs for Log Analytics.
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a diagnostic setting on the namespace. These are records about the messages, not the messages.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/monitor-service-bus
+        quote: The suggested default is to route resource logs to Azure Monitor Logs so you can query them with other log data.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/monitor-service-bus
+        quote: Other locations such as Azure Storage, Azure Event Hubs, and certain Microsoft monitoring partners are also available.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: Service Bus uses a key in Key Vault to encrypt what it stores.
+    to: [azurerm_key_vault, azurerm_key_vault_managed_hardware_security_module]
+    maybe_also: []
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The namespace must be in the Premium tier, with a key of your own turned on and allowed to use the vault.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/configure-customer-managed-key
+        quote: You can use Azure Key Vault (including Azure Key Vault Managed Hardware Security Module (HSM)) to manage your keys and audit your key usage.
+        checked: 2026-12-25
+
+outbound_survey:
+  checked: 2026-12-25
+  fix: Put a function, a Logic Apps workflow or an application between them that reads the queue and calls the other service.
+  covers:
+    requests:
+      found: [consumer_receives, encryption_key]
+      sources:
+        - url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/network-security
+          quote: Service Bus itself never establishes outbound connections, doesn't need to gain access, and is never granted access to your subnet when you enable this rule.
+          checked: 2026-12-25
+    logs:
+      found: [diagnostic_logs]
+      sources:
+        - url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/monitor-service-bus
+          quote: The suggested default is to route resource logs to Azure Monitor Logs so you can query them with other log data.
+          checked: 2026-12-25
+    events:
+      found: [consumer_receives, autoforwarding, replication_task, fabric_eventstream, waiting_messages_event, event_grid_notification]
+      sources:
+        - url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-auto-forwarding
+          quote: The Service Bus autoforwarding feature chains a queue or subscription to another queue or topic in the same namespace.
+          checked: 2026-12-25
+        - url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-messaging-overview
+          quote: "Service Bus fully integrates with many Microsoft and Azure services, such as:"
+          checked: 2026-12-25
+    notifications:
+      found: [waiting_messages_event, event_grid_notification]
+      sources:
+        - url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-to-event-grid-integration-concept
+          quote: Service Bus can emit events to Event Grid when there are messages in a queue or a subscription when no receivers are present.
+          checked: 2026-12-25
+    backup_export:
+      found: []
+      sources:
+        - url: https://learn.microsoft.com/en-us/azure/reliability/reliability-service-bus
+          quote: Service Bus automatically maintains replicas of message data but doesn't provide any backup and restore capabilities for that data.
+          checked: 2026-12-25
+    ml:
+      found: []
+      sources:
+        - url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-messaging-overview
+          quote: "Service Bus fully integrates with many Microsoft and Azure services, such as:"
+          checked: 2026-12-25
+    replication:
+      found: [geo_replication, geo_disaster_recovery, replication_task]
+      sources:
+        - url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-federation-overview
+          quote: the runtime environment that is best suited for stateless tasks is Azure Functions
+          checked: 2026-12-25
+        - url: https://learn.microsoft.com/en-us/azure/logic-apps/create-replication-tasks-azure-resources
+          quote: "The following table lists some example replication task templates that are available for Azure Event Hubs and Azure Service Bus:"
+          checked: 2026-12-25
+
+inbound_survey:
+  checked: 2026-12-25
+  found: [replication_task_from_event_hub]
+  sources:
+    - url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/network-security
+      quote: Service Bus itself never establishes outbound connections, doesn't need to gain access, and is never granted access to your subnet when you enable this rule.
+      checked: 2026-12-25
+    - url: https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-federation-replicator-functions
+      quote: replication of message sequences between pairs of Service Bus entities and between Service Bus and other message sources and targets generally leans on Azure Functions
+      checked: 2026-12-25

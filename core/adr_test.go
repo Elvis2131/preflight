@@ -3,13 +3,15 @@ package core_test
 // PC-20's own acceptance criteria, hand-verified: (1) Waiver schema captures who/what
 // finding/when/why/against which version/optional expiry — checked structurally below;
 // (2) a waived finding displays as accepted in the scorecard, not hidden entirely —
-// checked behaviorally via core.ApplyWaivers; (3) ADR objects link to failure modes and
+// checked behaviorally via core.ApplyAcceptedRisks; (3) ADR objects link to failure modes and
 // controls by ID — checked structurally below. See core/adr.go's own doc comments for
 // the full design reasoning (especially Waiver.AgainstVersion being a >= floor, not an
 // exact-match gate).
 
 import (
+	"maps"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -108,41 +110,62 @@ func TestWaiverApplies_Expiry(t *testing.T) {
 	}
 }
 
-func TestApplyWaivers_MarksAcceptedWithoutHidingEntries(t *testing.T) {
+// Only the warning about a connection can be accepted (ADR-009), so that is what this holds.
+func TestApplyAcceptedRisks_MarksAcceptedWithoutHidingEntries(t *testing.T) {
 	prov := core.NewProvenance(core.KindDerived, "test")
-	sc := core.Scorecard{
-		VersionNumber: 5,
-		Entries: []core.ScorecardEntry{
-			{FindingID: "finding.waived", Status: "unsatisfied", Provenance: prov},
-			{FindingID: "finding.untouched", Status: "satisfied", Provenance: prov},
-			{FindingID: "finding.expired-waiver", Status: "unsatisfied", Provenance: prov},
-			{FindingID: "finding.future-version-waiver", Status: "unsatisfied", Provenance: prov},
-		},
+	const warning = "no_documented_path"
+	entry := func(id, status string) core.ScorecardEntry {
+		return core.ScorecardEntry{FindingID: id, Status: status, Provenance: prov}
+	}
+	connection := func(id, status string) core.ConnectionStatus {
+		return core.ConnectionStatus{FindingID: id, From: "a", To: "b", Status: status, Provenance: prov}
+	}
+	ids := map[string]string{
+		"finding.connection.waived": warning, "finding.connection.untouched": warning, "finding.connection.expired": warning,
+		"finding.connection.future": warning, "finding.connection.red": "unsatisfied",
+	}
+	sc := core.Scorecard{VersionNumber: 5, Cost: &core.CostReport{SnapshotID: "s"}, Entries: []core.ScorecardEntry{entry("finding.other", "unsatisfied"), entry("finding.fine", "satisfied")}}
+	for _, id := range slices.Sorted(maps.Keys(ids)) {
+		sc.Entries = append(sc.Entries, entry(id, ids[id]))
+		sc.Connections = append(sc.Connections, connection(id, ids[id]))
 	}
 	past := "2025-01-01T00:00:00Z"
-	waivers := []core.Waiver{
-		mustWaiver(t, "finding.waived", 2, nil),
-		mustWaiver(t, "finding.expired-waiver", 1, &past),
-		mustWaiver(t, "finding.future-version-waiver", 10, nil), // accepted against a version not reached yet
+	accept := func(id string, version int, expires *string) core.AcceptedRisk {
+		return core.AcceptedRisk{Waiver: mustWaiver(t, id, version, expires), From: "a", To: "b"}
 	}
+	risks := []core.AcceptedRisk{
+		accept("finding.connection.waived", 2, nil),
+		accept("finding.connection.expired", 1, &past),
+		accept("finding.connection.future", 10, nil), // accepted against a version not reached yet
+		accept("finding.connection.red", 1, nil),     // never accepted, whatever the store holds
+		accept("finding.other", 1, nil),
+		accept("finding.fine", 1, nil),
+	}
+	before := sc.StatusMap()
 
 	now := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
-	got := core.ApplyWaivers(sc, waivers, now)
+	got := core.ApplyAcceptedRisks(sc, risks, now)
 
 	if len(got.Entries) != len(sc.Entries) {
-		t.Fatalf("ApplyWaivers changed entry count: got %d, want %d — waived findings must display, not be hidden", len(got.Entries), len(sc.Entries))
+		t.Fatalf("ApplyAcceptedRisks changed entry count: got %d, want %d — waived findings must display, not be hidden", len(got.Entries), len(sc.Entries))
 	}
-
-	want := map[string]string{
-		"finding.waived":                "accepted",
-		"finding.untouched":             "satisfied",
-		"finding.expired-waiver":        "unsatisfied",
-		"finding.future-version-waiver": "unsatisfied",
+	want := maps.Clone(before)
+	want["finding.connection.waived"] = "accepted"
+	if !maps.Equal(got.StatusMap(), want) {
+		t.Errorf("statuses %v, want %v", got.StatusMap(), want)
 	}
-	statusMap := got.StatusMap()
-	for id, wantStatus := range want {
-		if got := statusMap[id]; got != wantStatus {
-			t.Errorf("%s: Status = %q, want %q", id, got, wantStatus)
+	if !maps.Equal(sc.StatusMap(), before) {
+		t.Error("the scorecard passed in was changed")
+	}
+	if got.Cost == nil {
+		t.Error("the cost was dropped")
+	}
+	for _, e := range got.Entries {
+		if (e.Status == "accepted") != (e.Accepted != nil) {
+			t.Errorf("%s: status %s, accepted %+v", e.FindingID, e.Status, e.Accepted)
+		}
+		if a := e.Accepted; a != nil && (a.AcceptedBy != "alice@example.com" || a.Reason == "" || a.AcceptedAt != "2026-01-01T00:00:00Z" || a.Status != warning) {
+			t.Errorf("the acceptance does not say who, why, when and what: %+v", a)
 		}
 	}
 

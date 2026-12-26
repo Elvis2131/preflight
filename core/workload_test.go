@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 func minimalWorkload() core.Workload {
@@ -130,10 +131,10 @@ func TestWorkload_EveryAcceptedNumberGivesAnEncodableAnswer(t *testing.T) {
 			t.Fatal(err)
 		}
 		ir := buildFlowTestIR(true, true)
-		if _, err := json.Marshal(core.Simulate(ir, w, nil, syntheticProv())); err != nil {
+		if _, err := json.Marshal(openservices.Simulate(ir, w, nil, syntheticProv())); err != nil {
 			t.Errorf("capacity %v: simulate: %v", capacity, err)
 		}
-		if _, err := json.Marshal(core.ComputeUsageBasedCost(ir, w, core.PriceTable{}, nil)); err != nil {
+		if _, err := json.Marshal(openservices.ComputeUsageBasedCost(ir, w, core.PriceTable{}, nil)); err != nil {
 			t.Errorf("capacity %v: usage cost: %v", capacity, err)
 		}
 	}
@@ -149,6 +150,22 @@ func TestWorkload_RankIsOptionalForAPreferenceAndRefusedOnAHardRequirement(t *te
 	w.Requirements = []core.Requirement{{ID: "rpo_seconds", Value: 5, Priority: core.PriorityHard, Rank: &rank}}
 	if w.Validate() == nil {
 		t.Error("a hard requirement with a rank was accepted")
+	}
+}
+
+// Nothing reads a journey's own criticality, so not stating it must not stop its traffic being checked.
+func TestWorkload_AJourneyNeedsNoCriticality(t *testing.T) {
+	w := minimalWorkload()
+	w.Journeys = []core.DeclaredJourney{{ID: "j", Name: "J", Path: []string{"a", "b"}, Protocol: "tcp", Port: 443}}
+	if err := w.Validate(); err != nil {
+		t.Fatalf("a journey with no criticality was refused: %v", err)
+	}
+	if buf, err := json.Marshal(w.Journeys[0]); err != nil || strings.Contains(string(buf), "criticality") {
+		t.Errorf("got %s (%v), want an unstated criticality to stay absent", buf, err)
+	}
+	w.Journeys[0].Port = 0
+	if w.Validate() == nil {
+		t.Error("a journey with no port was accepted")
 	}
 }
 

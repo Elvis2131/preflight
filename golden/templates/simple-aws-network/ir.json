@@ -1,15 +1,32 @@
 {
   "schema_version": "1.5.0",
   "version_number": 1,
-  "version_hash": "sha256:ac57e95370ea8b9d58e14330dcc9ed8d2e5ad7e64577268e6bef4ece3fd5371f",
+  "version_hash": "sha256:faa8a676b565e35fe15b369fa4981d400287d4119fa307b42aea6aae0fee24c3",
   "nodes": [
     {
       "id": "aws_vpc.simple",
       "type": "network_boundary",
       "resolution": "known",
-      "capability": {},
       "service": {
         "id": "aws_vpc",
+        "settings": [
+          {
+            "key": "enable_dns_hostnames",
+            "value": "true",
+            "provenance": {
+              "kind": "stated",
+              "source": "canvas"
+            }
+          },
+          {
+            "key": "enable_dns_support",
+            "value": "true",
+            "provenance": {
+              "kind": "stated",
+              "source": "canvas"
+            }
+          }
+        ],
         "provenance": {
           "kind": "stated",
           "source": "canvas"
@@ -18,8 +35,6 @@
       "raw_attributes": {
         "capability_level": "NETWORK_BEHAVIOR",
         "cidr_block": "10.20.0.0/16",
-        "enable_dns_hostnames": "true",
-        "enable_dns_support": "true",
         "network_role": "vpc"
       },
       "provenance": {
@@ -368,6 +383,7 @@
       },
       "raw_attributes": {
         "associate_public_ip_address": "false",
+        "capability_level": "REQUEST_SIMULATION",
         "design_administration": "Systems Manager through outbound HTTPS; no inbound SSH",
         "metadata_http_tokens": "required",
         "zone_spread": "single_zone"

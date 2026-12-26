@@ -3,7 +3,7 @@
 // says what "default NACL" means and switches from "assumed default" to "replaces the default"
 // once a rule is authored; the document carries service_id + rules. The engine-side resolution
 // (declared, not assumed) is proved by the Go parity test (ingest/canvas_default_acl_test.go).
-import { open, check, done, mode, loadTemplate, baseline, flowOf } from "./lib.mjs";
+import { open, check, done, mode, loadTemplate, baseline, flowOf, tool } from "./lib.mjs";
 
 const { page, close } = await open();
 const library = page.getByTestId("service-palette");
@@ -27,9 +27,9 @@ await page.locator(".canvas-stage").evaluate((stage, at) => {
 await page.waitForTimeout(500);
 
 const readDoc = async () => {
-  await page.getByTestId("canvas-json-toggle").click();
+  await tool(page, "canvas-json-toggle");
   const doc = JSON.parse(await page.locator("pre").innerText());
-  await page.getByTestId("canvas-json-toggle").click();
+  await tool(page, "canvas-json-toggle");
   return doc;
 };
 let doc = await readDoc();
@@ -54,6 +54,6 @@ await page.getByTestId("configuration-vpc").locator(".configuration-actions sele
 check("the default ACL can be assigned to its VPC through settings", (await readDoc()).edges.some((e) => e.type === "contained_in" && e.from === dflt.id && e.to === "aws_vpc.main"));
 await mode(page, "simulate");
 await baseline(page);
-check("the design still assesses, and a journey through explicitly associated subnets still flows", (await flowOf(page, "web")) === "Flows end-to-end");
+check("the design still assesses, and a journey through explicitly associated subnets still flows", (await flowOf(page, "web")) === "Works");
 await close();
 done("11-default-nacl");

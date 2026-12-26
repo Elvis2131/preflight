@@ -31,8 +31,8 @@
     }
   },
   "traffic": {
-    "state": "not_assessable",
-    "reason": "the declared journeys cannot be judged as a whole: whether journey \"simple_request\" flowed before the fault could not be decided (Could not be checked at aws_instance.simple: the network traffic of aws_instance.simple is not modelled); whether journey \"simple_app\" flowed before the fault could not be decided (Could not be checked at aws_instance.simple: the network traffic of aws_instance.simple is not modelled); whether journey \"simple_data\" flowed before the fault could not be decided (Could not be checked at aws_instance.simple: the network traffic of aws_instance.simple is not modelled)",
+    "state": "assessed",
+    "value": "some_journeys_broken",
     "provenance": {
       "kind": "derived",
       "source": "template-fixture"
@@ -48,14 +48,74 @@
           "To": "aws_lb.simple",
           "Allowed": true,
           "Reason": "Allowed: internet -\u003e aws_lb.simple:443/tcp reaches its destination.",
-          "GroupIndex": 1
+          "GroupIndex": 1,
+          "Network": "open",
+          "NetworkReason": "the routes, network ACLs and security groups in the design let it through"
         },
         {
           "From": "aws_lb.simple",
           "To": "aws_instance.simple",
           "Allowed": false,
           "Reason": "Blocked at aws_instance.simple: it is lost in this fault",
-          "GroupIndex": 2
+          "GroupIndex": 2,
+          "Connection": {
+            "verdict": "possible",
+            "reason": "The load balancer forwards each web request to a registered server or container.",
+            "conditions": [
+              "Register it in a target group.",
+              "Its security group must allow the load balancer in."
+            ],
+            "evidence": [
+              {
+                "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html",
+                "quote": "The following are the possible target types: instance The targets are specified by instance ID. ip The targets are IP addresses. lambda The target is a Lambda function.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/userguide/what-is-load-balancing.html",
+                "quote": "Elastic Load Balancing automatically distributes your incoming traffic across multiple targets, such as EC2 instances, containers, and IP addresses, in one or more Availability Zones.",
+                "checked": "2026-12-25"
+              }
+            ],
+            "purposes": [
+              "request"
+            ],
+            "opener": "source",
+            "ways": [
+              {
+                "mechanism": "application_target",
+                "summary": "The load balancer forwards each web request to a registered server or container.",
+                "purposes": [
+                  "request"
+                ],
+                "opener": "source",
+                "sender": "service",
+                "conditions": [
+                  "Register it in a target group.",
+                  "Its security group must allow the load balancer in."
+                ],
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html",
+                    "quote": "The following are the possible target types: instance The targets are specified by instance ID. ip The targets are IP addresses. lambda The target is a Lambda function.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/userguide/what-is-load-balancing.html",
+                    "quote": "Elastic Load Balancing automatically distributes your incoming traffic across multiple targets, such as EC2 instances, containers, and IP addresses, in one or more Availability Zones.",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              }
+            ],
+            "hint": "This arrow can also stand for events: An EventBridge rule sends records of calls that change the load balancer to a web address you choose. Set the purpose of the connection to events if you mean that.",
+            "provenance": {
+              "kind": "derived",
+              "source": "connection_check:aws_lb-\u003eaws_instance"
+            }
+          },
+          "Network": "not_reached",
+          "NetworkReason": "not checked, because aws_instance.simple is lost in this fault"
         }
       ],
       "ReachedByGroup": [
@@ -79,7 +139,9 @@
           "To": "aws_lb.simple",
           "Allowed": true,
           "Reason": "Allowed: internet -\u003e aws_lb.simple:443/tcp reaches its destination.",
-          "GroupIndex": 1
+          "GroupIndex": 1,
+          "Network": "open",
+          "NetworkReason": "the routes, network ACLs and security groups in the design let it through"
         }
       ],
       "ReachedByGroup": [
@@ -102,7 +164,65 @@
           "To": "aws_instance.simple",
           "Allowed": false,
           "Reason": "Blocked at aws_instance.simple: it is lost in this fault",
-          "GroupIndex": 1
+          "GroupIndex": 1,
+          "Connection": {
+            "verdict": "possible",
+            "reason": "The load balancer forwards each web request to a registered server or container.",
+            "conditions": [
+              "Register it in a target group.",
+              "Its security group must allow the load balancer in."
+            ],
+            "evidence": [
+              {
+                "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html",
+                "quote": "The following are the possible target types: instance The targets are specified by instance ID. ip The targets are IP addresses. lambda The target is a Lambda function.",
+                "checked": "2026-12-25"
+              },
+              {
+                "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/userguide/what-is-load-balancing.html",
+                "quote": "Elastic Load Balancing automatically distributes your incoming traffic across multiple targets, such as EC2 instances, containers, and IP addresses, in one or more Availability Zones.",
+                "checked": "2026-12-25"
+              }
+            ],
+            "purposes": [
+              "request"
+            ],
+            "opener": "source",
+            "ways": [
+              {
+                "mechanism": "application_target",
+                "summary": "The load balancer forwards each web request to a registered server or container.",
+                "purposes": [
+                  "request"
+                ],
+                "opener": "source",
+                "sender": "service",
+                "conditions": [
+                  "Register it in a target group.",
+                  "Its security group must allow the load balancer in."
+                ],
+                "evidence": [
+                  {
+                    "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html",
+                    "quote": "The following are the possible target types: instance The targets are specified by instance ID. ip The targets are IP addresses. lambda The target is a Lambda function.",
+                    "checked": "2026-12-25"
+                  },
+                  {
+                    "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/userguide/what-is-load-balancing.html",
+                    "quote": "Elastic Load Balancing automatically distributes your incoming traffic across multiple targets, such as EC2 instances, containers, and IP addresses, in one or more Availability Zones.",
+                    "checked": "2026-12-25"
+                  }
+                ]
+              }
+            ],
+            "hint": "This arrow can also stand for events: An EventBridge rule sends records of calls that change the load balancer to a web address you choose. Set the purpose of the connection to events if you mean that.",
+            "provenance": {
+              "kind": "derived",
+              "source": "connection_check:aws_lb-\u003eaws_instance"
+            }
+          },
+          "Network": "not_reached",
+          "NetworkReason": "not checked, because aws_instance.simple is lost in this fault"
         }
       ],
       "ReachedByGroup": [
@@ -117,7 +237,7 @@
     {
       "JourneyID": "simple_data",
       "Flows": false,
-      "Hops": null,
+      "Hops": [],
       "ReachedByGroup": [
         []
       ],
@@ -174,8 +294,8 @@
   ],
   "baseline": {
     "summary": {
-      "state": "not_assessable",
-      "reason": "whether every declared journey flows without a fault is not known: journey \"simple_request\" (Could not be checked at aws_instance.simple: the network traffic of aws_instance.simple is not modelled); journey \"simple_app\" (Could not be checked at aws_instance.simple: the network traffic of aws_instance.simple is not modelled); journey \"simple_data\" (Could not be checked at aws_instance.simple: the network traffic of aws_instance.simple is not modelled)",
+      "state": "assessed",
+      "value": "all_declared_journeys_flow",
       "provenance": {
         "kind": "derived",
         "source": "template-fixture"
@@ -184,9 +304,9 @@
     "journeys": [
       {
         "journey_id": "simple_request",
-        "status": "not_assessable",
-        "baseline_blocked_at": "aws_instance.simple",
-        "baseline_reason": "Could not be checked at aws_instance.simple: the network traffic of aws_instance.simple is not modelled"
+        "status": "broken_by_fault",
+        "after_fault_blocked_at": "aws_instance.simple",
+        "after_fault_reason": "Blocked at aws_instance.simple: it is lost in this fault"
       },
       {
         "journey_id": "simple_web",
@@ -194,15 +314,15 @@
       },
       {
         "journey_id": "simple_app",
-        "status": "not_assessable",
-        "baseline_blocked_at": "aws_instance.simple",
-        "baseline_reason": "Could not be checked at aws_instance.simple: the network traffic of aws_instance.simple is not modelled"
+        "status": "broken_by_fault",
+        "after_fault_blocked_at": "aws_instance.simple",
+        "after_fault_reason": "Blocked at aws_instance.simple: it is lost in this fault"
       },
       {
         "journey_id": "simple_data",
-        "status": "not_assessable",
-        "baseline_blocked_at": "aws_db_instance.simple",
-        "baseline_reason": "Could not be checked at aws_instance.simple: the network traffic of aws_instance.simple is not modelled"
+        "status": "broken_by_fault",
+        "after_fault_blocked_at": "aws_instance.simple",
+        "after_fault_reason": "Blocked at aws_instance.simple: it is lost in this fault"
       }
     ]
   }

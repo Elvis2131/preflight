@@ -1,0 +1,154 @@
+{
+  "id": "finding.connection.e1",
+  "title": "No documented way: orders-db to sessions (Amazon RDS to Amazon DynamoDB)",
+  "dimensions": {
+    "trigger": "the design declares a connection nobody has found a documented way for",
+    "affected_components": [
+      "orders-db",
+      "sessions"
+    ],
+    "detection": "modeled",
+    "gap": "We found no documented way for Amazon RDS to send to Amazon DynamoDB, unless the database engine of Amazon RDS is Oracle, SQL Server or Db2 (checked 2026-12-25).",
+    "impact": {
+      "state": "not_assessable",
+      "reason": "impact not evaluated by the connection check",
+      "provenance": {
+        "kind": "derived",
+        "source": "connection_check:aws_db_instance-\u003eaws_dynamodb_table"
+      }
+    },
+    "likelihood": {
+      "state": "not_assessable",
+      "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+      "provenance": {
+        "kind": "derived",
+        "source": "connection_check:aws_db_instance-\u003eaws_dynamodb_table"
+      }
+    },
+    "detectability": {
+      "state": "assessed",
+      "value": "high — this simulator models the failure directly",
+      "provenance": {
+        "kind": "derived",
+        "source": "connection_check:aws_db_instance-\u003eaws_dynamodb_table"
+      }
+    },
+    "recoverability": {
+      "failover_path_exists": {
+        "state": "not_assessable",
+        "reason": "recoverability not evaluated by the connection check",
+        "provenance": {
+          "kind": "derived",
+          "source": "connection_check:aws_db_instance-\u003eaws_dynamodb_table"
+        }
+      },
+      "rpo_feasible": {
+        "state": "not_assessable",
+        "reason": "recoverability not evaluated by the connection check",
+        "provenance": {
+          "kind": "derived",
+          "source": "connection_check:aws_db_instance-\u003eaws_dynamodb_table"
+        }
+      }
+    },
+    "recommendation": "Put a function or application between them that reads the database and calls the other service."
+  },
+  "evidence": [
+    {
+      "edge_id": "e1",
+      "description": "We found no documented way for Amazon RDS to send to Amazon DynamoDB, unless the database engine of Amazon RDS is Oracle, SQL Server or Db2 (checked 2026-12-25)."
+    },
+    {
+      "edge_id": "e1",
+      "description": "One of the pages read to look for a documented way.",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/MariaDB.Concepts.FeatureNonSupport.html",
+      "quote": "The following MariaDB features are not supported on Amazon RDS",
+      "checked": "2026-12-25"
+    },
+    {
+      "edge_id": "e1",
+      "description": "One of the pages read to look for a documented way.",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/MySQL.Concepts.FeatureSupport.html",
+      "quote": "The Federated Storage Engine is currently not supported by Amazon RDS for MySQL.",
+      "checked": "2026-12-25"
+    },
+    {
+      "edge_id": "e1",
+      "description": "One of the pages read to look for a documented way.",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/PostgreSQL.Concepts.General.FeatureSupport.html",
+      "quote": "RDS for PostgreSQL also supports extensions that add important functionality to the DB instance.",
+      "checked": "2026-12-25"
+    },
+    {
+      "edge_id": "e1",
+      "description": "One of the pages read to look for a documented way.",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_Events.overview.html",
+      "quote": "Amazon RDS uses the ARN of an Amazon SNS topic to identify each subscription.",
+      "checked": "2026-12-25"
+    },
+    {
+      "edge_id": "e1",
+      "description": "One of the pages read to look for a documented way.",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_ExportSnapshot.html",
+      "quote": "You can export DB snapshot data to an Amazon S3 bucket.",
+      "checked": "2026-12-25"
+    },
+    {
+      "edge_id": "e1",
+      "description": "One of the pages read to look for a documented way.",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_LogAccess.Procedural.UploadtoCloudWatch.html",
+      "quote": "Amazon RDS continuously streams your DB instance log records to a log group.",
+      "checked": "2026-12-25"
+    },
+    {
+      "edge_id": "e1",
+      "description": "One of the pages read to look for a documented way.",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_ReadRepl.Overview.Differences.html",
+      "quote": "Because Amazon RDS DB engines implement replication differently, there are several significant differences that you should know about.",
+      "checked": "2026-12-25"
+    },
+    {
+      "edge_id": "e1",
+      "description": "One of the pages read to look for a documented way.",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/devops-guru-for-rds.html",
+      "quote": "DevOps Guru detects, analyzes, and makes recommendations for existing operational issues for all Amazon RDS DB engines.",
+      "checked": "2026-12-25"
+    },
+    {
+      "edge_id": "e1",
+      "description": "One of the pages read to look for a documented way.",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-cloud-watch-events.html",
+      "quote": "Using Amazon EventBridge, you can automate AWS services and respond to system events such as application availability issues or resource changes.",
+      "checked": "2026-12-25"
+    },
+    {
+      "edge_id": "e1",
+      "description": "One of the pages read to look for a documented way.",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/zero-etl.html",
+      "quote": "enables near real-time analytics and machine learning (ML) using data from RDS",
+      "checked": "2026-12-25"
+    },
+    {
+      "edge_id": "e1",
+      "description": "One of the pages read to look for a documented way.",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/OtherServices.html",
+      "quote": "Amazon DynamoDB is integrated with other AWS services, letting you automate repeating tasks or build applications that span multiple services.",
+      "checked": "2026-12-25"
+    },
+    {
+      "edge_id": "e1",
+      "description": "One of the pages read to look for a documented way.",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/msk-for-dynamodb.html",
+      "quote": "An Integration between Amazon MSK and DynamoDB uses a Lambda function to consume records from Amazon MSK and write them to DynamoDB.",
+      "checked": "2026-12-25"
+    }
+  ],
+  "outcome": {
+    "state": "assessed",
+    "value": "no_documented_path",
+    "provenance": {
+      "kind": "derived",
+      "source": "connection_check:aws_db_instance-\u003eaws_dynamodb_table"
+    }
+  }
+}

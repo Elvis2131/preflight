@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 func TestSimulate_Load_PopulatedWhenJourneysDeclared(t *testing.T) {
@@ -21,7 +22,7 @@ func TestSimulate_Load_PopulatedWhenJourneysDeclared(t *testing.T) {
 		Capacity: map[string]float64{"managed_database_rps": 100},
 	}
 
-	resp := core.Simulate(ir, workload, nil, syntheticProv())
+	resp := openservices.Simulate(ir, workload, nil, syntheticProv())
 	if len(resp.Load) == 0 {
 		t.Fatal("Load is empty, want real per-component utilization for the declared journey")
 	}
@@ -49,13 +50,13 @@ func TestSimulate_Load_ReflectsFault_BeforeAfterComparison(t *testing.T) {
 		Capacity: map[string]float64{"managed_database_rps": 100},
 	}
 
-	before := core.Simulate(ir, workload, nil, syntheticProv())
+	before := openservices.Simulate(ir, workload, nil, syntheticProv())
 	loadBefore := loadFor(before.Load, "db")
 	if loadBefore == nil || loadBefore.OfferedRPS <= 0 {
 		t.Fatalf("before fault: expected db to carry real offered load, got %+v", loadBefore)
 	}
 
-	after := core.Simulate(ir, workload, []core.Fault{{Type: "node_loss", Target: "app"}}, syntheticProv())
+	after := openservices.Simulate(ir, workload, []core.Fault{{Type: "node_loss", Target: "app"}}, syntheticProv())
 	loadAfter := loadFor(after.Load, "db")
 	// "app" is killed, so no traffic reaches "db" at all under this fault — db must
 	// not appear carrying load it can no longer receive (ComputeComponentLoad's own
@@ -84,12 +85,12 @@ func TestSimulate_Load_CertainOverloadIsNotHiddenByAnUndecidedJourney(t *testing
 		// One way out to the internet is lost, which the checkout traffic does not use.
 		"one NAT gateway lost": {{Type: "nat_gateway_loss", Target: "aws_nat_gateway.nat_a"}},
 	} {
-		l := loadFor(core.Simulate(ir, w, faults, simProv).Load, cluster)
+		l := loadFor(openservices.Simulate(ir, w, faults, simProv).Load, cluster)
 		if l == nil || l.Utilization == nil || *l.Utilization != 1.6 || l.OfferedRPS != 800 {
 			t.Errorf("%s: load on the cluster = %+v, want 160%% of its capacity", name, l)
 		}
 	}
-	for _, f := range core.LoadFindingsFor(ir, w) { // the assessment says the same
+	for _, f := range openservices.LoadFindingsFor(ir, w) { // the assessment says the same
 		if f.ID == "finding.load.bottleneck."+cluster && f.Outcome.Value != string(core.ComplianceUnsatisfied) {
 			t.Errorf("finding = %+v, want unsatisfied", f.Outcome)
 		}
@@ -108,7 +109,7 @@ func TestSimulate_Load_CountsOnlyWhatIsCertainUnderAFault(t *testing.T) {
 	}
 	run := func(dbCapacity float64) (core.ComponentLoad, core.AssessmentEnvelope) {
 		w := core.Workload{Journeys: []core.DeclaredJourney{journey("app", 100), journey("app2", 500)}, Capacity: map[string]float64{"managed_database_rps": dbCapacity, "compute_rps": 5000}}
-		r := core.Simulate(ir, w, []core.Fault{{Type: "node_loss", Target: "sgApp"}}, simProv)
+		r := openservices.Simulate(ir, w, []core.Fault{{Type: "node_loss", Target: "sgApp"}}, simProv)
 		if a, b := baselineOf(t, r, "from-app").Status, baselineOf(t, r, "from-app2").Status; a != core.BaselineNotAssessable || b != core.BaselineFlowsBeforeAndAfter {
 			t.Fatalf("precondition: from-app is %s and from-app2 is %s, want one undecided and one flowing", a, b)
 		}

@@ -50,7 +50,7 @@ type Journey struct {
 	Target     string `json:"target"`
 	// Survives is true only when Status is "survives".
 	Survives bool          `json:"survives"`
-	Status   JourneyStatus `json:"status" jsonschema:"enum=survives,enum=lost,enum=never_connected,enum=not_assessable,description=survives: connected before the fault and still connected. lost: connected before and no path is left. never_connected: the design draws no path between the two. not_assessable: the design does not say whether the two are connected."`
+	Status   JourneyStatus `json:"status" jsonschema:"enum=survives,enum=lost,enum=never_connected,enum=not_assessable,description=survives: connected before the fault and still connected. lost: connected before and no path is left. never_connected: the design draws no path between the two. not_assessable: the design does not say whether the two are connected, or the way there leads over a connection that is not documented or not supported."`
 }
 
 // SimulateResponse is /simulate's full response shape (PC-82: "{journeys[], capacity,
@@ -75,7 +75,9 @@ type SimulateResponse struct {
 	// security groups, network ACLs or routes, so "unaffected" does not mean traffic still flows: Traffic
 	// says that. not_assessable when the design draws no traffic connection to reason over (Terraform),
 	// unless the fault removes every entry point or everything, and when a lost service lies outside every
-	// path from an entry point, because the design then does not say what relied on it.
+	// path from an entry point, because the design then does not say what relied on it. Also not_assessable when
+	// an entry point leads to something only over a connection nobody documents or the provider does not support:
+	// traffic does not get past one, so the fault cannot have left it unaffected.
 	Verdict AssessmentEnvelope `json:"verdict"`
 
 	// Traffic is what the fault did to the declared journeys, all of which flowed before it:
@@ -171,7 +173,7 @@ type SimulateResponse struct {
 // IR, or a route_removal target route table that doesn't exist, returns
 // not_assessable with a stated reason rather than guessing — never a fabricated
 // partial result.
-func Simulate(ir *IR, workload Workload, faults []Fault, prov Provenance) SimulateResponse {
+func Simulate(ir *IR, cat ServiceCatalogue, workload Workload, faults []Fault, prov Provenance) SimulateResponse {
 	baselineIR := ir // the design as drawn, before any fault (resolveFaults may return a mutated copy)
 	effect, ok, reason := resolveFaults(ir, workload, faults)
 	if !ok {
@@ -189,9 +191,10 @@ func Simulate(ir *IR, workload Workload, faults []Fault, prov Provenance) Simula
 		worstIR = withGatewaysLost(ir, worstKilled)
 	}
 
-	structure := structuralImpact(baselineIR, ir, killed, prov)
+	stops := connectionsThatStopTraffic(baselineIR, cat)
+	structure := structuralImpact(baselineIR, ir, stops, killed, prov)
 	if len(zone.unknown) > 0 {
-		structure = zone.settleStructure(baselineIR, structure, structuralImpact(baselineIR, worstIR, worstKilled, prov), prov)
+		structure = zone.settleStructure(baselineIR, structure, structuralImpact(baselineIR, worstIR, stops, worstKilled, prov), prov)
 	}
 
 	capValue, capOK, capReason := survivingAppCapacity(ir, workload, killed)
@@ -210,17 +213,17 @@ func Simulate(ir *IR, workload Workload, faults []Fault, prov Provenance) Simula
 	load := make([]ComponentLoad, 0)
 	latency := make([]JourneyLatency, 0)
 	if len(workload.Journeys) > 0 {
-		flowDetail = journeyFlowsUnderFault(effect.placed, ir, workload, killed)
+		flowDetail = journeyFlowsUnderFault(effect.placed, ir, cat, workload, killed)
 		if len(zone.unknown) > 0 {
-			zone.settleFlows(effect.placed, workload, killed, flowDetail, journeyFlowsUnderFault(effect.placed, worstIR, workload, worstKilled))
+			zone.settleFlows(effect.placed, workload, killed, flowDetail, journeyFlowsUnderFault(effect.placed, worstIR, cat, workload, worstKilled))
 		}
 		cases := []faultedDesign{{ir, killed}}
 		if len(zone.unknown) > 0 {
 			cases = append(cases, faultedDesign{worstIR, worstKilled})
 		}
-		componentLoad, unknownLoad := componentLoads(ir, workload, killed)
+		componentLoad, unknownLoad := componentLoads(ir, cat, workload, killed)
 		if len(faults) > 0 {
-			keepCertainLoad(effect.placed, cases, workload, flowDetail, componentLoad)
+			keepCertainLoad(effect.placed, cat, cases, workload, flowDetail, componentLoad)
 			zone.settleLoad(componentLoad)
 			for i := range unknownLoad {
 				if zone.touched(unknownLoad[i].NodeID) {
@@ -235,7 +238,7 @@ func Simulate(ir *IR, workload Workload, faults []Fault, prov Provenance) Simula
 	}
 
 	// PC-161: validate the baseline first. The same flow engine, on the design as drawn and with no fault.
-	baseline := ComputeBaselineValidity(workload, ComputeAllJourneyFlows(baselineIR, workload, nil), flowDetail, prov)
+	baseline := ComputeBaselineValidity(workload, ComputeAllJourneyFlows(baselineIR, cat, workload, nil), flowDetail, prov)
 	if sum, ok := baseline.Summary.Value.(string); ok && sum == BaselineSomeDeclaredJourneysBlocked {
 		verdict = NotAssessable[any](baselineBlockedReason(baseline), prov).ToEnvelope()
 	}
@@ -365,9 +368,7 @@ func resolveFaults(ir *IR, workload Workload, faults []Fault) (effect faultEffec
 			mutatedIR = mutated
 		case "nat_gateway_loss", "node_loss":
 			// A lost gateway stays the target of the routes that name it, and those routes lead nowhere.
-			if n, ok := findNode(mutatedIR, f.Target); ok && n.Type == NodeTypeNetworkBoundary {
-				mutatedIR = WithNATGatewayLost(mutatedIR, f.Target)
-			}
+			mutatedIR = withGatewaysLost(mutatedIR, map[string]bool{f.Target: true})
 		}
 	}
 	killed, ok, reason := killedNodesForFaults(mutatedIR, workload, faults)

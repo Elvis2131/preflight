@@ -1,0 +1,18 @@
+# Named groups of services that several facts share. A group is a shorthand: the loader expands it, so a member
+# that should not be there is a wrong fact about every connection that uses the group.
+groups:
+  - name: diagnostic_destinations
+    meaning: Where a diagnostic setting can send the logs and metrics of an Azure resource.
+    members:
+      - azurerm_eventhub
+      - azurerm_log_analytics_workspace
+      - azurerm_storage_account
+  - name: event_grid_handlers
+    meaning: The Azure services Event Grid can deliver an event to by itself.
+    members:
+      - azurerm_eventhub
+      - azurerm_linux_function_app
+      - azurerm_logic_app_workflow
+      - azurerm_servicebus_queue
+      - azurerm_servicebus_topic
+      - azurerm_storage_account

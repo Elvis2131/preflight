@@ -118,7 +118,10 @@ connections:
     sent_by: service
     conditions:
       - Set the address and password of the database in the Hive settings.
-      - On RDS use MySQL. Aurora works too.
+    conditions_for:
+      - ends: [aws_db_instance]
+        conditions:
+          - The database must run MySQL.
     sources:
       - url: https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-hive-metastore-external.html
         quote: you override the default configuration values for the metastore in Hive to specify the external database location, either on an Amazon RDS MySQL instance or an Amazon Aurora PostgreSQLinstance

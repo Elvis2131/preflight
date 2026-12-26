@@ -27,7 +27,7 @@ describe("ReportView: no client-side diff logic", () => {
   it("reportA and reportB never appear on the same line outside the two known, harmless render call sites", () => {
     const allowedLines = [
       "{reportA && reportB && (", // the JSX condition gating the side-by-side layout
-      "{reportA && !reportB && <ReportSummary report={reportA} onRepriced={reprice} />}", // single-report view
+      "{reportA && !reportB && <ReportSummary report={reportA} onRepriced={reprice} {...names} />}", // single-report view
     ];
     const lines = source.split("\n");
     const offendingLines = lines.filter((line) => {

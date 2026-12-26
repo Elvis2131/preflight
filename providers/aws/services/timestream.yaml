@@ -86,11 +86,12 @@ connections:
   - mechanism: batch_load
     summary: Timestream for LiveAnalytics loads CSV files from an S3 bucket.
     from: [aws_s3_bucket]
-    purpose: [log_or_export, request]
+    purpose: [log_or_export, request, replication]
     opened_by: service_side
     sent_by: customer_code
     conditions:
       - Somebody starts a batch load task. New files are not picked up by themselves.
+      - This is a copy of the data at one moment. It is not kept up to date.
     sources:
       - url: https://docs.aws.amazon.com/timestream/latest/developerguide/batch-load.html
         quote: With batch load for Amazon Timestream for LiveAnalytics, you can ingest CSV files stored in Amazon S3 into Timestream in batches.
@@ -146,7 +147,10 @@ connections:
     sent_by: service
     conditions:
       - Create an EventBridge pipe with the table as its target.
-      - For a DynamoDB table, turn on its stream.
+    conditions_for:
+      - ends: [aws_dynamodb_table]
+        conditions:
+          - Turn on the stream of the DynamoDB table.
     sources:
       - url: https://docs.aws.amazon.com/timestream/latest/developerguide/SQS.html
         quote: You can use EventBridge Pipes to send data from a Amazon SQS queue to a Amazon Timestream for LiveAnalytics table.
@@ -177,7 +181,7 @@ connections:
 
   - mechanism: kafka_connector
     summary: A Kafka Connect connector writes topics into the Timestream for LiveAnalytics table.
-    from: [aws_msk_cluster]
+    from: [{service: aws_msk_cluster, when: any}]
     purpose: [event, log_or_export]
     opened_by: source
     sent_by: customer_code
@@ -276,11 +280,12 @@ connections:
   - mechanism: aws_backup
     summary: AWS Backup takes and keeps backups of the Timestream for LiveAnalytics table.
     to: ["aws_service:backup"]
-    purpose: [log_or_export]
+    purpose: [log_or_export, replication]
     opened_by: service_side
     sent_by: service
     conditions:
       - Turn on Timestream in AWS Backup and add the table to a backup plan.
+      - This is a copy of the data at one moment. It is not kept up to date.
     sources:
       - url: https://docs.aws.amazon.com/timestream/latest/developerguide/backups.html
         quote: To use the functionality, you must opt-in to allow AWS Backup to protect your Timestream resources.

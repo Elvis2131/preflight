@@ -5,14 +5,16 @@
       "type": "network_boundary",
       "label": "Production VPC",
       "capability": {
-        "enable_dns_support": "true",
-        "enable_dns_hostnames": "true",
         "design_account_role": "prod",
         "design_transit_attachment": "{\"transit_gateway_id\":\"aws_ec2_transit_gateway.hub\",\"subnet_ids\":[\"aws_subnet.prod_transit_a\",\"aws_subnet.prod_transit_b\"],\"route_table\":\"production\"}",
         "design_flow_log_destination": "aws_s3_bucket.network_logs",
         "design_flow_log_traffic_type": "ALL"
       },
       "service_id": "aws_vpc",
+      "service_settings": {
+        "enable_dns_support": "true",
+        "enable_dns_hostnames": "true"
+      },
       "cidr_block": "10.40.0.0/16"
     },
     {
@@ -108,14 +110,16 @@
       "type": "network_boundary",
       "label": "Non-production VPC",
       "capability": {
-        "enable_dns_support": "true",
-        "enable_dns_hostnames": "true",
         "design_account_role": "nonprod",
         "design_transit_attachment": "{\"transit_gateway_id\":\"aws_ec2_transit_gateway.hub\",\"subnet_ids\":[\"aws_subnet.nonprod_transit_a\",\"aws_subnet.nonprod_transit_b\"],\"route_table\":\"nonproduction\"}",
         "design_flow_log_destination": "aws_s3_bucket.network_logs",
         "design_flow_log_traffic_type": "ALL"
       },
       "service_id": "aws_vpc",
+      "service_settings": {
+        "enable_dns_support": "true",
+        "enable_dns_hostnames": "true"
+      },
       "cidr_block": "10.50.0.0/16"
     },
     {
@@ -189,14 +193,16 @@
       "type": "network_boundary",
       "label": "Shared-services VPC",
       "capability": {
-        "enable_dns_support": "true",
-        "enable_dns_hostnames": "true",
         "design_account_role": "network-and-shared-services",
         "design_transit_attachment": "{\"transit_gateway_id\":\"aws_ec2_transit_gateway.hub\",\"subnet_ids\":[\"aws_subnet.shared_transit_a\",\"aws_subnet.shared_transit_b\"],\"route_table\":\"shared\"}",
         "design_flow_log_destination": "aws_s3_bucket.network_logs",
         "design_flow_log_traffic_type": "ALL"
       },
       "service_id": "aws_vpc",
+      "service_settings": {
+        "enable_dns_support": "true",
+        "enable_dns_hostnames": "true"
+      },
       "cidr_block": "10.60.0.0/16"
     },
     {

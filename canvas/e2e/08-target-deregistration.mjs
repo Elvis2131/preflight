@@ -10,9 +10,9 @@ const lab = page.locator('[data-testid="failure-lab"]');
 
 await lab.locator('[data-testid="fault-kind"]').selectOption("target_deregistration");
 const lbs = await lab.locator('[data-testid="fault-target"] option').allInnerTexts();
-check("only the load balancer that has drawn targets is offered", lbs.length === 1 && /aws_lb\.web/.test(lbs[0]), lbs.join(" | "));
+check("only the load balancer that has drawn targets is offered", lbs.length === 1 && lbs[0] === "Application Load Balancer" && await lab.getByTestId("fault-target").inputValue() === "aws_lb.web", lbs.join(" | "));
 const targets = await lab.locator('[data-testid="fault-deregister-target"] option').allInnerTexts();
-check("the registered targets of that load balancer are offered, and only those", targets.length === 1 && /aws_eks_cluster\.app/.test(targets[0]), targets.join(" | "));
+check("the registered targets of that load balancer are offered, and only those", targets.length === 1 && targets[0] === "App cluster" && await lab.getByTestId("fault-deregister-target").inputValue() === "aws_eks_cluster.app", targets.join(" | "));
 
 await lab.locator('[data-testid="add-fault"]').click();
 const listed = await lab.locator('[data-testid="scenario-faults"] li').allInnerTexts();

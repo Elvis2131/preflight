@@ -71,3 +71,11 @@ service_settings:
       be used."; a serverless cache is a separate resource, aws_elasticache_serverless_cache. Amazon ElastiCache
       User Guide: "Amazon ElastiCache has two deployment options: serverless and node-based clusters."
       docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.deployment.html (fetched 2026-12-25).
+  - key: engine
+    source_attribute: engine
+    default: redis
+    citation: >-
+      Terraform AWS provider docs, aws_elasticache_replication_group: "engine - (Optional) Name of the cache engine
+      to be used for the clusters in this replication group. Valid values are redis or valkey. Default is redis."
+      raw.githubusercontent.com/hashicorp/terraform-provider-aws/main/website/docs/r/elasticache_replication_group.html.markdown
+      (fetched 2026-12-25).

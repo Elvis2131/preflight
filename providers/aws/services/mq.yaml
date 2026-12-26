@@ -1,4 +1,4 @@
-# Amazon MQ: ActiveMQ and RabbitMQ brokers. Lambda and EventBridge pipes reading a broker are in lambda.yaml and
+# Amazon MQ: ActiveMQ and RabbitMQ brokers. Lambda and an event bus reading a broker are in lambda.yaml and
 # eventbridge.yaml. There is no outbound survey on purpose: RabbitMQ can check users at any web address, and most
 # designs do not say which engine they use.
 # Preflight has no resource mapping for aws_mq_broker, so a Terraform file cannot state the engine yet. A canvas can.
@@ -74,6 +74,71 @@ connections:
     sources:
       - url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/welcome.html
         quote: A message broker allows software applications and components to communicate using various programming languages, operating systems, and formal messaging protocols.
+        checked: 2026-12-25
+
+  - mechanism: pipe_to_target
+    summary: An EventBridge pipe reads a queue on the broker and passes each message to the target.
+    to:
+      - aws_api_gateway_rest_api
+      - aws_batch_job_definition
+      - aws_ecs_service
+      - aws_ecs_task_definition
+      - aws_kinesis_firehose_delivery_stream
+      - aws_kinesis_stream
+      - aws_redshift_cluster
+      - "aws_service:sagemaker-ai"
+      - aws_sfn_state_machine
+      - aws_sns_topic
+      - aws_sqs_queue
+    covers_ends_because: The first page lists these targets directly under the quoted words.
+    only_when_stated: [request, event, log_or_export]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an EventBridge pipe with the broker as its source and the other service as its target.
+      - A broker in private subnets needs a NAT gateway or VPC endpoints for the pipe.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The pipe starts a separate task. It does not reach a service that is already running.
+      - ends: [aws_sns_topic]
+        conditions:
+          - The topic must be a standard one, not FIFO.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-target.html
+        quote: You can configure the following targets when setting up a pipe in EventBridge
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-mq.html
+        quote: You can use EventBridge Pipes to receive records from an Amazon MQ message broker.
+        checked: 2026-12-25
+
+  - mechanism: pipe_to_web_address
+    summary: An EventBridge pipe reads a queue on the broker and sends each message to a web address you choose.
+    to:
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - "group:load_balancer_targets"
+    maybe_also: ["accepts:https", "runs:customer_code"]
+    covers_ends_because: A program on a server or in a container can answer at a web address. The third quote names an application behind a load balancer.
+    only_when_stated: [request, event]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an EventBridge pipe with the broker as its source and an API destination as its target.
+      - The address must use HTTPS, with a certificate that is publicly trusted, and answer within 5 seconds.
+      - A private address needs a VPC Lattice resource configuration.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-mq.html
+        quote: You can use EventBridge Pipes to receive records from an Amazon MQ message broker.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-api-destinations.html
+        quote: EventBridge API destinations are HTTPS endpoints. You can invoke one as the target of an event bus rule or pipe
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html
+        quote: you can create a connection to access an HTTPS-based application behind an Amazon Elastic Load Balancer
         checked: 2026-12-25
 
   - mechanism: network_of_brokers
@@ -161,7 +226,12 @@ connections:
     sent_by: service
     conditions:
       - Choose this kind of sign-in in the broker configuration.
-      - An LDAP or HTTP server must be reachable over the public internet, or through private networking.
+    conditions_for:
+      - ends: [aws_apprunner_service, aws_directory_service_directory, aws_elastic_beanstalk_environment,
+               aws_autoscaling_group, aws_ecs_service, aws_ecs_task_definition, aws_eks_cluster, aws_eks_fargate_profile,
+               aws_eks_node_group, aws_instance, aws_service:fargate]
+        conditions:
+          - The server must be reachable over the public internet, or through private networking.
     sources:
       - url: https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/oauth-tutorial.html
         quote: This tutorial describes how to configure OAuth 2.0 authentication for your Amazon MQ for RabbitMQ brokers using Amazon Cognito as the OAuth 2.0 provider.
@@ -176,9 +246,10 @@ connections:
   - mechanism: configuration_files
     summary: RabbitMQ reads the passwords, private keys and certificates it needs from secrets and a bucket.
     to: [aws_s3_bucket, aws_secretsmanager_secret]
+    from: [aws_secretsmanager_secret]
     purpose: [request]
     when: {engine: [rabbitmq]}
-    opened_by: source
+    opened_by: service_side
     sent_by: service
     conditions:
       - This is for sign-in that needs a password, a key or a certificate. Name each one in the broker configuration.

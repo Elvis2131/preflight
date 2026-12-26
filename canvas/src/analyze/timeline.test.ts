@@ -67,6 +67,17 @@ describe("buildTimeline", () => {
     expect(c.cells[1].status).toBe("satisfied");
   });
 
+  it("keeps who accepted a warning, and leaves every other cell without one", () => {
+    const accepted = { accepted_by: "Ada", reason: "We copy the rows ourselves.", accepted_at: "2026-12-25T10:00:00Z", status: "no_documented_path" };
+    const rows = buildTimeline([
+      { ...versions[0], scorecard: { version_number: 1, entries: [
+        { finding_id: "A", status: "satisfied", provenance: prov() },
+        { finding_id: "finding.connection.e1", status: "accepted", provenance: prov(), accepted },
+      ] } },
+    ]);
+    expect(rows.map((r) => r.cells[0].accepted)).toEqual([undefined, accepted]);
+  });
+
   it("never invents a status or delta kind beyond what the input actually contains", () => {
     const rows = buildTimeline(versions);
     const allKinds = rows.flatMap((r) => r.cells.map((c) => c.deltaKind)).filter(Boolean);

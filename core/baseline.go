@@ -121,7 +121,7 @@ func baselineBlockedReason(b BaselineValidity) string {
 	var parts []string
 	for _, j := range b.Journeys {
 		if j.Status == BaselineAlreadyBlocked {
-			parts = append(parts, fmt.Sprintf("journey %q was already blocked before the fault (%s)", j.JourneyID, j.BaselineReason))
+			parts = append(parts, fmt.Sprintf("journey %q did not work before the fault (%s)", j.JourneyID, j.BaselineReason))
 		}
 	}
 	return strings.Join(parts, "; ") + ". A design that never carried this traffic cannot be said to have survived the fault"

@@ -1,0 +1,285 @@
+# Candidates, not facts. "go run ./cmd/runnerd -fetch-candidates" writes this file anew each time, and no answer ever
+# depends on it. To use an entry, read the AWS documentation and write a record with its quote (providers/README.md).
+# AWS services that have an API, and no entry under this name in ../services/_directory.yaml.
+sources:
+  - repository: https://github.com/aws/serverless-application-model
+    revision: 790229def92a0f7a5c7c5e06db601f6a2858755a
+    licence: Apache-2.0
+  - repository: https://github.com/aws/api-models-aws
+    revision: 2db75858fb106a3570a7f936172e785c7b2f12c1
+    licence: Apache-2.0
+  - repository: https://github.com/boto/botocore
+    revision: 90ffd2092716bd2792a7eceb0dedfb59af833496
+    licence: Apache-2.0
+services:
+  - APIPortal
+  - ARC - Region switch
+  - AWS AI Ops
+  - AWS ARC - Zonal Shift
+  - AWS Abuse Signal API
+  - AWS Account
+  - AWS Amplify Gen 3
+  - AWS Amplify UI Builder
+  - AWS App Monetization
+  - AWS AppConfig Cloud Extension
+  - AWS AppConfig Data
+  - AWS Application Cost Profiler
+  - AWS Assurance
+  - AWS Auto Scaling Plans
+  - AWS Backup External
+  - AWS Backup Gateway
+  - AWS Backup Search
+  - AWS Billing
+  - AWS Billing and Cost Management Dashboards
+  - AWS Billing and Cost Management Data Exports
+  - AWS Billing and Cost Management Pricing Calculator
+  - AWS Billing and Cost Management Recommended Actions
+  - AWS Budgets
+  - AWS Chatbot
+  - AWS Clean Rooms ML
+  - AWS Cloud Extensions
+  - AWS CloudHSM V2
+  - AWS CloudTrail Data Service
+  - AWS CodeCommit
+  - AWS CodeConnections
+  - AWS CodeStar Notifications
+  - AWS CodeStar connections
+  - AWS Context
+  - AWS Continuum
+  - AWS Control Catalog
+  - AWS Cost Explorer Service
+  - AWS Cost and Usage Report Service
+  - AWS Directory Service Data
+  - AWS EC2 Instance Connect
+  - AWS Elemental MediaPackage VOD
+  - AWS Elemental MediaPackage v2
+  - AWS Elemental MediaStore
+  - AWS Elemental MediaStore Data Plane
+  - AWS End User Messaging
+  - AWS Fault Injection Simulator
+  - AWS Free Tier
+  - AWS Glue DataBrew
+  - AWS Greengrass
+  - AWS IAM CODA
+  - AWS IAM CODA Access
+  - AWS IAM CredentialBroker
+  - AWS IAM CredentialBroker Control
+  - AWS Import/Export
+  - AWS Invoicing
+  - AWS IoT
+  - AWS IoT Core Device Advisor
+  - AWS IoT Data Plane
+  - AWS IoT Greengrass V2
+  - AWS IoT Jobs Data Plane
+  - AWS IoT Secure Tunneling
+  - AWS IoT Things Graph
+  - AWS Lambda Core
+  - AWS License Manager Linux Subscriptions
+  - AWS License Manager User Subscriptions
+  - AWS Marketplace Agreement Service
+  - AWS Marketplace Catalog Service
+  - AWS Marketplace Commerce Analytics
+  - AWS Marketplace Deployment Service
+  - AWS Marketplace Discovery
+  - AWS Marketplace Entitlement Service
+  - AWS Marketplace Reporting Service
+  - AWS MediaConnect
+  - AWS MediaTailor
+  - AWS Migration Hub Config
+  - AWS Migration Hub Orchestrator
+  - AWS Migration Hub Refactor Spaces
+  - AWS Multi-party Approval
+  - AWS Payments
+  - AWS Performance Insights
+  - AWS Price List Service
+  - AWS RDS DataService
+  - AWS Resilience Hub V2
+  - AWS Resource Groups Tagging API
+  - AWS Route53 Recovery Control Config
+  - AWS Route53 Recovery Readiness
+  - AWS S3 Control
+  - AWS SSM-GUIConnect
+  - AWS SSO Identity Store
+  - AWS SSO OIDC
+  - AWS Savings Plans
+  - AWS Security Token Service
+  - AWS Service Catalog App Registry
+  - AWS Sign-In Service
+  - AWS Signer Data Plane
+  - AWS Single Sign-On
+  - AWS Snow Device Management
+  - AWS Support
+  - AWS Support App
+  - AWS Systems Manager Incident Manager Contacts
+  - AWS Systems Manager QuickSetup
+  - AWS Systems Manager for SAP
+  - AWS User Experience Customization
+  - AWS User Notifications Contacts
+  - AWS WAF Regional
+  - AWS re:Post Private
+  - AWSBillingConductor
+  - AWSMarketplace Metering
+  - Access Analyzer
+  - Account Access
+  - Account Access Runtime
+  - Agent Discovery
+  - Agent Registry
+  - Agent Registry Control
+  - Agents for Amazon Bedrock
+  - Agents for Amazon Bedrock Runtime
+  - Amazon AppIntegrations Service
+  - Amazon Augmented AI Runtime
+  - Amazon Bedrock AgentCore Control
+  - Amazon Bedrock Runtime
+  - Amazon Chime SDK Identity
+  - Amazon Chime SDK Media Pipelines
+  - Amazon Chime SDK Meetings
+  - Amazon Chime SDK Messaging
+  - Amazon Chime SDK Voice
+  - Amazon CloudFront KeyValueStore
+  - Amazon CloudWatch Application Insights
+  - Amazon CloudWatch Application Signals
+  - Amazon CloudWatch Internet Monitor
+  - Amazon CloudWatch Logs
+  - Amazon CloudWatch Network Monitor
+  - Amazon CodeGuru Profiler
+  - Amazon CodeGuru Reviewer
+  - Amazon CodeGuru Security
+  - Amazon Cognito Identity
+  - Amazon Cognito Identity Provider
+  - Amazon Cognito Sync
+  - Amazon Connect Cases
+  - Amazon Connect Contact Lens
+  - Amazon Connect Customer Profiles
+  - Amazon Connect Participant Service
+  - Amazon Connect Scheduling
+  - Amazon Connect Service
+  - Amazon Connect Wisdom Service
+  - Amazon DocumentDB Elastic Clusters
+  - Amazon DynamoDB Accelerator (DAX)
+  - Amazon DynamoDB Streams
+  - Amazon EKS Auth
+  - Amazon EMR Containers
+  - Amazon Elastic Container Registry Public
+  - Amazon Elasticsearch Service
+  - Amazon EventBridge Pipes
+  - Amazon EventBridge Scheduler
+  - Amazon EventBridgeV2
+  - Amazon Forecast Query Service
+  - Amazon Import/Export Snowball
+  - Amazon Interactive Video Service Chat
+  - Amazon Interactive Video Service RealTime
+  - Amazon Kendra Intelligent Ranking
+  - Amazon Keyspaces Streams
+  - Amazon Kinesis Analytics
+  - Amazon Kinesis Video Signaling Channels
+  - Amazon Kinesis Video Streams
+  - Amazon Kinesis Video Streams Archived Media
+  - Amazon Kinesis Video Streams Media
+  - Amazon Kinesis Video WebRTC Storage
+  - Amazon Lex Model Building Service
+  - Amazon Lex Model Building V2
+  - Amazon Lex Runtime Service
+  - Amazon Lex Runtime V2
+  - Amazon Location Service Maps V2
+  - Amazon Location Service Places V2
+  - Amazon Location Service Routes V2
+  - Amazon Lookout for Equipment
+  - Amazon Machine Learning
+  - Amazon Macie 2
+  - Amazon Managed Blockchain Query
+  - Amazon Mechanical Turk
+  - Amazon Neptune Graph
+  - Amazon NeptuneData
+  - Amazon Omics
+  - Amazon OpenSearch Ingestion
+  - Amazon OpenSearch Memory
+  - Amazon Personalize Events
+  - Amazon Personalize Runtime
+  - Amazon Pinpoint Email Service
+  - Amazon Pinpoint SMS Voice V2
+  - Amazon Pinpoint SMS and Voice Service
+  - Amazon Prometheus Service
+  - Amazon Q Connect
+  - Amazon QuickSight
+  - Amazon Recycle Bin
+  - Amazon Route 53 Domains
+  - Amazon Route 53 Global Resolver
+  - Amazon S3 Files
+  - Amazon S3 Tables
+  - Amazon S3 Vectors
+  - Amazon S3 on Outposts
+  - Amazon SageMaker Feature Store Runtime
+  - Amazon SageMaker Gateway Runtime
+  - Amazon SageMaker Inference Router Runtime
+  - Amazon SageMaker Metrics Service
+  - Amazon SageMaker Runtime
+  - Amazon SageMaker geospatial capabilities
+  - Amazon Sagemaker Edge Manager
+  - Amazon Simple Systems Manager (SSM)
+  - Amazon SimpleDB
+  - Amazon SimpleDB v2
+  - Amazon Timestream Query
+  - Amazon Voice ID
+  - Amazon WorkDocs
+  - Amazon WorkMail Message Flow
+  - Amazon WorkSpaces Web
+  - Amazon Workspaces Instances
+  - AmazonApiGatewayManagementApi
+  - AmazonApiGatewayV2
+  - AmazonConnectCampaignService
+  - AmazonConnectCampaignServiceV2
+  - AmazonMWAAServerless
+  - AmplifyBackend
+  - Application Auto Scaling
+  - Application Migration Service
+  - CloudWatch Observability Access Manager
+  - CloudWatch Observability Admin Service
+  - CloudWatch Omni
+  - CloudWatch RUM
+  - Compute Optimizer Automation
+  - Cost Optimization Hub
+  - Data Automation for Amazon Bedrock
+  - EMR Serverless
+  - Elastic Disaster Recovery Service
+  - Elastic Load Balancing for Envoy
+  - IAM Roles Anywhere
+  - IAM Toolbox
+  - Inspector Scan
+  - Inspector2
+  - Lambda MicroVMs
+  - Lambda Web
+  - MailManager
+  - Managed Streaming for Kafka
+  - Managed Streaming for Kafka Connect
+  - Managed integrations for AWS IoT Device Management
+  - Migration Hub Strategy Recommendations
+  - Network Flow Monitor
+  - OpenSearch Service Serverless
+  - Partner Central Account API
+  - Partner Central Analytics API
+  - Partner Central Benefits API
+  - Partner Central Channel API
+  - Partner Central Marketing API
+  - Partner Central Revenue Measurement API
+  - Partner Central Selling API
+  - Payment Cryptography Data Plane
+  - PcaConnectorAd
+  - PricingPlanManager
+  - Private CA Connector for SCEP
+  - QApps
+  - QBusiness
+  - Redshift Data API Service
+  - Redshift Serverless
+  - Route 53 Profiles
+  - Route53 Recovery Cluster
+  - Runtime for Amazon Bedrock Data Automation
+  - SageMaker Training Session Runtime
+  - Sagemaker Job Runtime Service
+  - Schemas
+  - Startups
+  - SupportAuthZ
+  - Synthetics
+  - Tax Settings
+  - Timestream InfluxDB
+  - odb

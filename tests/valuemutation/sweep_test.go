@@ -24,6 +24,7 @@ import (
 	"preflight/core"
 	"preflight/ingest"
 	awsprovider "preflight/providers/aws"
+	"preflight/tests/openservices"
 )
 
 // observation is everything the engine reports about a bundle, reduced to a verdict per key.
@@ -75,7 +76,7 @@ func observe(t *testing.T, dir string, workload core.Workload, blind bool) (obs 
 		blindToUnresolved(ir)
 	}
 	obs = observation{}
-	for _, f := range core.BuildFindings(ir, workload) {
+	for _, f := range openservices.BuildFindings(ir, workload) {
 		obs["finding|"+f.ID] = verdictOf(f)
 	}
 	for _, set := range [][]core.ComplianceControlResult{
@@ -113,11 +114,11 @@ func observe(t *testing.T, dir string, workload core.Workload, blind bool) (obs 
 			var tr core.Trace
 			switch {
 			case from == core.JourneyInternetSentinel:
-				tr = core.BuildTrace(ir, "", to, "0.0.0.0/0", j.Protocol, port)
+				tr = openservices.BuildTrace(ir, "", to, "0.0.0.0/0", j.Protocol, port)
 			case to == core.JourneyInternetSentinel:
-				tr = core.BuildOutboundTrace(ir, from, j.Protocol, port)
+				tr = openservices.BuildOutboundTrace(ir, from, j.Protocol, port)
 			default:
-				tr = core.BuildTrace(ir, from, to, "", j.Protocol, port)
+				tr = openservices.BuildTrace(ir, from, to, "", j.Protocol, port)
 			}
 			obs["trace|"+j.ID+"|"+from+">"+to] = traceVerdict(tr)
 		}
@@ -126,13 +127,13 @@ func observe(t *testing.T, dir string, workload core.Workload, blind bool) (obs 
 	// or clear of, the zone that is lost.
 	for _, zone := range []string{"eu-west-1a", "eu-west-1b"} {
 		fault, prov := []core.Fault{{Type: "zone_loss", Target: zone}}, core.NewProvenance(core.KindDerived, "sweep")
-		sim := core.Simulate(ir, workload, fault, prov)
+		sim := openservices.Simulate(ir, workload, fault, prov)
 		// The structural verdict is withheld on purpose while a declared journey is already blocked, so it is
 		// observed without journeys: otherwise a journey that becomes undecidable would look like a new verdict.
 		structural := workload
 		structural.Journeys = nil
 		for what, res := range map[string]core.AssessmentEnvelope{
-			"verdict": core.Simulate(ir, structural, fault, prov).Verdict, "traffic": sim.Traffic, "capacity": sim.Capacity} {
+			"verdict": openservices.Simulate(ir, structural, fault, prov).Verdict, "traffic": sim.Traffic, "capacity": sim.Capacity} {
 			obs["zone_loss|"+zone+"|"+what] = envelopeVerdict(res)
 		}
 		for _, j := range workload.Journeys {

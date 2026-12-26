@@ -150,7 +150,11 @@ func (s *unresolvedStamper) stampAssociations(parsed []ParsedResource, edgeOnly 
 	}
 	for _, r := range parsed {
 		mapping, ok := s.reg.Lookup(r.Type)
-		if !ok || !mapping.IsEdgeMapping() || mapping.Edge.Affects == "" {
+		if !ok || mapping.Edge == nil || mapping.Edge.Affects == "" {
+			continue
+		}
+		if mapping.Edge.AffectsRole != "" {
+			s.stampAssociation(r, *mapping.Edge, produced[r.Key()])
 			continue
 		}
 		if produced[r.Key()] {
@@ -159,6 +163,23 @@ func (s *unresolvedStamper) stampAssociations(parsed []ParsedResource, edgeOnly 
 		s.addAll(func(n core.Node) bool { return n.RawAttributes["network_role"] == "subnet" },
 			mapping.Edge.Affects, r.Key()+": an association whose subnet or target could not be read")
 	}
+}
+
+// stampAssociation is the same for an association whose mapping names the nodes it can concern. It concerns one node when
+// that end could be read. One that may not exist leaves the question open too.
+func (s *unresolvedStamper) stampAssociation(r ParsedResource, edge providers.EdgeMapping, produced bool) {
+	problem := r.Key() + ": an association that could not be read"
+	switch {
+	case r.HasCount || r.HasForEach:
+		problem = r.Key() + ": it uses count or for_each, so whether the design creates it is not known"
+	case produced:
+		return
+	}
+	if from, ok := soleReference(r, edge.FromAttribute); ok && nodeWillExist(from, s.byKey, s.reg) {
+		s.add(from.Key(), edge.Affects, problem)
+		return
+	}
+	s.addAll(func(n core.Node) bool { return n.RawAttributes["network_role"] == edge.AffectsRole }, edge.Affects, problem)
 }
 
 var sgRuleValueFields = []string{"protocol", "from_port", "to_port", "cidr_blocks"}
@@ -415,5 +436,6 @@ func stampUnresolvedInputs(nodes []core.Node, parsed []ParsedResource, byKey map
 	s.stampRoutes(parsed)
 	s.stampNACLs(parsed)
 	s.stampResourcePolicies(parsed)
+	s.stampServiceEndpoints(parsed)
 	return s.edges
 }

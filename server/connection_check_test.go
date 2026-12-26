@@ -44,8 +44,7 @@ func connectionAnswers(ir *core.IR, cat core.ServiceCatalogue) []connectionAnswe
 	return out
 }
 
-// The evaluator is not used by any result yet (ADR-009). This runs it on every template and golden design, so the
-// step that does use it starts from known ground.
+// The connection check behind every assessment, asked directly about every arrow of every template and golden design.
 func TestConnectionCheck_OnEveryDesign(t *testing.T) {
 	asListed := func([]core.CatalogueService) {}
 	cat, reversed := serviceCatalogue(t, asListed), serviceCatalogue(t, slices.Reverse[[]core.CatalogueService])
@@ -53,11 +52,11 @@ func TestConnectionCheck_OnEveryDesign(t *testing.T) {
 		core.ConnectionNotAssessable, core.ConnectionNotTraffic}
 	// Answers a person checked. Each needs both identities to arrive; the load balancer's also needs its type.
 	known := map[string][]string{
-		"event-driven":           {"aws_lambda_function.producer -> aws_sqs_queue.jobs", "aws_lambda_function.consumer -> aws_dynamodb_table.results"},
-		"local-orders-api":       {"aws_lambda_function.api -> aws_sqs_queue.orders", "aws_lambda_function.api -> aws_dynamodb_table.orders"},
-		"serverless-api":         {"aws_lambda_function.handler -> aws_dynamodb_table.items"},
+		"event-driven":           {"aws_route53_record.ingest -> aws_lb.ingest", "aws_lb.ingest -> aws_lambda_function.producer", "aws_lambda_function.producer -> aws_sqs_queue.jobs", "aws_sqs_queue.jobs -> aws_lambda_function.consumer", "aws_lambda_function.consumer -> aws_dynamodb_table.results"},
+		"local-orders-api":       {"aws_route53_record.orders -> aws_lb.orders", "aws_lb.orders -> aws_lambda_function.api", "aws_lambda_function.api -> aws_sqs_queue.orders", "aws_lambda_function.api -> aws_dynamodb_table.orders"},
+		"serverless-api":         {"aws_route53_record.api -> aws_lb.api", "aws_lb.api -> aws_lambda_function.handler", "aws_lambda_function.handler -> aws_dynamodb_table.items"},
 		"simple-aws-network":     {"aws_lb.simple -> aws_instance.simple"},
-		"three-tier-vpc":         {"aws_lb.web -> aws_eks_cluster.app"},
+		"three-tier-vpc":         {"aws_lb.web -> aws_eks_cluster.app", "aws_eks_cluster.app -> aws_elasticache_replication_group.cache"},
 		"enterprise-aws-network": {"aws_lb.production -> aws_eks_cluster.production"},
 	}
 	again := everyDesign(t)

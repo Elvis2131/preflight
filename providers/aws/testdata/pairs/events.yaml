@@ -1611,10 +1611,15 @@
   why: SES can pass email on to a mail server.
 - from: aws_service:simple-email-service
   to: aws_dynamodb_table
-  purpose: event
   never: [possible]
   url: https://docs.aws.amazon.com/ses/latest/dg/receiving-email-action.html
   why: Writing to a table is not one of the actions for a received email.
+- from: aws_service:simple-email-service
+  to: aws_dynamodb_table
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+  why: SES sends events about your domains to EventBridge, and a subscriber on a Custom Event Bus can write an item for each.
 - from: aws_s3_bucket
   to: aws_service:simple-email-service
   want: possible

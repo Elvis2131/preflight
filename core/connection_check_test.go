@@ -2,6 +2,7 @@ package core
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -113,6 +114,39 @@ func (q ConnectionQuestion) to(key, value string) ConnectionQuestion {
 
 func (q ConnectionQuestion) purpose(p string) ConnectionQuestion { q.Purpose = p; return q }
 func (q ConnectionQuestion) edge(e EdgeType) ConnectionQuestion  { q.Edge = e; return q }
+
+// One feature can work with several services, and each may need something of its own. The answer to one arrow lists only
+// what that arrow needs.
+func TestCheckConnection_ConditionsFitThePair(t *testing.T) {
+	poller := &ServiceRecord{ID: "poller", Connections: []DocumentedConnection{{Mechanism: "poll", Summary: "The poller reads it.",
+		From: []ServiceRef{{ID: "queue"}, {ID: "table"}, {ID: "log"}}, To: []ServiceRef{{Accepts: TrafficHTTP}, {RunsCustomerCode: true}},
+		Conditions: []string{"Create a mapping."}, OnlyFor: []EndConditions{
+			{Ends: []ServiceRef{{ID: "table"}, {ID: "log"}}, Conditions: []string{"Turn on the stream."}},
+			{Ends: []ServiceRef{{ID: "log"}}, Conditions: []string{"Name the log group."}},
+			{Ends: []ServiceRef{{Accepts: TrafficHTTP}}, Conditions: []string{"Use a public address."}}},
+		Purposes: []string{useEvent}, Opener: OpenerServiceSide, Sender: SenderService, Evidence: cite("polls")}}}
+	one := func(id string, r *ServiceRecord) CatalogueService {
+		return CatalogueService{ID: id, Name: id, Provider: "cloud", Record: r}
+	}
+	cat := NewServiceCatalogue([]CatalogueService{one("poller", poller), one("queue", nil), one("table", nil), one("log", nil),
+		one("web", &ServiceRecord{ID: "web", Accepts: []AcceptedTraffic{{Kind: TrafficHTTP, Evidence: cite("takes http")}}}),
+		one("code", &ServiceRecord{ID: "code", RunsCustomerCode: CitedAnswer{Yes: true, Evidence: cite("code")}})})
+	for pair, want := range map[[2]string][]string{
+		{"queue", "poller"}: {"Create a mapping."},
+		{"table", "poller"}: {"Create a mapping.", "Turn on the stream."},
+		{"log", "poller"}:   {"Create a mapping.", "Turn on the stream.", "Name the log group."},
+		{"poller", "web"}:   {"Create a mapping.", "Use a public address."},
+		{"poller", "code"}:  {"Create a mapping."},
+	} {
+		got := CheckConnection(cat, ask(pair[0], pair[1]).purpose(useEvent))
+		if len(got.Ways) != 1 || !slices.Equal(got.Conditions, want) || !slices.Equal(got.Ways[0].Conditions, want) {
+			t.Errorf("%s to %s: %s, conditions %q, want %q", pair[0], pair[1], got.Verdict, got.Conditions, want)
+		}
+	}
+	if !slices.Equal(poller.Connections[0].Conditions, []string{"Create a mapping."}) {
+		t.Errorf("an answer changed the record: %q", poller.Connections[0].Conditions)
+	}
+}
 
 func TestCheckConnection_Verdicts(t *testing.T) {
 	cat := inventedCatalogue()
@@ -387,5 +421,161 @@ func TestCheckConnection_CodeIsNotHeldToAList(t *testing.T) {
 func TestCheckConnection_EmptyCatalogue(t *testing.T) {
 	if got := CheckConnection(ServiceCatalogue{}, ask("a", "b")); got.Verdict != ConnectionNotAssessable {
 		t.Errorf("got %s", got.Verdict)
+	}
+}
+
+func byResource(q ConnectionQuestion) ConnectionQuestion { q.ByResource = true; return q }
+
+// withStatedOnly is the invented catalogue with ways that count only when the arrow states their purpose: events about
+// the store itself, sent to several others.
+func withStatedOnly() ServiceCatalogue {
+	cat := inventedCatalogue()
+	rule := func(purpose string, to, maybe []ServiceRef) DocumentedConnection {
+		return DocumentedConnection{Mechanism: "event_rule", Summary: "A rule passes events about the service itself on.", To: to, MaybeAlso: maybe, Purposes: []string{purpose},
+			OnlyWhenStated: true, Opener: OpenerServiceSide, Sender: SenderService, Conditions: []string{"These are events about the service itself. Create a rule."}, Evidence: cite("a rule passes events on")}
+	}
+	add := func(id string, c DocumentedConnection) {
+		s, _ := cat.Service(id)
+		s.Record.Connections = append(s.Record.Connections, c)
+	}
+	add("store", rule(useEvent, []ServiceRef{{ID: "lb"}, {ID: "store"}}, []ServiceRef{{ID: "guard"}}))
+	add("lb", rule(useEvent, []ServiceRef{{ID: "fn"}}, nil))
+	add("fn", rule(useEvent, []ServiceRef{{ID: "locked"}}, nil))
+	add("db", rule(useRequest, []ServiceRef{{ID: "site"}}, nil))
+	return cat
+}
+
+func TestCheckConnection_AWayThatHasToBeStated(t *testing.T) {
+	cat, without := withStatedOnly(), inventedCatalogue()
+	raw := func(q ConnectionQuestion) ConnectionQuestion { return q.from("kind", "raw") }
+	for _, c := range []struct {
+		name         string
+		q            ConnectionQuestion
+		verdict      ConnectionVerdict
+		reason, hint string // parts of them; a hint starting with ! must be absent
+	}{
+		{"stated", ask("store", "lb").purpose(useEvent), ConnectionPossible, "events about the service itself", "!Set the purpose"},
+		{"not stated: the warning stays, and says how to state it", ask("store", "lb"), ConnectionNoDocumentedPath, "no documented way for Store to send its data to Balancer (checked",
+			"If this arrow stands for events, there is a documented way: A rule passes events about the service itself on. Set the purpose of the connection to events."},
+		{"a resource that is the connection goes no other way", byResource(ask("store", "lb").purpose(useEvent)), ConnectionNoDocumentedPath, "send events to Balancer",
+			"documented with other resources than the one in the design: A rule passes events about the service itself on."},
+		{"another purpose is stated", ask("store", "lb").purpose(useRequest), ConnectionNoDocumentedPath, "send requests to", "documented for another purpose: events"},
+		{"an open end counts only when stated too", ask("store", "guard"), ConnectionNoDocumentedPath, "send to Guard", "!Set the purpose"},
+		{"an open end, stated", ask("store", "guard").purpose(useEvent), ConnectionNotAssessable, "does not list every service", ""},
+		{"a refusal of what the arrow means without one stays a refusal", raw(ask("lb", "fn")), ConnectionNotSupported, "cannot call a function",
+			"If this arrow stands for events, there is a documented way: A rule passes events about the service itself on. Set the purpose of the connection to events."},
+		{"which refuses requests", raw(ask("lb", "fn").purpose(useRequest)), ConnectionNotSupported, "cannot call a function", "documented for another purpose: events"},
+		{"and not events", raw(ask("lb", "fn").purpose(useEvent)), ConnectionPossible, "events about the service itself", "!Set the purpose"},
+		{"a refusal of one purpose stays a refusal too", ask("fn", "locked"), ConnectionNotSupported, "Functions cannot use it.", "Set the purpose of the connection to events."},
+		{"it does not push out a general way, and is named next to it", ask("db", "site").from("engine", "beta"), ConnectionPossible, "Beta can call any address",
+			"This arrow can also stand for requests: A rule passes events about the service itself on. Set the purpose of the connection to requests if you mean that."},
+		{"a resource that is the connection says what it stands for", byResource(raw(ask("lb", "fn"))), ConnectionNotSupported, "cannot call a function", "!Set the purpose"},
+		{"it is not offered to an arrow drawn the other way", ask("lb", "store").from("kind", "raw"), ConnectionNoDocumentedPath, "send to Store", "!A rule passes"},
+		{"nor to one that states something else", ask("lb", "store").from("kind", "raw").purpose(useRequest), ConnectionNoDocumentedPath, "send requests to Store", "!A rule passes"},
+		{"only to one that states the same", ask("lb", "store").from("kind", "raw").purpose(useEvent), ConnectionNoDocumentedPath, "send events to Store", "Drawn the other way, this is documented: A rule passes"},
+	} {
+		got := CheckConnection(cat, c.q)
+		absent, isAbsent := strings.CutPrefix(c.hint, "!")
+		if got.Verdict != c.verdict || !strings.Contains(got.Reason, c.reason) || strings.Contains(got.Hint, absent) == isAbsent {
+			t.Errorf("%s: got %s: %s (hint: %s)", c.name, got.Verdict, got.Reason, got.Hint)
+		}
+	}
+
+	// Without a purpose, such a way never changes the answer, whoever is asked about, and the answer always names it.
+	named := map[string]bool{}
+	for _, from := range cat.IDs() {
+		for _, to := range cat.IDs() {
+			for _, edge := range []EdgeType{EdgeTypeRoutesTo, EdgeTypeReadsWrites, EdgeTypeAuthenticatesVia, EdgeTypeReplicatesTo} {
+				got, before := CheckConnection(cat, ask(from, to).edge(edge)), CheckConnection(without, ask(from, to).edge(edge))
+				if got.Verdict != before.Verdict || got.Fix != before.Fix {
+					t.Errorf("%s -> %s %s: was %s and became %s", from, to, edge, before.Verdict, got.Verdict)
+				}
+				if edge != EdgeTypeRoutesTo {
+					continue
+				}
+				hasOne := false
+				if s, _ := cat.Service(from); s.Record != nil {
+					hasOne = slices.ContainsFunc(s.Record.Connections, func(c DocumentedConnection) bool {
+						return c.OnlyWhenStated && slices.ContainsFunc(c.To, func(r ServiceRef) bool { return r.ID == to })
+					})
+				}
+				if says := strings.Contains(got.Hint, "Set the purpose of the connection to"); says != hasOne {
+					t.Errorf("%s -> %s: a way that has to be stated: %v, named: %v (%s)", from, to, hasOne, says, got.Hint)
+				}
+				if hasOne {
+					named[string(got.Verdict)] = true
+				}
+			}
+		}
+	}
+	for _, v := range []ConnectionVerdict{ConnectionPossible, ConnectionNoDocumentedPath, ConnectionNotSupported} {
+		if !named[string(v)] {
+			t.Errorf("no answer that is %s has such a way, so this test shows nothing about it", v)
+		}
+	}
+}
+
+// A disk has to be mounted. A service that runs code can use it only if a record says that it can mount one.
+func TestCheckConnection_OnlyNamedCallersCanUseIt(t *testing.T) {
+	const because = "A disk has to be mounted, so code cannot just call it."
+	code := func(id string) CatalogueService {
+		return CatalogueService{ID: id, Name: "The " + id, Provider: "cloud", Record: &ServiceRecord{ID: id, RunsCustomerCode: CitedAnswer{Yes: true, Evidence: cite("runs your code")}}}
+	}
+	cat := NewServiceCatalogue([]CatalogueService{code("server"), code("app"), {ID: "disk", Name: "Disk", Provider: "cloud", Record: &ServiceRecord{ID: "disk",
+		Accepts: []AcceptedTraffic{{Kind: TrafficTCP, NamedCallersOnly: because, Port: &DocumentedPort{Number: 2049, Evidence: cite("port 2049")}, Evidence: cite("speaks a file protocol")},
+			{Kind: TrafficManagementAPI, Evidence: cite("administer disks")}},
+		Inbound: fullSurvey("what the disk brings in"),
+		Connections: []DocumentedConnection{{Mechanism: "mount", Summary: "A program on the server mounts the disk.", From: []ServiceRef{{ID: "server"}}, Purposes: []string{useRequest},
+			Opener: OpenerSource, Sender: SenderCustomerCode, Evidence: cite("servers mount the disk")}}}}})
+	for _, c := range []struct {
+		name    string
+		q       ConnectionQuestion
+		verdict ConnectionVerdict
+		reason  string
+	}{
+		{"a named caller", ask("server", "disk"), ConnectionPossible, "mounts the disk"},
+		{"another one", ask("app", "disk").purpose(useRequest), ConnectionNotAssessable, because},
+		{"without a purpose it does not become administration", ask("app", "disk"), ConnectionNotAssessable, because},
+		{"stated administration", ask("app", "disk").purpose(useAdministration), ConnectionPossible, "administer"},
+	} {
+		if got := CheckConnection(cat, c.q); got.Verdict != c.verdict || !strings.Contains(got.Reason, c.reason) {
+			t.Errorf("%s: got %s: %s", c.name, got.Verdict, got.Reason)
+		}
+	}
+	if got := CheckConnection(cat, ask("server", "disk")); len(got.Ports) != 1 || got.Ports[0].Number != 2049 {
+		t.Errorf("the port is still suggested to a named caller, got %+v", got.Ports)
+	}
+}
+
+// Some services never call out: the cloud passes their news on. The warning must not say that they call by themselves.
+func TestCheckConnection_AMismatchIsOnlyAboutTheSendersOwnCalls(t *testing.T) {
+	for opener, want := range map[ConnectionOpener]bool{OpenerSource: true, OpenerServiceSide: false} {
+		sender := &ServiceRecord{ID: "sender", Accepts: []AcceptedTraffic{{Kind: TrafficDataAPI, Evidence: cite("sender api")}}, Outbound: fullSurvey("everything it sends"),
+			Connections: []DocumentedConnection{{Mechanism: "news", Summary: "News goes to a web address.", To: []ServiceRef{{ID: "other"}}, MaybeAlso: []ServiceRef{{Accepts: TrafficHTTPS}},
+				Purposes: []string{useEvent}, Opener: opener, Sender: SenderService, Evidence: cite("news to any address")}}}
+		store := &ServiceRecord{ID: "store", Accepts: []AcceptedTraffic{{Kind: TrafficTCP, Evidence: cite("its own protocol")}}, Inbound: fullSurvey("what it brings in")}
+		cat := NewServiceCatalogue([]CatalogueService{{ID: "sender", Name: "Sender", Provider: "cloud", Record: sender}, {ID: "store", Name: "Store", Provider: "cloud", Record: store}})
+		got := CheckConnection(cat, ask("sender", "store").purpose(useEvent))
+		if got.Verdict != ConnectionNoDocumentedPath || strings.Contains(got.Reason, "Sender sends HTTPS requests") != want {
+			t.Errorf("opened by %s: got %s: %s", opener, got.Verdict, got.Reason)
+		}
+	}
+}
+
+// Two facts can both leave the other end open, each for its own purpose. The one that fits the question counts, wherever
+// it stands in the record.
+func TestCheckConnection_AnOpenFactForAnotherPurposeDoesNotHideTheRightOne(t *testing.T) {
+	open := func(mechanism, purpose string) DocumentedConnection {
+		return DocumentedConnection{Mechanism: mechanism, Summary: "It sends to services such as this one.", To: []ServiceRef{{ID: "other"}}, MaybeAlso: []ServiceRef{{ID: "store"}},
+			Purposes: []string{purpose}, Opener: OpenerSource, Sender: SenderService, Evidence: cite("services such as " + purpose)}
+	}
+	sender := &ServiceRecord{ID: "sender", Accepts: []AcceptedTraffic{{Kind: TrafficDataAPI, Evidence: cite("sender api")}}, Outbound: fullSurvey("everything it sends"),
+		Connections: []DocumentedConnection{open("calls", useRequest), open("news", useEvent)}}
+	store := &ServiceRecord{ID: "store", Accepts: []AcceptedTraffic{{Kind: TrafficTCP, Evidence: cite("its own protocol")}}, Inbound: fullSurvey("what it brings in")}
+	cat := NewServiceCatalogue([]CatalogueService{{ID: "sender", Name: "Sender", Provider: "cloud", Record: sender}, {ID: "store", Name: "Store", Provider: "cloud", Record: store}})
+	for purpose, want := range map[string]ConnectionVerdict{useRequest: ConnectionNotAssessable, useEvent: ConnectionNotAssessable, useLogOrExport: ConnectionNoDocumentedPath} {
+		if got := CheckConnection(cat, ask("sender", "store").purpose(purpose)); got.Verdict != want {
+			t.Errorf("%s: got %s: %s", purpose, got.Verdict, got.Reason)
+		}
 	}
 }

@@ -1,7 +1,7 @@
 {
   "schema_version": "1.5.0",
   "version_number": 1,
-  "version_hash": "sha256:54d5dc119bbd153c2d24d41846109dc1493d01b625984a48f799241d898634ad",
+  "version_hash": "sha256:796e5951aab3d3fc25c175bf8be669d93797daf2a1e3946eba3d31108fecd1d4",
   "nodes": [
     {
       "id": "aws_route53_record.api",
@@ -25,11 +25,220 @@
       }
     },
     {
+      "id": "aws_vpc.api",
+      "type": "network_boundary",
+      "resolution": "known",
+      "service": {
+        "id": "aws_vpc",
+        "settings": [
+          {
+            "key": "enable_dns_hostnames",
+            "value": "true",
+            "provenance": {
+              "kind": "stated",
+              "source": "canvas"
+            }
+          },
+          {
+            "key": "enable_dns_support",
+            "value": "true",
+            "provenance": {
+              "kind": "stated",
+              "source": "canvas"
+            }
+          }
+        ],
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
+      "raw_attributes": {
+        "capability_level": "NETWORK_BEHAVIOR",
+        "cidr_block": "10.41.0.0/16",
+        "network_role": "vpc"
+      },
+      "provenance": {
+        "kind": "stated",
+        "source": "canvas"
+      }
+    },
+    {
+      "id": "aws_subnet.public_a",
+      "type": "network_boundary",
+      "resolution": "known",
+      "capability": {},
+      "service": {
+        "id": "aws_subnet",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
+      "raw_attributes": {
+        "availability_zone": "eu-west-1a",
+        "capability_level": "NETWORK_BEHAVIOR",
+        "cidr_block": "10.41.0.0/24",
+        "map_public_ip_on_launch": "false",
+        "network_role": "subnet"
+      },
+      "provenance": {
+        "kind": "stated",
+        "source": "canvas"
+      }
+    },
+    {
+      "id": "aws_subnet.public_b",
+      "type": "network_boundary",
+      "resolution": "known",
+      "capability": {},
+      "service": {
+        "id": "aws_subnet",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
+      "raw_attributes": {
+        "availability_zone": "eu-west-1b",
+        "capability_level": "NETWORK_BEHAVIOR",
+        "cidr_block": "10.41.1.0/24",
+        "map_public_ip_on_launch": "false",
+        "network_role": "subnet"
+      },
+      "provenance": {
+        "kind": "stated",
+        "source": "canvas"
+      }
+    },
+    {
+      "id": "aws_internet_gateway.api",
+      "type": "network_boundary",
+      "resolution": "known",
+      "service": {
+        "id": "aws_internet_gateway",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
+      "raw_attributes": {
+        "capability_level": "NETWORK_BEHAVIOR"
+      },
+      "provenance": {
+        "kind": "stated",
+        "source": "canvas"
+      }
+    },
+    {
+      "id": "aws_route_table.public",
+      "type": "network_boundary",
+      "resolution": "known",
+      "service": {
+        "id": "aws_route_table",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
+      "raw_attributes": {
+        "capability_level": "NETWORK_BEHAVIOR",
+        "network_role": "route_table"
+      },
+      "provenance": {
+        "kind": "stated",
+        "source": "canvas"
+      }
+    },
+    {
+      "id": "aws_security_group.lb",
+      "type": "network_boundary",
+      "resolution": "known",
+      "service": {
+        "id": "aws_security_group",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
+      "raw_attributes": {
+        "capability_level": "NETWORK_BEHAVIOR",
+        "security_group_rules": [
+          {
+            "cidr_blocks": [
+              "0.0.0.0/0"
+            ],
+            "direction": "ingress",
+            "from_port": 443,
+            "protocol": "tcp",
+            "to_port": 443
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "stated",
+        "source": "canvas"
+      }
+    },
+    {
+      "id": "aws_lb.api",
+      "type": "load_balancer",
+      "resolution": "known",
+      "capability": {},
+      "service": {
+        "id": "aws_lb",
+        "settings": [
+          {
+            "key": "load_balancer_type",
+            "value": "application",
+            "provenance": {
+              "kind": "stated",
+              "source": "canvas"
+            }
+          }
+        ],
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
+      "sizing": {
+        "load_balancer_type": "application",
+        "region": "eu-west-1"
+      },
+      "raw_attributes": {
+        "capability_level": "REQUEST_SIMULATION",
+        "internal": "false",
+        "public_address_flag": {
+          "attribute": "internal",
+          "default_public": true,
+          "public_when": false,
+          "rule": "Elastic Load Balancing API Reference, CreateLoadBalancer: internal load balancers can route requests only from clients with access to the VPC for the load balancer",
+          "when_undeclared": "AWS makes a load balancer internet-facing unless it is told otherwise (\"The default is an Internet-facing load balancer\")"
+        },
+        "public_address_model": "declared_flag"
+      },
+      "provenance": {
+        "kind": "stated",
+        "source": "canvas"
+      }
+    },
+    {
       "id": "aws_lambda_function.handler",
       "type": "compute",
       "resolution": "known",
       "service": {
         "id": "aws_lambda_function",
+        "settings": [
+          {
+            "key": "vpc_attached",
+            "value": "false",
+            "provenance": {
+              "kind": "stated",
+              "source": "canvas"
+            }
+          }
+        ],
         "provenance": {
           "kind": "stated",
           "source": "canvas"
@@ -71,10 +280,120 @@
   ],
   "edges": [
     {
+      "id": "c-pub-a",
+      "type": "contained_in",
+      "from": "aws_subnet.public_a",
+      "to": "aws_vpc.api",
+      "resolution": "known",
+      "provenance": {
+        "kind": "stated",
+        "source": "canvas"
+      }
+    },
+    {
+      "id": "c-pub-b",
+      "type": "contained_in",
+      "from": "aws_subnet.public_b",
+      "to": "aws_vpc.api",
+      "resolution": "known",
+      "provenance": {
+        "kind": "stated",
+        "source": "canvas"
+      }
+    },
+    {
+      "id": "c-igw",
+      "type": "contained_in",
+      "from": "aws_internet_gateway.api",
+      "to": "aws_vpc.api",
+      "resolution": "known",
+      "provenance": {
+        "kind": "stated",
+        "source": "canvas"
+      }
+    },
+    {
+      "id": "c-rtpub",
+      "type": "contained_in",
+      "from": "aws_route_table.public",
+      "to": "aws_vpc.api",
+      "resolution": "known",
+      "provenance": {
+        "kind": "stated",
+        "source": "canvas"
+      }
+    },
+    {
+      "id": "c-sg-lb",
+      "type": "contained_in",
+      "from": "aws_security_group.lb",
+      "to": "aws_vpc.api",
+      "resolution": "known",
+      "provenance": {
+        "kind": "stated",
+        "source": "canvas"
+      }
+    },
+    {
+      "id": "c-lb-a",
+      "type": "contained_in",
+      "from": "aws_lb.api",
+      "to": "aws_subnet.public_a",
+      "resolution": "known",
+      "provenance": {
+        "kind": "stated",
+        "source": "canvas"
+      }
+    },
+    {
+      "id": "c-lb-b",
+      "type": "contained_in",
+      "from": "aws_lb.api",
+      "to": "aws_subnet.public_b",
+      "resolution": "known",
+      "provenance": {
+        "kind": "stated",
+        "source": "canvas"
+      }
+    },
+    {
+      "id": "a-pub-a",
+      "type": "depends_on",
+      "from": "aws_subnet.public_a",
+      "to": "aws_route_table.public",
+      "resolution": "known",
+      "provenance": {
+        "kind": "stated",
+        "source": "canvas"
+      }
+    },
+    {
+      "id": "a-pub-b",
+      "type": "depends_on",
+      "from": "aws_subnet.public_b",
+      "to": "aws_route_table.public",
+      "resolution": "known",
+      "provenance": {
+        "kind": "stated",
+        "source": "canvas"
+      }
+    },
+    {
+      "id": "sg-lb",
+      "type": "depends_on",
+      "from": "aws_lb.api",
+      "to": "aws_security_group.lb",
+      "resolution": "known",
+      "provenance": {
+        "kind": "stated",
+        "source": "canvas"
+      }
+    },
+    {
       "id": "r1",
       "type": "routes_to",
       "from": "aws_route53_record.api",
-      "to": "aws_lambda_function.handler",
+      "to": "aws_lb.api",
       "resolution": "known",
       "provenance": {
         "kind": "stated",
@@ -83,6 +402,17 @@
     },
     {
       "id": "r2",
+      "type": "routes_to",
+      "from": "aws_lb.api",
+      "to": "aws_lambda_function.handler",
+      "resolution": "known",
+      "provenance": {
+        "kind": "stated",
+        "source": "canvas"
+      }
+    },
+    {
+      "id": "r3",
       "type": "reads/writes",
       "from": "aws_lambda_function.handler",
       "to": "aws_dynamodb_table.items",
@@ -90,6 +420,21 @@
       "provenance": {
         "kind": "stated",
         "source": "canvas"
+      }
+    },
+    {
+      "id": "aws_route_table.public-route[0]-\u003eaws_internet_gateway.api",
+      "type": "routes_to",
+      "from": "aws_route_table.public",
+      "to": "aws_internet_gateway.api",
+      "resolution": "known",
+      "provenance": {
+        "kind": "stated",
+        "source": "canvas"
+      },
+      "raw_attributes": {
+        "destination_cidr": "0.0.0.0/0",
+        "target_kind": "internet_gateway"
       }
     }
   ]

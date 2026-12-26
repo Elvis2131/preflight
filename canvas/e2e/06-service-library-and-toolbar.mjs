@@ -1,5 +1,5 @@
 // Exercise service authoring and toolbar controls against the real app and API.
-import { open, check, done, loadTemplate } from "./lib.mjs";
+import { open, check, done, loadTemplate, tool } from "./lib.mjs";
 
 const { page, close } = await open();
 const library = page.getByTestId("service-palette");
@@ -47,13 +47,16 @@ await page.locator('.react-flow__node-golden').first().waitFor();
 check("new AWS services can be placed on the canvas", await page.locator(".react-flow__node-golden").count() === 1);
 check("the service icon is carried onto the canvas", (await page.locator('.react-flow__node-golden img').first().getAttribute("src")).endsWith("Arch_Amazon-EC2_48.svg"));
 await page.locator('.react-flow__node-golden').first().dispatchEvent("click");
-check("a service with no backend model explains its assessment limits", await page.getByText("Available for architecture design.", { exact: false }).isVisible());
+const limits = page.getByText("Available for architecture design.", { exact: false });
+check("EC2 traffic is checked, so it is not said to have no checks of its own", await limits.count() === 0);
 await drop("external_dependency", "aws_service:bedrock", 360);
-await page.getByTestId("canvas-json-toggle").click();
+await page.locator('.react-flow__node-golden').nth(1).dispatchEvent("click");
+check("a service with no backend model explains its assessment limits", await limits.isVisible());
+await tool(page, "canvas-json-toggle");
 const document = JSON.parse(await page.locator("pre").innerText());
 check("real provider identities are preserved", document.nodes.some((n) => n.service_id === "aws_instance"));
 check("a service Preflight only names still says which service it is", document.nodes.some((n) => n.label === "Amazon Bedrock" && n.type === "external_dependency" && n.service_id === "aws_service:bedrock"));
-await page.getByTestId("canvas-json-toggle").click();
+await tool(page, "canvas-json-toggle");
 
 check("connection type is chosen after drawing, without a global preset", await page.getByTestId("connection-type").count() === 0 && (await page.locator("#connection-guide").innerText()).includes("then choose a connection type"));
 const toolbar = page.getByRole("toolbar", { name: "Architecture tools" });
@@ -69,7 +72,8 @@ check("the template picker loads the main services in a clean architecture view"
 await page.setViewportSize({ width: 1024, height: 800 });
 check("the toolbar fits the smallest supported desktop width", await toolbar.evaluate((el) => el.scrollWidth <= el.clientWidth));
 await toolbar.getByRole("button", { name: "Test design" }).click();
-check("Test design opens Simulate with the design preserved", await page.locator('[data-mode="simulate"]').evaluate((e) => e.classList.contains("active")) && await page.locator('.react-flow__node-golden').count() === 5);
+await page.getByTestId("test-headline").waitFor();
+check("Test design opens Simulate with the results and the design preserved", await page.locator('[data-mode="simulate"]').evaluate((e) => e.classList.contains("active")) && await page.locator('.react-flow__node-golden').count() === 5);
 check("authoring controls are hidden during simulation", await page.getByTestId("connection-type").count() === 0);
 
 await close();

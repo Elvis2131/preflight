@@ -90,9 +90,9 @@ connections:
       - aws_emr_cluster
       - aws_instance
       - aws_memorydb_cluster
-      - aws_msk_cluster
+      - {service: aws_msk_cluster, when: any}
       - aws_neptune_cluster
-      - aws_opensearch_domain
+      - {service: aws_opensearch_domain, when: {vpc_attached: ["false"]}}
       - {service: aws_rds_cluster, when: any}
       - aws_redshift_cluster
       - aws_service:cloudwatch
@@ -161,9 +161,9 @@ connections:
       - aws_emr_cluster
       - aws_instance
       - aws_memorydb_cluster
-      - aws_msk_cluster
+      - {service: aws_msk_cluster, when: any}
       - aws_neptune_cluster
-      - aws_opensearch_domain
+      - {service: aws_opensearch_domain, when: {vpc_attached: ["false"]}}
       - {service: aws_rds_cluster, when: any}
       - aws_redshift_cluster
       - aws_service:cloudwatch
@@ -346,4 +346,26 @@ connections:
     sources:
       - url: https://docs.aws.amazon.com/athena/latest/ug/monitor-with-cloudtrail.html
         quote: CloudTrail captures all API calls for Athena as events.
+        checked: 2026-12-25
+
+not_supported:
+  # Two entries, one for each way it is drawn: OpenSearch excepts the first by name, so neither can go unnoticed.
+  - mechanism: athena_needs_a_public_domain
+    statement: Athena's connector cannot be used with an OpenSearch domain that is inside a VPC.
+    to: [{service: aws_opensearch_domain, when: {vpc_attached: ["true"]}}]
+    purpose: [request, log_or_export]
+    fix: Use a domain with a public endpoint, or copy the data to S3 and query it there.
+    sources:
+      - url: https://docs.aws.amazon.com/athena/latest/ug/connectors-opensearch.html
+        quote: Due to a known issue, the OpenSearch connector cannot be used with a VPC.
+        checked: 2026-12-25
+
+  - mechanism: no_answer_from_a_domain_inside_a_vpc
+    statement: Athena's connector cannot be used with an OpenSearch domain that is inside a VPC.
+    from: [{service: aws_opensearch_domain, when: {vpc_attached: ["true"]}}]
+    purpose: [request, log_or_export]
+    fix: Use a domain with a public endpoint, or copy the data to S3 and query it there.
+    sources:
+      - url: https://docs.aws.amazon.com/athena/latest/ug/connectors-opensearch.html
+        quote: Due to a known issue, the OpenSearch connector cannot be used with a VPC.
         checked: 2026-12-25

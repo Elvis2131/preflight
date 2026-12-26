@@ -10,11 +10,14 @@ import (
 	"preflight/core"
 	"preflight/golden/templates"
 	"preflight/server"
+	"preflight/tests/openservices"
 )
 
-// flowStore assesses the three-tier template (every declared journey flows) and returns its store and version.
+// flowStore assesses the three-tier template (every declared journey's network is open) and returns its store and
+// version. Every service there connects to every other, so these tests are about the network.
 func flowStore(t *testing.T) (*server.Store, string, int) {
 	t.Helper()
+	server.UseServices(t, openservices.Like)
 	store, err := server.OpenStore(":memory:")
 	if err != nil {
 		t.Fatal(err)
@@ -68,6 +71,36 @@ func TestFlowPaths_NoConnectionSaysSoAndNeverInvents(t *testing.T) {
 	}
 	if len(got.Paths) != 0 || !strings.Contains(got.Reason, "No connection is drawn") {
 		t.Fatalf("want an honest empty answer, got %+v", got)
+	}
+}
+
+// The corporate network reaches the DNS endpoint through a VPN and a transit gateway. There are arrows, so the answer
+// must not say that none is drawn.
+func TestFlowPaths_AWayThroughTheNetworkIsNotCalledUndrawn(t *testing.T) {
+	store, err := server.OpenStore(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	tpl, err := templates.Load("enterprise-aws-network")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := server.AssessCanvas(store, server.AssessCanvasRequest{SessionID: "hub", Canvas: tpl.Canvas, Workload: &tpl.Workload})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.FlowPaths("hub", server.FlowPathsRequest{VersionNumber: v.VersionNumber, Start: "external.corporate_network", End: "aws_route53_resolver_endpoint.inbound"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"only through parts of the network: aws_vpn_connection.hybrid_a, aws_ec2_transit_gateway.hub.", "was not checked"} {
+		if !strings.Contains(got.Reason, want) {
+			t.Errorf("reason %q does not say %q", got.Reason, want)
+		}
+	}
+	if len(got.Paths) != 0 || strings.Contains(got.Reason, "No connection is drawn") {
+		t.Errorf("got %+v", got)
 	}
 }
 

@@ -23,6 +23,7 @@ export type GoldenNodeType = Node<CanvasNodeData, "golden">;
 // (in cascade[] but not severed_paths — e.g. unreachable non-stateful infrastructure)
 // gets a lighter grey, kept visually distinct so severed_paths' own boundary stays
 // legible rather than blurred into a single "affected" look.
+const SIM_STATE_WORDS: Record<string, string> = { killed: "Killed", severed: "Cut off", cascaded: "Affected" };
 function simStateStyle(simState: string | undefined, selected: boolean | undefined) {
   switch (simState) {
     case "killed":
@@ -47,7 +48,7 @@ function utilizationColor(utilization: number): string {
   return "var(--success-ink)";
 }
 
-export function GoldenNode({ data, selected }: NodeProps<GoldenNodeType>) {
+export function GoldenNode({ data, selected, isConnectable }: NodeProps<GoldenNodeType>) {
   const { border, background, opacity } = simStateStyle(data.simState, selected);
   // A VPC/subnet is drawn as a container (PC-105): a translucent dashed box that fills
   // the node's own width/height, so resources can be dropped inside it.
@@ -72,7 +73,7 @@ export function GoldenNode({ data, selected }: NodeProps<GoldenNodeType>) {
         <NodeResizer isVisible={!!selected && !!data.canResizeContainer} color={rank === 1 ? "#0f766e" : "var(--accent)"}
           minWidth={rank === 1 ? 320 : 240} minHeight={rank === 1 ? 200 : 140}
           handleClassName="container-resize-handle" lineClassName="container-resize-line" />
-        <Handle type="target" position={Position.Top} />
+        <Handle type="target" position={Position.Top} isConnectable={isConnectable} />
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
           {containerIcon(rank, data) && <AwsIcon src={containerIcon(rank, data)!} size={20} />}
           <div style={{ fontWeight: 600 }}>{data.label}</div>
@@ -83,7 +84,7 @@ export function GoldenNode({ data, selected }: NodeProps<GoldenNodeType>) {
         </div>
         {rank === 2 && data.subnetFact && <SubnetBadge fact={data.subnetFact} />}
         {selected && data.canResizeContainer && <span className="container-resize-hint">Drag a corner or border to resize</span>}
-        <Handle type="source" position={Position.Bottom} />
+        <Handle type="source" position={Position.Bottom} isConnectable={isConnectable} />
       </div>
     );
   }
@@ -121,7 +122,7 @@ export function GoldenNode({ data, selected }: NodeProps<GoldenNodeType>) {
         ...hatch,
       }}
     >
-      <Handle type="target" position={Position.Top} />
+      <Handle type="target" position={Position.Top} isConnectable={isConnectable} />
       {data.trafficStep && <span className="traffic-node-step" aria-label={`Traffic hop ${data.trafficStep}`}>{data.trafficStep}</span>}
       <div className="service-node-type">{NODE_TYPE_LABELS[data.nodeType]}</div>
       <div className="service-node-body" style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -137,8 +138,8 @@ export function GoldenNode({ data, selected }: NodeProps<GoldenNodeType>) {
       {isLinkable(data.nodeType) && <AppLinkBadge data={data} />}
       {data.localRun && <LocalStateChip run={data.localRun} />}
       {data.simState && data.simState !== "normal" && (
-        <div style={{ fontSize: 10, fontWeight: 600, marginTop: 2, color: "var(--danger-ink)" }}>
-          {data.simState.toUpperCase()}
+        <div className="node-sim-state">
+          {SIM_STATE_WORDS[data.simState]}
         </div>
       )}
       {typeof data.utilization === "number" && (
@@ -156,9 +157,9 @@ export function GoldenNode({ data, selected }: NodeProps<GoldenNodeType>) {
       {data.loadNote && (
         <div style={{ fontSize: 10, color: "var(--muted)", padding: "2px 12px 6px" }}>{data.loadNote}</div>
       )}
-      <Handle type="source" position={Position.Bottom} />
-      {data.trafficExternal && <Handle type="source" position={Position.Right} id="dns-query" />}
-      {data.serviceID === "aws_route53_record" && <Handle type="target" position={Position.Left} id="dns-query" />}
+      <Handle type="source" position={Position.Bottom} isConnectable={isConnectable} />
+      {data.trafficExternal && <Handle type="source" position={Position.Right} isConnectable={isConnectable} id="dns-query" />}
+      {data.serviceID === "aws_route53_record" && <Handle type="target" position={Position.Left} isConnectable={isConnectable} id="dns-query" />}
     </div>
   );
 }

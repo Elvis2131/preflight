@@ -9,8 +9,9 @@ runs_customer_code:
       quote: Amazon Elastic File System (Amazon EFS) provides serverless, fully elastic file storage so that you can share file data without provisioning or managing storage capacity and performance.
       checked: 2026-12-25
 
-accepts:
+accepts_from_named_callers:
   - traffic: tcp
+    because: A file system has to be mounted first, over the network of its VPC, so code cannot simply call it.
     conditions:
       - The security group of the mount target must let the caller in on the NFS port.
     default_port:
@@ -23,6 +24,8 @@ accepts:
       - url: https://docs.aws.amazon.com/efs/latest/ug/whatisefs.html
         quote: Amazon EFS supports the Network File System version 4 (NFSv4.1 and NFSv4.0) protocol, so the applications and tools that you use today work seamlessly with Amazon EFS.
         checked: 2026-12-25
+
+accepts:
   - traffic: management_api
     conditions: []
     sources:
@@ -40,7 +43,7 @@ connections:
       - aws_eks_fargate_profile
       - aws_eks_node_group
       - aws_instance
-      - {service: aws_lambda_function, when: any}
+      - {service: aws_lambda_function, when: {vpc_attached: ["true"]}}
       - aws_service:fargate
     maybe_also: [runs:customer_code]
     covers_ends_because: An ECS task, an EKS node group and a Fargate profile are how ECS and EKS run the containers that the sentence is about.
@@ -49,8 +52,13 @@ connections:
     sent_by: customer_code
     conditions:
       - Mount the file system. The security group of the mount target must allow NFS from the caller.
-      - A Lambda function must be attached to the VPC of the file system.
-      - Windows servers cannot mount EFS.
+    conditions_for:
+      - ends: [aws_lambda_function]
+        conditions:
+          - The function must be attached to the VPC of the file system.
+      - ends: [aws_ecs_service, aws_ecs_task_definition, aws_eks_cluster, aws_eks_node_group, aws_instance]
+        conditions:
+          - Windows servers cannot mount EFS.
     sources:
       - url: https://docs.aws.amazon.com/efs/latest/ug/whatisefs.html
         quote: Amazon EFS is accessible across most types of Amazon Web Services compute instances, including Amazon EC2, Amazon ECS, Amazon EKS, AWS Lambda, and AWS Fargate.
@@ -71,7 +79,7 @@ connections:
       - aws_eks_fargate_profile
       - aws_eks_node_group
       - aws_instance
-      - {service: aws_lambda_function, when: any}
+      - {service: aws_lambda_function, when: {vpc_attached: ["true"]}}
       - aws_service:fargate
     maybe_also: []
     covers_ends_because: An ECS task, an EKS node group and a Fargate profile are how ECS and EKS run the containers that the sentence is about.
@@ -80,8 +88,13 @@ connections:
     sent_by: customer_code
     conditions:
       - Mount the file system. The security group of the mount target must allow NFS from the caller.
-      - A Lambda function must be attached to the VPC of the file system.
-      - Windows servers cannot mount EFS.
+    conditions_for:
+      - ends: [aws_lambda_function]
+        conditions:
+          - The function must be attached to the VPC of the file system.
+      - ends: [aws_ecs_service, aws_ecs_task_definition, aws_eks_cluster, aws_eks_node_group, aws_instance]
+        conditions:
+          - Windows servers cannot mount EFS.
     sources:
       - url: https://docs.aws.amazon.com/efs/latest/ug/whatisefs.html
         quote: Amazon EFS is accessible across most types of Amazon Web Services compute instances, including Amazon EC2, Amazon ECS, Amazon EKS, AWS Lambda, and AWS Fargate.
@@ -169,11 +182,12 @@ connections:
   - mechanism: aws_backup
     summary: AWS Backup takes and keeps backups of the file system.
     to: [aws_service:backup]
-    purpose: [log_or_export]
+    purpose: [log_or_export, replication]
     opened_by: service_side
     sent_by: service
     conditions:
       - Turn on automatic backups, or add the file system to a backup plan.
+      - This is a copy of the data at one moment. It is not kept up to date.
     sources:
       - url: https://docs.aws.amazon.com/efs/latest/ug/awsbackup.html
         quote: Amazon EFS is natively integrated with AWS Backup, a fully managed, policy-based service that you can use to create and manage backup policies to protect your data in Amazon EFS.

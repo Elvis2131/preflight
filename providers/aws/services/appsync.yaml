@@ -35,7 +35,7 @@ connections:
       - aws_dynamodb_table
       - aws_dynamodb_global_table
       - {service: aws_rds_cluster, when: any}
-      - aws_opensearch_domain
+      - {service: aws_opensearch_domain, when: {vpc_attached: ["false"]}}
       - "aws_service:bedrock"
     covers_ends_because: A global table is a DynamoDB table with copies in other Regions.
     purpose: [request]
@@ -44,8 +44,13 @@ connections:
     conditions:
       - Add it to the API as a data source.
       - The data source needs a role that allows the call.
-      - A database must be an Aurora cluster with the Data API turned on.
-      - An OpenSearch domain must not be inside a VPC.
+    conditions_for:
+      - ends: [aws_rds_cluster]
+        conditions:
+          - Turn on the Data API of the cluster.
+      - ends: [aws_opensearch_domain]
+        conditions:
+          - The domain must not be inside a VPC.
     sources:
       - url: https://docs.aws.amazon.com/appsync/latest/devguide/attaching-a-data-source.html
         quote: AWS AppSync supports a multitude of data sources like AWS Lambda, Amazon DynamoDB, relational databases (Amazon Aurora Serverless), Amazon OpenSearch Service, and HTTP endpoints.
@@ -64,7 +69,7 @@ connections:
       - aws_dynamodb_table
       - aws_dynamodb_global_table
       - {service: aws_rds_cluster, when: any}
-      - aws_opensearch_domain
+      - {service: aws_opensearch_domain, when: {vpc_attached: ["false"]}}
       - "aws_service:bedrock"
     covers_ends_because: A global table is a DynamoDB table with copies in other Regions.
     purpose: [request]
@@ -73,8 +78,13 @@ connections:
     conditions:
       - Add it to the API as a data source.
       - The data source needs a role that allows the call.
-      - A database must be an Aurora cluster with the Data API turned on.
-      - An OpenSearch domain must not be inside a VPC.
+    conditions_for:
+      - ends: [aws_rds_cluster]
+        conditions:
+          - Turn on the Data API of the cluster.
+      - ends: [aws_opensearch_domain]
+        conditions:
+          - The domain must not be inside a VPC.
     sources:
       - url: https://docs.aws.amazon.com/appsync/latest/devguide/attaching-a-data-source.html
         quote: AWS AppSync supports a multitude of data sources like AWS Lambda, Amazon DynamoDB, relational databases (Amazon Aurora Serverless), Amazon OpenSearch Service, and HTTP endpoints.
@@ -258,4 +268,16 @@ connections:
     sources:
       - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-appsync.html
         quote: AWS AppSync sends service events to EventBridge via AWS CloudTrail.
+        checked: 2026-12-25
+
+not_supported:
+  - mechanism: no_domain_inside_a_vpc
+    statement: AppSync cannot use an OpenSearch domain that is inside a VPC.
+    to: [{service: aws_opensearch_domain, when: {vpc_attached: ["true"]}}]
+    from: [{service: aws_opensearch_domain, when: {vpc_attached: ["true"]}}]
+    purpose: [request]
+    fix: Use a Lambda function as the data source, and attach it to the VPC of the domain.
+    sources:
+      - url: https://docs.aws.amazon.com/appsync/latest/devguide/tutorial-elasticsearch-resolvers-js.html
+        quote: AWS AppSync supports using Amazon OpenSearch Service from domains that you have provisioned in your own AWS account, provided they don’t exist inside a VPC.
         checked: 2026-12-25

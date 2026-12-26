@@ -4,12 +4,14 @@ import type { CanvasNodeData, CanvasSecurityGroupRule, CanvasRoute, CanvasNACLRu
 import { SIZING_FIELDS, type SizingFieldDef } from "./sizingFields";
 import { resolveRegion, rowInRegion, REGION_PRICED_TYPES } from "./region";
 import { labelForService } from "./awsIcons";
-import { listPricingSnapshots, getPricingSnapshot, type PricingSnapshot, type ServiceCatalogEntry } from "./api";
+import { listPricingSnapshots, getPricingSnapshot, type PricingSnapshot } from "./api";
 import { ServiceMark } from "./ServiceMark";
 import { AppLinkPanel } from "./AppLinkPanel";
 import { WiringPanel } from "./WiringPanel";
 import { isLinkable } from "./appLink";
-import { awsOnlyCatalog, loadServiceCatalog } from "./awsCatalog";
+import { ServiceSettings } from "./ServiceSettings";
+import { useServiceCatalog } from "./useServiceCatalog";
+import { NODE_TYPE_LABELS } from "./goldenVocabulary";
 import { attachedResources, configurationSpecs, type ConfigurationSpec, type ServiceNode, type ServiceEdge } from "./serviceConfiguration";
 import { LOCAL_COVERAGE_COPY, LocalCoverageBadge, localCoverageOf } from "./LocalCoverageBadge";
 
@@ -61,32 +63,6 @@ function usePricingSnapshot(): { snapshot: PricingSnapshot | null; loading: bool
   }, []);
 
   return { snapshot, loading };
-}
-
-// useServiceCatalog fetches the backend mappings once and merges them with the local
-// AWS catalog, so the design UI remains useful while the backend is being restarted.
-function useServiceCatalog(): { entries: ServiceCatalogEntry[]; loading: boolean } {
-  const [entries, setEntries] = useState<ServiceCatalogEntry[]>(awsOnlyCatalog([]));
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const list = await loadServiceCatalog();
-        if (!cancelled) setEntries(list);
-      } catch {
-        if (!cancelled) setEntries(awsOnlyCatalog([]));
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  return { entries, loading };
 }
 
 // instanceTypesFor lists the types the active snapshot can price — FILTERED BY THE RESOLVED
@@ -362,6 +338,7 @@ interface ConfigurationEditorProps {
   routeTargets: Array<{ id: string; label: string }>;
   onRoutesChange: (nodeID: string, routes: CanvasRoute[]) => void;
   onNACLRulesChange: (nodeID: string, rules: CanvasNACLRule[]) => void;
+  onSettingsChange: (nodeID: string, settings: Pick<CanvasNodeData, "sizing" | "serviceSettings">) => void;
 }
 
 const CONFIGURATION_GUIDES: Record<string, string> = {
@@ -384,6 +361,7 @@ function ResourceSettings({ node, ...props }: ConfigurationEditorProps & { node:
         Resource name
         <input value={node.data.label} onChange={(e) => props.onRename(node.id, e.target.value)} />
       </label>
+      <ServiceSettings node={node} onChange={props.onSettingsChange} />
       {node.data.serviceID === "aws_security_group" && (
         <SecurityGroupRulesEditor rules={node.data.securityGroupRules ?? []} groups={props.nodes.filter((n) => n.data.serviceID === "aws_security_group").map((n) => ({ id: n.id, label: n.data.label }))} onChange={(rules) => props.onSecurityGroupRulesChange(node.id, rules)} />
       )}
@@ -498,8 +476,16 @@ export function Inspector({
   onAttach,
   onCreateResource,
   onAppLinkChange,
+  onSettingsChange,
+  onConnectTo,
+  connectable = [],
   canEdit = true,
+  capacity,
 }: ConfigurationEditorProps & {
+  // Drawing a connection without a mouse: the services it could go to.
+  onConnectTo?: (targetID: string) => void;
+  connectable?: { id: string; label: string }[];
+  capacity?: React.ReactNode; // what this service can handle, from the workload
   onAppLinkChange?: (nodeID: string, link: CanvasNodeData["appLink"]) => void;
   canEdit?: boolean;
   node: Node<CanvasNodeData>;
@@ -515,7 +501,9 @@ export function Inspector({
 }) {
   const fields = SIZING_FIELDS[node.data.nodeType];
   const { snapshot, loading } = usePricingSnapshot();
-  const { entries: serviceEntries, loading: servicesLoading } = useServiceCatalog();
+  const { entries: serviceEntries, status: catalogStatus } = useServiceCatalog();
+  // A setting that is offered as a choice is not also asked for as free text.
+  const offered = serviceEntries.find((s) => s.resource_type === node.data.serviceID)?.settings ?? [];
   const sizing = node.data.sizing ?? {};
 
   // Region (PC-110): resolved per component — its own region, else the workload's only when
@@ -546,21 +534,20 @@ export function Inspector({
     <aside className="workspace-panel inspector-panel" style={{ width: 310, borderLeft: "1px solid var(--line)", padding: 16, overflowY: "auto" }}>
       <div className="inspector-heading"><h2 style={{ fontSize: 14, margin: "0 0 4px" }}>Service settings</h2><button aria-label="Close service settings" onClick={onClose}>×</button></div>
       <p style={{ fontSize: 11, color: "var(--muted)", margin: "0 0 8px" }}>
-        {node.data.label} <span style={{ color: "var(--subtle)" }}>({node.data.nodeType})</span>
+        {node.data.label} <span style={{ color: "var(--subtle)" }}>({NODE_TYPE_LABELS[node.data.nodeType]})</span>
       </p>
 
       <label className="setting-label">Name<input value={node.data.label} onChange={(e) => onRename(node.id, e.target.value)} /></label>
 
       <label style={labelStyle}>
         Service
-        {!servicesLoading && servicesForNodeType.length === 0 && (
+        {catalogStatus !== "loading" && servicesForNodeType.length === 0 && (
           <span style={{ fontWeight: 400, color: "var(--warning-ink)" }}> (no real service mapped to this node type yet)</span>
         )}
       </label>
       <p style={{ fontSize: 10, color: "var(--subtle)", margin: "0 0 4px" }}>
-        Pick the AWS service this box represents. Without a service, the backend
-        cannot know the real capability level, so checks that depend on it stay
-        not_assessable.
+        Pick the AWS service this box stands for. Without one, nothing that depends
+        on the service can be checked.
       </p>
       {node.data.serviceID && (
         <div style={{ display: "flex", alignItems: "center", gap: 6, margin: "0 0 4px", fontSize: 12 }}>
@@ -581,6 +568,17 @@ export function Inspector({
         ))}
       </select>
 
+      <ServiceSettings node={node} onChange={onSettingsChange} />
+
+      {onConnectTo && connectable.length > 0 && (
+        <label className="setting-label">Connect to
+          <select value="" onChange={(e) => { if (e.target.value) onConnectTo(e.target.value); }}>
+            <option value="">Choose a service…</option>
+            {connectable.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+          </select>
+        </label>
+      )}
+
       {(() => {
         const level = localCoverageOf(serviceEntries.find((s) => s.resource_type === node.data.serviceID)?.local_coverage);
         return level && (
@@ -591,7 +589,7 @@ export function Inspector({
         );
       })()}
 
-      {node.data.serviceID && serviceEntries.find((s) => s.resource_type === node.data.serviceID)?.capability_level === "UNMODELED" && (
+      {node.data.serviceID && catalogStatus !== "failed" && serviceEntries.find((s) => s.resource_type === node.data.serviceID)?.capability_level === "UNMODELED" && (
         <div className="guide-card compact" role="note">
           Available for architecture design. Results use the core component model;
           checks that require this service’s specific behaviour remain unknown.
@@ -614,7 +612,7 @@ export function Inspector({
         <>
           <p className="configuration-intro">Manage access and network settings here. Click an assigned resource to edit its details.</p>
           <ServiceConfiguration key={node.id} node={node} nodes={nodes} edges={edges} onRename={onRename} onAttach={onAttach} onCreateResource={onCreateResource}
-            onSecurityGroupRulesChange={onSecurityGroupRulesChange} onPlacementChange={onPlacementChange} routeTargets={routeTargets} onRoutesChange={onRoutesChange} onNACLRulesChange={onNACLRulesChange} />
+            onSecurityGroupRulesChange={onSecurityGroupRulesChange} onPlacementChange={onPlacementChange} routeTargets={routeTargets} onRoutesChange={onRoutesChange} onNACLRulesChange={onNACLRulesChange} onSettingsChange={onSettingsChange} />
         </>
       )}
 
@@ -668,6 +666,8 @@ export function Inspector({
         <WiringPanel key={`wiring-${node.id}`} nodeID={node.id} nodes={nodes} edges={edges} link={node.data.appLink} editable={canEdit} onLinkChange={(l) => onAppLinkChange(node.id, l)} />
       )}
 
+      {capacity}
+
       {!fields || fields.length === 0 ? (
         <p style={{ fontSize: 11, color: "var(--subtle)" }}>
           No cost-relevant sizing is modelled for this node type.
@@ -700,7 +700,7 @@ export function Inspector({
               </p>
             </div>
           )}
-          {fields.map((f) => {
+          {fields.filter((f) => !offered.some((o) => o.sizing_field === f.key)).map((f) => {
             const value = sizing[f.key] ?? "";
             const types = f.instanceTypeKind ? instanceTypesFor(snapshot, f.instanceTypeKind, resolvedRegion) : [];
             const showPicker = f.instanceTypeKind && types.length > 0;

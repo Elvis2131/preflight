@@ -13,6 +13,7 @@ import (
 	"preflight/golden/templates"
 	"preflight/ingest"
 	awsprovider "preflight/providers/aws"
+	"preflight/tests/openservices"
 )
 
 func templateDesign(t *testing.T, id string) (*core.IR, core.Workload) {
@@ -61,11 +62,11 @@ func denyAll(nacl string) core.Fault {
 // alone reads "unaffected" while nothing gets through. The traffic result says so, here and in the report.
 func TestTraffic_DenyAllNACL_BreaksEveryJourneyInTheSimulationAndTheReport(t *testing.T) {
 	ir, w := templateDesign(t, "three-tier-vpc")
-	wantTraffic(t, core.Simulate(ir, w, nil, simProv), core.TrafficAllJourneysFlow)
+	wantTraffic(t, openservices.Simulate(ir, w, nil, simProv), core.TrafficAllJourneysFlow)
 
 	faults := []core.Fault{denyAll("aws_network_acl.default")}
-	r := core.Simulate(ir, w, faults, simProv)
-	for _, id := range []string{"web", "api", "data"} {
+	r := openservices.Simulate(ir, w, faults, simProv)
+	for _, id := range []string{"web", "api", "data", "cache"} {
 		if b := baselineOf(t, r, id); b.Status != core.BaselineBrokenByFault || b.AfterFaultReason == "" {
 			t.Errorf("%s = %+v, want broken_by_fault with a reason", id, b)
 		}
@@ -73,11 +74,11 @@ func TestTraffic_DenyAllNACL_BreaksEveryJourneyInTheSimulationAndTheReport(t *te
 	wantTraffic(t, r, core.TrafficAllJourneysBroken)
 	wantVerdict(t, r, "unaffected") // the drawn connections are intact; Verdict is about those only
 
-	report := core.BuildReport("s", 1, "", ir, w, nil, core.Scorecard{}, nil, core.PriceTable{}, nil).
-		WithScenarios(ir, w, []core.SavedScenario{{Name: "deny all", Faults: faults}})
+	report := openservices.WithScenarios(openservices.BuildReport("s", 1, "", ir, w, nil, core.Scorecard{}, nil, core.PriceTable{}, nil),
+		ir, w, []core.SavedScenario{{Name: "deny all", Faults: faults}})
 	sc := report.Scenarios[0]
-	if !reflect.DeepEqual(sc.FailedJourneys, []string{"web", "api", "data"}) {
-		t.Errorf("report failed journeys = %v, want web, api, data", sc.FailedJourneys)
+	if !reflect.DeepEqual(sc.FailedJourneys, []string{"web", "api", "data", "cache"}) {
+		t.Errorf("report failed journeys = %v, want web, api, data, cache", sc.FailedJourneys)
 	}
 	if sc.Traffic.State != core.AssessmentStateAssessed || sc.Traffic.Value != core.TrafficAllJourneysBroken {
 		t.Errorf("report traffic = %+v, want all_journeys_broken", sc.Traffic)
@@ -86,8 +87,9 @@ func TestTraffic_DenyAllNACL_BreaksEveryJourneyInTheSimulationAndTheReport(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "<td>deny all</td><td>every declared journey is broken</td><td>unaffected</td><td>web api data </td>"; !strings.Contains(html, want) {
-		t.Errorf("the printed report does not show %q", want)
+	if want := "<td>deny all</td><td>the fault breaks every traffic path</td><td>no data store loses its connection</td><td>Clients to load balancer, Load balancer to app, App to database, App to cache</td>"; !strings.Contains(html, want) {
+		_, row, _ := strings.Cut(html, "<tr><td>deny all")
+		t.Errorf("the printed report does not show %q: %.400s", want, row)
 	}
 }
 
@@ -112,14 +114,14 @@ func TestTraffic_NotAssessableWhenThereIsNothingToJudge(t *testing.T) {
 		}
 	}
 	// via-a did break under the fault, and that is still said.
-	wantTrafficNA(t, loseWebA(ir, blocked), "via-b", "already blocked", "via-a")
+	wantTrafficNA(t, loseWebA(ir, blocked), "via-b", "did not work before the fault", "via-a")
 
 	golden, gw := realGoldenIR(t), loadGoldenWorkload(t)
-	r := core.Simulate(golden, gw, []core.Fault{{Type: "node_loss", Target: "aws_eks_cluster.payments"}}, simProv)
+	r := openservices.Simulate(golden, gw, []core.Fault{{Type: "node_loss", Target: "aws_eks_cluster.payments"}}, simProv)
 	wantTrafficNA(t, r, "settlement", "checkout")
 
 	// A fault that cannot be applied leaves both answers undecided.
-	bad := core.Simulate(ir, w, []core.Fault{{Type: "node_loss", Target: "nope"}}, simProv)
+	bad := openservices.Simulate(ir, w, []core.Fault{{Type: "node_loss", Target: "nope"}}, simProv)
 	wantTrafficNA(t, bad, "nope")
 }
 
@@ -173,9 +175,9 @@ func TestTraffic_NATGatewayLoss_BreaksTheOutboundJourney(t *testing.T) {
 	ir, w := templateDesign(t, "three-tier-vpc") // both app subnets share one route table and one gateway
 	w.Journeys = append(append([]core.DeclaredJourney(nil), w.Journeys...),
 		core.DeclaredJourney{ID: "outbound", Path: []string{"aws_eks_cluster.app", "internet"}, Protocol: "tcp", Port: 443})
-	wantTraffic(t, core.Simulate(ir, w, nil, simProv), core.TrafficAllJourneysFlow)
+	wantTraffic(t, openservices.Simulate(ir, w, nil, simProv), core.TrafficAllJourneysFlow)
 	for _, fault := range []string{"nat_gateway_loss", "node_loss"} {
-		r := core.Simulate(ir, w, []core.Fault{{Type: fault, Target: "aws_nat_gateway.nat_a"}}, simProv)
+		r := openservices.Simulate(ir, w, []core.Fault{{Type: fault, Target: "aws_nat_gateway.nat_a"}}, simProv)
 		b := baselineOf(t, r, "outbound")
 		if b.Status != core.BaselineBrokenByFault || !strings.Contains(b.AfterFaultReason, "aws_nat_gateway.nat_a") {
 			t.Errorf("%s: outbound = %+v, want broken_by_fault naming the gateway", fault, b)
@@ -185,7 +187,7 @@ func TestTraffic_NATGatewayLoss_BreaksTheOutboundJourney(t *testing.T) {
 		}
 		wantTraffic(t, r, core.TrafficSomeJourneysBroken)
 	}
-	r := core.Simulate(ir, w, []core.Fault{{Type: "nat_gateway_loss", Target: "aws_nat_gateway.nat_b"}}, simProv)
+	r := openservices.Simulate(ir, w, []core.Fault{{Type: "nat_gateway_loss", Target: "aws_nat_gateway.nat_b"}}, simProv)
 	wantTraffic(t, r, core.TrafficAllJourneysFlow) // nothing routes through nat_b
 }
 
@@ -198,7 +200,7 @@ func TestTraffic_FaultInOneOfSeveralSubnets_IsNeitherFlowingNorBroken(t *testing
 			{Type: "nat_gateway_loss", Target: "aws_nat_gateway.nat_" + z},
 			{Type: "route_removal", Target: "aws_route_table.private_" + z, DestinationCIDR: "0.0.0.0/0"},
 		} {
-			r := core.Simulate(ir, w, []core.Fault{f}, simProv)
+			r := openservices.Simulate(ir, w, []core.Fault{f}, simProv)
 			b := baselineOf(t, r, "payment-rail")
 			for _, want := range []string{"only part of this traffic", "aws_eks_cluster.payments in aws_subnet.private_" + z} {
 				if b.Status != core.BaselineNotAssessable || !strings.Contains(b.AfterFaultReason, want) {
@@ -212,7 +214,7 @@ func TestTraffic_FaultInOneOfSeveralSubnets_IsNeitherFlowingNorBroken(t *testing
 	}
 	// All three gateways at once leave no way out.
 	all := []core.Fault{{Type: "nat_gateway_loss", Target: "aws_nat_gateway.nat_a"}, {Type: "nat_gateway_loss", Target: "aws_nat_gateway.nat_b"}, {Type: "nat_gateway_loss", Target: "aws_nat_gateway.nat_c"}}
-	if b := baselineOf(t, core.Simulate(ir, w, all, simProv), "payment-rail"); b.Status != core.BaselineBrokenByFault {
+	if b := baselineOf(t, openservices.Simulate(ir, w, all, simProv), "payment-rail"); b.Status != core.BaselineBrokenByFault {
 		t.Errorf("payment-rail with every gateway lost = %+v, want broken_by_fault", b)
 	}
 }
@@ -235,7 +237,7 @@ func TestTraffic_LosingPlumbingUnderAJourney_NeverReadsAsFlowing(t *testing.T) {
 		{"aws_db_subnet_group.db", map[string]core.JourneyBaselineStatus{"web": core.BaselineFlowsBeforeAndAfter, "api": core.BaselineFlowsBeforeAndAfter, "data": core.BaselineNotAssessable}},
 		{"aws_nat_gateway.nat_b", map[string]core.JourneyBaselineStatus{"web": core.BaselineFlowsBeforeAndAfter, "api": core.BaselineFlowsBeforeAndAfter, "data": core.BaselineFlowsBeforeAndAfter}},
 	} {
-		r := core.Simulate(ir, w, []core.Fault{{Type: "node_loss", Target: c.lost}}, simProv)
+		r := openservices.Simulate(ir, w, []core.Fault{{Type: "node_loss", Target: c.lost}}, simProv)
 		for id, want := range c.want {
 			b := baselineOf(t, r, id)
 			if b.Status != want {
@@ -259,8 +261,8 @@ func TestTraffic_LostRoleUnderAnIAMCheckedJourney_IsNotAssessable(t *testing.T) 
 	ir.Nodes = append(ir.Nodes, identityNode("role", identityPolicy("p", core.PolicyStatement{Sid: "s", Effect: "Allow", Action: []string{"db:Connect"}, Resource: []string{"*"}})))
 	w := core.Workload{Journeys: []core.DeclaredJourney{{ID: "j", Path: []string{"app", "db"}, Protocol: "tcp", Port: 5432,
 		IAMCheck: &core.JourneyIAMCheck{PrincipalID: "role", Action: "db:Connect", ResourceARN: "arn:x"}}}}
-	wantTraffic(t, core.Simulate(ir, w, nil, simProv), core.TrafficAllJourneysFlow)
-	r := core.Simulate(ir, w, []core.Fault{{Type: "node_loss", Target: "role"}}, simProv)
+	wantTraffic(t, openservices.Simulate(ir, w, nil, simProv), core.TrafficAllJourneysFlow)
+	r := openservices.Simulate(ir, w, []core.Fault{{Type: "node_loss", Target: "role"}}, simProv)
 	if b := baselineOf(t, r, "j"); b.Status != core.BaselineNotAssessable {
 		t.Errorf("journey signed by the lost role = %+v, want not_assessable", b)
 	}
@@ -269,7 +271,7 @@ func TestTraffic_LostRoleUnderAnIAMCheckedJourney_IsNotAssessable(t *testing.T) 
 // Load and latency must not be quoted for traffic whose fate is unknown.
 func TestTraffic_UndecidedJourney_HasNoLoadOrLatencyFigure(t *testing.T) {
 	ir, w := realGoldenIR(t), loadGoldenWorkload(t)
-	r := core.Simulate(ir, w, []core.Fault{{Type: "node_loss", Target: "aws_security_group.database"}}, simProv)
+	r := openservices.Simulate(ir, w, []core.Fault{{Type: "node_loss", Target: "aws_security_group.database"}}, simProv)
 	if b := baselineOf(t, r, "checkout"); b.Status != core.BaselineNotAssessable {
 		t.Fatalf("checkout = %+v, want not_assessable", b)
 	}
@@ -289,7 +291,7 @@ func TestSimulate_NoFieldIsEverJSONNull(t *testing.T) {
 	ir, w := rung3Design(t) // declares journeys but no capacity, so nothing can be ranked by utilisation
 	for name, r := range map[string]core.SimulateResponse{
 		"applied": loseWebA(ir, w),
-		"refused": core.Simulate(ir, w, []core.Fault{{Type: "nope", Target: "x"}}, simProv),
+		"refused": openservices.Simulate(ir, w, []core.Fault{{Type: "nope", Target: "x"}}, simProv),
 	} {
 		buf, err := json.Marshal(r)
 		if err != nil {
@@ -340,13 +342,13 @@ func TestTraffic_FallbackThatCannotBeDecided_IsNotBroken(t *testing.T) {
 		}}}
 	}
 	lost := []core.Fault{{Type: "node_loss", Target: "db"}}
-	r := core.Simulate(ir, journey("app", "other-db"), lost, simProv)
+	r := openservices.Simulate(ir, journey("app", "other-db"), lost, simProv)
 	if b := baselineOf(t, r, "j"); b.Status != core.BaselineNotAssessable || !strings.Contains(b.AfterFaultReason, "whether its fallback gets through could not be decided") {
 		t.Errorf("undecidable fallback = %+v, want not_assessable", b)
 	}
 	wantTrafficNA(t, r)
 	// A fallback that uses the lost database as well is no help.
-	if b := baselineOf(t, core.Simulate(ir, journey("app", "db"), lost, simProv), "j"); b.Status != core.BaselineBrokenByFault {
+	if b := baselineOf(t, openservices.Simulate(ir, journey("app", "db"), lost, simProv), "j"); b.Status != core.BaselineBrokenByFault {
 		t.Errorf("fallback through the lost database = %+v, want broken_by_fault", b)
 	}
 }
@@ -378,7 +380,7 @@ func TestTraffic_ManyPlacementsAreStillDecided(t *testing.T) {
 		w.Journeys = append(w.Journeys, core.DeclaredJourney{ID: fmt.Sprint("j", i), Path: path, Protocol: "tcp", Port: 443})
 	}
 	rule := core.SGRule{Direction: "ingress", Protocol: "tcp", FromPort: 1, ToPort: 2}
-	r := core.Simulate(ir, w, []core.Fault{{Type: "sg_rule_change", Target: "open", SGRuleAdd: &rule}}, simProv)
+	r := openservices.Simulate(ir, w, []core.Fault{{Type: "sg_rule_change", Target: "open", SGRuleAdd: &rule}}, simProv)
 	if b := baselineOf(t, r, "j0"); b.Status != core.BaselineFlowsBeforeAndAfter {
 		t.Errorf("j0 = %+v, want it to flow: every subnet lets it through", b)
 	}
@@ -391,7 +393,7 @@ func TestTraffic_ManyPlacementsAreStillDecided(t *testing.T) {
 			ir.Edges[i].To = "shut"
 		}
 	}
-	r = core.Simulate(ir, w, nil, simProv)
+	r = openservices.Simulate(ir, w, nil, simProv)
 	if b := baselineOf(t, r, "j0"); b.Status != core.BaselineNotAssessable || !strings.Contains(b.BaselineReason, "app4 in s4-3") {
 		t.Errorf("j0 with one subnet shut = %+v, want not_assessable naming app4 in s4-3", b)
 	}

@@ -116,6 +116,25 @@ connections:
         quote: You can also authorize requests to an AWS AppSync GraphQL API with tokens from a user pool.
         checked: 2026-12-25
 
+  - mechanism: token_check_at_the_edge
+    summary: A CloudFront function asks Cognito whether a visitor's token is good before passing on the request.
+    to: [aws_cloudfront_distribution]
+    from: [aws_cloudfront_distribution]
+    signs_in: true
+    covers_ends_because: CloudFront Functions run on a distribution, and the call goes through one of its origins.
+    purpose: [request]
+    opened_by: service_side
+    sent_by: customer_code
+    conditions:
+      - Write the check in a CloudFront function, and add the Cognito address to the distribution as an origin.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/example_cloudfront_functions_network_call_cognito_auth_section.html
+        quote: The following code example shows how to validate a bearer token with the Amazon Cognito GetUser API through cf.fetch and forward the user's identity headers, or deny the request.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/helper-functions-network-calls.html
+        quote: The destination of the network call must be an origin that is already configured on the same distribution.
+        checked: 2026-12-25
+
   - mechanism: permission_identity_source
     summary: Verified Permissions reads who the user is from the user pool's token.
     to: [aws_verifiedpermissions_policy_store]
@@ -144,7 +163,10 @@ connections:
     sent_by: service
     conditions:
       - Turn on log export for the user pool. Sign-in logs need threat protection.
-      - Logs of failed email and text messages go to CloudWatch Logs only.
+    conditions_for:
+      - ends: [aws_kinesis_firehose_delivery_stream, aws_s3_bucket]
+        conditions:
+          - Logs of failed email and text messages cannot go there.
     sources:
       - url: https://docs.aws.amazon.com/cognito/latest/developerguide/exporting-quotas-and-usage.html
         quote: When you want to stream logs of user sign-in activity, your user pool sends INFO-level logs to a log group, a Amazon Data Firehose stream, or an Amazon S3 bucket.

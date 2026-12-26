@@ -11,6 +11,9 @@ import (
 	"testing"
 
 	"preflight/generate"
+	"preflight/golden/templates"
+	"preflight/providers"
+	awsprovider "preflight/providers/aws"
 	"preflight/validate"
 )
 
@@ -239,6 +242,39 @@ func TestTargetVars_OnlyDeclared(t *testing.T) {
 	for _, want := range []string{"-var=preflight_target=floci", "-var=floci_endpoint=http://127.0.0.1:1", "-var=floci_access_key=" + DummyAccessKey} {
 		if !strings.Contains(got, want) {
 			t.Errorf("targetVars lacks %q: %s", want, got)
+		}
+	}
+}
+
+// The starter designs with a function have to come up locally: every input their Terraform asks for has a local value, and
+// the local AWS takes every kind of resource in them. The live test applies them; this one needs no Docker.
+func TestBuildInputs_SuppliesTheStarterDesignsThatRunLocally(t *testing.T) {
+	registry, err := awsprovider.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"local-orders-api", "event-driven", "serverless-api"} {
+		tpl, err := templates.Load(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bundle, err := generate.Generate(tpl.Canvas, registry)
+		if err != nil || len(bundle.Unsupported) != 0 {
+			t.Fatalf("%s: err=%v unsupported=%v", id, err, bundle.Unsupported)
+		}
+		dir := t.TempDir()
+		if err := bundle.WriteDir(dir); err != nil {
+			t.Fatal(err)
+		}
+		_, _, missing, fx, err := BuildInputs(dir, "us-east-1", bundle.Addresses)
+		if err != nil || len(missing) != 0 || !fx.Zone {
+			t.Errorf("%s: err=%v missing=%+v stand-ins=%+v", id, err, missing, fx)
+		}
+		for node, addr := range bundle.Addresses {
+			typ, _, _ := strings.Cut(addr, ".")
+			if c := registry[typ].LocalCoverage; c != providers.LocalAPIOnly && c != providers.LocalRealBackend {
+				t.Errorf("%s: %s is %q in the local AWS", id, node, c)
+			}
 		}
 	}
 }

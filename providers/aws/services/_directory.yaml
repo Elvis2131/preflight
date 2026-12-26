@@ -5,6 +5,7 @@
 # other names AWS pages use, so the loader can tell whether a quote names the service.
 # role: network_part and role: identity are judged by the routing and permission engines instead.
 provider: aws
+provider_name: AWS
 docs_host: docs.aws.amazon.com
 identities:
   - id: aws_acm_certificate

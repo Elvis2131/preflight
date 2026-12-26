@@ -1,0 +1,77 @@
+# Azure Functions. Only what other records here need: which of their data a function comes and gets by itself.
+# Everything a function sends is already covered by what the other service accepts.
+id: azurerm_linux_function_app
+
+runs_customer_code:
+  answer: true
+  conditions:
+    - Your function has to call the other service, with a binding or a client library.
+  sources:
+    - url: https://learn.microsoft.com/en-us/azure/azure-functions/functions-triggers-bindings
+      quote: You can always create an Azure SDK client in your code and use it instead for your data transfers.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: https
+    conditions:
+      - The function needs an HTTP trigger.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/azure-functions/functions-bindings-http-webhook-trigger
+        quote: The HTTP trigger lets you invoke a function with an HTTP request.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://learn.microsoft.com/en-us/rest/api/appservice/web-apps/create-or-update
+        quote: Creates a new web, mobile, or API app in an existing resource group, or updates an existing app.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: service_bus_trigger
+    summary: Azure Functions reads the queue or subscription and runs your function for each message.
+    from: [azurerm_servicebus_queue, azurerm_servicebus_topic]
+    covers_ends_because: The quoted words name both, a queue and a topic of Service Bus.
+    purpose: [request, event]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Give the function a trigger for it, and permission to receive messages.
+    conditions_for:
+      - ends: [azurerm_servicebus_topic]
+        conditions:
+          - Name the subscription to read.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/azure-functions/functions-bindings-service-bus
+        quote: Run a function when a Service Bus queue or topic message is created
+        checked: 2026-12-25
+
+  - mechanism: redis_trigger
+    summary: Azure Functions reads a list, a stream or published messages and runs your function for each one.
+    from: [azurerm_redis_cache]
+    covers_ends_because: The page is about Azure Cache for Redis and Azure Managed Redis together, and its table says yes for both.
+    purpose: [request, event]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - The function needs a Redis trigger, on an Elastic Premium or dedicated App Service plan.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/azure-functions/functions-bindings-cache
+        quote: Azure Redis can be used as a trigger for Azure Functions, allowing you to initiate a serverless workflow.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/azure-functions/functions-bindings-cache
+        quote: Redis triggers are currently only supported for functions running in either a Elastic Premium plan or a dedicated App Service plan.
+        checked: 2026-12-25
+
+  - mechanism: sql_trigger
+    summary: Azure Functions watches a table and runs your function when a row is added, changed or deleted.
+    from: [azurerm_mssql_database]
+    covers_ends_because: The page is about the Azure SQL trigger, and its worked example is a database in Azure SQL Database.
+    purpose: [request, event]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - The function needs a SQL trigger, and change tracking must be on for the database and the table.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/azure-functions/functions-bindings-azure-sql-trigger
+        quote: The Azure SQL trigger uses SQL change tracking functionality to monitor a SQL table for changes and trigger a function when a row is created, updated, or deleted.
+        checked: 2026-12-25

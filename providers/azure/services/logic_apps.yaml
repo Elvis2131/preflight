@@ -1,0 +1,60 @@
+# Azure Logic Apps. Only what other records here need: which of their data a workflow comes and gets by itself.
+id: azurerm_logic_app_workflow
+
+runs_customer_code:
+  answer: true
+  conditions:
+    - Your workflow needs a connector or a step of your own code that calls the other service.
+  sources:
+    - url: https://learn.microsoft.com/en-us/azure/logic-apps/logic-apps-overview
+      quote: These connector operations communicate with service endpoints, run your own code, control your workflow structure, manipulate data
+      checked: 2026-12-25
+
+accepts:
+  - traffic: https
+    conditions:
+      - The workflow must start with the Request trigger.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/connectors/connectors-native-reqres
+        quote: This guide shows how to create a logic app workflow that can receive and handle an inbound HTTPS request from another service
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://learn.microsoft.com/en-us/rest/api/logic/workflows/create-or-update
+        quote: Creates or updates a workflow.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: service_bus_connector
+    summary: The workflow checks the queue or subscription for messages and runs when there are some.
+    from: [azurerm_servicebus_queue, azurerm_servicebus_topic]
+    covers_ends_because: The page is about the Service Bus connector, and the quoted words name a queue and a topic.
+    purpose: [request, event]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - The workflow must start with a trigger for it, and have permission to receive messages.
+      - With the managed connector, you choose how often the workflow checks, so a message can wait that long.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/connectors/connectors-create-api-servicebus
+        quote: the trigger periodically checks for messages in the queue or topic subscription
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/connectors/connectors-create-api-servicebus
+        quote: The next trigger poll is based on the recurrence interval specified in the trigger's properties.
+        checked: 2026-12-25
+
+  - mechanism: sql_connector
+    summary: The workflow checks a table and runs when a row was added or changed.
+    from: [azurerm_mssql_database]
+    covers_ends_because: The page is about the SQL Server connector and names Azure SQL Database among the databases it works with.
+    purpose: [request, event]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - The workflow must start with a SQL trigger and be able to sign in to the database.
+      - In a Standard workflow, turn on change tracking for the table first.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/connectors/connectors-create-api-sqlazure
+        quote: create automated workflows that run when triggered by events in your SQL database
+        checked: 2026-12-25

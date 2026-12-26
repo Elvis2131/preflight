@@ -6,7 +6,7 @@
 //
 // SCOPE BOUNDARY, stated rather than silently assumed: this engine diffs
 // ComplianceStatus-shaped outcomes (satisfied | partial | unsatisfied | applicable |
-// not_assessable) specifically, because those five values have a natural, defensible
+// not_assessable) and connection outcomes (which add no_documented_path) specifically, because those values have a natural, defensible
 // ordering for detecting improvement vs regression. A structural finding's free-form
 // Outcome (e.g. zone-kill's "2 component(s) affected") has no such ordering — is 3
 // components worse than 2? Not necessarily, it depends which components — and
@@ -40,10 +40,17 @@ const (
 	// was a problem" becoming "we now know it isn't" is a different claim from "we knew
 	// it was a problem and fixed it", even though both are good news. Conflating them
 	// was PC-83's own root cause everywhere this mattered (see comparedEntry).
+	//
+	// It is also what a connection problem that was fixed or removed reads (core.ComputeScorecardDelta): its finding
+	// is gone and the kept answers say why.
 	DeltaResolvedRisk DeltaKind = "resolved_risk"
 )
 
-// statusRank orders the three DIRECTLY comparable ComplianceStatus values from worst
+// StatusNoDocumentedPath is a connection nobody has documented a way for (see core.StatusNoDocumentedPath). It is
+// a warning: better than a documented "no", worse than a partly met requirement.
+const StatusNoDocumentedPath = "no_documented_path"
+
+// statusRank orders the DIRECTLY comparable statuses from worst
 // to best, for delta computation only — this is an internal ordinal used to detect the
 // DIRECTION of a change between two categorical values; it is never itself surfaced as
 // a score, and "applicable"/"not_assessable" are deliberately excluded (unrankable —
@@ -52,14 +59,19 @@ func statusRank(status string) (rank int, ok bool) {
 	switch status {
 	case "unsatisfied":
 		return 0, true
-	case "partial":
+	case StatusNoDocumentedPath:
 		return 1, true
-	case "satisfied":
+	case "partial":
 		return 2, true
+	case "satisfied":
+		return bestRank, true
 	default:
 		return 0, false
 	}
 }
+
+// bestRank is the rank of "satisfied": the only status that says nothing is wrong.
+const bestRank = 3
 
 // StatusTradeOff is a missed preference (see core.OutcomeTradeOff). It has no rank: moving to or from it
 // is a different kind of answer, not a better or worse one.
@@ -71,7 +83,7 @@ type DeltaEntry struct {
 	Kind      DeltaKind
 	OldStatus string // "" if the finding did not exist in the old version
 	NewStatus string // "" if the finding no longer exists in the new version
-	Reason    string // populated when Kind == not_assessable
+	Reason    string // always there when Kind is not_assessable
 }
 
 // ComputeDelta compares two versions' finding statuses (finding ID -> ComplianceStatus
@@ -92,7 +104,7 @@ type DeltaEntry struct {
 //     lower loses (regression), equal is unchanged.
 //   - present in both, old was not_assessable and new is rankable: a previously
 //     UNKNOWN state resolved into a known one — ResolvedRisk if the new state is
-//     satisfied (an unknown turned out fine), NewRisk if unsatisfied/partial (an
+//     satisfied (an unknown turned out fine), NewRisk for anything worse (an
 //     unknown turned out to be a real problem). Distinct from "improvement": we are not
 //     claiming a rankable state got better, we are claiming an unknown got answered.
 //   - present in both, new is not_assessable and old was rankable: the reverse —
@@ -103,7 +115,7 @@ type DeltaEntry struct {
 //   - present in both, both unrankable in some other way (e.g. two different
 //     non-"not_assessable" unrankable strings): not_assessable — we cannot confidently
 //     say which direction an unknown moved.
-//   - new in the newer version only: NewRisk if its status is unsatisfied/partial,
+//   - new in the newer version only: NewRisk if its status is worse than satisfied,
 //     Improvement if satisfied (a brand-new good finding is a real improvement to
 //     overall assurance posture), not_assessable if unrankable. (Deliberately NOT
 //     ResolvedRisk — a finding that never existed before has no prior risk to resolve;
@@ -154,7 +166,7 @@ func newFindingEntry(id, newStatus string) DeltaEntry {
 		return DeltaEntry{FindingID: id, Kind: DeltaNotAssessable, NewStatus: newStatus,
 			Reason: "new finding's status (\"" + newStatus + "\") is not directly rankable"}
 	}
-	if rank == 2 { // satisfied
+	if rank == bestRank {
 		return DeltaEntry{FindingID: id, Kind: DeltaImprovement, NewStatus: newStatus}
 	}
 	return DeltaEntry{FindingID: id, Kind: DeltaNewRisk, NewStatus: newStatus}
@@ -169,7 +181,7 @@ func comparedEntry(id, oldStatus, newStatus string) DeltaEntry {
 	// the generic "either side unrankable" fallback so this specific, common case gets
 	// its own honest classification instead of collapsing into a blanket unknown.
 	if oldStatus == "not_assessable" && newOK {
-		if newRank == 2 { // satisfied
+		if newRank == bestRank {
 			return DeltaEntry{FindingID: id, Kind: DeltaResolvedRisk, OldStatus: oldStatus, NewStatus: newStatus}
 		}
 		return DeltaEntry{FindingID: id, Kind: DeltaNewRisk, OldStatus: oldStatus, NewStatus: newStatus}

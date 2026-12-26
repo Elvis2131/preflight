@@ -2,16 +2,16 @@
 // allowing rule the first hop passes the SG step; removing it fails AT that step; with no SG
 // attached the answer is not_assessable. (Replaces the one-off pc137_playwright.mjs.)
 // The request comes from the internet, so the load balancer first needs a public subnet: until it has
-// one, the server says it cannot tell whether the internet reaches it.
-import { open, check, done, flowOf } from "./lib.mjs";
+// one, the server says it cannot tell whether the internet reaches it. Its type is set because the types take
+// different traffic: only a Network Load Balancer takes any TCP port.
+import { open, check, done, flowOf, testDesign, tool, openWorkload, addPath } from "./lib.mjs";
 
 const { page, close } = await open();
-await page.getByRole("toolbar", { name: "Architecture tools" }).getByRole("button", { name: "Workload", exact: true }).click();
-const byLabel = (t) => page.locator(`xpath=//label[text()='${t}']/following-sibling::input[1]`);
-await byLabel("name").fill("checkout-svc");
-await byLabel("criticality (e.g. tier1)").fill("tier1");
-await byLabel("data_classification").fill("PCI");
-await byLabel("regions (comma-separated)").fill("eu-west-1");
+const form = await openWorkload(page, "targets");
+await form.getByLabel("Name", { exact: true }).fill("checkout-svc");
+await form.getByLabel("Business importance", { exact: true }).selectOption("tier1");
+await form.getByLabel("Data classification", { exact: true }).fill("PCI");
+await form.getByLabel("Region", { exact: true }).selectOption("eu-west-1");
 
 async function drag(serviceID, group, x, y) {
   const card = page.locator(`[data-service="${serviceID}"]`);
@@ -41,15 +41,16 @@ const connect = async (from, to) => {
 await connect("Elastic Load Balancing", "Amazon RDS");
 await connect("Elastic Load Balancing", "Security group"); // attaches the SG node to the LB (depends_on)
 
-await page.getByTestId("canvas-json-toggle").click();
+await tool(page, "canvas-json-toggle");
 await page.waitForTimeout(200);
 const doc = JSON.parse(await page.locator("pre").innerText());
-await page.getByTestId("canvas-json-toggle").click();
+await tool(page, "canvas-json-toggle");
 const lbID = doc.nodes.find((n) => n.type === "load_balancer").id;
 
 const inspector = page.locator(".inspector-panel");
 await node("Elastic Load Balancing").click({ force: true, position: { x: 10, y: 10 } });
 await inspector.locator("select").first().selectOption("aws_lb");
+await inspector.getByLabel("Load balancer type").selectOption("network");
 await node("Security group").click({ force: true, position: { x: 10, y: 10 } });
 await page.waitForTimeout(300);
 const rule = async (port) => {
@@ -63,23 +64,14 @@ const rule = async (port) => {
 await rule(5432); // the allowing rule
 await rule(443); // an unrelated one, so removing the first leaves a real SG with no match
 
-await page.getByRole("toolbar", { name: "Architecture tools" }).getByRole("button", { name: "Workload", exact: true }).click();
-
-const jf = (ph) => page.locator(`xpath=//input[@placeholder="${ph}" and not(ancestor::aside)]`).last();
-await page.click("text=+ journey");
-await jf("id").fill("checkout");
-await jf("name").fill("Checkout");
-await jf("path (e.g. internet, lb-1, db-1)").fill(`internet, ${lbID}`);
-await jf("protocol").fill("tcp");
-await jf("port").fill("5432");
-await jf("criticality").fill("tier1");
+const checkout = await addPath(page, ["internet", lbID], 5432, "Checkout");
 
 await page.click("[data-mode=simulate]");
 await page.waitForTimeout(500);
-await page.click("text=Run baseline (no fault)");
+await testDesign(page);
 await page.waitForTimeout(2200);
-const unplaced = await flowOf(page, "checkout");
-check("a load balancer in no subnet is not said to be reachable from the internet", /^Could not check: stopped at/.test(unplaced) && /not placed in a subnet/.test(unplaced), unplaced);
+const unplaced = await flowOf(page, checkout);
+check("a load balancer in no subnet is not said to be reachable from the internet", /^Couldn't check\. At /.test(unplaced) && /not placed in a subnet/.test(unplaced), unplaced);
 
 await page.click("[data-mode=design]");
 await page.waitForTimeout(500);
@@ -100,10 +92,10 @@ await routes.getByPlaceholder("destination CIDR").fill("0.0.0.0/0");
 
 await page.click("[data-mode=simulate]");
 await page.waitForTimeout(500);
-await page.click("text=Run baseline (no fault)");
+await testDesign(page);
 await page.waitForTimeout(2200);
-const allowed = await flowOf(page, "checkout");
-check("with the allowing rule, the journey passes the SG step", allowed.startsWith("Flows end-to-end"), allowed);
+const allowed = await flowOf(page, checkout);
+check("with the allowing rule, the journey passes the SG step", allowed === "Works", allowed);
 
 await page.click("[data-mode=design]");
 await page.waitForTimeout(500);
@@ -111,10 +103,10 @@ await node("Security group").click({ force: true, position: { x: 10, y: 10 } });
 await page.getByTestId("security-group-rules-editor").getByRole("button", { name: "Remove rule 1", exact: true }).click(); // remove the 5432 rule
 await page.click("[data-mode=simulate]");
 await page.waitForTimeout(500);
-await page.click("text=Run baseline (no fault)");
+await testDesign(page);
 await page.waitForTimeout(2200);
-const blocked = await flowOf(page, "checkout");
-check("removing the one allowing rule fails the journey AT the SG step", /^Blocked at/.test(blocked) && /no inbound security group rule allows it/.test(blocked), blocked);
+const blocked = await flowOf(page, checkout);
+check("removing the one allowing rule fails the journey AT the SG step", /^Blocked\. At /.test(blocked) && /no inbound security group rule allows it/.test(blocked), blocked);
 
 await close();
 done("01-sg-authoring");

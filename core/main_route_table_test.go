@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 // implicitIR is two subnets in one VPC, each with an instance, SGs that permit the
@@ -51,7 +52,7 @@ func routeStep(tr core.Trace) (core.TraceStep, bool) {
 }
 
 func TestImplicitMainRouteTable_IntraVPC_AllowedAndAssumed(t *testing.T) {
-	tr := core.BuildTrace(implicitIR(), "app", "db", "", "tcp", 5432)
+	tr := openservices.BuildTrace(implicitIR(), "app", "db", "", "tcp", 5432)
 	if !tr.Allowed {
 		t.Fatalf("two subnets in one VPC reach each other over the local route: %+v", tr.Steps)
 	}
@@ -73,7 +74,7 @@ func TestImplicitMainRouteTable_DifferentVPCs_NotAssessable(t *testing.T) {
 			ir.Edges[i].To = "vpc2"
 		}
 	}
-	tr := core.BuildTrace(ir, "app", "db", "", "tcp", 5432)
+	tr := openservices.BuildTrace(ir, "app", "db", "", "tcp", 5432)
 	if s, _ := routeStep(tr); s.Decision != core.TraceNotAssessable {
 		t.Errorf("subnets in different VPCs: the local route does not connect them; got %+v", s)
 	}
@@ -88,7 +89,7 @@ func TestImplicitMainRouteTable_VPCUnknown_NotAssessable(t *testing.T) {
 		}
 	}
 	ir.Edges = edges
-	if s, _ := routeStep(core.BuildTrace(ir, "app", "db", "", "tcp", 5432)); s.Decision != core.TraceNotAssessable {
+	if s, _ := routeStep(openservices.BuildTrace(ir, "app", "db", "", "tcp", 5432)); s.Decision != core.TraceNotAssessable {
 		t.Errorf("a subnet whose VPC is unknown must not be assumed to share one: %+v", s)
 	}
 }
@@ -106,14 +107,14 @@ func TestImplicitMainRouteTable_ExplicitOrUnresolvedAssociation_DoesNotFire(t *t
 	// every route table has a local route: inside one VPC (this fixture's) that decides the hop, as an
 	// assumption of its own (core.LocalOnlyRouteTableReason, source ":local-route"), not as the main
 	// table. See core/route_local_only_test.go for the different-VPC, unknown-VPC and unreadable-route cases.
-	s, _ := routeStep(core.BuildTrace(empty, "app", "db", "", "tcp", 5432))
+	s, _ := routeStep(openservices.BuildTrace(empty, "app", "db", "", "tcp", 5432))
 	if s.Decision != core.TraceAllow || s.Provenance.Kind != core.KindAssumed || !strings.HasSuffix(s.Provenance.Source, ":local-route") || strings.Contains(s.Reason, "main route table") {
 		t.Errorf("explicit association to a local-only table: want an assumed local-route allow that does not claim the main route table: %+v", s)
 	}
 
 	dangling := implicitIR()
 	dangling.Edges = append(dangling.Edges, core.Edge{ID: "y", Type: core.EdgeTypeDependsOn, From: "subnetB", To: "no-such", Resolution: core.ResolutionUnresolved, Provenance: syntheticProv()})
-	if s, _ := routeStep(core.BuildTrace(dangling, "app", "db", "", "tcp", 5432)); s.Decision != core.TraceNotAssessable {
+	if s, _ := routeStep(openservices.BuildTrace(dangling, "app", "db", "", "tcp", 5432)); s.Decision != core.TraceNotAssessable {
 		t.Errorf("an unresolved association cannot be ruled out, so it is not 'implicit': %+v", s)
 	}
 }

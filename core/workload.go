@@ -101,7 +101,7 @@ type DeclaredJourney struct {
 
 	Protocol    string `json:"protocol" yaml:"protocol" validate:"required" jsonschema:"required"`
 	Port        int    `json:"port" yaml:"port" validate:"required" jsonschema:"required"`
-	Criticality string `json:"criticality" yaml:"criticality" validate:"required" jsonschema:"required,description=e.g. tier1 — the same workload-declared vocabulary as Workload.Criticality, not a fixed enum."`
+	Criticality string `json:"criticality,omitempty" yaml:"criticality,omitempty" jsonschema:"description=e.g. tier1 — the same vocabulary as the workload's own criticality. Recorded only: no check reads it. Leave it out if it is not decided."`
 
 	// PeakRPS/SteadyRPS are pointers, same "absence is a real, stated gap, never
 	// assumed as zero" discipline as every other optional declared value in this

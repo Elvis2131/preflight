@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 
 	"preflight/core"
@@ -28,7 +29,7 @@ type OutOfVocabularyResource struct {
 	SourceLine   int
 }
 
-// EdgeOnlyResource records a resource that was mapped, but produces an edge rather
+// EdgeOnlyResource records a resource that was mapped, but produces an edge or a stated connection rather
 // than a node (providers/aws.EdgeMapping — e.g. aws_wafv2_web_acl_association). It is
 // tracked separately from both IR.Nodes and OutOfVocabulary so the round-trip
 // accounting (every parsed resource ends up in exactly one bucket) stays exhaustive:
@@ -55,6 +56,10 @@ type Result struct {
 	// success. The caller (server.Assess, cmd/gen-golden-fixtures) turns each one into
 	// a real not_assessable Finding via core.BuildUnsupportedRouteFindings.
 	UnsupportedRoutes []UnsupportedRoute
+
+	// StatedConnections are the connections stated by a resource of their own (an event source mapping, a topic
+	// subscription). They are kept out of the IR on purpose: they are checked, never simulated.
+	StatedConnections []core.StatedConnection
 }
 
 // Ingest parses dir, maps resources through registry, runs the MVG check, and returns
@@ -74,11 +79,19 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 		byKey[r.Key()] = r
 	}
 
+	endpointPolicies := map[string]string{} // resource type -> its attribute that names the endpoint
+	for _, m := range registry {
+		if m.ServiceEndpoint != nil {
+			endpointPolicies[m.ServiceEndpoint.PolicyResource.Type] = m.ServiceEndpoint.PolicyResource.Endpoint
+		}
+	}
+
 	var nodes []core.Node
 	var nodeMappings []providers.ResourceMapping // same order as nodes
 	var oov []OutOfVocabularyResource
 	var edgeOnly []EdgeOnlyResource
 	var mappedEdges []core.Edge
+	var integrations []ParsedResource
 
 	for _, r := range parsed {
 		if r.Type == "aws_route" {
@@ -139,12 +152,22 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 			edgeOnly = append(edgeOnly, EdgeOnlyResource{ResourceType: r.Type, ResourceName: r.Name, Produced: hasOwner && len(owner) > 0})
 			continue
 		}
+		if endpoint, isPolicy := endpointPolicies[r.Type]; isPolicy {
+			// The policy of a private endpoint, put on its endpoint by stampServiceEndpoints.
+			owner, ok := soleReference(r, endpoint)
+			edgeOnly = append(edgeOnly, EdgeOnlyResource{ResourceType: r.Type, ResourceName: r.Name, Produced: ok && nodeWillExist(owner, byKey, registry)})
+			continue
+		}
 		mapping, ok := registry.Lookup(r.Type)
 		if !ok {
 			oov = append(oov, OutOfVocabularyResource{
 				ResourceType: r.Type, ResourceName: r.Name,
 				SourceFile: r.SourceFile, SourceLine: r.SourceLine,
 			})
+			continue
+		}
+		if len(mapping.StatesConnections) > 0 {
+			integrations = append(integrations, r) // read below, once every node has its final ID
 			continue
 		}
 		if mapping.IsEdgeMapping() {
@@ -160,6 +183,9 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 	}
 
 	if insufficient := CheckMVG(nodes); insufficient != nil {
+		for _, r := range integrations {
+			edgeOnly = append(edgeOnly, EdgeOnlyResource{ResourceType: r.Type, ResourceName: r.Name})
+		}
 		return Result{Insufficient: insufficient, OutOfVocabulary: oov, EdgeOnlyResources: edgeOnly}, nil
 	}
 
@@ -182,7 +208,8 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 	edges = append(edges, naclEdges...)
 	edges = append(edges, mappedEdges...)
 	edges = append(edges, routeEdges...)
-	edges = append(edges, buildLBTargetEdges(parsed, byKey, registry)...)
+	targetEdges, unplacedTargets := buildLBTargetEdges(parsed, byKey, registry)
+	edges = append(edges, targetEdges...)
 	mergeSecurityGroupRules(nodes, parsed)
 	edges = append(edges, stampUnresolvedInputs(nodes, parsed, byKey, registry, edgeOnly)...)
 	mergeNetworkACLRules(nodes, parsed)
@@ -202,6 +229,22 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 		annotateSettings(nodes, nodeMappings, annotations)
 		nodes, edges = applyAnnotations(nodes, edges, annotations)
 	}
+	byAddress := make(map[string]core.Node, len(nodes))
+	for i, n := range nodes {
+		byAddress[addresses[i]] = n
+	}
+	var stated []core.StatedConnection
+	reader := connectionReader{registry: registry, byKey: byKey, nodes: byAddress}
+	for _, r := range integrations {
+		found := reader.read(r)
+		stated = append(stated, found...)
+		read := slices.ContainsFunc(found, func(c core.StatedConnection) bool { return c.Problem == "" })
+		edgeOnly = append(edgeOnly, EdgeOnlyResource{ResourceType: r.Type, ResourceName: r.Name, Produced: read})
+	}
+	for _, u := range unplacedTargets {
+		stated = append(stated, reader.target(u))
+	}
+	sort.Slice(stated, func(i, j int) bool { return stated[i].ID < stated[j].ID })
 	// After the annotations, which may state what the resource arguments leave out.
 	for i := range nodes {
 		nodes[i].RawAttributes = withZoneSpread(nodes[i].RawAttributes, nodeMappings[i])
@@ -224,7 +267,7 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 		Nodes:         nodes,
 		Edges:         edges,
 	}
-	return Result{IR: ir, OutOfVocabulary: oov, EdgeOnlyResources: edgeOnly, UnsupportedRoutes: unsupportedRoutes}, nil
+	return Result{IR: ir, OutOfVocabulary: oov, EdgeOnlyResources: edgeOnly, UnsupportedRoutes: unsupportedRoutes, StatedConnections: stated}, nil
 }
 
 // buildMappedEdge resolves an EdgeMapping's from/to attributes to their referenced
@@ -296,7 +339,7 @@ func buildNode(r ParsedResource, mapping providers.ResourceMapping) core.Node {
 		Service:        terraformService(r, mapping),
 		Sizing:         buildSizing(r.Attributes),
 		IAMTrustPolicy: buildTrustPolicy(r, prov),
-		RawAttributes:  withTrackedUnresolved(withPublicAddressModel(withNetworkRole(withCapabilityLevel(r.Attributes, mapping.CapabilityLevel), mapping.NetworkRole), mapping, func(name string) any { return r.Attributes[name] }), r, mapping),
+		RawAttributes:  withTrackedUnresolved(withNameLookup(withNoInternetAccess(withPublicAddressModel(withNetworkRole(withCapabilityLevel(r.Attributes, mapping.CapabilityLevel), mapping.NetworkRole), mapping, func(name string) any { return r.Attributes[name] }), mapping), r, mapping), r, mapping),
 		Provenance:     prov,
 	}
 }
@@ -359,6 +402,56 @@ func withPublicAddressModel(attrs map[string]any, mapping providers.ResourceMapp
 			flag["default_public"] = *f.DefaultPublic
 		}
 		attrs["public_address_flag"] = flag
+	}
+	return attrs
+}
+
+// withNoInternetAccess marks a gateway whose settings make it no way to the internet, with the provider's words for it.
+// Both producers keep the setting itself in attrs.
+func withNoInternetAccess(attrs map[string]any, mapping providers.ResourceMapping) map[string]any {
+	if x := mapping.NoInternetAccess; x != nil && attrs[x.Attribute] == x.Value {
+		attrs[core.NoInternetAccessAttr] = x.Citation
+	}
+	return attrs
+}
+
+// withNameLookup marks a network whose settings keep names from leading to a private endpoint. A setting the design
+// leaves out has Terraform's default. Settings that are on get no key.
+func withNameLookup(attrs map[string]any, r ParsedResource, mapping providers.ResourceMapping) map[string]any {
+	return stampNameLookup(attrs, mapping, func(s providers.NameLookupSetting) string {
+		on := s.Default
+		if v, literal := r.Attributes[s.Attribute]; literal && v != nil {
+			on = isTrue(v)
+		} else if _, declared := r.AttrInfo[s.Attribute]; declared && !literal {
+			return core.NameLookupUnread
+		}
+		switch {
+		case on:
+			return ""
+		case r.Attributes[s.Attribute] == nil:
+			return core.NameLookupOffByDefault
+		}
+		return core.NameLookupOff
+	})
+}
+
+// stampNameLookup writes core.NameLookupAttr. says gives the state of a setting, "" when it is on.
+func stampNameLookup(attrs map[string]any, mapping providers.ResourceMapping, says func(providers.NameLookupSetting) string) map[string]any {
+	m := mapping.NameLookup
+	if m == nil {
+		return attrs
+	}
+	facts := map[string]any{}
+	for key, s := range map[string]providers.NameLookupSetting{core.NameLookupResolution: m.Resolution, core.NameLookupHostnames: m.Hostnames} {
+		if state := says(s); state != "" {
+			facts[key] = state
+		}
+	}
+	if len(facts) > 0 {
+		if attrs == nil {
+			attrs = map[string]any{}
+		}
+		attrs[core.NameLookupAttr] = facts
 	}
 	return attrs
 }
@@ -552,7 +645,7 @@ func buildEdges(parsed []ParsedResource, byKey map[string]ParsedResource, regist
 			if !exists {
 				resolution = core.ResolutionUnresolved
 				reason = "references " + ref.Key() + ", a declaration not present in the bundle (PRD §4)"
-			} else if _, targetMapped := registry.Lookup(target.Type); !targetMapped {
+			} else if targetMapping, targetMapped := registry.Lookup(target.Type); !targetMapped || targetMapping.IsEdgeMapping() {
 				// Target exists in the bundle but is outside the golden vocabulary —
 				// a real, present resource, just not one with a canonical node yet.
 				// Not a dangling reference (PRD §4's specific unresolved definition),

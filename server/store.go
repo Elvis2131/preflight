@@ -56,6 +56,16 @@ type Store struct {
 	exportMu sync.Mutex
 	recMu    sync.Mutex
 	exportSt *exportState
+
+	versionMu sync.Map // session ID -> *sync.Mutex, see lockVersions
+}
+
+// lockVersions makes a session's versions wait for each other: from reading the latest one until the next is stored,
+// nobody else may take its number. unlock lets the next caller in. It may be called twice: early, and by a defer.
+func (s *Store) lockVersions(sessionID string) (unlock func()) {
+	mu, _ := s.versionMu.LoadOrStore(sessionID, &sync.Mutex{})
+	mu.(*sync.Mutex).Lock()
+	return sync.OnceFunc(mu.(*sync.Mutex).Unlock)
 }
 
 // AttachPricingStore wires PC-117's cost computation into this Store — /assess reads
@@ -113,6 +123,12 @@ CREATE TABLE IF NOT EXISTS scenarios (
 	faults_json TEXT NOT NULL,
 	created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
 	PRIMARY KEY (session_id, name)
+);
+CREATE TABLE IF NOT EXISTS accepted_risks (
+	session_id TEXT NOT NULL REFERENCES sessions(id),
+	finding_id TEXT NOT NULL,
+	risk_json  TEXT NOT NULL,
+	PRIMARY KEY (session_id, finding_id)
 );
 `
 	_, err := s.db.Exec(schema)

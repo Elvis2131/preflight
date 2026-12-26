@@ -1,0 +1,528 @@
+# Azure SQL Database. Unlike SQL Server it can only reach out through a fixed set of features: SQL that calls a web
+# address on Microsoft's list, change event streaming, and exports, logs and copies that Azure makes. The feature
+# comparison and the release notes are what the survey rests on. Signing in with Microsoft Entra ID is not here, because
+# no resource in a design stands for it.
+id: azurerm_mssql_database
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://learn.microsoft.com/en-us/azure/azure-sql/database/sql-database-paas-overview
+      quote: a fully managed platform as a service (PaaS) database engine that handles most of the database management functions such as upgrading, patching, backups, and monitoring without user involvement
+      checked: 2026-12-25
+
+accepts:
+  - traffic: tcp
+    conditions:
+      - The server's firewall rules, or a private endpoint, must let the caller in.
+      - The caller signs in to the database.
+      - With the redirect policy the caller is sent on to the machine that holds the database, so the network must let it reach more than the server's address.
+    default_port:
+      number: 1433
+      sources:
+        - url: https://learn.microsoft.com/en-us/azure/azure-sql/database/connectivity-architecture
+          quote: The port used to connect is 1433 (or 1434 for Dedicated Admin Connection (DAC)).
+          checked: 2026-12-25
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/azure-sql/database/connectivity-architecture
+        quote: Every Azure SQL Database belongs to a logical server with a globally unique address
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://learn.microsoft.com/en-us/rest/api/sql/databases/create-or-update
+        quote: Creates a new database or updates an existing database.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: rest_endpoint_call
+    summary: SQL in the database calls another Azure service over HTTPS.
+    to: &callable
+      - azurerm_api_management
+      - azurerm_cognitive_account
+      - azurerm_container_app
+      - azurerm_container_group
+      - azurerm_eventgrid_topic
+      - azurerm_eventhub
+      - azurerm_key_vault
+      - azurerm_linux_function_app
+      - azurerm_linux_web_app
+      - azurerm_logic_app_workflow
+      - azurerm_search_service
+      - azurerm_static_web_app
+      - azurerm_storage_account
+    # The list says Event Hubs and the addresses it covers, *.servicebus.windows.net. Service Bus has the same ones,
+    # but the page never names it.
+    maybe_also: &same_addresses [azurerm_servicebus_queue, azurerm_servicebus_topic]
+    covers_ends_because: The page lists the services directly under the quoted words; the closed list below holds them word for word.
+    purpose: [request, event]
+    opened_by: source
+    sent_by: customer_code
+    conditions: &rest
+      - Your SQL makes the call with sp_invoke_external_rest_endpoint, and needs permission to use it.
+    conditions_for: &rest_address
+      - ends: [azurerm_cognitive_account, azurerm_container_app, azurerm_container_group, azurerm_eventgrid_topic,
+               azurerm_eventhub, azurerm_key_vault, azurerm_linux_function_app, azurerm_linux_web_app,
+               azurerm_logic_app_workflow, azurerm_search_service, azurerm_static_web_app, azurerm_storage_account]
+        conditions:
+          - Only the address Azure gave the service works. For anything else, put API Management in front of it.
+    sources: &rest_pages
+      - url: https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sp-invoke-external-rest-endpoint-transact-sql
+        quote: "Only calls to endpoints for the following services are allowed:"
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sp-invoke-external-rest-endpoint-transact-sql
+        quote: If you want to invoke a REST service that isn't within the allowed list, you can use API Management to securely expose the desired service
+        checked: 2026-12-25
+
+  - mechanism: rest_endpoint_export
+    summary: SQL in the database sends rows to another Azure service over HTTPS.
+    to: [azurerm_eventhub, azurerm_linux_function_app]
+    # The page names these two only as examples. The rest are on its list, but it does not say they can take rows.
+    maybe_also:
+      - azurerm_api_management
+      - azurerm_cognitive_account
+      - azurerm_container_app
+      - azurerm_container_group
+      - azurerm_eventgrid_topic
+      - azurerm_key_vault
+      - azurerm_linux_web_app
+      - azurerm_logic_app_workflow
+      - azurerm_search_service
+      - azurerm_servicebus_queue
+      - azurerm_servicebus_topic
+      - azurerm_static_web_app
+      - azurerm_storage_account
+    covers_ends_because: The sentence names an Azure Function and an event hub.
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - Your SQL makes the call with sp_invoke_external_rest_endpoint, and needs permission to use it.
+      - Only the address Azure gave the service works. For anything else, put API Management in front of it.
+    sources:
+      - url: https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sp-invoke-external-rest-endpoint-transact-sql
+        quote: If you have to send a set of rows to a REST endpoint, for example to an Azure Function or to an event hub, it's recommended to batch the rows into a single JSON document
+        checked: 2026-12-25
+
+  - mechanism: rest_endpoint_response
+    summary: SQL in the database asks another Azure service for data over HTTPS.
+    from: *callable
+    maybe_also: *same_addresses
+    covers_ends_because: The page lists the services directly under the quoted words; the closed list below holds them word for word.
+    purpose: [request]
+    opened_by: target
+    sent_by: customer_code
+    conditions: *rest
+    conditions_for: *rest_address
+    sources: *rest_pages
+
+  - mechanism: change_event_streaming
+    summary: The database sends each changed row to Event Hubs.
+    to: [azurerm_eventhub, azurerm_fabric_capacity]
+    covers_ends_because: The quoted words name Event Hubs and Fabric Eventstream, which runs on Fabric.
+    purpose: [event]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Create a stream group in the database that names the tables and where the changes go. This feature is in preview.
+    sources:
+      - url: https://learn.microsoft.com/en-us/sql/relational-databases/track-changes/change-event-streaming/overview
+        quote: streams SQL data changes directly into Azure Event Hubs or Fabric Eventstream, which are high throughput data streaming services
+        checked: 2026-12-25
+
+  - mechanism: metric_alert
+    summary: Azure Monitor watches the database and calls the other service when a limit is passed.
+    to: [azurerm_eventhub, azurerm_linux_function_app, azurerm_logic_app_workflow]
+    maybe_also: ["accepts:https"]       # an alert can call any HTTPS address
+    covers_ends_because: The page lists an Azure Function, Event Hubs, a logic app and a webhook directly under the quoted words.
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an alert rule with an action group. It tells you about load, size or health, not about your data.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/azure-sql/database/alerts-create
+        quote: "You can configure many action types for an alert to perform when it triggers, including:"
+        checked: 2026-12-25
+
+  - mechanism: geo_replication
+    summary: A second database follows this one and can be read.
+    to: [azurerm_mssql_database]
+    covers_ends_because: The page is about Azure SQL Database, and both ends of a pair are one.
+    purpose: [replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create the copy with active geo-replication, or a failover group for several databases at once.
+      - The copy trails a little behind and cannot be written to.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/azure-sql/database/active-geo-replication-overview
+        quote: active geo-replication feature for Azure SQL Database, which lets you continuously replicate data from a primary database to a readable secondary database
+        checked: 2026-12-25
+
+  - mechanism: database_copy
+    summary: A new database is made from this one as it is at that moment.
+    to: [azurerm_mssql_database]
+    covers_ends_because: The page is about Azure SQL Database, and both ends of a copy are one.
+    purpose: [replication, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The copy is on its own from then on. Changes made later do not reach it.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/azure-sql/database/database-copy
+        quote: A database copy is a transactionally consistent snapshot of the source database at the point in time when the copy request is initiated.
+        checked: 2026-12-25
+
+  - mechanism: data_sync
+    summary: SQL Data Sync keeps chosen tables the same in both databases.
+    to: [azurerm_mssql_database]
+    from: [azurerm_mssql_database]
+    covers_ends_because: The page says every member can be a database in Azure SQL Database.
+    purpose: [replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - It retires on September 30, 2027, and only subscriptions that already used it can create new sync groups.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/azure-sql/database/sql-data-sync-data-sql-server-sql-database
+        quote: SQL Data Sync is a service built on Azure SQL Database that you can use to synchronize selected data bidirectionally across multiple databases, both on-premises and in the cloud.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/azure-sql/database/sql-data-sync-data-sql-server-sql-database
+        quote: As part of the retirement process, you can't create new sync groups in Azure subscriptions that didn't previously use SQL Data Sync.
+        checked: 2026-12-25
+
+  - mechanism: elastic_job
+    summary: A scheduled job runs SQL in many databases and can collect the results in one.
+    to: [azurerm_mssql_database]
+    from: [azurerm_mssql_database]
+    covers_ends_because: Every database a job uses, runs in or writes to is one in Azure SQL Database, as both quotes say.
+    purpose: [request, administration, log_or_export]
+    opened_by: service_side
+    sent_by: customer_code
+    conditions:
+      - Create an elastic job agent, with a database of its own to keep its jobs in.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/azure-sql/database/elastic-jobs-overview
+        quote: You can create and schedule elastic jobs that periodically run against one or many Azure SQL databases.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/azure-sql/database/elastic-jobs-overview
+        quote: Collect query results from a set of databases into a central table on an ongoing basis.
+        checked: 2026-12-25
+
+  - mechanism: elastic_query
+    summary: A query in one database reads tables in another.
+    to: [azurerm_mssql_database]
+    from: [azurerm_mssql_database]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: customer_code
+    conditions:
+      - Define the other database as an external data source. This feature is in preview, and only for Azure SQL Database.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/azure-sql/database/elastic-query-overview
+        quote: enables you to run a Transact-SQL (T-SQL) query that spans multiple databases in Azure SQL Database
+        checked: 2026-12-25
+
+  - mechanism: fabric_mirroring
+    summary: Microsoft Fabric keeps a copy of the database for analytics.
+    to: [azurerm_fabric_capacity]
+    purpose: [replication]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Set up a mirrored database in Fabric and let it reach your server.
+    sources:
+      - url: https://learn.microsoft.com/en-us/fabric/mirroring/azure-sql-database
+        quote: You can continuously replicate your existing Azure SQL Databases directly into Fabric's OneLake.
+        checked: 2026-12-25
+
+  - mechanism: synapse_link
+    summary: Synapse Link keeps a copy of chosen tables in Azure Synapse Analytics.
+    to: [azurerm_synapse_workspace]
+    maybe_also: []
+    purpose: [replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a link connection in the Synapse workspace. Microsoft now points to mirroring in Fabric instead.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/synapse-analytics/synapse-link/sql-synapse-link-overview
+        quote: With a seamless integration between operational stores including Azure SQL Database and SQL Server 2022 and Azure Synapse Analytics
+        checked: 2026-12-25
+
+  - mechanism: replication_subscriber
+    summary: The database receives changes from a publisher that runs SQL Server.
+    from: [azurerm_mssql_managed_instance, azurerm_linux_virtual_machine]
+    covers_ends_because: The first quote names a managed instance and the second an Azure virtual machine.
+    purpose: [replication]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Set up transactional or snapshot replication on the publisher, with this database as a push subscriber.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/azure-sql/database/replication-to-sql-database
+        quote: as the push subscriber in a one-way transactional or snapshot replication topology from SQL Server and Azure SQL Managed Instance
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/azure-sql/database/replication-to-sql-database
+        quote: The SQL Server instance acting as publisher and/or distributor can be an instance of SQL Server running on-premises, an Azure SQL Managed Instance, or an instance of SQL Server running on an Azure virtual machine in the cloud.
+        checked: 2026-12-25
+
+  - mechanism: stream_analytics_job
+    summary: An Azure Stream Analytics job reads the events and writes them to a table.
+    from: [azurerm_eventhub]
+    covers_ends_because: The quoted words name Event Hub as a source the page lets you select.
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a Stream Analytics job with the event hub as its input and this database as its output.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/azure-sql/database/stream-data-stream-analytics-integration
+        quote: you can select an events source (Event Hub/IoT Hub), view incoming real-time events, and select a table to store events
+        checked: 2026-12-25
+
+  - mechanism: bacpac_export
+    summary: The database is copied to a file in a storage account.
+    to: [azurerm_storage_account]
+    covers_ends_because: Azure Blob storage is a part of a storage account.
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The file is a copy of the data at one moment. It is not a backup and not kept up to date.
+      - It can be 200 GB at most.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/azure-sql/database/database-export
+        quote: A BACPAC file can be stored in Azure Blob storage or in local storage in an on-premises location and later imported back into Azure SQL Database
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/azure-sql/database/database-export
+        quote: If you're exporting to blob storage, the maximum size of a BACPAC file is 200 GB.
+        checked: 2026-12-25
+
+  - mechanism: bacpac_import
+    summary: A new database is filled from a file in a storage account.
+    from: [azurerm_storage_account]
+    covers_ends_because: Azure Blob storage is a part of a storage account.
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The file must be a BACPAC file in standard storage.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/azure-sql/database/database-import
+        quote: You can import the data from a BACPAC file stored in Azure Blob storage (standard storage only) or from local storage in an on-premises location.
+        checked: 2026-12-25
+
+  - mechanism: file_query
+    summary: SQL in the database reads files from a storage account.
+    from: [azurerm_storage_account]
+    covers_ends_because: Data Lake Storage and Blob Storage are both kinds of storage account.
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Define the storage account as an external data source, and let the database read it.
+      - BULK INSERT and OPENROWSET load CSV files. Querying Parquet and Delta files is in preview.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/azure-sql/database/data-virtualization-overview
+        quote: You can query this data in Azure Data Lake Storage Gen2 or Azure Blob Storage, and combine it with locally stored
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/azure-sql/database/features-comparison
+        quote: Yes, but just from Azure Blob storage as a source.
+        checked: 2026-12-25
+
+  - mechanism: audit_log
+    summary: The database writes an audit log of what happened in it.
+    to: ["group:diagnostic_destinations"]
+    covers_ends_because: The quoted sentence names a storage account, a Log Analytics workspace and Event Hubs.
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on auditing for the server or the database and choose where the log goes.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/azure-sql/database/auditing-overview
+        quote: Auditing for Azure SQL Database tracks database events and writes them to an audit log in your Azure storage account, Log Analytics workspace, or Event Hubs.
+        checked: 2026-12-25
+
+  - mechanism: diagnostic_telemetry
+    summary: The database sends its metrics and logs where a diagnostic setting says.
+    to: ["group:diagnostic_destinations"]
+    covers_ends_because: The quoted sentence names all three.
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a diagnostic setting on the database. These are records about the database, not its data.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/azure-sql/database/metrics-diagnostic-telemetry-logging-streaming-export-configure
+        quote: "Select a destination resource for the streaming diagnostics data: Archive to storage account, Stream to an event hub, or Send to Log Analytics."
+        checked: 2026-12-25
+
+  - mechanism: ledger_digests
+    summary: The database stores proof that its ledger tables were not changed.
+    to: [azurerm_storage_account]
+    covers_ends_because: Azure Blob Storage is a part of a storage account.
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on automatic digest storage for a database with ledger tables.
+    sources:
+      - url: https://learn.microsoft.com/en-us/sql/relational-databases/security/ledger/ledger-digest-management
+        quote: Ledger integrates with the immutable storage feature of Azure Blob Storage and Azure Confidential Ledger.
+        checked: 2026-12-25
+
+  - mechanism: event_session_file
+    summary: An extended events session writes what it recorded to a file.
+    to: [azurerm_storage_account]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an event session with a file target and let the database write to the container.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/azure-sql/database/xevent-code-event-file
+        quote: Create an Azure Storage account, or find an existing suitable account to use.
+        checked: 2026-12-25
+
+  - mechanism: vulnerability_scan_results
+    summary: A security scan of the database leaves its results in a storage account.
+    to: [azurerm_storage_account]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only with the classic configuration of vulnerability assessment. The express one needs no storage account.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/azure-sql/database/sql-database-vulnerability-assessment-storage
+        quote: The SQL Vulnerability Assessment service needs permission to the storage account to save baseline and scan results.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: Azure SQL uses a key in Key Vault to protect the key that encrypts the database.
+    to: [azurerm_key_vault, azurerm_key_vault_managed_hardware_security_module]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose a key of your own for the server, and let the server use the vault. Without access the database stops working.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/azure-sql/database/transparent-data-encryption-byok-overview
+        quote: You store the TDE protector in either Azure Key Vault or Azure Key Vault Managed HSM
+        checked: 2026-12-25
+
+# No stated_by: a request can also be a query across databases or the use of a key, so this list refuses nothing. It is
+# here so that a change on the page is noticed, because the survey below depends on it.
+closed_lists:
+  - mechanisms: [rest_endpoint_call, rest_endpoint_response]
+    summary: Microsoft lists every service that SQL in the database may call.
+    limits: [to, from]
+    count: 28
+    items:
+      - {text: Azure Functions, services: [azurerm_linux_function_app]}
+      - {text: Azure Apps Service, services: [azurerm_linux_web_app]}
+      - {text: Azure App Service Environment, no_identity: true}
+      - {text: Azure Static Web Apps, services: [azurerm_static_web_app]}
+      - {text: Azure Logic Apps, services: [azurerm_logic_app_workflow]}
+      - {text: Azure Event Hubs, services: [azurerm_eventhub, azurerm_servicebus_queue, azurerm_servicebus_topic]}
+      - {text: Azure Event Grid, services: [azurerm_eventgrid_topic]}
+      - {text: Azure AI Services, services: [azurerm_cognitive_account]}
+      - {text: Azure OpenAI, services: [azurerm_cognitive_account]}
+      - {text: PowerApps / Dataverse, no_identity: true}
+      - {text: Microsoft Dynamics, no_identity: true}
+      - {text: Azure Container Instances, services: [azurerm_container_group]}
+      - {text: Azure Container Apps, services: [azurerm_container_app]}
+      - {text: Power BI, no_identity: true}
+      - {text: Microsoft Graph, no_identity: true}
+      - {text: Analysis Services, no_identity: true}
+      - {text: IoT Central, no_identity: true}
+      - {text: API Management, services: [azurerm_api_management]}
+      - {text: Azure Blob Storage, services: [azurerm_storage_account]}
+      - {text: Azure Files, services: [azurerm_storage_account]}
+      - {text: Azure Queue Storage, services: [azurerm_storage_account]}
+      - {text: Azure Table Storage, services: [azurerm_storage_account]}
+      - {text: Azure Communication Services, no_identity: true}
+      - {text: Bing Search, no_identity: true}
+      - {text: Azure Key Vault, services: [azurerm_key_vault]}
+      - {text: Azure AI Search, services: [azurerm_search_service]}
+      - {text: Azure Maps, no_identity: true}
+      - {text: Azure AI Translator, no_identity: true}
+    fix: Put API Management in front of the other service, or a function between them.
+    sources:
+      - url: https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sp-invoke-external-rest-endpoint-transact-sql
+        quote: "Only calls to endpoints for the following services are allowed:"
+        checked: 2026-12-25
+
+outbound_survey:
+  checked: 2026-12-25
+  fix: Put a function, a Logic Apps workflow or an application between them that reads the database and calls the other service.
+  covers:
+    requests:
+      found: [rest_endpoint_call, elastic_query, elastic_job, encryption_key]
+      sources:
+        - url: https://learn.microsoft.com/en-us/azure/azure-sql/database/connectivity-architecture
+          quote: Azure SQL Database can connect to other Azure services and resources by initiating outbound connections through T-SQL commands and stored procedures.
+          checked: 2026-12-25
+        - url: https://learn.microsoft.com/en-us/azure/azure-sql/database/features-comparison
+          quote: The following table lists the major features of SQL Server and provides information about whether the feature is partially or fully supported in Azure SQL Database and Azure SQL Managed Instance
+          checked: 2026-12-25
+    logs:
+      found: [audit_log, diagnostic_telemetry, ledger_digests, event_session_file, vulnerability_scan_results]
+      sources:
+        - url: https://learn.microsoft.com/en-us/azure/azure-sql/database/monitoring-sql-database-azure-monitor
+          quote: Other locations such as Azure Storage, Azure Event Hubs, and certain Microsoft monitoring partners are also available.
+          checked: 2026-12-25
+    events:
+      found: [change_event_streaming, rest_endpoint_call]
+      sources:
+        - url: https://learn.microsoft.com/en-us/sql/relational-databases/track-changes/change-event-streaming/overview
+          quote: You can consume CES events from Azure Event Hubs or Fabric Eventstream.
+          checked: 2026-12-25
+        # Azure SQL is not on this list. Subscriptions and resource groups are, so Event Grid does hear when somebody
+        # creates, changes or deletes the database, but nothing about what is in it.
+        - url: https://learn.microsoft.com/en-us/azure/event-grid/system-topics
+          quote: The following Azure services support system topics.
+          checked: 2026-12-25
+    notifications:
+      found: [metric_alert]
+      sources:
+        - url: https://learn.microsoft.com/en-us/azure/azure-sql/database/alerts-create
+          quote: Alerts can send you an email or call a webhook when some metric (for example, database size or CPU usage) reaches the threshold.
+          checked: 2026-12-25
+    backup_export:
+      found: [bacpac_export, database_copy, rest_endpoint_export]
+      sources:
+        - url: https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sp-invoke-external-rest-endpoint-transact-sql
+          quote: If you have to send a set of rows to a REST endpoint, for example to an Azure Function or to an event hub, it's recommended to batch the rows into a single JSON document
+          checked: 2026-12-25
+        - url: https://learn.microsoft.com/en-us/azure/azure-sql/database/features-comparison
+          quote: No, only system-initiated automatic backups
+          checked: 2026-12-25
+    ml:
+      found: [rest_endpoint_call]
+      sources:
+        - url: https://learn.microsoft.com/en-us/azure/azure-sql/database/ai-artificial-intelligence-intelligent-applications
+          quote: You can access the models as REST endpoints, so you can easily use them from Azure SQL Database by using the sp_invoke_external_rest_endpoint system stored procedure
+          checked: 2026-12-25
+        - url: https://learn.microsoft.com/en-us/sql/t-sql/statements/create-external-model-transact-sql
+          quote: The URL domain must be one of those domains included in the allow list.
+          checked: 2026-12-25
+    replication:
+      found: [geo_replication, data_sync, fabric_mirroring, synapse_link]
+      sources:
+        - url: https://learn.microsoft.com/en-us/azure/azure-sql/database/features-comparison
+          quote: Yes, Transactional and snapshot replication subscriber only
+          checked: 2026-12-25
+
+inbound_survey:
+  checked: 2026-12-25
+  found: [rest_endpoint_response, elastic_query, elastic_job, data_sync, replication_subscriber, stream_analytics_job, bacpac_import, file_query]
+  sources:
+    - url: https://learn.microsoft.com/en-us/azure/azure-sql/database/features-comparison
+      quote: The following table lists the major features of SQL Server and provides information about whether the feature is partially or fully supported in Azure SQL Database and Azure SQL Managed Instance
+      checked: 2026-12-25
+    - url: https://learn.microsoft.com/en-us/azure/azure-sql/database/connectivity-architecture
+      quote: Azure SQL Database can connect to other Azure services and resources by initiating outbound connections through T-SQL commands and stored procedures.
+      checked: 2026-12-25

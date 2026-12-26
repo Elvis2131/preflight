@@ -43,6 +43,7 @@ these files are checked-in output, not a cache to trust blindly.
 | | Status |
 |---|---|
 | `aws.ir.json`, `aws-broken.ir.json` | **Present** — real IR, derived from the actual parser/mapping pipeline |
+| `workload.json` | `golden/workload.yaml` as JSON, for the canvas's own tests (it has no YAML reader): the workload form must carry it without losing a field |
 | `aws.findings.json`, `aws-broken.findings.json` | **Present** (PC-14/PC-17/PC-18/PC-28) — one zone-loss `FailureMode` per availability zone plus the compliance `Finding`s, derived from the real engines, not hand-written |
 
 PC-15's fixture criterion asked for IR **and** findings/simulations. Both halves now

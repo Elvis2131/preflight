@@ -22,8 +22,8 @@ func readmeExample(t *testing.T) fstest.MapFS {
 	for _, m := range regexp.MustCompile("(?s)```yaml\n# ([a-z_]+\\.yaml)\n(.*?)```").FindAllStringSubmatch(string(text), -1) {
 		out[m[1]] = &fstest.MapFile{Data: []byte(m[2])}
 	}
-	if len(out) != 4 {
-		t.Fatalf("found %d files in the worked example, want 4", len(out))
+	if len(out) != 6 {
+		t.Fatalf("found %d files in the worked example, want 6", len(out))
 	}
 	return out
 }
@@ -38,7 +38,7 @@ func TestReadmeExample(t *testing.T) {
 	for _, f := range files {
 		text += string(f.Data)
 	}
-	for _, field := range yamlFields(reflect.TypeFor[serviceFile](), reflect.TypeFor[directoryFile](), reflect.TypeFor[groupsFile]()) {
+	for _, field := range yamlFields(reflect.TypeFor[serviceFile](), reflect.TypeFor[directoryFile](), reflect.TypeFor[groupsFile](), reflect.TypeFor[addressesFile]()) {
 		if !regexp.MustCompile(`(?m)(^|[\s{,-])` + field + `:`).MatchString(text) {
 			t.Errorf("the worked example does not show %s", field)
 		}
@@ -46,6 +46,10 @@ func TestReadmeExample(t *testing.T) {
 
 	// The text around the example makes these promises.
 	cat := core.NewServiceCatalogue(data.Services)
+	worker, _ := cat.Service("example_worker")
+	if a := worker.Record.Address; a == nil || a.Port.Number != 443 || len(a.Names) != 2 || len(worker.Record.CallsFrom) != 2 || worker.Record.Connections[0].FromProvider == nil {
+		t.Errorf("example_worker: address %+v, calls from %+v", a, worker.Record.CallsFrom)
+	}
 	for _, c := range []struct {
 		from, fromDeployment, to, purpose string
 		want                              core.ConnectionVerdict
@@ -58,6 +62,8 @@ func TestReadmeExample(t *testing.T) {
 		{"example_database_serverless", "", "example_database", "log_or_export", core.ConnectionNotAssessable},
 		{"example_server", "", "example_database", "replication", core.ConnectionPossible},
 		{"example_database", "", "example_subnet", "", core.ConnectionNotTraffic},
+		{"example_database", "node_based", "example_store", "log_or_export", core.ConnectionPossible},
+		{"example_database", "node_based", "example_store", "", core.ConnectionNotAssessable}, // it has to be stated
 	} {
 		q := core.ConnectionQuestion{Source: core.ConnectionEnd{ServiceID: c.from}, Target: core.ConnectionEnd{ServiceID: c.to}, Edge: core.EdgeTypeRoutesTo, Purpose: c.purpose}
 		if c.fromDeployment != "" {
@@ -99,7 +105,7 @@ func yamlFields(types ...reflect.Type) []string {
 
 // Each case is one mistake an author can make, and the words the loader answers with.
 func TestLoadServices_RefusesMistakes(t *testing.T) {
-	const db, dir, groups, fw = "example_database.yaml", "_directory.yaml", "_groups.yaml", "example_firewall.yaml"
+	const db, dir, groups, fw, adr = "example_database.yaml", "_directory.yaml", "_groups.yaml", "example_firewall.yaml", "_addresses.yaml"
 	cases := []struct {
 		name, file, old, new, says string
 	}{
@@ -125,10 +131,19 @@ func TestLoadServices_RefusesMistakes(t *testing.T) {
 
 		{"unknown purpose", db, "purpose: [replication]\n    when: any", "purpose: [copying]\n    when: any", "purpose must be one of"},
 		{"no purpose", db, "purpose: [replication]\n    when: any", "when: any", "purpose is required"},
+		{"a purpose that both has and has not to be stated", db, "only_when_stated: [log_or_export] ", "purpose: [log_or_export]\n    only_when_stated: [log_or_export] ", "has both purpose and only_when_stated"},
+		{"no purpose that has to be stated", db, "    only_when_stated: [log_or_export]   # instead of purpose, never next to it\n", "", "purpose is required"},
+		{"unknown purpose that has to be stated", db, "only_when_stated: [log_or_export] ", "only_when_stated: [reports] ", "purpose must be one of"},
+		{"a purpose somebody states, for a list that does not cover it", db, "only_when_stated: [log_or_export] ", "only_when_stated: [event] ", "a design that says event does not state this mechanism: usage_report has that purpose too"},
 		{"unknown opener", db, "opened_by: target ", "opened_by: receiver ", "opened_by must be source, target or service_side"},
 		{"unknown sender", db, "sent_by: service                    #", "sent_by: me #", "sent_by must be customer_code or service"},
 		{"unknown traffic", db, "traffic: tcp ", "traffic: tpc ", "traffic must be one of"},
 		{"no conditions", db, "    conditions:\n      - Turn on the change stream.\n", "", "conditions is required"},
+		{"a condition that names one of several ends", db, "    conditions: []\n    conditions_for: ", "    conditions: [Give Example Cluster a role.]\n    conditions_for: ", "names example_cluster, and this connection has other ends too"},
+		{"a condition for an end that is not there", db, "- ends: [example_cluster] ", "- ends: [example_store] ", `conditions_for names "example_store", which this connection has neither in to nor in from`},
+		{"a condition for no end", db, "- ends: [example_cluster] ", "- ends: [] ", "conditions_for needs both ends and conditions"},
+		{"an end with no condition", db, "        conditions:\n          - Run the client in a container of the cluster.\n", "", "conditions_for needs both ends and conditions"},
+		{"a condition for every end, one by one", db, "- ends: [example_cluster] ", "- ends: [example_cluster, example_server] ", "for every end. Write it in conditions"},
 		{"no summary", db, "summary: The database loads files from a bucket.", "summary: ''", "summary must be a full sentence"},
 		{"no ends", db, "    from: [example_store]\n", "", "needs to or from"},
 		{"mechanism used twice", db, "mechanism: bulk_load", "mechanism: read_copy", "mechanism is used twice"},
@@ -156,6 +171,9 @@ func TestLoadServices_RefusesMistakes(t *testing.T) {
 		{"a refusal that does not refuse", db, "quote: Connections from Example Function are not supported.", "quote: Connections from Example Function are described elsewhere.", "no quote says no"},
 		{"a refusal of anything that accepts", db, "from: [example_function]", `from: ["accepts:https"]`, "a refusal names the services it is about"},
 		{"a refusal of what a connection above says", db, "to: [example_store]\n    purpose: [request]", "to: [example_store]\n    from: [example_store]\n    purpose: [request, log_or_export]", "connection bulk_load of example_database records example_store to example_database for the same purpose, so this is not a refusal"},
+		{"named callers only, without the reason", db, "    because: The fast protocol needs a driver that has to be installed first.   # required here; shown to users\n", "", "because must be a full sentence"},
+		{"named callers only, in the list for everybody", db, "  - traffic: tcp ", "  - because: The protocol needs a driver that has to be installed first.\n    traffic: tcp ", "because belongs in accepts_from_named_callers"},
+		{"named callers only, for administration", db, "  - traffic: udp\n", "  - traffic: management_api\n", "this list is about application traffic"},
 		{"a refusal of an unstated arrow without a sentence", db, "covers_unstated_because: Web calls are the only way a serverless database sends anything.", "covers_unstated_because: obvious", "covers_unstated_because must be a full sentence"},
 		{"a refusal without a fix", db, "    fix: Run the code on a server instead.                            # shown to users\n", "", "fix must be a full sentence"},
 
@@ -185,7 +203,24 @@ func TestLoadServices_RefusesMistakes(t *testing.T) {
 		{"settings that must match in a refusal", db, "to: [example_store]\n    purpose: [request]", "to: [{service: example_database, when: any, same: deployment}]\n    purpose: [request]", "same belongs to connections only"},
 		{"code as the sender", db, "from: [\"group:servers\"]", "from: [\"group:servers\", \"runs:customer_code\"]", "from cannot be runs:customer_code"},
 		{"a connection with an exception nobody wrote", db, "except: [no_web_calls_to_store] ", "except: [no_web_calls] ", `except names "no_web_calls"`},
+		{"an API nobody says how to reach", adr, "services:\n  - id: example_worker\n", "services:\n  - id: example_database\n", "is called only through its API"},
+		{"an address of a service that is not called there", adr, "services:\n  - id: example_worker\n", "services:\n  - id: example_database\n", "takes no data_api traffic"},
+		{"an address of a service nobody reviewed", adr, "services:\n  - id: example_worker\n", "services:\n  - id: example_store\n", "is not the id of a reviewed service"},
+		{"reviewed and not reviewed", adr, "not_reviewed: [] ", "not_reviewed: [{id: example_worker, because: Nobody worked out which address it has.}] ", "is also in services"},
+		{"an address without its page", adr, "        page: https://docs.example.test/network/addresses\n        endpoints: [route, address] ", "        endpoints: [route, address] ", `page "" is not on docs.example.test`},
+		{"an unknown kind of endpoint", adr, "endpoints: [route, address] ", "endpoints: [route, gateway] ", "endpoints must be route or address"},
+		{"an own name for an endpoint that is not there", adr, "endpoints: [route, address] ", "endpoints: [route] ", "own_name_only is about an address endpoint"},
+		{"a name for calls nobody wrote", adr, "only_for: [store_reader] ", "only_for: [store_writer] ", `only_for names "store_writer"`},
+		{"an address port the quote does not give", adr, "number: 443", "number: 444", "no quote contains the number 444"},
+		{"another name that is a name", adr, "other_names: [worker-admin] ", "other_names: [worker-files] ", `other_names repeats "worker-files"`},
+		{"another name twice", adr, "names: [worker-secure]", "names: [worker-admin]", `other_names repeats "worker-admin"`},
+		{"another name on no page", adr, "{page: https://docs.example.test/worker/private, names: [worker-secure]", "{names: [worker-secure]", `page "" is not on docs.example.test`},
+		{"an endpoint name on somebody else's page", adr, "endpoint_page: https://docs.example.test/worker/private", "endpoint_page: https://example.test/worker", `page "https://example.test/worker" is not on docs.example.test`},
+		{"code in an unknown place", adr, "place: provider_network ", "place: internet ", "place must be provider_network or own_subnets"},
+		{"code in two places at once", adr, `when: {vpc_attached: ["false"]}`, `when: {vpc_attached: ["true", "false"]}`, "two entries hold for the same settings"},
+		{"a call the provider does not make", adr, "mechanisms: [store_reader]\n", "mechanisms: [client_tools]\n", "is not a connection of this service that the service itself makes"},
 		{"an exception to a rule nobody wrote", db, "except: [no_example_functions]", "except: [no_example_functions, no_example_servers]", `except names "no_example_servers"`},
+		{"an exception to a rule that two files wrote", fw, "id: example_firewall\n", "id: example_firewall\nnot_supported:\n  - mechanism: no_example_functions\n    statement: The firewall does not call functions.\n    to: [example_function]\n    purpose: [request]\n    fix: Put a program between them.\n    sources:\n      - {url: https://docs.example.test/firewall/functions, quote: Requests to Example Function are not supported here., checked: 2026-01-15}\n", `"no_example_functions", which 2 files list as not_supported`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

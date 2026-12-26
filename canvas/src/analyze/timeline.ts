@@ -1,3 +1,4 @@
+import type { RiskAcceptance } from "../api";
 import type { AssessResponse, DeltaKind } from "./api";
 
 // timeline.ts is the ONE function permitted to turn a list of AssessResponse (one per
@@ -24,6 +25,8 @@ export interface TimelineCell {
   // Undefined for V1 (no prior version to diff against) or when this finding wasn't
   // touched at all in that version's delta.
   deltaKind?: DeltaKind;
+  // Who accepted this warning, when and why. Only there when the server says it was accepted.
+  accepted?: RiskAcceptance;
 }
 
 export interface TimelineRow {
@@ -39,7 +42,7 @@ export function buildTimeline(versions: AssessResponse[]): TimelineRow[] {
 
   return Array.from(findingIDs)
     .sort()
-    .map((findingID) => ({
+    .map((findingID): TimelineRow => ({
       findingID,
       cells: versions.map((v) => {
         const entry = v.scorecard.entries.find((e) => e.finding_id === findingID);
@@ -47,6 +50,7 @@ export function buildTimeline(versions: AssessResponse[]): TimelineRow[] {
         return {
           status: entry ? entry.status : null,
           deltaKind: deltaEntry?.kind,
+          accepted: entry?.accepted,
         };
       }),
     }));

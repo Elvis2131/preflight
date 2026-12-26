@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { open, check, done, loadTemplate } from "./lib.mjs";
+import { open, check, done, loadTemplate, tool } from "./lib.mjs";
 
 // PC-177 against the REAL stack: the exported repository is built from the same bundle the local
 // environment applies, then checked by the runner under OpenTofu AND Terraform, with tflint, and
@@ -12,13 +12,16 @@ const API = process.env.API_URL ?? "http://localhost:8099";
 const { page, close } = await open({ initScript: () => { crypto.randomUUID = () => "e2e-export-repo"; } });
 await loadTemplate(page, "local-orders-api");
 
-await page.getByTestId("open-export").click();
+await tool(page, "open-export");
 const dialog = page.getByTestId("export-dialog");
 check("the Export repo button opens the dialog", await dialog.isVisible());
 check("it says the code is what the local environment applies, with no credentials", (await dialog.innerText()).includes("No credentials are written into it"));
 await dialog.getByTestId("export-start").click();
 await dialog.getByTestId("export-state").waitFor();
-await page.waitForFunction(() => document.querySelector('[data-testid="export-state"]')?.getAttribute("data-status") !== "checking", null, { timeout: 900000 });
+check("it lists what the load balancer still needs", /listener.*target group/.test(await dialog.getByTestId("export-omitted").innerText()), await dialog.innerText());
+await dialog.getByTestId("export-ack-omitted").check();
+await dialog.getByTestId("export-continue").click();
+await page.waitForFunction(() => /^(ready|failed|needs_unverified)/.test(document.querySelector('[data-testid="export-state"]')?.getAttribute("data-status") ?? ""), null, { timeout: 900000 });
 const status = await dialog.getByTestId("export-state").getAttribute("data-status");
 if (status === "failed") console.log("EXPORT CHECK FAILED:\n" + (await dialog.innerText()));
 check("the repository passed its checks (or only checks that could not run remain)", ["ready", "needs_unverified_acknowledgement"].includes(status), status);
@@ -69,7 +72,7 @@ check("an address carrying credentials is refused before git runs", !withCreds.o
 // A design with parts the generator cannot emit: they are named, and need acknowledging first.
 await dialog.getByTestId("export-close").click();
 await loadTemplate(page, "three-tier-vpc");
-await page.getByTestId("open-export").click();
+await tool(page, "open-export");
 await page.getByTestId("export-start").click();
 await page.getByTestId("export-omitted").waitFor();
 check("parts that cannot be generated are listed", (await page.getByTestId("export-omitted").innerText()).includes("Not in the repository"));

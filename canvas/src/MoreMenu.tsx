@@ -1,0 +1,44 @@
+import { useEffect, useId, useRef, useState } from "react";
+
+export interface MoreAction {
+  testID: string;
+  label: string;
+  onSelect: () => void;
+  disabled?: boolean;
+  // For something that is shown or hidden.
+  on?: boolean;
+}
+
+// The tools that are not needed all the time. Arrow keys move, Escape closes and goes back to the button.
+export function MoreMenu({ actions }: { actions: MoreAction[] }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const id = useId();
+  const items = () => [...root.current?.querySelectorAll<HTMLButtonElement>("[role^=menuitem]") ?? []];
+  const move = (to: number) => { const all = items(); all.at(to % all.length)?.focus(); };
+
+  useEffect(() => {
+    if (!open) return;
+    items()[0]?.focus();
+    const outside = (e: PointerEvent) => { if (!root.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [open]);
+
+  return <div className="more-menu" ref={root} onBlur={(e) => { if (e.relatedTarget && !root.current?.contains(e.relatedTarget)) setOpen(false); }}
+    onKeyDown={(e) => {
+      if (!open) return;
+      const at = items().indexOf(document.activeElement as HTMLButtonElement);
+      const keys: Record<string, () => void> = { ArrowDown: () => move(at + 1), ArrowUp: () => move(at - 1), Home: () => move(0), End: () => move(-1), Escape: () => { setOpen(false); button.current?.focus(); } };
+      const act = keys[e.key];
+      if (act) { e.preventDefault(); act(); }
+    }}>
+    <button ref={button} data-testid="more-tools" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen((v) => !v)}>More <span aria-hidden>▾</span></button>
+    {open && <div role="menu" id={id} aria-label="More tools" className="more-menu-items">
+      {actions.map((a) => <button key={a.testID} data-testid={a.testID} tabIndex={-1} aria-disabled={a.disabled || undefined}
+        {...(a.on === undefined ? { role: "menuitem" } : { role: "menuitemcheckbox", "aria-checked": a.on })}
+        onClick={() => { if (a.disabled) return; setOpen(false); button.current?.focus(); a.onSelect(); }}>{a.label}{a.on && <span aria-hidden>✓</span>}</button>)}
+    </div>}
+  </div>;
+}

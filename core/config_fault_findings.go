@@ -32,18 +32,18 @@ import "strconv"
 // fragility matters is the architect's judgement, never a pass/fail here. It is
 // NotAssessable only when the journey does not flow today, or whether it does could not be
 // decided (a blast surface is undefined without a working baseline to measure against).
-func BuildConfigurationBlastSurfaceFindings(ir *IR, workload Workload) []Finding {
+func BuildConfigurationBlastSurfaceFindings(ir *IR, cat ServiceCatalogue, workload Workload) []Finding {
 	var findings []Finding
 	for _, j := range workload.Journeys {
-		findings = append(findings, configurationBlastSurfaceFinding(ir, j))
+		findings = append(findings, configurationBlastSurfaceFinding(ir, cat, j))
 	}
 	return findings
 }
 
-func configurationBlastSurfaceFinding(ir *IR, j DeclaredJourney) Finding {
+func configurationBlastSurfaceFinding(ir *IR, cat ServiceCatalogue, j DeclaredJourney) Finding {
 	prov := NewProvenance(KindDerived, "core/config_blast_surface:"+j.ID)
 
-	baseline := ComputeJourneyFlow(ir, j, nil)
+	baseline := ComputeJourneyFlow(ir, cat, j, nil)
 	notAssessable := false
 	var evidence []EvidenceRef
 	var value string
@@ -55,7 +55,7 @@ func configurationBlastSurfaceFinding(ir *IR, j DeclaredJourney) Finding {
 		}
 		evidence = []EvidenceRef{{Description: today + " (" + baseline.BlockedReason + "). Which single rule changes would break it can only be worked out for a journey that flows"}}
 	} else {
-		surface := ComputeConfigurationBlastSurface(ir, j, nil)
+		surface := ComputeConfigurationBlastSurface(ir, cat, j, nil)
 		capNote := ""
 		if surface.Capped {
 			capNote = " (search capped at " + strconv.Itoa(ConfigBlastSurfaceCap) + " candidate rules — more may exist)"

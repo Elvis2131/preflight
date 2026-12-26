@@ -11,6 +11,136 @@ stamped by `cmd/gen-contracts` — check that field against this file, not the o
 around, since a schema file is regenerated output, not hand-edited.
 
 
+## No schema change — 2026-12-25 (a reason starts with what its status says)
+
+`Reason`, `BlockedReason`, `baseline_reason` and `after_fault_reason` started with `Blocked at X: ` for every request that
+did not get through, also when the network had not stopped it. They now say what the status says: `Blocked at X: `,
+`No documented way to X: `, `Not supported: ` or `Couldn't check X: ` (before: `Could not be checked at X: `). A trace, the
+test of a design, a simulation, the findings and the report all use the same line.
+
+A connection that can work in several ways is `could_not_check` at step `connection_opener` when they get different answers
+and stating a purpose would settle it. When the ways share a purpose, the step is now `connection_ways` and the reason tells
+them apart by what they do; when only one of them could not be checked, the answer is that one's step and reason.
+
+The answer of `POST /sessions/{id}/test` is not one of the frozen schemas. A port nobody states now also carries
+`missing_settings`, the settings its default depends on (for example the engine of a database), with the end they belong to.
+
+**Migration**: none. No reason text is part of the contract: read the fields, show the text.
+
+## canvas.schema.json 1.12.0 — 2026-12-25 (a drawn VPC states its DNS settings)
+
+**The shape does not change: one existing field accepts two more keys.** On a VPC (`service_id` `aws_vpc`),
+`CanvasNode.service_settings` may state `enable_dns_hostnames` and `enable_dns_support` (`true` or `false`), under the
+names Terraform has for them. `GET /catalog/services` lists both with their labels, and the Terraform export writes them as
+arguments. The description also says that `vpc_attached` is read for an OpenSearch domain, not only for a function.
+
+**Results change.** A call whose only way out is an interface endpoint used to be `open` with a note when the VPC said
+nothing about these two. It is now `could_not_check` and names them. A gateway endpoint or a NAT gateway still gives `open`.
+
+**Migration**: a 1.11.0 document needs no change. The two may still be in `sizing` or `capability`, where they were read or
+exported before; a value in `service_settings` wins over one in `capability`.
+
+## canvas.schema.json 1.11.0 — 2026-12-25 (private endpoints; calls to a provider's service are checked)
+
+**Additive change to `canvas.schema.json` only: one existing field accepts more keys.** On a private endpoint
+(`service_id` `aws_vpc_endpoint`), `CanvasNode.service_settings` may state `service_name` (the service it is for, such as
+`dynamodb`), `vpc_endpoint_type` (`Gateway` or `Interface`) and `private_dns_enabled` (`true` or `false`). `GET
+/catalog/services` lists them with their values. The route tables of a gateway endpoint are `depends_on` edges to them;
+the subnets and security groups of an interface endpoint are the edges any component has.
+
+**`report.schema.json` stays 1.14.0**, but a plain-string field has new values: a hop's `Step` can now also be
+`private_endpoint` or `endpoint_policy`.
+
+**Results change (ADR-012).** A hop to a service that is called at an address the provider runs (a queue, a table, a
+bucket) used to be `could_not_check` at `provider_api`, whatever the design said. It is now `open` or `blocked` from the
+caller's way out: the provider's own network, a NAT or internet gateway, or a private endpoint. A journey can now read
+`blocked` where it read "could not be checked". The step `provider_api` can be an allow.
+
+**Migration**: none for a 1.10.0 document. Without these settings, a drawn private endpoint leaves the calls it might take
+as "could not be checked", unless they get through in another way.
+
+## canvas.schema.json 1.10.0 — 2026-12-25 (service settings: how Kafka clients sign in, and the engine of a cache or a broker)
+
+**The shape does not change: `CanvasNode.service_settings` was always string to string.** Its description now names
+every key in use:
+
+- `client_authentication` (new): how the callers in the design sign in to a Kafka cluster, `iam`, `scram`, `tls` or
+  `plaintext`. It decides the documented default port.
+- `engine` is now read for a cache too (`valkey`, `redis` or `memcached`), as it already was for a database and a
+  message broker.
+
+**Results change.** A cache whose `engine` is not stated no longer gets 6379 as its assumed port, because Memcached
+uses another. The answer then names the engine as what decides it. In `ir.schema.json` (no change of shape) a Terraform
+`aws_elasticache_replication_group` now also has the setting `engine`: as written, or `redis`, tagged `assumed`, when
+it is left out.
+
+**Migration**: a 1.9.0 document needs no change.
+
+## workload.schema.json 1.8.0 — 2026-12-25 (a journey's criticality may be left out)
+
+**Change to `workload.schema.json` only: one field relaxed.** `journeys[].criticality` is optional. No check has ever
+read it, and requiring it made people write down a value they had not decided before their traffic could be checked.
+The workload's own `criticality`, which impact is worked out from, is unchanged.
+
+**Migration**: a document written against 1.7.0 needs no change. A reader must accept a journey without the field.
+Results do not change.
+
+## report.schema.json 1.14.0 — 2026-12-25 (each hop answers two questions: does the connection make sense, and is the network open)
+
+**Additive change to `report.schema.json` only.** Each hop in `traffic.flows[].Hops` gains:
+
+- `Connection` (optional): the full answer to "can these two services connect at all" (ADR-009). `verdict` is
+  `possible`, `no_documented_path`, `not_supported`, `not_assessable` or `not_traffic`, with the reason, the provider's
+  own words (`evidence`), who opens the connection, the settings that would settle it and documented default ports.
+  Absent when the internet, or a component the design does not have, is at one end. A port in `ports` (`number`,
+  `protocol`, its source) is an offer tagged `assumed`; nothing in the report rests on it.
+- `ConnectionFrom` and `ConnectionTo` (optional): the two services `Connection` is about, when the hop goes through a
+  part of the network such as a gateway. The service before that part is judged with the one after it, as in the findings.
+- `Network`: `open`, `blocked`, `could_not_check` or `not_reached`. What the routes, network ACLs, security groups and
+  permissions say, whatever `Connection` says.
+- `NetworkReason`: why, in words.
+
+`Step` can now also be `connection_documented`, `protocol_accepted`, `provider_api`, `provider_delivery`,
+`connection_opener`, `name_lookup` or `port`.
+
+**Results change.** Results now read `Node.service` and `Edge.purpose`, which until now were only recorded
+(ir.schema.json 1.5.0). `Allowed` needs both answers and a protocol the destination takes. A journey that flowed before
+can stop where two services do not connect, or read "could not be checked" where nobody has reviewed one of them. The
+traffic is checked from the side that opens the connection, which is not always the side the arrow starts at.
+
+A journey that ends at a DNS record read as one that flows, with no hop. It now has a hop that could not be checked: a
+name is only looked up there, and nothing says that the traffic arrives anywhere.
+
+**Fixed**: `Hops` is always a list. A journey with no hop gave `null`, which this schema never allowed.
+
+**Migration**: a 1.13.0 reader must accept the new fields. To tell "blocked" from "makes no sense", read
+`Connection.verdict` before `Reason`. A report made before this has no `Network`; do not read that as open.
+
+## finding.schema.json 1.3.0 and report.schema.json 1.13.0 — 2026-12-25 (findings about connections; citations; accepted warnings)
+
+**Additive change to both schemas.**
+
+- `EvidenceRef.url`, `quote` and `checked` (optional, all three together): the provider page a piece of evidence cites,
+  the provider's own words on it, and the day somebody last read them there.
+- `report.failure_modes.accepted_risks` (optional): the findings a person accepted, each with `accepted_by`, `reason`,
+  `accepted_at`, an optional `expires_at`, and `status`, the warning it still is. The findings themselves do not change.
+- `DeltaEntry.reason` may now also be there when `kind` is not `not_assessable`. It says what became of a connection.
+
+New values, in fields that were always plain strings:
+
+- A finding's outcome may be `no_documented_path`: a connection for which nobody has found the provider documenting a
+  way (ADR-009). It is a warning, ranked between `unsatisfied` and `partial`. A scorecard entry for one a person
+  accepted reads `accepted`, which is never a pass. `executive_summary.scorecard_status_counts` counts both on their own.
+- Every design with two or more services now has one finding `finding.connections.summary`, and one
+  `finding.connection.<id>` for each connection with a problem. `<id>` is the arrow's ID, `from->to` for a hop of a
+  journey, or the resource that states the connection. When a design uses one ID for two arrows, the second gets `#2`.
+
+These findings are the first results that read `Node.service` and `Edge.purpose` (`ir.schema.json` 1.5.0).
+
+**Migration**: a 1.2.0 finding or a 1.12.0 report needs no change. A reader that treats an outcome it does not know as a
+pass must be fixed: `no_documented_path` and `accepted` are not passes. In the first assessment after a version saved
+before this change, the delta reads `not_assessable` for the new findings, because the older version never looked.
+
 ## canvas.schema.json 1.9.0 — 2026-12-25 (any service can be named; service settings; a purpose for a connection)
 
 **Additive change to `canvas.schema.json` only: one field accepts more, two optional fields are new.**

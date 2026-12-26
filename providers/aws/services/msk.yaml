@@ -12,19 +12,83 @@ runs_customer_code:
       quote: Amazon Managed Streaming for Apache Kafka (Amazon MSK) is a fully managed service that enables you to build and run applications that use Apache Kafka to process streaming data.
       checked: 2026-12-25
 
+# A cluster can take more than one kind of sign-in, each on its own port. The setting is the one the callers in the
+# design use, so it says nothing about what else the cluster allows: every connection below holds for any of them.
+# Preflight has no resource mapping for aws_msk_cluster, so a Terraform file cannot state it yet. A canvas can.
+settings:
+  - key: client_authentication
+    label: client sign-in
+    terraform_attribute: client_authentication
+    values:
+      - {value: iam, label: IAM access control}
+      - {value: scram, label: user name and password (SASL/SCRAM)}
+      - {value: tls, label: TLS}
+      - {value: plaintext, label: plaintext without sign-in}
+    sources:
+      - url: https://docs.aws.amazon.com/msk/latest/developerguide/kafka_apis_iam.html
+        quote: You can use IAM to authenticate clients and to allow or deny Apache Kafka actions. Alternatively, you can use TLS or SASL/SCRAM to authenticate clients
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/msk/latest/developerguide/msk-update-security.html
+        quote: "one listener for clients to connect using mTLS authentication with TLS Encryption, and another for clients to connect without authentication or encryption (plaintext)."
+        checked: 2026-12-25
+
 accepts:
   - traffic: tcp
+    when: {client_authentication: [iam]}
     conditions:
-      - "The cluster's security group must let the caller in on the Kafka port, which depends on how the caller signs in: 9092, 9094, 9096 or 9098 inside AWS."
-      - A caller outside the VPC of the cluster needs peering, private connectivity or public access.
-    sources:
+      - &let_caller_in The cluster's security group must let the caller in on the Kafka port.
+      - &same_network A caller outside the VPC of the cluster needs peering, private connectivity or public access.
+      - With public access the port is 9198.
+    default_port:
+      number: 9098
+      sources:
+        - url: https://docs.aws.amazon.com/msk/latest/developerguide/port-info.html
+          quote: To communicate with brokers in a cluster that is set up to use IAM access control, use port 9098 for access from within AWS and port 9198 for public access.
+          checked: 2026-12-25
+    sources: &from_the_same_vpc
       - url: https://docs.aws.amazon.com/msk/latest/developerguide/client-access.html
         quote: By default, clients can access an MSK Provisioned cluster only if they're in the same VPC as the cluster.
         checked: 2026-12-25
-      - url: https://docs.aws.amazon.com/msk/latest/developerguide/port-info.html
-        quote: To communicate with brokers in a cluster that is set up to use IAM access control, use port 9098 for access from within AWS and port 9198 for public access.
-        checked: 2026-12-25
+  - traffic: tcp
+    when: {client_authentication: [scram]}
+    conditions:
+      - *let_caller_in
+      - *same_network
+      - With public access the port is 9196.
+    default_port:
+      number: 9096
+      sources:
+        - url: https://docs.aws.amazon.com/msk/latest/developerguide/port-info.html
+          quote: To communicate with brokers with SASL/SCRAM, use port 9096 for access from within AWS and port 9196 for public access.
+          checked: 2026-12-25
+    sources: *from_the_same_vpc
+  - traffic: tcp
+    when: {client_authentication: [tls]}
+    conditions:
+      - *let_caller_in
+      - *same_network
+      - With public access the port is 9194.
+    default_port:
+      number: 9094
+      sources:
+        - url: https://docs.aws.amazon.com/msk/latest/developerguide/port-info.html
+          quote: To communicate with brokers with TLS encryption, use port 9094 for access from within AWS and port 9194 for public access.
+          checked: 2026-12-25
+    sources: *from_the_same_vpc
+  - traffic: tcp
+    when: {client_authentication: [plaintext]}
+    conditions:
+      - *let_caller_in
+      - *same_network
+    default_port:
+      number: 9092
+      sources:
+        - url: https://docs.aws.amazon.com/msk/latest/developerguide/port-info.html
+          quote: To communicate with brokers in plaintext, use port 9092.
+          checked: 2026-12-25
+    sources: *from_the_same_vpc
   - traffic: management_api
+    when: any
     conditions: []
     sources:
       - url: https://docs.aws.amazon.com/msk/1.0/apireference/clusters.html
@@ -32,11 +96,26 @@ accepts:
         checked: 2026-12-25
 
 connections:
+  - mechanism: custom_domain_front
+    summary: A Network Load Balancer in front of the cluster gives the brokers names of your own.
+    from: [{service: aws_lb, when: {load_balancer_type: [network]}}]
+    purpose: [request, event]
+    when: any
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - Set custom.advertised.listeners in the cluster's configuration, matching the names and ports of the load balancer.
+    sources:
+      - url: https://docs.aws.amazon.com/msk/latest/developerguide/custom-domain-setup.html
+        quote: For a three-broker IAM cluster fronted by a Network Load Balancer with ports 9001–9003, put the property in a file.
+        checked: 2026-12-25
+
   - mechanism: kafka_consumer
     summary: A program you run reads messages from a topic.
     to: ["runs:customer_code"]
     covers_ends_because: The quote is about the client machines that run your producers and consumers.
     purpose: [request, event]
+    when: any
     opened_by: target
     sent_by: service
     conditions:
@@ -50,6 +129,7 @@ connections:
     summary: The cluster delivers a topic to a bucket every few minutes, as objects or as an Iceberg table.
     to: [aws_s3_bucket]
     purpose: [event, log_or_export, replication]
+    when: any
     opened_by: source
     sent_by: service
     conditions:
@@ -70,10 +150,12 @@ connections:
     summary: Delivery to an Iceberg table reads the record schema from Glue.
     to: [aws_glue_job]
     covers_ends_because: The schema registry is part of AWS Glue.
-    purpose: [request]
+    only_when_stated: [request]
+    when: any
     opened_by: source
     sent_by: service
     conditions:
+      - This only looks up a schema. The records do not go to Glue.
       - Only delivery to an Iceberg table does this.
     sources:
       - url: https://docs.aws.amazon.com/msk/latest/developerguide/msk-data-delivery-iceberg.html
@@ -85,6 +167,7 @@ connections:
     to: [aws_cloudwatch_event_bus, aws_s3_bucket]
     maybe_also: ["accepts:data_api", "accepts:https", "accepts:tcp"]
     purpose: [event, log_or_export, replication]
+    when: any
     opened_by: source
     sent_by: service
     conditions:
@@ -101,12 +184,78 @@ connections:
         quote: This connector lets you send events from your MSK cluster to EventBridge event buses.
         checked: 2026-12-25
 
+  - mechanism: pipe_to_target
+    summary: An EventBridge pipe reads the topic and passes each record to the target.
+    to:
+      - aws_api_gateway_rest_api
+      - aws_batch_job_definition
+      - aws_ecs_service
+      - aws_ecs_task_definition
+      - aws_kinesis_firehose_delivery_stream
+      - aws_kinesis_stream
+      - aws_redshift_cluster
+      - "aws_service:sagemaker-ai"
+      - aws_sfn_state_machine
+      - aws_sns_topic
+      - aws_sqs_queue
+    covers_ends_because: The first page lists these targets directly under the quoted words.
+    only_when_stated: [request, event, log_or_export]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an EventBridge pipe with the topic as its source and the other service as its target.
+      - A cluster in private subnets needs a NAT gateway or VPC endpoints for the pipe.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The pipe starts a separate task. It does not reach a service that is already running.
+      - ends: [aws_sns_topic]
+        conditions:
+          - The topic must be a standard one, not FIFO.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-target.html
+        quote: You can configure the following targets when setting up a pipe in EventBridge
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-msk.html
+        quote: You can use EventBridge Pipes to receive records from an Amazon Managed Streaming for Apache Kafka (Amazon MSK) topic
+        checked: 2026-12-25
+
+  - mechanism: pipe_to_web_address
+    summary: An EventBridge pipe reads the topic and sends each record to a web address you choose.
+    to:
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - "group:load_balancer_targets"
+    maybe_also: ["accepts:https", "runs:customer_code"]
+    covers_ends_because: A program on a server or in a container can answer at a web address. The third quote names an application behind a load balancer.
+    only_when_stated: [request, event]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an EventBridge pipe with the topic as its source and an API destination as its target.
+      - The address must use HTTPS, with a certificate that is publicly trusted, and answer within 5 seconds.
+      - A private address needs a VPC Lattice resource configuration.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-msk.html
+        quote: You can use EventBridge Pipes to receive records from an Amazon Managed Streaming for Apache Kafka (Amazon MSK) topic
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-api-destinations.html
+        quote: EventBridge API destinations are HTTPS endpoints. You can invoke one as the target of an event bus rule or pipe
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html
+        quote: you can create a connection to access an HTTPS-based application behind an Amazon Elastic Load Balancer
+        checked: 2026-12-25
+
   - mechanism: source_connector
     summary: MSK Connect runs a connector that copies data from another system to a topic.
     from: [{service: aws_rds_cluster, when: {engine: [aurora-mysql]}}]
     maybe_also: ["accepts:data_api", "accepts:tcp", aws_s3_bucket]
     covers_ends_because: The second quote is about an Aurora MySQL cluster.
     purpose: [event, log_or_export, replication]
+    when: any
     opened_by: target
     sent_by: service
     conditions:
@@ -122,9 +271,10 @@ connections:
 
   - mechanism: cluster_replication
     summary: MSK Replicator copies topics from one cluster to another.
-    to: [aws_msk_cluster]
+    to: [{service: aws_msk_cluster, when: any, same: none}]
     covers_ends_because: Both ends are MSK clusters.
     purpose: [replication]
+    when: any
     opened_by: service_side
     sent_by: service
     conditions:
@@ -138,6 +288,7 @@ connections:
     summary: Redshift loads messages from a topic as they arrive.
     to: [aws_redshift_cluster]
     purpose: [event, log_or_export, replication]
+    when: any
     opened_by: target
     sent_by: service
     conditions:
@@ -151,6 +302,7 @@ connections:
     summary: Athena runs SQL queries on a topic.
     to: ["aws_service:athena"]
     purpose: [request]
+    when: any
     opened_by: target
     sent_by: service
     conditions:
@@ -165,6 +317,7 @@ connections:
     to: [aws_kinesisanalyticsv2_application]
     covers_ends_because: The page is the Managed Service for Apache Flink guide, so the application is one of its own.
     purpose: [event, request]
+    when: any
     opened_by: target
     sent_by: service
     conditions:
@@ -180,6 +333,7 @@ connections:
     maybe_also: []
     covers_ends_because: The page is the Glue guide, so the jobs are Glue jobs.
     purpose: [event]
+    when: any
     opened_by: target
     sent_by: service
     conditions:
@@ -193,6 +347,7 @@ connections:
     summary: The cluster writes its broker logs to the places you choose.
     to: [aws_kinesis_firehose_delivery_stream, aws_s3_bucket, "aws_service:cloudwatch"]
     purpose: [log_or_export]
+    when: any
     opened_by: service_side
     sent_by: service
     conditions:
@@ -206,6 +361,7 @@ connections:
     summary: MSK sends metrics about the brokers to CloudWatch.
     to: ["aws_service:cloudwatch"]
     purpose: [log_or_export]
+    when: any
     opened_by: service_side
     sent_by: service
     conditions: []
@@ -218,6 +374,7 @@ connections:
     summary: Prometheus reads metrics from the brokers.
     to: ["aws_service:managed-service-for-prometheus"]
     purpose: [log_or_export]
+    when: any
     opened_by: target
     sent_by: service
     conditions:
@@ -231,6 +388,7 @@ connections:
     summary: MSK warns you on the default event bus when a broker is running out of storage.
     to: [aws_cloudwatch_event_bus, "aws_service:health"]
     purpose: [event]
+    when: any
     opened_by: service_side
     sent_by: service
     conditions:
@@ -244,6 +402,7 @@ connections:
     summary: Usernames and passwords for the cluster are kept in secrets.
     to: [aws_secretsmanager_secret]
     purpose: [request]
+    when: any
     opened_by: service_side
     sent_by: service
     conditions:
@@ -258,6 +417,7 @@ connections:
     to: [aws_acmpca_certificate_authority]
     covers_ends_because: AWS Private CA is the short name of AWS Private Certificate Authority.
     purpose: [request]
+    when: any
     opened_by: service_side
     sent_by: service
     conditions:
@@ -271,6 +431,7 @@ connections:
     summary: MSK uses a KMS key to encrypt the data on its brokers.
     to: [aws_kms_key]
     purpose: [request]
+    when: any
     opened_by: service_side
     sent_by: service
     conditions:
@@ -284,6 +445,7 @@ connections:
     summary: CloudTrail records the calls made to MSK.
     to: ["aws_service:cloudtrail"]
     purpose: [log_or_export]
+    when: any
     opened_by: service_side
     sent_by: service
     conditions: []

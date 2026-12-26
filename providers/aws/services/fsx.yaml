@@ -62,8 +62,13 @@ connections:
     sent_by: customer_code
     conditions:
       - The security group of the file system must let the caller in.
-      - A Lambda function needs an ONTAP volume with an S3 access point, or code that speaks SMB.
-      - ECS tasks on Fargate cannot mount FSx for Lustre.
+    conditions_for:
+      - ends: [aws_lambda_function]
+        conditions:
+          - The function needs an ONTAP volume with an S3 access point, or code that speaks SMB.
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - Tasks on Fargate cannot mount FSx for Lustre.
     sources:
       - url: https://docs.aws.amazon.com/fsx/latest/LustreGuide/what-is.html
         quote: Amazon FSx for Lustre file systems are accessible from compute workloads running on Amazon Elastic Compute Cloud (Amazon EC2) instances, on Amazon Elastic Container Service (Amazon ECS) Docker containers, and containers running on Amazon Elastic Kubernetes Service (Amazon EKS).
@@ -103,8 +108,13 @@ connections:
     sent_by: customer_code
     conditions:
       - The security group of the file system must let the caller in.
-      - A Lambda function needs an ONTAP volume with an S3 access point, or code that speaks SMB.
-      - ECS tasks on Fargate cannot mount FSx for Lustre.
+    conditions_for:
+      - ends: [aws_lambda_function]
+        conditions:
+          - The function needs an ONTAP volume with an S3 access point, or code that speaks SMB.
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - Tasks on Fargate cannot mount FSx for Lustre.
     sources:
       - url: https://docs.aws.amazon.com/fsx/latest/LustreGuide/what-is.html
         quote: Amazon FSx for Lustre file systems are accessible from compute workloads running on Amazon Elastic Compute Cloud (Amazon EC2) instances, on Amazon Elastic Container Service (Amazon ECS) Docker containers, and containers running on Amazon Elastic Kubernetes Service (Amazon EKS).
@@ -174,7 +184,7 @@ connections:
   - mechanism: exported_to_bucket
     summary: FSx for Lustre copies changed files to the linked bucket.
     to: [aws_s3_bucket]
-    purpose: [log_or_export]
+    purpose: [log_or_export, replication]
     opened_by: service_side
     sent_by: service
     conditions:
@@ -187,7 +197,7 @@ connections:
   - mechanism: imported_from_bucket
     summary: FSx for Lustre shows the objects in the linked bucket as files.
     from: [aws_s3_bucket]
-    purpose: [log_or_export]
+    purpose: [log_or_export, replication]
     opened_by: target
     sent_by: service
     conditions:
@@ -287,11 +297,12 @@ connections:
   - mechanism: aws_backup
     summary: AWS Backup takes and keeps backups of the file system.
     to: [aws_service:backup]
-    purpose: [log_or_export]
+    purpose: [log_or_export, replication]
     opened_by: service_side
     sent_by: service
     conditions:
       - Add the file system to a backup plan.
+      - This is a copy of the data at one moment. It is not kept up to date.
     sources:
       - url: https://docs.aws.amazon.com/fsx/latest/WindowsGuide/using-backups.html
         quote: You can also use AWS Backup as part of a centralized backup solution for your AWS resources.

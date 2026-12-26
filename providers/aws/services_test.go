@@ -1,19 +1,14 @@
 package aws
 
 import (
-	"fmt"
 	"os"
-	"reflect"
 	"regexp"
-	"runtime"
-	"slices"
 	"strings"
-	"sync"
 	"testing"
-	"time"
 
 	"preflight/core"
 	"preflight/providers"
+	"preflight/providers/internal/servicetest"
 )
 
 func loadServices(t *testing.T) providers.ServiceData {
@@ -55,130 +50,27 @@ func TestServiceDirectory_CoversThePalette(t *testing.T) {
 	}
 }
 
-func TestServiceCitations_AreNotFromTheFuture(t *testing.T) {
-	today := time.Now().UTC().AddDate(0, 0, 1).Format(time.DateOnly) // a day of slack for time zones
-	for _, c := range loadServices(t).Citations {
-		if c.Checked > today {
-			t.Errorf("%s: %s: checked %s", c.File, c.Fact, c.Checked)
-		}
-	}
+// cloud is these records for the checks every cloud shares.
+func cloud(t *testing.T) servicetest.Cloud {
+	t.Helper()
+	return servicetest.Cloud{Data: loadServices(t), Docs: "https://docs.aws.amazon.com/"}
 }
 
-var trafficEdges = []core.EdgeType{core.EdgeTypeRoutesTo, core.EdgeTypeReadsWrites, core.EdgeTypeAuthenticatesVia, core.EdgeTypeReplicatesTo}
-var everyEdge = append([]core.EdgeType{core.EdgeTypeDependsOn, core.EdgeTypeContainedIn}, trafficEdges...)
-var everyPurpose = append([]string{""}, core.ConnectionUses()...)
-
-// answerProblem says what an answer lacks, or "".
-func answerProblem(c core.ConnectionCheck) string {
-	switch c.Verdict {
-	case core.ConnectionNoDocumentedPath, core.ConnectionNotSupported:
-		if c.Fix == "" || c.Checked == "" || len(c.Evidence) == 0 {
-			return "a warning or refusal without a fix, a date or a source"
-		}
-	case core.ConnectionPossible:
-		if len(c.Ways) == 0 || len(c.Evidence) == 0 {
-			return "a possible answer without a documented way"
-		}
-	case core.ConnectionNotAssessable, core.ConnectionNotTraffic:
-	default:
-		return fmt.Sprintf("unknown verdict %q", c.Verdict)
-	}
-	for _, e := range c.Evidence {
-		if !strings.HasPrefix(e.URL, "https://docs.aws.amazon.com/") || e.Quote == "" || e.Checked == "" {
-			return "evidence without a url, quote or date"
-		}
-	}
-	if c.Reason == "" || c.Provenance.Kind != core.KindDerived {
-		return "no reason or no provenance"
-	}
-	return ""
+func TestServiceCitations_AreNotFromTheFuture(t *testing.T) {
+	servicetest.CitationsAreNotFromTheFuture(t, cloud(t))
 }
 
 func TestCheckConnection_EveryPairHasOneCompleteAnswer(t *testing.T) {
-	cat := core.NewServiceCatalogue(loadServices(t).Services)
-	ids := cat.IDs()
-	inParallel(len(ids), func(i int) {
-		for _, to := range ids {
-			for _, edge := range everyEdge {
-				for _, purpose := range everyPurpose {
-					q := core.ConnectionQuestion{Source: core.ConnectionEnd{ServiceID: ids[i]}, Target: core.ConnectionEnd{ServiceID: to}, Edge: edge, Purpose: purpose}
-					if problem := answerProblem(core.CheckConnection(cat, q)); problem != "" {
-						t.Errorf("%s -> %s %s %q: %s", ids[i], to, edge, purpose, problem)
-					}
-				}
-			}
-		}
-	})
-}
-
-func inParallel(n int, do func(i int)) {
-	next := make(chan int)
-	var wg sync.WaitGroup
-	for range runtime.GOMAXPROCS(0) {
-		wg.Go(func() {
-			for i := range next {
-				do(i)
-			}
-		})
-	}
-	for i := range n {
-		next <- i
-	}
-	close(next)
-	wg.Wait()
-}
-
-// reviewed lists one identity per record, with every combination of its settings including "not stated".
-func reviewed(cat core.ServiceCatalogue) []core.ConnectionEnd {
-	var ends []core.ConnectionEnd
-	for _, id := range cat.IDs() {
-		s, _ := cat.Service(id)
-		if s.Record == nil {
-			continue
-		}
-		combos := []map[string]string{{}}
-		for _, setting := range s.Record.Settings {
-			for _, c := range slices.Clone(combos) {
-				for _, v := range setting.Values {
-					with := map[string]string{setting.Key: v.Value}
-					for k, other := range c {
-						with[k] = other
-					}
-					combos = append(combos, with)
-				}
-			}
-		}
-		for _, c := range combos {
-			ends = append(ends, core.ConnectionEnd{ServiceID: id, Settings: c})
-		}
-	}
-	return ends
+	servicetest.EveryPairHasOneCompleteAnswer(t, cloud(t))
 }
 
 func TestCheckConnection_EverySettingHasOneCompleteAnswer(t *testing.T) {
-	cat := core.NewServiceCatalogue(loadServices(t).Services)
-	ends := reviewed(cat)
-	inParallel(len(ends), func(i int) {
-		for _, to := range ends {
-			for _, edge := range trafficEdges {
-				for _, purpose := range everyPurpose {
-					q := core.ConnectionQuestion{Source: ends[i], Target: to, Edge: edge, Purpose: purpose}
-					got := core.CheckConnection(cat, q)
-					if problem := answerProblem(got); problem != "" {
-						t.Errorf("%+v: %s", q, problem)
-					}
-					if again := core.CheckConnection(cat, q); !reflect.DeepEqual(got, again) {
-						t.Errorf("%+v: two different answers", q)
-					}
-				}
-			}
-		}
-	})
+	servicetest.EverySettingHasOneCompleteAnswer(t, cloud(t))
 }
 
 // What reviewers asked for by name (ADR-009). Each row was checked against the cited pages, not against the output.
 func TestCheckConnection_KnownAnswers(t *testing.T) {
-	cat := core.NewServiceCatalogue(loadServices(t).Services)
+	cat := core.NewServiceCatalogue(loadServices(t).AsWritten)
 	const (
 		rds, dynamo, fn, sqs = "aws_db_instance", "aws_dynamodb_table", "aws_lambda_function", "aws_sqs_queue"
 		lb, s3, logs, waf    = "aws_lb", "aws_s3_bucket", "aws_service:cloudwatch", "aws_wafv2_web_acl"
@@ -205,6 +97,8 @@ func TestCheckConnection_KnownAnswers(t *testing.T) {
 		{rds, engine("aurora-postgresql"), dynamo, nil, "", unknown, "has not reviewed"},
 		{rds, engine("postgres"), fn, nil, "", possible, ""},
 		{rds, engine("mysql"), fn, nil, "", amber, ""},
+		{rds, engine("mysql"), fn, nil, "event", possible, "EventBridge rule"},
+		{rds, engine("mysql"), dynamo, nil, "event", possible, "calls an API action for each event"},
 		{rds, nil, fn, nil, "", unknown, "Possible with: PostgreSQL"},
 		{rds, engine("mysql"), s3, nil, "", possible, "snapshot"},
 		{rds, nil, logs, nil, "", possible, ""},
@@ -253,10 +147,11 @@ func TestCheckConnection_KnownAnswers(t *testing.T) {
 
 		{s3, nil, fn, nil, "event", possible, ""},
 		{s3, nil, sqs, nil, "event", possible, ""},
-		{s3, nil, dynamo, nil, "event", red, "not on that list"},
+		{s3, nil, dynamo, nil, "event", possible, "calls an API action for each event"},
+		{s3, nil, rds, engine("postgres"), "event", amber, ""}, // a database is not a target for a rule
 		{s3, nil, dynamo, nil, "", possible, "creates a new table"},
 		{s3, nil, s3, nil, "replication", possible, ""},
-		{s3, nil, logs, nil, "event", unknown, ""}, // the list has no logs on it, but nobody has looked at what CloudWatch collects
+		{s3, nil, logs, nil, "event", possible, "EventBridge rule"},
 		{logs, nil, waf, nil, "request", unknown, ""},
 		{s3, nil, kms, nil, "", possible, "KMS"},
 		{sqs, nil, kms, nil, "", possible, "KMS"},
@@ -286,8 +181,7 @@ func TestCheckConnection_KnownAnswers(t *testing.T) {
 // Real connections that earlier drafts of the data wrongly refused. None may ever draw a warning; until both ends
 // are reviewed most of them are "could not check", which is honest.
 func TestCheckConnection_NeverWarnsAboutRealConnections(t *testing.T) {
-	cat := core.NewServiceCatalogue(loadServices(t).Services)
-	for _, pair := range [][2]string{
+	servicetest.NeverWarns(t, cloud(t), [][2]string{
 		{"aws_db_instance", "aws_service:cloudwatch"},
 		{"aws_docdb_cluster", "aws_service:cloudwatch"},
 		{"aws_neptune_cluster", "aws_sns_topic"},
@@ -312,17 +206,5 @@ func TestCheckConnection_NeverWarnsAboutRealConnections(t *testing.T) {
 		{"aws_dynamodb_table", "aws_kms_key"},
 		{"aws_lb", "aws_acm_certificate"},
 		{"aws_acm_certificate", "aws_lb"},
-	} {
-		for _, id := range pair {
-			if _, ok := cat.Service(id); !ok {
-				t.Errorf("%s is not in the directory", id)
-			}
-		}
-		for _, edge := range trafficEdges {
-			got := core.CheckConnection(cat, core.ConnectionQuestion{Source: core.ConnectionEnd{ServiceID: pair[0]}, Target: core.ConnectionEnd{ServiceID: pair[1]}, Edge: edge})
-			if got.Verdict == core.ConnectionNoDocumentedPath || got.Verdict == core.ConnectionNotSupported {
-				t.Errorf("%s -> %s %s: %s: %s", pair[0], pair[1], edge, got.Verdict, got.Reason)
-			}
-		}
-	}
+	})
 }

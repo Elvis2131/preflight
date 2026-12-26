@@ -394,9 +394,11 @@ func (z zoneImpact) withoutLostSubnets(ir *IR) *IR {
 	return &out
 }
 
-// withGatewaysLost makes the routes that lead to a lost gateway lead nowhere (WithNATGatewayLost for several).
+// withGatewaysLost makes the routes that lead to a lost gateway lead nowhere (WithNATGatewayLost for several), and
+// marks the lost private endpoints.
 func withGatewaysLost(ir *IR, lost map[string]bool) *IR {
 	out := *ir
+	out.Nodes = withEndpointsLost(ir.Nodes, lost)
 	out.Edges = make([]Edge, 0, len(ir.Edges))
 	for _, e := range ir.Edges {
 		if e.Type == EdgeTypeRoutesTo && lost[e.To] {
@@ -501,7 +503,7 @@ func (z zoneImpact) settleStructure(design *IR, best, worst structuralResult, pr
 	}
 	if best.verdict.State == AssessmentStateAssessed && !reflect.DeepEqual(best.verdict, worst.verdict) {
 		_, entries, _ := flowGraph(design)
-		reached := serviceReach(design, entries, nil)
+		reached := serviceReach(design, entries, nil, nil)
 		var matter []string
 		for _, id := range sortedKeys(z.unknown) {
 			if _, possible := reachedByAny(reached, id); possible {

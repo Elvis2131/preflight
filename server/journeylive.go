@@ -186,7 +186,11 @@ func (s *Store) RunLiveJourneys(ctx context.Context, sessionID string, in LiveJo
 		asks = append(asks, ask{ID: j.ID, Path: d.Path, Request: j.Request})
 	}
 	// The static answer for the same version, no fault.
-	sim := core.Simulate(stored.IR, stored.Workload, nil, core.NewProvenance(core.KindDerived, "server:live-journeys"))
+	cat, err := serviceCatalogue()
+	if err != nil {
+		return LiveJourneysReport{}, err
+	}
+	sim := core.Simulate(stored.IR, cat, stored.Workload, nil, core.NewProvenance(core.KindDerived, "server:live-journeys"))
 	staticBy := map[string]core.JourneyFlowResult{}
 	for _, f := range sim.FlowDetail {
 		staticBy[f.JourneyID] = f

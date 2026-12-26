@@ -78,8 +78,12 @@ connections:
     opened_by: source
     sent_by: customer_code
     conditions:
-      - Mount the file system on the instance. EFS works with Linux instances only.
+      - Mount the file system on the instance.
       - The file system's security group must let the instance in.
+    conditions_for:
+      - ends: [aws_service:elastic-file-system]
+        conditions:
+          - The instance must run Linux.
     sources:
       - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/AmazonEFS.html
         quote: You can use an EFS file system as a common data source for workloads and applications running on multiple instances.
@@ -98,8 +102,12 @@ connections:
     opened_by: target
     sent_by: customer_code
     conditions:
-      - Mount the file system on the instance. EFS works with Linux instances only.
+      - Mount the file system on the instance.
       - The file system's security group must let the instance in.
+    conditions_for:
+      - ends: [aws_service:elastic-file-system]
+        conditions:
+          - The instance must run Linux.
     sources:
       - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/AmazonEFS.html
         quote: You can use an EFS file system as a common data source for workloads and applications running on multiple instances.
@@ -216,11 +224,12 @@ connections:
   - mechanism: aws_backup
     summary: AWS Backup takes and keeps backups of the instance and its volumes.
     to: ["aws_service:backup"]
-    purpose: [log_or_export]
+    purpose: [log_or_export, replication]
     opened_by: service_side
     sent_by: service
     conditions:
       - Add the instance to a backup plan.
+      - This is a copy of the data at one moment. It is not kept up to date.
     sources:
       - url: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/concepts.html
         quote: AWS Backup Automate backing up your Amazon EC2 instances and the Amazon EBS volumes attached to them.

@@ -10,6 +10,7 @@ import (
 
 	"preflight/core"
 	"preflight/tests/aws-conformance/harness"
+	"preflight/tests/openservices"
 )
 
 func TestNACL_Order_001(t *testing.T) {
@@ -195,7 +196,7 @@ func TestNACL_DefaultAssociation_001(t *testing.T) {
 	if !ok || res.Source != core.NACLAssumedDefault {
 		t.Fatalf("%s (%s): got %+v ok=%v — see %s", spec.ID, spec.Rule, res, ok, spec.Source)
 	}
-	tr := core.BuildTrace(ir, "app", "db", "", "tcp", 5432)
+	tr := openservices.BuildTrace(ir, "app", "db", "", "tcp", 5432)
 	if !tr.Allowed {
 		t.Fatalf("%s (%s): trace not Allowed: %+v", spec.ID, spec.Rule, tr.Steps)
 	}
@@ -217,7 +218,7 @@ func TestNACL_DefaultRules_001(t *testing.T) {
 		Expected:      "Allowed under the default NACL (matched rule 100); denied by the zero-rule custom NACL.",
 	})
 	def := flowIRWithoutNACLs()
-	if tr := core.BuildTrace(def, "app", "db", "", "tcp", 5432); !tr.Allowed {
+	if tr := openservices.BuildTrace(def, "app", "db", "", "tcp", 5432); !tr.Allowed {
 		t.Fatalf("%s (%s): the default NACL must allow this traffic: %+v", spec.ID, spec.Rule, tr.Steps)
 	}
 
@@ -226,7 +227,7 @@ func TestNACL_DefaultRules_001(t *testing.T) {
 	custom.Nodes = append(custom.Nodes, core.Node{ID: "customNacl", Type: core.NodeTypeNetworkBoundary, Resolution: core.ResolutionKnown, Provenance: prov,
 		RawAttributes: map[string]any{"nacl_rules": []map[string]any{}}})
 	custom.Edges = append(custom.Edges, core.Edge{ID: "c1", Type: core.EdgeTypeDependsOn, From: "subnetB", To: "customNacl", Resolution: core.ResolutionKnown, Provenance: prov})
-	if tr := core.BuildTrace(custom, "app", "db", "", "tcp", 5432); tr.Allowed {
+	if tr := openservices.BuildTrace(custom, "app", "db", "", "tcp", 5432); tr.Allowed {
 		t.Fatalf("%s (%s): a custom NACL with no rules must deny everything — do not confuse it with the default: %+v", spec.ID, spec.Rule, tr.Steps)
 	}
 }
@@ -253,7 +254,7 @@ func TestNACL_EverySubnet_001(t *testing.T) {
 	edge("subnetC", "vpc", core.EdgeTypeContainedIn)
 	edge("subnetC", "shut", core.EdgeTypeDependsOn)
 	last := func() core.TraceStep {
-		tr := core.BuildTrace(ir, "app", "db", "", "tcp", 5432)
+		tr := openservices.BuildTrace(ir, "app", "db", "", "tcp", 5432)
 		return tr.Steps[len(tr.Steps)-1]
 	}
 	if s := last(); s.Decision != core.TraceNotAssessable || !strings.Contains(s.Reason, "subnetB") || !strings.Contains(s.Reason, "subnetC") {

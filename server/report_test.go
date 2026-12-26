@@ -5,8 +5,11 @@ package server_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -323,4 +326,61 @@ func TestGetReportHandler_FormatPDF_RealChromium_ReturnsARealPDF(t *testing.T) {
 	if !strings.HasPrefix(rec.Body.String(), "%PDF-") || rec.Body.Len() < 20_000 {
 		t.Fatalf("body is not a substantial PDF (%d bytes)", rec.Body.Len())
 	}
+}
+
+// Whatever a design calls its parts, the report page shows it as text: in the tables, in the drawing, and when the drawing
+// could not be made.
+func TestGetReportHandler_FormatHTML_NamesInADesignAreText(t *testing.T) {
+	const name, escaped = "<img src=x onerror=alert(1)>", "&lt;img src=x onerror=alert(1)&gt;"
+	canvas := realCanvas()
+	canvas.Nodes = append(canvas.Nodes, core.CanvasNode{ID: name, Type: core.NodeTypeCompute, Label: name, Capability: map[string]string{}, ServiceID: "aws_instance"})
+	canvas.Edges = append(canvas.Edges, core.CanvasEdge{ID: name, Type: core.EdgeTypeReadsWrites, From: name, To: "orders"})
+	page := func(t *testing.T) string {
+		t.Helper()
+		store := memoryStore(t)
+		workload := workloadWith(core.DeclaredJourney{ID: name, Name: name, Criticality: "tier1", Path: []string{name, "orders"}, Protocol: "tcp", Port: 5432})
+		workload.Name = name
+		resp, err := server.AssessCanvas(store, server.AssessCanvasRequest{SessionID: "s", Workload: workload, Canvas: canvas})
+		if err != nil {
+			t.Fatal(err)
+		}
+		mux := http.NewServeMux()
+		mux.HandleFunc("GET /sessions/{id}/versions/{n}/report", server.GetReportHandler(store))
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/sessions/s/versions/%d/report?format=html", resp.VersionNumber), nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d: %s", rec.Code, rec.Body)
+		}
+		return rec.Body.String()
+	}
+	check := func(t *testing.T, page string) (drawing string) {
+		t.Helper()
+		if strings.Contains(page, "<img") || strings.Contains(page, "onerror=alert(1)>") {
+			t.Error("a name in the design became part of the page")
+		}
+		if !strings.Contains(page, escaped) {
+			t.Error("the name is not on the page")
+		}
+		_, drawing, _ = strings.Cut(page, `<div class="diagram">`)
+		drawing, _, _ = strings.Cut(drawing, "</div>")
+		return drawing
+	}
+	t.Run("drawn", func(t *testing.T) {
+		if _, err := exec.LookPath("dot"); err != nil {
+			t.Skip("needs Graphviz")
+		}
+		if drawing := check(t, page(t)); !strings.Contains(drawing, "<svg") || !strings.Contains(drawing, escaped) {
+			t.Errorf("the drawing does not show the name: %.300s", drawing)
+		}
+	})
+	t.Run("not drawn", func(t *testing.T) { // a dot that fails and quotes the design
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "dot"), []byte("#!/bin/sh\necho \"syntax error near '"+name+"<svg onload=alert(1)>'\" >&2\nexit 1\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", dir)
+		if drawing := check(t, page(t)); strings.Contains(drawing, "<svg") || !strings.Contains(drawing, "graph rendering failed") || !strings.Contains(drawing, escaped) {
+			t.Errorf("the reason there is no drawing: %.500s", drawing)
+		}
+	})
 }

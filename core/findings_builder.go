@@ -25,7 +25,7 @@ import (
 // was. See managedDatabaseLabel's own doc comment for how this stays byte-identical
 // for AWS's own already-tested finding IDs while giving Azure SQL its own honest
 // equivalent.
-func BuildFindings(ir *IR, workload Workload) []Finding {
+func BuildFindings(ir *IR, cat ServiceCatalogue, workload Workload) []Finding {
 	var containmentEdges []DirectedEdge
 	for _, e := range ir.Edges {
 		if e.Type == EdgeTypeContainedIn {
@@ -73,7 +73,7 @@ func BuildFindings(ir *IR, workload Workload) []Finding {
 
 	// PC-130: per-journey configuration blast surface (single SG/NACL rule changes
 	// that would break it) — see core/config_fault_findings.go's own doc comment.
-	findings = append(findings, BuildConfigurationBlastSurfaceFindings(ir, workload)...)
+	findings = append(findings, BuildConfigurationBlastSurfaceFindings(ir, cat, workload)...)
 
 	return findings
 }

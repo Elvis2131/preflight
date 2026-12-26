@@ -161,7 +161,8 @@ accepted must not reappear as noise every iteration. A waiver is an evidence obj
 who accepted which finding, when, why, against which version, with optional expiry. v1
 defines the schema and displays waived findings as `accepted`; enforcement (suppressing
 re-raise, expiring waivers on material change) is P2. (PC-20 built the schema and the
-scorecard display half; the material-change auto-expiry half remains P2.)
+scorecard display half. Both halves are built for one kind of finding, the warning that a
+connection has no documented way: see ADR-009. No other finding can be accepted.)
 
 ### Workload declaration (required input)
 

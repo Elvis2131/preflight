@@ -44,20 +44,55 @@ connections:
     summary: Your code reads the table's change stream.
     to: [runs:customer_code]
     # The page names these as places to pass the changes on to, and does not say what carries them there.
-    maybe_also: [aws_opensearch_domain, aws_redshift_cluster]
+    maybe_also: [{service: aws_opensearch_domain, when: any}, aws_redshift_cluster]
     covers_ends_because: The page is about applications, wherever they run.
-    purpose: [event, replication, log_or_export]
+    purpose: [replication, log_or_export]
     opened_by: target
     sent_by: customer_code
     conditions:
       - Turn on the change stream for the table. Changes stay in it for 24 hours.
-      - Your code has to ask for the changes. Lambda has no trigger for this stream, so run a function on a schedule or use an application that keeps reading.
+      - Your code has to ask for the changes, and keep asking.
+    conditions_for:
+      - ends: [aws_lambda_function]
+        conditions:
+          - Lambda has no trigger for this stream. Run the function on a schedule.
     sources:
       - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/cdc_how-it-works.html
         quote: Applications can access the stream and view the mutations in near-real time.
         checked: 2026-12-25
       - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/cdc.html
         quote: Amazon Keyspaces CDC offers time-ordered and de-duplicated change records for tables, with automatic scaling of data throughput and retention time of up to 24 hours.
+        checked: 2026-12-25
+
+  # An arrow marked events means that a change starts something. A program that keeps running can do that. Lambda is left
+  # out on purpose: it has no trigger for this stream, so no change ever starts a function.
+  - mechanism: change_stream_events
+    summary: A program that keeps running reads each change soon after it is made.
+    to:
+      - "group:load_balancer_targets"
+      - aws_elastic_beanstalk_environment
+    maybe_also:
+      - aws_apprunner_service
+      - aws_batch_job_definition
+      - aws_emr_cluster
+      - aws_glue_job
+      - aws_kinesisanalyticsv2_application
+      - aws_mwaa_environment
+      - {service: aws_opensearch_domain, when: any}
+      - aws_redshift_cluster
+      - aws_service:athena
+      - aws_service:sagemaker-ai
+      - aws_service:systems-manager
+    covers_ends_because: The page is about applications. These services run programs that do not stop between changes.
+    purpose: [event]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Turn on the change stream for the table. Changes stay in it for 24 hours.
+      - The program has to keep asking for changes. Nothing starts it when a row changes.
+    sources:
+      - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/cdc.html
+        quote: You can use the Amazon Keyspaces Streams API to build applications that consume Amazon Keyspaces CDC streams and take action based on the contents.
         checked: 2026-12-25
 
   - mechanism: glue_export
@@ -76,10 +111,10 @@ connections:
   - mechanism: table_to_s3
     summary: A Glue job exports the table to an S3 bucket.
     to: [aws_s3_bucket]
-    purpose: [log_or_export]
+    purpose: [log_or_export, replication]
     opened_by: service_side
     sent_by: customer_code
-    conditions: &bulk_tool
+    conditions:
       - A Glue job does the copying. AWS has a command line tool that sets one up, and you can run it on a schedule.
       - Each run copies what is there at that moment. It does not follow changes.
     sources:
@@ -90,10 +125,12 @@ connections:
   - mechanism: table_from_s3
     summary: A Glue job imports files from an S3 bucket into the table.
     from: [aws_s3_bucket]
-    purpose: [log_or_export]
+    purpose: [log_or_export, replication]
     opened_by: service_side
     sent_by: customer_code
-    conditions: *bulk_tool
+    conditions:
+      - A Glue job does the copying. AWS has a command line tool that sets one up, and you can run it on a schedule.
+      - Each run copies what is there at that moment. It does not follow changes.
     sources:
       - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/S3-tutorial-step1.html
         quote: "Deploys three AWS Glue jobs: export (export a table to Amazon S3), import (import data from Amazon S3 into a table), and count (count rows in a table)."
@@ -214,7 +251,7 @@ outbound_survey:
           quote: AWS provides the following monitoring tools to watch Amazon Keyspaces, report when something is wrong, and take automatic actions when appropriate
           checked: 2026-12-25
     events:
-      found: [change_stream_reader, api_call_events]
+      found: [change_stream_events, change_stream_reader, api_call_events]
       sources:
         - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/cdc.html
           quote: The change events that Amazon Keyspaces CDC captures in streams can be consumed by downstream applications
@@ -241,7 +278,7 @@ outbound_survey:
           quote: The following are just some of the ways in which you can use Amazon Keyspaces
           checked: 2026-12-25
     replication:
-      found: [change_stream_reader, multi_region]
+      found: [change_stream_events, change_stream_reader, multi_region]
       sources:
         - url: https://docs.aws.amazon.com/keyspaces/latest/devguide/multiRegion-replication.html
           quote: replicate your data with automated, fully managed, active-active replication across the AWS Regions of your choice

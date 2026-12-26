@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -224,6 +225,39 @@ func TestREADME_SaysWhatItIs_WhereItCameFrom_AndWhatIsMissing(t *testing.T) {
 				t.Errorf("%s: omitted node %s is not named in the README", b.id, o.NodeID)
 			}
 		}
+	}
+}
+
+// A load balancer is written without a listener, a target group and what is attached to it. The export has to say so:
+// what is handed over applies, and passes no request on.
+func TestREADME_SaysWhatALoadBalancerStillNeeds(t *testing.T) {
+	found := 0
+	for _, b := range buildAll(t) {
+		for node, addr := range b.bundle.Addresses {
+			if !strings.HasPrefix(addr, "aws_lb.") {
+				continue
+			}
+			found++
+			i := slices.IndexFunc(b.repo.Omitted, func(o generate.Unsupported) bool { return o.NodeID == node })
+			if i < 0 {
+				t.Errorf("%s: %s is exported without a listener, and the list of what is missing leaves it out: %+v", b.id, node, b.repo.Omitted)
+				continue
+			}
+			o := b.repo.Omitted[i]
+			if !o.Incomplete || !strings.Contains(o.Reason, "listener") || !strings.Contains(o.Reason, "target group") {
+				t.Errorf("%s: %s is listed as %+v", b.id, node, o)
+			}
+			r := string(b.repo.Files["README.md"])
+			if !strings.Contains(r, "`"+node+"`): "+o.Reason) || !strings.Contains(r, "## Not included") {
+				t.Errorf("%s: the README does not say what %s still needs", b.id, node)
+			}
+			if !strings.Contains(r, "| `aws_lb` |") {
+				t.Errorf("%s: the load balancer itself is exported, and the README's list of the architecture leaves it out", b.id)
+			}
+		}
+	}
+	if found < 3 {
+		t.Fatalf("only %d load balancers in the templates", found)
 	}
 }
 

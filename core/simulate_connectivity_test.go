@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 var simProv = core.NewProvenance(core.KindDerived, "test")
@@ -62,7 +63,7 @@ func lose(ir *core.IR, ids ...string) core.SimulateResponse {
 	for _, id := range ids {
 		faults = append(faults, core.Fault{Type: "node_loss", Target: id})
 	}
-	return core.Simulate(ir, testWorkloadWithRegion("eu-west-1"), faults, simProv)
+	return openservices.Simulate(ir, testWorkloadWithRegion("eu-west-1"), faults, simProv)
 }
 
 func TestSimulate_UnconnectedStore_NeverSurvivesAndIsNeverSevered(t *testing.T) {
@@ -190,7 +191,7 @@ func TestSimulate_NoStore_VerdictFollowsTheServicesBehindTheEntryPoint(t *testin
 func TestSimulate_Terraform_NoTrafficDrawn_IsNotAssessable(t *testing.T) {
 	ir, w := realGoldenIR(t), loadGoldenWorkload(t)
 	sim := func(id string) core.SimulateResponse {
-		return core.Simulate(ir, w, []core.Fault{{Type: "node_loss", Target: id}}, simProv)
+		return openservices.Simulate(ir, w, []core.Fault{{Type: "node_loss", Target: id}}, simProv)
 	}
 	r := sim("aws_eks_cluster.payments")
 	wantVerdictNA(t, r, "does not say which services send traffic to which")
@@ -225,7 +226,7 @@ func TestSimulate_TerraformRegistrationsAlone_SayNothingAboutTheBucket(t *testin
 	if got := pairStatus(t, r, "aws_lb.main", "aws_s3_bucket.content"); got != core.JourneyNotAssessable {
 		t.Errorf("bucket = %s, want not_assessable", got)
 	}
-	r = core.Simulate(ir, w, []core.Fault{{Type: "node_loss", Target: "aws_s3_bucket.content"}}, simProv)
+	r = openservices.Simulate(ir, w, []core.Fault{{Type: "node_loss", Target: "aws_s3_bucket.content"}}, simProv)
 	wantVerdictNA(t, r, "aws_s3_bucket.content")
 }
 
@@ -235,14 +236,28 @@ func TestSimulate_LostServiceNothingLeadsTo_IsNotAssessable(t *testing.T) {
 	t.Run("Terraform with load balancer registrations only", func(t *testing.T) {
 		ir, w := rung3Design(t)
 		ir.Nodes = append(ir.Nodes, syntheticNode("aws_lambda_function.x", core.NodeTypeCompute))
-		r := core.Simulate(ir, w, []core.Fault{{Type: "node_loss", Target: "aws_lambda_function.x"}}, simProv)
+		r := openservices.Simulate(ir, w, []core.Fault{{Type: "node_loss", Target: "aws_lambda_function.x"}}, simProv)
 		wantVerdictNA(t, r, reason+" aws_lambda_function.x")
 	})
 	t.Run("a consumer drawn as the one that reads the queue", func(t *testing.T) {
+		ir, w := editedTemplate(t, "event-driven", func(d *core.CanvasDocument) {
+			for i, e := range d.Edges {
+				if e.From == "aws_sqs_queue.jobs" {
+					d.Edges[i].From, d.Edges[i].To = e.To, e.From
+				}
+			}
+		})
+		w.Journeys = nil // they follow the arrow the other way
+		for _, id := range []string{"aws_lambda_function.consumer", "aws_dynamodb_table.results"} {
+			r := openservices.Simulate(ir, w, []core.Fault{{Type: "node_loss", Target: id}}, simProv)
+			wantVerdictNA(t, r, reason+" "+id)
+		}
+	})
+	t.Run("a consumer drawn as the one the messages go to", func(t *testing.T) {
 		ir, w := templateDesign(t, "event-driven")
 		for _, id := range []string{"aws_lambda_function.consumer", "aws_dynamodb_table.results"} {
-			r := core.Simulate(ir, w, []core.Fault{{Type: "node_loss", Target: id}}, simProv)
-			wantVerdictNA(t, r, reason+" "+id)
+			r := openservices.Simulate(ir, w, []core.Fault{{Type: "node_loss", Target: id}}, simProv)
+			wantVerdict(t, r, core.VerdictDegraded)
 		}
 	})
 	t.Run("a store that no arrow touches in a design that draws its traffic", func(t *testing.T) {
@@ -257,9 +272,9 @@ func TestSimulate_EverythingLost_IsATotalOutageWithNoEntryPoint(t *testing.T) {
 		Edges: []core.Edge{syntheticEdge("app", "db", core.EdgeTypeReadsWrites)},
 	}
 	w := testWorkloadWithRegion("eu-west-1")
-	wantVerdict(t, core.Simulate(ir, w, []core.Fault{{Type: "region_loss", Target: "eu-west-1"}}, simProv), "total_outage")
-	wantVerdictNA(t, core.Simulate(ir, w, []core.Fault{{Type: "node_loss", Target: "db"}}, simProv), "entry point")
-	wantVerdictNA(t, core.Simulate(&core.IR{}, w, nil, simProv), "entry point")
+	wantVerdict(t, openservices.Simulate(ir, w, []core.Fault{{Type: "region_loss", Target: "eu-west-1"}}, simProv), "total_outage")
+	wantVerdictNA(t, openservices.Simulate(ir, w, []core.Fault{{Type: "node_loss", Target: "db"}}, simProv), "entry point")
+	wantVerdictNA(t, openservices.Simulate(&core.IR{}, w, nil, simProv), "entry point")
 }
 
 // app_node_rps is the capacity of one compute or container component. With none in the design a sum of zero
@@ -272,7 +287,7 @@ func TestSimulate_Capacity_NeedsAnApplicationComponent(t *testing.T) {
 		Edges: []core.Edge{syntheticEdge("lb", "db", core.EdgeTypeRoutesTo)},
 	}
 	for name, ir := range map[string]*core.IR{"stores only": storesOnly, "empty design": {}} {
-		if got := core.Simulate(ir, w, nil, simProv).Capacity; got.State != core.AssessmentStateNotAssessable || !strings.Contains(got.Reason, "no compute or container component") {
+		if got := openservices.Simulate(ir, w, nil, simProv).Capacity; got.State != core.AssessmentStateNotAssessable || !strings.Contains(got.Reason, "no compute or container component") {
 			t.Errorf("%s: capacity = %+v, want not_assessable", name, got)
 		}
 	}
@@ -281,11 +296,11 @@ func TestSimulate_Capacity_NeedsAnApplicationComponent(t *testing.T) {
 		Nodes: []core.Node{syntheticNode("lb", core.NodeTypeLoadBalancer), syntheticNode("vm", core.NodeTypeCompute)},
 		Edges: []core.Edge{syntheticEdge("lb", "vm", core.EdgeTypeRoutesTo)},
 	}
-	if got := core.Simulate(instances, w, nil, simProv).Capacity; got.State != core.AssessmentStateAssessed || fmt.Sprint(got.Value) != "100" {
+	if got := openservices.Simulate(instances, w, nil, simProv).Capacity; got.State != core.AssessmentStateAssessed || fmt.Sprint(got.Value) != "100" {
 		t.Errorf("instances only: capacity = %+v, want assessed 100", got)
 	}
 	// One that is there and lost is a real zero.
-	r := core.Simulate(drawnDesign(), w, []core.Fault{{Type: "node_loss", Target: "app"}}, simProv)
+	r := openservices.Simulate(drawnDesign(), w, []core.Fault{{Type: "node_loss", Target: "app"}}, simProv)
 	if r.Capacity.State != core.AssessmentStateAssessed || fmt.Sprint(r.Capacity.Value) != "0" {
 		t.Errorf("capacity after losing the only workload = %+v, want assessed 0", r.Capacity)
 	}

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 func asyncDatabaseIR() *core.IR {
@@ -21,7 +22,7 @@ func rpoFinding(t *testing.T, ir *core.IR, reqs ...core.Requirement) core.Findin
 	t.Helper()
 	w := minimalWorkload()
 	w.Requirements = reqs
-	for _, f := range core.BuildFindings(ir, w) {
+	for _, f := range openservices.BuildFindings(ir, w) {
 		if strings.Contains(f.ID, "rpo-feasibility") {
 			return f
 		}
@@ -110,8 +111,8 @@ func TestReport_SaysWhichTargetsAreNotNumbers(t *testing.T) {
 		{ID: "latency", Value: "p99<200ms", Priority: core.PriorityHard},
 	}
 	ir := asyncDatabaseIR()
-	findings := append(core.BuildFindings(ir, w), core.BuildCostBudgetFindings(nil, w.Requirements)...)
-	r := core.BuildReport("s", 1, "", ir, w, findings, core.BuildScorecard(findings, 1), nil, core.PriceTable{}, nil)
+	findings := append(openservices.BuildFindings(ir, w), core.BuildCostBudgetFindings(nil, w.Requirements)...)
+	r := openservices.BuildReport("s", 1, "", ir, w, findings, core.BuildScorecard(findings, 1), nil, core.PriceTable{}, nil)
 	for i, wantNaN := range []bool{true, true, true, false, false} {
 		e := r.NFRConformance[i]
 		if e.Evaluated || strings.Contains(e.Reason, "not a number") != wantNaN {
@@ -142,8 +143,8 @@ func TestReport_OnlyTheDecidingTargetIsEvaluated(t *testing.T) {
 	ir := asyncDatabaseIR()
 	sync := "sync"
 	ir.Nodes[0].Capability.ReplicationMode = &sync
-	findings := core.BuildFindings(ir, w)
-	r := core.BuildReport("s", 1, "", ir, w, findings, core.BuildScorecard(findings, 1), nil, core.PriceTable{}, nil)
+	findings := openservices.BuildFindings(ir, w)
+	r := openservices.BuildReport("s", 1, "", ir, w, findings, core.BuildScorecard(findings, 1), nil, core.PriceTable{}, nil)
 	if e := r.NFRConformance[0]; e.Evaluated || len(e.FindingIDs) != 0 || e.Reason == "" {
 		t.Errorf("preference = %+v, want not evaluated with a reason", e)
 	}

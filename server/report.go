@@ -44,7 +44,7 @@ func GetReport(store *Store, sessionID string, versionNumber int) (core.Report, 
 		}
 		if prevOK {
 			prov := core.NewProvenance(core.KindDerived, "server:report:assurance-delta")
-			delta = core.ComputeDelta(prev.Scorecard.StatusMap(), stored.Scorecard.StatusMap(), prov)
+			delta = core.ComputeScorecardDelta(prev.Scorecard, stored.Scorecard, prov)
 		}
 	}
 
@@ -64,8 +64,16 @@ func GetReport(store *Store, sessionID string, versionNumber int) (core.Report, 
 		}
 	}
 
+	scorecard, err := store.withAcceptedRisks(sessionID, stored.Scorecard)
+	if err != nil {
+		return core.Report{}, err
+	}
 	graphSVG := graphOrFailureMessage(stored.IR)
-	report := core.BuildReport(sessionID, versionNumber, graphSVG, stored.IR, stored.Workload, stored.Findings, stored.Scorecard, stored.Cost, priceTable, delta)
+	cat, err := serviceCatalogue()
+	if err != nil {
+		return core.Report{}, err
+	}
+	report := core.BuildReport(sessionID, versionNumber, graphSVG, stored.IR, cat, stored.Workload, stored.Findings, scorecard, stored.Cost, priceTable, delta)
 
 	// PC-131: saved Failure Lab scenarios, re-evaluated NOW against THIS version — the
 	// report must reflect the current design, never a stored earlier result.
@@ -73,7 +81,7 @@ func GetReport(store *Store, sessionID string, versionNumber int) (core.Report, 
 	if err != nil {
 		return core.Report{}, err
 	}
-	report = report.WithScenarios(stored.IR, stored.Workload, saved)
+	report = report.WithScenarios(stored.IR, cat, stored.Workload, saved)
 
 	// PC-154: LLM narratives, when generated and stored, as their own labelled section.
 	if narratives, have, err := store.GetAnnotations(sessionID, versionNumber); err != nil {

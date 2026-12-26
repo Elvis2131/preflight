@@ -169,7 +169,7 @@ connections:
     sent_by: customer_code
     conditions:
       - The cluster must run Aurora PostgreSQL 17.11, 18.6 or later, and needs an IAM role for the data.
-      - A cluster in a private subnet needs VPC endpoints or a NAT gateway to reach S3 and Glue.
+      - A cluster in a private subnet needs VPC endpoints or a NAT gateway to reach the files and the catalog.
     sources:
       - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/query-iceberg-and-parquet-data.html
         quote: Query Iceberg and Parquet data in Amazon S3, Amazon S3 Tables, and AWS Glue Data Catalog.
@@ -178,12 +178,13 @@ connections:
   - mechanism: mysql_load_from_s3
     summary: SQL in the database loads text or XML files from an S3 bucket.
     from: [aws_s3_bucket]
-    purpose: [request, log_or_export]
+    purpose: [request, log_or_export, replication]
     when: {engine: [aurora-mysql]}
     opened_by: target
     sent_by: customer_code
-    conditions: &role_for_bucket
+    conditions:
       - Give the cluster an IAM role for the bucket and a network path to S3.
+      - This is a copy of the data at one moment. It is not kept up to date.
     sources:
       - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraMySQL.Integrating.LoadFromS3.html
         quote: You can use the LOAD DATA FROM S3 or LOAD XML FROM S3 statement to load data from files stored in an Amazon S3 bucket.
@@ -192,12 +193,13 @@ connections:
   - mechanism: aurora_postgres_import
     summary: SQL in the database loads a file from an S3 bucket into a table.
     from: [aws_s3_bucket]
-    purpose: [request, log_or_export]
+    purpose: [request, log_or_export, replication]
     when: {engine: [aurora-postgresql]}
     opened_by: target
     sent_by: customer_code
-    conditions: &extension_for_bucket
+    conditions:
       - Install the aws_s3 extension and give the cluster an IAM role for the bucket and a network path to S3.
+      - This is a copy of the data at one moment. It is not kept up to date.
     sources:
       - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/USER_PostgreSQL.S3Import.html
         quote: This extension provides the functions that you use to import data from an Amazon S3 bucket.
@@ -206,12 +208,13 @@ connections:
   - mechanism: mysql_restore_from_s3
     summary: Aurora creates a new cluster from a MySQL backup in an S3 bucket.
     from: [aws_s3_bucket]
-    purpose: [log_or_export]
+    purpose: [log_or_export, replication]
     when: {engine: [aurora-mysql]}
     opened_by: service_side
     sent_by: service
     conditions:
       - This creates a new cluster in the bucket's Region. It cannot restore into an existing one.
+      - This is a copy of the data at one moment. It is not kept up to date.
     sources:
       - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraMySQL.Migrating.ExtMySQL.S3.html
         quote: Back up the source with Percona XtraBackup, upload the backup to an Amazon S3 bucket, and restore a new DB cluster from it.
@@ -224,7 +227,8 @@ connections:
     when: {engine: [aurora-mysql]}
     opened_by: source
     sent_by: customer_code
-    conditions: *role_for_bucket
+    conditions: &role_for_bucket
+      - Give the cluster an IAM role for the bucket and a network path to S3.
     sources:
       - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraMySQL.Integrating.SaveIntoS3.html
         quote: You can use the SELECT INTO OUTFILE S3 statement to query data from an Amazon Aurora MySQL DB cluster and save it into text files stored in an Amazon S3 bucket.
@@ -237,7 +241,8 @@ connections:
     when: {engine: [aurora-postgresql]}
     opened_by: source
     sent_by: customer_code
-    conditions: *extension_for_bucket
+    conditions: &extension_for_bucket
+      - Install the aws_s3 extension and give the cluster an IAM role for the bucket and a network path to S3.
     sources:
       - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/postgresql-s3-export.html
         quote: You can query data from an Aurora PostgreSQL DB cluster and export it directly into files stored in an Amazon S3 bucket.
@@ -377,7 +382,11 @@ connections:
     opened_by: target
     sent_by: service
     conditions:
-      - Turn on binary logging, and let the copy connect to this cluster. An Aurora copy must also run Aurora MySQL.
+      - Turn on binary logging, and let the copy connect to this cluster.
+    conditions_for:
+      - ends: [aws_rds_cluster]
+        conditions:
+          - The copy must run Aurora MySQL too.
     sources: &binlog
       - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraMySQL.Replication.MySQL.html
         quote: You can replicate with an Amazon RDS MySQL DB instance, a MySQL database external to Amazon RDS, or another Aurora MySQL DB cluster.
@@ -615,6 +624,90 @@ connections:
         quote: Amazon Aurora delivers events to EventBridge in near-real time.
         checked: 2026-12-25
 
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about the database itself to the target.
+    to:
+      - {service: "group:event_rule_targets", when: any}
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the database itself, not changes to your data.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/working-with-events.html
+        quote: Amazon Aurora delivers events to EventBridge in near-real time.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: event_rule_web_address
+    summary: An EventBridge rule sends events about the database itself to a web address you choose.
+    to:
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - "group:load_balancer_targets"
+    maybe_also: ["accepts:https", "runs:customer_code"]
+    covers_ends_because: A program on a server or in a container can answer at a web address. The third quote names an application behind a load balancer.
+    only_when_stated: [event]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the database itself, not changes to your data.
+      - Create an EventBridge rule for these events, with an API destination as its target.
+      - The address must use HTTPS, with a certificate that is publicly trusted, and answer within 5 seconds.
+      - A private address needs a VPC Lattice resource configuration.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/working-with-events.html
+        quote: Amazon Aurora delivers events to EventBridge in near-real time.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-api-destinations.html
+        quote: EventBridge API destinations are HTTPS endpoints. You can invoke one as the target of an event bus rule or pipe
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html
+        quote: you can create a connection to access an HTTPS-based application behind an Amazon Elastic Load Balancer
+        checked: 2026-12-25
+
+  - mechanism: event_rule_api_action
+    summary: EventBridge calls an API action for each event about the database itself, such as writing an item.
+    to:
+      - aws_dynamodb_global_table
+      - aws_dynamodb_table
+      - aws_s3_bucket
+      - aws_service:bedrock-agentcore
+    maybe_also: ["accepts:data_api"]
+    covers_ends_because: The third quote names a table and a bucket, and the fourth names AgentCore. AWS blocks some services and actions without listing them, so a service the page does not name is left open.
+    only_when_stated: [event]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the database itself, not changes to your data.
+      - Create a Custom Event Bus with an event source for this service, and a subscriber with a universal target that calls the API action. A rule on the default bus cannot do this.
+      - The delivery role must allow the action.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/working-with-events.html
+        quote: Amazon Aurora delivers events to EventBridge in near-real time.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-event-sources.html
+        quote: An AWS service event source ingests the events that one AWS service, such as aws.s3 or aws.ec2, emits for your account.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: A subscriber can write an item to a DynamoDB table, put an object in an Amazon S3 bucket, publish to an Amazon SNS topic, or start a Step Functions execution without a Lambda function in the path.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: 'Examples that work: sqs, sns, s3, dynamodb, bedrockagentcore.'
+        checked: 2026-12-25
+
   - mechanism: aws_backup
     summary: AWS Backup takes and keeps backups of the cluster.
     to: ["aws_service:backup"]
@@ -712,7 +805,7 @@ outbound_survey:
           quote: The following AWS services are integrated with Amazon Aurora
           checked: 2026-12-25
     events:
-      found: [rds_event_bus, change_log_reader]
+      found: [rds_event_bus, change_log_reader, event_rule, event_rule_web_address, event_rule_api_action]
       sources:
         - url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/working-with-events.html
           quote: An RDS event indicates a change in the Aurora environment.

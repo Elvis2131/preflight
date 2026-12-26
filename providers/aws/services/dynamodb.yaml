@@ -112,8 +112,13 @@ connections:
     sent_by: service
     conditions:
       - Turn on the table's stream, and create an EventBridge pipe with the stream as its source and the other service as its target.
-      - For ECS, the pipe starts a separate task. It does not reach a service that is already running.
-      - An SNS topic must be a standard one, not FIFO.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The pipe starts a separate task. It does not reach a service that is already running.
+      - ends: [aws_sns_topic]
+        conditions:
+          - The topic must be a standard one, not FIFO.
     sources:
       - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-target.html
         quote: You can configure the following targets when setting up a pipe in EventBridge
@@ -123,6 +128,33 @@ connections:
         checked: 2026-12-25
       - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/pipes-get-started.html
         quote: The template creates an EventBridge pipe that connects a stream from a DynamoDB table to an Amazon SQS queue.
+        checked: 2026-12-25
+
+  - mechanism: pipe_to_web_address
+    summary: An EventBridge pipe reads the table's change stream and sends each change to a web address you choose.
+    to:
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - "group:load_balancer_targets"
+    maybe_also: ["accepts:https", "runs:customer_code"]
+    covers_ends_because: A program on a server or in a container can answer at a web address. The third quote names an application behind a load balancer.
+    only_when_stated: [request, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on the table's stream, and create an EventBridge pipe with the stream as its source and an API destination as its target.
+      - The address must use HTTPS, with a certificate that is publicly trusted, and answer within 5 seconds.
+      - A private address needs a VPC Lattice resource configuration.
+    sources:
+      - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/eventbridge-for-dynamodb.html
+        quote: An EventBridge pipe consumes events from DynamoDB Streams and routes them to a target
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-api-destinations.html
+        quote: EventBridge API destinations are HTTPS endpoints. You can invoke one as the target of an event bus rule or pipe
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html
+        quote: you can create a connection to access an HTTPS-based application behind an Amazon Elastic Load Balancer
         checked: 2026-12-25
 
   - mechanism: export_to_s3
@@ -148,11 +180,12 @@ connections:
   - mechanism: import_from_s3
     summary: DynamoDB creates a new table from files in an S3 bucket.
     from: [aws_s3_bucket]
-    purpose: [log_or_export]
+    purpose: [log_or_export, replication]
     opened_by: service_side
     sent_by: service
     conditions:
       - The import creates a new table. It cannot add to an existing one.
+      - This is a copy of the data at one moment. It is not kept up to date.
     sources:
       - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/S3DataImport.HowItWorks.html
         quote: To import data into DynamoDB, your data must be in an Amazon S3 bucket in CSV, DynamoDB JSON, or Amazon Ion format.
@@ -179,7 +212,7 @@ connections:
 
   - mechanism: zero_etl_opensearch
     summary: An OpenSearch ingestion pipeline copies the table and its changes into OpenSearch.
-    to: [aws_opensearch_domain]
+    to: [{service: aws_opensearch_domain, when: any}]
     purpose: [log_or_export, replication]
     opened_by: service_side
     sent_by: service
@@ -256,11 +289,12 @@ connections:
   - mechanism: aws_backup
     summary: AWS Backup takes and keeps backups of the table.
     to: [aws_service:backup]
-    purpose: [log_or_export]
+    purpose: [log_or_export, replication]
     opened_by: service_side
     sent_by: service
     conditions:
       - Opt in to AWS Backup for DynamoDB in the account and Region.
+      - This is a copy of the data at one moment. It is not kept up to date.
     sources:
       - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/backuprestore_HowItWorksAWS.html
         quote: You can use AWS Backup to schedule, copy, tag, and manage the lifecycle of your DynamoDB backups automatically
@@ -271,13 +305,13 @@ outbound_survey:
   fix: Put a function or application between them that reads the table or its change stream.
   covers:
     requests:
-      found: [encryption_key, pipe_to_target]
+      found: [encryption_key, pipe_to_target, pipe_to_web_address]
       sources:
         - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/OtherServices.html
           quote: Amazon DynamoDB is integrated with other AWS services, letting you automate repeating tasks or build applications that span multiple services.
           checked: 2026-12-25
     events:
-      found: [stream_reader, stream_to_flink, changes_to_kinesis, eventbridge_pipe, pipe_to_target]
+      found: [stream_reader, stream_to_flink, changes_to_kinesis, eventbridge_pipe, pipe_to_target, pipe_to_web_address]
       sources:
         - url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/eventbridge-for-dynamodb.html
           quote: Amazon DynamoDB offers DynamoDB Streams for change data capture, enabling the capture of item-level changes in DynamoDB tables.

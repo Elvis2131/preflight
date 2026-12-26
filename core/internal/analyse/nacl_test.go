@@ -105,3 +105,33 @@ func TestNACL_Stateless_FullRoundTripAllowedWhenBothLegsPermitted(t *testing.T) 
 		t.Errorf("EphemeralPortsUsed = %q, want the default range labeled, since none was declared", returnLeg[0].EphemeralPortsUsed)
 	}
 }
+
+// The caller picks the port an answer comes back on, and its system decides from which part of the range, so rules that
+// open only a part of it are neither a refusal nor a pass.
+func TestNACL_AnswerPorts(t *testing.T) {
+	rule := func(number, from, to int, cidr string, allow bool) NACLRule {
+		return NACLRule{Number: number, Direction: "ingress", Protocol: "tcp", FromPort: from, ToPort: to, CIDR: cidr, Allow: allow}
+	}
+	const all, server = "0.0.0.0/0", "203.0.113.0/24"
+	for name, c := range map[string]struct {
+		rules            []NACLRule
+		allowed, unknown bool
+	}{
+		"all of them":                      {[]NACLRule{rule(100, 1024, 65535, all, true)}, true, false},
+		"none":                             {nil, false, false},
+		"a port outside the range":         {[]NACLRule{rule(100, 443, 443, all, true)}, false, false},
+		"the upper half":                   {[]NACLRule{rule(100, 32768, 65535, all, true)}, false, true},
+		"the lower half":                   {[]NACLRule{rule(100, 1024, 32767, all, true)}, false, true},
+		"what Linux uses":                  {[]NACLRule{rule(100, 32768, 61000, all, true)}, false, true},
+		"one port of the application":      {[]NACLRule{rule(100, 8080, 8080, all, true)}, false, false},
+		"less than any system uses":        {[]NACLRule{rule(100, 32768, 40000, all, true)}, false, false},
+		"all but one port":                 {[]NACLRule{rule(90, 3389, 3389, all, false), rule(100, 1024, 65535, all, true)}, true, false},
+		"a part, for part of the servers":  {[]NACLRule{rule(100, 32768, 65535, "203.0.113.0/25", true)}, false, true},
+		"all of them, for another network": {[]NACLRule{rule(100, 1024, 65535, "198.51.100.0/24", true)}, false, false},
+	} {
+		d := evaluateNACLEphemeral(NACLProfile{NACLID: "acl", Rules: c.rules}, "ingress", server, "tcp", 1024, 65535, "1024-65535")
+		if d.Allowed != c.allowed || d.NotAssessable != c.unknown {
+			t.Errorf("%s: got %+v, want allowed %v, not known %v", name, d, c.allowed, c.unknown)
+		}
+	}
+}

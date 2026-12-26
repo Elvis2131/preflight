@@ -28,6 +28,7 @@ var pairs = []struct {
 	{"workload.schema.json", "workload.sample.json"},
 	{"finding.schema.json", "finding.sample.json"},
 	{"finding.schema.json", "finding-compliance.sample.json"}, // PC-18: exercises EvidenceRef.Attribute
+	{"finding.schema.json", "finding-connection.sample.json"}, // a connection with no documented way: EvidenceRef.url, quote and checked
 	{"adr.schema.json", "adr.sample.json"},
 	{"canvas.schema.json", "canvas.sample.json"},           // PC-86 groundwork: real output captured from actually driving canvas/ in a live browser (Playwright), not hand-typed
 	{"canvas.schema.json", "canvas-app-link.sample.json"},  // PC-168: a node carrying app_link, local and GitHub

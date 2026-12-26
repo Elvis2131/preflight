@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { Edge, Node } from "@xyflow/react";
 import type { CanvasEdgeData, CanvasNodeData } from "./types";
-import { targetsFor, registeredTargets, buildFault, sgRuleToFault, killedTargets, describeFault, FAULT_KINDS } from "./faultBuilder";
+import { targetsFor, registeredTargets, buildFault, sgRuleToFault, killedTargets, describeFault, ruleLabel, FAULT_KINDS } from "./faultBuilder";
 
 function n(id: string, nodeType: CanvasNodeData["nodeType"], extra: Partial<CanvasNodeData> = {}): Node<CanvasNodeData> {
   return { id, type: "golden", position: { x: 0, y: 0 }, data: { nodeType, label: id.toUpperCase(), capability: {}, ...extra } };
@@ -88,6 +88,9 @@ describe("target deregistration (PC-130)", () => {
   it("offers only a load balancer that has drawn targets", () => {
     expect(targetsFor("target_deregistration", lbNodes, [], edges).map((t) => t.value)).toEqual(["lb"]);
     expect(targetsFor("target_deregistration", lbNodes, [], [])).toEqual([]);
+    const names = (id: string) => ({ lb: "Web balancer", app: "Orders app" })[id] ?? id;
+    expect(targetsFor("target_deregistration", lbNodes, [], edges, names)).toEqual([{ value: "lb", label: "Web balancer" }]);
+    expect(registeredTargets("lb", lbNodes, edges, names)).toContainEqual({ value: "app", label: "Orders app" });
   });
 
   it("lists a load balancer's own routes_to targets, nothing else", () => {
@@ -99,5 +102,14 @@ describe("target deregistration (PC-130)", () => {
     expect(buildFault("target_deregistration", "lb", undefined, "app")).toEqual({ type: "target_deregistration", target: "lb", deregister_target: "app" });
     expect(() => buildFault("target_deregistration", "lb")).toThrow();
     expect(describeFault({ type: "target_deregistration", target: "lb", deregister_target: "app" })).toBe("deregister app from lb");
+  });
+});
+
+describe("ruleLabel", () => {
+  it("says a rule in words, with the other group by its name", () => {
+    const names = (id: string) => ({ sg_lb: "Load balancer firewall" })[id] ?? id;
+    expect(ruleLabel({ direction: "ingress", protocol: "tcp", from_port: 443, to_port: 443, cidr_blocks: ["0.0.0.0/0"] }, names)).toBe("Inbound TCP, port 443, from 0.0.0.0/0");
+    expect(ruleLabel({ direction: "ingress", protocol: "tcp", from_port: 8080, to_port: 8090, source_security_group: "sg_lb" }, names)).toBe("Inbound TCP, ports 8080 to 8090, from Load balancer firewall");
+    expect(ruleLabel({ direction: "egress", protocol: "-1", from_port: 0, to_port: 0 }, names)).toBe("Outbound any protocol, all ports, to anywhere");
   });
 });

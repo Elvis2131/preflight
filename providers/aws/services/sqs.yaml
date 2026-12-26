@@ -97,14 +97,46 @@ connections:
     sent_by: service
     conditions:
       - Create an EventBridge pipe with the queue as its source and the other service as its target.
-      - For ECS, the pipe starts a separate task. It does not reach a service that is already running.
-      - An SNS topic must be a standard one, not FIFO.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The pipe starts a separate task. It does not reach a service that is already running.
+      - ends: [aws_sns_topic]
+        conditions:
+          - The topic must be a standard one, not FIFO.
     sources:
       - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-target.html
         quote: You can configure the following targets when setting up a pipe in EventBridge
         checked: 2026-12-25
       - url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/eb-pipes-integration.html
         quote: EventBridge Pipes provide a highly scalable way to connect your Amazon SQS queue to AWS services such as Step Functions, Amazon SQS, and API Gateway
+        checked: 2026-12-25
+
+  - mechanism: pipe_to_web_address
+    summary: An EventBridge pipe reads the queue and sends each message to a web address you choose.
+    to:
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - "group:load_balancer_targets"
+    maybe_also: ["accepts:https", "runs:customer_code"]
+    covers_ends_because: A program on a server or in a container can answer at a web address. The third quote names an application behind a load balancer.
+    only_when_stated: [request, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an EventBridge pipe with the queue as its source and an API destination as its target.
+      - The address must use HTTPS, with a certificate that is publicly trusted, and answer within 5 seconds.
+      - A private address needs a VPC Lattice resource configuration.
+    sources:
+      - url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/eb-pipes-integration.html
+        quote: EventBridge Pipes provide a highly scalable way to connect your Amazon SQS queue to AWS services such as Step Functions, Amazon SQS, and API Gateway
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-api-destinations.html
+        quote: EventBridge API destinations are HTTPS endpoints. You can invoke one as the target of an event bus rule or pipe
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html
+        quote: you can create a connection to access an HTTPS-based application behind an Amazon Elastic Load Balancer
         checked: 2026-12-25
 
   - mechanism: queue_metrics
@@ -149,13 +181,13 @@ outbound_survey:
   fix: Put a function or application between them that reads the queue and calls the other service.
   covers:
     requests:
-      found: [consumer_receives, encryption_key, pipe_to_target]
+      found: [consumer_receives, encryption_key, pipe_to_target, pipe_to_web_address]
       sources:
         - url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/welcome.html
           quote: When a consumer (Component 2) is ready to process messages, it consumes messages from the queue
           checked: 2026-12-25
     events:
-      found: [dead_letter_queue, eventbridge_pipe, pipe_to_target]
+      found: [dead_letter_queue, eventbridge_pipe, pipe_to_target, pipe_to_web_address]
       sources:
         - url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/eb-pipes-integration.html
           quote: Pipes are intended for point-to-point integrations between supported sources and targets

@@ -170,6 +170,47 @@ func TestGenerate_SettingsAreRealArguments(t *testing.T) {
 	}
 }
 
+// Whether names in a network lead to a private endpoint is an argument of the network. The setting on the drawing wins
+// over the older place among the exported arguments, and nothing stated writes nothing.
+func TestGenerate_TheNameSettingsOfANetwork(t *testing.T) {
+	registry, err := awsprovider.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name                 string
+		settings, capability map[string]string
+		want                 []string
+	}{
+		{"stated", map[string]string{"enable_dns_support": "true", "enable_dns_hostnames": "true"}, nil, []string{"enable_dns_hostnames = true", "enable_dns_support = true"}},
+		{"stated in both places", map[string]string{"enable_dns_hostnames": "false"}, map[string]string{"enable_dns_support": "true", "enable_dns_hostnames": "true"}, []string{"enable_dns_hostnames = false", "enable_dns_support = true"}},
+		{"nothing stated", nil, nil, nil},
+	} {
+		doc := identityDoc()
+		for i, n := range doc.Nodes {
+			if n.ServiceID == "aws_vpc" {
+				doc.Nodes[i].ServiceSettings, doc.Nodes[i].Capability = c.settings, c.capability
+			}
+		}
+		b, err := generate.Generate(doc, registry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		main := squeeze(b.Files["main.tf"])
+		if n := strings.Count(main, "enable_dns_"); n != len(c.want) {
+			t.Errorf("%s: %d settings written, want %d", c.name, n, len(c.want))
+		}
+		for _, w := range c.want {
+			if !strings.Contains(main, w) {
+				t.Errorf("%s: main.tf has no %q", c.name, w)
+			}
+		}
+		if strings.Contains(string(b.Files["preflight.tf"]), "enable_dns_") {
+			t.Errorf("%s: preflight.tf repeats what main.tf states", c.name)
+		}
+	}
+}
+
 // A design that uses none of the new fields exports exactly the bundle it always did.
 func TestGenerate_NothingStatedNothingWritten(t *testing.T) {
 	registry, err := awsprovider.Load()

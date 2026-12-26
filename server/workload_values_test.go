@@ -18,6 +18,7 @@ import (
 	"preflight/core"
 	"preflight/golden/templates"
 	"preflight/server"
+	"preflight/tests/openservices"
 )
 
 type workloadServer struct {
@@ -126,6 +127,7 @@ func TestWorkloadNoCheckCanUse_IsAClear422(t *testing.T) {
 }
 
 func TestOverload_IsAFailingFinding_UnknownCapacityIsNot(t *testing.T) {
+	server.UseServices(t, openservices.Like) // about load, not about which services were reviewed
 	s := newWorkloadServer(t)
 	canvas, workload := simpleNetwork(t)
 	workload["journeys"] = []any{dataJourney(800)}

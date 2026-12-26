@@ -1,0 +1,181 @@
+# Azure Application Gateway. It passes requests on to whatever is in its backend pools, and those can be anywhere it
+# can reach, inside or outside Azure. So there is no outbound survey: nothing can be ruled out.
+id: azurerm_application_gateway
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://learn.microsoft.com/en-us/azure/application-gateway/overview
+      quote: Azure Application Gateway is a web traffic load balancer that helps you manage traffic to your web applications.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: http
+    conditions: &reachable
+      - The gateway needs a listener for this traffic and a frontend address the caller can reach.
+    sources: &web
+      - url: https://learn.microsoft.com/en-us/azure/application-gateway/application-gateway-components
+        quote: Application Gateway supports web protocols HTTP, HTTPS, HTTP/2, and WebSocket through its Layer 7 proxy.
+        checked: 2026-12-25
+  - traffic: https
+    conditions: *reachable
+    sources: *web
+  - traffic: tcp
+    conditions: *reachable
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/application-gateway/application-gateway-components
+        quote: It also supports TLS and TCP protocols through its Layer 4 proxy, which you can configure on the same resource.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://learn.microsoft.com/en-us/rest/api/application-gateway/application-gateways/create-or-update
+        quote: Creates or updates the specified application gateway.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: web_backend
+    summary: The gateway passes web requests on to a backend.
+    to:
+      - azurerm_container_app
+      - azurerm_linux_virtual_machine
+      - azurerm_linux_virtual_machine_scale_set
+      - azurerm_linux_web_app
+    maybe_also: ["accepts:http", "accepts:https"]     # any address the gateway can reach can be a backend
+    covers_ends_because: The first sentence names servers, scale sets and App Service, and the second names App Service and Container Apps.
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Add the other service to a backend pool, and let the gateway's subnet reach it.
+    conditions_for:
+      - ends: [azurerm_container_app, azurerm_linux_web_app]
+        conditions:
+          - The gateway must send a host name that it accepts.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/application-gateway/application-gateway-components
+        quote: It distributes incoming application traffic across multiple backend pools, which include Azure VMs, virtual machine scale sets, Azure App Service, and on-premises/external servers.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/application-gateway/application-gateway-components
+        quote: Multitenant backends such as Azure App Service and Azure Container Apps.
+        checked: 2026-12-25
+
+  - mechanism: kubernetes_ingress
+    summary: The gateway passes web requests on to pods in the cluster.
+    to: [azurerm_kubernetes_cluster]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Install the Application Gateway Ingress Controller in the cluster, or put the address of a service in the cluster in a backend pool.
+      - The gateway must be able to reach the pods' addresses.
+      - With the controller and Azure CNI Overlay, the gateway must be in the cluster's own virtual network.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/application-gateway/ingress-controller-overview
+        quote: enables Azure Kubernetes Service (AKS) clusters to use the native Azure Application Gateway L7 load balancer to expose workloads to the internet
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/application-gateway/ingress-controller-overview
+        quote: Application Gateway communicates with pods by using their private IP address directly and doesn't require NodePort or KubeProxy services.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/application-gateway/ingress-controller-overview
+        quote: You can't deploy Application Gateway in a virtual network in one region and the AKS cluster nodes in a virtual network in the same region.
+        checked: 2026-12-25
+
+  - mechanism: tcp_tls_backend
+    summary: The gateway passes TCP or TLS connections on to a backend, without looking inside.
+    to:
+      - azurerm_eventhub
+      - azurerm_linux_virtual_machine
+      - azurerm_linux_virtual_machine_scale_set
+      - azurerm_linux_web_app
+      - azurerm_mssql_database
+    maybe_also: ["accepts:tcp", "accepts:data_api"]   # any address the gateway can reach can be a backend
+    covers_ends_because: The sentence names all five, with SQL for Azure SQL Database.
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The gateway needs a TCP or TLS listener and a TCP or TLS backend setting. A web listener cannot do this.
+      - The web application firewall does not check this traffic.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/application-gateway/tcp-tls-proxy-overview
+        quote: Azure resources such as IaaS virtual machines, virtual machine scale sets, or PaaS (App Services, Event Hubs, SQL)
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/application-gateway/tcp-tls-proxy-overview
+        quote: However, it does not inspect traffic on TLS and TCP listeners for exploits and vulnerabilities.
+        checked: 2026-12-25
+
+  # Designs draw this both ways: the gateway asking the vault, or the certificate going to the gateway.
+  - mechanism: certificate_request
+    summary: The gateway asks Key Vault for the certificate of its HTTPS listener.
+    to: [azurerm_key_vault]
+    purpose: [request, administration]
+    opened_by: source
+    sent_by: service
+    conditions: &certificate
+      - The gateway must be of the v2 kind.
+      - Give the gateway a managed identity that may read the vault. It looks for a new version every four hours.
+      - If the vault blocks public access, let the gateway's subnet in or give the vault a private endpoint.
+    sources: &certificate_pages
+      - url: https://learn.microsoft.com/en-us/azure/application-gateway/key-vault-certs
+        quote: This support is limited to the v2 SKU of Application Gateway.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/application-gateway/key-vault-certs
+        quote: Azure Application Gateway supports integration with Key Vault for server certificates that are attached to HTTPS-enabled listeners.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/application-gateway/key-vault-certs
+        quote: its instances retrieve the certificate from Key Vault and install them locally for TLS termination
+        checked: 2026-12-25
+
+  - mechanism: certificate_delivery
+    summary: The gateway gets the certificate of its HTTPS listener from Key Vault.
+    from: [azurerm_key_vault]
+    purpose: [request, administration]
+    opened_by: target
+    sent_by: service
+    conditions: *certificate
+    sources: *certificate_pages
+
+  - mechanism: keyless_tls
+    summary: The gateway asks Managed HSM to sign with the key of its certificate, which never leaves it.
+    to: [azurerm_key_vault_managed_hardware_security_module]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Turn on keyless TLS for the listener, with a key in Managed HSM the gateway may use.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/application-gateway/keyless-tls-overview
+        quote: The gateway calls Managed HSM to sign with the non-exportable key.
+        checked: 2026-12-25
+
+  - mechanism: custom_error_pages
+    summary: The gateway fetches your error pages from a storage account.
+    from: [azurerm_storage_account]
+    purpose: [request, administration]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - The storage account must be open to the internet, and each page needs a public address.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/application-gateway/custom-error
+        quote: If you are hosting custom error pages in Azure Blob Storage, the storage account must be accessible directly from the internet (public access) so that Application Gateway can fetch the pages.
+        checked: 2026-12-25
+
+  - mechanism: diagnostic_logs
+    summary: The gateway sends its logs and metrics where a diagnostic setting says.
+    to: ["group:diagnostic_destinations"]
+    maybe_also: []                      # the partners are not Azure services a design can name
+    covers_ends_because: The two sentences name all three, with Azure Monitor Logs for Log Analytics.
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a diagnostic setting on the gateway.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/application-gateway/monitor-application-gateway
+        quote: The suggested default is to route resource logs to Azure Monitor Logs so you can query them with other log data.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/application-gateway/monitor-application-gateway
+        quote: Other locations such as Azure Storage, Azure Event Hubs, and certain Microsoft monitoring partners are also available.
+        checked: 2026-12-25

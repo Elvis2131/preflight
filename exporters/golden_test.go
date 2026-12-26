@@ -12,6 +12,7 @@ import (
 	"preflight/exporters"
 	"preflight/ingest"
 	awsprovider "preflight/providers/aws"
+	"preflight/tests/openservices"
 )
 
 func TestExportFISAndLitmus_AgainstGoldenAWSBundle(t *testing.T) {
@@ -28,7 +29,7 @@ func TestExportFISAndLitmus_AgainstGoldenAWSBundle(t *testing.T) {
 		t.Fatalf("Ingest: %v", err)
 	}
 
-	findings := core.BuildFindings(result.IR, workload)
+	findings := openservices.BuildFindings(result.IR, workload)
 	var zoneKillFinding core.Finding
 	found := false
 	for _, f := range findings {

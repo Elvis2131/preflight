@@ -7,7 +7,7 @@ const { page, close } = await open();
 await loadTemplate(page, "three-tier-vpc");
 await mode(page, "simulate");
 await baseline(page);
-for (const j of ["web", "api", "data"]) check(`baseline: journey ${j} flows end to end`, (await flowOf(page, j)) === "Flows end-to-end");
+for (const j of ["web", "api", "data"]) check(`baseline: journey ${j} flows end to end`, (await flowOf(page, j)) === "Works");
 
 await mode(page, "design");
 await select(page, "aws_eks_cluster.app");
@@ -22,7 +22,7 @@ const noRoute = await flowOf(page, "api");
 // The private table kept only AWS's local route, which still covers the whole VPC (VPC User Guide, "Route
 // table concepts"), so the load balancer still reaches the cluster. The engine says that route is an
 // assumption. The NACL step below is what stops traffic.
-check("removing the private route does not stop traffic inside the VPC (the local route remains)", noRoute === "Flows end-to-end", noRoute);
+check("removing the private route does not stop traffic inside the VPC (the local route remains)", noRoute === "Works", noRoute);
 
 await mode(page, "design");
 await select(page, "aws_eks_cluster.app");
@@ -40,7 +40,7 @@ await page.locator('[data-testid="nacl-editor"] select').nth(1).selectOption("de
 await mode(page, "simulate");
 await baseline(page);
 const denied = await flowOf(page, "api");
-check("restoring the route and denying the NACL blocks api at the NACL step, rule named", /^Blocked at .+: inbound network ACL rule 100 denies it/.test(denied), denied);
+check("restoring the route and denying the NACL blocks api at the NACL step, rule named", /^Blocked\. At .+: inbound network ACL rule 100 denies it/.test(denied), denied);
 
 // out-of-range rule number is flagged in the editor (the server decides, and has its own test)
 await mode(page, "design");

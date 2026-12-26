@@ -7,11 +7,12 @@ import (
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 func TestOutboundJourney_Golden_FlowsViaNAT(t *testing.T) {
 	ir := realGoldenIR(t)
-	flow := core.ComputeJourneyFlow(ir, goldenJourney(t, "payment-rail"), nil)
+	flow := openservices.ComputeJourneyFlow(ir, goldenJourney(t, "payment-rail"), nil)
 	if !flow.Flows {
 		t.Fatalf("payment-rail blocked: %s: %s", flow.BlockedAt, flow.BlockedReason)
 	}
@@ -22,7 +23,7 @@ func TestOutboundJourney_Golden_FlowsViaNAT(t *testing.T) {
 }
 
 func TestOutboundTrace_Golden_StepsInOrder(t *testing.T) {
-	tr := core.BuildOutboundTrace(realGoldenIR(t), "aws_eks_cluster.payments", "tcp", 443)
+	tr := openservices.BuildOutboundTrace(realGoldenIR(t), "aws_eks_cluster.payments", "tcp", 443)
 	var names []string
 	for _, s := range tr.Steps {
 		names = append(names, s.Step)
@@ -39,7 +40,7 @@ func TestOutboundTrace_Golden_StepsInOrder(t *testing.T) {
 // Losing the NAT gateway breaks the journey and the trace names the route step.
 func TestOutboundJourney_Golden_NATLossBreaksAtRouteStep(t *testing.T) {
 	ir := realGoldenIR(t)
-	tr0 := core.BuildOutboundTrace(ir, "aws_eks_cluster.payments", "tcp", 443)
+	tr0 := openservices.BuildOutboundTrace(ir, "aws_eks_cluster.payments", "tcp", 443)
 	if !tr0.Allowed {
 		t.Fatalf("baseline blocked: %s", tr0.Concise)
 	}
@@ -47,20 +48,20 @@ func TestOutboundJourney_Golden_NATLossBreaksAtRouteStep(t *testing.T) {
 	// of it, so the trace could not be decided; losing all three is a certain block.
 	lost := ir
 	for _, id := range []string{"aws_nat_gateway.nat_a", "aws_nat_gateway.nat_b", "aws_nat_gateway.nat_c"} {
-		s := lastStep(core.BuildOutboundTrace(core.WithNATGatewayLost(ir, id), "aws_eks_cluster.payments", "tcp", 443))
+		s := lastStep(openservices.BuildOutboundTrace(core.WithNATGatewayLost(ir, id), "aws_eks_cluster.payments", "tcp", 443))
 		if s.Step != "route_selection" || s.Decision != core.TraceNotAssessable || !strings.Contains(s.Reason, id) {
 			t.Errorf("%s lost: %+v, want route_selection not_assessable naming the gateway", id, s)
 		}
 		lost = core.WithNATGatewayLost(lost, id)
 	}
-	if s := lastStep(core.BuildOutboundTrace(lost, "aws_eks_cluster.payments", "tcp", 443)); s.Step != "route_selection" || s.Decision != core.TraceDeny {
+	if s := lastStep(openservices.BuildOutboundTrace(lost, "aws_eks_cluster.payments", "tcp", 443)); s.Step != "route_selection" || s.Decision != core.TraceDeny {
 		t.Errorf("every gateway lost: %+v, want a deny at route_selection", s)
 	}
 }
 
 func TestOutboundTrace_SGEgressBlocked(t *testing.T) {
 	ir := realGoldenIR(t)
-	tr := core.BuildOutboundTrace(ir, "aws_eks_cluster.payments", "tcp", 22)
+	tr := openservices.BuildOutboundTrace(ir, "aws_eks_cluster.payments", "tcp", 22)
 	if tr.Allowed {
 		t.Fatal("port 22 outbound allowed, want blocked: the workload SG only permits 443 egress")
 	}
@@ -70,7 +71,7 @@ func TestOutboundTrace_SGEgressBlocked(t *testing.T) {
 }
 
 func TestOutboundTrace_UnknownSource_NotAssessable(t *testing.T) {
-	tr := core.BuildOutboundTrace(realGoldenIR(t), "aws_nope.x", "tcp", 443)
+	tr := openservices.BuildOutboundTrace(realGoldenIR(t), "aws_nope.x", "tcp", 443)
 	if last := lastStep(tr); tr.Allowed || last.Step != "resolve_source" || last.Decision != core.TraceNotAssessable {
 		t.Errorf("got %+v, want not_assessable at resolve_source", last)
 	}
@@ -82,13 +83,13 @@ func TestOutboundJourney_Golden_NATLossBlocksJourney(t *testing.T) {
 	j := goldenJourney(t, "payment-rail")
 	lost := ir
 	for _, id := range []string{"aws_nat_gateway.nat_a", "aws_nat_gateway.nat_b", "aws_nat_gateway.nat_c"} {
-		flow := core.ComputeJourneyFlow(core.WithNATGatewayLost(ir, id), j, nil)
+		flow := openservices.ComputeJourneyFlow(core.WithNATGatewayLost(ir, id), j, nil)
 		if flow.Flows || !flow.NotAssessable || flow.BlockedAt != core.JourneyInternetSentinel || !strings.Contains(flow.BlockedReason, id) {
 			t.Errorf("%s lost: %+v, want not_assessable at the internet, naming the gateway", id, flow)
 		}
 		lost = core.WithNATGatewayLost(lost, id)
 	}
-	if flow := core.ComputeJourneyFlow(lost, j, nil); flow.Flows || flow.NotAssessable {
+	if flow := openservices.ComputeJourneyFlow(lost, j, nil); flow.Flows || flow.NotAssessable {
 		t.Errorf("every gateway lost: %+v, want blocked", flow)
 	}
 }
@@ -100,7 +101,7 @@ func TestOutboundJourney_Golden_NATLossBlocksJourney(t *testing.T) {
 // 902.25220 x $0.048 = $43.3081.
 func TestGoldenUsageCost_PaymentRail_HandVerified(t *testing.T) {
 	var egress, nat *core.UsageBasedCostEntry
-	res := core.ComputeUsageBasedCost(realGoldenIR(t), loadGoldenWorkload(t), usageCostPriceTable(), nil)
+	res := openservices.ComputeUsageBasedCost(realGoldenIR(t), loadGoldenWorkload(t), usageCostPriceTable(), nil)
 	for i := range res {
 		r := &res[i]
 		if r.JourneyID != "payment-rail" || r.HopTo != core.JourneyInternetSentinel {
@@ -148,7 +149,7 @@ func TestOutbound_DefaultRouteTheEngineCannotFollowIsNotAssessable(t *testing.T)
 			if c.from == cluster {
 				c.over["ROUTE_B"] = c.over["ROUTE_A"] // the cluster runs in both subnets
 			}
-			s := blockedStep(core.BuildOutboundTrace(entryIR(t, c.over), c.from, "tcp", 443))
+			s := blockedStep(openservices.BuildOutboundTrace(entryIR(t, c.over), c.from, "tcp", 443))
 			if s.Decision != c.want || (c.want != core.TraceAllow && s.Step != "route_selection") || !strings.Contains(s.Reason, c.reason) {
 				t.Errorf("got %s at %q (%s), want %s mentioning %q", s.Decision, s.Step, s.Reason, c.want, c.reason)
 			}
@@ -156,7 +157,35 @@ func TestOutbound_DefaultRouteTheEngineCannotFollowIsNotAssessable(t *testing.T)
 	}
 	// A route a fault removed is known to be gone, so it stays a deny.
 	lost := core.WithRouteRemoved(core.WithRouteRemoved(entryIR(t, entry{"ROUTE_A": routeToNAT, "ROUTE_B": routeToNAT}), "aws_route_table.a", "0.0.0.0/0"), "aws_route_table.b", "0.0.0.0/0")
-	if s := blockedStep(core.BuildOutboundTrace(lost, cluster, "tcp", 443)); s.Decision != core.TraceDeny {
+	if s := blockedStep(openservices.BuildOutboundTrace(lost, cluster, "tcp", 443)); s.Decision != core.TraceDeny {
 		t.Errorf("removed route: got %s (%s), want deny", s.Decision, s.Reason)
+	}
+}
+
+// Only a public NAT gateway leads to the internet, and only one the design surely creates.
+func TestOutbound_NATGatewayThatMayNotLeadToTheInternet(t *testing.T) {
+	const cluster = "aws_eks_cluster.app"
+	for _, c := range []struct {
+		name   string
+		over   entry
+		want   core.TraceDecision
+		reason string
+	}{
+		{"says it is public", entry{"NAT": `connectivity_type = "public"`}, core.TraceAllow, ""},
+		{"private", entry{"NAT": `connectivity_type = "private"`}, core.TraceDeny, "aws_nat_gateway.nat is private"},
+		{"type cannot be read", entry{"NAT": `connectivity_type = var.kind`}, core.TraceNotAssessable, "connectivity_type"},
+		{"declared with count", entry{"NAT": `count = var.nat ? 1 : 0`}, core.TraceNotAssessable, "count or for_each"},
+		{"its own subnet has no way out", entry{"ROUTE_EDGE": strings.Replace(routeToIGW, "0.0.0.0/0", "203.0.113.0/24", 1)}, core.TraceDeny, "in aws_subnet.edge, whose route table aws_route_table.edge has no route to an internet gateway"},
+		{"its own subnet leads to something unmodelled", entry{"ROUTE_EDGE": routeToTGW}, core.TraceNotAssessable, "a transit gateway"},
+		{"its internet gateway is on another VPC", entry{"IGW_VPC": "aws_vpc.other.id", "EXTRA": otherVPC}, core.TraceDeny, "attached to aws_vpc.other"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			c.over["ROUTE_A"], c.over["ROUTE_B"] = routeToNAT, routeToNAT
+			ir := entryIR(t, c.over)
+			s := blockedStep(openservices.BuildOutboundTrace(ir, cluster, "tcp", 443))
+			if s.Decision != c.want || (c.want != core.TraceAllow && s.Step != "route_selection") || !strings.Contains(s.Reason, c.reason) {
+				t.Errorf("got %s at %q (%s), want %s mentioning %q", s.Decision, s.Step, s.Reason, c.want, c.reason)
+			}
+		})
 	}
 }

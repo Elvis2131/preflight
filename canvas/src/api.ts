@@ -3,7 +3,9 @@
 // mirrors a real Go response shape by field name, not guessed — cross-checked against
 // server/canvas.go's AssessResponse and core/simulate.go's SimulateResponse/
 // AssessmentEnvelope before being typed here.
-import type { CanvasDocument } from "./types";
+import type { CanvasDocument, ConnectionPurpose } from "./types";
+import type { EdgeType } from "./goldenVocabulary";
+import type { Provenance } from "./analyze/api";
 import type { Workload } from "./workloadTypes";
 
 // Overridable for a dev machine where 8080 is taken (VITE_ASSESSD_URL=http://localhost:8099).
@@ -37,6 +39,67 @@ export interface Journey {
   status?: DestinationStatus;
 }
 
+// Is this arrow a connection the provider documents? These mirror core.ConnectionCheck and what it is made of. The
+// server decides (ADR-009); the canvas shows the answer and never works one out.
+export type ConnectionVerdict = "possible" | "no_documented_path" | "not_supported" | "not_assessable" | "not_traffic";
+
+export type ConnectionOpener = "source" | "target" | "service_side" | "unknown";
+
+export interface ConnectionEvidence {
+  url: string;
+  quote: string;
+  checked: string;
+}
+
+export interface ConnectionCheck {
+  verdict: ConnectionVerdict;
+  reason: string;
+  conditions?: string[];
+  fix?: string;
+  checked?: string;
+  evidence?: ConnectionEvidence[];
+  purposes?: ConnectionPurpose[];
+  opener?: ConnectionOpener;
+  ways?: ConnectionWay[];
+  ports?: SuggestedPort[];
+  hint?: string;
+  missing_settings?: MissingSetting[];
+  provenance: Provenance;
+}
+
+export interface ConnectionWay {
+  mechanism: string;
+  summary: string;
+  purposes: ConnectionPurpose[];
+  opener: ConnectionOpener;
+  sender: "customer_code" | "service";
+  conditions?: string[];
+  only_if?: string;
+  evidence: ConnectionEvidence[];
+}
+
+// SuggestedPort is a documented default, tagged assumed. It is shown and editable, never applied silently.
+export interface SuggestedPort {
+  number: number;
+  protocol: "tcp" | "udp";
+  evidence: ConnectionEvidence[];
+  provenance: Provenance;
+}
+
+export interface MissingSetting {
+  end: "source" | "target";
+  service_id: string;
+  key: string;
+  label: string;
+  values: MissingSettingChoice[];
+}
+
+export interface MissingSettingChoice {
+  value: string;
+  label: string;
+  verdict?: ConnectionVerdict;
+}
+
 // JourneyHopFlow/JourneyFlowResult mirror core.JourneyHopFlow/core.JourneyFlowResult
 // (core/journey_flow.go, PC-125) — no json tags on the Go structs, so field names are
 // the default Go-encoding/json PascalCase, not guessed or snake_cased. GroupIndex/
@@ -53,7 +116,19 @@ export interface JourneyHopFlow {
   NotAssessable?: boolean;
   // The name of the check that stopped the hop. A detail, never shown as part of the answer.
   Step?: string;
+  // Two separate answers. Connection: do these two services connect at all (absent when the internet is at one
+  // end). Network: what the routes, network ACLs, security groups and permissions say, whatever Connection says.
+  // An older server sends neither, which means "not reported", never "open".
+  Connection?: ConnectionCheck;
+  // The two services Connection is about, when the hop goes through a part of the network.
+  ConnectionFrom?: string;
+  ConnectionTo?: string;
+  Network?: NetworkAnswer;
+  NetworkReason?: string;
 }
+
+// NetworkAnswer mirrors core.NetworkAnswer. not_reached: an earlier step stopped the request.
+export type NetworkAnswer = "open" | "blocked" | "could_not_check" | "not_reached";
 
 export interface JourneyFlowResult {
   JourneyID: string;
@@ -188,7 +263,7 @@ export class APIError extends Error {
 // falls back to its own message text unchanged, exactly as before PC-95 existed.
 export function describeSimError(err: unknown): string {
   if (err instanceof APIError && err.code === "session_not_found") {
-    return `This session no longer exists on the server (it may have restarted). Click "Kill selected node" again to start a fresh one.`;
+    return `This design no longer exists on the server (it may have restarted). Try again to send it once more.`;
   }
   return err instanceof Error ? err.message : String(err);
 }
@@ -244,26 +319,60 @@ export function getPricingSnapshot(id: string, baseURL: string = ASSESSD_BASE_UR
   return getJSON(`${baseURL}/pricing/snapshots/${id}`);
 }
 
-// ServiceCatalogEntry mirrors server.ServiceCatalogEntry (server/catalog.go, PC-136)
-// field-for-field — the real merged providers.Registry's own node mappings (edge
-// mappings excluded server-side), never an invented list of services.
-export interface ServiceCatalogEntry {
+// ServedCatalogEntry mirrors server.ServiceCatalogEntry (server/catalog.go): one service a design can name, and what
+// Preflight knows about it. node_type, capability_level and local_coverage are absent for a service with no resource
+// mapping the canvas can author.
+export interface ServedCatalogEntry {
+  resource_type: string;
+  node_type?: string;
+  capability_level?: string;
+  // PC-178: how much of this service the local lab (Floci) can exercise — not_emulated,
+  // api_only or real_backend. The UI shows nothing when absent rather than guess.
+  local_coverage?: string;
+  // listed: only the name. reviewed: what it can connect to is written down, with sources. simulated: faults can be
+  // applied to it, which says nothing about its connections: read connections_reviewed for those.
+  coverage: "listed" | "reviewed" | "simulated";
+  connections_reviewed: boolean;
+  settings: ServiceSettingOption[];
+}
+
+// ServiceSettingOption is a design choice that changes what the service can connect to. It is stated in the node's
+// service_settings, or in its sizing under sizing_field when that is set.
+export interface ServiceSettingOption {
+  key: string;
+  label: string;
+  values: ServiceSettingValue[];
+  sizing_field?: string;
+}
+
+export interface ServiceSettingValue {
+  value: string;
+  label: string;
+}
+
+// ServiceCatalogEntry is a service the palette can offer: what the server says, completed from the AWS directory
+// (awsCatalog.ts). The server's part is missing while it cannot be reached.
+export interface ServiceCatalogEntry extends Partial<Omit<ServedCatalogEntry, "resource_type">> {
   resource_type: string;
   node_type: string;
   capability_level: string;
-  // PC-178: how much of this service the local lab (Floci) can exercise — not_emulated,
-  // api_only or real_backend. Absent for entries the server did not describe (the offline
-  // fallback, directory-only services); the UI shows nothing then rather than guess.
-  local_coverage?: string;
 }
 
-// listServiceCatalog (PC-136) backs the Inspector's own Service picker: GET
-// /catalog/services returns every real node mapping so a canvas node's ServiceID can
-// be chosen from services this engine actually resolves, filtered client-side by the
-// selected node's own NodeType (Inspector.tsx) — never a second copy of the registry
-// data, only a read of what the server already computed from it.
-export function listServiceCatalog(baseURL: string = ASSESSD_BASE_URL): Promise<ServiceCatalogEntry[]> {
+// listServiceCatalog: GET /catalog/services — every service the server can name, never a second copy of its data.
+export function listServiceCatalog(baseURL: string = ASSESSD_BASE_URL): Promise<ServedCatalogEntry[]> {
   return getJSON(`${baseURL}/catalog/services`);
+}
+
+// CloudCoverage counts one cloud's services. One service can be in all three counts.
+export interface CloudCoverage {
+  cloud: string;
+  listed: number;
+  reviewed: number;
+  simulated: number;
+}
+
+export function listCatalogCoverage(baseURL: string = ASSESSD_BASE_URL): Promise<CloudCoverage[]> {
+  return getJSON(`${baseURL}/catalog/coverage`);
 }
 
 // listLocalCoverage (PC-178): GET /catalog/local-coverage — every node mapping's local-lab
@@ -337,15 +446,24 @@ export interface ReportComplianceFrameworkSection {
     Rationale: string;
   }>;
 }
+// RiskAcceptance mirrors core.RiskAcceptance: a person living with a warning. status is that warning, and it is still there.
+export interface RiskAcceptance {
+  accepted_by: string;
+  reason: string;
+  accepted_at: string;
+  expires_at?: string;
+  status: string;
+}
 export interface ReportFailureModesSection {
   available: boolean;
   unavailable_reason?: string;
   findings?: Array<{ id: string; title: string; dimensions: Record<string, unknown>; outcome: { state: string; value?: unknown; reason?: string } }>;
+  accepted_risks?: Array<RiskAcceptance & { finding_id: string }>;
 }
 export interface ReportTrafficSection {
   available: boolean;
   unavailable_reason?: string;
-  flows?: Array<{ JourneyID: string; Flows: boolean; BlockedAt?: string; BlockedReason?: string; NotAssessable?: boolean }>;
+  flows?: JourneyFlowResult[];
   load?: unknown[];
 }
 export interface UsageBasedCostEntry {
@@ -427,8 +545,12 @@ export function reportExportURL(sessionID: string, versionNumber: number, format
 }
 
 async function postJSON<T>(url: string, body: unknown): Promise<T> {
+  return (await sendJSON("POST", url, body)).json() as Promise<T>;
+}
+
+async function sendJSON(method: "POST" | "PUT" | "DELETE", url: string, body?: unknown): Promise<Response> {
   const res = await fetch(url, {
-    method: "POST",
+    method,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
@@ -452,7 +574,7 @@ async function postJSON<T>(url: string, body: unknown): Promise<T> {
     }
     throw new Error(`${res.status} ${res.statusText}: ${text}`);
   }
-  return res.json() as Promise<T>;
+  return res;
 }
 
 // assessCanvas posts the current CanvasDocument to POST /sessions/{id}/canvas
@@ -513,6 +635,9 @@ export interface TemplateMeta {
   id: string;
   name: string;
   description: string;
+  // The server's words for a design it can only check in part; absent when it checks all of it.
+  label?: string;
+  note?: string;
 }
 
 export interface Template {
@@ -610,8 +735,8 @@ export function evaluateScenarios(sessionID: string, versionNumber: number, base
   return getJSON(`${baseURL}/sessions/${sessionID}/versions/${versionNumber}/scenarios`);
 }
 
-// Derived, read-only facts about a canvas document (PC-105): each subnet's AZ, region and
-// route-derived public/private classification. The browser draws exactly what the server
+// Derived, read-only facts about a canvas document: each subnet's AZ, region and route-derived
+// public/private classification (PC-105), and an answer for each arrow. The browser draws exactly what the server
 // returns and derives none of it. POST /canvas/derive stores nothing and works on a
 // half-drawn design.
 export interface SubnetFact {
@@ -622,8 +747,75 @@ export interface SubnetFact {
   reason?: string;
 }
 
-export async function deriveCanvas(doc: CanvasDocument, baseURL: string = ASSESSD_BASE_URL): Promise<{ subnets: SubnetFact[] }> {
-  return postJSON(`${baseURL}/canvas/derive`, { canvas: doc });
+// AcceptedRisk mirrors core.Waiver: who accepted a warning, and why. The warning stays.
+export interface AcceptedRisk {
+  accepted_by: string;
+  finding_id: string;
+  accepted_at: string;
+  reason: string;
+  against_version: number;
+  expires_at?: string;
+}
+
+export interface DerivedConnection {
+  edge_id: string;
+  from: string;
+  to: string;
+  check: ConnectionCheck;
+  // What a warning about this arrow is accepted by.
+  finding_id: string;
+  accepted?: AcceptedRisk;
+}
+
+// ConnectionOption is one arrow that could be drawn between the candidate's ends. The server puts the documented ones
+// first and marks the likely ones recommended. purpose is absent when the option leaves it unstated.
+export interface ConnectionOption {
+  edge_type: EdgeType;
+  purpose?: ConnectionPurpose;
+  verdict: ConnectionVerdict;
+  reason: string;
+  conditions?: string[];
+  recommended: boolean;
+  hint?: string;
+  fix?: string;
+  checked?: string;
+  evidence?: ConnectionEvidence[];
+  provenance: Provenance;
+}
+
+export interface DeriveResult {
+  subnets: SubnetFact[];
+  connections: DerivedConnection[];
+  options?: ConnectionOption[];
+  // Set when none of the options is documented: the server's own sentence about it.
+  options_note?: string;
+}
+
+export interface DeriveQuestion {
+  sessionID?: string;
+  candidate?: { from: string; to: string };
+}
+
+export async function deriveCanvas(doc: CanvasDocument, ask: DeriveQuestion = {}, baseURL: string = ASSESSD_BASE_URL): Promise<DeriveResult> {
+  return postJSON(`${baseURL}/canvas/derive`, { canvas: doc, session_id: ask.sessionID, candidate: ask.candidate });
+}
+
+// AcceptRiskRequest: a person lives with the warning that a connection has no documented way (ADR-009). The server
+// needs a stored version that has the warning, and refuses anything else with a reason.
+export interface AcceptRiskRequest {
+  finding_id: string;
+  accepted_by: string;
+  reason: string;
+  expires_at?: string;
+  version_number?: number;
+}
+
+export async function acceptRisk(sessionID: string, risk: AcceptRiskRequest, baseURL: string = ASSESSD_BASE_URL): Promise<void> {
+  await sendJSON("PUT", `${baseURL}/sessions/${sessionID}/accepted-risks`, risk);
+}
+
+export async function withdrawRisk(sessionID: string, findingID: string, baseURL: string = ASSESSD_BASE_URL): Promise<void> {
+  await sendJSON("DELETE", `${baseURL}/sessions/${sessionID}/accepted-risks?finding_id=${encodeURIComponent(findingID)}`);
 }
 
 // ---- PC-170: code-analysis privacy (consent, disclosure, sent-code log) ----------------------
@@ -1106,7 +1298,8 @@ export interface ExportStep { id: string; label: string; tool?: string; status: 
 export interface ExportView {
   id?: string;
   status: ExportStatus;
-  omitted: { node_id: string; service_id?: string; reason: string; dropped_edges?: string[] }[];
+  // incomplete: the component is in the repository, and reason lists what it still needs.
+  omitted: { node_id: string; service_id?: string; reason: string; dropped_edges?: string[]; incomplete?: boolean }[];
   steps: ExportStep[];
   unverified: string[];
   checks: string[];
@@ -1197,11 +1390,19 @@ export const checkLLMEndpoint = (baseURL: string = ASSESSD_BASE_URL) => postChec
 export interface FlowHop {
   from: string;
   to: string;
-  // False for a hop into a DNS record: a name lookup, not traffic, so it takes no port.
+  // False when no port is checked on this hop; no_port_reason says why.
   needs_port: boolean;
-  // A port a declared journey already uses for this destination, and which journey. Never a guess.
+  no_port_reason?: string;
+  // Asks for the port in a sentence, when the default depends on something the design leaves open.
+  port_question?: string;
+  // A hop into a DNS record: a name is looked up there, no traffic is sent to it.
+  name_lookup?: boolean;
+  // A port to pre-fill. "stated": a declared journey (suggested_from) already uses it for this destination.
+  // "assumed": the provider's documented default, whose source is in default_ports.
   suggested_port?: number;
+  suggested_source?: "stated" | "assumed";
   suggested_from?: string;
+  default_ports?: SuggestedPort[];
 }
 
 export interface FlowPath {
@@ -1212,13 +1413,36 @@ export interface FlowPath {
 export interface FlowPathsResponse {
   paths: FlowPath[];
   reason?: string;
+  // Present when the design draws more paths than are listed, or may.
+  paths_truncated?: PathsTruncated;
+  provenance: Provenance;
+}
+
+export interface PathsTruncated {
+  shown: number;
+  limit: number;
+}
+
+// PortUsed says where a checked port came from: the caller (stated), or a documented default (assumed).
+export interface PortUsed {
+  number: number;
+  protocol: string;
+  source: "stated" | "assumed";
+  evidence?: ConnectionEvidence[];
+  provenance: Provenance;
 }
 
 export interface FlowCheckResponse {
   path: string[];
   protocol: string;
   ports: Record<string, number>;
+  port_sources: Record<string, PortUsed>;
+  // Every port nobody stated, in words.
+  assumptions?: string[];
   flow: JourneyFlowResult;
+  // stated, or assumed when any port is a documented default.
+  ports_provenance: Provenance;
+  provenance: Provenance;
 }
 
 export function findFlowPaths(
@@ -1240,4 +1464,91 @@ export function checkFlow(
   baseURL: string = ASSESSD_BASE_URL,
 ): Promise<FlowCheckResponse> {
   return postJSON(`${baseURL}/sessions/${encodeURIComponent(sessionID)}/flow/check`, { version_number: versionNumber, path, protocol, ports });
+}
+
+// ---- Test design: POST /sessions/{id}/test --------------------------------------------------
+// These mirror server/designtest.go and core/design_check.go. The server tests every connection, every path and every
+// declared journey in one go, and stores the design as a version. The page shows the answers and works out none.
+export type DesignStatus = "problems_found" | "could_not_check_everything" | "all_connections_work";
+export type HopStatus = "works" | "makes_sense_network_not_checked" | "blocked" | "no_documented_way" | "not_supported" | "could_not_check";
+
+export interface CheckedPort {
+  number?: number;
+  protocol?: string;
+  source: "stated" | "assumed" | "unknown";
+  evidence?: ConnectionEvidence[];
+  // The settings that decide which default port an unknown one is.
+  missing_settings?: MissingSetting[];
+  provenance: Provenance;
+}
+
+export interface CheckedConnection {
+  edge_id: string;
+  from: string;
+  to: string;
+  purpose?: ConnectionPurpose;
+  status: HopStatus;
+  reason: string;
+  // Absent when the design does not have one of the two components.
+  check?: ConnectionCheck;
+  network: { answer: NetworkAnswer; step?: string; reason: string };
+  // Absent when no port plays a part.
+  port?: CheckedPort;
+  accepted?: AcceptedRisk;
+  provenance: Provenance;
+}
+
+export interface CheckedPath {
+  nodes: string[];
+  // The answer of the first connection that stops the traffic; when none does, the weakest one.
+  status: HopStatus;
+  stopped_at?: string;
+  reason?: string;
+}
+
+export interface UncheckedArrow {
+  edge_id: string;
+  from: string;
+  to: string;
+  type: EdgeType;
+  reason: string;
+}
+
+// DesignAssessment says whether the design was also stored and assessed. When it was not, version_number is 0 and the
+// connection answers are still there. An older server leaves it out, which means it was stored.
+export interface DesignAssessment {
+  status: "stored" | "too_small" | "workload_incomplete";
+  reason?: string;
+  missing: string[];
+  guidance: string[];
+}
+
+// JourneyNote is said of a described path, or its fallback, that ends at a DNS name. It reads as flowing, because a
+// lookup sends nothing through the network. That is not checked traffic.
+export interface JourneyNote {
+  journey_id: string;
+  fallback?: boolean;
+  reason: string;
+}
+
+export interface DesignTestResponse {
+  session_id: string;
+  version_number: number;
+  reused_version: boolean;
+  assessment?: DesignAssessment;
+  status: DesignStatus;
+  counts: Record<HopStatus, number>;
+  connections: CheckedConnection[];
+  paths: CheckedPath[];
+  paths_truncated?: PathsTruncated & { reason: string };
+  not_checked_as_traffic: UncheckedArrow[];
+  unconnected: string[];
+  journeys: JourneyFlowResult[];
+  journey_fallbacks?: JourneyFlowResult[];
+  journey_notes?: JourneyNote[];
+  provenance: Provenance;
+}
+
+export function testDesign(sessionID: string, canvas: CanvasDocument, workload: Workload, baseURL: string = ASSESSD_BASE_URL): Promise<DesignTestResponse> {
+  return postJSON(`${baseURL}/sessions/${encodeURIComponent(sessionID)}/test`, { canvas, workload });
 }

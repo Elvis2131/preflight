@@ -12,6 +12,7 @@ import (
 	"preflight/core"
 	"preflight/ingest"
 	"preflight/providers"
+	"preflight/tests/openservices"
 )
 
 // buildCanvasSGDoc is one minimal, real canvas document: a load_balancer entry point
@@ -102,7 +103,7 @@ func TestBuildTrace_CanvasAuthoredSG_MatchingRule_Allows(t *testing.T) {
 		t.Fatalf("IngestCanvas: %v", err)
 	}
 
-	tr := core.BuildTrace(result.IR, "", "db", "0.0.0.0/0", "tcp", 5432)
+	tr := openservices.BuildTrace(result.IR, "", "db", "0.0.0.0/0", "tcp", 5432)
 	if !tr.Allowed {
 		t.Fatalf("got denied, want allowed by the canvas-authored SG rule: %+v", tr.Steps)
 	}
@@ -122,7 +123,7 @@ func TestBuildTrace_CanvasAuthoredSG_RemovingTheAllowingRule_FailsNamingTheRule(
 		t.Fatalf("IngestCanvas: %v", err)
 	}
 
-	tr := core.BuildTrace(result.IR, "", "db", "0.0.0.0/0", "tcp", 5432)
+	tr := openservices.BuildTrace(result.IR, "", "db", "0.0.0.0/0", "tcp", 5432)
 	if tr.Allowed {
 		t.Fatal("got allowed, want denied — the rule permits port 22, not 5432")
 	}
@@ -244,7 +245,7 @@ func TestBuildTrace_CanvasNode_NoSGAttached_NotAssessable(t *testing.T) {
 		t.Fatalf("IngestCanvas: %v", err)
 	}
 
-	tr := core.BuildTrace(result.IR, "", "db", "0.0.0.0/0", "tcp", 5432)
+	tr := openservices.BuildTrace(result.IR, "", "db", "0.0.0.0/0", "tcp", 5432)
 	if tr.Allowed {
 		t.Fatal("got allowed, want not_assessable — db has no security group attached at all")
 	}

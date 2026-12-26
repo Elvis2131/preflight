@@ -22,7 +22,7 @@ func TestDeriveCanvas_ThreeTierTemplate_PublicPrivateAndRegionFromRoutesAndAZ(t 
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := server.DeriveCanvas(server.DeriveRequest{Canvas: tpl.Canvas})
+	resp, err := server.DeriveCanvas(server.DeriveRequest{Canvas: tpl.Canvas}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestDeriveCanvas_RemovingTheRoutesMakesVisibilityNotAssessable_NeverPrivate
 			tpl.Canvas.Nodes[i].Routes = nil
 		}
 	}
-	resp, err := server.DeriveCanvas(server.DeriveRequest{Canvas: tpl.Canvas})
+	resp, err := server.DeriveCanvas(server.DeriveRequest{Canvas: tpl.Canvas}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestDeriveCanvasHandler_WorksOnAHalfDrawnCanvas_AndStoresNothing(t *testing
 	}, Edges: []core.CanvasEdge{{ID: "e", Type: "contained_in", From: "s", To: "vpc"}}}
 	body, _ := json.Marshal(server.DeriveRequest{Canvas: half})
 	rec := httptest.NewRecorder()
-	server.DeriveCanvasHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/canvas/derive", strings.NewReader(string(body))))
+	server.DeriveCanvasHandler(nil).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/canvas/derive", strings.NewReader(string(body))))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("a half-drawn canvas must still derive: %d %s", rec.Code, rec.Body.String())
 	}
@@ -80,7 +80,7 @@ func TestDeriveCanvasHandler_WorksOnAHalfDrawnCanvas_AndStoresNothing(t *testing
 	}
 
 	bad := httptest.NewRecorder()
-	server.DeriveCanvasHandler().ServeHTTP(bad, httptest.NewRequest(http.MethodPost, "/canvas/derive", strings.NewReader("{not json")))
+	server.DeriveCanvasHandler(nil).ServeHTTP(bad, httptest.NewRequest(http.MethodPost, "/canvas/derive", strings.NewReader("{not json")))
 	if bad.Code != http.StatusBadRequest {
 		t.Errorf("malformed body: %d, want 400", bad.Code)
 	}

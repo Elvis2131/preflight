@@ -54,11 +54,16 @@ func GetStoredVersion(store *Store, sessionID string, versionNumber int) (Assess
 		}
 		if prevOK {
 			prov := core.NewProvenance(core.KindDerived, "server:history:assurance-delta")
-			delta = core.ComputeDelta(prev.Scorecard.StatusMap(), stored.Scorecard.StatusMap(), prov)
+			delta = core.ComputeScorecardDelta(prev.Scorecard, stored.Scorecard, prov)
 
 			costProv := core.NewProvenance(core.KindDerived, "server:history:cost-delta")
 			costDelta, costSnapshotChanged = core.ComputeCostDelta(prev.Cost, stored.Cost, costProv)
 		}
+	}
+
+	scorecard, err := store.withAcceptedRisks(sessionID, stored.Scorecard)
+	if err != nil {
+		return AssessResponse{}, err
 	}
 
 	// Graph (PC-81): regenerated from the stored IR, not persisted separately — since
@@ -71,7 +76,7 @@ func GetStoredVersion(store *Store, sessionID string, versionNumber int) (Assess
 		SessionID:      sessionID,
 		VersionNumber:  versionNumber,
 		Findings:       stored.Findings,
-		Scorecard:      stored.Scorecard,
+		Scorecard:      scorecard,
 		AssuranceDelta: delta,
 		Graph:          &graph,
 		Degraded:       true,

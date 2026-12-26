@@ -4,8 +4,6 @@
 package core
 
 import (
-	"slices"
-
 	"preflight/core/internal/analyse"
 )
 
@@ -44,15 +42,8 @@ func EvaluateNACLPath(sourceSubnetID, destSubnetID string, source, dest NACLProf
 // SecurityGroupProfile already established (a node's ROLE is found by what it
 // structurally IS in the graph, never a provider-specific ID check).
 func NACLProfileForSubnet(nodes []Node, edges []Edge, subnetID string) (NACLProfile, bool) {
-	byID := map[string]Node{}
-	for _, n := range nodes {
-		byID[n.ID] = n
-	}
-	for _, e := range edges {
-		if e.Type != EdgeTypeDependsOn || e.From != subnetID {
-			continue
-		}
-		n, ok := byID[e.To]
+	for e := range outgoing(edges, EdgeTypeDependsOn, subnetID) {
+		n, ok := nodeIn(nodes, e.To)
 		if !ok {
 			continue
 		}
@@ -135,60 +126,47 @@ type NACLResolution struct {
 // are declared but this subnet's VPC cannot be resolved to choose between them.
 func ResolveSubnetNACL(nodes []Node, edges []Edge, subnetID string) (NACLResolution, bool) {
 	// PC-158: an association or a rule ingest could not read puts this subnet's NACL in doubt.
-	for _, n := range nodes {
-		if n.ID == subnetID && len(UnresolvedInputs(n, AffectsNACL)) > 0 {
-			return NACLResolution{}, false
-		}
+	if n, ok := nodeIn(nodes, subnetID); ok && len(UnresolvedInputs(n, AffectsNACL)) > 0 {
+		return NACLResolution{}, false
 	}
 	if p, ok := NACLProfileForSubnet(nodes, edges, subnetID); ok {
 		// "a subnet can be associated with only one network ACL at a time" (vpc-network-acls.html): with two in
 		// the design, often on different copies of a counted subnet, which one applies is not known.
-		for _, e := range edges {
-			if e.Type == EdgeTypeDependsOn && e.From == subnetID && e.To != p.NACLID && slices.ContainsFunc(nodes, func(n Node) bool {
-				return n.ID == e.To && hasRawRules(n.RawAttributes["nacl_rules"])
-			}) {
+		for e := range outgoing(edges, EdgeTypeDependsOn, subnetID) {
+			if n, ok := nodeIn(nodes, e.To); ok && e.To != p.NACLID && hasRawRules(n.RawAttributes["nacl_rules"]) {
 				return NACLResolution{}, false
 			}
 		}
-		for _, n := range nodes {
-			if n.ID == p.NACLID && len(UnresolvedInputs(n, AffectsNACL)) > 0 {
-				return NACLResolution{}, false // a rule or association ingest could not read: the profile is incomplete
-			}
+		if n, ok := nodeIn(nodes, p.NACLID); ok && len(UnresolvedInputs(n, AffectsNACL)) > 0 {
+			return NACLResolution{}, false // a rule or association ingest could not read: the profile is incomplete
 		}
 		return NACLResolution{Profile: p, Source: NACLExplicit}, true
 	}
-	byID := map[string]Node{}
-	for _, n := range nodes {
-		byID[n.ID] = n
-	}
-	for _, e := range edges {
-		if e.Type == EdgeTypeDependsOn && e.From == subnetID {
-			if _, ok := byID[e.To]; !ok || e.Resolution != ResolutionKnown {
-				return NACLResolution{}, false
-			}
+	for e := range outgoing(edges, EdgeTypeDependsOn, subnetID) {
+		if _, ok := nodeIn(nodes, e.To); !ok || e.Resolution != ResolutionKnown {
+			return NACLResolution{}, false
 		}
 	}
 
 	var vpcID string
-	for _, e := range edges {
-		if e.Type == EdgeTypeContainedIn && e.From == subnetID && e.Resolution == ResolutionKnown {
-			if _, ok := byID[e.To]; ok {
-				vpcID = e.To
-				break
-			}
+	for e := range outgoing(edges, EdgeTypeContainedIn, subnetID) {
+		if _, ok := nodeIn(nodes, e.To); ok && e.Resolution == ResolutionKnown {
+			vpcID = e.To
+			break
 		}
 	}
 	declaredAny := false
-	for _, n := range nodes {
+	for i := range nodes {
+		n := &nodes[i]
 		if d, _ := n.RawAttributes["default_nacl"].(bool); !d || !hasRawRules(n.RawAttributes["nacl_rules"]) {
 			continue
 		}
 		declaredAny = true
-		if len(UnresolvedInputs(n, AffectsNACL)) > 0 {
+		if len(UnresolvedInputs(*n, AffectsNACL)) > 0 {
 			return NACLResolution{}, false // the declared default has a rule ingest could not read
 		}
-		for _, e := range edges {
-			if e.Type == EdgeTypeContainedIn && e.From == n.ID && e.To == vpcID && vpcID != "" {
+		for e := range outgoing(edges, EdgeTypeContainedIn, n.ID) {
+			if e.To == vpcID && vpcID != "" {
 				profile := NACLProfile{NACLID: n.ID}
 				for _, raw := range rawRuleMaps(n.RawAttributes["nacl_rules"]) {
 					profile.Rules = append(profile.Rules, toNACLRule(raw))

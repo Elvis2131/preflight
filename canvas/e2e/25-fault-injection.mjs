@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { open, check, done, loadTemplate, select, mode, baseline } from "./lib.mjs";
+import { open, check, done, loadTemplate, select, mode, baseline, tool } from "./lib.mjs";
 
 // PC-174 against the REAL stack: a Toxiproxy container between the app and the local AWS, a real
 // latency fault, and a real app. The control (samples/orders-api) gives up after 5 seconds; the
@@ -51,7 +51,7 @@ await mode(page, "analyze");
 await page.getByTestId("code-privacy-grant").click();
 await page.waitForSelector('[data-testid="code-privacy-state"][data-state="on"]');
 await mode(page, "design");
-await page.getByTestId("open-local-run").click();
+await tool(page, "open-local-run");
 await page.getByTestId("local-run-build").click();
 await waitReady();
 check("the control app is built and running behind the fault proxy", (await page.getByTestId("local-step-connect_apps").getAttribute("data-status")) === "done");
@@ -73,7 +73,7 @@ check("the hypothesis now shows the test, not the model's word", (await page.get
 // ---- the seeded defect: no timeout, so the hypothesis must be confirmed ---------------------
 await mode(page, "design");
 await linkTo(SEEDED);
-await page.getByTestId("open-local-run").click().catch(() => undefined);
+await tool(page, "open-local-run").catch(() => undefined);
 await page.waitForFunction(() => ["running"].includes(document.querySelector('[data-testid="local-run-status"]')?.getAttribute("data-status") ?? "") || true);
 await page.waitForTimeout(2500); // the edit is sent on after a pause
 await waitReady();
@@ -116,7 +116,7 @@ const utf16 = Buffer.from(label, "utf16le").swap16();
 check("the PDF carries the local-measurement label in its title", pdf.includes(label) || pdf.includes(utf16) || pdf.toString("latin1").includes([...label].map((c) => c.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")).join("")));
 
 await mode(page, "design");
-await page.getByTestId("open-local-run").click().catch(() => undefined);
+await tool(page, "open-local-run").catch(() => undefined);
 await page.getByTestId("local-run-stop").click();
 await page.waitForFunction(() => document.querySelector('[data-testid="local-run-status"]')?.getAttribute("data-status") === "stopped", null, { timeout: 180000 });
 await close();

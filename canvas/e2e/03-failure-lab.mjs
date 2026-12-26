@@ -1,19 +1,11 @@
 // PC-131: build a multi-fault scenario, run it, save it, then CHANGE the design and re-run:
 // the same saved definition is re-evaluated against the current design (not replayed), and the
 // report lists it with that current result.
-import { open, check, done, mode, select, loadTemplate, sessionLabel } from "./lib.mjs";
+import { open, check, done, mode, select, loadTemplate, sessionLabel, addPath } from "./lib.mjs";
 
 const { page, close } = await open();
 await loadTemplate(page, "event-driven");
-await page.getByRole("toolbar", { name: "Architecture tools" }).getByRole("button", { name: "Workload", exact: true }).click();
-const jf = (ph) => page.locator(`xpath=//input[@placeholder="${ph}" and not(ancestor::aside)]`).last();
-await page.click("text=+ journey");
-await jf("id").fill("ingest");
-await jf("name").fill("Ingest");
-await jf("path (e.g. internet, lb-1, db-1)").fill("internet, aws_route53_record.ingest, aws_lambda_function.producer");
-await jf("protocol").fill("tcp");
-await jf("port").fill("443");
-await jf("criticality").fill("tier2");
+await addPath(page, ["internet", "aws_route53_record.ingest", "aws_lb.ingest", "aws_lambda_function.producer"], 443, "Reach the producer"); // beside the two the template describes
 
 await mode(page, "failure_lab");
 const lab = page.locator('[data-testid="failure-lab"]');
@@ -61,6 +53,6 @@ await mode(page, "report");
 await page.click("text=Generate / view report");
 await page.waitForTimeout(2000);
 const card = await page.locator('[data-testid="report-scenarios"]').innerText().catch(() => "");
-check("the report lists the scenario with its CURRENT result", /lose both lambdas/.test(card) && /not assessable/.test(card), card.slice(0, 160));
+check("the report lists the scenario with its CURRENT result", /lose both lambdas/.test(card) && /Could not (check|be checked)/.test(card), card.slice(0, 400));
 await close();
 done("03-failure-lab");

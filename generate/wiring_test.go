@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -22,7 +23,8 @@ func link(envMap map[string]string) *core.CanvasAppLink {
 }
 
 // A small design: dns -> api -> {jobs queue, payments db}; worker -> items table; an unrelated
-// queue nobody uses; a queue that points AT the api (an inbound edge).
+// queue nobody uses; a queue whose messages go to the api (an arrow shows where data goes, and the api reads
+// them from the queue); and a load balancer that calls the api, which the api has no use for.
 func design() (core.CanvasDocument, generate.Bundle, map[string]string) {
 	doc := core.CanvasDocument{
 		Nodes: []core.CanvasNode{
@@ -32,6 +34,7 @@ func design() (core.CanvasDocument, generate.Bundle, map[string]string) {
 			{ID: "jobs", Type: core.NodeTypeQueueStream, Label: "Jobs"},
 			{ID: "other", Type: core.NodeTypeQueueStream, Label: "Unrelated"},
 			{ID: "inbound", Type: core.NodeTypeQueueStream, Label: "Inbound"},
+			{ID: "front", Type: core.NodeTypeLoadBalancer, Label: "Front"},
 			{ID: "db", Type: core.NodeTypeManagedDatabase, Label: "Payments"},
 			{ID: "items", Type: core.NodeTypeManagedDatabase, Label: "Items"},
 		},
@@ -42,17 +45,19 @@ func design() (core.CanvasDocument, generate.Bundle, map[string]string) {
 			{ID: "e3", Type: core.EdgeTypeReadsWrites, From: "worker", To: "items"},
 			{ID: "e4", Type: core.EdgeTypeReadsWrites, From: "inbound", To: "api"},
 			{ID: "e5", Type: core.EdgeTypeContainedIn, From: "api", To: "other"},
+			{ID: "e6", Type: core.EdgeTypeRoutesTo, From: "front", To: "api"},
+			{ID: "e7", Type: core.EdgeTypeDependsOn, From: "other", To: "api"},
 		},
 	}
 	b := generate.Bundle{Addresses: map[string]string{
 		"jobs": "aws_sqs_queue.jobs", "other": "aws_sqs_queue.other", "inbound": "aws_sqs_queue.inbound",
-		"db": "aws_db_instance.payments", "items": "aws_dynamodb_table.items",
+		"db": "aws_db_instance.payments", "items": "aws_dynamodb_table.items", "front": "aws_lb.front",
 	}}
 	out := map[string]string{
 		"sqs_queue_jobs_url": "http://localhost:4566/000000000000/jobs", "sqs_queue_other_url": "http://localhost:4566/000000000000/other",
 		"sqs_queue_inbound_url":        "http://localhost:4566/000000000000/inbound",
 		"db_instance_payments_address": "172.17.0.2", "db_instance_payments_port": "5432",
-		"dynamodb_table_items_name": "items",
+		"dynamodb_table_items_name": "items", "lb_front_dns_name": "front.example",
 	}
 	return doc, b, out
 }
@@ -73,7 +78,7 @@ func byNode(ws []generate.AppWiring) map[string]generate.AppWiring {
 	return m
 }
 
-// An app is told only about resources its own edges point to.
+// An app is told only about the resources its own arrows say it uses.
 func TestPlanWiring_OnlyWhatTheAppsEdgesConnectItTo(t *testing.T) {
 	doc, b, out := design()
 	ws := byNode(generate.PlanWiring(doc, b, out, env))
@@ -87,9 +92,12 @@ func TestPlanWiring_OnlyWhatTheAppsEdgesConnectItTo(t *testing.T) {
 	if api["PREFLIGHT_DB_PAYMENTS_HOST"] != "172.17.0.2" || api["PREFLIGHT_DB_PAYMENTS_PORT"] != "5432" {
 		t.Errorf("db vars = %v", api)
 	}
-	for _, leaked := range []string{"PREFLIGHT_QUEUE_UNRELATED_URL", "PREFLIGHT_QUEUE_INBOUND_URL", "PREFLIGHT_TABLE_ITEMS_NAME"} {
+	if api["PREFLIGHT_QUEUE_INBOUND_URL"] != "http://floci:4566/000000000000/inbound" {
+		t.Errorf("inbound queue url = %q; its messages go to the api, which has to ask the queue for them", api["PREFLIGHT_QUEUE_INBOUND_URL"])
+	}
+	for _, leaked := range []string{"PREFLIGHT_QUEUE_UNRELATED_URL", "PREFLIGHT_LB_FRONT_HOST", "PREFLIGHT_TABLE_ITEMS_NAME"} {
 		if _, ok := api[leaked]; ok {
-			t.Errorf("the api was told about %s although no edge from it leads there (an unrelated resource, an inbound edge, a contained_in edge, or another app's resource)", leaked)
+			t.Errorf("the api was told about %s although it does not call it (a resource joined by an arrow that carries no data, a caller, or another app's resource)", leaked)
 		}
 	}
 	if worker["PREFLIGHT_TABLE_ITEMS_NAME"] != "items" {
@@ -291,5 +299,42 @@ func TestPlanWiring_PreviewListsNamesWithoutValues(t *testing.T) {
 	// The AWS endpoint and dummy credentials are known already.
 	if varsOf(w)["AWS_ENDPOINT_URL"] != "http://floci:4566" {
 		t.Error("the preview lacks the endpoint")
+	}
+}
+
+// The starter design's consumer needs both the queue it takes messages from and the table it writes to.
+func TestPlanWiring_TheStarterDesignsConsumerIsToldAboutItsQueueAndItsTable(t *testing.T) {
+	tpl, err := templates.Load("event-driven")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg, err := awsprovider.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle, err := generate.Generate(tpl.Canvas, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range tpl.Canvas.Nodes {
+		if tpl.Canvas.Nodes[i].Type == core.NodeTypeCompute {
+			tpl.Canvas.Nodes[i].AppLink = link(nil)
+		}
+	}
+	ws := byNode(generate.PlanWiring(tpl.Canvas, bundle, nil, env))
+	for id, want := range map[string][]string{
+		"aws_lambda_function.producer": {"aws_sqs_queue.jobs"},
+		"aws_lambda_function.consumer": {"aws_dynamodb_table.results", "aws_sqs_queue.jobs"},
+	} {
+		var got []string
+		for _, v := range ws[id].Vars {
+			if v.Pending && !slices.Contains(got, v.Source) {
+				got = append(got, v.Source)
+			}
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s is told about %v, want %v", id, got, want)
+		}
 	}
 }

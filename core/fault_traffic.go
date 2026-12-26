@@ -35,7 +35,7 @@ func TrafficOutcome(workload Workload, b BaselineValidity, prov Provenance) Asse
 		case j.Status == BaselineBrokenByFault:
 			broken = append(broken, j.JourneyID)
 		case j.Status == BaselineAlreadyBlocked:
-			notBefore = append(notBefore, fmt.Sprintf("journey %q was already blocked before the fault (%s)", j.JourneyID, j.BaselineReason))
+			notBefore = append(notBefore, fmt.Sprintf("journey %q did not work before the fault (%s)", j.JourneyID, j.BaselineReason))
 		case j.BaselineReason != "" || j.AfterFaultReason == "":
 			notBefore = append(notBefore, fmt.Sprintf("whether journey %q flowed before the fault could not be decided (%s)", j.JourneyID, j.BaselineReason))
 		default:
@@ -65,9 +65,9 @@ func TrafficOutcome(workload Workload, b BaselineValidity, prov Provenance) Asse
 //   - it reads a lost node only when that node is on the journey's path, so a lost subnet, security group or
 //     role under the path would read as "flows";
 //   - it does not say when a declared fallback could not be checked, so that would read as "broken".
-func journeyFlowsUnderFault(before, after *IR, workload Workload, killed map[string]bool) []JourneyFlowResult {
+func journeyFlowsUnderFault(before, after *IR, cat ServiceCatalogue, workload Workload, killed map[string]bool) []JourneyFlowResult {
 	flows := make([]JourneyFlowResult, 0, len(workload.Journeys))
-	for i, f := range ComputeAllJourneyFlows(after, workload, killed) {
+	for i, f := range ComputeAllJourneyFlows(after, cat, workload, killed) {
 		j := workload.Journeys[i]
 		undecided := func(at, reason string) {
 			f.Flows, f.Degraded, f.DegradedVia, f.NotAssessable = false, false, "", true
@@ -78,9 +78,7 @@ func journeyFlowsUnderFault(before, after *IR, workload Workload, killed map[str
 			continue
 		}
 		if j.Fallback != nil && !f.Flows && !f.Degraded && !f.NotAssessable {
-			other := j
-			other.Path, other.Fallback = j.Fallback.Path, nil
-			if fb := ComputeJourneyFlow(after, other, killed); fb.NotAssessable {
+			if fb := fallbackFlow(after, cat, j, killed); fb.NotAssessable {
 				undecided(fb.BlockedAt, fmt.Sprintf("the main path is cut off (%s), and whether its fallback gets through could not be decided (%s)", f.BlockedReason, fb.BlockedReason))
 			}
 		}
@@ -206,17 +204,17 @@ type faultedDesign struct {
 // cases are the readings of the fault: with the certain losses only and, when a zone fault leaves some open,
 // with all of them. OfferedRPS becomes the part that arrives in every case. A component that may get more has
 // a utilisation only if that part alone is over its capacity, as in ComputeComponentLoad.
-func keepCertainLoad(design *IR, cases []faultedDesign, workload Workload, flows []JourneyFlowResult, load []ComponentLoad) {
+func keepCertainLoad(design *IR, cat ServiceCatalogue, cases []faultedDesign, workload Workload, flows []JourneyFlowResult, load []ComponentLoad) {
 	certain, why := map[string]float64{}, map[string]string{}
 	for i, j := range workload.Journeys {
 		alone := workload
 		alone.Journeys = []DeclaredJourney{j}
 		least := map[string]float64{}
-		for _, l := range ComputeComponentLoad(cases[0].ir, alone, cases[0].killed) {
+		for _, l := range ComputeComponentLoad(cases[0].ir, cat, alone, cases[0].killed) {
 			least[l.NodeID] = l.OfferedRPS
 		}
 		reason := "how much traffic reaches it depends on components that may or may not be in the lost zone"
-		if flows[i].NotAssessable && arrivalInDoubt(design, cases, j) {
+		if flows[i].NotAssessable && arrivalInDoubt(design, cat, cases, j) {
 			reason = fmt.Sprintf("whether journey %q still reaches this component under the fault could not be decided, so its load is unknown", j.ID)
 			for id := range least {
 				if least[id] > 0 && why[id] == "" {
@@ -227,7 +225,7 @@ func keepCertainLoad(design *IR, cases []faultedDesign, workload Workload, flows
 		}
 		for _, c := range cases[1:] {
 			arrives := map[string]float64{}
-			for _, l := range ComputeComponentLoad(c.ir, alone, c.killed) {
+			for _, l := range ComputeComponentLoad(c.ir, cat, alone, c.killed) {
 				arrives[l.NodeID] = l.OfferedRPS
 			}
 			for id := range least {
@@ -263,8 +261,8 @@ func keepCertainLoad(design *IR, cases []faultedDesign, workload Workload, flows
 // arrivalInDoubt reports whether the part of j's path the flow engine let through may not carry all of the
 // journey after all, because the fault took something it relies on. A journey can be undecided further on and
 // still certainly reach what comes before.
-func arrivalInDoubt(design *IR, cases []faultedDesign, j DeclaredJourney) bool {
-	reached := ComputeJourneyFlow(cases[0].ir, j, cases[0].killed).ReachedByGroup
+func arrivalInDoubt(design *IR, cat ServiceCatalogue, cases []faultedDesign, j DeclaredJourney) bool {
+	reached := ComputeJourneyFlow(cases[0].ir, cat, j, cases[0].killed).ReachedByGroup
 	n := 0
 	for n < len(reached) && len(reached[n]) > 0 {
 		n++

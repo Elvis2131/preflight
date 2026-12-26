@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"net/netip"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -11,10 +12,11 @@ import (
 // (VPC User Guide, "Enable internet access for a VPC using an internet gateway"): every subnet the
 // destination uses has a route to an internet gateway, and the destination holds a public address.
 
-// UnmodelledRoutesAttr is the RawAttributes key ingest writes on a route table for the IPv4 routes it
-// read but cannot model as an edge: a list of {destination_cidr, target_kind, added_by}. An empty
-// destination_cidr means the range is not known. added_by names something ingest does not read that was
-// handed the table and may add routes to it.
+// UnmodelledRoutesAttr is the RawAttributes key ingest writes on a route table for the routes it read but
+// cannot model as an edge: a list of {destination_cidr, target_kind, added_by}. An empty destination_cidr
+// means the range is not known. added_by names something ingest does not read that was handed the table and
+// may add routes to it. Two kinds are not IPv4 routes of the table and only keep a refusal open
+// (unfollowedRoutes): ipv6 marks an IPv6 route, learned a gateway that adds routes to the table by itself.
 const UnmodelledRoutesAttr = "unmodelled_routes"
 
 const (
@@ -60,6 +62,9 @@ func tableRoutes(ir *IR, tableID string) []tableRoute {
 	}
 	if n, ok := findNode(ir, tableID); ok {
 		for _, m := range rawRuleMaps(n.RawAttributes[UnmodelledRoutesAttr]) {
+			if m["ipv6"] == true || m["learned"] == true {
+				continue
+			}
 			cidr, _ := m["destination_cidr"].(string)
 			kind, _ := m["target_kind"].(string)
 			addedBy, _ := m["added_by"].(string)
@@ -67,6 +72,78 @@ func tableRoutes(ir *IR, tableID string) []tableRoute {
 		}
 	}
 	return out
+}
+
+// unfollowedRoutes says which routes of a table Preflight does not follow that could still lead what out, or "": IPv6
+// routes, and routes a gateway adds by itself. They never make a way out. They only keep "there is none" from being said.
+func unfollowedRoutes(ir *IR, tableID, what string) string {
+	v6 := func(cidr string) bool { // an unread range counts, a private one does not
+		p, err := netip.ParsePrefix(cidr)
+		return err != nil || (p.Addr().Is6() && !p.Addr().IsPrivate() && !p.Addr().IsLinkLocalUnicast())
+	}
+	const ipv6 = " also has an IPv6 route, which Preflight does not follow, so "
+	for _, e := range ir.Edges {
+		cidr, _ := e.RawAttributes["destination_cidr"].(string)
+		if e.Type == EdgeTypeRoutesTo && e.From == tableID && cidr != "" && v6(cidr) && nodeExists(ir, e.To) {
+			return tableID + ipv6 + what + " may leave over IPv6"
+		}
+	}
+	n, _ := findNode(ir, tableID)
+	learned := ""
+	for _, m := range rawRuleMaps(n.RawAttributes[UnmodelledRoutesAttr]) {
+		cidr, _ := m["destination_cidr"].(string)
+		kind, _ := m["target_kind"].(string)
+		switch {
+		case m["ipv6"] == true && v6(cidr):
+			return tableID + ipv6 + what + " may leave over IPv6"
+		case m["learned"] == true:
+			learned = tableID + " also takes routes from " + kindWords(kind) + ", which adds them by itself, so " + what + " may have a route the design does not show"
+		}
+	}
+	return learned
+}
+
+// aroundPublic are the address ranges that are never a public address.
+var aroundPublic = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("172.16.0.0/12"), netip.MustParsePrefix("192.168.0.0/16"),
+	netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("169.254.0.0/16")}
+
+// private reports whether no public address is in the route's range.
+func (r tableRoute) private() bool {
+	return r.destKnown && slices.ContainsFunc(aroundPublic, func(p netip.Prefix) bool { return p.Bits() <= r.dest.Bits() && p.Contains(r.dest.Addr()) })
+}
+
+// publicRoutes splits a table's routes for one public address nobody knows: the default route, and the first route that
+// sends only a part of the public addresses, or a part nobody can read, somewhere else.
+func publicRoutes(ir *IR, tableID string) (whole, part *tableRoute) {
+	routes := tableRoutes(ir, tableID)
+	for i := range routes {
+		if r := &routes[i]; r.modelled && r.dest.Bits() == 0 {
+			whole = r
+		}
+	}
+	for i := range routes {
+		r := &routes[i]
+		if r.addedBy != "" || r.private() || (r.destKnown && r.dest.Bits() == 0) || (whole != nil && r.modelled && r.target == whole.target) {
+			continue
+		}
+		return whole, r
+	}
+	return whole, nil
+}
+
+// covers says where a route for a part of the public addresses leads, and that nobody knows whether what is in it.
+func (r tableRoute) covers(tableID, what string) string {
+	to := kindWords(r.kind)
+	if r.modelled {
+		to = r.target
+	}
+	if r.gone {
+		to += ", which no longer exists"
+	}
+	if !r.destKnown {
+		return tableID + " has a route to " + to + " whose address range is not known, so it may cover " + what
+	}
+	return tableID + " sends " + r.dest.String() + " to " + to + ", and whether " + what + " is in that range is not known"
 }
 
 // kindWords turns a target kind into words a user reads, article included.
@@ -220,6 +297,81 @@ func gatewayServesSubnet(ir *IR, gatewayID, subnetID string) (TraceDecision, str
 	return TraceAllow, ""
 }
 
+// NoInternetAccessAttr is the RawAttributes key ingest writes on a gateway whose own settings make it no way to the
+// internet: the provider's words for it.
+const NoInternetAccessAttr = "no_internet_access"
+
+// noInternetAccess reads that: the provider's words when the gateway is no way to the internet, or why it is not known.
+func noInternetAccess(gateway Node) (says, unknown string) {
+	if unread := UnresolvedInputs(gateway, AffectsInternetAccess); len(unread) > 0 {
+		return "", "whether " + gateway.ID + " leads to the internet could not be read: " + strings.Join(unread, "; ")
+	}
+	says, _ = gateway.RawAttributes[NoInternetAccessAttr].(string)
+	return says, ""
+}
+
+const natPlacementRule = "VPC User Guide, Troubleshoot NAT gateways: \"The NAT gateway must be in a public subnet with a route table that routes internet traffic to an internet gateway.\""
+
+// natLeadsOut checks a route's NAT gateway takes a subnet's traffic on to the internet: the design surely creates it,
+// it is a public one, and it is itself in a subnet with a route to an internet gateway. A gateway drawn in no subnet
+// is not judged on that last point: a regional one has none.
+func natLeadsOut(ir *IR, gatewayID, subnetID string) (decision TraceDecision, why, rule string) {
+	leads := subnetID + " has a route to " + gatewayID
+	if declaredInCopies(ir, gatewayID) {
+		return TraceNotAssessable, leads + ", but it is declared with count or for_each, so whether the design creates that gateway is not known", ""
+	}
+	n, _ := findNode(ir, gatewayID)
+	private, unread := noInternetAccess(n)
+	subnets, unknown := placedSubnets(ir, gatewayID)
+	switch {
+	case unread != "":
+		return TraceNotAssessable, leads + ", but " + unread, ""
+	case private != "":
+		onlyPrivate := leads + ", but " + gatewayID + " is private: it leads to other private networks, not to the internet"
+		// One of those networks may have a way out of its own, so where the gateway's own subnet leads has to be known.
+		if unknown != "" {
+			return TraceNotAssessable, onlyPrivate + ". Whether they lead on is not known: " + unknown, private
+		}
+		for _, s := range subnets {
+			tableID, unknown := subnetRouteTable(ir, s)
+			if unknown != "" {
+				return TraceNotAssessable, onlyPrivate + ". Whether they lead on is not known: " + unknown, private
+			}
+			if _, unmodelled := defaultRoute(ir, tableID); unmodelled != nil {
+				return TraceNotAssessable, onlyPrivate + ". From there, " + unmodelled.mayCover(tableID, "traffic to the internet"), private
+			}
+		}
+		return TraceDeny, onlyPrivate, private
+	}
+	if unknown != "" {
+		return TraceNotAssessable, leads + ", but " + unknown, ""
+	}
+	for _, s := range subnets {
+		tableID, unknown := subnetRouteTable(ir, s)
+		if unknown != "" {
+			return TraceNotAssessable, leads + ", which is in " + s + ", but whether that subnet leads to the internet is not known: " + unknown, ""
+		}
+		target, unmodelled := defaultRoute(ir, tableID)
+		kind := ""
+		for _, r := range tableRoutes(ir, tableID) {
+			if r.target == target && r.modelled && !r.gone && target != "" {
+				kind = r.kind
+			}
+		}
+		switch {
+		case kind == "internet_gateway":
+			if decision, why := gatewayServesSubnet(ir, target, s); decision != TraceAllow {
+				return decision, leads + ", which is in " + s + ". " + why, internetGatewayRule
+			}
+		case unmodelled != nil:
+			return TraceNotAssessable, leads + ", which is in " + s + ", but " + unmodelled.mayCover(tableID, "traffic to the internet"), ""
+		default:
+			return TraceDeny, leads + ", but that gateway is in " + s + ", whose route table " + tableID + " has no route to an internet gateway", natPlacementRule
+		}
+	}
+	return TraceAllow, "", ""
+}
+
 // placedSubnets returns every subnet id is placed in (directly, or through a subnet group), sorted, or why
 // the placement is not known.
 func placedSubnets(ir *IR, id string) (subnets []string, unknown string) {
@@ -233,8 +385,8 @@ func placedSubnets(ir *IR, id string) (subnets []string, unknown string) {
 				return nil, "the subnets of " + id + " could not be read: " + strings.Join(unread, "; ")
 			}
 		}
-		for _, e := range ir.Edges {
-			if e.Type != EdgeTypeContainedIn || e.From != cur || seen[e.To] {
+		for e := range outgoing(ir.Edges, EdgeTypeContainedIn, cur) {
+			if seen[e.To] {
 				continue
 			}
 			seen[e.To] = true

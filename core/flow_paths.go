@@ -1,8 +1,8 @@
 package core
 
 import (
+	"slices"
 	"sort"
-	"strings"
 )
 
 // Finding the path(s) between a start and an end the user picks, with no declared journey.
@@ -21,10 +21,10 @@ import (
 const (
 	// MaxFlowPaths is how many alternative paths are returned, shortest first.
 	MaxFlowPaths = 5
-	// MaxFlowHops bounds a path's length so a dense graph cannot explode the search.
+	// MaxFlowHops bounds how many components one path has, so a dense graph cannot explode the search.
 	MaxFlowHops = 12
 	// maxFlowExpansions bounds the search itself, for the same reason.
-	maxFlowExpansions = 20000
+	maxFlowExpansions = 100000
 )
 
 func flowEdgeType(t EdgeType) bool { return t == EdgeTypeRoutesTo || t == EdgeTypeReadsWrites }
@@ -66,15 +66,16 @@ func flowGraph(ir *IR) (adj map[string][]string, entries []string, services map[
 }
 
 // FindFlowPaths returns up to MaxFlowPaths simple paths from start to end, shortest first and then in
-// ID order, so the answer is deterministic. An empty result means no connection is drawn between them;
-// nothing is guessed. start may be JourneyInternetSentinel; end may not.
-func FindFlowPaths(ir *IR, start, end string) [][]string {
+// ID order, so the answer is deterministic. more says the design draws further paths that are not listed, or that
+// the search stopped before it could rule them out. No path and more == false means no connection is drawn between
+// them; nothing is guessed. start may be JourneyInternetSentinel; end may not.
+func FindFlowPaths(ir *IR, start, end string) (paths [][]string, more bool) {
 	if ir == nil || start == end || end == JourneyInternetSentinel {
-		return nil
+		return nil, false
 	}
 	adj, entries, services := flowGraph(ir)
 	if !services[end] {
-		return nil
+		return nil, false
 	}
 	var starts []string
 	var prefix []string
@@ -83,49 +84,146 @@ func FindFlowPaths(ir *IR, start, end string) [][]string {
 	} else if services[start] {
 		starts = []string{start}
 	} else {
-		return nil
+		return nil, false
 	}
 
-	var found [][]string
 	expansions := 0
+	return searchFlowPaths(adj, starts, prefix, end, distancesFrom(reversed(adj), end), &expansions)
+}
+
+// searchFlowPaths lists the paths from any of starts to end. toEnd is the fewest connections from each service to end;
+// a service without an entry cannot reach it. expansions counts the steps taken, and may be shared between searches.
+func searchFlowPaths(adj map[string][]string, starts, prefix []string, end string, toEnd map[string]int, expansions *int) (paths [][]string, more bool) {
+	limit := *expansions + maxFlowExpansions
 	onPath := map[string]bool{}
-	var walk func(cur string, path []string)
-	walk = func(cur string, path []string) {
-		if expansions++; expansions > maxFlowExpansions {
+	tooLong := false // a way on that would pass MaxFlowHops was not followed
+	// walk lists the paths of exactly length components. It only takes steps from which end is still near enough.
+	var walk func(cur string, path []string, length int)
+	walk = func(cur string, path []string, length int) {
+		if len(paths) > MaxFlowPaths || *expansions >= limit {
 			return
 		}
+		*expansions++
 		if cur == end {
-			found = append(found, append([]string(nil), path...))
-			return
-		}
-		if len(path) >= MaxFlowHops {
+			if len(path) == length {
+				paths = append(paths, slices.Clone(path))
+			}
 			return
 		}
 		for _, next := range adj[cur] {
-			if onPath[next] {
+			left, reaches := toEnd[next]
+			if !reaches || onPath[next] {
+				continue
+			}
+			if len(path)+1+left > length {
+				tooLong = tooLong || length == MaxFlowHops
 				continue
 			}
 			onPath[next] = true
-			walk(next, append(path, next))
+			walk(next, append(path, next), length)
 			onPath[next] = false
 		}
 	}
-	for _, s := range starts {
-		onPath[s] = true
-		walk(s, append(append([]string(nil), prefix...), s))
-		onPath[s] = false
-	}
-
-	sort.SliceStable(found, func(i, j int) bool {
-		if len(found[i]) != len(found[j]) {
-			return len(found[i]) < len(found[j])
+	for length := 1; length <= MaxFlowHops && len(paths) <= MaxFlowPaths; length++ {
+		for _, s := range starts {
+			left, reaches := toEnd[s]
+			if !reaches {
+				continue
+			}
+			if len(prefix)+1+left > length {
+				tooLong = tooLong || length == MaxFlowHops
+				continue
+			}
+			onPath[s] = true
+			walk(s, append(slices.Clone(prefix), s), length)
+			onPath[s] = false
 		}
-		return strings.Join(found[i], "\x00") < strings.Join(found[j], "\x00")
-	})
-	if len(found) > MaxFlowPaths {
-		found = found[:MaxFlowPaths]
 	}
-	return found
+	if len(paths) > MaxFlowPaths {
+		return paths[:MaxFlowPaths], true
+	}
+	return paths, tooLong || *expansions >= limit
+}
+
+// reversed turns every connection of adj around.
+func reversed(adj map[string][]string) map[string][]string {
+	out := map[string][]string{}
+	for from, tos := range adj {
+		for _, to := range tos {
+			out[to] = append(out[to], from)
+		}
+	}
+	return out
+}
+
+// distancesFrom counts the fewest connections from any of starts to each service it can reach, over adj.
+func distancesFrom(adj map[string][]string, starts ...string) map[string]int {
+	dist := map[string]int{}
+	for _, s := range starts {
+		dist[s] = 0
+	}
+	for queue := slices.Clone(starts); len(queue) > 0; queue = queue[1:] {
+		for _, next := range adj[queue[0]] {
+			if _, seen := dist[next]; !seen {
+				dist[next] = dist[queue[0]] + 1
+				queue = append(queue, next)
+			}
+		}
+	}
+	return dist
+}
+
+// NetworkBetween names the parts of the network, such as a VPN and a transit gateway, that the drawn arrows pass on the
+// shortest way from start to end, and is empty when no arrows lead there. FindFlowPaths does not follow such a way: a
+// flow is checked from one service to the next. An arrow of the network a component is placed in counts as its own.
+func NetworkBetween(ir *IR, start, end string) []string {
+	if ir == nil || start == end {
+		return nil
+	}
+	parts := map[string]bool{}
+	for _, n := range ir.Nodes {
+		parts[n.ID] = n.Type == NodeTypeNetworkBoundary
+	}
+	adj := map[string][]string{}
+	for _, e := range ir.Edges {
+		if _, isRoute := e.RawAttributes["destination_cidr"]; !isRoute && flowEdgeType(e.Type) && e.Resolution == ResolutionKnown {
+			adj[e.From] = append(adj[e.From], e.To)
+		}
+	}
+	startNets, endNets := networksAround(ir, start), networksAround(ir, end)
+	starts := []string{start}
+	if start == JourneyInternetSentinel {
+		_, starts, _ = flowGraph(ir)
+	}
+	for _, id := range sortedKeys(startNets) {
+		if !endNets[id] {
+			starts = append(starts, id)
+		}
+	}
+	before := map[string]string{}
+	for _, id := range starts {
+		before[id] = ""
+	}
+	for queue := starts; len(queue) > 0; queue = queue[1:] {
+		at := queue[0]
+		if at == end || endNets[at] && !startNets[at] {
+			var out []string
+			for ; at != ""; at = before[at] {
+				if parts[at] {
+					out = append(out, at)
+				}
+			}
+			slices.Reverse(out)
+			return out
+		}
+		for _, id := range sortedUnique(slices.Clone(adj[at])) {
+			if _, seen := before[id]; !seen {
+				before[id] = at
+				queue = append(queue, id)
+			}
+		}
+	}
+	return nil
 }
 
 // IsFlowPath reports whether path is a real path of the request-flow graph: every consecutive pair is a

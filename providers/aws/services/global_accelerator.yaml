@@ -57,8 +57,11 @@ connections:
     conditions:
       - Add the endpoint to an endpoint group of a standard accelerator.
       - The endpoint's security groups must let the traffic in.
-      - For containers or an API, use a load balancer as the endpoint.
       - It passes on whatever TCP or UDP traffic the callers send, events and logs too.
+    conditions_for:
+      - ends: [aws_instance, aws_eip]
+        conditions:
+          - For containers or an API, use a load balancer as the endpoint.
     sources:
       - url: https://docs.aws.amazon.com/global-accelerator/latest/dg/about-endpoints.html
         quote: Endpoints for standard accelerators in AWS Global Accelerator can be Network Load Balancers, Application Load Balancers, Amazon EC2 instances, or Elastic IP addresses.
@@ -127,7 +130,10 @@ connections:
     sent_by: service
     conditions:
       - The endpoint's firewall must let the health checkers in.
-      - For a load balancer, the health check settings of the load balancer decide.
+    conditions_for:
+      - ends: [aws_lb]
+        conditions:
+          - The health check settings of the load balancer decide.
     sources:
       - url: https://docs.aws.amazon.com/global-accelerator/latest/dg/about-endpoint-groups-health-check-options.html
         quote: AWS Global Accelerator also regularly sends health check requests to all endpoints on standard accelerators, to test their status.
@@ -248,6 +254,64 @@ connections:
         quote: Global Accelerator sends service events to EventBridge via AWS CloudTrail.
         checked: 2026-12-25
 
+  - mechanism: event_rule
+    summary: An EventBridge rule passes records of calls that change the accelerator to the target.
+    to:
+      - {service: "group:event_rule_targets", when: any}
+    maybe_also: ["accepts:data_api"]
+    covers_ends_because: The third page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are records of calls that change the accelerator, not visitors' traffic.
+      - Turn on a CloudTrail trail, and create an EventBridge rule for these records, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-globalaccelerator.html
+        quote: Global Accelerator sends service events to EventBridge via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-service-event-cloudtrail.html
+        quote: You can create EventBridge rules that use the information from CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: event_rule_web_address
+    summary: An EventBridge rule sends records of calls that change the accelerator to a web address you choose.
+    to:
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - "group:load_balancer_targets"
+    maybe_also: ["accepts:https", "runs:customer_code"]
+    covers_ends_because: A program on a server or in a container can answer at a web address. The last quote names an application behind a load balancer.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are records of calls that change the accelerator, not visitors' traffic.
+      - Turn on a CloudTrail trail, and create an EventBridge rule for these records, with an API destination as its target.
+      - The address must use HTTPS, with a certificate that is publicly trusted, and answer within 5 seconds.
+      - A private address needs a VPC Lattice resource configuration.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-globalaccelerator.html
+        quote: Global Accelerator sends service events to EventBridge via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-service-event-cloudtrail.html
+        quote: You can create EventBridge rules that use the information from CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-api-destinations.html
+        quote: EventBridge API destinations are HTTPS endpoints. You can invoke one as the target of an event bus rule or pipe
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html
+        quote: you can create a connection to access an HTTPS-based application behind an Amazon Elastic Load Balancer
+        checked: 2026-12-25
+
 outbound_survey:
   checked: 2026-12-25
   fix: Use an Application or Network Load Balancer as the endpoint, and put this service behind it.
@@ -275,7 +339,7 @@ outbound_survey:
           quote: You can use Amazon CloudWatch, flow logs, and AWS CloudTrail to monitor your accelerator in AWS Global Accelerator.
           checked: 2026-12-25
     events:
-      found: [api_call_events]
+      found: [api_call_events, event_rule, event_rule_web_address]
       sources:
         - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-globalaccelerator.html
           quote: Global Accelerator sends service events to EventBridge via AWS CloudTrail.

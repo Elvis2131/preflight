@@ -49,11 +49,12 @@ connections:
   - mechanism: loader_from_s3
     summary: The Aurora DSQL Loader reads files from an S3 bucket and writes them to the cluster.
     from: [aws_s3_bucket]
-    purpose: [log_or_export, request]
+    purpose: [log_or_export, request, replication]
     opened_by: service_side
     sent_by: customer_code
     conditions:
       - You run the loader yourself, on a computer that can reach both the bucket and the cluster.
+      - This is a copy of the data at one moment. It is not kept up to date.
     sources:
       - url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/loading-data.html
         quote: The Aurora DSQL Loader is an open-source command-line utility designed to efficiently load data into Aurora DSQL clusters.
@@ -135,11 +136,12 @@ connections:
   - mechanism: aws_backup
     summary: AWS Backup takes and keeps full backups of the cluster.
     to: ["aws_service:backup"]
-    purpose: [log_or_export]
+    purpose: [log_or_export, replication]
     opened_by: service_side
     sent_by: service
     conditions:
       - Add the cluster to a backup plan.
+      - This is a copy of the data at one moment. It is not kept up to date.
     sources:
       - url: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/backup-aurora-dsql.html
         quote: With AWS Backup, you create full backups of your clusters on demand or on a schedule.

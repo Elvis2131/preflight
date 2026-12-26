@@ -10,6 +10,7 @@ runs_customer_code:
 
 accepts:
   - traffic: tcp
+    except: [memorydb_needs_a_function_in_the_vpc]
     conditions:
       - The cluster's security group must let the caller in, and the caller must be able to reach the cluster's VPC.
     default_port:
@@ -48,12 +49,13 @@ connections:
   - mechanism: seeded_from_file
     summary: MemoryDB fills a new cluster from a snapshot file in an S3 bucket.
     from: [aws_s3_bucket]
-    purpose: [log_or_export]
+    purpose: [log_or_export, replication]
     opened_by: service_side
     sent_by: service
-    conditions: &new_cluster
+    conditions:
       - This creates a new cluster. It cannot add to an existing one.
       - The file must be in a bucket that MemoryDB may read.
+      - This is a copy of the data at one moment. It is not kept up to date.
     sources:
       - url: https://docs.aws.amazon.com/memorydb/latest/devguide/snapshots-restoring.html
         quote: The .rdb files must be put in S3 to perform the restore.
@@ -66,10 +68,13 @@ connections:
       - {service: aws_elasticache_replication_group, when: any}
     maybe_also:
       - {service: aws_elasticache_serverless_cache, when: any}
-    purpose: [log_or_export]
+    purpose: [log_or_export, replication]
     opened_by: service_side
     sent_by: service
-    conditions: *new_cluster
+    conditions:
+      - This creates a new cluster. It cannot add to an existing one.
+      - The file must be in a bucket that MemoryDB may read.
+      - This is a copy of the data at one moment. It is not kept up to date.
     sources:
       - url: https://docs.aws.amazon.com/memorydb/latest/devguide/snapshots-restoring.html
         quote: You can restore the data from a MemoryDB or ElastiCache (Redis OSS) .rdb snapshot file to a new cluster at any time.
@@ -151,6 +156,20 @@ connections:
     sources:
       - url: https://docs.aws.amazon.com/memorydb/latest/devguide/logging-using-cloudtrail.html
         quote: CloudTrail captures all API calls for MemoryDB as events
+        checked: 2026-12-25
+
+not_supported:
+  - mechanism: memorydb_needs_a_function_in_the_vpc
+    statement: A Lambda function that is not attached to your VPC cannot reach a MemoryDB cluster.
+    from: [{service: aws_lambda_function, when: {vpc_attached: ["false"]}}]
+    purpose: [request, event, log_or_export]
+    fix: Attach the function to the cluster's VPC.
+    sources:
+      - url: https://docs.aws.amazon.com/memorydb/latest/devguide/accessing-memorydb.html
+        quote: Opening up the MemoryDB cluster to 0.0.0.0/0 does not expose the cluster to the Internet because it has no public IP address and therefore cannot be accessed from outside the VPC
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/lambda/latest/dg/configuration-vpc-internet.html
+        quote: By default, Lambda functions run in a Lambda-managed VPC that has internet access.
         checked: 2026-12-25
 
 outbound_survey:

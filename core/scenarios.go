@@ -40,10 +40,10 @@ type ScenarioResult struct {
 
 // EvaluateScenarios runs every saved scenario against ir/workload, in the order given
 // (callers pass them sorted by name, NFR-1). Pure: no I/O.
-func EvaluateScenarios(ir *IR, workload Workload, saved []SavedScenario, prov Provenance) []ScenarioResult {
+func EvaluateScenarios(ir *IR, cat ServiceCatalogue, workload Workload, saved []SavedScenario, prov Provenance) []ScenarioResult {
 	out := make([]ScenarioResult, 0, len(saved))
 	for _, sc := range saved {
-		sim := Simulate(ir, workload, sc.Faults, prov)
+		sim := Simulate(ir, cat, workload, sc.Faults, prov)
 		res := ScenarioResult{
 			Name: sc.Name, Faults: sc.Faults, Verdict: sim.Verdict, Traffic: sim.Traffic,
 			SeveredPaths: nonNil(sim.SeveredPaths), Cascade: nonNil(sim.Cascade),

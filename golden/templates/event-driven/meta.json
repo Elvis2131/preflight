@@ -1,5 +1,5 @@
 {
   "id": "event-driven",
   "name": "Event-driven decoupling",
-  "description": "DNS \u2192 producer \u2192 SQS queue \u2190 consumer \u2192 DynamoDB. The queue decouples producer from consumer: losing the consumer leaves the producer's path to the queue intact. Reachability follows edge direction, and a consumer PULLS from the queue, so the results table is not reachable from the entry point in either state."
+  "description": "DNS \u2192 load balancer \u2192 producer \u2192 SQS queue \u2192 consumer \u2192 DynamoDB. The queue decouples producer from consumer: losing the consumer leaves the producer's path to the queue intact. Arrows show where data goes: Lambda polls the queue and hands each batch of messages to the consumer."
 }

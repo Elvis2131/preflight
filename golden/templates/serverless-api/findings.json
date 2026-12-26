@@ -1,22 +1,23 @@
 [
   {
-    "id": "finding.zone-kill.unknown-zone",
-    "title": "Loss of an availability zone that is not known",
+    "id": "finding.zone-kill.eu-west-1a",
+    "title": "AZ loss: eu-west-1a",
     "dimensions": {
       "trigger": "availability zone loss",
       "affected_components": [
-        "aws_dynamodb_table.items",
-        "aws_lambda_function.handler",
-        "aws_route53_record.api"
+        "aws_subnet.public_a"
+      ],
+      "blast_radius": [
+        "aws_lb.api"
       ],
       "detection": "modeled",
       "existing_mitigation": "none stated",
       "impact": {
-        "state": "not_assessable",
-        "reason": "blast radius is empty — either the failure is fully contained/redundant, or blast radius could not be computed",
+        "state": "assessed",
+        "value": "1 component(s) in blast radius; workload criticality \"tier2\"",
         "provenance": {
           "kind": "derived",
-          "source": "core/zone_loss:unknown"
+          "source": "core/zone_loss:eu-west-1a"
         }
       },
       "likelihood": {
@@ -24,7 +25,7 @@
         "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
         "provenance": {
           "kind": "derived",
-          "source": "core/zone_loss:unknown"
+          "source": "core/zone_loss:eu-west-1a"
         }
       },
       "detectability": {
@@ -32,7 +33,7 @@
         "value": "high — this simulator models the failure directly",
         "provenance": {
           "kind": "derived",
-          "source": "core/zone_loss:unknown"
+          "source": "core/zone_loss:eu-west-1a"
         }
       },
       "recoverability": {
@@ -41,7 +42,7 @@
           "reason": "recoverability is evaluated per affected resource, not at the zone-kill level — see per-resource RTO/RPO findings",
           "provenance": {
             "kind": "derived",
-            "source": "core/zone_loss:unknown"
+            "source": "core/zone_loss:eu-west-1a"
           }
         },
         "rpo_feasible": {
@@ -49,22 +50,100 @@
           "reason": "recoverability is evaluated per affected resource, not at the zone-kill level",
           "provenance": {
             "kind": "derived",
-            "source": "core/zone_loss:unknown"
+            "source": "core/zone_loss:eu-west-1a"
           }
         }
       }
     },
     "evidence": [
       {
-        "description": "no availability zone is known for any subnet in this design"
+        "node_id": "aws_subnet.public_a",
+        "description": "this subnet is in eu-west-1a"
+      },
+      {
+        "description": "Keeps running in another zone, though how much capacity is left is not known: aws_dynamodb_table.items, aws_lambda_function.handler, aws_lb.api, aws_route53_record.api."
       }
     ],
     "outcome": {
-      "state": "not_assessable",
-      "reason": "this design does not say which zone anything runs in (no subnet has an availability zone), so the loss of one zone cannot be worked out. Place the components in subnets and give each subnet its zone",
+      "state": "assessed",
+      "value": "1 component(s) affected",
       "provenance": {
         "kind": "derived",
-        "source": "core/zone_loss:unknown"
+        "source": "core/zone_loss:eu-west-1a"
+      }
+    }
+  },
+  {
+    "id": "finding.zone-kill.eu-west-1b",
+    "title": "AZ loss: eu-west-1b",
+    "dimensions": {
+      "trigger": "availability zone loss",
+      "affected_components": [
+        "aws_subnet.public_b"
+      ],
+      "blast_radius": [
+        "aws_lb.api"
+      ],
+      "detection": "modeled",
+      "existing_mitigation": "none stated",
+      "impact": {
+        "state": "assessed",
+        "value": "1 component(s) in blast radius; workload criticality \"tier2\"",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/zone_loss:eu-west-1b"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/zone_loss:eu-west-1b"
+        }
+      },
+      "detectability": {
+        "state": "assessed",
+        "value": "high — this simulator models the failure directly",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/zone_loss:eu-west-1b"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "recoverability is evaluated per affected resource, not at the zone-kill level — see per-resource RTO/RPO findings",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/zone_loss:eu-west-1b"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "recoverability is evaluated per affected resource, not at the zone-kill level",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/zone_loss:eu-west-1b"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "node_id": "aws_subnet.public_b",
+        "description": "this subnet is in eu-west-1b"
+      },
+      {
+        "description": "Keeps running in another zone, though how much capacity is left is not known: aws_dynamodb_table.items, aws_lambda_function.handler, aws_lb.api, aws_route53_record.api."
+      }
+    ],
+    "outcome": {
+      "state": "assessed",
+      "value": "1 component(s) affected",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/zone_loss:eu-west-1b"
       }
     }
   },
@@ -76,6 +155,7 @@
       "affected_components": [
         "aws_dynamodb_table.items",
         "aws_lambda_function.handler",
+        "aws_lb.api",
         "aws_route53_record.api"
       ],
       "detection": "modeled",
@@ -268,6 +348,150 @@
       "provenance": {
         "kind": "derived",
         "source": "core/analyse:rpo-feasibility:aws_dynamodb_table.items"
+      }
+    }
+  },
+  {
+    "id": "finding.resilience.configuration-blast-surface.request",
+    "title": "Journey \"API request\": configuration blast surface (single rule changes that would break it)",
+    "dimensions": {
+      "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
+      "affected_components": [
+        "internet",
+        "aws_route53_record.api",
+        "aws_lb.api",
+        "aws_lambda_function.handler",
+        "aws_dynamodb_table.items"
+      ],
+      "detection": "unknown",
+      "impact": {
+        "state": "not_assessable",
+        "reason": "impact dimension not evaluated by this check",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/config_blast_surface:request"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/config_blast_surface:request"
+        }
+      },
+      "detectability": {
+        "state": "not_assessable",
+        "reason": "no detection mechanism is known or declared for this failure",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/config_blast_surface:request"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/config_blast_surface:request"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by this check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/config_blast_surface:request"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "description": "1 of 1 rules on the security groups and NACLs along this journey's path (every rule on those groups), if removed alone, would break it"
+      },
+      {
+        "node_id": "aws_security_group.lb",
+        "description": "removing this rule (ingress tcp) alone breaks the journey",
+        "attribute": "security_group_rules"
+      }
+    ],
+    "outcome": {
+      "state": "assessed",
+      "value": "1 of 1 rules on the security groups and NACLs along this journey's path (every rule on those groups, not only the ones this journey uses) would break it if changed alone",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/config_blast_surface:request"
+      }
+    }
+  },
+  {
+    "id": "finding.connections.summary",
+    "title": "Whether the declared connections between services are documented",
+    "dimensions": {
+      "trigger": "the design declares a connection the provider does not document",
+      "affected_components": [
+        "aws_dynamodb_table.items",
+        "aws_lambda_function.handler",
+        "aws_lb.api",
+        "aws_route53_record.api"
+      ],
+      "detection": "modeled",
+      "impact": {
+        "state": "not_assessable",
+        "reason": "impact not evaluated by the connection check",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/connection_findings:summary"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/connection_findings:summary"
+        }
+      },
+      "detectability": {
+        "state": "assessed",
+        "value": "high — this simulator models the failure directly",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/connection_findings:summary"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by the connection check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/connection_findings:summary"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by the connection check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/connection_findings:summary"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "description": "3 connections declared: 3 documented."
+      }
+    ],
+    "outcome": {
+      "state": "assessed",
+      "value": "satisfied",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/connection_findings:summary"
       }
     }
   }

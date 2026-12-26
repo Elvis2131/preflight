@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ExportView } from "./api";
-import { branchHint, nextStep, repoHint, statusLine } from "./exportRepo";
+import { branchHint, missingParts, nextStep, repoHint, statusLine } from "./exportRepo";
 
 const view = (status: ExportView["status"]): ExportView => ({ status, omitted: [], steps: [], unverified: [], checks: [], files: [] });
 
@@ -26,5 +26,15 @@ describe("repoHint and branchHint", () => {
   it("catches bad branch names", () => {
     expect(branchHint("preflight-export")).toBe("");
     for (const bad of ["", "-x", "a..b", "x.lock", "a b", "end/"]) expect(branchHint(bad)).not.toBe("");
+  });
+});
+
+describe("what the repository lacks", () => {
+  it("tells a component that is left out from one that only needs more", () => {
+    const [queue, lb] = [{ node_id: "queue", reason: "there is no generator for it yet" }, { node_id: "lb", reason: "it has no listener", incomplete: true }];
+    expect(missingParts({ ...view("needs_acknowledgement"), omitted: [lb, queue] })).toEqual([
+      { title: "Not in the repository:", parts: [queue] }, { title: "In the repository, but still missing:", parts: [lb] }]);
+    expect(missingParts({ ...view("needs_acknowledgement"), omitted: [lb] }).map((l) => l.title)).toEqual(["In the repository, but still missing:"]);
+    expect(missingParts(view("ready"))).toEqual([]);
   });
 });

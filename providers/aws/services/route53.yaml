@@ -95,7 +95,7 @@ connections:
       - aws_api_gateway_rest_api
       - aws_cloudfront_distribution
       - aws_apprunner_service
-      - aws_opensearch_domain
+      - {service: aws_opensearch_domain, when: any}
       - "aws_service:appsync"
       - aws_vpclattice_service
       - aws_cognito_user_pool

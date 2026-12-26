@@ -11,6 +11,7 @@ import (
 	"preflight/core"
 	"preflight/ingest"
 	awsprovider "preflight/providers/aws"
+	"preflight/tests/openservices"
 )
 
 func buildAllFindings(t *testing.T, dir string) []core.Finding {
@@ -27,7 +28,7 @@ func buildAllFindings(t *testing.T, dir string) []core.Finding {
 	if err != nil {
 		t.Fatalf("Ingest(%s): %v", dir, err)
 	}
-	return core.BuildFindings(result.IR, workload)
+	return openservices.BuildFindings(result.IR, workload)
 }
 
 func findingByIDIn(t *testing.T, findings []core.Finding, id string) core.Finding {
@@ -122,7 +123,7 @@ func TestNATRedundancyFinding_NoGoldenSubnetsPresent_StillValidatesAgainstSchema
 		Regions: []string{"eu-west-1"}, ComplianceProfiles: []string{}, Requirements: []core.Requirement{},
 	}
 
-	f := findingByIDIn(t, core.BuildFindings(ir, workload), "finding.compliance.nat-gateway-redundancy")
+	f := findingByIDIn(t, openservices.BuildFindings(ir, workload), "finding.compliance.nat-gateway-redundancy")
 
 	if f.Outcome.State != core.AssessmentStateNotAssessable {
 		t.Errorf("Outcome.State = %q, want not_assessable — no golden public subnets exist in this IR at all", f.Outcome.State)

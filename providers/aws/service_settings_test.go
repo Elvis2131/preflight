@@ -15,11 +15,11 @@ import (
 
 // The whole set, so a mistyped key in one of the files (which the loader does not notice) shows up here.
 func TestServiceSettings(t *testing.T) {
-	want := map[string]providers.ServiceSettingSource{
-		"aws_db_instance":                   {Key: "engine", SourceAttribute: "engine"},
-		"aws_lb":                            {Key: "load_balancer_type", SourceAttribute: "load_balancer_type", Default: "application", CanvasSizing: "load_balancer_type"},
-		"aws_elasticache_replication_group": {Key: "deployment", Always: "node_based"},
-		"aws_lambda_function":               {Key: "vpc_attached", SourceAttribute: "vpc_config.subnet_ids", TrueWhenListed: true, Default: "false", DefaultUnless: "capacity_provider_config"},
+	want := map[string][]providers.ServiceSettingSource{
+		"aws_db_instance":                   {{Key: "engine", SourceAttribute: "engine"}},
+		"aws_lb":                            {{Key: "load_balancer_type", SourceAttribute: "load_balancer_type", Default: "application", CanvasSizing: "load_balancer_type"}},
+		"aws_elasticache_replication_group": {{Key: "deployment", Always: "node_based"}, {Key: "engine", SourceAttribute: "engine", Default: "redis"}},
+		"aws_lambda_function":               {{Key: "vpc_attached", SourceAttribute: "vpc_config.subnet_ids", TrueWhenListed: true, Default: "false", DefaultUnless: "capacity_provider_config"}},
 	}
 	reg, err := aws.Load()
 	if err != nil {
@@ -33,17 +33,18 @@ func TestServiceSettings(t *testing.T) {
 			}
 			continue
 		}
-		if len(m.ServiceSettings) != 1 {
-			t.Errorf("%s has %d settings, want 1", typ, len(m.ServiceSettings))
+		if len(m.ServiceSettings) != len(w) {
+			t.Errorf("%s has %d settings, want %d", typ, len(m.ServiceSettings), len(w))
 			continue
 		}
-		got := m.ServiceSettings[0]
-		if got.Citation == "" {
-			t.Errorf("%s: no citation", typ)
-		}
-		got.Citation = ""
-		if got != w {
-			t.Errorf("%s: got %+v, want %+v", typ, got, w)
+		for i, got := range m.ServiceSettings {
+			if got.Citation == "" {
+				t.Errorf("%s %s: no citation", typ, got.Key)
+			}
+			got.Citation = ""
+			if got != w[i] {
+				t.Errorf("%s: got %+v, want %+v", typ, got, w[i])
+			}
 		}
 	}
 }
@@ -85,7 +86,7 @@ func TestServiceSettings_AgreeWithTheServiceRecords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cat := core.NewServiceCatalogue(data.Services)
+	cat := core.NewServiceCatalogue(data.AsWritten) // the mapping and the records are compared as people wrote them
 	compared := 0
 	for typ, m := range reg {
 		s, ok := cat.Service(typ)

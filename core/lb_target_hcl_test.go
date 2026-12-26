@@ -13,6 +13,7 @@ import (
 	"preflight/core"
 	"preflight/ingest"
 	awsprovider "preflight/providers/aws"
+	"preflight/tests/openservices"
 )
 
 const lbBundle = `
@@ -225,7 +226,7 @@ func TestLBTargets_HCL_GoldenAwsStillYieldsNone(t *testing.T) {
 
 func TestLBTargets_HCL_TraceNamesRegistrationAndDeregistrationBreaksJourney(t *testing.T) {
 	ir := hclLBBundleIR(t, forwardListener+tgBlock("")+attachWeb)
-	before := core.BuildTrace(ir, "aws_lb.front", "aws_instance.web", "", "tcp", 8080)
+	before := openservices.BuildTrace(ir, "aws_lb.front", "aws_instance.web", "", "tcp", 8080)
 	if !before.Allowed {
 		t.Fatalf("baseline blocked: %s", before.Concise)
 	}
@@ -234,7 +235,7 @@ func TestLBTargets_HCL_TraceNamesRegistrationAndDeregistrationBreaksJourney(t *t
 	}
 
 	wl := core.Workload{Journeys: []core.DeclaredJourney{{ID: "j", Name: "j", Path: []string{"aws_lb.front", "aws_instance.web"}, Protocol: "tcp", Port: 8080, Criticality: "tier1"}}}
-	after := core.Simulate(ir, wl, []core.Fault{{Type: "target_deregistration", Target: "aws_lb.front", DeregisterTarget: "aws_instance.web"}}, core.NewProvenance(core.KindDerived, "test"))
+	after := openservices.Simulate(ir, wl, []core.Fault{{Type: "target_deregistration", Target: "aws_lb.front", DeregisterTarget: "aws_instance.web"}}, core.NewProvenance(core.KindDerived, "test"))
 	if len(after.FlowDetail) != 1 || after.FlowDetail[0].Flows {
 		t.Fatalf("after deregistration the journey must not flow: %+v", after.FlowDetail)
 	}
@@ -242,7 +243,7 @@ func TestLBTargets_HCL_TraceNamesRegistrationAndDeregistrationBreaksJourney(t *t
 	if !ok {
 		t.Fatal("WithTargetDeregistered refused a real HCL registration")
 	}
-	tr := core.BuildTrace(mutated, "aws_lb.front", "aws_instance.web", "", "tcp", 8080)
+	tr := openservices.BuildTrace(mutated, "aws_lb.front", "aws_instance.web", "", "tcp", 8080)
 	s, found := registrationStep(tr)
 	if tr.Allowed || !found || s.Decision != core.TraceDeny {
 		t.Errorf("after deregistration: allowed=%v step=%+v found=%v, want a denying target_registration step", tr.Allowed, s, found)
@@ -254,7 +255,7 @@ func TestLBTargets_HCL_TraceNamesRegistrationAndDeregistrationBreaksJourney(t *t
 // the deregistration fault refuses it rather than guessing.
 func TestLBTargets_HCL_UnlistedTargetIsNotAssessableAndFaultRefuses(t *testing.T) {
 	ir := hclLBBundleIR(t, forwardListener+tgBlock("")+attachWeb)
-	tr := core.BuildTrace(ir, "aws_lb.front", "aws_instance.other", "", "tcp", 8080)
+	tr := openservices.BuildTrace(ir, "aws_lb.front", "aws_instance.other", "", "tcp", 8080)
 	s, found := registrationStep(tr)
 	if !found || s.Decision != core.TraceNotAssessable {
 		t.Fatalf("unlisted target: step=%+v found=%v, want not_assessable", s, found)
@@ -264,7 +265,7 @@ func TestLBTargets_HCL_UnlistedTargetIsNotAssessableAndFaultRefuses(t *testing.T
 	}
 
 	wl := core.Workload{Journeys: []core.DeclaredJourney{{ID: "j", Name: "j", Path: []string{"aws_lb.front", "aws_instance.other"}, Protocol: "tcp", Port: 8080, Criticality: "tier1"}}}
-	res := core.Simulate(ir, wl, []core.Fault{{Type: "target_deregistration", Target: "aws_lb.front", DeregisterTarget: "aws_instance.other"}}, core.NewProvenance(core.KindDerived, "test"))
+	res := openservices.Simulate(ir, wl, []core.Fault{{Type: "target_deregistration", Target: "aws_lb.front", DeregisterTarget: "aws_instance.other"}}, core.NewProvenance(core.KindDerived, "test"))
 	if len(res.FlowDetail) != 0 {
 		t.Errorf("fault on an unlisted target must be refused, got flow detail %+v", res.FlowDetail)
 	}
@@ -273,7 +274,7 @@ func TestLBTargets_HCL_UnlistedTargetIsNotAssessableAndFaultRefuses(t *testing.T
 // No registration facts at all (the golden shape): the trace makes no registration claim.
 func TestLBTargets_HCL_NoAttachmentsMeansNoClaim(t *testing.T) {
 	ir := hclLBBundleIR(t, forwardListener+tgBlock(""))
-	tr := core.BuildTrace(ir, "aws_lb.front", "aws_instance.web", "", "tcp", 8080)
+	tr := openservices.BuildTrace(ir, "aws_lb.front", "aws_instance.web", "", "tcp", 8080)
 	if _, found := registrationStep(tr); found {
 		t.Error("a load balancer with no registration facts produced a target_registration step")
 	}

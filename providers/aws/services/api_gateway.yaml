@@ -103,8 +103,11 @@ connections:
     opened_by: service_side
     sent_by: service
     conditions:
-      - "A REST or WebSocket API can call many AWS services. An HTTP API has a short fixed list: EventBridge, SQS, AppConfig, Kinesis Data Streams and Step Functions."
       - The API needs a role that allows the call.
+    conditions_for:
+      - ends: [aws_dynamodb_table, aws_dynamodb_global_table, aws_sns_topic, aws_s3_bucket]
+        conditions:
+          - Use a REST or WebSocket API. An HTTP API can call only a few services, and not this one.
     sources:
       - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/set-up-data-transformations-in-api-gateway.html
         quote: The POST method will allow the user to POST pet information to a Amazon DynamoDB table using a mapping template.
@@ -143,8 +146,11 @@ connections:
     opened_by: target
     sent_by: service
     conditions:
-      - Reading from S3 or Kinesis needs a REST API.
       - The API needs a role that allows the call.
+    conditions_for:
+      - ends: [aws_s3_bucket, aws_kinesis_stream]
+        conditions:
+          - Reading from it needs a REST API.
     sources:
       - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/integrating-api-with-aws-services-s3.html
         quote: Expose GET on a Folder/Item resource to view or download an object from an Amazon S3 bucket.
@@ -201,8 +207,14 @@ connections:
     opened_by: source
     sent_by: service
     conditions:
-      - Create a VPC link. The API, the link and the load balancer must be in the same AWS account.
-      - Cloud Map works only with HTTP APIs.
+      - Create a VPC link.
+    conditions_for:
+      - ends: [aws_lb]
+        conditions:
+          - The API, the link and the load balancer must be in the same AWS account.
+      - ends: [aws_service_discovery_service]
+        conditions:
+          - This works only with HTTP APIs.
     sources:
       - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-integrations-private.html
         quote: you can set up private integrations that connect to an Application Load Balancer, Network Load Balancer, or resources registered with an AWS Cloud Map service
@@ -267,7 +279,11 @@ connections:
     sent_by: service
     conditions:
       - Turn on access logs for the stage.
-      - Firehose works for REST APIs. A stage can log to CloudWatch Logs or to Firehose, not both.
+      - A stage can send its access logs to one place only.
+    conditions_for:
+      - ends: [aws_kinesis_firehose_delivery_stream]
+        conditions:
+          - This works for REST APIs.
     sources:
       - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-logging-to-kinesis.html
         quote: For access logging, you can only enable CloudWatch or Firehose
@@ -283,7 +299,11 @@ connections:
     opened_by: service_side
     sent_by: service
     conditions:
-      - For REST APIs, turn on execution logging for the stage. S3 and Firehose also need a log delivery.
+      - For REST APIs, turn on execution logging for the stage.
+    conditions_for:
+      - ends: [aws_s3_bucket, aws_kinesis_firehose_delivery_stream]
+        conditions:
+          - Create a log delivery as well.
     sources:
       - url: https://docs.aws.amazon.com/apigateway/latest/developerguide/rest-api-create-log-delivery.html
         quote: You can route execution logs to your own CloudWatch Logs log groups, Amazon S3 buckets, or Firehose streams.
@@ -339,3 +359,85 @@ connections:
       - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-apigateway.html
         quote: API Gateway sends service events directly to EventBridge, as well as via AWS CloudTrail.
         checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about API Gateway itself to the target.
+    to:
+      - {service: "group:event_rule_targets", when: any}
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about API Gateway itself, not the requests your API receives.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-apigateway.html
+        quote: API Gateway sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: event_rule_web_address
+    summary: An EventBridge rule sends events about API Gateway itself to a web address you choose.
+    to:
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - "group:load_balancer_targets"
+    maybe_also: ["accepts:https", "runs:customer_code"]
+    covers_ends_because: A program on a server or in a container can answer at a web address. The third quote names an application behind a load balancer.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about API Gateway itself, not the requests your API receives.
+      - Create an EventBridge rule for these events, with an API destination as its target.
+      - The address must use HTTPS, with a certificate that is publicly trusted, and answer within 5 seconds.
+      - A private address needs a VPC Lattice resource configuration.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-apigateway.html
+        quote: API Gateway sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-api-destinations.html
+        quote: EventBridge API destinations are HTTPS endpoints. You can invoke one as the target of an event bus rule or pipe
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/connection-private.html
+        quote: you can create a connection to access an HTTPS-based application behind an Amazon Elastic Load Balancer
+        checked: 2026-12-25
+
+  - mechanism: event_rule_api_action
+    summary: EventBridge calls an API action for each event about API Gateway itself, such as writing an item.
+    to:
+      - aws_dynamodb_global_table
+      - aws_dynamodb_table
+      - aws_s3_bucket
+      - aws_service:bedrock-agentcore
+    maybe_also: ["accepts:data_api"]
+    covers_ends_because: The third quote names a table and a bucket, and the fourth names AgentCore. AWS blocks some services and actions without listing them, so a service the page does not name is left open.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about API Gateway itself, not the requests your API receives.
+      - Create a Custom Event Bus with an event source for this service, and a subscriber with a universal target that calls the API action. A rule on the default bus cannot do this.
+      - The delivery role must allow the action.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-apigateway.html
+        quote: API Gateway sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-event-sources.html
+        quote: An AWS service event source ingests the events that one AWS service, such as aws.s3 or aws.ec2, emits for your account.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: A subscriber can write an item to a DynamoDB table, put an object in an Amazon S3 bucket, publish to an Amazon SNS topic, or start a Step Functions execution without a Lambda function in the path.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-universal-targets.html
+        quote: 'Examples that work: sqs, sns, s3, dynamodb, bedrockagentcore.'
+        checked: 2026-12-25
+

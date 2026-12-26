@@ -1,0 +1,41 @@
+# aws_pipes_pipe: a pipe reads a source, may ask another service to add to each record, and passes it to its target. A
+# pipe is a feature of EventBridge, so its connections are checked as EventBridge's.
+resource_type: aws_pipes_pipe
+states_connections:
+  - name: source
+    from:
+      attribute: source
+      through: {aws_kinesis_stream_consumer: stream_arn}
+    to:
+      service: {id: aws_cloudwatch_event_bus}
+    purpose: event
+    citation: >-
+      Amazon EventBridge Pipes API Reference, CreatePipe: "Source The ARN of the source resource."
+      docs.aws.amazon.com/eventbridge/latest/pipes-reference/API_CreatePipe.html (fetched 2026-12-25).
+      Terraform names the attribute source: hashicorp/terraform-provider-aws v5.100.0,
+      website/docs/r/pipes_pipe.html.markdown (fetched 2026-12-25).
+  - name: enrichment
+    from:
+      service: {id: aws_cloudwatch_event_bus}
+    to:
+      attribute: enrichment
+      through: {aws_lambda_alias: function_name}
+    only_when: {attribute: enrichment}
+    purpose: request
+    citation: >-
+      Amazon EventBridge Pipes API Reference, CreatePipe: "Enrichment The ARN of the enrichment resource."
+      docs.aws.amazon.com/eventbridge/latest/pipes-reference/API_CreatePipe.html (fetched 2026-12-25).
+      Terraform names the attribute enrichment: hashicorp/terraform-provider-aws v5.100.0,
+      website/docs/r/pipes_pipe.html.markdown (fetched 2026-12-25).
+  - name: target
+    from:
+      service: {id: aws_cloudwatch_event_bus}
+    to:
+      attribute: target
+      through: {aws_lambda_alias: function_name}
+    purpose: event
+    citation: >-
+      Amazon EventBridge Pipes API Reference, CreatePipe: "Target The ARN of the target resource."
+      docs.aws.amazon.com/eventbridge/latest/pipes-reference/API_CreatePipe.html (fetched 2026-12-25).
+      Terraform names the attribute target: hashicorp/terraform-provider-aws v5.100.0,
+      website/docs/r/pipes_pipe.html.markdown (fetched 2026-12-25).

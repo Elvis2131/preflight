@@ -99,7 +99,10 @@ connections:
     conditions:
       - Add a lifecycle hook to the group. The console offers EventBridge only, so set these targets with the command line or a template.
       - The target must be in the same Region as the group.
-      - SNS and SQS need a role that lets Auto Scaling send to them.
+    conditions_for:
+      - ends: [aws_sns_topic, aws_sqs_queue]
+        conditions:
+          - Give the hook a role that lets Auto Scaling send there.
     sources:
       - url: https://docs.aws.amazon.com/autoscaling/ec2/userguide/adding-lifecycle-hooks.html
         quote: To create a lifecycle hook that sends notifications directly to Amazon SNS, Amazon SQS, or AWS Lambda you can use the put-lifecycle-hook command, as shown in the examples in this topic.
@@ -242,8 +245,12 @@ connections:
     opened_by: source
     sent_by: customer_code
     conditions:
-      - Mount the file system when an instance starts. EFS works with Linux instances only.
+      - Mount the file system when an instance starts.
       - The file system's security group must let the instances in.
+    conditions_for:
+      - ends: [aws_service:elastic-file-system]
+        conditions:
+          - The instances must run Linux.
     sources:
       - url: https://docs.aws.amazon.com/autoscaling/ec2/userguide/what-is-amazon-ec2-auto-scaling.html
         quote: You create collections of EC2 instances, called Auto Scaling groups.
@@ -265,8 +272,12 @@ connections:
     opened_by: target
     sent_by: customer_code
     conditions:
-      - Mount the file system when an instance starts. EFS works with Linux instances only.
+      - Mount the file system when an instance starts.
       - The file system's security group must let the instances in.
+    conditions_for:
+      - ends: [aws_service:elastic-file-system]
+        conditions:
+          - The instances must run Linux.
     sources:
       - url: https://docs.aws.amazon.com/autoscaling/ec2/userguide/what-is-amazon-ec2-auto-scaling.html
         quote: You create collections of EC2 instances, called Auto Scaling groups.

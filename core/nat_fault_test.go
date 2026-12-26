@@ -11,6 +11,7 @@ import (
 	"preflight/core"
 	"preflight/ingest"
 	awsprovider "preflight/providers/aws"
+	"preflight/tests/openservices"
 )
 
 func TestEvaluateEgressRoute_GoldenBundle_RealNATReachable(t *testing.T) {
@@ -57,7 +58,7 @@ func TestNATGatewayLoss_BreaksEgressButNotInternalTraffic(t *testing.T) {
 	// separately block the golden bundle's own real trace — PC-125's own documented,
 	// honest gap — so this checks the route_selection step's own decision, not the
 	// whole trace's outcome.)
-	trace := core.BuildTrace(mutated, "aws_eks_cluster.payments", "aws_lb.payments", "", "tcp", 443)
+	trace := openservices.BuildTrace(mutated, "aws_eks_cluster.payments", "aws_lb.payments", "", "tcp", 443)
 	var routeStep *core.TraceStep
 	for i := range trace.Steps {
 		if trace.Steps[i].Step == "route_selection" {

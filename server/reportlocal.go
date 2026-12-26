@@ -201,8 +201,11 @@ func (s *Store) BuildLocalRunSection(sessionID string) (core.ReportLocalRun, boo
 						label = n.ID
 					}
 					why := "Configured locally but nothing runs behind it (api_only), so no traffic can be followed through it; the sandbox can test it."
-					if m.LocalCoverage == "not_emulated" {
+					switch m.LocalCoverage {
+					case "not_emulated":
 						why = "The local lab does not emulate it at all, so nothing about it was tested; the sandbox can."
+					case "":
+						why = "Nobody has checked yet what the local lab can do with it, so nothing about it counts as tested; the sandbox can test it."
 					}
 					sec.NotTested = append(sec.NotTested, core.ReportLocalNotTested{What: fmt.Sprintf("%s (%s)", label, n.ServiceID), Reason: why})
 				}

@@ -54,6 +54,22 @@ describe("service attributes backed by graph relationships", () => {
     expect(attachedResources(vpc.id, spec, [vpc, gateway], next)).toEqual([gateway]);
   });
 
+  it("puts a private endpoint in route tables or in subnets, whichever its type uses", () => {
+    const table = node("table", "aws_route_table", "network_boundary");
+    const endpoint = (type?: string): ServiceNode => {
+      const n = node("endpoint", "aws_vpc_endpoint", "network_boundary");
+      return { ...n, data: { ...n.data, serviceSettings: type ? { vpc_endpoint_type: type } : undefined } };
+    };
+    const ids = (type?: string) => configurationSpecs(endpoint(type)).map((s) => s.id);
+    expect(ids("Gateway")).toEqual(["vpc", "route_tables"]);
+    expect(ids("Interface")).toEqual(["subnets", "security_groups"]);
+    expect(ids()).toEqual(["vpc", "route_tables", "subnets", "security_groups"]);
+
+    const spec = configurationSpecs(endpoint("Gateway")).find((s) => s.id === "route_tables")!;
+    const next = replaceAttachment("endpoint", spec, [table.id], [endpoint("Gateway"), table], []);
+    expect(serialize([endpoint("Gateway"), table], next).edges).toEqual([{ id: "setting:route_tables:endpoint:table", from: "endpoint", to: "table", type: "depends_on" }]);
+  });
+
   it("retains the entire backend document while switching between clean and infrastructure views", () => {
     const edges = [edge("app", "db", "depends_on"), edge("app", "sg", "depends_on"), edge("app", "role", "authenticates_via")];
     const original = serialize(nodes, edges);

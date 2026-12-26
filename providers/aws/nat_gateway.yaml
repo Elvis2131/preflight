@@ -18,6 +18,19 @@ local_coverage: api_only
 unresolved_matters:
   - attribute: subnet_id
     affects: placement
+  - attribute: connectivity_type
+    affects: internet_access
+    value: true
+
+# "`connectivity_type` - ... Valid values are `private` and `public`. ... Defaults to `public`." (Terraform AWS provider,
+# aws_nat_gateway, fetched 2026-12-25)
+no_internet_access:
+  attribute: connectivity_type
+  value: private
+  citation: >-
+    Amazon VPC User Guide, "NAT gateways": "You can attach an internet gateway to a VPC with a private NAT gateway, but
+    if you route traffic from the private NAT gateway to the internet gateway, the internet gateway drops the traffic."
+    docs.aws.amazon.com/vpc/latest/userguide/vpc-nat-gateway.html (fetched 2026-12-25).
 
 # Losing one availability zone. This is the zonal gateway, placed in a subnet. "A regional NAT gateway
 # automatically expands across Availability Zones based on your workload presence" and has no subnet

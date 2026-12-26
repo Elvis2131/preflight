@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 func f64(v float64) *float64 { return &v }
@@ -47,7 +48,7 @@ func near(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
 // app: lambda=100, mu=200 -> 1000/100 = 10 ms. db: lambda=100, mu=150 -> 1000/50 = 20 ms.
 // Journey mean = 30 ms. p95(app) = 10*ln(20) = 29.9573... ms.
 func TestComputeDegradedLatency_HandVerifiedBaseline(t *testing.T) {
-	est := estimateOf(t, core.ComputeDegradedLatency(buildFlowTestIR(true, true), latencyWorkload("db", 150), nil, syntheticProv()))
+	est := estimateOf(t, openservices.ComputeDegradedLatency(buildFlowTestIR(true, true), latencyWorkload("db", 150), nil, syntheticProv()))
 
 	if est.MeanMS == nil || !near(*est.MeanMS, 30) {
 		t.Fatalf("journey mean = %v, want 30 ms", est.MeanMS)
@@ -67,7 +68,7 @@ func TestComputeDegradedLatency_HandVerifiedBaseline(t *testing.T) {
 // The result is framed as conditional and lists every declared input beside it, and the
 // model states it has no seed because it has no randomness.
 func TestComputeDegradedLatency_ConditionalFramingAndInputsListed(t *testing.T) {
-	est := estimateOf(t, core.ComputeDegradedLatency(buildFlowTestIR(true, true), latencyWorkload("db", 150), nil, syntheticProv()))
+	est := estimateOf(t, openservices.ComputeDegradedLatency(buildFlowTestIR(true, true), latencyWorkload("db", 150), nil, syntheticProv()))
 
 	if !strings.Contains(est.Statement, "Under the declared inputs") {
 		t.Errorf("statement %q must be framed as conditional on the declared inputs", est.Statement)
@@ -102,7 +103,7 @@ func TestComputeDegradedLatency_MissingInputsAreNamedNotAssessable(t *testing.T)
 	for name, c := range cases {
 		w := latencyWorkload("db", 150)
 		c.mutate(&w)
-		res := core.ComputeDegradedLatency(ir, w, nil, syntheticProv())[0].Result
+		res := openservices.ComputeDegradedLatency(ir, w, nil, syntheticProv())[0].Result
 		if res.State != core.AssessmentStateNotAssessable || !strings.Contains(res.Reason, c.want) {
 			t.Errorf("%s: got state %q reason %q, want not_assessable naming %q", name, res.State, res.Reason, c.want)
 		}
@@ -112,7 +113,7 @@ func TestComputeDegradedLatency_MissingInputsAreNamedNotAssessable(t *testing.T)
 // Offered load >= declared capacity: no steady state exists, so no finite latency is
 // reported — the saturated component is named instead.
 func TestComputeDegradedLatency_SaturationHasNoInventedNumber(t *testing.T) {
-	est := estimateOf(t, core.ComputeDegradedLatency(buildFlowTestIR(true, true), latencyWorkload("db", 100), nil, syntheticProv()))
+	est := estimateOf(t, openservices.ComputeDegradedLatency(buildFlowTestIR(true, true), latencyWorkload("db", 100), nil, syntheticProv()))
 	if est.MeanMS != nil || est.SaturatedAt != "db" {
 		t.Fatalf("want saturated at db with no mean, got mean=%v saturated_at=%q", est.MeanMS, est.SaturatedAt)
 	}
@@ -128,11 +129,11 @@ func TestComputeDegradedLatency_FailureShiftsLoadAndRaisesLatency(t *testing.T) 
 	ir := buildTwoDatabaseIR()
 	w := latencyWorkload("db|db2", 150)
 
-	base := estimateOf(t, core.ComputeDegradedLatency(ir, w, nil, syntheticProv()))
+	base := estimateOf(t, openservices.ComputeDegradedLatency(ir, w, nil, syntheticProv()))
 	if base.MeanMS == nil || !near(*base.MeanMS, 20) {
 		t.Fatalf("baseline mean = %v, want 20 ms", base.MeanMS)
 	}
-	degraded := estimateOf(t, core.ComputeDegradedLatency(ir, w, map[string]bool{"db2": true}, syntheticProv()))
+	degraded := estimateOf(t, openservices.ComputeDegradedLatency(ir, w, map[string]bool{"db2": true}, syntheticProv()))
 	if degraded.MeanMS == nil || !near(*degraded.MeanMS, 30) {
 		t.Fatalf("degraded mean = %v, want 30 ms (db alone carries 100 rps)", degraded.MeanMS)
 	}
@@ -141,7 +142,7 @@ func TestComputeDegradedLatency_FailureShiftsLoadAndRaisesLatency(t *testing.T) 
 // Killing the only path leaves nothing to estimate: not_assessable, saying where it is
 // blocked — not a latency, and not a pass.
 func TestComputeDegradedLatency_JourneyThatDoesNotFlowHasNoLatency(t *testing.T) {
-	res := core.ComputeDegradedLatency(buildFlowTestIR(true, true), latencyWorkload("db", 150), map[string]bool{"db": true}, syntheticProv())[0].Result
+	res := openservices.ComputeDegradedLatency(buildFlowTestIR(true, true), latencyWorkload("db", 150), map[string]bool{"db": true}, syntheticProv())[0].Result
 	if res.State != core.AssessmentStateNotAssessable || !strings.Contains(res.Reason, "does not flow") {
 		t.Fatalf("got %q / %q, want not_assessable explaining the journey does not flow", res.State, res.Reason)
 	}
@@ -151,12 +152,12 @@ func TestComputeDegradedLatency_JourneyThatDoesNotFlowHasNoLatency(t *testing.T)
 // it (so the determinism is not an artefact of ignoring inputs — the negative control).
 func TestComputeDegradedLatency_DeterministicAndInputSensitive(t *testing.T) {
 	ir := buildFlowTestIR(true, true)
-	a := core.ComputeDegradedLatency(ir, latencyWorkload("db", 150), nil, syntheticProv())
-	b := core.ComputeDegradedLatency(ir, latencyWorkload("db", 150), nil, syntheticProv())
+	a := openservices.ComputeDegradedLatency(ir, latencyWorkload("db", 150), nil, syntheticProv())
+	b := openservices.ComputeDegradedLatency(ir, latencyWorkload("db", 150), nil, syntheticProv())
 	if !reflect.DeepEqual(a, b) {
 		t.Fatal("same inputs produced different output")
 	}
-	c := core.ComputeDegradedLatency(ir, latencyWorkload("db", 160), nil, syntheticProv())
+	c := openservices.ComputeDegradedLatency(ir, latencyWorkload("db", 160), nil, syntheticProv())
 	if reflect.DeepEqual(a, c) {
 		t.Fatal("changing a declared capacity did not change the output — the model is ignoring its inputs")
 	}
@@ -195,7 +196,7 @@ func dbOf(t *testing.T, est core.JourneyLatencyEstimate) core.ComponentLatency {
 func TestServiceTimeSCV_One_ReproducesMM1(t *testing.T) {
 	w := latencyWorkload("db", 150)
 	w.ServiceTimeSCV = map[string]float64{"managed_database_rps": 1}
-	db := dbOf(t, estimateOf(t, core.ComputeDegradedLatency(buildFlowTestIR(true, true), w, nil, syntheticProv())))
+	db := dbOf(t, estimateOf(t, openservices.ComputeDegradedLatency(buildFlowTestIR(true, true), w, nil, syntheticProv())))
 	if db.MeanMS == nil || !near(*db.MeanMS, 20) {
 		t.Fatalf("SCV=1 mean = %v, want exactly the M/M/1 20 ms", db.MeanMS)
 	}
@@ -208,7 +209,7 @@ func TestServiceTimeSCV_One_ReproducesMM1(t *testing.T) {
 func TestServiceTimeSCV_Zero_IsMD1_AndWithholdsP95(t *testing.T) {
 	w := latencyWorkload("db", 150)
 	w.ServiceTimeSCV = map[string]float64{"managed_database_rps": 0}
-	est := estimateOf(t, core.ComputeDegradedLatency(buildFlowTestIR(true, true), w, nil, syntheticProv()))
+	est := estimateOf(t, openservices.ComputeDegradedLatency(buildFlowTestIR(true, true), w, nil, syntheticProv()))
 	db := dbOf(t, est)
 	if db.MeanMS == nil || math.Abs(*db.MeanMS-40.0/3) > 1e-9 {
 		t.Fatalf("SCV=0 mean = %v, want 13.3333 ms (M/D/1)", db.MeanMS)
@@ -242,7 +243,7 @@ func TestServiceTimeSCV_Zero_IsMD1_AndWithholdsP95(t *testing.T) {
 
 // No SCV declared anywhere: output is exactly what it was before this input existed.
 func TestServiceTimeSCV_Absent_ChangesNothing(t *testing.T) {
-	est := estimateOf(t, core.ComputeDegradedLatency(buildFlowTestIR(true, true), latencyWorkload("db", 150), nil, syntheticProv()))
+	est := estimateOf(t, openservices.ComputeDegradedLatency(buildFlowTestIR(true, true), latencyWorkload("db", 150), nil, syntheticProv()))
 	for _, c := range est.Components {
 		if c.SCVDeclared || c.ServiceTimeSCV != 1 || c.P95MS == nil {
 			t.Errorf("%s: undeclared SCV must be the M/M/1 assumption with a p95: %+v", c.NodeID, c)
@@ -296,7 +297,7 @@ func TestServiceTimeSCV_MatchesTheRecordedRung1Evidence(t *testing.T) {
 			Journeys: []core.DeclaredJourney{{ID: "j", Name: "j", Path: []string{"app", "db"}, Protocol: "tcp", Port: 5432,
 				Criticality: "tier1", PeakRPS: &lambda, SteadyRPS: &lambda}},
 		}
-		db := dbOf(t, estimateOf(t, core.ComputeDegradedLatency(buildFlowTestIR(true, true), w, nil, syntheticProv())))
+		db := dbOf(t, estimateOf(t, openservices.ComputeDegradedLatency(buildFlowTestIR(true, true), w, nil, syntheticProv())))
 		if db.MeanMS == nil || math.Abs(*db.MeanMS-row.MG1MeanMS)/row.MG1MeanMS > 0.01 {
 			t.Errorf("lambda=%.2f: engine %.3f ms, recorded P-K %.3f ms", lambda, *db.MeanMS, row.MG1MeanMS)
 		}

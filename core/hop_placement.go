@@ -337,7 +337,7 @@ func (h hopCheck) networkACLs(l *stepList, sourceSubnet, destSubnet string) {
 	if ret[0].NotAssessable || ret[1].NotAssessable {
 		decision = TraceNotAssessable
 	}
-	reason := "return traffic not permitted: " + ret[0].Reason + "; " + ret[1].Reason
+	reason := returnTraffic(ret[0], ret[1]) + ret[0].Reason + "; " + ret[1].Reason
 	if src.Source == NACLAssumedDefault || dst.Source == NACLAssumedDefault {
 		reason += "; " + NACLAssumedDefaultReason
 	}

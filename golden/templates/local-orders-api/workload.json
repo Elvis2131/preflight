@@ -20,6 +20,7 @@
       "path": [
         "internet",
         "aws_route53_record.orders",
+        "aws_lb.orders",
         "aws_lambda_function.api",
         "aws_sqs_queue.orders"
       ],
@@ -33,6 +34,7 @@
       "path": [
         "internet",
         "aws_route53_record.orders",
+        "aws_lb.orders",
         "aws_lambda_function.api",
         "aws_dynamodb_table.orders"
       ],

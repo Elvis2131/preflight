@@ -14,6 +14,7 @@ import (
 	"preflight/golden/templates"
 	"preflight/ingest"
 	awsprovider "preflight/providers/aws"
+	"preflight/tests/openservices"
 )
 
 var internalWords = []*regexp.Regexp{
@@ -106,17 +107,17 @@ func TestSimulate_ReasonsArePlain(t *testing.T) {
 	}
 	prov := core.NewProvenance(core.KindDerived, "test")
 	for id, d := range designs {
-		requirePlainReasons(t, id+" baseline", core.Simulate(d.ir, d.workload, nil, prov))
+		requirePlainReasons(t, id+" baseline", openservices.Simulate(d.ir, d.workload, nil, prov))
 		for _, n := range d.ir.Nodes {
-			requirePlainReasons(t, id+" loses "+n.ID, core.Simulate(d.ir, d.workload, []core.Fault{{Type: "node_loss", Target: n.ID}}, prov))
+			requirePlainReasons(t, id+" loses "+n.ID, openservices.Simulate(d.ir, d.workload, []core.Fault{{Type: "node_loss", Target: n.ID}}, prov))
 		}
 		for _, e := range d.ir.Edges {
 			if cidr, _ := e.RawAttributes["destination_cidr"].(string); cidr != "" {
-				requirePlainReasons(t, id+" loses a route of "+e.From, core.Simulate(d.ir, d.workload, []core.Fault{{Type: "route_removal", Target: e.From, DestinationCIDR: cidr}}, prov))
+				requirePlainReasons(t, id+" loses a route of "+e.From, openservices.Simulate(d.ir, d.workload, []core.Fault{{Type: "route_removal", Target: e.From, DestinationCIDR: cidr}}, prov))
 			}
 		}
 		for _, zone := range []string{"us-east-1a", "eu-west-1a", "nowhere"} {
-			requirePlainReasons(t, id+" loses zone "+zone, core.Simulate(d.ir, d.workload, []core.Fault{{Type: "zone_loss", Target: zone}}, prov))
+			requirePlainReasons(t, id+" loses zone "+zone, openservices.Simulate(d.ir, d.workload, []core.Fault{{Type: "zone_loss", Target: zone}}, prov))
 		}
 	}
 }
@@ -142,7 +143,7 @@ func TestSimulate_AFaultThatCannotBeAppliedSaysWhyPlainly(t *testing.T) {
 	}
 	faultTypeWord := regexp.MustCompile(`\b(` + strings.Join(core.FaultTypes, "|") + `|destination_cidr|iam_remove_\w+|iam_add_\w+|sg_rule_\w+|nacl_rule_\w+)\b`)
 	for i, f := range faults {
-		sim := core.Simulate(ir, workload, []core.Fault{f}, core.NewProvenance(core.KindDerived, "test"))
+		sim := openservices.Simulate(ir, workload, []core.Fault{f}, core.NewProvenance(core.KindDerived, "test"))
 		where := fmt.Sprintf("%d %s", i, f.Type)
 		if sim.Verdict.State != core.AssessmentStateNotAssessable {
 			t.Errorf("%s: verdict = %+v, want not_assessable", where, sim.Verdict)

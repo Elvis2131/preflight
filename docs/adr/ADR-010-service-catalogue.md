@@ -67,6 +67,9 @@ crawled.
 that changed. It can check one file while somebody is writing it. When a list has changed, whoever sees it removes the
 list's `stated_by`, so that it refuses nothing until a person has read the page again.
 
+*Changed on 2026-12-25 by [ADR-011](ADR-011-knowledge-upkeep.md): a weekly job now marks what has gone as
+`unconfirmed`, and proposes that as a pull request. The mark takes the place of removing `stated_by` by hand.*
+
 ## Rejected alternatives
 
 - **Keep the facts in the browser.** The browser never decides a verdict, and agents calling the API would get no
@@ -81,12 +84,14 @@ list's `stated_by`, so that it refuses nothing until a person has read the page 
 
 ## Consequences
 
-- About 270 AWS and 8 Azure identities are listed. The first reviewed ones are RDS, DynamoDB, Lambda, SQS, Elastic
-  Load Balancing, S3, CloudWatch and WAF. No Azure service is reviewed.
+- The first reviewed services were RDS, DynamoDB, Lambda, SQS, Elastic Load Balancing, S3, CloudWatch and WAF. On
+  2026-12-25, 269 AWS identities are listed, 75 reviewed and 26 simulated; for Azure it is 40, 12 and 8.
+  `GET /catalog/coverage` gives the counts as they are now.
 - Adding settings to a service makes every file that names it say which settings it means. Those files fail to load
   until they do. That is deliberate.
 - Facts go stale. Each carries the date it was read, and answers show the oldest one they rest on.
-- Traces and assessments do not use the catalogue yet. Connecting them is separate work under ADR-009.
+- Everything that says something about a connection uses the catalogue: assessments, drawings, traces, simulations,
+  checked flows, reports and the MCP tools. A test holds their answers against each other.
 
 ## Revisit triggers
 

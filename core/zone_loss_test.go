@@ -15,6 +15,7 @@ import (
 	"preflight/ingest"
 	awsprovider "preflight/providers/aws"
 	azureprovider "preflight/providers/azure"
+	"preflight/tests/openservices"
 )
 
 const (
@@ -76,6 +77,19 @@ func declare(n *core.CanvasNode, key, value string) {
 	n.Capability = capability
 }
 
+// undeclared drops everything a component says about itself.
+func undeclared(n *core.CanvasNode) { n.Capability = nil }
+
+// withoutNetwork leaves the services of a design and what they send each other, and nothing about where they run.
+func withoutNetwork(doc *core.CanvasDocument) {
+	gone := map[string]bool{}
+	doc.Nodes = slices.DeleteFunc(doc.Nodes, func(n core.CanvasNode) bool {
+		gone[n.ID] = n.Type == core.NodeTypeNetworkBoundary
+		return gone[n.ID]
+	})
+	doc.Edges = slices.DeleteFunc(doc.Edges, func(e core.CanvasEdge) bool { return gone[e.From] || gone[e.To] })
+}
+
 func terraformDesign(t *testing.T, dir string) (*core.IR, core.Workload) {
 	t.Helper()
 	reg, err := awsprovider.Load()
@@ -119,14 +133,16 @@ func wantNA(t *testing.T, what string, got core.AssessmentEnvelope, reasonParts 
 }
 
 func TestZoneLoss_ThreeTier_JourneysFlowThroughTheOtherZone(t *testing.T) {
+	const cache = "aws_elasticache_replication_group.cache"
 	ir, w := templateDesign(t, "three-tier-vpc")
 	w.Capacity = map[string]float64{"app_node_rps": 400}
+	silentCache, sw := editedTemplate(t, "three-tier-vpc", func(d *core.CanvasDocument) { undeclared(canvasNode(t, d, cache)) })
 	for zone, lost := range map[string][]string{
 		zoneA: {"aws_nat_gateway.nat_a", "aws_subnet.data_a", "aws_subnet.private_a", "aws_subnet.public_a"},
 		zoneB: {"aws_nat_gateway.nat_b", "aws_subnet.data_b", "aws_subnet.private_b", "aws_subnet.public_b"},
 	} {
 		t.Run(zone, func(t *testing.T) {
-			r := core.Simulate(ir, w, zoneLoss(zone), simProv)
+			r := openservices.Simulate(ir, w, zoneLoss(zone), simProv)
 			wantTraffic(t, r, core.TrafficAllJourneysFlow)
 			got := slices.Clone(r.Cascade)
 			slices.Sort(got)
@@ -138,14 +154,24 @@ func TestZoneLoss_ThreeTier_JourneysFlowThroughTheOtherZone(t *testing.T) {
 			}
 			// Running is not the same as able to carry the load: the design never says how much was in the lost zone.
 			wantNA(t, "capacity", r.Capacity, "aws_eks_cluster.app", "how much")
-			// The database declares a standby in another zone. The cache declares nothing.
+			// The database and the cache both declare a copy in another zone.
+			for _, store := range []string{"aws_db_instance.db", cache} {
+				if got := pairStatus(t, r, "aws_route53_record.app", store); got != core.JourneySurvives {
+					t.Errorf("%s = %s, want survives", store, got)
+				}
+			}
+			wantVerdict(t, r, core.VerdictUnaffected)
+
+			// A cache that declares nothing may be gone, and the journey to it with it. The database is not in doubt.
+			r = openservices.Simulate(silentCache, sw, zoneLoss(zone), simProv)
 			if got := pairStatus(t, r, "aws_route53_record.app", "aws_db_instance.db"); got != core.JourneySurvives {
 				t.Errorf("database = %s, want survives", got)
 			}
-			if got := pairStatus(t, r, "aws_route53_record.app", "aws_elasticache_replication_group.cache"); got != core.JourneyNotAssessable {
+			if got := pairStatus(t, r, "aws_route53_record.app", cache); got != core.JourneyNotAssessable {
 				t.Errorf("cache = %s, want not_assessable", got)
 			}
-			wantVerdictNA(t, r, "aws_elasticache_replication_group.cache")
+			wantTrafficNA(t, r, cache)
+			wantVerdictNA(t, r, cache)
 			if strings.Contains(r.Verdict.Reason, "aws_db_instance.db") {
 				t.Errorf("verdict reason names the database, whose fate is known: %q", r.Verdict.Reason)
 			}
@@ -167,8 +193,11 @@ func TestZoneLoss_StoreKeepsRunningOnlyWhenItsStandbyIsDeclared(t *testing.T) {
 		"not a yes or no":                          {"multi_az_enabled", "sometimes", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			ir, w := editedTemplate(t, "three-tier-vpc", func(d *core.CanvasDocument) { declare(canvasNode(t, d, cache), c.key, c.value) })
-			r := core.Simulate(ir, w, zoneLoss(zoneA), simProv)
+			ir, w := editedTemplate(t, "three-tier-vpc", func(d *core.CanvasDocument) {
+				undeclared(canvasNode(t, d, cache))
+				declare(canvasNode(t, d, cache), c.key, c.value)
+			})
+			r := openservices.Simulate(ir, w, zoneLoss(zoneA), simProv)
 			if c.verdict == "" {
 				wantVerdictNA(t, r, cache)
 				return
@@ -182,7 +211,7 @@ func TestZoneLoss_SingleZoneComponentIsLostWithItsZone(t *testing.T) {
 	const app, db = "aws_eks_cluster.app", "aws_db_instance.db"
 
 	ir, w := editedTemplate(t, "three-tier-vpc", func(d *core.CanvasDocument) { dropPlacement(d, app, "aws_subnet.private_b") })
-	r := core.Simulate(ir, w, zoneLoss(zoneA), simProv)
+	r := openservices.Simulate(ir, w, zoneLoss(zoneA), simProv)
 	wantVerdict(t, r, core.VerdictTotalOutage)
 	wantTraffic(t, r, core.TrafficSomeJourneysBroken)
 	for id, want := range map[string]core.JourneyBaselineStatus{
@@ -195,7 +224,7 @@ func TestZoneLoss_SingleZoneComponentIsLostWithItsZone(t *testing.T) {
 
 	// A database without a standby runs in one of its subnet group's zones, and the design does not say which.
 	ir, w = editedTemplate(t, "three-tier-vpc", func(d *core.CanvasDocument) { declare(canvasNode(t, d, db), "multi_az", "false") })
-	r = core.Simulate(ir, w, zoneLoss(zoneA), simProv)
+	r = openservices.Simulate(ir, w, zoneLoss(zoneA), simProv)
 	wantTrafficNA(t, r, db, "does not say in which of its zones it runs")
 	if got := baselineOf(t, r, "api"); got.Status != core.BaselineFlowsBeforeAndAfter {
 		t.Errorf("api = %+v, want flows: it does not use the database", got)
@@ -206,17 +235,17 @@ func TestZoneLoss_SingleZoneComponentIsLostWithItsZone(t *testing.T) {
 		declare(n, "multi_az", "false")
 		n.AvailabilityZone = zoneA
 	})
-	wantTraffic(t, core.Simulate(ir, w, zoneLoss(zoneA), simProv), core.TrafficSomeJourneysBroken)
-	wantTraffic(t, core.Simulate(ir, w, zoneLoss(zoneB), simProv), core.TrafficAllJourneysFlow)
+	wantTraffic(t, openservices.Simulate(ir, w, zoneLoss(zoneA), simProv), core.TrafficSomeJourneysBroken)
+	wantTraffic(t, openservices.Simulate(ir, w, zoneLoss(zoneB), simProv), core.TrafficAllJourneysFlow)
 
 	// The simple template's one instance is in zone a.
 	ir, w = templateDesign(t, "simple-aws-network")
-	r = core.Simulate(ir, w, zoneLoss(zoneA), simProv)
+	r = openservices.Simulate(ir, w, zoneLoss(zoneA), simProv)
 	wantVerdict(t, r, core.VerdictTotalOutage)
 	if !slices.Contains(r.Cascade, "aws_instance.simple") {
 		t.Errorf("cascade = %v, want the instance", r.Cascade)
 	}
-	wantVerdictNA(t, core.Simulate(ir, w, zoneLoss(zoneB), simProv), "aws_db_instance.simple")
+	wantVerdictNA(t, openservices.Simulate(ir, w, zoneLoss(zoneB), simProv), "aws_db_instance.simple")
 }
 
 // A cluster's own subnets hold its control plane interfaces, so they say nothing about where its work runs. The
@@ -224,14 +253,14 @@ func TestZoneLoss_SingleZoneComponentIsLostWithItsZone(t *testing.T) {
 func TestZoneLoss_ClusterGoesWithItsWorkerNodes(t *testing.T) {
 	const cluster = "aws_eks_cluster.payments"
 	broken, w := terraformDesign(t, "../golden/aws-broken")
-	r := core.Simulate(broken, w, zoneLoss(zoneA), simProv)
+	r := openservices.Simulate(broken, w, zoneLoss(zoneA), simProv)
 	if got := baselineOf(t, r, "checkout"); got.Status != core.BaselineBrokenByFault {
 		t.Errorf("checkout without the only node group = %+v, want broken by the fault", got)
 	}
 	if !slices.Contains(r.Cascade, cluster) {
 		t.Errorf("cascade = %v, want the cluster", r.Cascade)
 	}
-	r = core.Simulate(broken, w, zoneLoss(zoneB), simProv)
+	r = openservices.Simulate(broken, w, zoneLoss(zoneB), simProv)
 	if slices.Contains(r.Cascade, cluster) {
 		t.Errorf("cascade = %v: no worker node runs in %s", r.Cascade, zoneB)
 	}
@@ -255,7 +284,7 @@ func TestZoneLoss_ClusterGoesWithItsWorkerNodes(t *testing.T) {
 		"the rest of the nodes unreadable":    {[]string{a}, open, core.BaselineNotAssessable, open},
 		"some nodes certainly somewhere else": {[]string{a, b}, open, core.BaselineNotAssessable, open},
 	} {
-		got := baselineOf(t, core.Simulate(workers(c.subnets, c.open), w, zoneLoss(zoneA), simProv), "checkout")
+		got := baselineOf(t, openservices.Simulate(workers(c.subnets, c.open), w, zoneLoss(zoneA), simProv), "checkout")
 		if got.Status != c.want || !strings.Contains(got.BaselineReason+got.AfterFaultReason, c.reason) {
 			t.Errorf("%s: checkout = %+v, want %s mentioning %q", name, got, c.want, c.reason)
 		}
@@ -279,7 +308,7 @@ func TestZoneLoss_ServiceThatSpansZonesByItself(t *testing.T) {
 			d.Edges = append(d.Edges, core.CanvasEdge{ID: "app-" + id, Type: core.EdgeTypeReadsWrites, From: "aws_eks_cluster.app", To: id})
 		}
 	})
-	r := core.Simulate(ir, w, zoneLoss(zoneA), simProv)
+	r := openservices.Simulate(ir, w, zoneLoss(zoneA), simProv)
 	if got := pairStatus(t, r, "aws_route53_record.app", "jobs"); got != core.JourneySurvives {
 		t.Errorf("queue = %s, want survives", got)
 	}
@@ -298,7 +327,7 @@ func TestZoneLoss_BucketInAOneZoneClass_IsNotSaidToSurvive(t *testing.T) {
 			d.Nodes = append(d.Nodes, core.CanvasNode{ID: "files", Type: core.NodeTypeObjectStore, ServiceID: "aws_s3_bucket", Capability: map[string]string{"storage_class": class}})
 			d.Edges = append(d.Edges, core.CanvasEdge{ID: "app-files", Type: core.EdgeTypeReadsWrites, From: "aws_eks_cluster.app", To: "files"})
 		})
-		r := core.Simulate(ir, w, zoneLoss(zoneA), simProv)
+		r := openservices.Simulate(ir, w, zoneLoss(zoneA), simProv)
 		if got := pairStatus(t, r, "aws_route53_record.app", "files"); got != want {
 			t.Errorf("storage class %q: %s, want %s", class, got, want)
 		}
@@ -316,7 +345,7 @@ func TestZoneLoss_BucketInAOneZoneClassDrawnInASubnet_IsNotDecided(t *testing.T)
 			core.CanvasEdge{ID: "files-in", Type: core.EdgeTypeContainedIn, From: "files", To: "aws_subnet.private_a"})
 	})
 	for _, zone := range []string{zoneA, zoneB} {
-		if got := pairStatus(t, core.Simulate(ir, w, zoneLoss(zone), simProv), "aws_route53_record.app", "files"); got != core.JourneyNotAssessable {
+		if got := pairStatus(t, openservices.Simulate(ir, w, zoneLoss(zone), simProv), "aws_route53_record.app", "files"); got != core.JourneyNotAssessable {
 			t.Errorf("zone %s lost: %s, want not_assessable", zone, got)
 		}
 	}
@@ -324,7 +353,7 @@ func TestZoneLoss_BucketInAOneZoneClassDrawnInASubnet_IsNotDecided(t *testing.T)
 
 func TestZoneLoss_TwoZonesTogether_IsNotTwoSeparateLosses(t *testing.T) {
 	ir, w := templateDesign(t, "three-tier-vpc")
-	r := core.Simulate(ir, w, zoneLoss(zoneA, zoneB), simProv)
+	r := openservices.Simulate(ir, w, zoneLoss(zoneA, zoneB), simProv)
 	wantTraffic(t, r, core.TrafficAllJourneysBroken)
 	wantVerdict(t, r, core.VerdictTotalOutage)
 	if !slices.Contains(r.Cascade, "aws_eks_cluster.app") {
@@ -333,11 +362,11 @@ func TestZoneLoss_TwoZonesTogether_IsNotTwoSeparateLosses(t *testing.T) {
 
 	// A standby pair spans two zones. With two of three zones gone, whether a copy was in the third is unknown.
 	ir, w = terraformDesign(t, "../golden/aws")
-	r = core.Simulate(ir, w, zoneLoss(zoneA), simProv)
+	r = openservices.Simulate(ir, w, zoneLoss(zoneA), simProv)
 	if got := baselineOf(t, r, "checkout"); got.Status != core.BaselineFlowsBeforeAndAfter {
 		t.Errorf("checkout with one zone lost = %+v, want flows", got)
 	}
-	r = core.Simulate(ir, w, zoneLoss(zoneA, zoneB), simProv)
+	r = openservices.Simulate(ir, w, zoneLoss(zoneA, zoneB), simProv)
 	if got := baselineOf(t, r, "checkout"); got.Status != core.BaselineNotAssessable || !strings.Contains(got.AfterFaultReason, "aws_db_instance.payments") {
 		t.Errorf("checkout with two of three zones lost = %+v, want not_assessable naming the database", got)
 	}
@@ -346,7 +375,7 @@ func TestZoneLoss_TwoZonesTogether_IsNotTwoSeparateLosses(t *testing.T) {
 // One NAT gateway per zone keeps the payment rail up; a single one takes every zone's way out with it.
 func TestZoneLoss_NATGatewayGoesWithItsZone(t *testing.T) {
 	ir, w := terraformDesign(t, "../golden/aws")
-	r := core.Simulate(ir, w, zoneLoss(zoneA), simProv)
+	r := openservices.Simulate(ir, w, zoneLoss(zoneA), simProv)
 	if got := baselineOf(t, r, "payment-rail"); got.Status != core.BaselineFlowsBeforeAndAfter {
 		t.Errorf("payment rail with a gateway in every zone = %+v, want flows", got)
 	}
@@ -357,21 +386,21 @@ func TestZoneLoss_NATGatewayGoesWithItsZone(t *testing.T) {
 	ir, w = terraformDesign(t, "../golden/aws-broken")
 	// With worker nodes in both zones, the gateway is all that zone a takes from the payment rail.
 	setWorkers(t, ir, []string{"aws_subnet.private_a", "aws_subnet.private_b"}, "")
-	r = core.Simulate(ir, w, zoneLoss(zoneA), simProv)
+	r = openservices.Simulate(ir, w, zoneLoss(zoneA), simProv)
 	if got := baselineOf(t, r, "payment-rail"); got.Status != core.BaselineBrokenByFault || slices.Contains(r.Cascade, "aws_eks_cluster.payments") {
 		t.Errorf("payment rail through the only NAT gateway = %+v (cascade %v), want broken_by_fault with the cluster still up", got, r.Cascade)
 	}
 	if got := baselineOf(t, r, "checkout"); got.Status != core.BaselineNotAssessable || !strings.Contains(got.AfterFaultReason, "aws_db_instance.payments") {
 		t.Errorf("checkout to a single-zone database = %+v, want not_assessable naming it", got)
 	}
-	r = core.Simulate(ir, w, zoneLoss(zoneB), simProv)
+	r = openservices.Simulate(ir, w, zoneLoss(zoneB), simProv)
 	if got := baselineOf(t, r, "payment-rail"); got.Status != core.BaselineFlowsBeforeAndAfter {
 		t.Errorf("payment rail after losing a zone without the gateway = %+v, want flows", got)
 	}
 }
 
 func TestZoneLoss_NothingToGoOn_IsNotAssessable(t *testing.T) {
-	serverless, sw := templateDesign(t, "serverless-api")
+	serverless, sw := editedTemplate(t, "serverless-api", withoutNetwork)
 	threeTier, tw := templateDesign(t, "three-tier-vpc")
 	noZones, nw := editedTemplate(t, "three-tier-vpc", func(d *core.CanvasDocument) {
 		for i := range d.Nodes {
@@ -390,7 +419,7 @@ func TestZoneLoss_NothingToGoOn_IsNotAssessable(t *testing.T) {
 		"a region, not a zone": {threeTier, tw, "eu-west-1", []string{`"eu-west-1"`}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := core.Simulate(c.ir, c.w, zoneLoss(c.zone), simProv)
+			r := openservices.Simulate(c.ir, c.w, zoneLoss(c.zone), simProv)
 			for what, got := range map[string]core.AssessmentEnvelope{"verdict": r.Verdict, "traffic": r.Traffic, "capacity": r.Capacity, "baseline": r.Baseline.Summary} {
 				wantNA(t, what, got, c.reason...)
 			}
@@ -404,7 +433,7 @@ func TestZoneLoss_NothingToGoOn_IsNotAssessable(t *testing.T) {
 func TestZoneLoss_ComponentWithNoPlacement_IsNotAssumedToSurvive(t *testing.T) {
 	ir, w := editedTemplate(t, "three-tier-vpc", func(d *core.CanvasDocument) { dropPlacement(d, "aws_eks_cluster.app", "") })
 	w.Capacity = map[string]float64{"app_node_rps": 400}
-	r := core.Simulate(ir, w, zoneLoss(zoneA), simProv)
+	r := openservices.Simulate(ir, w, zoneLoss(zoneA), simProv)
 	wantVerdictNA(t, r, "aws_eks_cluster.app")
 	wantNA(t, "capacity", r.Capacity, "aws_eks_cluster.app")
 	if slices.Contains(r.Cascade, "aws_eks_cluster.app") {
@@ -416,7 +445,7 @@ func TestZoneLoss_SubnetWithNoZone_MayBeInTheLostOne(t *testing.T) {
 	ir, w := editedTemplate(t, "three-tier-vpc", func(d *core.CanvasDocument) {
 		canvasNode(t, d, "aws_subnet.private_b").AvailabilityZone = ""
 	})
-	r := core.Simulate(ir, w, zoneLoss(zoneA), simProv)
+	r := openservices.Simulate(ir, w, zoneLoss(zoneA), simProv)
 	wantVerdictNA(t, r, "aws_subnet.private_b")
 	wantTrafficNA(t, r, "aws_eks_cluster.app", "aws_subnet.private_b")
 	if got := baselineOf(t, r, "web"); got.Status != core.BaselineFlowsBeforeAndAfter {
@@ -435,14 +464,14 @@ func TestZoneLoss_LoadAndLatency_NeverUseTheOldCapacity(t *testing.T) {
 	}
 	// checkout is the only journey with a declared peak.
 	w.Journeys = slices.DeleteFunc(w.Journeys, func(j core.DeclaredJourney) bool { return j.ID != "checkout" })
-	before := core.Simulate(ir, w, nil, simProv)
+	before := openservices.Simulate(ir, w, nil, simProv)
 	if before.Latency[0].Result.State != core.AssessmentStateAssessed {
 		t.Fatalf("precondition: checkout latency = %+v, want assessed", before.Latency[0])
 	}
 	if len(before.Load) == 0 {
 		t.Fatal("precondition: the workload puts no load on anything")
 	}
-	r := core.Simulate(ir, w, zoneLoss(zoneA), simProv)
+	r := openservices.Simulate(ir, w, zoneLoss(zoneA), simProv)
 	for _, l := range r.Load {
 		if l.Capacity != nil || l.Utilization != nil || !strings.Contains(l.NotAssessableReason, "lost zone") {
 			t.Errorf("%s = %+v, want no capacity and a reason: it lost one of its zones", l.NodeID, l)
@@ -459,10 +488,10 @@ func TestZoneLoss_ComputeThatLostAZone_HasNoKnownCapacity(t *testing.T) {
 	ir.Edges = append(ir.Edges, syntheticEdge("app", "subnetB", core.EdgeTypeContainedIn))
 	markSettings(ir)
 	w := core.Workload{Capacity: map[string]float64{"app_node_rps": 400}}
-	if got := core.Simulate(ir, w, nil, simProv).Capacity; got.Value != 400.0 {
+	if got := openservices.Simulate(ir, w, nil, simProv).Capacity; got.Value != 400.0 {
 		t.Fatalf("precondition: capacity = %+v, want 400", got)
 	}
-	wantNA(t, "capacity", core.Simulate(ir, w, zoneLoss(zoneA), simProv).Capacity, "app keeps running in another zone")
+	wantNA(t, "capacity", openservices.Simulate(ir, w, zoneLoss(zoneA), simProv).Capacity, "app keeps running in another zone")
 }
 
 func TestZoneLoss_ComponentPlacedOutsideTheZone_KeepsItsCapacity(t *testing.T) {
@@ -470,11 +499,11 @@ func TestZoneLoss_ComponentPlacedOutsideTheZone_KeepsItsCapacity(t *testing.T) {
 		dropPlacement(d, "aws_eks_cluster.app", "aws_subnet.private_a")
 	})
 	w.Capacity = map[string]float64{"app_node_rps": 400}
-	r := core.Simulate(ir, w, zoneLoss(zoneA), simProv)
+	r := openservices.Simulate(ir, w, zoneLoss(zoneA), simProv)
 	if r.Capacity.State != core.AssessmentStateAssessed {
 		t.Errorf("capacity = %+v, want assessed: the cluster is only in zone b", r.Capacity)
 	}
-	r = core.Simulate(ir, w, zoneLoss(zoneB), simProv)
+	r = openservices.Simulate(ir, w, zoneLoss(zoneB), simProv)
 	if !slices.Contains(r.Cascade, "aws_eks_cluster.app") {
 		t.Errorf("cascade = %v, want the cluster", r.Cascade)
 	}
@@ -482,23 +511,32 @@ func TestZoneLoss_ComponentPlacedOutsideTheZone_KeepsItsCapacity(t *testing.T) {
 
 func TestZoneLoss_CombinesWithOtherFaults(t *testing.T) {
 	ir, w := templateDesign(t, "three-tier-vpc")
-	r := core.Simulate(ir, w, append(zoneLoss(zoneA), core.Fault{Type: "node_loss", Target: "aws_elasticache_replication_group.cache"}), simProv)
-	wantVerdict(t, r, core.VerdictDegraded) // the cache is now certainly gone, so nothing is left undecided
-	wantTraffic(t, r, core.TrafficAllJourneysFlow)
+	r := openservices.Simulate(ir, w, append(zoneLoss(zoneA), core.Fault{Type: "node_loss", Target: "aws_elasticache_replication_group.cache"}), simProv)
+	wantVerdict(t, r, core.VerdictDegraded)
+	wantTraffic(t, r, core.TrafficSomeJourneysBroken)
+	for _, j := range w.Journeys {
+		want := core.BaselineFlowsBeforeAndAfter
+		if j.ID == "cache" { // the zone alone breaks no journey, and losing the cache breaks only the one that uses it
+			want = core.BaselineBrokenByFault
+		}
+		if got := baselineOf(t, r, j.ID); got.Status != want {
+			t.Errorf("%s = %+v, want %s", j.ID, got, want)
+		}
+	}
 
-	r = core.Simulate(ir, w, append(zoneLoss(zoneA), denyAll("aws_network_acl.default")), simProv)
+	r = openservices.Simulate(ir, w, append(zoneLoss(zoneA), denyAll("aws_network_acl.default")), simProv)
 	wantTraffic(t, r, core.TrafficAllJourneysBroken)
 }
 
 func TestZoneLoss_IsDeterministicAndLeavesTheDesignAlone(t *testing.T) {
 	ir, w := templateDesign(t, "enterprise-aws-network")
 	original, _ := json.Marshal(ir)
-	first, err := json.Marshal(core.Simulate(ir, w, zoneLoss(zoneA), simProv))
+	first, err := json.Marshal(openservices.Simulate(ir, w, zoneLoss(zoneA), simProv))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for range 5 {
-		if again, _ := json.Marshal(core.Simulate(ir, w, zoneLoss(zoneA), simProv)); string(again) != string(first) {
+		if again, _ := json.Marshal(openservices.Simulate(ir, w, zoneLoss(zoneA), simProv)); string(again) != string(first) {
 			t.Fatalf("two runs differ:\n%s\n%s", first, again)
 		}
 	}
@@ -509,7 +547,7 @@ func TestZoneLoss_IsDeterministicAndLeavesTheDesignAlone(t *testing.T) {
 
 func zoneFindings(ir *core.IR, w core.Workload) map[string]core.Finding {
 	out := map[string]core.Finding{}
-	for _, f := range core.BuildFindings(ir, w) {
+	for _, f := range openservices.BuildFindings(ir, w) {
 		if strings.HasPrefix(f.ID, "finding.zone-kill") {
 			out[f.ID] = f
 		}
@@ -544,7 +582,7 @@ func TestZoneFindings_OnePerZoneOfTheDesign(t *testing.T) {
 }
 
 func TestZoneFindings_NoPlacementOrAnUnknownZone_IsNotAssessable(t *testing.T) {
-	ir, w := templateDesign(t, "serverless-api")
+	ir, w := editedTemplate(t, "serverless-api", withoutNetwork)
 	got := zoneFindings(ir, w)
 	if len(got) != 1 {
 		t.Fatalf("zone findings = %+v, want one that says the question could not be answered", got)
@@ -578,7 +616,7 @@ func TestFindings_AzureNeverNamesAnAWSZoneOrSubnet(t *testing.T) {
 		}
 		w := loadGoldenWorkload(t)
 		w.Journeys = nil // the shared workload names the AWS bundle's components; the rest must come from the design
-		findings := core.BuildFindings(res.IR, w)
+		findings := openservices.BuildFindings(res.IR, w)
 		text, err := json.Marshal(findings)
 		if err != nil {
 			t.Fatal(err)
@@ -625,7 +663,7 @@ func TestZoneLoss_DrawnPlacementAgainstWhatTheServiceDoes(t *testing.T) {
 		"the standby pair, in its own subnets": {"aws_db_instance.db", func(*core.CanvasDocument) {}, core.JourneySurvives},
 	} {
 		ir, w := editedTemplate(t, "three-tier-vpc", c.edit)
-		if got := pairStatus(t, core.Simulate(ir, w, zoneLoss(zoneA), simProv), "aws_route53_record.app", c.id); got != c.want {
+		if got := pairStatus(t, openservices.Simulate(ir, w, zoneLoss(zoneA), simProv), "aws_route53_record.app", c.id); got != c.want {
 			t.Errorf("%s: %s, want %s", name, got, c.want)
 		}
 	}
@@ -639,7 +677,7 @@ func TestZoneLoss_DrawnPlacementAgainstWhatTheServiceDoes(t *testing.T) {
 	// Drawn in both zones, an instance or a NAT gateway is in one of them: neither running nor lost for certain.
 	for service, typ := range map[string]core.NodeType{"aws_instance": core.NodeTypeCompute, "aws_nat_gateway": core.NodeTypeNetworkBoundary} {
 		ir, w = editedTemplate(t, "three-tier-vpc", add("x", typ, service, privateA, privateB))
-		r := core.Simulate(ir, w, zoneLoss(zoneA), simProv)
+		r := openservices.Simulate(ir, w, zoneLoss(zoneA), simProv)
 		if got := zoneFindings(ir, w)["finding.zone-kill."+zoneA].Evidence; slices.Contains(r.Cascade, "x") || !strings.Contains(got[len(got)-1].Description, "x (the design does not say in which of its zones it runs)") {
 			t.Errorf("%s in both zones: cascade %v, evidence %+v, want it listed as undecided", service, r.Cascade, got)
 		}
@@ -657,7 +695,7 @@ func moveDatabase(subnet string) func(*core.CanvasDocument) {
 func TestZoneLoss_ZoneThatIsNotAName_IsNotKnown(t *testing.T) {
 	for _, bad := range []string{"EU-WEST-1A", " eu-west-1b", "eu west 1b", "eu-west-1b\n", "-"} {
 		ir, w := editedTemplate(t, "three-tier-vpc", func(d *core.CanvasDocument) { canvasNode(t, d, "aws_subnet.private_b").AvailabilityZone = bad })
-		r := core.Simulate(ir, w, zoneLoss(zoneA), simProv)
+		r := openservices.Simulate(ir, w, zoneLoss(zoneA), simProv)
 		if got := baselineOf(t, r, "api"); got.Status != core.BaselineNotAssessable || !strings.Contains(got.AfterFaultReason, "is not a zone name") {
 			t.Errorf("%q: api = %+v, want not_assessable because of the zone name", bad, got)
 		}
@@ -679,7 +717,7 @@ func TestZoneLoss_ReasonSaysWhyNoZoneIsKnown(t *testing.T) {
 		`"Zone A", stated for net, is not a zone name`: {"availability_zone": "Zone A"},
 	} {
 		ir := design(attrs)
-		wantVerdictNA(t, core.Simulate(ir, testWorkloadWithRegion("eu-west-1"), zoneLoss(zoneA), simProv), want)
+		wantVerdictNA(t, openservices.Simulate(ir, testWorkloadWithRegion("eu-west-1"), zoneLoss(zoneA), simProv), want)
 		for id, f := range zoneFindings(ir, testWorkloadWithRegion("eu-west-1")) {
 			wantNA(t, id, f.Outcome, want)
 		}
@@ -715,7 +753,7 @@ func TestZoneLoss_JourneyThroughWhatIsLeft(t *testing.T) {
 		"one of those left gets through, not c": {[]subnet{c, d}, core.BaselineNotAssessable},
 	} {
 		ir, w := design(tc.others...)
-		if b := baselineOf(t, core.Simulate(ir, w, zoneLoss(zoneA), simProv), "j"); b.Status != tc.want {
+		if b := baselineOf(t, openservices.Simulate(ir, w, zoneLoss(zoneA), simProv), "j"); b.Status != tc.want {
 			t.Errorf("%s: %+v, want %s", name, b, tc.want)
 		}
 	}
@@ -727,12 +765,12 @@ func TestZoneLoss_JourneyThroughWhatIsLeft(t *testing.T) {
 			ir.Nodes[i].RawAttributes[core.UnresolvedInputsAttr] = []string{core.AffectsPlacement + ": subnets: variable"}
 		}
 	}
-	r := core.Simulate(ir, w, zoneLoss(zoneA), simProv)
+	r := openservices.Simulate(ir, w, zoneLoss(zoneA), simProv)
 	if b := baselineOf(t, r, "j"); b.Status != core.BaselineNotAssessable || !strings.Contains(b.BaselineReason, "the subnets of app could not be read") {
 		t.Errorf("unreadable placement: %+v, want not_assessable because of the placement", b)
 	}
 	// The database is certainly gone with its own zone, whatever is unknown about app: that much is still said.
-	r = core.Simulate(ir, w, zoneLoss(zoneB), simProv)
+	r = openservices.Simulate(ir, w, zoneLoss(zoneB), simProv)
 	if f := r.FlowDetail[0]; f.Flows || f.NotAssessable || f.BlockedAt != "db" {
 		t.Errorf("database lost: %+v, want blocked at db", f)
 	}
@@ -769,7 +807,7 @@ func TestZoneLoss_ParallelMembersAndFallbackInAnotherZone(t *testing.T) {
 		{fallback, zoneLoss(zoneC), core.BaselineFlowsBeforeAndAfter},
 		{fallback, zoneLoss(zoneA, zoneC), core.BaselineBrokenByFault},
 	} {
-		r := core.Simulate(ir, core.Workload{Journeys: []core.DeclaredJourney{tc.journey}}, tc.faults, simProv)
+		r := openservices.Simulate(ir, core.Workload{Journeys: []core.DeclaredJourney{tc.journey}}, tc.faults, simProv)
 		if b := baselineOf(t, r, "j"); b.Status != tc.want {
 			t.Errorf("%v under %+v: %+v, want %s", tc.journey.Path, tc.faults, b, tc.want)
 		}

@@ -49,7 +49,7 @@ connections:
       - aws_eks_cluster
       - aws_emr_cluster
       - aws_glue_job
-      - aws_opensearch_domain
+      - {service: aws_opensearch_domain, when: any}
       - aws_redshift_cluster
       - aws_s3_bucket
       - aws_service:app-studio
@@ -79,7 +79,7 @@ connections:
       - aws_eks_cluster
       - aws_emr_cluster
       - aws_glue_job
-      - aws_opensearch_domain
+      - {service: aws_opensearch_domain, when: any}
       - aws_redshift_cluster
       - aws_s3_bucket
       - aws_service:app-studio

@@ -12,9 +12,11 @@ package core_test
 // node without that role (for example a resolver endpoint, which does sit in subnets) is still traced.
 
 import (
+	"strings"
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 func dnsFlowIR(role string) *core.IR {
@@ -30,7 +32,7 @@ func dnsFlowIR(role string) *core.IR {
 func TestComputeJourneyFlow_NameResolutionHopIsNotTracedAsNetwork(t *testing.T) {
 	ir := dnsFlowIR("name_resolution")
 	j := core.DeclaredJourney{ID: "j1", Path: []string{"app", "dnsrec", "db"}, Protocol: "tcp", Port: 5432}
-	flow := core.ComputeJourneyFlow(ir, j, nil)
+	flow := openservices.ComputeJourneyFlow(ir, j, nil)
 	if !flow.Flows || flow.NotAssessable {
 		t.Fatalf("a name-resolution hop must not block the journey: %+v", flow)
 	}
@@ -48,19 +50,28 @@ func TestComputeJourneyFlow_NameResolutionHopIsNotTracedAsNetwork(t *testing.T) 
 	}
 }
 
+// Nothing is sent to a record, so nothing says that the traffic of a journey that ends there arrives anywhere. It must
+// not read as one that flows, and a record is no place that blocks it either.
 func TestComputeJourneyFlow_NameResolutionAsFinalHop(t *testing.T) {
 	ir := dnsFlowIR("name_resolution")
-	j := core.DeclaredJourney{ID: "j1", Path: []string{"app", "dnsrec"}, Protocol: "tcp", Port: 443}
-	flow := core.ComputeJourneyFlow(ir, j, nil)
-	if !flow.Flows || len(flow.Hops) != 0 {
-		t.Fatalf("a journey that only resolves a name has no network hop to trace: %+v", flow)
+	for _, from := range []string{"app", core.JourneyInternetSentinel} {
+		for _, protocol := range []string{"tcp", "udp"} {
+			j := core.DeclaredJourney{ID: "j1", Path: []string{from, "dnsrec"}, Protocol: protocol, Port: 53}
+			flow := openservices.ComputeJourneyFlow(ir, j, nil)
+			if flow.Flows || !flow.NotAssessable || flow.BlockedAt != "dnsrec" || !strings.Contains(flow.BlockedReason, "only looked up") {
+				t.Errorf("%s over %s: want could not be checked, got %+v", from, protocol, flow)
+			}
+			if len(flow.Hops) != 1 || flow.Hops[0].Network != core.NetworkCouldNotCheck || (flow.Hops[0].Connection == nil) != (from == core.JourneyInternetSentinel) {
+				t.Errorf("%s over %s: want one hop, with what the findings say about the connection, got %+v", from, protocol, flow.Hops)
+			}
+		}
 	}
 }
 
 func TestComputeJourneyFlow_NameResolutionStillStopsWhenTheRecordIsKilled(t *testing.T) {
 	ir := dnsFlowIR("name_resolution")
 	j := core.DeclaredJourney{ID: "j1", Path: []string{"app", "dnsrec", "db"}, Protocol: "tcp", Port: 5432}
-	flow := core.ComputeJourneyFlow(ir, j, map[string]bool{"dnsrec": true})
+	flow := openservices.ComputeJourneyFlow(ir, j, map[string]bool{"dnsrec": true})
 	if flow.Flows || flow.BlockedAt != "dnsrec" {
 		t.Fatalf("losing the record means the name cannot be resolved, so the journey must stop there: %+v", flow)
 	}
@@ -69,7 +80,7 @@ func TestComputeJourneyFlow_NameResolutionStillStopsWhenTheRecordIsKilled(t *tes
 func TestComputeJourneyFlow_DNSNodeWithoutTheRoleIsStillTraced(t *testing.T) {
 	ir := dnsFlowIR("") // e.g. a resolver endpoint: it has network interfaces, so it is a real endpoint
 	j := core.DeclaredJourney{ID: "j1", Path: []string{"app", "dnsrec"}, Protocol: "tcp", Port: 53}
-	flow := core.ComputeJourneyFlow(ir, j, nil)
+	flow := openservices.ComputeJourneyFlow(ir, j, nil)
 	if flow.Flows {
 		t.Fatalf("an endpoint without the name_resolution role has no security group here and must stay undecided: %+v", flow)
 	}

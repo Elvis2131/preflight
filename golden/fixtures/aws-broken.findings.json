@@ -1290,12 +1290,17 @@
     },
     "evidence": [
       {
-        "description": "whether journey \"settlement\" flows today is not known (Could not be checked at aws_sqs_queue.settlement: aws_sqs_queue.settlement is not placed in a subnet, so the routes and network ACLs its traffic crosses are not known). Which single rule changes would break it can only be worked out for a journey that flows"
+        "description": "1 of 4 rules on the security groups and NACLs along this journey's path (every rule on those groups), if removed alone, would break it"
+      },
+      {
+        "node_id": "aws_security_group.workload",
+        "description": "removing this rule (egress tcp) alone breaks the journey",
+        "attribute": "security_group_rules"
       }
     ],
     "outcome": {
-      "state": "not_assessable",
-      "reason": "whether journey \"settlement\" flows today is not known (Could not be checked at aws_sqs_queue.settlement: aws_sqs_queue.settlement is not placed in a subnet, so the routes and network ACLs its traffic crosses are not known). Which single rule changes would break it can only be worked out for a journey that flows",
+      "state": "assessed",
+      "value": "1 of 4 rules on the security groups and NACLs along this journey's path (every rule on those groups, not only the ones this journey uses) would break it if changed alone",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:settlement"
@@ -1572,6 +1577,77 @@
       "provenance": {
         "kind": "derived",
         "source": "core/load:capacity-check"
+      }
+    }
+  },
+  {
+    "id": "finding.connections.summary",
+    "title": "Whether the declared connections between services are documented",
+    "dimensions": {
+      "trigger": "the design declares a connection the provider does not document",
+      "affected_components": [
+        "aws_db_instance.payments",
+        "aws_eks_cluster.payments",
+        "aws_elasticache_replication_group.payments",
+        "aws_lb.payments",
+        "aws_route53_record.api",
+        "aws_sqs_queue.settlement"
+      ],
+      "detection": "modeled",
+      "impact": {
+        "state": "not_assessable",
+        "reason": "impact not evaluated by the connection check",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/connection_findings:summary"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/connection_findings:summary"
+        }
+      },
+      "detectability": {
+        "state": "assessed",
+        "value": "high — this simulator models the failure directly",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/connection_findings:summary"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by the connection check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/connection_findings:summary"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "recoverability not evaluated by the connection check",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/connection_findings:summary"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "description": "3 connections declared: 3 documented."
+      }
+    ],
+    "outcome": {
+      "state": "assessed",
+      "value": "satisfied",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/connection_findings:summary"
       }
     }
   }

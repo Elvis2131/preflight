@@ -1,7 +1,7 @@
 {
   "schema_version": "1.5.0",
   "version_number": 1,
-  "version_hash": "sha256:a0ab7ab192bfadf66b26d7a605bc10f400653d0fc0250aa2b418c718210e7268",
+  "version_hash": "sha256:f1c1e085eceb63d87315bad5900a6d018867abd3701a20317ea3b67f9e11fbc0",
   "nodes": [
     {
       "id": "aws_vpc.main",
@@ -313,6 +313,11 @@
       "id": "aws_elasticache_replication_group.cache",
       "type": "cache",
       "resolution": "known",
+      "capability": {
+        "replication_mode": "async",
+        "failover_mechanism": "automatic promotion of a replica to primary on primary failure",
+        "multi_az_implementation": "true"
+      },
       "service": {
         "id": "aws_elasticache_replication_group",
         "provenance": {
@@ -321,7 +326,10 @@
         }
       },
       "raw_attributes": {
-        "capability_level": "FAILURE_SIMULATION"
+        "automatic_failover_enabled": "true",
+        "capability_level": "FAILURE_SIMULATION",
+        "multi_az_enabled": "true",
+        "zone_spread": "multi_zone"
       },
       "provenance": {
         "kind": "stated",
@@ -554,6 +562,41 @@
             "protocol": "tcp",
             "source_security_group": "aws_security_group.app",
             "to_port": 5432
+          },
+          {
+            "cidr_blocks": [
+              "0.0.0.0/0"
+            ],
+            "direction": "egress",
+            "protocol": "-1"
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "stated",
+        "source": "canvas"
+      }
+    },
+    {
+      "id": "aws_security_group.cache",
+      "type": "network_boundary",
+      "resolution": "known",
+      "service": {
+        "id": "aws_security_group",
+        "provenance": {
+          "kind": "stated",
+          "source": "canvas"
+        }
+      },
+      "raw_attributes": {
+        "capability_level": "NETWORK_BEHAVIOR",
+        "security_group_rules": [
+          {
+            "direction": "ingress",
+            "from_port": 6379,
+            "protocol": "tcp",
+            "source_security_group": "aws_security_group.app",
+            "to_port": 6379
           },
           {
             "cidr_blocks": [
@@ -1016,6 +1059,17 @@
       "type": "depends_on",
       "from": "aws_db_instance.db",
       "to": "aws_security_group.db",
+      "resolution": "known",
+      "provenance": {
+        "kind": "stated",
+        "source": "canvas"
+      }
+    },
+    {
+      "id": "sg-cache",
+      "type": "depends_on",
+      "from": "aws_elasticache_replication_group.cache",
+      "to": "aws_security_group.cache",
       "resolution": "known",
       "provenance": {
         "kind": "stated",

@@ -1,0 +1,300 @@
+# Azure Kubernetes Service. The pods run the customer's containers, so they can call anything that accepts calls. This
+# file holds what the service does by itself: image pulls, storage, secrets, logs, events and backups. There is no
+# inbound survey on purpose: a program in a pod can read data from anywhere, so nobody can list every way data gets in.
+id: azurerm_kubernetes_cluster
+
+runs_customer_code:
+  answer: true
+  conditions:
+    - The pod's identity must be allowed to make the call if the other end is an Azure service.
+    - The network rules and routes of the cluster must let the connection out.
+  sources:
+    - url: https://learn.microsoft.com/en-us/azure/aks/what-is-aks
+      quote: Azure Kubernetes Service (AKS) is a managed Kubernetes service for deploying and managing containerized applications.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: http
+    conditions: &reachable
+      - A pod must listen on the port, and the network rules must let the caller in.
+      - A caller outside the cluster needs a service of type LoadBalancer, an ingress or a gateway in front.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/aks/concepts-network-ingress
+        quote: Ingress in AKS is a Kubernetes resource that manages external HTTP-like traffic access to services within a cluster.
+        checked: 2026-12-25
+  - traffic: https
+    conditions: *reachable
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/aks/concepts-network-ingress
+        quote: Ingress in AKS is a Kubernetes resource that manages external HTTP-like traffic access to services within a cluster.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/aks/concepts-network-ingress
+        quote: An AKS ingress may provide services like load balancing, SSL termination, and name-based virtual hosting.
+        checked: 2026-12-25
+  - traffic: tcp
+    conditions: *reachable
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/aks/concepts-network-services
+        quote: LoadBalancer creates an Azure load balancer resource, configures an external IP address, and connects the requested pods to the load balancer backend pool.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/load-balancer/load-balancer-overview
+        quote: Use Azure Load Balancer when you need to distribute Layer 4 TCP or UDP traffic across VMs or virtual machine scale sets.
+        checked: 2026-12-25
+  - traffic: udp
+    conditions: *reachable
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/aks/concepts-network-services
+        quote: LoadBalancer creates an Azure load balancer resource, configures an external IP address, and connects the requested pods to the load balancer backend pool.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/load-balancer/load-balancer-overview
+        quote: Use Azure Load Balancer when you need to distribute Layer 4 TCP or UDP traffic across VMs or virtual machine scale sets.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://learn.microsoft.com/en-us/rest/api/aks/managed-clusters/create-or-update
+        quote: Creates or updates a managed cluster.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: image_pull
+    summary: The nodes pull container images from the registry when a pod starts.
+    to: [azurerm_container_registry]
+    purpose: [request, administration]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The identity of the nodes needs permission to pull from the registry.
+      - The nodes need a route to the registry.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/aks/cluster-container-registry-integration
+        quote: In this article, you configure an Azure Kubernetes Service (AKS) cluster to securely pull images from an Azure Container Registry (ACR).
+        checked: 2026-12-25
+
+  - mechanism: image_pull_received
+    summary: The registry sends the container images to the nodes when a pod starts.
+    from: [azurerm_container_registry]
+    purpose: [request, administration]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - The identity of the nodes needs permission to pull from the registry.
+      - The nodes need a route to the registry.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/aks/cluster-container-registry-integration
+        quote: In this article, you configure an Azure Kubernetes Service (AKS) cluster to securely pull images from an Azure Container Registry (ACR).
+        checked: 2026-12-25
+
+  - mechanism: secret_files
+    summary: A driver in the cluster fetches the secrets, keys and certificates a pod asks for.
+    to: [azurerm_key_vault]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Turn on the Key Vault provider for the Secrets Store driver in the cluster.
+      - The identity you choose must be allowed to read the vault.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/aks/csi-secrets-store-driver
+        quote: allows for the integration of an Azure Key Vault as a secret store with an Azure Kubernetes Service (AKS) cluster via a CSI volume
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/aks/csi-secrets-store-driver
+        quote: Mounts secrets, keys, and certificates to a pod using a CSI volume.
+        checked: 2026-12-25
+
+  - mechanism: secret_files_received
+    summary: A driver in the cluster shows secrets, keys and certificates to the pod as files.
+    from: [azurerm_key_vault]
+    purpose: [request]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Turn on the Key Vault provider for the Secrets Store driver in the cluster.
+      - The identity you choose must be allowed to read the vault.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/aks/csi-secrets-store-driver
+        quote: allows for the integration of an Azure Key Vault as a secret store with an Azure Kubernetes Service (AKS) cluster via a CSI volume
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/aks/csi-secrets-store-driver
+        quote: Mounts secrets, keys, and certificates to a pod using a CSI volume.
+        checked: 2026-12-25
+
+  - mechanism: secrets_encryption_key
+    summary: The cluster uses a key in Key Vault to encrypt the secrets it stores.
+    to: [azurerm_key_vault]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on this encryption for the cluster. Azure keeps the key unless you choose your own.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/aks/kms-data-encryption
+        quote: KMS encryption encrypts Kubernetes secrets stored in etcd by using Azure Key Vault keys.
+        checked: 2026-12-25
+
+  - mechanism: mounted_storage
+    summary: A pod writes files to a share or container that the cluster mounts.
+    to: [azurerm_storage_account]
+    covers_ends_because: Azure Files and Azure Blob storage are both kept in a storage account.
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - The driver for Azure Files or Blob storage must be turned on in the cluster.
+      - The cluster must be able to reach the storage account and be allowed to use it.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/aks/csi-storage-drivers
+        quote: The CSI storage driver support on AKS allows you to natively use Azure Disks, Azure Files, or Azure Blob storage as persistent storage for your applications running on AKS.
+        checked: 2026-12-25
+
+  - mechanism: mounted_storage_received
+    summary: A pod reads files from a share or container that the cluster mounts.
+    from: [azurerm_storage_account]
+    covers_ends_because: Azure Files and Azure Blob storage are both kept in a storage account.
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - The driver for Azure Files or Blob storage must be turned on in the cluster.
+      - The cluster must be able to reach the storage account and be allowed to use it.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/aks/csi-storage-drivers
+        quote: The CSI storage driver support on AKS allows you to natively use Azure Disks, Azure Files, or Azure Blob storage as persistent storage for your applications running on AKS.
+        checked: 2026-12-25
+
+  - mechanism: block_storage
+    summary: Pods keep their data on Azure disks.
+    to: [azurerm_managed_disk]
+    from: [azurerm_managed_disk]
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - A disk is for a single pod, unless it is a shared disk.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/aks/csi-storage-drivers
+        quote: The CSI storage driver support on AKS allows you to natively use Azure Disks, Azure Files, or Azure Blob storage as persistent storage for your applications running on AKS.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/aks/create-volume-azure-disk
+        quote: This article shows you how to dynamically and statically create persistent volumes (PVs) with Azure Disks for use by a single pod in an Azure Kubernetes Service (AKS) cluster.
+        checked: 2026-12-25
+
+  - mechanism: control_plane_logs
+    summary: AKS sends the control plane's logs where a diagnostic setting says.
+    to: ["group:diagnostic_destinations"]
+    maybe_also: []
+    covers_ends_because: The two sentences name all three, with Azure Monitor Logs for Log Analytics.
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a diagnostic setting on the cluster. The logs of your own containers are not in it.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/aks/monitor-aks
+        quote: The suggested default is to route resource logs to Azure Monitor Logs so you can query them with other log data.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/aks/monitor-aks
+        quote: Other locations such as Azure Storage, Azure Event Hubs, and certain Microsoft monitoring partners are also available.
+        checked: 2026-12-25
+
+  - mechanism: container_logs
+    summary: Container insights collects the logs of your containers and stores them in a workspace.
+    to: [azurerm_log_analytics_workspace]
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Turn on Container insights for the cluster. The nodes need a route to Azure Monitor.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/aks/monitor-aks
+        quote: Container insights collects various logs and performance data from a cluster and stores them in a Log Analytics workspace and in Azure Monitor metrics.
+        checked: 2026-12-25
+
+  - mechanism: prometheus_metrics
+    summary: Managed Prometheus collects the cluster's metrics and stores them in a workspace.
+    to: [azurerm_monitor_workspace]
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Turn on managed Prometheus for the cluster. AKS Automatic has it on by default.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/aks/monitor-aks
+        quote: the managed service for Prometheus in Azure Monitor collects Prometheus metrics and stores them in an Azure Monitor workspace
+        checked: 2026-12-25
+
+  - mechanism: cluster_events
+    summary: AKS tells Event Grid about new versions, the end of support and node pool updates.
+    to: [azurerm_eventgrid_system_topic]
+    covers_ends_because: The first page is the Event Grid schema of these events, and the second shows how to subscribe to them there.
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about versions, support and node pool updates, not about what your program does.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/event-grid/event-schema-aks
+        quote: AKS emits the following event types
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/aks/quickstart-event-grid
+        quote: In this quickstart, you create an AKS cluster and subscribe to AKS events.
+        checked: 2026-12-25
+
+  - mechanism: event_grid_notification
+    summary: Event Grid passes on news about versions, support and node pool updates.
+    to: ["group:event_grid_handlers"]
+    maybe_also: ["accepts:https"]       # Event Grid can also call any HTTPS address
+    covers_ends_because: Event Grid delivers events from every source to the same handlers, which the second page lists.
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an Event Grid subscription for the cluster, with the other service as its handler.
+      - These are events about versions, support and node pool updates, not about what your program does.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/event-grid/event-schema-aks
+        quote: AKS emits the following event types
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/event-grid/event-handlers
+        quote: "Here are the supported event handlers:"
+        checked: 2026-12-25
+
+  - mechanism: cluster_backup
+    summary: Azure Backup takes and keeps backups of what runs in the cluster and its disks.
+    to: [azurerm_data_protection_backup_vault]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Install the backup extension in the cluster and give the vault trusted access to it.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/backup/azure-kubernetes-service-backup-overview
+        quote: The Backup vault communicates to the extension to complete backup and restore operations.
+        checked: 2026-12-25
+
+  - mechanism: cluster_backup_files
+    summary: The backup extension keeps backups in a storage account.
+    to: [azurerm_storage_account]
+    covers_ends_because: A blob container is a part of a storage account.
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Install the backup extension in the cluster and give it a container in a storage account.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/backup/azure-kubernetes-service-cluster-backup-concept
+        quote: Backup Extension uses a blob container (provided in input during installation) as a default location for backup storage.
+        checked: 2026-12-25
+
+  - mechanism: dns_records
+    summary: The application routing add-on keeps the DNS records of your ingress up to date.
+    to: [azurerm_dns_a_record]
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on the application routing add-on and attach the DNS zone to it.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/aks/app-routing-dns-ssl
+        quote: Update the application routing add-on to enable Azure DNS integration using the az aks approuting zone command.
+        checked: 2026-12-25

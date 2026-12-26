@@ -2,6 +2,7 @@ package providers
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -25,6 +26,9 @@ import (
 type ServiceData struct {
 	Services  []core.CatalogueService
 	Citations []Citation
+	// AsWritten is Services before anything marked unconfirmed was taken back, for tests that compare the records with
+	// the pages as somebody read them. Answers come from Services.
+	AsWritten []core.CatalogueService
 }
 
 // Citation is one quote and the fact it supports, for the command that checks quotes are still on their page.
@@ -33,17 +37,23 @@ type Citation struct {
 	// Items is set when the page says a list is complete: the text of every item on it. The page may split the list
 	// into several; each quote in ListQuotes stands directly above one of them.
 	Items, ListQuotes []string
+	// Unconfirmed is the day the words, or the list, were no longer on the page; empty while they are.
+	Unconfirmed string
+	// InTable is set for an entry of a table on the page. A record may take several for the one Fact, with one mark.
+	InTable bool
 }
 
 // SettingKeys are the design settings a record may depend on. A new one needs somewhere in a design to state it.
-var SettingKeys = []string{"deployment", "engine", "load_balancer_type", "vpc_attached"}
+var SettingKeys = []string{"client_authentication", "deployment", "engine", "load_balancer_type", "vpc_attached"}
 
 const (
 	directoryName = "_directory.yaml"
 	groupsName    = "_groups.yaml"
+	addressesName = "_addresses.yaml"
 )
 
-// LoadServices reads a cloud's services folder: _directory.yaml, _groups.yaml and one file per reviewed service.
+// LoadServices reads a cloud's services folder: _directory.yaml, _groups.yaml, _addresses.yaml and one file per reviewed
+// service.
 // It reports every problem it finds, not only the first. A record with a problem never loads.
 func LoadServices(files fs.FS) (ServiceData, error) {
 	raw, err := parseServices(files)
@@ -57,6 +67,7 @@ func LoadServices(files fs.FS) (ServiceData, error) {
 type rawServices struct {
 	directory directoryFile
 	groups    []serviceGroup
+	addresses *addressesFile // nil when the folder has none
 	files     []serviceFile
 }
 
@@ -82,6 +93,9 @@ func parseServices(files fs.FS) (rawServices, error) {
 			var g groupsFile
 			err = decodeStrict(data, &g)
 			raw.groups = g.Groups
+		case addressesName:
+			raw.addresses = &addressesFile{}
+			err = decodeStrict(data, raw.addresses)
 		default:
 			f := serviceFile{file: name}
 			err = decodeStrict(data, &f)
@@ -116,7 +130,11 @@ type serviceBuilder struct {
 	usedValue map[string]bool         // file, setting and value named by some when
 	usedGroup map[string]bool
 	citations []Citation
-	problems  []error
+	marked    bool                             // something is marked unconfirmed
+	lost      map[core.ConnectionEvidence]bool // the cited words that are
+	// addressesLost: so is something that every address in _addresses.yaml rests on.
+	addressesLost bool
+	problems      []error
 
 	reviewing *serviceFile // the file being checked
 	file      string       // what is being checked, for messages
@@ -134,7 +152,7 @@ func (b *serviceBuilder) problem(format string, args ...any) {
 // prepare reads what every record is checked against: the directory, the groups, and who reviews what.
 func (raw rawServices) prepare() *serviceBuilder {
 	b := &serviceBuilder{docsHost: raw.directory.DocsHost, directory: map[string]directoryIdentity{}, groups: map[string]serviceGroup{},
-		owner: map[string]*serviceFile{}, usedValue: map[string]bool{}, usedGroup: map[string]bool{}}
+		owner: map[string]*serviceFile{}, usedValue: map[string]bool{}, usedGroup: map[string]bool{}, lost: map[core.ConnectionEvidence]bool{}}
 	b.readDirectory(raw.directory)
 	b.readGroups(raw.groups)
 	for i := range raw.files {
@@ -149,6 +167,7 @@ func (raw rawServices) build() (ServiceData, error) {
 	for i := range raw.files {
 		records[i] = b.record(&raw.files[i])
 	}
+	b.addresses(raw, records)
 	b.checkUnused(raw)
 	if len(b.problems) > 0 {
 		return ServiceData{}, errors.Join(b.problems...)
@@ -156,7 +175,7 @@ func (raw rawServices) build() (ServiceData, error) {
 
 	out := ServiceData{Citations: b.citations}
 	for _, d := range raw.directory.Identities {
-		s := core.CatalogueService{ID: d.ID, Name: d.Name, Provider: raw.directory.Provider, Role: core.ServiceRole(d.Role)}
+		s := core.CatalogueService{ID: d.ID, Name: d.Name, Provider: raw.directory.Provider, ProviderName: cmp.Or(raw.directory.ProviderName, raw.directory.Provider), Role: core.ServiceRole(d.Role)}
 		for i := range raw.files {
 			f := &raw.files[i]
 			if b.owner[d.ID] != f {
@@ -175,6 +194,8 @@ func (raw rawServices) build() (ServiceData, error) {
 	if len(b.problems) > 0 {
 		return ServiceData{}, errors.Join(b.problems...)
 	}
+	out.AsWritten = slices.Clone(out.Services)
+	b.withdraw(raw, records, out.Services)
 	return out, nil
 }
 
@@ -224,11 +245,7 @@ func (b *serviceBuilder) known(id string) bool {
 
 func (b *serviceBuilder) claimIdentities(f *serviceFile) {
 	b.file, b.fact = f.file, ""
-	ids := []string{f.ID}
-	for _, a := range f.Also {
-		ids = append(ids, a.ID)
-	}
-	for _, id := range ids {
+	for _, id := range f.ids() {
 		if !b.known(id) {
 			continue
 		}
@@ -373,8 +390,12 @@ func (b *serviceBuilder) accepts(f *serviceFile) []core.AcceptedTraffic {
 	}
 	application := false
 	var out []core.AcceptedTraffic
-	for i, a := range f.Accepts {
+	for i, a := range slices.Concat(f.Accepts, f.AcceptsFromNamed) {
+		named := i >= len(f.Accepts)
 		b.fact = "accepts " + a.Traffic
+		if named {
+			b.fact = "accepts_from_named_callers " + a.Traffic
+		}
 		if !slices.Contains(core.TrafficKinds, core.TrafficKind(a.Traffic)) {
 			b.problem("traffic must be one of %v", core.TrafficKinds)
 		}
@@ -384,7 +405,16 @@ func (b *serviceBuilder) accepts(f *serviceFile) []core.AcceptedTraffic {
 		if a.Conditions == nil {
 			b.problem("conditions is required; write [] if there are none")
 		}
-		entry := core.AcceptedTraffic{Kind: core.TrafficKind(a.Traffic), When: b.when(f, a.When), Conditions: a.Conditions, Except: a.Except, Evidence: b.sources(a.Sources)}
+		entry := core.AcceptedTraffic{Kind: core.TrafficKind(a.Traffic), When: b.when(f, a.When), Conditions: a.Conditions, Except: a.Except, NamedCallersOnly: a.Because, Evidence: b.sources(a.Sources)}
+		switch {
+		case !named && a.Because != "":
+			b.problem("because belongs in accepts_from_named_callers. Anything here is open to all code that is let in")
+		case named:
+			b.sentence("because", a.Because)
+			if entry.Kind == core.TrafficManagementAPI {
+				b.problem("this list is about application traffic. Anybody with permission can administer a service")
+			}
+		}
 		for _, earlier := range out[:i] {
 			if earlier.Kind == entry.Kind && overlaps(earlier.When, entry.When) {
 				b.problem("two entries hold for the same settings")
@@ -444,7 +474,10 @@ func (b *serviceBuilder) connection(f *serviceFile, c connectionFact) core.Docum
 	default:
 		b.problem("sent_by must be customer_code or service, not %q", c.SentBy)
 	}
-	b.purposes(c.Purpose)
+	if len(c.Purpose) > 0 && len(c.OnlyStated) > 0 {
+		b.problem("has both purpose and only_when_stated. Write two entries")
+	}
+	b.purposes(c.purposes())
 	if c.MaybeAlso == nil && slices.ContainsFunc(c.Sources, func(s source) bool { return openWording.MatchString(s.Quote) }) {
 		b.problem("a quote has open wording (such as, for example, including). Say in maybe_also what else it could cover, or write maybe_also: []")
 	}
@@ -459,8 +492,86 @@ func (b *serviceBuilder) connection(f *serviceFile, c connectionFact) core.Docum
 	b.noRepeats("except", c.Except)
 	b.quoteCovers(append(slices.Clone(c.To), c.From...), c.CoversEnds, c.Sources)
 	return core.DocumentedConnection{Mechanism: c.Mechanism, Summary: c.Summary, To: b.ends(c.To), From: b.ends(c.From), MaybeAlso: b.ends(c.MaybeAlso),
-		Purposes: c.Purpose, Opener: core.ConnectionOpener(c.OpenedBy), Sender: core.ConnectionSender(c.SentBy), When: b.when(f, c.When),
-		Conditions: c.Conditions, Except: c.Except, SignsIn: c.SignsIn, Evidence: b.sources(c.Sources)}
+		Purposes: c.purposes(), OnlyWhenStated: len(c.OnlyStated) > 0, Opener: core.ConnectionOpener(c.OpenedBy), Sender: core.ConnectionSender(c.SentBy), When: b.when(f, c.When),
+		Conditions: c.Conditions, OnlyFor: b.conditionsFor(c), Except: c.Except, SignsIn: c.SignsIn, Evidence: b.sources(c.Sources)}
+}
+
+// conditionsFor reads what only some of the other ends need. A condition that names one of several ends says nothing
+// about the others, so it has to be written there, where somebody says which ends it is for.
+func (b *serviceBuilder) conditionsFor(c connectionFact) []core.EndConditions {
+	ends := append(slices.Clone(c.To), c.From...)
+	all := b.idsOf(ends)
+	named := func(condition string) []string {
+		return slices.DeleteFunc(slices.Clone(all), func(id string) bool {
+			return b.owner[id] == b.reviewing || !b.directory[id].mentionedIn(condition)
+		})
+	}
+	if len(all) > 1 {
+		for _, condition := range c.Conditions {
+			if one := named(condition); len(one) > 0 {
+				b.problem("the condition %q names %s, and this connection has other ends too. Say in conditions_for which ends it is for", condition, strings.Join(one, ", "))
+			}
+		}
+	}
+	var out []core.EndConditions
+	for _, only := range c.ConditionsFor {
+		if len(only.Ends) == 0 || len(only.Conditions) == 0 {
+			b.problem("conditions_for needs both ends and conditions")
+		}
+		b.noRepeats("conditions_for", only.Ends)
+		var ids []string
+		for _, name := range only.Ends {
+			members := b.idsOf([]otherEnd{{name: name}})
+			if len(members) == 0 || slices.ContainsFunc(members, func(id string) bool { return !b.oneOf(ends, id) }) {
+				b.problem("conditions_for names %q, which this connection has neither in to nor in from", name)
+			}
+			ids = append(ids, members...)
+		}
+		if missing := slices.DeleteFunc(slices.Clone(all), func(id string) bool { return slices.Contains(ids, id) }); len(missing) == 0 {
+			for _, condition := range only.Conditions {
+				if len(named(condition)) == 0 {
+					b.problem("conditions_for gives %q for every end. Write it in conditions", condition)
+				}
+			}
+		}
+		out = append(out, core.EndConditions{Ends: refsTo(ids), Conditions: only.Conditions})
+	}
+	return out
+}
+
+// oneOf reports whether these ends cover a service, by its name or by what it is.
+func (b *serviceBuilder) oneOf(ends []otherEnd, id string) bool {
+	return slices.ContainsFunc(b.idsOf(ends), func(end string) bool {
+		kind, value := otherEnd{name: end}.selector()
+		owner := b.owner[id]
+		switch {
+		case end == id:
+			return true
+		case owner == nil:
+			return false
+		case kind == "runs":
+			return owner.RunsCustomerCode != nil && owner.RunsCustomerCode.Answer != nil && *owner.RunsCustomerCode.Answer
+		case kind == "accepts":
+			return slices.ContainsFunc(owner.Accepts, func(a acceptRecord) bool { return a.Traffic == value })
+		}
+		return false
+	})
+}
+
+// refsTo turns ids, and selectors such as accepts:http, into core's form. They hold at any setting.
+func refsTo(ids []string) []core.ServiceRef {
+	out := make([]core.ServiceRef, len(ids))
+	for i, id := range ids {
+		switch kind, value := (otherEnd{name: id}).selector(); kind {
+		case "accepts":
+			out[i] = core.ServiceRef{Accepts: core.TrafficKind(value)}
+		case "runs":
+			out[i] = core.ServiceRef{RunsCustomerCode: true}
+		default:
+			out[i] = core.ServiceRef{ID: id}
+		}
+	}
+	return out
 }
 
 func (b *serviceBuilder) unsupported(f *serviceFile, n unsupported) core.UnsupportedConnection {
@@ -541,11 +652,13 @@ func (b *serviceBuilder) closedList(f *serviceFile, l closedList) core.ClosedLis
 		}
 		texts = append(texts, item.Text)
 		listed = append(listed, item.Services...)
+		b.unconfirmed(item.Unconfirmed, l.Sources)
 	}
+	b.unconfirmed(l.Unconfirmed, l.Sources)
 	b.onlyInConnections(listed)
 	out.Items = b.ends(listed)
 	if len(l.Sources) > 0 {
-		list := Citation{File: b.file, Fact: b.fact, URL: l.Sources[0].URL, Quote: l.Sources[0].Quote, Checked: l.Sources[0].Checked, Items: texts}
+		list := Citation{File: b.file, Fact: b.fact, URL: l.Sources[0].URL, Quote: l.Sources[0].Quote, Checked: l.Sources[0].Checked, Items: texts, Unconfirmed: l.Unconfirmed}
 		for _, s := range l.Sources {
 			if s.URL != list.URL {
 				b.problem("the list is split over two pages. Cite the page that claims it is complete")
@@ -564,7 +677,7 @@ func (b *serviceBuilder) closedList(f *serviceFile, l closedList) core.ClosedLis
 		b.sentence("fix", l.Fix)
 		b.purposes(s.Purpose)
 		for _, p := range s.Purpose {
-			if !slices.ContainsFunc(limitedBy, func(c connectionFact) bool { return slices.Contains(c.Purpose, p) }) {
+			if !slices.ContainsFunc(limitedBy, func(c connectionFact) bool { return slices.Contains(c.purposes(), p) }) {
 				b.problem("stated_by names %s, which is not a purpose of this mechanism", p)
 			}
 			// Another feature for the same purpose is harmless only if it reaches nothing beyond the list.
@@ -576,7 +689,7 @@ func (b *serviceBuilder) closedList(f *serviceFile, l closedList) core.ClosedLis
 				if out.LimitFrom {
 					beyond = append(beyond, b.idsOf(other.From)...)
 				}
-				if len(beyond) == 0 || !slices.Contains(other.Purpose, p) {
+				if len(beyond) == 0 || !slices.Contains(other.purposes(), p) {
 					continue
 				}
 				beyond = slices.DeleteFunc(append(beyond, names(other.MaybeAlso)...), func(id string) bool { return slices.Contains(got, id) })
@@ -955,8 +1068,13 @@ func (b *serviceBuilder) sources(sources []source) []core.ConnectionEvidence {
 			b.problem("quote must be one unbroken run of at least five words from the page, got %q", s.Quote)
 		}
 		b.date(s.Checked)
-		out = append(out, core.ConnectionEvidence{URL: s.URL, Quote: s.Quote, Checked: s.Checked})
-		b.citations = append(b.citations, Citation{File: b.file, Fact: b.fact, URL: s.URL, Quote: s.Quote, Checked: s.Checked})
+		b.unconfirmed(s.Unconfirmed, []source{s})
+		evidence := core.ConnectionEvidence{URL: s.URL, Quote: s.Quote, Checked: s.Checked}
+		if s.Unconfirmed != "" {
+			b.lost[evidence] = true
+		}
+		out = append(out, evidence)
+		b.citations = append(b.citations, Citation{File: b.file, Fact: b.fact, URL: s.URL, Quote: s.Quote, Checked: s.Checked, Unconfirmed: s.Unconfirmed})
 	}
 	return out
 }
@@ -998,7 +1116,7 @@ func (b *serviceBuilder) checkTogether(services []core.CatalogueService) {
 	for _, s := range services {
 		byID[s.ID] = s
 	}
-	refused := map[string]bool{} // every not_supported mechanism
+	refused := map[string]int{} // how many files list each not_supported mechanism
 	type fact struct{ mechanism, from, to string }
 	recorded := map[fact]string{}
 	done := map[*core.ServiceRecord]bool{}
@@ -1025,7 +1143,7 @@ func (b *serviceBuilder) checkTogether(services []core.CatalogueService) {
 			}
 		}
 		for _, n := range s.Record.NotSupported {
-			refused[n.Mechanism] = true
+			refused[n.Mechanism]++
 			b.file, b.fact = b.owner[s.ID].file, "not_supported "+n.Mechanism
 			if s.Record.RunsCustomerCode.Yes {
 				for _, to := range n.To {
@@ -1051,9 +1169,13 @@ func (b *serviceBuilder) checkTogether(services []core.CatalogueService) {
 		}
 		known := func(fact string, except []string) {
 			for _, m := range except {
-				if !refused[m] {
-					b.file, b.fact = b.owner[s.ID].file, fact
+				b.file, b.fact = b.owner[s.ID].file, fact
+				switch refused[m] {
+				case 0:
 					b.problem("except names %q, which no file lists as not_supported", m)
+				case 1:
+				default:
+					b.problem("except names %q, which %d files list as not_supported. If one were deleted nobody would notice, so give each its own name", m, refused[m])
 				}
 			}
 		}
@@ -1103,7 +1225,7 @@ func (b *serviceBuilder) mustExcept(target core.CatalogueService, mechanism stri
 		return
 	}
 	for _, a := range target.Record.Accepts {
-		if a.Kind != core.TrafficManagementAPI && !slices.Contains(a.Except, mechanism) {
+		if a.Kind != core.TrafficManagementAPI && a.NamedCallersOnly == "" && !slices.Contains(a.Except, mechanism) {
 			b.problem("%s accepts %s from any code. Add %s to its except list, or this refusal and that rule contradict each other", target.ID, a.Kind, mechanism)
 		}
 	}

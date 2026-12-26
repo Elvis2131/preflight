@@ -36,7 +36,9 @@ in (ADR-010), so the canvas, assessments, traces and agents cannot disagree. Its
 | `not_assessable` | We do not know. This is the default for anything missing, unread or unreviewed |
 | `not_traffic` | The arrow is about dependency, containment, routing or permissions, which other checks judge |
 
-"Needs configuration" is not a separate answer. It is `possible` with conditions.
+"Needs configuration" is not a separate answer. It is `possible` with conditions. A condition belongs to the pair it is
+about: when one feature covers several services, the record says which of them each condition is for
+(`conditions_for`), and the answer lists only those of the arrow in question.
 
 ### 2. The evidence standard
 
@@ -55,7 +57,9 @@ the day somebody read them.
   must cover that too.
 - A mismatch of protocols (HTTP into a database) explains an amber answer. It is never a refusal by itself.
 - A sender that runs the customer's own code is never warned about. It can call anything that accepts calls. Only the
-  provider's own words refusing that pair can make it red.
+  provider's own words refusing that pair can make it red. If the receiver needs more than a network path, such as a
+  file system that has to be mounted, only the senders a page names can use it. For the rest the answer is
+  `not_assessable`.
 - A setting value nobody has reviewed (a custom engine, say) makes the answer `not_assessable`, also for facts that
   hold for every reviewed value.
 - When a setting the design leaves open changes the answer, the answer is `not_assessable` and names the setting. The
@@ -76,12 +80,31 @@ A connection may state what it is for: request, event, log or export, replicatio
 every purpose is tried and any match counts. If it does, only that purpose counts, and a hint names the others that
 are documented.
 
+Some documented ways are not what an arrow without a purpose most likely means. RDS tells EventBridge when a database
+fails over, and a rule can pass that to a queue. But an arrow from a database to a queue means rows. A record can say
+that such a way counts only when its purpose is stated:
+
+- With the purpose stated, the way counts like any other, and its condition says what is really sent.
+- Without a purpose, the answer is the one there would be if nobody had written the way down, whether that is possible,
+  amber or red. The answer always names the way and the purpose to choose. A Network Load Balancer that points at a
+  function therefore stays "not supported": such an arrow is read as the requests the load balancer forwards, and the
+  hint says that events about the load balancer can reach the function.
+
+This was added on 2026-12-25, after a blind test found false warnings on arrows whose purpose was events. At first such a
+way could turn a refusal of an unstated arrow into "could not check". That was dropped the same day: a fact about events
+softened a true answer about requests.
+
 ### 5. What users can do about a warning
 
 Anything can be drawn. Nothing is refused at ingest. Traffic does not continue past an amber or red connection.
 
 An amber answer can be accepted by a person, with their name and reason. It stays visible as accepted and never
-becomes a pass. A red answer cannot be accepted this way.
+becomes a pass. A red answer cannot be accepted this way. The acceptance stops counting when the services, their
+settings or the answer of that connection change, or on a date the person sets. Agents cannot accept one.
+
+A connection cannot drop out of the answer. One drawn as "depends on", one drawn through a part of the network, and a
+journey's step to a component the design does not have are all named as not checked, and none lets the design pass. A
+journey that names the parts of the network on the way does say who talks to whom, so there the two services are judged.
 
 ### 6. Suggested ports
 
@@ -89,10 +112,19 @@ A documented default port may be offered as a suggestion, tagged `assumed` with 
 This replaces the earlier rule that a port is never
 suggested at all. Nothing else about a port is assumed.
 
+A port is asked for only when some port would get an answer. When none would, for example because nobody knows which
+subnet one end is in, the answer names that instead. When the default depends on a setting the design leaves open, the
+question lists the defaults and names the setting.
+
 ### 7. Terraform
 
 A Terraform bundle that does not declare its traffic connections gets `not_assessable` for these questions.
 Connections are never inferred from security groups or references.
+
+Some resources are a connection: an event source mapping, a topic subscription, a bucket notification, an event bus
+target, a pipe, a function registered with a load balancer. Each states one, so each is judged. Provider data says which
+attributes name the two ends. They are not simulated, and they do not count as the design declaring its traffic, because
+they say nothing about the requests between its other services.
 
 ## Rejected alternatives
 
@@ -114,7 +146,8 @@ Connections are never inferred from security groups or references.
   reader can. And "could not check" will sometimes hide a
   connection an expert knows is nonsense.
 - No accuracy figure may be quoted until somebody other than the data's author has built a test set without seeing
-  the data.
+  the data. The first one is in `providers/aws/testdata/blind`. Its raw score is the figure to quote. A score taken
+  after the data was corrected against the same rows is not blind any more and is never quoted as accuracy.
 
 ## Revisit triggers
 

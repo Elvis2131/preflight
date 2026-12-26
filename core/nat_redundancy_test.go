@@ -10,6 +10,7 @@ import (
 	"preflight/core"
 	"preflight/ingest"
 	"preflight/providers/aws"
+	"preflight/tests/openservices"
 )
 
 // The NAT gateway check must read the design, not the names of the reference architecture. Amazon VPC User
@@ -47,7 +48,7 @@ func natIR(t *testing.T, bundle string, change *strings.Replacer) *core.IR {
 
 func natFinding(t *testing.T, ir *core.IR) core.Finding {
 	t.Helper()
-	f := findingByIDIn(t, core.BuildFindings(ir, core.Workload{}), "finding.compliance.nat-gateway-redundancy")
+	f := findingByIDIn(t, openservices.BuildFindings(ir, core.Workload{}), "finding.compliance.nat-gateway-redundancy")
 	if err := f.Validate(); err != nil {
 		t.Errorf("the finding does not match its schema: %v", err)
 	}
@@ -103,6 +104,19 @@ func TestNATRedundancy_NoSubnetUsesOne_NothingToCheck(t *testing.T) {
 	}
 }
 
+// A private NAT gateway gives no internet access, so there is none to lose with its zone.
+func TestNATRedundancy_PrivateGatewaysAreNotInternetAccess(t *testing.T) {
+	var change []string
+	for _, nat := range []string{"nat_a", "nat_b", "nat_c"} {
+		block := "resource \"aws_nat_gateway\" \"" + nat + "\" {"
+		change = append(change, block, block+"\n  connectivity_type = \"private\"")
+	}
+	got := natFinding(t, natIR(t, "aws-broken", strings.NewReplacer(change...)))
+	if got.Outcome.State != core.AssessmentStateNotAssessable || !strings.Contains(got.Outcome.Reason, "nothing to check") {
+		t.Errorf("got %+v, want not_assessable because no subnet reaches the internet through a NAT gateway", got.Outcome)
+	}
+}
+
 func TestNATRedundancy_WhatTheDesignDoesNotSettle_IsNotAssessable(t *testing.T) {
 	for name, c := range map[string]struct {
 		change *strings.Replacer
@@ -119,6 +133,10 @@ func TestNATRedundancy_WhatTheDesignDoesNotSettle_IsNotAssessable(t *testing.T) 
 		"a gateway the design may not create": {
 			strings.NewReplacer("resource \"aws_nat_gateway\" \"nat_b\" {", "resource \"aws_nat_gateway\" \"nat_b\" {\n  count = var.nat ? 1 : 0"),
 			"whether the design creates it is not known",
+		},
+		"a gateway whose type cannot be read": {
+			strings.NewReplacer("resource \"aws_nat_gateway\" \"nat_b\" {", "resource \"aws_nat_gateway\" \"nat_b\" {\n  connectivity_type = var.kind"),
+			"whether aws_nat_gateway.nat_b leads to the internet could not be read",
 		},
 		"a route that could not be read": {
 			strings.NewReplacer("nat_gateway_id = aws_nat_gateway.nat_b.id", "nat_gateway_id = var.the_gateway"),

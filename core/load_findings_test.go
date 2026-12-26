@@ -6,12 +6,13 @@ import (
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 func TestLoadFindingsFor_OverloadFails_MissingCapacityIsUnknown(t *testing.T) {
 	w := core.Workload{Journeys: []core.DeclaredJourney{appToDB(800)}, Capacity: map[string]float64{"managed_database_rps": 100}}
 	byID := map[string]core.Finding{}
-	for _, f := range core.LoadFindingsFor(buildFlowTestIR(true, true), w) {
+	for _, f := range openservices.LoadFindingsFor(buildFlowTestIR(true, true), w) {
 		if err := f.Validate(); err != nil {
 			t.Errorf("%s: %v", f.ID, err)
 		}
@@ -34,7 +35,7 @@ func TestLoadFindingsFor_NoDeclaredTraffic_NoFindings(t *testing.T) {
 	quiet := appToDB(1)
 	quiet.PeakRPS = nil
 	w := core.Workload{Journeys: []core.DeclaredJourney{quiet}, Capacity: map[string]float64{"app_node_rps": 100}}
-	if fs := core.LoadFindingsFor(buildFlowTestIR(true, true), w); len(fs) != 0 {
+	if fs := openservices.LoadFindingsFor(buildFlowTestIR(true, true), w); len(fs) != 0 {
 		t.Fatalf("got %+v, want none: no peak rate is declared, so there is no load to compare", fs)
 	}
 }
@@ -48,7 +49,7 @@ func TestLoadFindingsFor_AJourneyWithNoPeakRateLeavesTheTotalUnknown(t *testing.
 		Capacity: map[string]float64{"app_node_rps": 100, "managed_database_rps": 100},
 	}
 	ir := buildFlowTestIR(true, true)
-	for _, f := range core.LoadFindingsFor(ir, w) {
+	for _, f := range openservices.LoadFindingsFor(ir, w) {
 		if f.Outcome.State != core.AssessmentStateNotAssessable || !strings.Contains(f.Outcome.Reason, "nightly") || !strings.Contains(f.Outcome.Reason, "at least 50.0") {
 			t.Errorf("%s: %+v, want not assessable naming the 50 that is certain and the uncounted journey", f.ID, f.Outcome)
 		}
@@ -56,7 +57,7 @@ func TestLoadFindingsFor_AJourneyWithNoPeakRateLeavesTheTotalUnknown(t *testing.
 
 	// Already over capacity without it: more traffic cannot fix that, and the finding still says what it leaves out.
 	w.Capacity = map[string]float64{"app_node_rps": 40, "managed_database_rps": 40}
-	for _, f := range core.LoadFindingsFor(ir, w) {
+	for _, f := range openservices.LoadFindingsFor(ir, w) {
 		if f.Outcome.Value != "unsatisfied" || !strings.Contains(f.Evidence[0].Description, "nightly") {
 			t.Errorf("%s: %v %q, want unsatisfied and the uncounted journey named", f.ID, f.Outcome.Value, f.Evidence[0].Description)
 		}
@@ -65,7 +66,7 @@ func TestLoadFindingsFor_AJourneyWithNoPeakRateLeavesTheTotalUnknown(t *testing.
 	// A declared 0 says the traffic is already counted elsewhere.
 	w.Capacity = map[string]float64{"app_node_rps": 100, "managed_database_rps": 100}
 	w.Journeys[1].PeakRPS = floatPtr(0)
-	for _, f := range core.LoadFindingsFor(ir, w) {
+	for _, f := range openservices.LoadFindingsFor(ir, w) {
 		if f.Outcome.Value != "satisfied" {
 			t.Errorf("%s: %+v, want satisfied: every rate is declared", f.ID, f.Outcome)
 		}
@@ -73,7 +74,7 @@ func TestLoadFindingsFor_AJourneyWithNoPeakRateLeavesTheTotalUnknown(t *testing.
 
 	// One that is refused before it gets there adds nothing.
 	w.Journeys[1].PeakRPS, w.Journeys[1].Port = nil, 9999
-	for _, f := range core.LoadFindingsFor(ir, w) {
+	for _, f := range openservices.LoadFindingsFor(ir, w) {
 		if f.ID == "finding.load.bottleneck.db" && f.Outcome.Value != "satisfied" {
 			t.Errorf("db: %+v, want satisfied: the uncounted journey never reaches it", f.Outcome)
 		}
@@ -100,7 +101,7 @@ func TestLoadFindingsFor_OnlyRealComponentsThatReceiveTraffic(t *testing.T) {
 		j.Path = c.path
 		w := core.Workload{Journeys: []core.DeclaredJourney{j}, Capacity: map[string]float64{"app_node_rps": 100, "managed_database_rps": 100}}
 		var got []string
-		for _, f := range core.LoadFindingsFor(ir, w) {
+		for _, f := range openservices.LoadFindingsFor(ir, w) {
 			got = append(got, f.ID)
 		}
 		if !slices.Equal(got, c.want) {
@@ -114,7 +115,7 @@ func TestLoadFindingsFor_OnlyRealComponentsThatReceiveTraffic(t *testing.T) {
 	for _, journeys := range [][]core.DeclaredJourney{{past}, {appToDB(10), past}} {
 		w := core.Workload{Journeys: journeys, Capacity: map[string]float64{"app_node_rps": 1000, "managed_database_rps": 100}}
 		found := false
-		for _, f := range core.LoadFindingsFor(ir, w) {
+		for _, f := range openservices.LoadFindingsFor(ir, w) {
 			if f.ID == "finding.load.bottleneck.db" {
 				found = f.Outcome.State == core.AssessmentStateNotAssessable && strings.Contains(f.Outcome.Reason, "past")
 			}
@@ -128,7 +129,7 @@ func TestLoadFindingsFor_OnlyRealComponentsThatReceiveTraffic(t *testing.T) {
 	j := appToDB(50)
 	j.Path = []string{"app", "record", "db"}
 	w := core.Workload{Journeys: []core.DeclaredJourney{j}, Capacity: map[string]float64{"app_node_rps": 100, "managed_database_rps": 100}}
-	if l := core.ComputeDegradedLatency(ir, w, nil, syntheticProv())[0].Result; l.State != core.AssessmentStateAssessed {
+	if l := openservices.ComputeDegradedLatency(ir, w, nil, syntheticProv())[0].Result; l.State != core.AssessmentStateAssessed {
 		t.Errorf("latency through a DNS record = %+v, want an estimate", l)
 	}
 }
@@ -140,7 +141,7 @@ func TestLoadFindingsFor_TrafficThatCouldNotBeFollowedIsReported(t *testing.T) {
 	w := core.Workload{Journeys: []core.DeclaredJourney{stopped}, Capacity: map[string]float64{"compute_rps": 5000, "managed_database_rps": 100}}
 	ir := flowTestIRWithUncheckedNode()
 	var ids []string
-	for _, f := range core.LoadFindingsFor(ir, w) {
+	for _, f := range openservices.LoadFindingsFor(ir, w) {
 		ids = append(ids, f.ID)
 		if f.ID == "finding.load.bottleneck.app" {
 			continue
@@ -155,7 +156,7 @@ func TestLoadFindingsFor_TrafficThatCouldNotBeFollowedIsReported(t *testing.T) {
 
 	// Traffic that is refused does not arrive, so there is nothing to report past that point.
 	w.Journeys[0].Path, w.Journeys[0].Port = []string{"app", "db"}, 9999
-	if fs := core.LoadFindingsFor(ir, w); len(fs) != 1 {
+	if fs := openservices.LoadFindingsFor(ir, w); len(fs) != 1 {
 		t.Errorf("refused: %d findings, want only the start of the journey", len(fs))
 	}
 }
@@ -164,7 +165,7 @@ func TestLoadFindingsFor_StatesTheEvenSplitWhereItWasUsed(t *testing.T) {
 	j := appToDB(300)
 	j.Path = []string{"app|app2|app3", "db"}
 	w := core.Workload{Journeys: []core.DeclaredJourney{j}, Capacity: map[string]float64{"app_node_rps": 100, "managed_database_rps": 500}}
-	for _, f := range core.LoadFindingsFor(addParallelAppReplicas(buildFlowTestIR(true, true)), w) {
+	for _, f := range openservices.LoadFindingsFor(addParallelAppReplicas(buildFlowTestIR(true, true)), w) {
 		split := strings.Contains(f.Evidence[0].Description, core.LoadDivisionAssumption)
 		if want := f.ID != "finding.load.bottleneck.db"; split != want {
 			t.Errorf("%s: mentions the even split = %v, want %v", f.ID, split, want)

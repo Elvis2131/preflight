@@ -10,7 +10,10 @@ await baseline(page);
 await mode(page, "report");
 await page.click("text=Generate / view report");
 await page.waitForTimeout(2000);
-check("the pricing snapshot is shown beside the cost", /e2e-fixture-snapshot/.test(await page.locator("body").innerText()));
+const cost = page.locator(".report-view div", { has: page.locator("strong", { hasText: /^Cost$/ }) }).last();
+check("the day of the prices is shown beside the cost", /Priced total: .* a month, with AWS prices of \d+ \w+ \d{4}/.test(await cost.innerText()), await cost.innerText());
+check("and the pricing snapshot is under Details", !/e2e-fixture-snapshot/.test(await page.locator(".report-view").innerText()) && /e2e-fixture-snapshot/.test(await cost.locator("details code").textContent()));
+check("no id and no code of the data in the report", !/finding\.|aws_\w+\.|not_assessable|unsatisfied|\bNFR\b/.test(await page.locator(".report-view").innerText()), (await page.locator(".report-view").innerText()).match(/.*(finding\.|aws_\w+\.|not_assessable|unsatisfied|\bNFR\b).*/g)?.join(" | "));
 
 const href = await page.locator('a:has(button:has-text("Export PDF"))').getAttribute("href");
 const res = await fetch(href);

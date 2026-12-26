@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 func TestBuildTraceWithIAM_NetworkPassesIAMFails_CitesDecidingStatement(t *testing.T) {
@@ -20,7 +21,7 @@ func TestBuildTraceWithIAM_NetworkPassesIAMFails_CitesDecidingStatement(t *testi
 	))
 	ir.Nodes = append(ir.Nodes, role)
 
-	trace := core.BuildTraceWithIAM(ir, "app", "db", "role", "dynamodb:DeleteItem", "*", "", "tcp", 5432)
+	trace := openservices.BuildTraceWithIAM(ir, "app", "db", "role", "dynamodb:DeleteItem", "*", "", "tcp", 5432)
 
 	if trace.Allowed {
 		t.Fatal("got Allowed=true, want false — the role's policy only grants GetItem, not DeleteItem")
@@ -56,7 +57,7 @@ func TestBuildTraceWithIAM_NetworkAndIAMBothAllow(t *testing.T) {
 	))
 	ir.Nodes = append(ir.Nodes, role)
 
-	trace := core.BuildTraceWithIAM(ir, "app", "db", "role", "dynamodb:GetItem", "*", "", "tcp", 5432)
+	trace := openservices.BuildTraceWithIAM(ir, "app", "db", "role", "dynamodb:GetItem", "*", "", "tcp", 5432)
 	if !trace.Allowed {
 		t.Fatalf("got Allowed=false, want true: %+v", trace.Steps)
 	}
@@ -69,7 +70,7 @@ func TestBuildTraceWithIAM_NetworkBlocked_IAMStepNeverReached(t *testing.T) {
 	))
 	ir.Nodes = append(ir.Nodes, role)
 
-	trace := core.BuildTraceWithIAM(ir, "app", "db", "role", "dynamodb:GetItem", "*", "", "tcp", 5432)
+	trace := openservices.BuildTraceWithIAM(ir, "app", "db", "role", "dynamodb:GetItem", "*", "", "tcp", 5432)
 	if trace.Allowed {
 		t.Fatal("got Allowed=true, want false — SG already denies this request")
 	}
@@ -101,7 +102,7 @@ func TestComputeJourneyFlow_IAMCheck_FinalHop(t *testing.T) {
 		ID: "j-allowed", Name: "j-allowed", Path: []string{"app", "db"}, Protocol: "tcp", Port: 5432, Criticality: "tier1",
 		IAMCheck: &core.JourneyIAMCheck{PrincipalID: "role", Action: "dynamodb:GetItem", ResourceARN: "*"},
 	}
-	flow := core.ComputeJourneyFlow(ir, allowedJourney, nil)
+	flow := openservices.ComputeJourneyFlow(ir, allowedJourney, nil)
 	if !flow.Flows {
 		t.Fatalf("got Flows=false, want true: %+v", flow)
 	}
@@ -110,7 +111,7 @@ func TestComputeJourneyFlow_IAMCheck_FinalHop(t *testing.T) {
 		ID: "j-denied", Name: "j-denied", Path: []string{"app", "db"}, Protocol: "tcp", Port: 5432, Criticality: "tier1",
 		IAMCheck: &core.JourneyIAMCheck{PrincipalID: "role", Action: "dynamodb:DeleteItem", ResourceARN: "*"},
 	}
-	flow = core.ComputeJourneyFlow(ir, deniedJourney, nil)
+	flow = openservices.ComputeJourneyFlow(ir, deniedJourney, nil)
 	if flow.Flows {
 		t.Fatal("got Flows=true, want false — the role's policy does not grant DeleteItem")
 	}
@@ -128,7 +129,7 @@ func TestComputeJourneyFlow_IAMCheck_FinalHop(t *testing.T) {
 func TestComputeJourneyFlow_NoIAMCheck_Unaffected(t *testing.T) {
 	ir := buildFlowTestIR(true, true)
 	j := core.DeclaredJourney{ID: "j1", Name: "j1", Path: []string{"app", "db"}, Protocol: "tcp", Port: 5432, Criticality: "tier1"}
-	flow := core.ComputeJourneyFlow(ir, j, nil)
+	flow := openservices.ComputeJourneyFlow(ir, j, nil)
 	if !flow.Flows {
 		t.Fatalf("got Flows=false, want true: %+v", flow)
 	}
@@ -148,11 +149,11 @@ func TestComputeJourneyFlow_IAMCheck_FromTheInternet(t *testing.T) {
 	j := journeyOver(443, core.JourneyInternetSentinel, ttLB)
 	j.IAMCheck = &core.JourneyIAMCheck{PrincipalID: "role", Action: "app:Call", ResourceARN: "*"}
 
-	if flow := core.ComputeJourneyFlow(withRole(canvasIR(t, threeTierDoc(t)), "app:Call"), j, nil); !flow.Flows {
+	if flow := openservices.ComputeJourneyFlow(withRole(canvasIR(t, threeTierDoc(t)), "app:Call"), j, nil); !flow.Flows {
 		t.Errorf("the role is allowed, got blocked: %s", flow.BlockedReason)
 	}
 
-	denied := core.ComputeJourneyFlow(withRole(canvasIR(t, threeTierDoc(t)), "app:Other"), j, nil)
+	denied := openservices.ComputeJourneyFlow(withRole(canvasIR(t, threeTierDoc(t)), "app:Other"), j, nil)
 	if denied.Flows || denied.NotAssessable || stoppedStep(denied) != "iam_check" {
 		t.Errorf("got %+v, want denied by the permission check", denied)
 	}
@@ -161,7 +162,7 @@ func TestComputeJourneyFlow_IAMCheck_FromTheInternet(t *testing.T) {
 	}
 
 	// No such principal in the design: the permission answer is unknown, never a deny.
-	unknown := core.ComputeJourneyFlow(canvasIR(t, threeTierDoc(t)), j, nil)
+	unknown := openservices.ComputeJourneyFlow(canvasIR(t, threeTierDoc(t)), j, nil)
 	if unknown.Flows || !unknown.NotAssessable || stoppedStep(unknown) != "iam_check" {
 		t.Errorf("got %+v, want not assessable at the permission check", unknown)
 	}
@@ -178,7 +179,7 @@ func TestComputeJourneyFlow_IAMCheck_UsesTheSourceThatGotThrough(t *testing.T) {
 	}
 	j := journeyOver(5432, ttApp+"|"+app2, ttDB)
 	j.IAMCheck = &core.JourneyIAMCheck{PrincipalID: "role", Action: "rds-db:connect", ResourceARN: "*"}
-	if flow := core.ComputeJourneyFlow(withRole(canvasIR(t, doc), "rds-db:connect"), j, nil); !flow.Flows {
+	if flow := openservices.ComputeJourneyFlow(withRole(canvasIR(t, doc), "rds-db:connect"), j, nil); !flow.Flows {
 		t.Errorf("%s reaches the database and the role is allowed, got blocked: %s", ttApp, flow.BlockedReason)
 	}
 }
@@ -187,7 +188,7 @@ func TestComputeJourneyFlow_IAMCheck_UsesTheSourceThatGotThrough(t *testing.T) {
 func TestComputeJourneyFlow_IAMCheck_ToTheInternetIsNotAssessable(t *testing.T) {
 	j := journeyOver(443, ttApp, core.JourneyInternetSentinel)
 	j.IAMCheck = &core.JourneyIAMCheck{PrincipalID: "role", Action: "app:Call", ResourceARN: "*"}
-	flow := core.ComputeJourneyFlow(withRole(canvasIR(t, threeTierDoc(t)), "app:Call"), j, nil)
+	flow := openservices.ComputeJourneyFlow(withRole(canvasIR(t, threeTierDoc(t)), "app:Call"), j, nil)
 	if flow.Flows || !flow.NotAssessable || stoppedStep(flow) != "iam_check" {
 		t.Errorf("got %+v, want not assessable at the permission check", flow)
 	}
@@ -198,7 +199,7 @@ func TestComputeJourneyFlow_UndecidableMemberKeepsTheJourneyUndecided(t *testing
 	const app2 = "aws_eks_cluster.app2"
 	doc := withArrow(withSecondApp(threeTierDoc(t), app2), core.EdgeTypeRoutesTo, ttLB, app2)
 	doc = withoutArrow(doc, app2, "aws_security_group.app") // app2 now has no security group: unknown
-	flow := core.ComputeJourneyFlow(canvasIR(t, doc), journeyOver(9999, ttLB, ttApp+"|"+app2), nil)
+	flow := openservices.ComputeJourneyFlow(canvasIR(t, doc), journeyOver(9999, ttLB, ttApp+"|"+app2), nil)
 	if flow.Flows || !flow.NotAssessable || flow.BlockedAt != app2 {
 		t.Errorf("got flows=%v na=%v at %q (%s), want not assessable at %s", flow.Flows, flow.NotAssessable, flow.BlockedAt, flow.BlockedReason, app2)
 	}

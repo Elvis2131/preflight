@@ -175,7 +175,13 @@ connections:
     conditions:
       - Install the storage driver for the file system in the cluster.
       - The file system's security group must let the nodes or pods in.
-      - Pods on Fargate can use EFS, without installing the driver, but not FSx for Lustre.
+    conditions_for:
+      - ends: [aws_service:elastic-file-system]
+        conditions:
+          - Pods on Fargate can use it without installing the driver.
+      - ends: [aws_service:fsx]
+        conditions:
+          - Pods on Fargate cannot use FSx for Lustre.
     sources:
       - url: https://docs.aws.amazon.com/eks/latest/userguide/efs-csi.html
         quote: The Amazon EFS Container Storage Interface (CSI) driver allows Kubernetes clusters running on AWS to mount Amazon EFS file systems as persistent volumes.
@@ -199,7 +205,13 @@ connections:
     conditions:
       - Install the storage driver for the file system in the cluster.
       - The file system's security group must let the nodes or pods in.
-      - Pods on Fargate can use EFS, without installing the driver, but not FSx for Lustre.
+    conditions_for:
+      - ends: [aws_service:elastic-file-system]
+        conditions:
+          - Pods on Fargate can use it without installing the driver.
+      - ends: [aws_service:fsx]
+        conditions:
+          - Pods on Fargate cannot use FSx for Lustre.
     sources:
       - url: https://docs.aws.amazon.com/eks/latest/userguide/efs-csi.html
         quote: The Amazon EFS Container Storage Interface (CSI) driver allows Kubernetes clusters running on AWS to mount Amazon EFS file systems as persistent volumes.
@@ -286,7 +298,7 @@ connections:
     summary: The log router that EKS runs on Fargate sends container logs to the service you choose.
     to:
       - "aws_service:cloudwatch"
-      - aws_opensearch_domain
+      - {service: aws_opensearch_domain, when: any}
       - aws_kinesis_firehose_delivery_stream
       - aws_kinesis_stream
     maybe_also: [aws_s3_bucket, "accepts:https"]
@@ -296,7 +308,10 @@ connections:
     conditions:
       - Only for pods on Fargate. Configure the log router in the cluster.
       - The pod execution role must allow writing to the destination.
-      - S3 is reached through Firehose.
+    conditions_for:
+      - ends: [aws_kinesis_firehose_delivery_stream]
+        conditions:
+          - This is also the way to a bucket in S3.
     sources:
       - url: https://docs.aws.amazon.com/eks/latest/userguide/fargate-logging.html
         quote: You can stream logs from Fargate directly to Amazon CloudWatch and Amazon OpenSearch Service. You can also stream logs to destinations such as Amazon S3, Amazon Kinesis Data Streams, and partner tools through Amazon Data Firehose.
@@ -390,11 +405,12 @@ connections:
     summary: AWS Backup takes and keeps backups of the cluster and its storage.
     to: ["aws_service:backup"]
     maybe_also: []
-    purpose: [log_or_export]
+    purpose: [log_or_export, replication]
     opened_by: service_side
     sent_by: service
     conditions:
       - Add the cluster to a backup plan.
+      - This is a copy of the data at one moment. It is not kept up to date.
     sources:
       - url: https://docs.aws.amazon.com/eks/latest/userguide/integration-backup.html
         quote: AWS Backup supports backups of Amazon EKS clusters, including Kubernetes cluster state and persistent storage attached to the EKS cluster via a persistent volume claim

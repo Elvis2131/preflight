@@ -37,8 +37,14 @@ connections:
     purpose: [request, log_or_export]
     opened_by: target
     sent_by: service
-    conditions:
-      - FSx for Lustre only, not the other kinds of FSx. For a file system, attach the job to its VPC.
+    conditions: []
+    conditions_for:
+      - ends: [aws_service:fsx]
+        conditions:
+          - FSx for Lustre only, not the other kinds of FSx.
+      - ends: [aws_service:elastic-file-system, aws_service:fsx]
+        conditions:
+          - Attach the job to the VPC of the file system.
     sources:
       - url: https://docs.aws.amazon.com/sagemaker/latest/dg/model-access-training-data.html
         quote: Amazon SageMaker AI supports Amazon Simple Storage Service (Amazon S3), Amazon Elastic File System (Amazon EFS), and Amazon FSx for Lustre.
@@ -60,7 +66,11 @@ connections:
     opened_by: target
     sent_by: service
     conditions:
-      - Add the store as a connection. Redshift Serverless is not supported in Canvas.
+      - Add the store as a connection.
+    conditions_for:
+      - ends: [aws_redshift_cluster]
+        conditions:
+          - Redshift Serverless is not supported in Canvas.
     sources:
       - url: https://docs.aws.amazon.com/sagemaker/latest/dg/canvas-connecting-external.html
         quote: You can import data from Amazon S3, use Amazon Athena to query a database in the AWS Glue Data Catalog, import data from Amazon RDS, or make a connection to a provisioned Amazon Redshift database (not Redshift Serverless).
@@ -80,7 +90,7 @@ connections:
 
   - mechanism: stream_features
     summary: A stream feeds features to the Feature Store.
-    from: [aws_kinesis_stream, aws_msk_cluster]
+    from: [aws_kinesis_stream, {service: aws_msk_cluster, when: any}]
     maybe_also: []
     purpose: [request, log_or_export]
     opened_by: service_side

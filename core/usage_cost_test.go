@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 // usageCostPriceTable holds rows shaped exactly like real AWS Bulk Price List rows
@@ -57,7 +58,7 @@ func TestComputeUsageBasedCost_MissingInput_NamesTheField(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			results := core.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{tc.j}}, usageCostPriceTable(), nil)
+			results := openservices.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{tc.j}}, usageCostPriceTable(), nil)
 			if len(results) != 1 {
 				t.Fatalf("got %d entries, want exactly 1 not_assessable entry", len(results))
 			}
@@ -110,7 +111,7 @@ func TestComputeUsageBasedCost_InternetEgress_RealPricedAmount(t *testing.T) {
 		ID: "j1", Name: "j1", Path: []string{core.JourneyInternetSentinel, "edge"}, Protocol: "tcp", Port: 443, Criticality: "tier1",
 		SteadyRPS: steadyRPS(10), AvgRequestBytes: avgBytes(1000), AvgResponseBytes: avgBytes(4000),
 	}
-	results := core.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil)
+	results := openservices.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil)
 
 	var egress *core.UsageBasedCostEntry
 	for i := range results {
@@ -148,7 +149,7 @@ func TestComputeUsageBasedCost_NoMatchingPriceRow_CostUnknown(t *testing.T) {
 		SteadyRPS: steadyRPS(10), AvgRequestBytes: avgBytes(1000), AvgResponseBytes: avgBytes(4000),
 	}
 	empty := core.PriceTable{SnapshotID: "empty"}
-	results := core.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, empty, nil)
+	results := openservices.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, empty, nil)
 	for _, r := range results {
 		if r.Decision != core.CostUnknown {
 			t.Errorf("Decision = %q, want cost_unknown (no price rows at all): %+v", r.Decision, r)
@@ -174,12 +175,12 @@ func TestComputeUsageBasedCost_CrossAZ_SyntheticFixture(t *testing.T) {
 		SteadyRPS: steadyRPS(10), AvgRequestBytes: avgBytes(1000), AvgResponseBytes: avgBytes(4000),
 	}
 
-	multiResults := core.ComputeUsageBasedCost(multiAZ, core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil)
+	multiResults := openservices.ComputeUsageBasedCost(multiAZ, core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil)
 	if !hasKind(multiResults, core.UsageCostCrossAZTransfer, core.CostPriced) {
 		t.Errorf("multi-AZ fixture: expected a priced cross_az_transfer entry, got %+v", multiResults)
 	}
 
-	singleResults := core.ComputeUsageBasedCost(singleAZ, core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil)
+	singleResults := openservices.ComputeUsageBasedCost(singleAZ, core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil)
 	if hasKind(singleResults, core.UsageCostCrossAZTransfer, core.CostPriced) {
 		t.Errorf("single-AZ fixture: expected NO cross_az_transfer entry, got %+v", singleResults)
 	}
@@ -191,7 +192,7 @@ func TestComputeUsageBasedCost_CrossAZ_UnresolvableAZ_NotAssessable(t *testing.T
 		ID: "j1", Name: "j1", Path: []string{"app", "db"}, Protocol: "tcp", Port: 5432, Criticality: "tier1",
 		SteadyRPS: steadyRPS(10), AvgRequestBytes: avgBytes(1000), AvgResponseBytes: avgBytes(4000),
 	}
-	results := core.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil)
+	results := openservices.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil)
 	found := false
 	for _, r := range results {
 		if r.Kind == core.UsageCostCrossAZTransfer {
@@ -221,7 +222,7 @@ func TestComputeUsageBasedCost_CrossAZ_ComponentInSeveralZones_CostUnknown(t *te
 		SteadyRPS: steadyRPS(10), AvgRequestBytes: avgBytes(1000), AvgResponseBytes: avgBytes(4000),
 	}
 	found := false
-	for _, r := range core.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil) {
+	for _, r := range openservices.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil) {
 		if r.Kind != core.UsageCostCrossAZTransfer {
 			continue
 		}
@@ -242,7 +243,7 @@ func TestComputeUsageBasedCost_LBDataProcessed(t *testing.T) {
 		ID: "j1", Name: "j1", Path: []string{core.JourneyInternetSentinel, "edge"}, Protocol: "tcp", Port: 443, Criticality: "tier1",
 		SteadyRPS: steadyRPS(10), AvgRequestBytes: avgBytes(1000), AvgResponseBytes: avgBytes(4000),
 	}
-	results := core.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil)
+	results := openservices.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil)
 	if !hasKind(results, core.UsageCostLBDataProcessed, core.CostPriced) {
 		t.Errorf("expected a priced lb_data_processed entry, got %+v", results)
 	}
@@ -283,7 +284,7 @@ func TestGoldenUsageCost_Checkout_HandVerified(t *testing.T) {
 		kind     core.UsageCostKind
 	}
 	got := map[key]core.UsageBasedCostEntry{}
-	for _, r := range core.ComputeUsageBasedCost(ir, workload, usageCostPriceTable(), nil) {
+	for _, r := range openservices.ComputeUsageBasedCost(ir, workload, usageCostPriceTable(), nil) {
 		if r.JourneyID == "checkout" {
 			got[key{r.HopFrom, r.HopTo, r.Kind}] = r
 		}
@@ -360,7 +361,7 @@ func TestUsageCost_RealRowShapes_NegativeControls(t *testing.T) {
 		SteadyRPS: steadyRPS(10), AvgRequestBytes: avgBytes(1000), AvgResponseBytes: avgBytes(4000),
 	}
 	run := func(rows ...core.PriceRow) []core.UsageBasedCostEntry {
-		return core.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, core.PriceTable{SnapshotID: "s", Rows: rows}, nil)
+		return openservices.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, core.PriceTable{SnapshotID: "s", Rows: rows}, nil)
 	}
 	find := func(rs []core.UsageBasedCostEntry, k core.UsageCostKind) core.UsageBasedCostEntry {
 		for _, r := range rs {
@@ -398,8 +399,8 @@ func TestUsageCost_RealRowShapes_NegativeControls(t *testing.T) {
 	for i := len(tbl.Rows) - 1; i >= 0; i-- {
 		rev.Rows = append(rev.Rows, tbl.Rows[i])
 	}
-	a := core.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, tbl, nil)
-	b := core.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, rev, nil)
+	a := openservices.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, tbl, nil)
+	b := openservices.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, rev, nil)
 	if len(a) != len(b) {
 		t.Fatalf("entry counts differ by row order: %d vs %d", len(a), len(b))
 	}
@@ -419,7 +420,7 @@ func TestComputeUsageBasedCost_InternetEgress_SpansTiers(t *testing.T) {
 		ID: "j1", Name: "j1", Path: []string{core.JourneyInternetSentinel, "edge"}, Protocol: "tcp", Port: 443, Criticality: "tier1",
 		SteadyRPS: steadyRPS(6000), AvgRequestBytes: avgBytes(1000), AvgResponseBytes: avgBytes(4000),
 	}
-	results := core.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil)
+	results := openservices.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil)
 	for _, r := range results {
 		if r.Kind != core.UsageCostInternetEgress {
 			continue
@@ -439,7 +440,7 @@ func TestComputeUsageBasedCost_UnreachedParallelMemberDoesNotEndTheJourney(t *te
 	const app2 = "aws_eks_cluster.app2" // placed and secured like the first, but connected to nothing
 	j := journeyOver(8080, ttLB, ttApp+"|"+app2, core.JourneyInternetSentinel)
 	j.SteadyRPS, j.AvgRequestBytes, j.AvgResponseBytes = steadyRPS(10), avgBytes(1000), avgBytes(4000)
-	results := core.ComputeUsageBasedCost(canvasIR(t, withSecondApp(threeTierDoc(t), app2)), core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil)
+	results := openservices.ComputeUsageBasedCost(canvasIR(t, withSecondApp(threeTierDoc(t), app2)), core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil)
 	if !hasKind(results, core.UsageCostInternetEgress, core.CostPriced) {
 		t.Errorf("want the app's internet traffic priced, got %+v", results)
 	}
@@ -455,7 +456,7 @@ func TestComputeUsageBasedCost_CrossAZ_RegionalServiceDrawnInASubnet_CostUnknown
 		SteadyRPS: steadyRPS(10), AvgRequestBytes: avgBytes(1000), AvgResponseBytes: avgBytes(4000),
 	}
 	cost := func() core.UsageBasedCostEntry {
-		for _, r := range core.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil) {
+		for _, r := range openservices.ComputeUsageBasedCost(ir, core.Workload{Journeys: []core.DeclaredJourney{j}}, usageCostPriceTable(), nil) {
 			if r.Kind == core.UsageCostCrossAZTransfer {
 				return r
 			}

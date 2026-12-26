@@ -5,6 +5,7 @@ import (
 
 	"preflight/core"
 	"preflight/tests/aws-conformance/harness"
+	"preflight/tests/openservices"
 )
 
 func TestRouteMain_001_ImplicitAssociationAndLocalRoute(t *testing.T) {
@@ -41,7 +42,7 @@ func TestRouteMain_001_ImplicitAssociationAndLocalRoute(t *testing.T) {
 			e("5", core.EdgeTypeDependsOn, "app", "sgA"), e("6", core.EdgeTypeDependsOn, "db", "sgD"),
 		}}
 	}
-	same := core.BuildTrace(build("vpc"), "app", "db", "", "tcp", 5432)
+	same := openservices.BuildTrace(build("vpc"), "app", "db", "", "tcp", 5432)
 	if !same.Allowed {
 		t.Fatalf("%s (%s): same-VPC subnets reach each other over the local route: %+v — see %s", spec.ID, spec.Rule, same.Steps, spec.Source)
 	}
@@ -50,7 +51,7 @@ func TestRouteMain_001_ImplicitAssociationAndLocalRoute(t *testing.T) {
 			t.Errorf("%s: route_selection must be tagged assumed, got %q", spec.ID, s.Provenance.Kind)
 		}
 	}
-	if core.BuildTrace(build("vpc2"), "app", "db", "", "tcp", 5432).Allowed {
+	if openservices.BuildTrace(build("vpc2"), "app", "db", "", "tcp", 5432).Allowed {
 		t.Errorf("%s: a subnet in a different VPC is not reached by the local route", spec.ID)
 	}
 }

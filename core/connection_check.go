@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -13,6 +14,8 @@ import (
 //   - "Not supported" needs the provider saying no, or a complete list for the exact mechanism the design states.
 //     A refusal of one purpose says nothing about the others.
 //   - "No documented way" needs a dated survey of the sender and of the receiver.
+//   - A mechanism can ask for its purpose to be stated. An arrow without a purpose is judged as if the mechanism were
+//     not there, whatever the answer is, and the answer always says how to state it.
 //   - Everything else that is not known is not_assessable.
 
 // ConnectionVerdict is the one answer to a connection question.
@@ -38,11 +41,14 @@ type ConnectionQuestion struct {
 	Source, Target ConnectionEnd
 	Edge           EdgeType
 	Purpose        string
+	// ByResource: the design has a resource that is this connection, such as an event source mapping, so it says how the
+	// two are joined. A way that counts only when somebody states its purpose goes by other resources, and does not count.
+	ByResource bool
 }
 
 // ConnectionCheck is the answer.
 type ConnectionCheck struct {
-	Verdict    ConnectionVerdict `json:"verdict"`
+	Verdict    ConnectionVerdict `json:"verdict" jsonschema:"enum=possible,enum=no_documented_path,enum=not_supported,enum=not_assessable,enum=not_traffic"`
 	Reason     string            `json:"reason"`
 	Conditions []string          `json:"conditions,omitempty"`
 	// Fix says what to do about a no_documented_path or not_supported answer.
@@ -51,7 +57,7 @@ type ConnectionCheck struct {
 	Checked  string               `json:"checked,omitempty"`
 	Evidence []ConnectionEvidence `json:"evidence,omitempty"`
 	Purposes []string             `json:"purposes,omitempty"`
-	Opener   ConnectionOpener     `json:"opener,omitempty"`
+	Opener   ConnectionOpener     `json:"opener,omitempty" jsonschema:"enum=source,enum=target,enum=service_side,enum=unknown,description=Who opens the connection. unknown: the documented ways differ."`
 	// Ways lists every documented mechanism that fits, each with its own opener and conditions.
 	Ways []ConnectionWay `json:"ways,omitempty"`
 	// Ports are documented defaults, offered as suggestions and tagged assumed.
@@ -77,6 +83,7 @@ type ConnectionWay struct {
 // SuggestedPort is a documented default port of the side being called.
 type SuggestedPort struct {
 	Number     int                  `json:"number"`
+	Protocol   string               `json:"protocol" jsonschema:"enum=tcp,enum=udp"`
 	Evidence   []ConnectionEvidence `json:"evidence"`
 	Provenance Provenance           `json:"provenance"`
 }
@@ -141,7 +148,7 @@ func checkConnection(cat ServiceCatalogue, q ConnectionQuestion) ConnectionCheck
 		}
 	}
 
-	e := connectionEvaluation{src: src, dst: dst, purpose: purpose, signIn: q.Edge == EdgeTypeAuthenticatesVia, specificOnly: specificOnly}
+	e := connectionEvaluation{src: src, dst: dst, purpose: purpose, byResource: q.ByResource, signIn: q.Edge == EdgeTypeAuthenticatesVia, specificOnly: specificOnly}
 	e.choices = append(settingChoices("source", src, q.Source.Settings), settingChoices("target", dst, q.Target.Settings)...)
 	worlds := e.worlds()
 	results := make([]connectionResult, len(worlds))
@@ -189,6 +196,7 @@ func unknownEnds(q ConnectionQuestion, srcOK, dstOK bool) string {
 type connectionEvaluation struct {
 	src, dst     CatalogueService
 	purpose      string
+	byResource   bool
 	signIn       bool
 	specificOnly bool
 	choices      []settingChoice
@@ -285,6 +293,9 @@ func (e connectionEvaluation) settings(w connectionWorld, end string) map[string
 }
 
 func (m SettingMatch) holds(settings map[string]string) bool {
+	if len(m) == 0 { // nearly every fact, and this is asked more often than anything else
+		return true
+	}
 	for key, values := range m {
 		if !slices.Contains(values, settings[key]) {
 			return false
@@ -372,6 +383,19 @@ func (e connectionEvaluation) wants(purposes []string) bool {
 	return e.purpose == "" || slices.Contains(purposes, e.purpose)
 }
 
+// counts reports whether a mechanism can answer the question.
+func (e connectionEvaluation) counts(c DocumentedConnection) bool {
+	return e.wants(c.Purposes) && (!c.OnlyWhenStated || (e.purpose != "" && !e.byResource))
+}
+
+// unstated lists the mechanisms that would count if the arrow stated their purpose.
+func (e connectionEvaluation) unstated(x worldEnds) []DocumentedConnection {
+	if e.purpose != "" || e.byResource {
+		return nil
+	}
+	return x.documented(func(c DocumentedConnection) bool { return c.OnlyWhenStated && (!e.signIn || c.SignsIn) })
+}
+
 // documented lists the cited mechanisms that join the two ends in this direction and that the question is about.
 // A fact that names the other end replaces one that only covers its kind and serves the same purpose.
 func (x worldEnds) documented(asked func(DocumentedConnection) bool) []DocumentedConnection {
@@ -380,6 +404,7 @@ func (x worldEnds) documented(asked func(DocumentedConnection) bool) []Documente
 		if !asked(c) {
 			return
 		}
+		c.Conditions, c.OnlyFor = c.conditionsFor(other), nil
 		if refsName(refs, other) {
 			named = append(named, c)
 		} else if !x.excepted(c.Except) {
@@ -412,18 +437,18 @@ func sharePurpose(a, b []string) bool {
 	return slices.ContainsFunc(a, func(p string) bool { return slices.Contains(b, p) })
 }
 
-// maybeOpenEnded returns a mechanism whose own wording leaves this other end open.
-func (x worldEnds) maybeOpenEnded() (DocumentedConnection, bool) {
+// maybeOpenEnded returns a mechanism that the question is about and whose own wording leaves this other end open.
+func (x worldEnds) maybeOpenEnded(asked func(DocumentedConnection) bool) (DocumentedConnection, bool) {
 	if r := x.src.Record; r != nil {
 		for _, c := range r.Connections {
-			if len(c.To) > 0 && c.When.holds(x.srcSettings) && x.joins(c.MaybeAlso, x.dst, x.dstSettings) {
+			if asked(c) && len(c.To) > 0 && c.When.holds(x.srcSettings) && x.joins(c.MaybeAlso, x.dst, x.dstSettings) {
 				return c, true
 			}
 		}
 	}
 	if r := x.dst.Record; r != nil {
 		for _, c := range r.Connections {
-			if len(c.From) > 0 && c.When.holds(x.dstSettings) && x.joins(c.MaybeAlso, x.src, x.srcSettings) {
+			if asked(c) && len(c.From) > 0 && c.When.holds(x.dstSettings) && x.joins(c.MaybeAlso, x.src, x.srcSettings) {
 				return c, true
 			}
 		}
@@ -450,13 +475,26 @@ func (x worldEnds) unsupported() []UnsupportedConnection {
 	return out
 }
 
+// unconfirmed says why nobody can answer this very question at the moment, or "".
+func (e connectionEvaluation) unconfirmed(x worldEnds) string {
+	for _, u := range x.src.Unconfirmed {
+		if u.To == x.dst.ID && u.SignIn == e.signIn && u.ByResource == e.byResource && slices.Contains(u.Purposes, e.purpose) && u.When.holds(x.srcSettings) && u.ToWhen.holds(x.dstSettings) {
+			return u.Reason
+		}
+	}
+	return ""
+}
+
 func (e connectionEvaluation) judge(w connectionWorld) connectionResult {
 	x := e.ends(w)
+	if reason := e.unconfirmed(x); reason != "" {
+		return connectionResult{verdict: ConnectionNotAssessable, reason: reason}
+	}
 
 	var ways []ConnectionWay
-	for _, c := range x.documented(func(c DocumentedConnection) bool { return e.wants(c.Purposes) && (!e.signIn || c.SignsIn) }) {
+	for _, c := range x.documented(func(c DocumentedConnection) bool { return e.counts(c) && (!e.signIn || c.SignsIn) }) {
 		ways = append(ways, ConnectionWay{Mechanism: c.Mechanism, Summary: c.Summary, Purposes: sortedUnique(c.Purposes),
-			Opener: c.Opener, Sender: c.Sender, Conditions: slices.Clone(c.Conditions), Evidence: c.Evidence})
+			Opener: c.Opener, Sender: c.Sender, Conditions: c.Conditions, Evidence: c.Evidence})
 	}
 	unreviewed := e.unreviewedReason()
 	if e.specificOnly {
@@ -520,7 +558,7 @@ func (n UnsupportedConnection) result() connectionResult {
 
 // nothingDocumented decides between a refusal, a warning and "cannot say" when no record and no rule joins the ends.
 func (e connectionEvaluation) nothingDocumented(x worldEnds) connectionResult {
-	if c, ok := x.maybeOpenEnded(); ok && e.wants(c.Purposes) {
+	if c, ok := x.maybeOpenEnded(e.counts); ok {
 		return connectionResult{verdict: ConnectionNotAssessable, evidence: c.Evidence, exception: e.noWayFound(x).exception,
 			reason: c.Summary + " The provider does not list every service this works with, and Preflight has no record for this pair."}
 	}
@@ -541,10 +579,18 @@ func (e connectionEvaluation) possible(x worldEnds, ways []ConnectionWay) connec
 			ports = append(ports, suggestedPorts(x.src, x.srcSettings)...)
 		}
 	}
-	sort.SliceStable(ports, func(i, j int) bool { return ports[i].Number < ports[j].Number })
-	r.ports = slices.CompactFunc(ports, func(a, b SuggestedPort) bool { return a.Number == b.Number })
+	r.ports = eachPortOnce(ports)
 	return r
 }
+
+func eachPortOnce(ports []SuggestedPort) []SuggestedPort {
+	slices.SortStableFunc(ports, func(a, b SuggestedPort) int {
+		return cmp.Or(cmp.Compare(a.Number, b.Number), cmp.Compare(a.Protocol, b.Protocol))
+	})
+	return slices.CompactFunc(ports, samePort)
+}
+
+func samePort(a, b SuggestedPort) bool { return a.Number == b.Number && a.Protocol == b.Protocol }
 
 func suggestedPorts(s CatalogueService, settings map[string]string) []SuggestedPort {
 	if s.Record == nil {
@@ -555,7 +601,7 @@ func suggestedPorts(s CatalogueService, settings map[string]string) []SuggestedP
 		if a.Port == nil || len(a.Port.Evidence) == 0 || a.Kind == TrafficManagementAPI || !a.When.holds(settings) {
 			continue
 		}
-		out = append(out, SuggestedPort{Number: a.Port.Number, Evidence: a.Port.Evidence,
+		out = append(out, SuggestedPort{Number: a.Port.Number, Protocol: takesProtocol[a.Kind], Evidence: a.Port.Evidence,
 			Provenance: NewProvenance(KindAssumed, a.Port.Evidence[0].URL).
 				WithReason(fmt.Sprintf("Documented default port of %s. Change it if yours differs.", s.Name))})
 	}
@@ -570,7 +616,7 @@ func (e connectionEvaluation) customerCodeWays(x worldEnds) []ConnectionWay {
 	}
 	var app, admin []ConnectionWay
 	for _, a := range d.Accepts {
-		if !a.When.holds(x.dstSettings) || x.excepted(a.Except) {
+		if !a.When.holds(x.dstSettings) || x.excepted(a.Except) || a.NamedCallersOnly != "" {
 			continue
 		}
 		purposes, list := slices.Clone(applicationUses), &app
@@ -590,7 +636,20 @@ func (e connectionEvaluation) customerCodeWays(x worldEnds) []ConnectionWay {
 	if len(app) > 0 {
 		return app
 	}
+	if e.purpose == "" && x.namedCallersOnly() != "" {
+		return nil // the arrow means the traffic this sender is not known to be able to send, not administration
+	}
 	return admin
+}
+
+// namedCallersOnly is the reason why code cannot simply call the receiver, or "" if it can.
+func (x worldEnds) namedCallersOnly() string {
+	for _, a := range x.dst.Record.Accepts {
+		if a.NamedCallersOnly != "" && a.When.holds(x.dstSettings) {
+			return a.NamedCallersOnly
+		}
+	}
+	return ""
 }
 
 // namesEnd reports whether a fact is about this service at any setting.
@@ -662,6 +721,8 @@ func (e connectionEvaluation) noWayFound(x worldEnds) connectionResult {
 		return na(fmt.Sprintf("%s and %s belong to different clouds. Preflight has not reviewed connections between clouds.", src.Name, dst.Name))
 	case src.Record.RunsCustomerCode.Yes && e.purpose == useReplication:
 		return na(fmt.Sprintf("%s runs code you write. Preflight cannot tell whether that code copies data to %s.", src.Name, dst.Name))
+	case src.Record.RunsCustomerCode.Yes && x.namedCallersOnly() != "":
+		return na(fmt.Sprintf("%s runs code you write. %s Preflight has no record that %s can.", src.Name, x.namedCallersOnly(), src.Name))
 	case src.Record.RunsCustomerCode.Yes:
 		return na(fmt.Sprintf("%s runs code you write, and Preflight has no record of what %s takes from it for this purpose.", src.Name, dst.Name))
 	}
@@ -706,11 +767,12 @@ func (s *ServiceSurvey) complete(replication bool) bool {
 	return !replication || slices.Contains(s.Covers, surveyReplication)
 }
 
-// trafficMismatch explains a warning when the sender does forward traffic, but not a kind the receiver takes.
+// trafficMismatch explains a warning when the sender does forward traffic, but not a kind the receiver takes. What the
+// cloud delivers for the sender does not count: the sender itself never makes that call.
 func (e connectionEvaluation) trafficMismatch(x worldEnds) string {
 	var sends, takes []TrafficKind
 	for _, c := range x.src.Record.Connections {
-		if !e.wants(c.Purposes) || !c.When.holds(x.srcSettings) || len(c.To) == 0 {
+		if !e.counts(c) || !c.When.holds(x.srcSettings) || len(c.To) == 0 || c.Opener != OpenerSource {
 			continue
 		}
 		for _, r := range append(slices.Clone(c.To), c.MaybeAlso...) {
@@ -789,6 +851,8 @@ func (e connectionEvaluation) sameAnswer(results []connectionResult, unless stri
 		what := "send to"
 		if e.purpose != "" {
 			what = usePhrases[e.purpose]
+		} else if slices.ContainsFunc(e.worlds(), func(w connectionWorld) bool { return len(e.unstated(e.ends(w))) > 0 }) {
+			what = "send its data to" // there is a way for something else, which the hint names
 		}
 		if unless != "" {
 			unless = ", unless " + unless
@@ -824,7 +888,7 @@ func (e connectionEvaluation) mergePossible(worlds []connectionWorld, results []
 	sort.Strings(order)
 	out := ConnectionCheck{Verdict: ConnectionPossible, Ports: results[0].ports}
 	for _, r := range results[1:] {
-		if !slices.EqualFunc(out.Ports, r.ports, func(a, b SuggestedPort) bool { return a.Number == b.Number }) {
+		if !slices.EqualFunc(out.Ports, r.ports, samePort) {
 			out.Ports = nil
 		}
 	}
@@ -1021,10 +1085,23 @@ func (e connectionEvaluation) hint(verdict ConnectionVerdict) string {
 	anyUse := e
 	anyUse.purpose = ""
 	forward, reversed := map[string]bool{}, map[string]bool{}
+	toState := map[string]map[string]bool{} // purpose -> what the mechanisms that need it stated do
+	elsewhere := map[string]bool{}          // what goes by another resource than the one the design has
 	for _, w := range e.worlds() {
 		x := e.ends(w)
+		for _, c := range e.unstated(x) {
+			for _, p := range c.Purposes {
+				if toState[p] == nil {
+					toState[p] = map[string]bool{}
+				}
+				toState[p][c.Summary] = true
+			}
+		}
 		for _, c := range x.documented(all) {
 			forward[c.Summary] = true
+			if e.byResource && c.OnlyWhenStated && e.wants(c.Purposes) {
+				elsewhere[c.Summary] = true
+			}
 			if !e.wants(c.Purposes) {
 				other = append(other, c.Purposes...)
 			}
@@ -1037,12 +1114,27 @@ func (e connectionEvaluation) hint(verdict ConnectionVerdict) string {
 			}
 		}
 		back := worldEnds{src: x.dst, dst: x.src, srcSettings: x.dstSettings, dstSettings: x.srcSettings, settled: x.settled}
-		for _, c := range back.documented(all) {
+		for _, c := range back.documented(func(c DocumentedConnection) bool { return !c.OnlyWhenStated || e.counts(c) }) {
 			reversed[c.Summary] = true
 		}
 	}
 	maps.DeleteFunc(reversed, func(summary string, _ bool) bool { return forward[summary] })
 	var parts []string
+	for _, p := range slices.Sorted(maps.Keys(toState)) {
+		ways := strings.Join(slices.Sorted(maps.Keys(toState[p])), " ")
+		if verdict == ConnectionPossible {
+			parts = append(parts, fmt.Sprintf("This arrow can also stand for %s: %s Set the purpose of the connection to %s if you mean that.", useWords(p), ways, useWords(p)))
+			continue
+		}
+		count := "there is a documented way: "
+		if len(toState[p]) > 1 {
+			count = fmt.Sprintf("there are %d documented ways: ", len(toState[p]))
+		}
+		parts = append(parts, fmt.Sprintf("If this arrow stands for %s, %s%s Set the purpose of the connection to %s.", useWords(p), count, ways, useWords(p)))
+	}
+	if verdict != ConnectionPossible && len(elsewhere) > 0 {
+		parts = append(parts, "This is documented with other resources than the one in the design: "+strings.Join(slices.Sorted(maps.Keys(elsewhere)), " "))
+	}
 	if other = sortedUnique(other); len(other) > 0 && !e.signIn {
 		words := make([]string, len(other))
 		for i, u := range other {

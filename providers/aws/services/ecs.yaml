@@ -178,7 +178,10 @@ connections:
     conditions:
       - Name the file system as a volume in the task definition.
       - The file system's security group must let the task in.
-      - ECS mounts FSx for Windows by itself only for Windows tasks on EC2 instances, not on Fargate. Elsewhere you must mount it yourself.
+    conditions_for:
+      - ends: [aws_service:fsx]
+        conditions:
+          - ECS mounts FSx for Windows by itself only for Windows tasks on EC2 instances, not on Fargate. Elsewhere you must mount it yourself.
     sources:
       - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/efs-volumes.html
         quote: Amazon Elastic File System (Amazon EFS) provides simple, scalable file storage for use with your Amazon ECS tasks.
@@ -203,7 +206,10 @@ connections:
     conditions:
       - Name the file system as a volume in the task definition.
       - The file system's security group must let the task in.
-      - ECS mounts FSx for Windows by itself only for Windows tasks on EC2 instances, not on Fargate. Elsewhere you must mount it yourself.
+    conditions_for:
+      - ends: [aws_service:fsx]
+        conditions:
+          - ECS mounts FSx for Windows by itself only for Windows tasks on EC2 instances, not on Fargate. Elsewhere you must mount it yourself.
     sources:
       - url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/efs-volumes.html
         quote: Amazon Elastic File System (Amazon EFS) provides simple, scalable file storage for use with your Amazon ECS tasks.
@@ -286,7 +292,7 @@ connections:
     maybe_also:
       - aws_kinesis_stream
       - aws_s3_bucket
-      - aws_opensearch_domain
+      - {service: aws_opensearch_domain, when: any}
       - "accepts:https"
       - "accepts:http"
       - "accepts:data_api"

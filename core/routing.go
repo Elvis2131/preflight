@@ -77,18 +77,19 @@ func routesByTable(edges []Edge) (routesByTableID map[string][]analyse.Route, ig
 // ResolveSubnetRouteTable (PC-151), which uses a DECLARED main table and otherwise stays
 // honestly unresolved rather than assuming a default table.
 func EffectiveRouteTableID(edges []Edge, subnetID string) (string, bool) {
-	routeTableIDs := map[string]bool{}
-	for _, e := range edges {
-		if e.Type == EdgeTypeRoutesTo {
-			routeTableIDs[e.From] = true
-		}
-	}
-	for _, e := range edges {
-		if e.Type == EdgeTypeDependsOn && e.From == subnetID && routeTableIDs[e.To] {
+	for e := range outgoing(edges, EdgeTypeDependsOn, subnetID) {
+		if hasRoutes(edges, e.To) {
 			return e.To, true
 		}
 	}
 	return "", false
+}
+
+func hasRoutes(edges []Edge, id string) bool {
+	for range outgoing(edges, EdgeTypeRoutesTo, id) {
+		return true
+	}
+	return false
 }
 
 // LocalOnlyRouteTableReason states the one real assumption behind treating a subnet that is
@@ -102,11 +103,14 @@ const LocalOnlyRouteTableReason = "every route table has a local route covering 
 // database subnet) is real, and it has no routes_to edge to be recognised by. An association that is
 // unresolved or points at a node that is not a route table is not accepted (I4).
 func explicitRouteTable(ir *IR, subnetID string) (string, bool) {
+	if n, ok := findNode(ir, subnetID); ok && n.RawAttributes["network_role"] == NetworkRoleServiceEndpoint {
+		return "", false // it adds a route to the table, it does not use it
+	}
 	if id, ok := EffectiveRouteTableID(ir.Edges, subnetID); ok {
 		return id, true
 	}
-	for _, e := range ir.Edges {
-		if e.Type != EdgeTypeDependsOn || e.From != subnetID || e.Resolution != ResolutionKnown {
+	for e := range outgoing(ir.Edges, EdgeTypeDependsOn, subnetID) {
+		if e.Resolution != ResolutionKnown {
 			continue
 		}
 		if n, ok := findNode(ir, e.To); ok && n.RawAttributes["network_role"] == "route_table" {
@@ -120,12 +124,12 @@ func explicitRouteTable(ir *IR, subnetID string) (string, bool) {
 // at a time, so with two (often on different copies of a counted subnet) which one applies is not known.
 func severalRouteTables(ir *IR, subnetID string) string {
 	var tables []string
-	for _, e := range ir.Edges {
-		if e.Type != EdgeTypeDependsOn || e.From != subnetID || slices.Contains(tables, e.To) {
+	for e := range outgoing(ir.Edges, EdgeTypeDependsOn, subnetID) {
+		if slices.Contains(tables, e.To) {
 			continue
 		}
 		n, _ := findNode(ir, e.To)
-		if n.RawAttributes["network_role"] == "route_table" || slices.ContainsFunc(ir.Edges, func(r Edge) bool { return r.Type == EdgeTypeRoutesTo && r.From == e.To }) {
+		if n.RawAttributes["network_role"] == "route_table" || hasRoutes(ir.Edges, e.To) {
 			tables = append(tables, e.To)
 		}
 	}
@@ -207,8 +211,8 @@ const ImplicitMainRouteTableReason = "AWS associates a subnet that has no explic
 // network role, if exactly one such containment is known.
 func containingVPC(ir *IR, subnetID string) (string, bool) {
 	vpc := ""
-	for _, e := range ir.Edges {
-		if e.Type != EdgeTypeContainedIn || e.From != subnetID || e.Resolution != ResolutionKnown || e.To == vpc {
+	for e := range outgoing(ir.Edges, EdgeTypeContainedIn, subnetID) {
+		if e.Resolution != ResolutionKnown || e.To == vpc {
 			continue
 		}
 		if n, ok := findNode(ir, e.To); ok && n.RawAttributes["network_role"] == "vpc" {
@@ -226,10 +230,7 @@ func containingVPC(ir *IR, subnetID string) (string, bool) {
 // role (even one with no routes yet), or one that is unresolved/dangling — an explicit
 // association cannot be ruled out, so the implicit-main-table rule must not fire (I4).
 func hasExplicitRouteTableAssociation(ir *IR, subnetID string) bool {
-	for _, e := range ir.Edges {
-		if e.Type != EdgeTypeDependsOn || e.From != subnetID {
-			continue
-		}
+	for e := range outgoing(ir.Edges, EdgeTypeDependsOn, subnetID) {
 		n, ok := findNode(ir, e.To)
 		if !ok || e.Resolution != ResolutionKnown || n.RawAttributes["network_role"] == "route_table" {
 			return true

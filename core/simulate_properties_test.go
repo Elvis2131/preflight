@@ -13,6 +13,7 @@ import (
 
 	"preflight/core"
 	"preflight/golden/templates"
+	"preflight/tests/openservices"
 )
 
 type namedDesign struct {
@@ -80,7 +81,7 @@ func TestSimulate_InputOrderNeverChangesAnAnswer(t *testing.T) {
 		rng.Shuffle(len(mixed.Nodes), func(i, j int) { mixed.Nodes[i], mixed.Nodes[j] = mixed.Nodes[j], mixed.Nodes[i] })
 		rng.Shuffle(len(mixed.Edges), func(i, j int) { mixed.Edges[i], mixed.Edges[j] = mixed.Edges[j], mixed.Edges[i] })
 		for _, f := range faults {
-			want, got := answers(core.Simulate(d.ir, d.w, f, simProv)), answers(core.Simulate(&mixed, d.w, f, simProv))
+			want, got := answers(openservices.Simulate(d.ir, d.w, f, simProv)), answers(openservices.Simulate(&mixed, d.w, f, simProv))
 			if !maps.Equal(got, want) {
 				t.Errorf("%s, %s %s: %v in another order, want %v", d.name, f[0].Type, f[0].Target, got, want)
 			}
@@ -92,7 +93,7 @@ func TestZoneLoss_HidingAFactNeverFlipsAnAnswer(t *testing.T) {
 	hidden, moved := 0, 0
 	for _, d := range everyDesign(t) {
 		for _, zone := range []string{zoneA, zoneB} {
-			want := answers(core.Simulate(d.ir, d.w, zoneLoss(zone), simProv))
+			want := answers(openservices.Simulate(d.ir, d.w, zoneLoss(zone), simProv))
 			for i, n := range d.ir.Nodes {
 				for _, key := range []string{"availability_zone", core.ZoneSpreadAttr, core.WorkerSubnetsAttr} {
 					if n.RawAttributes[key] == nil {
@@ -107,7 +108,7 @@ func TestZoneLoss_HidingAFactNeverFlipsAnAnswer(t *testing.T) {
 					blind := *d.ir
 					blind.Nodes = slices.Clone(d.ir.Nodes)
 					blind.Nodes[i].RawAttributes = raw
-					for what, got := range answers(core.Simulate(&blind, d.w, zoneLoss(zone), simProv)) {
+					for what, got := range answers(openservices.Simulate(&blind, d.w, zoneLoss(zone), simProv)) {
 						if got == want[what] {
 							continue
 						}

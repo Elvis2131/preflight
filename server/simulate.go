@@ -55,6 +55,10 @@ func Simulate(store *Store, req SimulateRequest) (core.SimulateResponse, error) 
 			"server: no version %d found for session %s — run /assess first", req.VersionNumber, req.SessionID)
 	}
 
+	cat, err := serviceCatalogue()
+	if err != nil {
+		return core.SimulateResponse{}, err
+	}
 	prov := core.NewProvenance(core.KindDerived, "server:simulate")
-	return core.Simulate(stored.IR, stored.Workload, req.Faults, prov), nil
+	return core.Simulate(stored.IR, cat, stored.Workload, req.Faults, prov), nil
 }

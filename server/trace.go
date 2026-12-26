@@ -64,7 +64,11 @@ func Trace(store *Store, req TraceRequest) (core.Trace, error) {
 			"server: no version %d found for session %s — run /assess first", req.VersionNumber, req.SessionID)
 	}
 
-	return core.BuildTrace(stored.IR, req.Source, req.Destination, req.SourceCIDR, req.Protocol, req.Port), nil
+	cat, err := serviceCatalogue()
+	if err != nil {
+		return core.Trace{}, err
+	}
+	return core.BuildTrace(stored.IR, cat, req.Source, req.Destination, req.SourceCIDR, req.Protocol, req.Port), nil
 }
 
 // TraceHandler returns an http.HandlerFunc for POST /sessions/{id}/trace — registered

@@ -69,13 +69,10 @@ through a DNS service. The Internet clients card is a display of the declared in
 origin, not an extra AWS resource in the assessment input.
 
 **Follow traffic** illustrates the declared DNS lookup in blue, explicitly labelled
-as unassessed, then replays the backend's HTTPS/application checks and stops at the
-unmodelled EC2 hop. The enterprise public request uses the same DNS-first presentation.
-The checked-in failure fixture removes
-the EC2 application and exposes its
-structural failure impact. The current backend can assess the HTTPS entry hop;
-EC2 request simulation remains unsupported. Use that unknown result as a model limit,
-not a failed network design.
+as unassessed, then replays the backend's answer for each hop: the HTTPS entry, the
+application on EC2 and the database. The enterprise public request uses the same
+DNS-first presentation. The checked-in failure fixture removes the EC2 application: the
+requests that worked before the fault then stop there.
 
 ## Enterprise AWS network
 

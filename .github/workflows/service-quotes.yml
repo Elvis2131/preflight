@@ -1,0 +1,80 @@
+name: Service record quotes
+
+# Opens every page the service records cite and looks for the quotes and the complete lists (ADR-011). What has gone
+# from its page can only give "could not check" from then on, and that change comes as a pull request for a person to
+# read. Nothing here ever adds a fact, and a page that could not be fetched changes nothing.
+# Never on push or pull_request, for the reason given in conformance-links.yml.
+#
+# Needs one repository setting: Settings > Actions > General > Workflow permissions > "Allow GitHub Actions to create
+# and approve pull requests".
+on:
+  schedule:
+    - cron: "30 6 * * 1" # Mondays, 06:30 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency: service-quotes
+
+jobs:
+  check-quotes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60 # about 1,400 pages, with a pause before each
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false # nothing that reads the pages can find a token
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      # Fails when a page could not be fetched. What the other pages showed still goes into the pull request.
+      - name: check every quote, and mark what has gone
+        shell: bash
+        run: |
+          # The log repeats words from the pages. GitHub must not take any of them for a command to itself.
+          token=$(openssl rand -hex 16)
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          go run ./cmd/check-service-quotes -downgrade
+
+      - name: open a pull request with the marks
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if git diff --quiet -- providers; then
+            echo "Nothing has gone from its page."
+            exit 0
+          fi
+          open=$(gh pr list --head service-quotes --state open --json url,isCrossRepository --jq 'map(select(.isCrossRepository | not))[0].url // empty')
+          if [ -n "$open" ]; then
+            echo "::error::$open is still open, and somebody may be working on it. Merge or close it, then run this job again."
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch --create service-quotes
+          git commit --message "Service records: quotes that are no longer on their page" -- providers
+          git -c credential.helper='!gh auth git-credential' push --force origin service-quotes
+          cat > "$RUNNER_TEMP/body.md" <<BODY
+          The weekly check read the pages that the service records cite. Each entry marked \`unconfirmed\` here has words, or a list, that are no longer on its page. Until somebody reads the page again, whatever rests on that entry answers "could not check".
+
+          The log says what was missing from which page: $RUN
+
+          For each mark, open the page:
+
+          - It says the same in other words: copy the new quote, set \`checked\` to today and remove \`unconfirmed\`.
+          - The list has changed: correct \`items\`, \`count\` and the connection, and do the same.
+          - It no longer says this: remove the entry, and read the survey next to it again.
+
+          Or merge this as it is and settle it later. \`providers/README.md\`, "When a page changes", has the details.
+
+          The tests start only after you approve them on this page. One that fails here usually names a design whose answer changed: check that "could not check" is right for it until the page has been read.
+          BODY
+          gh pr create --base "$GITHUB_REF_NAME" --head service-quotes --title "Service records: quotes that are no longer on their page" --body-file "$RUNNER_TEMP/body.md"

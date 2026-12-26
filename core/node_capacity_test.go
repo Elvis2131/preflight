@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 func loadsByID(loads []core.ComponentLoad) map[string]core.ComponentLoad {
@@ -32,7 +33,7 @@ func TestAppNodeRPS_DrivesBothSurvivingCapacityAndUtilisation(t *testing.T) {
 		}
 		w := core.Workload{Journeys: []core.DeclaredJourney{appToDB(100)}, Capacity: map[string]float64{"app_node_rps": 400}}
 
-		resp := core.Simulate(ir, w, nil, syntheticProv())
+		resp := openservices.Simulate(ir, w, nil, syntheticProv())
 		if resp.Capacity.State != core.AssessmentStateAssessed || resp.Capacity.Value != 400.0 {
 			t.Errorf("%s: surviving capacity = %+v, want an assessed 400", tier, resp.Capacity)
 		}
@@ -46,7 +47,7 @@ func TestAppNodeRPS_DrivesBothSurvivingCapacityAndUtilisation(t *testing.T) {
 // The app-tier key says nothing about a database.
 func TestAppNodeRPS_NeverStandsInForAnotherTier(t *testing.T) {
 	w := core.Workload{Journeys: []core.DeclaredJourney{appToDB(100)}, Capacity: map[string]float64{"app_node_rps": 400}}
-	db := loadsByID(core.ComputeComponentLoad(buildFlowTestIR(true, true), w, nil))["db"]
+	db := loadsByID(openservices.ComputeComponentLoad(buildFlowTestIR(true, true), w, nil))["db"]
 	if db.Utilization != nil || !strings.Contains(db.NotAssessableReason, "managed_database_rps") {
 		t.Fatalf("db = %+v, want no utilisation and a reason naming managed_database_rps", db)
 	}
@@ -65,11 +66,11 @@ func TestCapacityResolutionOrder(t *testing.T) {
 	}
 	for _, c := range cases {
 		c.w.Journeys = []core.DeclaredJourney{appToDB(100)}
-		app := loadsByID(core.ComputeComponentLoad(ir, c.w, nil))["app"]
+		app := loadsByID(openservices.ComputeComponentLoad(ir, c.w, nil))["app"]
 		if app.Capacity == nil || *app.Capacity != c.want {
 			t.Errorf("%s: capacity = %v, want %v", c.name, app.Capacity, c.want)
 		}
-		if got := core.Simulate(ir, c.w, nil, syntheticProv()).Capacity.Value; got != c.want {
+		if got := openservices.Simulate(ir, c.w, nil, syntheticProv()).Capacity.Value; got != c.want {
 			t.Errorf("%s: surviving capacity = %v, want the same %v", c.name, got, c.want)
 		}
 	}
@@ -94,7 +95,7 @@ func TestTwoDatabases_CanHaveDifferentCapacities(t *testing.T) {
 		Capacity:        map[string]float64{"compute_rps": 1000, "managed_database_rps": 500},
 		NodeCapacityRPS: map[string]float64{"db2": 80},
 	}
-	loads := loadsByID(core.ComputeComponentLoad(twoDatabaseIR(), w, nil))
+	loads := loadsByID(openservices.ComputeComponentLoad(twoDatabaseIR(), w, nil))
 	if u := loads["db"].Utilization; u == nil || *u != 0.2 {
 		t.Errorf("db utilisation = %v, want 0.2 (100 of the type's 500)", u)
 	}
@@ -104,7 +105,7 @@ func TestTwoDatabases_CanHaveDifferentCapacities(t *testing.T) {
 
 	// The latency estimate names the value each one was computed from.
 	names := map[string]float64{}
-	for _, jl := range core.ComputeDegradedLatency(twoDatabaseIR(), w, nil, syntheticProv()) {
+	for _, jl := range openservices.ComputeDegradedLatency(twoDatabaseIR(), w, nil, syntheticProv()) {
 		est, ok := jl.Result.Value.(core.JourneyLatencyEstimate)
 		if !ok {
 			t.Fatalf("latency of %s = %+v, want an estimate", jl.JourneyID, jl.Result)
@@ -125,7 +126,7 @@ func TestServiceTimeSCV_StillAppliesToAComponentWithItsOwnCapacity(t *testing.T)
 		NodeCapacityRPS: map[string]float64{"db": 100},
 		ServiceTimeSCV:  map[string]float64{"managed_database_rps": 0, "app_node_rps": 0.5},
 	}
-	est := core.ComputeDegradedLatency(buildFlowTestIR(true, true), w, nil, syntheticProv())[0].Result.Value.(core.JourneyLatencyEstimate)
+	est := openservices.ComputeDegradedLatency(buildFlowTestIR(true, true), w, nil, syntheticProv())[0].Result.Value.(core.JourneyLatencyEstimate)
 	for _, c := range est.Components {
 		if !c.SCVDeclared {
 			t.Errorf("%s: SCVDeclared = false, want the declared variation used", c.NodeID)
@@ -144,12 +145,12 @@ func TestReadiness_AcceptsTheSameCapacityAsLoad(t *testing.T) {
 func TestSurvivingCapacity_SomeAppNodesUndeclared_NamesThem(t *testing.T) {
 	ir := &core.IR{Nodes: []core.Node{syntheticNode("web-a", core.NodeTypeCompute), syntheticNode("web-b", core.NodeTypeCompute)}}
 	w := core.Workload{NodeCapacityRPS: map[string]float64{"web-a": 100}}
-	got := core.Simulate(ir, w, nil, syntheticProv()).Capacity
+	got := openservices.Simulate(ir, w, nil, syntheticProv()).Capacity
 	if got.State != core.AssessmentStateNotAssessable || !strings.Contains(got.Reason, "web-b") || strings.Contains(got.Reason, "web-a") {
 		t.Fatalf("capacity = %+v, want not assessable naming only web-b", got)
 	}
 	// With web-b gone, everything that survives has a declared value.
-	got = core.Simulate(ir, w, []core.Fault{{Type: "node_loss", Target: "web-b"}}, syntheticProv()).Capacity
+	got = openservices.Simulate(ir, w, []core.Fault{{Type: "node_loss", Target: "web-b"}}, syntheticProv()).Capacity
 	if got.Value != 100.0 {
 		t.Fatalf("capacity after losing web-b = %+v, want 100", got)
 	}
@@ -157,7 +158,7 @@ func TestSurvivingCapacity_SomeAppNodesUndeclared_NamesThem(t *testing.T) {
 
 func TestSurvivingCapacity_NothingDeclared_KeepsTheKnownReason(t *testing.T) {
 	ir := &core.IR{Nodes: []core.Node{syntheticNode("web-a", core.NodeTypeCompute)}}
-	got := core.Simulate(ir, core.Workload{Capacity: map[string]float64{"managed_database_rps": 10}}, nil, syntheticProv()).Capacity
+	got := openservices.Simulate(ir, core.Workload{Capacity: map[string]float64{"managed_database_rps": 10}}, nil, syntheticProv()).Capacity
 	if got.State != core.AssessmentStateNotAssessable || !strings.HasPrefix(got.Reason, `capacity_unknown: "app_node_rps"`) {
 		t.Fatalf("capacity = %+v, want capacity_unknown", got)
 	}
@@ -168,7 +169,7 @@ func TestStoredZeroCapacity_IsUnknownAndStaysEncodable(t *testing.T) {
 	ir := buildFlowTestIR(true, true)
 	for _, bad := range []float64{0, -5} {
 		w := core.Workload{Journeys: []core.DeclaredJourney{appToDB(100)}, Capacity: map[string]float64{"app_node_rps": bad, "managed_database_rps": bad}}
-		resp := core.Simulate(ir, w, nil, syntheticProv())
+		resp := openservices.Simulate(ir, w, nil, syntheticProv())
 		for _, l := range resp.Load {
 			if l.Utilization != nil || l.Capacity != nil || !strings.Contains(l.NotAssessableReason, "greater than 0") {
 				t.Errorf("capacity %v: %+v, want unknown with the reason", bad, l)
@@ -186,7 +187,7 @@ func TestStoredZeroCapacity_IsUnknownAndStaysEncodable(t *testing.T) {
 func TestLoad_ListsUnknownCapacityAfterAssessed_NeverNull(t *testing.T) {
 	ir := buildFlowTestIR(true, true)
 	w := core.Workload{Journeys: []core.DeclaredJourney{appToDB(800)}, Capacity: map[string]float64{"managed_database_rps": 1000}}
-	load := core.Simulate(ir, w, nil, syntheticProv()).Load
+	load := openservices.Simulate(ir, w, nil, syntheticProv()).Load
 	if len(load) != 2 || load[0].NodeID != "db" || load[1].NodeID != "app" {
 		t.Fatalf("load = %+v, want db (assessed) then app (unknown)", load)
 	}
@@ -212,7 +213,7 @@ func TestLoad_TrafficThatCouldNotBeFollowed_NeverReadsAsWithinCapacity(t *testin
 		Journeys: []core.DeclaredJourney{appToDB(100), stopped},
 		Capacity: map[string]float64{"compute_rps": 5000, "managed_database_rps": 500},
 	}
-	loads := loadsByID(core.ComputeComponentLoad(flowTestIRWithUncheckedNode(), w, nil))
+	loads := loadsByID(openservices.ComputeComponentLoad(flowTestIRWithUncheckedNode(), w, nil))
 	db := loads["db"]
 	if db.Utilization != nil || db.Capacity == nil || db.OfferedRPS != 100 {
 		t.Fatalf("db = %+v, want at least 100 arriving, a known capacity and no utilisation", db)
@@ -229,7 +230,7 @@ func TestLoad_TrafficThatCouldNotBeFollowed_NeverReadsAsWithinCapacity(t *testin
 
 	// Already over capacity from confirmed traffic alone: unknown extra traffic cannot fix that.
 	w.Capacity["managed_database_rps"] = 50
-	if db := loadsByID(core.ComputeComponentLoad(flowTestIRWithUncheckedNode(), w, nil))["db"]; db.Utilization == nil || *db.Utilization != 2 {
+	if db := loadsByID(openservices.ComputeComponentLoad(flowTestIRWithUncheckedNode(), w, nil))["db"]; db.Utilization == nil || *db.Utilization != 2 {
 		t.Errorf("db = %+v, want 200%% from the confirmed 100 alone", db)
 	}
 }
@@ -241,7 +242,7 @@ func TestLoad_BlockedTrafficIsNotUncertain(t *testing.T) {
 		Journeys: []core.DeclaredJourney{appToDB(100), blocked},
 		Capacity: map[string]float64{"compute_rps": 5000, "managed_database_rps": 500},
 	}
-	if db := loadsByID(core.ComputeComponentLoad(buildFlowTestIR(true, true), w, nil))["db"]; db.Utilization == nil || *db.Utilization != 0.2 {
+	if db := loadsByID(openservices.ComputeComponentLoad(buildFlowTestIR(true, true), w, nil))["db"]; db.Utilization == nil || *db.Utilization != 0.2 {
 		t.Fatalf("db = %+v, want 0.2: a refused request adds no load", db)
 	}
 }
@@ -251,7 +252,7 @@ func TestLoad_UncheckedParallelMember_LeavesTheSplitUnknown(t *testing.T) {
 	j := appToDB(300)
 	j.Path = []string{"app", "db|unchecked"}
 	w := core.Workload{Journeys: []core.DeclaredJourney{j}, Capacity: map[string]float64{"compute_rps": 1000, "managed_database_rps": 200}}
-	db := loadsByID(core.ComputeComponentLoad(flowTestIRWithUncheckedNode(), w, nil))["db"]
+	db := loadsByID(openservices.ComputeComponentLoad(flowTestIRWithUncheckedNode(), w, nil))["db"]
 	if db.Utilization != nil || db.OfferedRPS != 150 {
 		t.Fatalf("db = %+v, want at least 150 (an even split) and no utilisation: it could be 150 or 300 of 200", db)
 	}
@@ -266,13 +267,13 @@ func TestLoad_ARefusedParallelMemberTakesNoShare(t *testing.T) {
 		core.Edge{ID: "refused-sg", Type: core.EdgeTypeDependsOn, From: "refused", To: "sgApp", Resolution: core.ResolutionKnown, Provenance: prov})
 	j := appToDB(300)
 	j.Path = []string{"app", "db|refused|unchecked"}
-	for _, h := range core.ComputeJourneyFlow(ir, j, nil).Hops {
+	for _, h := range openservices.ComputeJourneyFlow(ir, j, nil).Hops {
 		if h.To == "refused" && (h.Allowed || h.NotAssessable) {
 			t.Fatalf("setup: %+v, want a refused hop", h)
 		}
 	}
 	w := core.Workload{Journeys: []core.DeclaredJourney{j}, Capacity: map[string]float64{"compute_rps": 1000, "managed_database_rps": 120}}
-	db := loadsByID(core.ComputeComponentLoad(ir, w, nil))["db"]
+	db := loadsByID(openservices.ComputeComponentLoad(ir, w, nil))["db"]
 	if db.OfferedRPS != 150 || db.Utilization == nil || *db.Utilization != 1.25 {
 		t.Fatalf("db = %+v, want at least 150 of 120: the split is between two members at most", db)
 	}
@@ -283,7 +284,7 @@ func TestLoad_ADeletedParallelMemberTakesNoShare(t *testing.T) {
 	j := appToDB(150)
 	j.Path = []string{"app|deleted", "db"}
 	w := core.Workload{Journeys: []core.DeclaredJourney{j}, Capacity: map[string]float64{"app_node_rps": 100, "managed_database_rps": 1000}}
-	app := loadsByID(core.ComputeComponentLoad(buildFlowTestIR(true, true), w, nil))["app"]
+	app := loadsByID(openservices.ComputeComponentLoad(buildFlowTestIR(true, true), w, nil))["app"]
 	if app.OfferedRPS != 150 || app.Utilization == nil || *app.Utilization != 1.5 || app.LoadDivisionNote != "" {
 		t.Fatalf("app = %+v, want all 150 of 100", app)
 	}
@@ -296,11 +297,11 @@ func TestLoad_FallbackTrafficLeavesItsPathUnknown(t *testing.T) {
 	rerouted.Fallback = &core.JourneyFallback{Description: "use the other database", Path: []string{"app", "db"}}
 	w := core.Workload{Journeys: []core.DeclaredJourney{appToDB(100), rerouted}, Capacity: map[string]float64{"compute_rps": 5000, "managed_database_rps": 1000}}
 
-	healthy := loadsByID(core.ComputeComponentLoad(twoDatabaseIR(), w, nil))["db"]
+	healthy := loadsByID(openservices.ComputeComponentLoad(twoDatabaseIR(), w, nil))["db"]
 	if healthy.Utilization == nil || *healthy.Utilization != 0.1 {
 		t.Errorf("no fault: db = %+v, want 0.1: the fallback is not in use", healthy)
 	}
-	loads := loadsByID(core.ComputeComponentLoad(twoDatabaseIR(), w, map[string]bool{"db2": true}))
+	loads := loadsByID(openservices.ComputeComponentLoad(twoDatabaseIR(), w, map[string]bool{"db2": true}))
 	if db := loads["db"]; db.Utilization != nil || db.OfferedRPS != 100 || !strings.Contains(db.NotAssessableReason, "rerouted") {
 		t.Errorf("db2 lost: db = %+v, want at least 100 arriving and no utilisation", db)
 	}
@@ -312,12 +313,12 @@ func TestLoad_FallbackTrafficLeavesItsPathUnknown(t *testing.T) {
 func TestSurvivingCapacity_NoAppTierInTheDesign_IsNotZero(t *testing.T) {
 	w := core.Workload{Capacity: map[string]float64{"app_node_rps": 100}}
 	ir := &core.IR{Nodes: []core.Node{syntheticNode("db", core.NodeTypeManagedDatabase)}}
-	if got := core.Simulate(ir, w, nil, syntheticProv()).Capacity; got.State != core.AssessmentStateNotAssessable {
+	if got := openservices.Simulate(ir, w, nil, syntheticProv()).Capacity; got.State != core.AssessmentStateNotAssessable {
 		t.Errorf("capacity = %+v, want not assessable: there is no compute or container component", got)
 	}
 	// Losing the only one there is really does leave nothing.
 	ir.Nodes = append(ir.Nodes, syntheticNode("web", core.NodeTypeCompute))
-	if got := core.Simulate(ir, w, []core.Fault{{Type: "node_loss", Target: "web"}}, syntheticProv()).Capacity; got.Value != 0.0 {
+	if got := openservices.Simulate(ir, w, []core.Fault{{Type: "node_loss", Target: "web"}}, syntheticProv()).Capacity; got.Value != 0.0 {
 		t.Errorf("capacity after losing web = %+v, want 0", got)
 	}
 }

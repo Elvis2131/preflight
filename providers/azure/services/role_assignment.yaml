@@ -1,0 +1,35 @@
+# A role assignment in Azure RBAC: it says who may do what to which resource. It is a permission, not a program, so an
+# arrow to or from it carries no data. The one thing it leaves behind is a log entry each time it changes.
+id: azurerm_role_assignment
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://learn.microsoft.com/en-us/azure/role-based-access-control/overview
+      quote: A role assignment is the process of attaching a role definition to a user, group, service principal, or managed identity at a particular scope for the purpose of granting access.
+      checked: 2026-12-25
+
+administration_only: true
+
+# The directory gives it the role identity, so an arrow to it is never judged as traffic. Listing the management API
+# here would change no answer.
+accepts: []
+
+connections:
+  - mechanism: activity_log
+    summary: The Azure activity log records each time a role is given or taken away, and a copy can be kept.
+    to: ["group:diagnostic_destinations"]
+    covers_ends_because: The second page says the activity log can go to a Log Analytics workspace, Event Hubs or a storage account, each under its own heading.
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a diagnostic setting for the subscription's activity log. Without it Azure keeps the entries for 90 days.
+      - It holds changes to permissions, not each time somebody uses one.
+    sources:
+      - url: https://learn.microsoft.com/en-us/azure/role-based-access-control/change-history-report
+        quote: Anytime someone makes changes to role assignments or role definitions within your subscriptions, the changes get logged in Azure Activity Log.
+        checked: 2026-12-25
+      - url: https://learn.microsoft.com/en-us/azure/azure-monitor/fundamentals/activity-log
+        quote: Create a diagnostic setting to send activity log entries to other destinations for extra retention time and functionality.
+        checked: 2026-12-25

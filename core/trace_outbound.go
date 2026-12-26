@@ -15,51 +15,41 @@
 package core
 
 import (
-	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 )
 
 // BuildOutboundTrace traces sourceID -> the internet on protocol/port.
-func BuildOutboundTrace(ir *IR, sourceID, protocol string, port int) Trace {
-	prov := NewProvenance(KindDerived, fmt.Sprintf("core/trace_outbound:%s->internet:%s/%d", sourceID, protocol, port))
-	trace := Trace{Source: sourceID, Destination: JourneyInternetSentinel, Protocol: protocol, Port: port}
-	steps := stepList{prov: prov}
-	done := func() Trace {
-		trace.Steps = steps.steps
-		return finalizeOutbound(trace)
-	}
+func BuildOutboundTrace(ir *IR, cat ServiceCatalogue, sourceID, protocol string, port int) Trace {
+	return CheckHop(ir, cat, Hop{From: sourceID, To: JourneyInternetSentinel, Protocol: protocol, Port: port})
+}
 
-	src, ok := findNode(ir, sourceID)
-	if !ok {
-		steps.add("resolve_source", sourceID, "find the source in the design", TraceNotAssessable, notInDesign(sourceID), "")
-		return done()
+// outboundNetwork runs the network checks of a connection caller opens to the internet.
+func outboundNetwork(l *stepList, ir *IR, caller Node, protocol string, port int) {
+	const capability = "check whether this service supports request simulation"
+	if !requestSimulationCapable(caller) {
+		l.add("capability_check", caller.ID, capability, TraceNotAssessable, trafficNotModelled(caller.ID), "")
+		return
 	}
-	steps.add("resolve_source", sourceID, "find the source in the design", TraceAllow, "the source is in the design", "")
+	l.add("capability_check", caller.ID, capability, TraceAllow, "traffic to and from this service is modelled", "")
 
-	if !requestSimulationCapable(src) {
-		steps.add("capability_check", sourceID, "check whether this service supports request simulation", TraceNotAssessable, trafficNotModelled(sourceID), "")
-		return done()
-	}
-	steps.add("capability_check", sourceID, "check whether this service supports request simulation", TraceAllow, "traffic to and from this service is modelled", "")
-
-	subnets, unknown := trafficSubnets(ir, sourceID)
+	subnets, unknown := trafficSubnets(ir, caller.ID)
 	if unknown != "" {
-		steps.add("route_selection", sourceID, "find the subnets the source uses", TraceNotAssessable, unknown, "")
-		return done()
+		l.add("route_selection", caller.ID, "find the subnets the source uses", TraceNotAssessable, unknown, "")
+		return
 	}
-	srcSG := SecurityGroupProfile(ir.Nodes, ir.Edges, sourceID)
+	srcSG := SecurityGroupProfile(ir.Nodes, ir.Edges, caller.ID)
 	var placements []hopPlacement
 	for _, s := range subnets {
-		placements = append(placements, hopPlacement{source: s, steps: outboundSteps(ir, sourceID, s, srcSG, protocol, port, prov)})
+		placements = append(placements, hopPlacement{source: s, steps: outboundSteps(ir, caller.ID, s, srcSG, protocol, port, l.prov)})
 	}
-	steps.steps = append(steps.steps, agreeOnPlacements(placements, sourceID, "")...)
-	if steps.stopped() {
-		return done()
+	l.steps = append(l.steps, agreeOnPlacements(placements, caller.ID, "")...)
+	if l.stopped() {
+		return
 	}
-	steps.add("internet_boundary", JourneyInternetSentinel, "the request leaves the design at the internet boundary", TraceAllow,
+	l.add("internet_boundary", JourneyInternetSentinel, "the request leaves the design at the internet boundary", TraceAllow,
 		"the far side is outside the design; its own network behaviour is not modelled and nothing is claimed about it", "")
-	return done()
 }
 
 // outboundSteps checks the way out for a source running in subnetID, up to the first step that stops it.
@@ -83,6 +73,8 @@ func outboundSteps(ir *IR, sourceID, subnetID string, srcSG SGProfile, protocol 
 		decision := TraceDeny
 		if unmodelled != nil {
 			decision, reason = TraceNotAssessable, unmodelled.mayCover(tableID, "traffic to the internet")
+		} else if other := unfollowedRoutes(ir, tableID, "this traffic"); other != "" {
+			decision, reason = TraceNotAssessable, reason+". But "+other
 		}
 		l.add("route_selection", subnetID, routeOperation, decision, reason, "")
 		return l.steps
@@ -96,6 +88,9 @@ func outboundSteps(ir *IR, sourceID, subnetID string, srcSG SGProfile, protocol 
 			l.add("route_selection", subnetID, routeOperation, decision, why, internetGatewayRule)
 			return l.steps
 		}
+	} else if decision, why, rule := natLeadsOut(ir, gatewayID, subnetID); decision != TraceAllow {
+		l.add("route_selection", subnetID, routeOperation, decision, why, rule)
+		return l.steps
 	}
 	l.add("route_selection", subnetID, routeOperation, TraceAllow, reason, "")
 
@@ -107,6 +102,9 @@ func outboundSteps(ir *IR, sourceID, subnetID string, srcSG SGProfile, protocol 
 		if pa.Assumed {
 			pubProv = NewProvenance(KindAssumed, "core/trace_outbound:"+subnetID+":map_public_ip_on_launch-default").WithReason(pa.Reason)
 		}
+		if other := unfollowedRoutes(ir, tableID, "this traffic"); pa.Decision == TraceDeny && other != "" {
+			pa.Decision, pa.Reason = TraceNotAssessable, pa.Reason+". But "+other
+		}
 		l.addAs(pubProv, "public_address", sourceID,
 			"check the source holds a public IPv4 address (an internet gateway only carries IPv4 traffic for one)", pa.Decision, pa.Reason, pa.Rule)
 		if l.stopped() {
@@ -114,11 +112,63 @@ func outboundSteps(ir *IR, sourceID, subnetID string, srcSG SGProfile, protocol 
 		}
 	}
 
+	leaveSubnet(&l, ir, sourceID, subnetID, srcSG, protocol, port)
+	if targetKind == "nat_gateway" && !l.stopped() {
+		crossNATSubnets(&l, ir, gatewayID, subnetID, protocol, port)
+	}
+	return l.steps
+}
+
+const natACLRule = "VPC User Guide, Troubleshoot NAT gateways: \"Ensure that the network ACLs that are associated with the private subnet and public subnets do not have rules that block inbound or outbound internet traffic.\""
+
+// crossNATSubnets checks the network ACL of the subnet a NAT gateway is in, which the traffic crosses four times: in
+// from the caller's subnet, out to the internet, and the answer back over both. "NAT gateways use ports 1024-65535"
+// (VPC User Guide, NAT gateway basics, fetched 2026-12-25), the range the return checks use.
+func crossNATSubnets(l *stepList, ir *IR, gatewayID, callerSubnet, protocol string, port int) {
+	const step, operation = "nacl_nat_subnet", "evaluate the network ACL of the NAT gateway's own subnet, in and out"
+	subnets, _ := placedSubnets(ir, gatewayID) // natLeadsOut has read it
+	for _, s := range subnets {
+		acl, ok := ResolveSubnetNACL(ir.Nodes, ir.Edges, s)
+		if !ok {
+			l.add(step, s, operation, TraceNotAssessable, "the network ACL of "+s+", where "+gatewayID+" is, is not known", natACLRule)
+			return
+		}
+		assumed := ""
+		if acl.Source == NACLAssumedDefault {
+			assumed = "; " + NACLAssumedDefaultReason
+		}
+		var refused []NACLDecision
+		check := func(ds ...NACLDecision) {
+			for _, d := range ds {
+				if !d.Allowed && d.NACLID != "" { // a return leg is only filled in when the way there is open
+					refused = append(refused, d)
+				}
+			}
+		}
+		if s != callerSubnet {
+			_, _, in, back := EvaluateNACLPath(callerSubnet, s, openACL, acl.Profile, addressOf(ir, callerSubnet), addressOf(ir, s), protocol, port, 0, 0)
+			check(in[1], back[0])
+		}
+		_, _, out, answer := EvaluateNACLPath(s, "internet", acl.Profile, openACL, addressOf(ir, s), "0.0.0.0/0", protocol, port, 0, 0)
+		check(out[0], answer[1])
+		if len(refused) > 0 {
+			// One certain refusal decides, whatever else is not known.
+			d := refused[max(0, slices.IndexFunc(refused, func(d NACLDecision) bool { return !d.NotAssessable }))]
+			l.add(step, acl.Profile.NACLID, operation, naclStepDecision(d), "in "+s+", where "+gatewayID+" is: "+d.Reason+assumed, natACLRule)
+			return
+		}
+		l.add(step, acl.Profile.NACLID, operation, TraceAllow, "the network ACL of "+s+", where "+gatewayID+" is, lets the request and its answer through"+assumed, natACLRule)
+	}
+}
+
+// leaveSubnet checks what every request to an address outside the design's subnets crosses on the way out: the network
+// ACL of the subnet it leaves, and the source's security groups. It stops at the first that does not let it through.
+func leaveSubnet(l *stepList, ir *IR, sourceID, subnetID string, srcSG SGProfile, protocol string, port int) {
 	// NACL: the outbound rule on the source subnet, and the stateless return leg.
 	srcRes, hasNACL := ResolveSubnetNACL(ir.Nodes, ir.Edges, subnetID)
 	if !hasNACL {
 		l.add("nacl_check", subnetID, "resolve the associated NACL for the source subnet", TraceNotAssessable, "the network ACL of "+subnetID+" is not known", "")
-		return l.steps
+		return
 	}
 	srcCIDR := addressOf(ir, subnetID)
 	_, naclOK, fwd, ret := EvaluateNACLPath(subnetID, "internet", srcRes.Profile, openACL, srcCIDR, "0.0.0.0/0", protocol, port, 0, 0)
@@ -128,11 +178,11 @@ func outboundSteps(ir *IR, sourceID, subnetID string, srcSG SGProfile, protocol 
 	}
 	l.add("nacl_source_egress", srcRes.Profile.NACLID, "evaluate source subnet's NACL, outbound", naclStepDecision(fwd[0]), fwd[0].Reason+assumedNote, "NACL "+fwd[0].NACLID+" rule "+fwd[0].MatchedRuleNumber)
 	if l.stopped() {
-		return l.steps
+		return
 	}
 	if !naclOK {
-		l.add("nacl_response_path", srcRes.Profile.NACLID, "evaluate the stateless return path (source subnet inbound, ephemeral ports)", naclStepDecision(ret[1]), "return traffic not permitted: "+ret[1].Reason+assumedNote, "")
-		return l.steps
+		l.add("nacl_response_path", srcRes.Profile.NACLID, "evaluate the stateless return path (source subnet inbound, ephemeral ports)", naclStepDecision(ret[1]), returnTraffic(ret[1])+ret[1].Reason+assumedNote, "")
+		return
 	}
 
 	// Security group: outbound rule on the source; a response is allowed back (stateful).
@@ -140,17 +190,24 @@ func outboundSteps(ir *IR, sourceID, subnetID string, srcSG SGProfile, protocol 
 	if len(srcSG.Unresolved) > 0 {
 		l.add("sg_source_egress", sourceID, sgOperation, TraceNotAssessable,
 			"a security group input could not be read, so the rules are incomplete: "+strings.Join(srcSG.Unresolved, "; "), "")
-		return l.steps
+		return
 	}
 	if len(srcSG.SGIDs) == 0 {
 		l.add("sg_source_egress", sourceID, sgOperation, TraceNotAssessable,
 			"no security group is attached to "+sourceID+", so what it may send is not known", "")
-		return l.steps
+		return
 	}
 	openSG := SGProfile{SGIDs: []string{"internet"}, Rules: []SGRule{{Direction: "ingress", Protocol: "-1", CIDRs: []string{"0.0.0.0/0"}}}}
 	_, initD, _ := EvaluateConnection(srcSG, openSG, srcCIDR, "0.0.0.0/0", protocol, port)
 	l.add("sg_source_egress", sourceID, sgOperation, sgStepDecision(initD), sgReasonOrDefault(initD), "SG "+initD.MatchedSG)
-	return l.steps
+}
+
+// returnTraffic opens the reason of a return leg that is not known to be open.
+func returnTraffic(ds ...NACLDecision) string {
+	if slices.ContainsFunc(ds, func(d NACLDecision) bool { return !d.Allowed && !d.NotAssessable }) {
+		return "return traffic not permitted: "
+	}
+	return "whether return traffic gets back is not known: "
 }
 
 // defaultRoute returns the gateway a table's default route leads to, and a route the engine cannot follow
@@ -263,12 +320,4 @@ func attrUnresolved(n Node, attr string) bool {
 		}
 	}
 	return false
-}
-
-func finalizeOutbound(t Trace) Trace {
-	t = finalize(t)
-	if t.Allowed {
-		t.Concise = fmt.Sprintf("Allowed: %s -> internet:%d/%s leaves the design.", t.Source, t.Port, t.Protocol)
-	}
-	return t
 }

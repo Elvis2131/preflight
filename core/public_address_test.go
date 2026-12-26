@@ -13,6 +13,7 @@ import (
 	"preflight/core"
 	"preflight/ingest"
 	awsprovider "preflight/providers/aws"
+	"preflight/tests/openservices"
 )
 
 const igwBundle = `
@@ -116,7 +117,7 @@ func TestOutboundViaInternetGateway_PublicAddress(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			ir := igwIR(t, c.subnet, c.instance, c.extra)
-			tr := core.BuildOutboundTrace(ir, "aws_instance.app", "tcp", 443)
+			tr := openservices.BuildOutboundTrace(ir, "aws_instance.app", "tcp", 443)
 			step := publicAddressStep(t, tr)
 			if step.Decision != c.want {
 				t.Fatalf("public_address = %s (%s), want %s; steps=%+v", step.Decision, step.Reason, c.want, tr.Steps)
@@ -141,11 +142,11 @@ func TestOutboundViaInternetGateway_PublicAddress(t *testing.T) {
 func TestOutboundViaInternetGateway_JourneyFlow(t *testing.T) {
 	j := core.DeclaredJourney{ID: "call-out", Path: []string{"aws_instance.app", "internet"}, Protocol: "tcp", Port: 443}
 
-	open := core.ComputeJourneyFlow(igwIR(t, `map_public_ip_on_launch = true`, ``, ``), j, nil)
+	open := openservices.ComputeJourneyFlow(igwIR(t, `map_public_ip_on_launch = true`, ``, ``), j, nil)
 	if !open.Flows {
 		t.Fatalf("blocked: %s", open.BlockedReason)
 	}
-	closed := core.ComputeJourneyFlow(igwIR(t, ``, ``, ``), j, nil)
+	closed := openservices.ComputeJourneyFlow(igwIR(t, ``, ``, ``), j, nil)
 	if closed.Flows || stoppedStep(closed) != "public_address" {
 		t.Errorf("flows=%v reason=%q, want blocked at public_address", closed.Flows, closed.BlockedReason)
 	}
@@ -153,7 +154,7 @@ func TestOutboundViaInternetGateway_JourneyFlow(t *testing.T) {
 	// Port 22 is not in the SG's egress rules: still blocked at the security group even with a public address.
 	ssh := j
 	ssh.Port = 22
-	if f := core.ComputeJourneyFlow(igwIR(t, `map_public_ip_on_launch = true`, ``, ``), ssh, nil); f.Flows {
+	if f := openservices.ComputeJourneyFlow(igwIR(t, `map_public_ip_on_launch = true`, ``, ``), ssh, nil); f.Flows {
 		t.Error("port 22 flowed with only a 443 egress rule")
 	}
 }
@@ -170,7 +171,7 @@ func TestResolvePublicIPv4_UnmodelledServiceIsNotAssessable(t *testing.T) {
 // Negative control: the NAT route needs no public address on the source, so the golden
 // payment-rail journey (private subnets, NAT) must be unaffected by this check.
 func TestOutboundViaNAT_NeedsNoPublicAddress(t *testing.T) {
-	tr := core.BuildOutboundTrace(realGoldenIR(t), "aws_eks_cluster.payments", "tcp", 443)
+	tr := openservices.BuildOutboundTrace(realGoldenIR(t), "aws_eks_cluster.payments", "tcp", 443)
 	if !tr.Allowed {
 		t.Fatalf("golden NAT path blocked: %s", tr.Concise)
 	}

@@ -70,10 +70,10 @@ func (c configRuleCandidate) key() string {
 // them, removed alone, would break the journey — j is evaluated against ir exactly
 // as ComputeJourneyFlow already would (killed may be nil, same as that function's own
 // parameter), so this reflects whatever fault state the caller has already applied.
-func ComputeConfigurationBlastSurface(ir *IR, j DeclaredJourney, killed map[string]bool) ConfigBlastSurfaceResult {
+func ComputeConfigurationBlastSurface(ir *IR, cat ServiceCatalogue, j DeclaredJourney, killed map[string]bool) ConfigBlastSurfaceResult {
 	result := ConfigBlastSurfaceResult{JourneyID: j.ID}
 
-	baseline := ComputeJourneyFlow(ir, j, killed)
+	baseline := ComputeJourneyFlow(ir, cat, j, killed)
 	if !baseline.Flows {
 		// Nothing to compute a blast surface FOR — the journey is already broken by
 		// something this fault-change search doesn't concern itself with (a killed
@@ -139,7 +139,7 @@ func ComputeConfigurationBlastSurface(ir *IR, j DeclaredJourney, killed map[stri
 		if !ok {
 			continue // structurally shouldn't happen (the rule was just read off this same ir), but never guess
 		}
-		if flow := ComputeJourneyFlow(mutated, j, killed); !flow.Flows {
+		if flow := ComputeJourneyFlow(mutated, cat, j, killed); !flow.Flows {
 			result.BreakingChanges = append(result.BreakingChanges, ConfigBlastSurfaceEntry{
 				SGNodeID: c.sgNodeID, SGRule: c.sgRule, NACLNodeID: c.naclNodeID, NACLRule: c.naclRule, PartOnly: flow.NotAssessable,
 			})

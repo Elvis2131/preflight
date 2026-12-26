@@ -4,7 +4,7 @@
 // another run; the report carries them as their own section; and an unavailable narrative layer is a
 // banner, not an error, with the findings untouched.
 import { writeFileSync } from "node:fs";
-import { open, check, done, mode, loadTemplate, baseline } from "./lib.mjs";
+import { open, check, done, mode, loadTemplate, baseline, drop } from "./lib.mjs";
 
 const control = process.env.STUB_CONTROL;
 if (!control) throw new Error("STUB_CONTROL is not set — run this spec through e2e/run.mjs");
@@ -28,7 +28,9 @@ await page.waitForFunction(() => document.querySelectorAll('[data-testid="narrat
 await page.waitForFunction((n) => document.querySelectorAll('[data-testid="narrative"]').length >= n && !document.querySelector('[data-testid="narratives-streaming"]'), findingRows, { timeout: 30000 });
 const count = await panel.locator('[data-testid="narrative"]').count();
 check("one narrative per finding arrived", count === findingRows, `${count} narratives for ${findingRows} findings`);
-check("each narrative names the evidence it cites and its llm_reasoned provenance", /cites: .+ · provenance: llm_reasoned/.test(await panel.locator('[data-testid="narrative"]').first().innerText()));
+const narrative = panel.locator('[data-testid="narrative"]').first();
+check("each narrative names the evidence it cites and that a language model wrote it", /Based on: .+ · written by a language model/.test(await narrative.innerText()), await narrative.innerText());
+check("its tag and the finding's id are under Details", !/llm_reasoned|finding\./.test(await narrative.innerText()) && /"llm_reasoned"/.test(await narrative.locator("details code").textContent()), await narrative.textContent());
 check("the generate button is gone once complete", (await panel.locator('[data-testid="generate-narratives"]').count()) === 0);
 check("the findings timeline is untouched by narratives", (await page.locator('[data-testid="timeline"] tbody tr').count()) === findingRows);
 
@@ -49,8 +51,9 @@ check("the report has a separate, labelled narratives section", (await section.c
 // An unavailable narrative layer is a banner, not an error, on a version with nothing stored.
 writeFileSync(control, "nokey");
 await mode(page, "design");
-await mode(page, "simulate");
-await baseline(page); // version 2
+await drop(page, "queue/stream", "aws_sqs_queue", 200, 200); // testing the same design again keeps its version
+await baseline(page);
+check("a changed design gets a new version", /latest v2/.test(await page.getByTestId("session-label").innerText()));
 await mode(page, "analyze");
 const panel2 = page.locator('[data-testid="narratives-panel"]');
 await panel2.waitFor();

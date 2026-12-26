@@ -14,6 +14,7 @@ package ingest
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -57,6 +58,9 @@ const (
 	standaloneRouteCIDRAttr = "destination_cidr_block"
 )
 
+// ipv6RouteAttr is the name each shape has for an IPv6 destination.
+var ipv6RouteAttr = map[string]string{inlineRouteCIDRAttr: "ipv6_cidr_block", standaloneRouteCIDRAttr: "destination_ipv6_cidr_block"}
+
 // UnsupportedRoute names one route this codebase cannot yet model as a real edge —
 // PC-111's own acceptance criterion: "unsupported route targets produce not_assessable
 // naming the target," never treated as a blackhole or as success. Exported so
@@ -76,8 +80,9 @@ type UnsupportedRoute struct {
 // gateway_id/nat_gateway_id reference would ALSO produce a second, plain depends_on
 // edge with none of the real route data, double-modeling the same relationship.
 //
-// unmodelled holds, per route table, every readable IPv4 route that produced no usable edge, so core can
-// tell "this table has no such route" from "it has one this project cannot follow".
+// unmodelled holds, per route table, every readable IPv4 route that produced no usable edge, every IPv6 route and every
+// VPN gateway that adds routes by itself, so core can tell "this table has no such route" from "it has one this project
+// cannot follow".
 func buildRouteEdges(parsed []ParsedResource, byKey map[string]ParsedResource, registry providers.Registry) (edges []core.Edge, unsupported []UnsupportedRoute, ownedRefs map[string]bool, producedFor map[string]bool, unmodelled map[string][]map[string]any) {
 	ownedRefs = map[string]bool{}
 	producedFor = map[string]bool{}
@@ -131,16 +136,52 @@ func buildRouteEdges(parsed []ParsedResource, byKey map[string]ParsedResource, r
 			producedFor[r.Key()] = ok
 		}
 	}
+	noteLearnedRoutes(parsed, unmodelled)
 
 	sort.Slice(edges, func(i, j int) bool { return edges[i].ID < edges[j].ID })
 	return edges, unsupported, ownedRefs, producedFor, unmodelled
 }
 
+// noteLearnedRoutes records the tables a VPN gateway adds routes to: "routes representing your Site-to-Site VPN connection
+// automatically appear as propagated routes in your route table" (VPC User Guide, "Route priority", docs.aws.amazon.com/
+// vpc/latest/userguide/route-tables-priority.html, fetched 2026-12-25). A resource whose table cannot be read may
+// concern any of them.
+func noteLearnedRoutes(parsed []ParsedResource, unmodelled map[string][]map[string]any) {
+	var tables, learning []string
+	for _, r := range parsed {
+		switch r.Type {
+		case "aws_route_table", "aws_default_route_table":
+			tables = append(tables, r.Key())
+			gateways, declared := r.Attributes["propagating_vgws"].([]any)
+			if _, stated := r.AttrInfo["propagating_vgws"]; stated && (!declared || len(gateways) > 0) {
+				learning = append(learning, r.Key())
+			}
+		}
+	}
+	for _, r := range parsed {
+		if r.Type != "aws_vpn_gateway_route_propagation" {
+			continue
+		}
+		if table, ok := soleReference(r, "route_table_id"); ok && slices.Contains(tables, table.Key()) {
+			learning = append(learning, table.Key())
+		} else {
+			learning = append(learning, tables...)
+		}
+	}
+	slices.Sort(learning)
+	for _, t := range slices.Compact(learning) {
+		unmodelled[t] = append(unmodelled[t], map[string]any{"target_kind": "vpn_gateway", "learned": true})
+	}
+}
+
 // unmodelledRoute describes a route the edges do not carry: its target is not modelled or lies outside
-// the bundle, or its destination is a prefix list. ok is false for a route the edge already covers, an
-// IPv6-only route, the VPC's own local route, and a destination that could not be read (PC-158 records
-// that on the table itself).
+// the bundle, its destination is a prefix list, or it is an IPv6 route. ok is false for a route the edge already
+// covers, the VPC's own local route, and a destination that could not be read (PC-158 records that on the table itself).
 func unmodelledRoute(attrs map[string]any, info map[string]AttrInfo, cidrAttr string, hasEdge bool) (map[string]any, bool) {
+	if _, ipv6 := info[ipv6RouteAttr[cidrAttr]]; ipv6 && attrs["gateway_id"] != "local" {
+		cidr, _ := attrs[ipv6RouteAttr[cidrAttr]].(string)
+		return map[string]any{"destination_cidr": cidr, "target_kind": routeKind(info), "ipv6": true}, true
+	}
 	cidr, _ := attrs[cidrAttr].(string)
 	if cidr == "" {
 		if _, declared := info[cidrAttr]; declared {

@@ -14,6 +14,7 @@ import (
 	"preflight/ingest"
 	"preflight/providers"
 	azureprovider "preflight/providers/azure"
+	"preflight/tests/openservices"
 )
 
 func mergedRegistry(t *testing.T) providers.Registry {
@@ -80,7 +81,7 @@ func nodeNamed(t *testing.T, r ingest.Result, id string) core.Node {
 func rpoAnswer(t *testing.T, n core.Node) (core.AssessmentState, any, string) {
 	t.Helper()
 	w := core.Workload{Requirements: []core.Requirement{{ID: "rpo_seconds", Value: 0, Priority: core.PriorityHard}}}
-	for _, f := range core.BuildFindings(&core.IR{Nodes: []core.Node{n}}, w) {
+	for _, f := range openservices.BuildFindings(&core.IR{Nodes: []core.Node{n}}, w) {
 		if strings.Contains(f.ID, "rpo-feasibility") {
 			return f.Outcome.State, f.Outcome.Value, f.Outcome.Reason
 		}

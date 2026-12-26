@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"preflight/core"
+	"preflight/tests/openservices"
 )
 
 // localOnlyIR is buildFlowTestIR with subnetB's route table reduced to the local route only (no
@@ -68,7 +69,7 @@ func routeSelectionStep(t *testing.T, tr core.Trace) core.TraceStep {
 }
 
 func TestTrace_LocalOnlyRouteTable_SameVPCIsAllowedAsAnAssumption(t *testing.T) {
-	tr := core.BuildTrace(localOnlyIR("vpc", "vpc"), "app", "db", "", "tcp", 5432)
+	tr := openservices.BuildTrace(localOnlyIR("vpc", "vpc"), "app", "db", "", "tcp", 5432)
 	rs := routeSelectionStep(t, tr)
 	if rs.Decision != core.TraceAllow {
 		t.Fatalf("route_selection = %v (%s), want allow", rs.Decision, rs.Reason)
@@ -82,7 +83,7 @@ func TestTrace_LocalOnlyRouteTable_SameVPCIsAllowedAsAnAssumption(t *testing.T) 
 }
 
 func TestTrace_LocalOnlyRouteTable_DifferentVPCsAreDenied(t *testing.T) {
-	tr := core.BuildTrace(localOnlyIR("vpcA", "vpcB"), "app", "db", "", "tcp", 5432)
+	tr := openservices.BuildTrace(localOnlyIR("vpcA", "vpcB"), "app", "db", "", "tcp", 5432)
 	rs := routeSelectionStep(t, tr)
 	if rs.Decision != core.TraceDeny || tr.Allowed {
 		t.Fatalf("a local route never leaves its VPC, and no other route is declared: got %v allowed=%v", rs.Decision, tr.Allowed)
@@ -90,7 +91,7 @@ func TestTrace_LocalOnlyRouteTable_DifferentVPCsAreDenied(t *testing.T) {
 }
 
 func TestTrace_LocalOnlyRouteTable_UnknownVPCIsNotAssessable(t *testing.T) {
-	tr := core.BuildTrace(localOnlyIR("", ""), "app", "db", "", "tcp", 5432)
+	tr := openservices.BuildTrace(localOnlyIR("", ""), "app", "db", "", "tcp", 5432)
 	if rs := routeSelectionStep(t, tr); rs.Decision != core.TraceNotAssessable || tr.Allowed {
 		t.Fatalf("without a known VPC the local route establishes nothing: got %v allowed=%v", rs.Decision, tr.Allowed)
 	}
@@ -115,7 +116,7 @@ func TestTrace_LocalOnlyRouteTable_UnreadableRouteIsNotAssessable(t *testing.T) 
 			ir.Nodes[i].RawAttributes[core.UnresolvedInputsAttr] = []string{core.AffectsRoutes + ": route[0].gateway_id"}
 		}
 	}
-	tr := core.BuildTrace(ir, "app", "db", "", "tcp", 5432)
+	tr := openservices.BuildTrace(ir, "app", "db", "", "tcp", 5432)
 	if rs := routeSelectionStep(t, tr); rs.Decision != core.TraceNotAssessable || tr.Allowed {
 		t.Fatalf("an unreadable route must stay undecided: got %v allowed=%v", rs.Decision, tr.Allowed)
 	}

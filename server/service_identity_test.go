@@ -1,8 +1,11 @@
 package server_test
 
-// Which service a component is, the settings the design states for it, and why a connection exists are recorded,
-// and nothing more: no finding, journey, trace, simulation, load, cost or report may read them. These tests hold
-// every answer this product gives, for every design in the repository, against the same design without them.
+// Which service a component is, the settings the design states for it, and why a connection exists are read by one
+// thing only: the check that two services can connect. The findings about connections (core.ReviewConnections), drawing
+// and every checked hop (core.CheckHop) ask it. Everything else about a finding, journey, trace, simulation, load, cost
+// or report must not depend on them. So these tests hold every other answer this product gives, for every design in the
+// repository, against the same design without them, with a catalogue in which every service can connect to every other:
+// what is left is what must not change.
 
 import (
 	"encoding/json"
@@ -23,6 +26,7 @@ import (
 	awsprovider "preflight/providers/aws"
 	azureprovider "preflight/providers/azure"
 	"preflight/server"
+	"preflight/tests/openservices"
 )
 
 func allMappings(t *testing.T) providers.Registry {
@@ -99,6 +103,8 @@ func withoutFacts(ir *core.IR) *core.IR {
 	return withFacts(ir, func(core.Node) *core.NodeService { return nil }, func(int) core.ConnectionPurpose { return "" })
 }
 
+var connectionPair = regexp.MustCompile(`connection_check:[^"]*`)
+
 // answers is everything the engine says about a design, each as JSON. traceFrom lists where traces start.
 func answers(t *testing.T, ir *core.IR, w core.Workload, traceFrom []string) map[string]string {
 	t.Helper()
@@ -113,10 +119,11 @@ func answers(t *testing.T, ir *core.IR, w core.Workload, traceFrom []string) map
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		out[name] = string(b)
+		// The connection answer says which pair it is about. That is the one place the service may show.
+		out[name] = connectionPair.ReplaceAllString(string(b), "connection_check")
 	}
 
-	findings := append(core.BuildFindings(ir, w), core.LoadFindingsFor(ir, w)...)
+	findings := append(openservices.BuildFindings(ir, w), openservices.LoadFindingsFor(ir, w)...)
 	cost := core.ComputeCost(ir, table, w.Regions, prov)
 	scorecard := core.BuildScorecard(findings, 1)
 	scorecard.Cost = &cost
@@ -126,12 +133,12 @@ func answers(t *testing.T, ir *core.IR, w core.Workload, traceFrom []string) map
 	add("compliance catalogue", core.BuildCISAWSCatalog(ir, w))
 	add("least privilege", core.IAMLeastPrivilegeFindings(ir))
 	add("subnets", core.DeriveSubnetFacts(ir))
-	add("journeys", core.ComputeAllJourneyFlows(ir, w, nil))
-	add("load", core.ComputeComponentLoad(ir, w, nil))
-	add("latency", core.ComputeDegradedLatency(ir, w, nil, prov))
-	add("usage cost", core.ComputeUsageBasedCost(ir, w, table, nil))
+	add("journeys", openservices.ComputeAllJourneyFlows(ir, w, nil))
+	add("load", openservices.ComputeComponentLoad(ir, w, nil))
+	add("latency", openservices.ComputeDegradedLatency(ir, w, nil, prov))
+	add("usage cost", openservices.ComputeUsageBasedCost(ir, w, table, nil))
 	add("diagram", core.RenderDOT(ir))
-	add("report", core.BuildReport("s", 1, "", ir, w, findings, scorecard, &cost, table, nil))
+	add("report", openservices.BuildReport("s", 1, "", ir, w, findings, scorecard, &cost, table, nil))
 
 	faults := []core.Fault{}
 	for _, r := range w.Regions {
@@ -148,15 +155,16 @@ func answers(t *testing.T, ir *core.IR, w core.Workload, traceFrom []string) map
 		}
 	}
 	for _, f := range faults {
-		add("simulate "+f.Type+" "+f.Target, core.Simulate(ir, w, []core.Fault{f}, prov))
+		add("simulate "+f.Type+" "+f.Target, openservices.Simulate(ir, w, []core.Fault{f}, prov))
 	}
-	add("scenarios", core.EvaluateScenarios(ir, w, []core.SavedScenario{{Name: "two at once", Faults: faults[:2]}}, prov))
+	add("scenarios", openservices.EvaluateScenarios(ir, w, []core.SavedScenario{{Name: "two at once", Faults: faults[:2]}}, prov))
 	for _, from := range traceFrom {
 		for _, to := range ir.Nodes {
-			add("paths "+from+" "+to.ID, core.FindFlowPaths(ir, from, to.ID))
-			add("trace "+from+" "+to.ID, core.BuildTrace(ir, from, to.ID, "", "tcp", 443))
+			paths, more := core.FindFlowPaths(ir, from, to.ID)
+			add("paths "+from+" "+to.ID, []any{paths, more})
+			add("trace "+from+" "+to.ID, openservices.BuildTrace(ir, from, to.ID, "", "tcp", 443))
 		}
-		add("outbound "+from, core.BuildOutboundTrace(ir, from, "tcp", 443))
+		add("outbound "+from, openservices.BuildOutboundTrace(ir, from, "tcp", 443))
 	}
 	return out
 }
@@ -201,7 +209,12 @@ func TestServiceFacts_ChangeNoAnswerOnAnyDesign(t *testing.T) {
 					{Key: "deployment", Value: "serverless", Provenance: prov}, {Key: "engine", Value: "sqlserver-ee", Provenance: prov},
 					{Key: "load_balancer_type", Value: "gateway", Provenance: prov}, {Key: "vpc_attached", Value: "", Provenance: prov},
 				}}
-			}, func(i int) core.ConnectionPurpose { return core.ConnectionPurposes[i%len(core.ConnectionPurposes)] })
+			}, func(i int) core.ConnectionPurpose {
+				if d.ir.Edges[i].Type == core.EdgeTypeReplicatesTo {
+					return core.PurposeReplication // any other purpose contradicts the arrow itself
+				}
+				return core.ConnectionPurposes[i%len(core.ConnectionPurposes)]
+			})
 			sameAnswers(t, "another service, its settings and purposes", want, answers(t, loaded, d.workload, from))
 
 			// The comparison does notice a design that really is different.
@@ -280,7 +293,7 @@ func palette(t *testing.T) []core.CanvasNode {
 			t.Fatalf("read only %d services from %s", len(seen)-before, f.file)
 		}
 	}
-	for _, e := range server.ListServiceCatalog(allMappings(t)) {
+	for _, e := range server.ListServiceCatalog(allMappings(t), core.ServiceCatalogue{}) {
 		add(e.ResourceType, string(e.NodeType))
 	}
 	return out

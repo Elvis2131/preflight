@@ -30,6 +30,7 @@ package core
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -629,6 +630,44 @@ func EvaluateAssumeRole(ir *IR, req IAMAssumeRoleRequest, prov Provenance) IAMEv
 	}
 
 	decision, deciding, reasoning := evaluateStatements(candidates, req.Context, "trust policy allow", "role assumption")
+	return IAMEvaluationResult{Decision: decision, DecidingStatements: deciding, Reasoning: reasoning, Provenance: prov}
+}
+
+// PolicyLetsEverythingThrough recognises a policy that limits nothing: anybody, any action, any resource.
+func PolicyLetsEverythingThrough(policy PolicyDocument) bool {
+	if len(policy.Statements) != 1 {
+		return false
+	}
+	s := policy.Statements[0]
+	return s.Effect == "Allow" && principalApplies(s.Principal, "*") && slices.Contains(s.Action, "*") && slices.Contains(s.Resource, "*") && len(s.Condition) == 0
+}
+
+// EvaluateEndpointPolicy asks a private endpoint's own policy about one permission. A statement that names who may use
+// it, or resources the permission does not name, may or may not be about this call.
+func EvaluateEndpointPolicy(policy PolicyDocument, p JourneyIAMCheck, prov Provenance) IAMEvaluationResult {
+	var candidates []candidateStatement
+	for _, s := range policy.Statements {
+		anywhere := s
+		anywhere.Resource, anywhere.NotResource = nil, nil
+		if !actionResourceApplies(anywhere, p.Action, "") {
+			continue
+		}
+		c := candidateStatement{policyID: policy.ID, stmt: s}
+		namesResources := len(s.NotResource) > 0 || (len(s.Resource) > 0 && !slices.Contains(s.Resource, "*"))
+		applies, uncertain := actionResourceTri(s, p.Action, p.ResourceARN, "")
+		switch {
+		case namesResources && p.ResourceARN == "":
+			c.uncertain = "it names the resources it is about, and the permission does not say which one is called"
+		case uncertain != "":
+			c.uncertain = uncertain
+		case !applies && p.ResourceARN != "":
+			continue
+		case !principalApplies(s.Principal, "*"):
+			c.uncertain = "it names who it is about, which is not compared with the caller"
+		}
+		candidates = append(candidates, c)
+	}
+	decision, deciding, reasoning := evaluateStatements(candidates, nil, "endpoint policy allow", "action")
 	return IAMEvaluationResult{Decision: decision, DecidingStatements: deciding, Reasoning: reasoning, Provenance: prov}
 }
 

@@ -5,7 +5,8 @@
 // field name, cross-checked against server/history.go's AssessResponse and
 // core/scorecard.go's Scorecard/ScorecardEntry/DeltaEntry, not guessed.
 
-import { ASSESSD_BASE_URL } from "../api";
+import { ASSESSD_BASE_URL, type RiskAcceptance } from "../api";
+import type { NamedFinding } from "../findingWords";
 
 export interface Provenance {
   kind: string;
@@ -15,8 +16,9 @@ export interface Provenance {
 
 export interface ScorecardEntry {
   finding_id: string;
-  status: string;
+  status: string; // "accepted" is a warning a person accepted, never a pass
   provenance: Provenance;
+  accepted?: RiskAcceptance;
 }
 
 export interface Scorecard {
@@ -46,7 +48,7 @@ export interface DeltaEntry {
 export interface AssessResponse {
   session_id: string;
   version_number: number;
-  findings: unknown[];
+  findings: NamedFinding[];
   scorecard: Scorecard;
   assurance_delta?: DeltaEntry[];
   graph: string | null;

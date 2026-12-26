@@ -153,3 +153,30 @@ func TestComputeDelta_Deterministic(t *testing.T) {
 		}
 	}
 }
+
+// A connection with no documented way sits between a documented "no" and a partly met requirement.
+func TestComputeDelta_NoDocumentedPathIsRanked(t *testing.T) {
+	const amber = StatusNoDocumentedPath
+	for _, c := range []struct {
+		old, new string
+		want     DeltaKind
+	}{
+		{"satisfied", amber, DeltaRegression},
+		{amber, "satisfied", DeltaImprovement},
+		{"unsatisfied", amber, DeltaImprovement},
+		{amber, "unsatisfied", DeltaRegression},
+		{amber, "partial", DeltaImprovement},
+		{"partial", amber, DeltaRegression},
+		{amber, amber, DeltaUnchanged},
+		{"not_assessable", amber, DeltaNewRisk},
+		{amber, "not_assessable", DeltaNotAssessable},
+	} {
+		got := findEntry(t, ComputeDelta(map[string]string{"c": c.old}, map[string]string{"c": c.new}), "c")
+		if got.Kind != c.want {
+			t.Errorf("%s -> %s: %s, want %s", c.old, c.new, got.Kind, c.want)
+		}
+	}
+	if got := findEntry(t, ComputeDelta(nil, map[string]string{"c": amber}), "c"); got.Kind != DeltaNewRisk {
+		t.Errorf("a new warning reads %s, want new_risk", got.Kind)
+	}
+}

@@ -240,6 +240,7 @@
   url: https://docs.aws.amazon.com/efs/latest/ug/whatisefs.html
   why: Programs there mount the file system and write files.
 - from: aws_lambda_function
+  with: {vpc_attached: "true"}
   to: aws_service:elastic-file-system
   want: possible
   url: https://docs.aws.amazon.com/efs/latest/ug/whatisefs.html
@@ -935,6 +936,7 @@
   why: Batch results are written to a bucket.
 - from: aws_service:bedrock
   to: aws_opensearch_domain
+  to_with: {vpc_attached: "false"}
   want: possible
   url: https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-setup.html
   why: A knowledge base keeps its index in OpenSearch.

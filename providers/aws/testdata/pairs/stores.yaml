@@ -349,6 +349,7 @@
   url: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Redis-Global-Datastore.html
   why: Global datastore is for node-based clusters, and online migration does not copy between two caches.
 - from: aws_lambda_function
+  with: {vpc_attached: "true"}
   to: aws_elasticache_replication_group
   to_with: {deployment: node_based}
   want: possible
@@ -582,6 +583,7 @@
   url: https://docs.aws.amazon.com/memorydb/latest/devguide/monitoring-overview.html
   why: ElastiCache can deliver its logs to Firehose. No MemoryDB page has that.
 - from: aws_lambda_function
+  with: {vpc_attached: "true"}
   to: aws_memorydb_cluster
   want: possible
   url: https://docs.aws.amazon.com/memorydb/latest/devguide/LambdaMemoryDB.html
@@ -963,7 +965,9 @@
   url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/direct-query-prometheus-overview.html
   why: Metrics can be queried in place.
 - from: aws_lambda_function
+  with: {vpc_attached: "false"}
   to: aws_opensearch_domain
+  to_with: {vpc_attached: "false"}
   want: possible
   url: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/integrations-s3-lambda.html
   why: Function code writes to the domain.
@@ -1115,7 +1119,7 @@
   why: The same tool sets up an import job for the other direction.
 - from: aws_keyspaces_table
   to: aws_lambda_function
-  purpose: event
+  purpose: log_or_export
   want: possible
   url: https://docs.aws.amazon.com/keyspaces/latest/devguide/cdc.html
   why: Code you write can read the change stream. Lambda has no trigger for it, which the condition says.

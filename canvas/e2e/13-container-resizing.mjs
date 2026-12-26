@@ -1,12 +1,12 @@
-import { open, check, done, loadTemplate, mode, select, baseline, flowOf, fit } from "./lib.mjs";
+import { open, check, done, loadTemplate, mode, select, baseline, flowOf, fit, tool } from "./lib.mjs";
 
 const { page, close } = await open();
 await loadTemplate(page, "three-tier-vpc");
 
 const document = async () => {
-  await page.getByTestId("canvas-json-toggle").click();
+  await tool(page, "canvas-json-toggle");
   const doc = JSON.parse(await page.locator("pre").innerText());
-  await page.getByTestId("canvas-json-toggle").click();
+  await tool(page, "canvas-json-toggle");
   return doc;
 };
 const node = (id) => page.locator(`.react-flow__node[data-id="${id}"]`);
@@ -62,6 +62,6 @@ for (const id of [subnetID, vpcID]) {
 }
 await mode(page, "simulate");
 await baseline(page);
-check("the configured template still simulates without an expanded graph view", await flowOf(page, "web") === "Flows end-to-end" && await flowOf(page, "api") === "Flows end-to-end" && await flowOf(page, "data") === "Flows end-to-end");
+check("the configured template still simulates without an expanded graph view", await flowOf(page, "web") === "Works" && await flowOf(page, "api") === "Works" && await flowOf(page, "data") === "Works");
 await close();
 done("13-container-resizing");
