@@ -337,12 +337,13 @@ func (l *Lab) failSaying(code, resource, detail, output string, err error) error
 // ElastiCache, Lambda) are metadata-only; mounting the socket is a security decision
 // that would change those probe results, and is not made implicitly.
 //
-// So Floci is told that it has none for the two services that ask Docker for every VPC, instance and database. Each
-// question waits 30 seconds for an answer (DockerClientProducer.newHttpClient, Floci 2.2.0) and is asked again, and the
-// VPC, which nearly everything else waits for, took a minute and a half. What is stored and answered is the same.
+// So Floci is told that it has none for the services that ask Docker while it starts (ECS) and for every VPC, instance and
+// database. A question that fails is asked six times with growing pauses, 15.5 seconds in all (RetryingDockerHttpClient,
+// Floci 2.2.0). The start asked once and a VPC five times, and nearly everything else waits for the VPC. What is stored and
+// answered is the same.
 func FlociRunArgs(name string, port int, image string) []string {
 	return []string{"run", "-d", "--name", name, "-p", "127.0.0.1:" + strconv.Itoa(port) + ":4566",
-		"-e", "FLOCI_SERVICES_EC2_MOCK=true", "-e", "FLOCI_SERVICES_RDS_MOCK=true", image}
+		"-e", "FLOCI_SERVICES_ECS_MOCK=true", "-e", "FLOCI_SERVICES_EC2_MOCK=true", "-e", "FLOCI_SERVICES_RDS_MOCK=true", image}
 }
 
 // Container returns the name of the Floci container this lab started, or "" when it has none

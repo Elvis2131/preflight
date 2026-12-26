@@ -212,8 +212,9 @@ func TestLab_FlociBoundToLoopback(t *testing.T) {
 	if !strings.Contains(joined, "-p 127.0.0.1:") || !strings.HasSuffix(joined, validate.FlociImage()) {
 		t.Errorf("docker run = %q; want a 127.0.0.1-only publish of the pinned image", joined)
 	}
-	// Without these, Floci waits half a minute for a Docker it does not have, for every VPC, instance and database.
-	for _, setting := range []string{"-e FLOCI_SERVICES_EC2_MOCK=true", "-e FLOCI_SERVICES_RDS_MOCK=true"} {
+	// Without these, Floci asks for a Docker it does not have, for 15 seconds each time: at its start, and for every VPC,
+	// instance and database.
+	for _, setting := range []string{"-e FLOCI_SERVICES_ECS_MOCK=true", "-e FLOCI_SERVICES_EC2_MOCK=true", "-e FLOCI_SERVICES_RDS_MOCK=true"} {
 		if !strings.Contains(joined, setting) {
 			t.Errorf("docker run = %q; want %s", joined, setting)
 		}
