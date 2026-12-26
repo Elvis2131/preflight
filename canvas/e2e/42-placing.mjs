@@ -280,7 +280,7 @@ check("and stands beside it, with nothing else changed in the design", JSON.stri
 
 // ---- a click in the library adds a service, as Enter does --------------------------------------------------------------------------
 {
-const node = (id, type, service_id, label, capability = {}) => ({ id, type, service_id, label, capability });
+const node = (id, type, service_id, label, more = {}) => ({ id, type, service_id, label, capability: {}, ...more });
 await openAsProject(page, { nodes: [node("net", "network_boundary", "aws_vpc", "Click network", { cidr_block: "10.0.0.0/16" }),
   node("one", "network_boundary", "aws_subnet", "Click A", { cidr_block: "10.0.0.0/24", availability_zone: "eu-west-1a" }),
   node("two", "network_boundary", "aws_subnet", "Click B", { cidr_block: "10.0.1.0/24", availability_zone: "eu-west-1b" })],
@@ -324,7 +324,7 @@ check("without a search the line says both ways", (await page.locator(".library-
 // Drawn by hand, with 88 px between the zones: too far for a third of a card on each. The entry and the store are in both
 // zones and were stored outside them. Opening puts these two right, and nothing else.
 {
-const node = (id, type, service_id, label, capability = {}) => ({ id, type, service_id, label, capability }), at = (x, y, width, height) => ({ x, y, ...(width ? { width, height } : {}), placed: true });
+const node = (id, type, service_id, label, more = {}) => ({ id, type, service_id, label, capability: {}, ...more }), at = (x, y, width, height) => ({ x, y, ...(width ? { width, height } : {}), placed: true });
 const inBoxes = { "zone-a": ["net"], "zone-b": ["net"], "data-a": ["net"], "data-b": ["net"], entry: ["zone-a", "zone-b"], "web-a": ["data-a"], "web-b": ["data-b"], store: ["data-a", "data-b"] };
 const apart = {
   canvas: {
@@ -427,6 +427,89 @@ two = await drawn();
 const lower = ["data-a", "data-b", "store"], down = lower.map((o) => two[o].y - one[o].y);
 check("without room for the card the subnets grow, and all that is below goes down with its boxes", liesOver(two, "entry", "zone-a", "zone-b") && down[0] > 0 && new Set(down).size === 1 && lower.every((o) => two[o].x === one[o].x) && ["web-a", "web-b"].every((o) => two[o].x === one[o].x && two[o].y === one[o].y) && two["data-a"].y >= two["zone-a"].y + two["zone-a"].h, JSON.stringify([two.entry, two["zone-a"], down, two["web-a"]]));
 await closeSettings();
+
+// A subnet that is dragged: the card that it shares lies over both again, also after it was too far away for that.
+await go(await project(apart));
+await fit(page);
+const scale = await page.locator(".react-flow__viewport").evaluate((e) => new DOMMatrix(getComputedStyle(e).transform).a), by = async (id, x, y) => { const c = await box(id); await drag(id, { x: c.x + x * scale, y: c.y + y * scale }); await dismiss(); };
+await by("zone-b", 40, 0);
+two = await drawn();
+check("a subnet that is dragged does not leave the card behind that it shares", liesOver(two, "entry", "zone-a", "zone-b") && placesOf(await read(), "entry").join() === "zone-a,zone-b" && two["zone-b"].x > d["zone-b"].x + 20, JSON.stringify([two.entry, two["zone-b"]]));
+await by("zone-b", 110, 0);
+one = await drawn();
+check("too far away, the card stands beside them and says where it is", /In Front A and Front B|In 2 subnets/.test(one.entry.text) && placesOf(await read(), "entry").join() === "zone-a,zone-b", JSON.stringify([one.entry, one["zone-b"]]));
+await by("zone-b", -120, 0);
+two = await drawn();
+check("and back again, it lies over both", liesOver(two, "entry", "zone-a", "zone-b"), JSON.stringify([two.entry, two["zone-b"]]));
+
+// One above the other and 28 px apart: the card lies over the border, and the name of the lower subnet stands below it.
+await go(await project({ ...apart, canvas: { ...apart.canvas, edges: apart.canvas.edges.filter((e) => e.id !== "entry-zone-b") }, layout: { ...apart.layout, entry: at(-60, 60) } }));
+await select(page, "entry");
+await settings.getByRole("combobox", { name: "Assign Subnets", exact: true }).selectOption("data-a");
+await page.waitForTimeout(500);
+await closeSettings();
+two = await drawn();
+const top = await box("entry"), title = await card("data-a").locator(".network-box-name").boundingBox(), mark = await card("data-a").locator(".network-box-title").last().boundingBox(), server = await box("web-a");
+check("in two subnets one above the other, it lies over the border between them", two.entry.y < two["zone-a"].y + two["zone-a"].h - 12 && two.entry.y + two.entry.h > two["data-a"].y + 12 && !/subnets|In Front/.test(two.entry.text), JSON.stringify([two.entry, two["zone-a"], two["data-a"]]));
+check("and hides no name: the one of the lower subnet stands below it, and what is in there below that", title.y >= top.y + top.height && server.y >= mark.y + mark.height, JSON.stringify([top, title, server]));
+
+// Undo takes back what the line says. What somebody moved after it stays where it was put.
+await go(await project(apart));
+await fit(page);
+const start = await drawn();
+await select(page, "entry");
+await settings.getByRole("button", { name: "Unassign Front B", exact: true }).click();
+await closeSettings();
+await fit(page);
+const web = await box("web-a");
+await drag("web-a", { x: web.x + 40, y: web.y + 8 });
+one = await drawn();
+await page.keyboard.press("ControlOrMeta+z");
+await page.waitForTimeout(500);
+two = await drawn();
+check("Undo keeps what was moved by hand after the choice", one["web-a"].x > start["web-a"].x + 20 && stands(two, ["web-a", "entry"]) === stands(start, ["web-a", "entry"]) && two["web-a"].x === one["web-a"].x && two["web-a"].y === one["web-a"].y && liesOver(two, "entry", "zone-a", "zone-b"), JSON.stringify([start["web-a"], one["web-a"], two["web-a"], two.entry]));
+await page.keyboard.press("ControlOrMeta+Shift+z");
+await page.waitForTimeout(500);
+check("and so does Redo", stands(await drawn()) === stands(one) && placesOf(await read(), "entry").join() === "zone-a", JSON.stringify((await drawn())["web-a"]));
+
+// After another change there is nothing to do again.
+await page.keyboard.press("ControlOrMeta+z");
+await page.waitForTimeout(500);
+await select(page, "zone-a");
+await closeSettings();
+const handle = await card("zone-a").locator(".container-resize-handle.top.left").boundingBox();
+await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+await page.mouse.down();
+await page.mouse.move(handle.x - 20, handle.y - 16, { steps: 6 });
+await page.mouse.up();
+await page.waitForTimeout(400);
+one = await drawn();
+await page.keyboard.press("ControlOrMeta+Shift+z");
+await page.waitForTimeout(400);
+check("a subnet that got another size keeps it: Redo has ended", one["zone-a"].w > start["zone-a"].w + 10 && stands(await drawn()) === stands(one), JSON.stringify([start["zone-a"], one["zone-a"], (await drawn())["zone-a"]]));
+
+// The keys work right after a choice, while the list still has the focus.
+await go(await project({ ...apart, canvas: { ...apart.canvas, edges: apart.canvas.edges.filter((e) => e.id !== "entry-zone-b") }, layout: { ...apart.layout, entry: at(-60, 60) } }));
+await select(page, "entry");
+const list = settings.getByRole("combobox", { name: "Assign Subnets", exact: true });
+await list.focus();
+await list.selectOption("zone-b");
+await page.waitForTimeout(500);
+await list.focus();
+await page.keyboard.press("ControlOrMeta+z");
+await page.waitForTimeout(500);
+check("Undo works from the list where the subnet was chosen", placesOf(await read(), "entry").join() === "zone-a", placesOf(await read(), "entry").join());
+await closeSettings();
+
+// Between two VPCs a card is in neither or in one of them, never in both.
+const nets = { canvas: { nodes: ["one", "two"].flatMap((v) => [node(`net-${v}`, "network_boundary", "aws_vpc", `Network ${v}`), node(`sub-${v}`, "network_boundary", "aws_subnet", `Zone ${v}`)]), edges: ["one", "two"].map((v) => ({ id: v, from: `sub-${v}`, to: `net-${v}`, type: "contained_in" })) },
+  layout: { "net-one": at(0, 0, 340, 330), "sub-one": at(20, 60, 300, 200), "net-two": at(400, 0, 340, 330), "sub-two": at(420, 60, 300, 200) }, view: { network: true } };
+await go(await project(nets));
+await fit(page);
+const [west, east, ground] = [await box("sub-one"), await box("sub-two"), await page.locator(".canvas-stage").boundingBox()];
+const between = await drop(page, "compute", "aws_instance", (west.x + west.width + east.x) / 2 - ground.x, west.y + west.height / 2 - ground.y);
+await page.waitForTimeout(400);
+check("a service let go between two VPCs is not in a subnet of each", placesOf(await read(), between).filter((to) => /^sub-/.test(to)).length < 2, placesOf(await read(), between).join());
 }
 
 await close();
