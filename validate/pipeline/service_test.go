@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
@@ -326,4 +327,53 @@ func TestService_HTTP_RequiresTheRunnerHeaderAndJSON_AndRoundTrips(t *testing.T)
 	if c := do("POST", "/v1/local/sessions/h/stop", "application/json", "1", []byte("{}")).StatusCode; c != 200 {
 		t.Errorf("stop = %d", c)
 	}
+}
+
+// The needs of a build are asked without a session, and nothing is started to answer.
+func TestService_HTTP_NeedsAsksAndStartsNothing(t *testing.T) {
+	s, lab := newService(t, queueDoc())
+	s.NeedsRunner = noDocker{}
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+	ask := func(header, body string) (int, locallab.NeedsResult) {
+		req, _ := http.NewRequest("POST", srv.URL+"/v1/local/needs", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if header != "" {
+			req.Header.Set(locallab.RunnerHeader, header)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var got locallab.NeedsResult
+		if resp.StatusCode == 200 {
+			if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return resp.StatusCode, got
+	}
+	if c, _ := ask("", "{}"); c != 403 {
+		t.Errorf("no header = %d, want 403", c)
+	}
+	if c, _ := ask("1", "nonsense"); c != 400 {
+		t.Errorf("bad body = %d, want 400", c)
+	}
+	c, got := ask("1", `{"apps":false}`)
+	if c != 200 || got.OS == "" || len(got.Needs) != 1 || got.Needs[0].Code != locallab.CodeDockerMissing {
+		t.Errorf("needs = %d %+v; want docker_missing alone", c, got)
+	}
+	if len(lab.calls) != 0 {
+		t.Errorf("the question started something: %v", lab.calls)
+	}
+}
+
+type noDocker struct{}
+
+func (noDocker) Run(_ context.Context, _ string, _ []string, _ io.Writer, name string, _ ...string) error {
+	if name == "docker" {
+		return exec.ErrNotFound
+	}
+	return nil
 }

@@ -303,6 +303,20 @@ func TestLab_ApplyFailureCarriesBoxErrors(t *testing.T) {
 	assertSeq(t, *events)
 }
 
+// An apply that stops without an error of its own still says what the tool wrote.
+func TestLab_ApplyThatDiesCarriesTheToolsWords(t *testing.T) {
+	r := &fakeRunner{applyErr: &CommandError{Name: "tofu apply", Err: errors.New("exit status 1"), Stderr: "Error acquiring the state lock"}}
+	l, events := newTestLab(t, r, fakeFloci(t, validate.FlociVersion(), FlociAccount))
+	if _, err := l.Up(context.Background(), testBundle(s3Bundle)); err == nil {
+		t.Fatal("Up succeeded despite a failed apply")
+	}
+	last := (*events)[len(*events)-1]
+	if last.Error == nil || last.Error.Code != CodeApplyFailed || !strings.Contains(last.Error.Output, "state lock") {
+		t.Errorf("last event = %+v; want apply_failed with the tool's own words", last)
+	}
+	l.Down(context.Background())
+}
+
 // Floci that never becomes healthy is floci_unavailable, and the guard never runs.
 func TestLab_FlociNeverHealthy(t *testing.T) {
 	ln, _ := net.Listen("tcp", "127.0.0.1:0")

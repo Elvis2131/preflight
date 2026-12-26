@@ -234,14 +234,20 @@ func TestBuild_ReportsWhatIsMissingInPlainCodes(t *testing.T) {
 }
 
 func TestBuild_DockerNotRunningIsItsOwnCode(t *testing.T) {
-	r := &fakeRunner{fn: func(c call, out io.Writer) error {
-		io.WriteString(out, "ERROR: Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n")
-		return errors.New("exit status 1")
-	}}
-	_, err := newBuilder(r, &collector{}).Build(context.Background(), localSpec(appDir(t)))
-	var be *BuildError
-	if !errors.As(err, &be) || be.Code != CodeDockerUnavailable {
-		t.Errorf("err = %v, want docker_unavailable", err)
+	for said, want := range map[string]string{
+		"ERROR: Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?":                       CodeDockerUnavailable,
+		"ERROR: failed to connect to the docker API at unix:///x/docker.sock; check if the path is correct and if the daemon is running": CodeDockerUnavailable,
+		"#7 ERROR: process \"/bin/sh -c pip install\" did not complete successfully: exit code: 1":                                       CodeBuildFailed,
+	} {
+		r := &fakeRunner{fn: func(c call, out io.Writer) error {
+			io.WriteString(out, said+"\n")
+			return errors.New("exit status 1")
+		}}
+		_, err := newBuilder(r, &collector{}).Build(context.Background(), localSpec(appDir(t)))
+		var be *BuildError
+		if !errors.As(err, &be) || be.Code != want {
+			t.Errorf("%q: err = %v, want %s", said, err, want)
+		}
 	}
 }
 

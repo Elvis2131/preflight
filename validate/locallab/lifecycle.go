@@ -94,14 +94,16 @@ const (
 
 // Error codes a failed Event can carry, besides CodeGuardRefused.
 const (
-	CodeStaticCheckFailed = "static_check_failed" // the static checks blocked the apply; nothing was started
-	CodeFlociUnavailable  = "floci_unavailable"   // Floci did not start or never became healthy
-	CodeInitFailed        = "init_failed"         // tofu init failed
-	CodeTofuMissing       = "tofu_missing"        // the tofu command was not found
-	CodeInputsMissing     = "inputs_missing"      // a required input has no local value; nothing was started
-	CodeApplyFailed       = "apply_failed"        // tofu apply failed; BoxErrors says where
-	CodeDestroyFailed     = "destroy_failed"      // tofu destroy failed; the container is still removed
-	CodeInternal          = "internal"            // anything else (a file could not be written, ...)
+	CodeStaticCheckFailed = "static_check_failed"   // the static checks blocked the apply; nothing was started
+	CodeFlociUnavailable  = "floci_unavailable"     // Floci did not start or never became healthy
+	CodeInitFailed        = "init_failed"           // tofu init failed
+	CodeTofuMissing       = "tofu_missing"          // the tofu command was not found
+	CodeInputsMissing     = "inputs_missing"        // a required input has no local value; nothing was started
+	CodeApplyFailed       = "apply_failed"          // tofu apply failed; BoxErrors says where
+	CodeDestroyFailed     = "destroy_failed"        // tofu destroy failed; the container is still removed
+	CodeInternal          = "internal"              // anything else (a file could not be written, ...)
+	CodeImageDownload     = "image_download_failed" // docker could not fetch the Floci image
+	CodeDiskFull          = "disk_full"             // docker or tofu ran out of disk space
 )
 
 // EventError is why a failed Event failed. Detail is scrubbed and never carries a
@@ -110,6 +112,26 @@ type EventError struct {
 	Code     string `json:"code"`
 	Resource string `json:"resource,omitempty"`
 	Detail   string `json:"detail"`
+	// Kind narrows the code where what to do depends on it: the guard layer that refused
+	// (guard_refused), or KindManaged and KindServer for whose Floci it was.
+	Kind string `json:"kind,omitempty"`
+	// Output is the tool's own text and nothing of ours; absent when no tool said anything.
+	Output string `json:"output,omitempty"`
+}
+
+// Whose Floci an error is about: the container this lab started, or the server the person named.
+const (
+	KindManaged = "managed"
+	KindServer  = "server"
+)
+
+// MissingInput is one required input without a value: the argument, and the resource and canvas node
+// it belongs to. The words for a person are P1's.
+type MissingInput struct {
+	Variable string `json:"variable"`
+	Address  string `json:"address,omitempty"`
+	NodeID   string `json:"nodeId,omitempty"`
+	Argument string `json:"argument,omitempty"`
 }
 
 // Event is one progress update on the local lab's stream.
@@ -146,6 +168,8 @@ type Event struct {
 	// BoxErrors is set on an apply_failed event: every apply error, linked to its canvas
 	// node where the generator's address map allows (applyerr.Map, PC-166).
 	BoxErrors []applyerr.BoxError `json:"boxErrors,omitempty"`
+	// Missing is set on an inputs_missing event: every input without a value, in name order.
+	Missing []MissingInput `json:"missing,omitempty"`
 }
 
 // Result is what a successful Up produced.
@@ -276,9 +300,27 @@ func (l *Lab) emit(e Event) {
 	}
 }
 
-// fail emits a failed event and returns err, so call sites stay one line.
+// fail emits a failed event and returns err, so call sites stay one line. What a tool wrote, the guard
+// layer and whose Floci it was are read from err and the lab.
 func (l *Lab) fail(code, resource, detail string, err error) error {
-	l.emit(Event{Phase: PhaseFailed, Resource: resource, Message: detail, Error: &EventError{Code: code, Resource: resource, Detail: detail}})
+	return l.failSaying(code, resource, detail, toolOutput(err), err)
+}
+
+func (l *Lab) failSaying(code, resource, detail, output string, err error) error {
+	e := &EventError{Code: code, Resource: resource, Detail: detail, Output: output}
+	var g *GuardError
+	switch {
+	case errors.As(err, &g):
+		e.Kind = g.Layer
+	case code == CodeFlociUnavailable || code == CodeDestroyFailed:
+		e.Kind = KindManaged
+		if l.ExternalEndpoint != "" {
+			e.Kind = KindServer
+		}
+	case code == CodeInternal && output == "" && err != nil:
+		e.Output = applyerr.NewScrubber(nil).Scrub(err.Error())
+	}
+	l.emit(Event{Phase: PhaseFailed, Resource: resource, Message: detail, Error: e})
 	return err
 }
 
@@ -362,14 +404,15 @@ func (l *Lab) Up(ctx context.Context, b generate.Bundle) (*Result, error) {
 		return nil, l.fail(CodeInternal, "", "could not read the bundle's inputs", err)
 	}
 	if len(missing) > 0 {
-		names := make([]string, len(missing))
-		for i, m := range missing {
+		list := missingInputs(missing, b.Addresses)
+		names := make([]string, len(list))
+		for i, m := range list {
 			names[i] = m.Variable
 		}
-		first := missing[0]
+		first := list[0]
 		l.emit(Event{Phase: PhaseFailed, Resource: first.Address, NodeID: first.NodeID, Message: "The local build needs values Preflight cannot supply",
 			Error: &EventError{Code: CodeInputsMissing, Resource: first.Address,
-				Detail: "No local value for required input(s): " + strings.Join(names, ", ")}})
+				Detail: "No local value for required input(s): " + strings.Join(names, ", ")}, Missing: list})
 		return nil, errors.New("locallab: required inputs missing: " + strings.Join(names, ", "))
 	}
 	// 2. Floci: either the managed container, published on loopback only, or the server the user named.
@@ -405,10 +448,14 @@ func (l *Lab) Up(ctx context.Context, b generate.Bundle) (*Result, error) {
 		l.container, l.endpoint = name, endpoint
 		l.mu.Unlock()
 		if err := l.Runner.Run(ctx, "", nil, io.Discard, "docker", FlociRunArgs(name, port, l.FlociImage)...); err != nil {
-			return nil, l.fail(CodeFlociUnavailable, "", "Floci did not start: "+scrub.Scrub(stderrOf(err)), err)
+			return nil, l.fail(startCode(err), "", "Floci did not start: "+scrub.Scrub(stderrOf(err)), err)
 		}
 		if err := waitHealthy(ctx, l.HTTP, endpoint, l.StartTimeout); err != nil {
-			return nil, l.fail(CodeFlociUnavailable, "", "Floci did not become healthy within "+l.StartTimeout.String(), err)
+			said := ""
+			if ctx.Err() == nil {
+				said = logsOf(ctx, l.Runner, name)
+			}
+			return nil, l.failSaying(CodeFlociUnavailable, "", "Floci did not become healthy within "+l.StartTimeout.String(), said, err)
 		}
 	}
 
@@ -495,12 +542,14 @@ func (l *Lab) Up(ctx context.Context, b generate.Bundle) (*Result, error) {
 	if applyErr != nil {
 		boxes, _ := applyerr.Map(bytes.NewReader(log.Bytes()), b.Addresses, nil)
 		nameOwners(b, boxes, nodeByAddr)
-		resource, detail := "", "OpenTofu apply failed"
+		resource, detail, output := "", "OpenTofu apply failed", ""
 		if len(boxes) > 0 {
 			resource, detail = boxes[0].Address, boxes[0].Raw
+		} else { // it stopped before it could write an error of its own
+			output = toolOutput(applyErr)
 		}
 		l.emit(Event{Phase: PhaseFailed, Resource: resource, NodeID: nodeByAddr[resource], Message: "Apply failed",
-			Error: &EventError{Code: CodeApplyFailed, Resource: resource, Detail: detail}, BoxErrors: boxes})
+			Error: &EventError{Code: CodeApplyFailed, Resource: resource, Detail: detail, Output: output}, BoxErrors: boxes})
 		return nil, applyErr
 	}
 	res.LeftOut = leftOut
@@ -756,8 +805,11 @@ func waitHealthy(ctx context.Context, c *http.Client, endpoint string, timeout t
 // initFailed tells a machine without OpenTofu apart from an init that ran and failed.
 func (l *Lab) initFailed(what string, err error, scrub *applyerr.Scrubber) error {
 	code := CodeInitFailed
-	if errors.Is(err, exec.ErrNotFound) {
+	switch {
+	case errors.Is(err, exec.ErrNotFound):
 		code = CodeTofuMissing
+	case diskFull(err):
+		code = CodeDiskFull
 	}
 	return l.fail(code, "", what+scrub.Scrub(lastLines(stderrOf(err), 5)), err)
 }

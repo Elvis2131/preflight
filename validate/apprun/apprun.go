@@ -69,7 +69,19 @@ type Event struct {
 	Phase     Phase  `json:"phase"`
 	Message   string `json:"message"`
 	Container string `json:"container,omitempty"`
+	// Output is what docker wrote about a failure, scrubbed (PhaseFailed).
+	Output string `json:"output,omitempty"`
 }
+
+// dockerError is a docker command that failed, with what it wrote.
+type dockerError struct {
+	verb   string
+	err    error
+	output string
+}
+
+func (e *dockerError) Error() string { return "docker " + e.verb + ": " + e.err.Error() }
+func (e *dockerError) Unwrap() error { return e.err }
 
 // App is one container to start: the built image and exactly the environment it gets
 // (NAME=VALUE, from generate.AppWiring.ContainerEnv).
@@ -236,12 +248,18 @@ func (r *Runtime) Start(ctx context.Context, flociContainer string, apps []App) 
 	docker := func(args ...string) error {
 		var out bytes.Buffer
 		if err := r.Runner.Run(ctx, "", appbuild.DockerEnv(), &out, r.DockerBin, args...); err != nil {
-			return fmt.Errorf("docker %s: %w", args[0], err)
+			return &dockerError{verb: args[0], err: err, output: applyerr.NewScrubber(nil).Scrub(strings.TrimSpace(out.String()))}
 		}
 		return nil
 	}
+	failing := "" // the app that is being started
 	fail := func(err error) ([]Started, error) {
-		r.emit(Event{Phase: PhaseFailed, Message: "Could not start the apps: " + err.Error()})
+		ev := Event{NodeID: failing, Phase: PhaseFailed, Message: "Could not start the apps: " + err.Error()}
+		var de *dockerError
+		if errors.As(err, &de) {
+			ev.Output = de.output
+		}
+		r.emit(ev)
 		_ = r.Stop(context.WithoutCancel(ctx))
 		return nil, err
 	}
@@ -281,6 +299,7 @@ func (r *Runtime) Start(ctx context.Context, flociContainer string, apps []App) 
 	var started []Started
 	for _, a := range apps {
 		name := r.containerName(a.NodeID)
+		failing = a.NodeID
 		r.emit(Event{NodeID: a.NodeID, Phase: PhaseStarting, Message: "Starting " + labelOf(a), Container: name})
 		envFile := filepath.Join(dir, strings.ReplaceAll(name, "/", "_")+".env")
 		if err := os.WriteFile(envFile, []byte(strings.Join(a.Env, "\n")+"\n"), 0o600); err != nil {

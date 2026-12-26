@@ -178,18 +178,29 @@ func TestStart_RefusesUnsafeEnvironmentsBeforeAnyDockerCommand(t *testing.T) {
 }
 
 func TestStart_AFailurePartwayRemovesEverythingItMade(t *testing.T) {
-	r := &fakeRunner{fn: func(args []string, _ io.Writer) error {
+	r := &fakeRunner{fn: func(args []string, out io.Writer) error {
 		if len(args) > 1 && args[1] == "run" && strings.Contains(strings.Join(args, " "), "preflight-app-b") {
+			io.WriteString(out, "docker: Error response from daemon: no space left on device\n")
 			return errors.New("exit status 125")
 		}
 		return nil
 	}}
-	_, err := rt(r).Start(context.Background(), "floci", []App{
+	runtime := rt(r)
+	var failed []Event
+	runtime.Emit = func(e Event) {
+		if e.Phase == PhaseFailed {
+			failed = append(failed, e)
+		}
+	}
+	_, err := runtime.Start(context.Background(), "floci", []App{
 		{NodeID: "a", Image: "preflight-app-a:1", Env: goodEnv},
 		{NodeID: "b", Image: "preflight-app-b:1", Env: goodEnv},
 	})
 	if err == nil {
 		t.Fatal("a failed docker run was not reported")
+	}
+	if len(failed) != 1 || failed[0].NodeID != "b" || !strings.Contains(failed[0].Output, "no space left") {
+		t.Errorf("failed events = %+v; want one, about b, with what docker wrote", failed)
 	}
 	joined := strings.Join(r.subs(), ",")
 	for _, want := range []string{"rm", "network disconnect", "network rm"} {

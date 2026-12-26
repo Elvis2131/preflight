@@ -13,6 +13,7 @@ package pipeline
 //	POST /v1/local/sessions/{id}/stop     tear the environment down and forget the session
 //	GET  /v1/local/sessions/{id}/events   events after ?after=N, waiting up to ?waitMs for news
 //	GET  /v1/local/sessions/{id}/state    whether an environment exists, and its outputs
+//	POST /v1/local/needs                  what a build needs from this computer and does not find
 //
 // The service listens on loopback only. Like the Floci connection test, a request must be JSON
 // with a custom header; a browser cannot send either cross-origin without a preflight this
@@ -80,6 +81,7 @@ type Service struct {
 	NewLab      func(runID string, emit func(locallab.Event)) *locallab.Lab
 	BuildRunner appbuild.Runner
 	RunRunner   apprun.Runner
+	NeedsRunner locallab.Runner
 	Getenv      func(string) string
 
 	mu       sync.Mutex
@@ -325,6 +327,14 @@ func (s *Service) Handler() http.Handler {
 		w.WriteHeader(code)
 		_, _ = w.Write(append(b, '\n'))
 	}
+	mux.HandleFunc("POST /v1/local/needs", guard(func(w http.ResponseWriter, r *http.Request) {
+		var req locallab.NeedsRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
+			http.Error(w, "invalid body", http.StatusBadRequest)
+			return
+		}
+		writeJSON(w, http.StatusOK, locallab.CheckNeeds(r.Context(), s.NeedsRunner, nil, "", req))
+	}))
 	mux.HandleFunc("PUT /v1/local/sessions/{id}/design", guard(func(w http.ResponseWriter, r *http.Request) {
 		var req SubmitRequest
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20)).Decode(&req); err != nil {

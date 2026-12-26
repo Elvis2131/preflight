@@ -1,0 +1,76 @@
+# What a person reads when the local build has no value for an argument the provider asks for.
+#
+# These are words, not facts about AWS. An argument is a name of the Terraform provider
+# registry.opentofu.org/hashicorp/aws; each one here was found in `tofu providers schema -json` on 2026-12-26.
+#
+#   missing  what Preflight does not know, after the name of the service and a colon
+#   todo     what to do in the drawing or in the settings
+#   for      other words for one resource type, where the place to say it is another
+#
+# An argument that stands in a block ("route_0_nat_gateway_id") is found by its last words.
+
+anything_else:
+  missing: "It needs a value that the design does not have."
+  todo: "Open its settings and fill in what is empty. If nothing is empty, the local environment cannot build it yet."
+
+arguments:
+  vpc_id:
+    missing: "Preflight could not tell which VPC it belongs to."
+    todo: "Open its settings and choose its VPC."
+    for:
+      aws_security_group:
+        todo: "Open the settings of a service in that VPC and choose this security group there."
+      aws_route_table:
+        todo: "Open the settings of a subnet in that VPC and choose this route table there."
+      aws_network_acl:
+        todo: "Open the settings of a subnet in that VPC and choose this network ACL there."
+      aws_internet_gateway:
+        todo: "Open the settings of the VPC and choose this internet gateway there."
+  subnet_id:
+    missing: "Preflight could not tell which subnet it is in."
+    todo: "Draw it in a subnet, or open its settings and choose one."
+  subnets:
+    missing: "It is in no subnet."
+    todo: "Draw it in a subnet, or open its settings and choose its subnets."
+  subnet_ids:
+    missing: "It is in no subnet."
+    todo: "Draw it in a subnet, or open its settings and choose its subnets."
+  security_group_ids:
+    missing: "It has no security group."
+    todo: "Open its settings and choose one."
+  source_security_group_id:
+    missing: "One of its rules is about a security group that is not part of this build."
+    todo: "Open its settings and check where each rule takes its traffic from."
+  gateway_id:
+    missing: "One of its routes goes to a gateway that is not part of this build."
+    todo: "Open its settings and check where each route goes."
+  nat_gateway_id:
+    missing: "One of its routes goes to a NAT gateway that is not part of this build."
+    todo: "Open its settings and check where each route goes."
+  cidr_block:
+    missing: "It has no address range."
+    todo: "Open its settings and type one, for example 10.0.0.0/16."
+    for:
+      aws_subnet:
+        todo: "Open its settings and type one that lies inside the range of its VPC, for example 10.0.1.0/24."
+  db_subnet_group_name:
+    missing: "Preflight could not tell which subnets it is in."
+    todo: "Draw it in a subnet, or open its settings and choose its subnets."
+  assume_role_policy:
+    missing: "Preflight could not tell which service uses this role."
+    todo: "Open the settings of the service that needs it and choose this role there."
+  service_name:
+    missing: "It does not say which AWS service it leads to."
+    todo: "Open its settings and choose the service."
+  vpc_endpoint_type:
+    missing: "It does not say what kind of endpoint it is."
+    todo: "Open its settings and choose the service again."
+  private_dns_enabled:
+    missing: "It does not say whether private DNS is on."
+    todo: "Open its settings and choose it."
+  instance_type:
+    missing: "It has no instance type."
+    todo: "Open its settings and choose one."
+  instance_class:
+    missing: "It has no instance type."
+    todo: "Open its settings and choose one."

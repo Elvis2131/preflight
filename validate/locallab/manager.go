@@ -22,8 +22,10 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"preflight/applyerr"
 	"preflight/generate"
 )
 
@@ -33,7 +35,7 @@ const (
 	PhaseSwapping     Phase = "swapping"      // the new environment is ready; the old one is being retired
 	PhaseReady        Phase = "ready"         // the current environment is the newest build
 	PhaseKeptPrevious Phase = "kept_previous" // a rebuild failed; the previous environment is still running
-	PhaseCancelling   Phase = "cancelling"    // cancel requested; the build is being stopped and cleaned up
+	PhaseCancelling   Phase = "cancelling"    // cancel requested; the build is being stopped and cleaned up, and a failed event after it is only the cut
 	PhaseCancelled    Phase = "cancelled"     // the build was stopped and nothing it started remains
 	PhaseReplacing    Phase = "replacing"     // a shared Floci server holds one environment: the previous one is removed first
 )
@@ -217,7 +219,14 @@ func (m *Manager) fire() {
 
 // build runs one full rebuild and decides between swap, keep-previous and cancel.
 func (m *Manager) build(ctx context.Context, gen int, d Design) {
-	lab := m.NewLab(fmt.Sprintf("%s-%d", m.RunID, gen), func(e Event) { m.emit(gen, e) })
+	var said atomic.Bool // whether the stream has the failure
+	tell := func(e Event) {
+		if e.Phase == PhaseFailed || e.Phase == PhaseAppFailed {
+			said.Store(true)
+		}
+		m.emit(gen, e)
+	}
+	lab := m.NewLab(fmt.Sprintf("%s-%d", m.RunID, gen), tell)
 	lab.StaticCheck = d.StaticCheck
 	ext := m.externalEndpoint() // fixed for this whole build, even if the setting changes meanwhile
 	if ext != "" {
@@ -249,8 +258,7 @@ func (m *Manager) build(ctx context.Context, gen int, d Design) {
 	res, err := lab.Up(ctx, d.Bundle)
 	var stageStop func(context.Context)
 	if err == nil && d.Stage != nil {
-		stop, serr := d.Stage.Run(ctx, StageEnv{Generation: gen, Lab: lab, Result: res, Container: lab.Container(), ExternalEndpoint: ext},
-			func(e Event) { m.emit(gen, e) })
+		stop, serr := d.Stage.Run(ctx, StageEnv{Generation: gen, Lab: lab, Result: res, Container: lab.Container(), ExternalEndpoint: ext}, tell)
 		stageStop = stop
 		if serr != nil {
 			err = serr
@@ -273,10 +281,14 @@ func (m *Manager) build(ctx context.Context, gen int, d Design) {
 	m.mu.Lock()
 	wasCancelled := m.cancelling || ctx.Err() != nil
 	m.mu.Unlock()
+	if err != nil && !said.Load() && !wasCancelled {
+		// A stage that stopped without a word would leave the run looking busy for ever.
+		text := applyerr.NewScrubber(nil).Scrub(err.Error())
+		m.emit(gen, Event{Phase: PhaseFailed, Message: text, Error: &EventError{Code: CodeInternal, Detail: text}})
+	}
 
 	switch {
-	case wasCancelled:
-		m.emit(gen, Event{Phase: PhaseCancelling, Message: "Stopping the build and cleaning up"})
+	case wasCancelled: // Cancel has said that it is cancelling
 		if stageStop != nil {
 			cctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 			stageStop(cctx)
@@ -314,6 +326,14 @@ func (m *Manager) build(ctx context.Context, gen int, d Design) {
 	}
 
 	m.mu.Lock()
+	if m.cancelling && !wasCancelled {
+		// Cancel came when this build was already over, so the stream ends with what is there.
+		if err != nil {
+			m.emit(gen, Event{Phase: PhaseCancelled, Message: "Build cancelled; nothing it started is left running"})
+		} else {
+			m.emit(gen, Event{Phase: PhaseReady, Message: "Environment ready"})
+		}
+	}
 	m.building, m.cancelCtx, m.cancelling = false, nil, false
 	// A change that arrived while building starts a fresh quiet period.
 	if m.wanted != nil && !m.closed {
@@ -334,6 +354,10 @@ func (m *Manager) Cancel(ctx context.Context) error {
 	m.wanted = nil
 	cancel, done, gen := m.cancelCtx, m.done, m.gen
 	if m.building {
+		// Said before anything is stopped: the errors of the tools that are cut off are no failures.
+		if !m.cancelling {
+			m.emit(gen, Event{Phase: PhaseCancelling, Message: "Stopping the build and cleaning up"})
+		}
 		m.cancelling = true
 	}
 	building := m.building
