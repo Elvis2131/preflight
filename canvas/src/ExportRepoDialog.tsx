@@ -3,7 +3,7 @@ import { acknowledgeExport, exportDownloadURL, getExport, pushExport, startExpor
 import { ServiceMark } from "./ServiceMark";
 import { StatusIcon } from "./StatusMark";
 import type { CanvasDocument } from "./types";
-import { branchHint, failures, inRepository, leftOut, nextStep, notChecked, notInCode, openValuesLine, repoHint, statusLine, STEP_STATUS_COPY, stillNeeds } from "./exportRepo";
+import { branchHint, failures, followExport, inRepository, leftOut, nextStep, notChecked, notInCode, openValuesLine, repoHint, statusLine, STEP_STATUS_COPY, stillNeeds } from "./exportRepo";
 
 const STEP_SHAPE: Record<ExportStep["status"], "ok" | "bad" | "unknown" | "neutral"> = { running: "neutral", passed: "ok", failed: "bad", not_verified: "unknown" };
 
@@ -86,14 +86,7 @@ export function ExportRepoDialog({ sessionID, canvas, name, version, onClose }: 
 
   useEffect(() => {
     if (!exportID || view?.status !== "checking") return;
-    let stop = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const tick = async () => {
-      try { const v = await getExport(sessionID, exportID); if (!stop) setView(v); if (v.status === "checking" && !stop) timer = setTimeout(() => void tick(), 1500); }
-      catch (e) { if (!stop) setError(e instanceof Error ? e.message : String(e)); }
-    };
-    timer = setTimeout(() => void tick(), 500);
-    return () => { stop = true; clearTimeout(timer); };
+    return followExport(() => getExport(sessionID, exportID), { view: setView, error: setError });
   }, [exportID, view?.status, sessionID]);
 
   const check = () => void ask({ acknowledgeOmitted: true }); // what is left out stands above the button
@@ -151,7 +144,7 @@ export function ExportRepoDialog({ sessionID, canvas, name, version, onClose }: 
         <button data-testid="export-close" onClick={onClose}>Close</button>
         {!view && error && <button className="primary-action" disabled={busy} onClick={() => void ask({ planOnly: true })}>Try again</button>}
         {view && next === "check" && view.included.length > 0 && <button className="primary-action" data-testid="export-start" disabled={busy} onClick={check}>{busy ? "Starting…" : "Check and export"}</button>}
-        {(next === "fix" || next === "acknowledge_unverified") && <button data-testid="export-again" disabled={busy} onClick={check}>Check again</button>}
+        {(next === "fix" || next === "acknowledge_unverified" || (next === "wait" && error)) && <button data-testid="export-again" disabled={busy} onClick={check}>Check again</button>}
         {next === "acknowledge_unverified" && exportID && <button className="primary-action" data-testid="export-unlock" disabled={busy} onClick={() => void asking(async () => { await acknowledgeExport(sessionID, exportID); setView(await getExport(sessionID, exportID)); })}>Export without these checks</button>}
       </div>
     </dialog>

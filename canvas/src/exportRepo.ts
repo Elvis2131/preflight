@@ -25,6 +25,28 @@ export function nextStep(v: ExportView): "check" | "wait" | "fix" | "acknowledge
   return ({ planned: "check", needs_acknowledgement: "check", checking: "wait", failed: "fix", needs_unverified_acknowledgement: "acknowledge_unverified", ready: "export" } as const)[v.status];
 }
 
+// Asks how the check is going until it is over, or until the function it returns is called. An answer that does not come is said
+// and asked for again: the check goes on by itself, and a busy or restarted server must not leave the dialog waiting for ever.
+export function followExport(ask: () => Promise<ExportView>, on: { view: (v: ExportView) => void; error: (message: string | null) => void }): () => void {
+  let stop = false;
+  let timer = setTimeout(() => void tick(), 500);
+  const tick = async () => {
+    let again = 1500;
+    try {
+      const v = await ask();
+      if (stop) return;
+      on.error(null); on.view(v);
+      if (v.status !== "checking") return;
+    } catch (e) {
+      if (stop) return;
+      on.error(e instanceof Error ? e.message : String(e));
+      again = 3000;
+    }
+    timer = setTimeout(() => void tick(), again);
+  };
+  return () => { stop = true; clearTimeout(timer); };
+}
+
 // ---- what is in the repository, by the names on the drawing -----------------------------------
 
 type Part = { node_id: string; service_id?: string };

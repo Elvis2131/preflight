@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ExportStep, ExportView } from "./api";
-import { branchHint, failures, inRepository, leftOut, nextStep, notChecked, notInCode, openValuesLine, repoHint, statusLine, stillNeeds } from "./exportRepo";
+import { branchHint, failures, followExport, inRepository, leftOut, nextStep, notChecked, notInCode, openValuesLine, repoHint, statusLine, stillNeeds } from "./exportRepo";
 import type { CanvasNode } from "./types";
 
 const view = (status: ExportView["status"], more: Partial<ExportView> = {}): ExportView =>
@@ -98,5 +98,31 @@ describe("what the checks found", () => {
       { what: "Terraform: the code is valid, the tests of the code", why, output: "" },
       { what: "A build in a local AWS (Floci)", why: "Docker is not running.", output: "Cannot connect" },
     ]);
+  });
+});
+
+describe("following a check", () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+  const answers = (...all: (ExportView | Error)[]) => vi.fn(async () => { const next = all.shift()!; if (next instanceof Error) throw next; return next; });
+  it("asks again after an answer that did not come, and takes its message away when one does", async () => {
+    const said: string[] = [];
+    const ask = answers(view("checking"), new Error("The server did not answer."), view("checking"), view("ready"));
+    followExport(ask, { view: (v) => said.push(v.status), error: (e) => { if (e || said[said.length - 1] === "The server did not answer.") said.push(e ?? "no message"); } });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(said).toEqual(["checking", "The server did not answer.", "no message", "checking", "ready"]);
+    expect(ask).toHaveBeenCalledTimes(4);
+  });
+  it("stops when the dialog is closed, also while an answer is on its way", async () => {
+    let answer = (_: ExportView) => {};
+    const ask = vi.fn(() => new Promise<ExportView>((resolve) => { answer = resolve; }));
+    const seen = vi.fn();
+    const stop = followExport(ask, { view: seen, error: seen });
+    await vi.advanceTimersByTimeAsync(500);
+    stop();
+    answer(view("checking"));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(seen).not.toHaveBeenCalled();
   });
 });
