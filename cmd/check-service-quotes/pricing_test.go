@@ -11,6 +11,7 @@ import (
 
 // A page that no longer says a part is free marks that entry, in its own file, and the part is not free from then on.
 func TestDowngrade_APartThatIsNoLongerFree(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	path := filepath.Join(root, filepath.FromSlash(pricingFacts))
 	facts, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(pricingFacts)))

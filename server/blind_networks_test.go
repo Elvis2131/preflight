@@ -13,6 +13,7 @@ import (
 // The private networks of the second blind set (providers/aws/testdata/blind2). A network the set calls blocked never
 // reads open, one it calls open is open, and one nobody can decide is neither.
 func TestSecondBlindKey_Networks(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile("../providers/aws/testdata/blind2/networks.json")
 	if err != nil {
 		t.Fatal(err)

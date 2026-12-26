@@ -63,14 +63,21 @@ func TestSweep_Connections_NoUnreadableValueReadsAsAnAnswer(t *testing.T) {
 
 	files, total := readBundle(t, bundle), 0
 	scratch := t.TempDir()
+	writeBundle(t, scratch, files)
 	for name := range files {
 		for _, tg := range enumerate(name, files[name]) {
 			for kind, expr := range kinds {
-				if kind == "json" || !writeMutated(t, bundle, scratch, files, tg, kind, expr) {
+				if kind == "json" {
+					continue
+				}
+				src, ok := mutated(t, files, tg, kind, expr)
+				if !ok {
 					continue
 				}
 				total++
+				writeBundle(t, scratch, map[string]string{name: src})
 				got, insufficient := observeConnections(t, scratch, w)
+				writeBundle(t, scratch, map[string]string{name: files[name]})
 				if insufficient {
 					continue
 				}
