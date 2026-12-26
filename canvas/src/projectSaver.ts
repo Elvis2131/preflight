@@ -121,13 +121,13 @@ export class ProjectSaver {
   private saved: string | null;
   // What the page put right by itself is saved like any other change. But it is nobody's work, and every window that opens
   // the project does the same again: no copy of it is kept, nobody is asked about it, and it gives way to anything else.
-  private neat: string | null;
-  private began: string | null; // the same while nothing is saved yet: another window can have saved it first
+  private neat: string | null = null;
   private key: string;
   private read: (() => ProjectContent) | null = null; // null: nothing changed since the last look
   private text: string | null = null; // the last look that is not on the server
   private kept: string | null = null; // the text the copy in this browser holds
-  private tried: string[] = []; // sent, and nobody said whether it arrived
+  // Sent, and nobody said whether it arrived. What the page put right by itself counts too: another window can have saved it.
+  private tried: string[] = [];
   private sending = false;
   private flight: Promise<unknown> = Promise.resolve();
   private failures = 0;
@@ -141,7 +141,7 @@ export class ProjectSaver {
     this.with = saving;
     this.revision = saving.revision;
     this.saved = saving.saved && JSON.stringify(saving.saved);
-    this.neat = this.began = saving.neat ? JSON.stringify(saving.neat) : null;
+    this.begin(saving.neat);
     this.key = saving.copy ?? keysOf(saving.id) + crypto.randomUUID();
   }
 
@@ -192,8 +192,13 @@ export class ProjectSaver {
     this.newer = null;
     this.read = null;
     this.done(JSON.stringify(content));
-    this.neat = this.began = neat ? JSON.stringify(neat) : null;
+    this.begin(neat);
     this.say({ is: "saved" });
+  }
+
+  private begin(neat: ProjectContent | undefined) {
+    this.neat = neat ? JSON.stringify(neat) : null;
+    this.tried = this.neat === null ? [] : [this.neat];
   }
 
   close() {
@@ -261,7 +266,7 @@ export class ProjectSaver {
   private done(text: string) {
     clearTimeout(this.pause);
     this.saved = text;
-    this.text = this.kept = this.began = null;
+    this.text = this.kept = null;
     this.tried = [];
     this.failures = this.since = 0;
     this.with.storage?.removeItem(this.key);
@@ -283,13 +288,12 @@ export class ProjectSaver {
     try { answer = await this.with.send(this.revision, content, leaving); } catch (e) { error = e; }
     this.sending = false;
     landed();
-    if (error instanceof ProjectChanged && [...this.tried, this.began].includes(JSON.stringify(error.now.content))) {
+    if (error instanceof ProjectChanged && this.tried.includes(JSON.stringify(error.now.content))) {
       // It is one of its own: the answer to it got lost, or it is what this work began from. What came after is sent on top
       // of it.
       this.revision = error.now.revision;
       this.saved = JSON.stringify(error.now.content);
       this.tried = [];
-      this.began = null;
       return this.send(leaving);
     }
     if (answer) this.arrived(answer, text);
@@ -305,7 +309,6 @@ export class ProjectSaver {
     else {
       this.saved = text;
       this.tried = [];
-      this.began = null;
       this.failures = 0;
       this.store(JSON.parse(this.text!));
     }

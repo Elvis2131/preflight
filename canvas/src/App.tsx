@@ -69,11 +69,12 @@ import { GoldenNode } from "./GoldenNode";
 import { Inspector } from "./Inspector";
 import { boundsOf, boxesAt, CARD_WIDTH, CONTAINER_SIZE, containerRank, NAME_LINE, overlaps, rectOf } from "./containment";
 import { arrange, saveNetworkChoice, savedNetworkChoice, switchView } from "./arrange";
-import { arrowWords, boxParts, chosenWords, dropsInWords, isRelation, placeInto, placeOf, relationShown, summaryOf, takes, type Design } from "./placement";
+import { arrowWords, boxParts, chosenWords, dropsInWords, isRelation, nameBelow, placeInto, placeOf, relationShown, summaryOf, takes, type Design } from "./placement";
 import { RelationEdge } from "./RelationEdge";
 import { PAD, TITLE } from "./boxRoom";
 import { usePlacing } from "./usePlacing";
-import { coveredBelow, KEY, useParts, type More } from "./useParts";
+import { coveredBelow, KEY, typing, useParts, type More } from "./useParts";
+import { keepingMoves } from "./moves";
 import { PartsBar } from "./PartsBar";
 import { PartsMenu } from "./PartsMenu";
 import { SnapLines } from "./SnapLines";
@@ -155,7 +156,8 @@ const notTried = (err: unknown, inputKey: string) => ({ message: describeSimErro
 // Where everything lies, for an offer that is about the drawing only.
 const layOf = (nodes: Node<CanvasNodeData>[]) => JSON.stringify(nodes.map((n) => [n.id, n.position]));
 
-const inTextField = (target: EventTarget | null) => target instanceof Element && !!target.closest("input, select, textarea, [contenteditable]");
+// Where the keys for undo are not for the drawing: text has an undo of its own, and a dialog lies over the drawing.
+const notForDrawing = (target: EventTarget | null) => typing(target) || target instanceof Element && !!target.closest("dialog");
 
 const SMALL_WINDOW = window.matchMedia("(max-width: 900px)");
 const onWindowSize = (changed: () => void) => { SMALL_WINDOW.addEventListener("change", changed); return () => SMALL_WINDOW.removeEventListener("change", changed); };
@@ -644,11 +646,17 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
   };
   const drawnNodes = visibleServiceNodes(nodes, network, edges), drawing = caps.canEditDesign && pickingPath === null;
   const rulers = useRulers(network, designCount), rulersShown = rulers.shown && caps.canEditDesign;
+  // The drawing before somebody moved something by hand, for the line that can be undone.
+  const movedSince = useRef<{ offer: typeof removed; nodes: typeof nodes } | null>(null);
+  const onHand = (before: typeof nodes) => {
+    if (removed && movedSince.current?.offer !== removed) movedSince.current = { offer: removed, nodes: before };
+    setUndone(null);
+  };
   const parts = useParts({ nodes, edges, drawn: drawnNodes, network, enabled: drawing, outside, setNodes, setEdges, selectedNodeID, newID: freshID, designCount, say: sayPlaced, saying: undoOffer?.what, stage: wrapperRef,
     openSettings: (id) => { setSelectedNodeID(id); if (id) setShowWorkloadForm(false); },
     place: (next, ids, shown, neat) => { setNetwork(shown); return placing.set(next, { ids, neat, shown }); },
     fillCopies: (...copies) => fillCopies(...copies), move: (changes) => placing.onNodesChange(changes), onDelete: (ids) => deleteServices(ids), showAll: () => void fitCanvas() });
-  const placing = usePlacing({ nodes, edges, setNodes, setEdges, network, outside, onPlaced: sayPlaced, copy: parts.copy, onCopied: parts.copied, near: () => {
+  const placing = usePlacing({ nodes, edges, setNodes, setEdges, network, outside, onPlaced: sayPlaced, onHand, copy: parts.copy, onCopied: parts.copied, near: () => {
     const { x, y, zoom } = getViewport(), view = wrapperRef.current!.querySelector(".react-flow")!;
     return { within: SNAP / zoom, area: { x: -x / zoom, y: -y / zoom, w: view.clientWidth / zoom, h: view.clientHeight / zoom }, lines: rulersShown ? rulers.lines : [] };
   } });
@@ -780,7 +788,9 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
   };
   const undoRemoval = () => {
     if (!undoOffer?.before) return;
-    const { before, inView, repair } = undoOffer;
+    const { before: from, inView, repair } = undoOffer, since = movedSince.current;
+    // Only what the line says goes back. What was moved by hand after it stays where it was put.
+    const before = inView && since?.offer === undoOffer && from.network === network ? { ...from, ...keepingMoves(from, { nodes, edges }, since.nodes, { network, outside }) } : from;
     setRemoved(null);
     setUndone(repair ? null : { offer: undoOffer, after: { nodes, edges, workload: typedWorkload, template: loadedTemplate, network }, key: designKey(before.nodes, before.edges, inView ? typedWorkload : before.workload) });
     putBack(before, inView);
@@ -795,15 +805,14 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
     putBack(undone.after, undone.offer.inView);
     setRemoved(undone.offer);
   };
-  // Something else was done since: what Undo took back is not offered on top of it.
-  const moving = placing.dragFrom !== null || placing.walking;
-  useEffect(() => { if (removed || moving) setUndone(null); }, [removed, moving]);
+  // Something else was done since: what Undo took back is not offered on top of it. Moving and resizing are in onHand.
+  useEffect(() => { if (removed) setUndone(null); }, [removed]);
 
-  // The usual keys for undo and redo. In a text field they belong to the field.
+  // The usual keys for undo and redo.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const key = e.key.toLowerCase(), again = key === "z" && e.shiftKey || key === "y" && !e.shiftKey && !e.metaKey;
-      if (key !== "z" && !again || !(e.metaKey || e.ctrlKey) || e.altKey || inTextField(e.target) || !(again ? canRedo : undoOffer?.before)) return;
+      if (key !== "z" && !again || !(e.metaKey || e.ctrlKey) || e.altKey || notForDrawing(e.target) || !(again ? canRedo : undoOffer?.before)) return;
       e.preventDefault();
       if (again) redo(); else undoRemoval();
     };
@@ -1112,17 +1121,18 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
     fillIn(placing.set(next), { nodes, edges }, { ids: [id] });
   };
 
-  const arrangeCanvas = useCallback(() => {
+  const arrangeCanvas = () => {
     cancelDrag();
-    setUndone(null);
+    onHand(nodes);
     setNodes((nds) => arrange(nds, edges, network, outside));
     setLayoutVersion((v) => v + 1);
-  }, [cancelDrag, edges, setNodes, network, outside]);
+  };
 
   const showNetwork = (shown: boolean) => {
     cancelDrag();
     saveNetworkChoice(shown);
     setNetwork(shown);
+    setUndone(null);
     setNodes((nds) => switchView(nds, edges, shown, outside));
     setLayoutVersion((v) => v + 1);
   };
@@ -1640,6 +1650,7 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
           summary: summaryOf(layAt.get(own) ?? n, { nodes, edges }, lies, network, outside),
           boxParts: boxParts(layAt.get(own) ?? n, { nodes, edges }, authoredVisibleNodes),
           boxAround: containerRank(n.data.serviceID) === 2 ? nodes.find((v) => v.id === placeOf(own, { nodes, edges }).vpc)?.data.label : undefined,
+          nameBelow: nameBelow(layAt.get(own) ?? n, { nodes, edges }, lies) || undefined,
           dropHint: placing.hints.get(n.id),
           compact: boxesDrawn,
           availability: catalogEntries.find((e) => e.resource_type === n.data.serviceID)?.availability,
@@ -1993,7 +2004,7 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
           )}
         {/* Always in the page, so that a screen reader hears the offer. */}
         <div className="undo-offer" role="status" data-testid="undo-offer" data-shown={!!undoOffer}>
-          {undoOffer && <><span>{undoOffer.what}</span>{undoOffer.offer && <button onClick={takeOffer}>{undoOffer.offer.label}</button>}{undoOffer.before && <button onClick={undoRemoval}>Undo</button>}<button className="icon-action quiet-action" aria-label="Dismiss" onClick={() => setRemoved(null)}>×</button></>}
+          {undoOffer && <><span>{undoOffer.what}</span>{undoOffer.offer && <button onClick={takeOffer}>{undoOffer.offer.label}</button>}{undoOffer.before && <button onClick={undoRemoval} title={`Undo with ${KEY.undo}, and redo with ${KEY.redo}`}>Undo</button>}<button className="icon-action quiet-action" aria-label="Dismiss" onClick={() => setRemoved(null)}>×</button></>}
         </div>
         <div className="toolbar-context-row">
           {caps.canEditDesign ? (

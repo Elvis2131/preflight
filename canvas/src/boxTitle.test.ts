@@ -52,4 +52,8 @@ describe("the title of a box", () => {
       if (mark) expect(places[1].x + places[1].width).toBe(width);
     }
   });
+  it("stands lower when a card lies over the upper border, and so do the places that arrows stay off", () => {
+    const data = subnet("data A", "private"), top = boxTitle(data, 252), lower = boxTitle({ ...data, nameBelow: 31 }, 252);
+    expect(lower).toEqual({ ...top, places: top.places.map((p) => ({ ...p, y: p.y + 31 })) });
+  });
 });

@@ -11,9 +11,6 @@ const SIDE = 10, ICON = 24, GAP = 8;
 // The width of words, a little generous, because it is not measured.
 const wide = { name: (text: string) => text.length * 6.6, line: (text: string) => text.length * 5.8, mark: (text: string) => text.length * 5.8 + 14 };
 
-// How far the name of a box reaches from its left border, with the icon in front of it.
-export const nameReaches = (name: string) => SIDE + ICON + wide.name(name) + GAP;
-
 export interface BoxTitle {
   name: string;
   line: string;
@@ -40,6 +37,7 @@ export function boxTitle(data: CanvasNodeData, width: number): BoxTitle {
   const kind = vpc ? "VPC" : "Subnet", says = [...name === kind ? [] : [kind], ...own], parts = data.boxParts ?? [];
   const line = markBeside === "line" && own.length ? longest(own[0], own.slice(1)) : says.length ? longest(says.join(" · "), parts) : longest(parts[0] ?? "", parts.slice(1));
   const words = Math.min(width, Math.max(before + wide.name(name), SIDE + wide.line(line)) + 14);
-  return { name, line, markBeside, icon, places: [{ x: 0, y: 0, width: words, height: 48 },
-    ...(mark ? [{ x: width - Math.min(width, mark + SIDE), y: markBeside === "name" ? 0 : 20, width: Math.min(width, mark + SIDE), height: 28 }] : [])] };
+  const y = data.nameBelow ?? 0;
+  return { name, line, markBeside, icon, places: [{ x: 0, y, width: words, height: 48 },
+    ...(mark ? [{ x: width - Math.min(width, mark + SIDE), y: y + (markBeside === "name" ? 0 : 20), width: Math.min(width, mark + SIDE), height: 28 }] : [])] };
 }

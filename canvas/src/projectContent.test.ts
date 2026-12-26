@@ -103,11 +103,37 @@ it("a field this version does not know is still there after a change", () => {
   expect(JSON.stringify(contentOf(d))).not.toContain("colour");
 });
 
-it("a very large design opens and saves in a moment", () => {
+describe("a very large design opens and saves in a moment", () => {
+  const workload = { schema_version: "1.0.0", name: "Large", regions: ["eu-west-1"] };
   const nodes = Array.from({ length: 3000 }, (_, i) => ({ id: `n${i}`, type: "compute", label: `S ${i}`, capability: {} }));
-  const layout = Object.fromEntries(nodes.map((n, i) => [n.id, { x: i, y: i }]));
-  const start = performance.now();
-  const saved = contentOf(open({ canvas: { nodes, edges: [] }, layout, workload: { schema_version: "1.0.0", name: "Large", regions: ["eu-west-1"] } }));
-  expect(saved.canvas.nodes).toHaveLength(3000);
-  expect(performance.now() - start).toBeLessThan(1500);
+  const quickly = (content: Parameters<typeof open>[0], count: number) => {
+    const start = performance.now(), d = open(content), saved = contentOf(d);
+    expect(performance.now() - start).toBeLessThan(1500);
+    expect(saved.canvas.nodes).toHaveLength(count);
+    return d;
+  };
+
+  it("without a network", () => {
+    quickly({ canvas: { nodes, edges: [] }, layout: Object.fromEntries(nodes.map((n, i) => [n.id, { x: i, y: i }])), workload }, 3000);
+  });
+
+  it("with every service in a subnet", () => {
+    const box = (id: string, service_id: string) => ({ id, type: "network_boundary", service_id, label: id, capability: {} }), layout: Record<string, { x: number; y: number; width?: number; height?: number }> = {}, edges: { id: string; from: string; to: string; type: string }[] = [], boxes: ReturnType<typeof box>[] = [];
+    const inside = (from: string, to: string) => edges.push({ id: `${from}-${to}`, from, to, type: "contained_in" });
+    for (let v = 0; v < 10; v++) {
+      boxes.push(box(`v${v}`, "aws_vpc"));
+      layout[`v${v}`] = { x: 0, y: v * 20000, width: 700, height: 19000 };
+      for (const s of [0, 1]) {
+        boxes.push(box(`v${v}s${s}`, "aws_subnet"));
+        layout[`v${v}s${s}`] = { x: 20 + s * 340, y: v * 20000 + 60, width: 280, height: 18900 };
+        inside(`v${v}s${s}`, `v${v}`);
+      }
+    }
+    nodes.forEach((n, i) => {
+      const v = i % 10, s = Math.floor(i / 10) % 2;
+      layout[n.id] = { x: 50 + s * 340, y: v * 20000 + 120 + Math.floor(i / 20) * 120 };
+      inside(n.id, `v${v}s${s}`);
+    });
+    expect(quickly({ canvas: { nodes: [...boxes, ...nodes], edges }, layout, view: { network: true }, workload }, 3030).stored).toBeUndefined();
+  });
 });

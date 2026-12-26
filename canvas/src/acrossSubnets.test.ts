@@ -5,7 +5,7 @@ import { boxesUnder, containerRank, CONTAINER_SIZE, holds, overlaps, rectOf } fr
 import { copyParts } from "./copyParts";
 import { beside } from "./lineUp";
 import { afterDrop, afterSetting, underNew, type View } from "./moves";
-import { chosenWords, dropsInWords, placeOf, summaryOf, type Design, type Drop } from "./placement";
+import { chosenWords, dropsInWords, nameBelow, placeOf, summaryOf, type Design, type Drop } from "./placement";
 import { contentOf, openContent, storedOf } from "./projectContent";
 import type { ProjectContent } from "./projects";
 import { serialize } from "./serialize";
@@ -143,7 +143,8 @@ describe("subnets that do not stand side by side", () => {
     const from = drawing(sidesAside, { entry: ["publicA"] }), both = choose(from, "entry", ["publicA", "privateA"]);
     expect(under(both, "entry").subnets.toSorted()).toEqual(["privateA", "publicA"]);
     expect(words(both, "entry")).toBeUndefined();
-    expect(at(both, "entry").x).toBeGreaterThan(at(both, "privateA").x + 140); // the icon and "Private Subnet A"
+    // Its name stands below the card, wherever along the border that lies.
+    expect(nameBelow(get(both, "privateA"), both, visibleServiceNodes(both.nodes, true))).toBe(at(both, "entry").y + at(both, "entry").h - at(both, "privateA").y);
     expect(moved(from, both)).toEqual(["entry"]);
     tidy(both, "entry");
   });
@@ -182,9 +183,26 @@ describe("a stored design in which a card stands outside its subnets", () => {
     expect(JSON.stringify(contentOf(again))).toBe(saved);
   });
 
-  it("leaves a card alone that touches all of its subnets, however little", () => {
-    for (const place of [[160, 150], [170, 40], [270, 60], [200, 205]] as Place[]) expect(at(open(stored({ entry: place })), "entry"), String(place)).toMatchObject({ x: place[0], y: place[1] });
+  it("leaves a card alone that touches all of its subnets, however little, and no other one", () => {
+    for (const place of [[160, 120], [170, 40], [270, 60]] as Place[]) expect(at(open(stored({ entry: place })), "entry"), String(place)).toMatchObject({ x: place[0], y: place[1] });
     expect(open(stored({ entry: [219, 60], orders: [221, 330] })).stored).toBeUndefined();
+  });
+
+  it("puts one right that lies on the name of a subnet it is not in, also only with its words", () => {
+    for (const place of [[200, 205], [160, 150], [276, 160]] as Place[]) {
+      const d = open(stored({ entry: place, orders: [221, 330] }));
+      liesOver(measured(d), "entry", ["publicA", "publicB"]);
+      expect(d.nodes.filter((n, i) => n !== d.stored![i]).map((n) => n.id), String(place)).toEqual(["entry"]);
+    }
+  });
+
+  it("puts everything right at once: opening it again moves nothing, wherever the cards were", () => {
+    for (let seed = 1; seed <= 300; seed++) {
+      let state = seed;
+      const upTo = (n: number) => Math.floor(((state = (state * 1103515245 + 12345) % 2147483648) / 2147483648) * n), where = (): Place => [upTo(1100) - 220, upTo(900) - 250];
+      const first = open(stored({ entry: where(), orders: where(), webA: where(), webB: where(), publicA: [-129, -25, 414, 130 + upTo(110)], publicB: [373, -25, 414, 130 + upTo(110)] }));
+      expect(open(contentOf(first)).stored, `seed ${seed}`).toBeUndefined();
+    }
   });
 
   it("brings one back into its only subnet", () => {

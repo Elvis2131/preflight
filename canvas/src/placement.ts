@@ -1,5 +1,5 @@
 import { labelForService } from "./awsIcons";
-import { boxesUnder, containerRank, NOWHERE, rectOf, right, type Under } from "./containment";
+import { bottom, boxesUnder, containerRank, moreForName, NOWHERE, overTop, rectOf, right, type Under } from "./containment";
 import { attachedResources, configurationSpecs, isConfigurationNode, isVPCEndpoint, replaceAttachment, SPECS, type Outside, type ServiceEdge, type ServiceNode } from "./serviceConfiguration";
 
 // placement.ts: being inside a box. A part that lies in a subnet on the drawing IS in that subnet: there is no line for
@@ -36,17 +36,36 @@ export interface Place {
   vpc: string | null; // its own, or the one its subnets are in
 }
 
+// What every part is in, and which parts are boxes. It is worked out once for a design: going through all the arrows for
+// each of some thousand services takes seconds. size tells a list that somebody has added to since.
+const holders = new WeakMap<ServiceEdge[], { size: number; of: Map<string, string[]> }>(), boxes = new WeakMap<ServiceNode[], { size: number; rank: Map<string, number> }>();
+function holdersIn(edges: ServiceEdge[]): Map<string, string[]> {
+  const known = holders.get(edges);
+  if (known?.size === edges.length) return known.of;
+  const of = new Map<string, string[]>();
+  for (const e of edges) if (e.data?.edgeType === "contained_in") of.set(e.source, [...of.get(e.source) ?? [], e.target]);
+  holders.set(edges, { size: edges.length, of });
+  return of;
+}
+function boxesIn(nodes: ServiceNode[]): Map<string, number> {
+  const known = boxes.get(nodes);
+  if (known?.size === nodes.length) return known.rank;
+  const rank = new Map(nodes.flatMap((n) => containerRank(n.data.serviceID) ? [[n.id, containerRank(n.data.serviceID)] as const] : []));
+  boxes.set(nodes, { size: nodes.length, rank });
+  return rank;
+}
+
 // Where the design says that a part is.
 export function placeOf(id: string, { nodes, edges }: Design): Place {
-  const parents = (child: string) => edges.filter((e) => e.source === child && e.data?.edgeType === "contained_in").map((e) => e.target);
+  const parents = holdersIn(edges), ranks = boxesIn(nodes);
   const subnets = new Set<string>(), vpcs: string[] = [], seen = new Set<string>();
   const visit = (at: string) => {
     if (seen.has(at)) return;
     seen.add(at);
-    const rank = at === id ? 0 : containerRank(nodes.find((n) => n.id === at)?.data.serviceID);
+    const rank = at === id ? 0 : ranks.get(at);
     if (rank === 2) subnets.add(at);
     if (rank === 1) vpcs.push(at);
-    parents(at).forEach(visit);
+    parents.get(at)?.forEach(visit);
   };
   visit(id);
   return { subnets: subnets.size > 1 ? nodes.filter((n) => subnets.has(n.id)).map((n) => n.id) : [...subnets], vpc: vpcs[0] ?? null };
@@ -94,7 +113,10 @@ export function dropPart(node: ServiceNode, before: Under, now: Under, design: D
     return { ...out, edges: setVPC(edges, now.vpc), into: now.vpc ? [now.vpc] : [], outOf: now.vpc ? [] : [direct!] };
   }
 
-  const was = placeOf(node.id, design);
+  const was = placeOf(node.id, design), vpcOf = (subnet: string) => placeOf(subnet, design).vpc;
+  // A service runs in one VPC. A card that reaches into two of them goes into the one that more of it lies on.
+  const other = (subnet: string) => vpcOf(subnet) && vpcOf(now.subnets[0]) && vpcOf(subnet) !== vpcOf(now.subnets[0]);
+  if (now.subnets.some(other) && !same(now.subnets, was.subnets)) now = { subnets: now.subnets.filter((s) => !other(s)), vpc: vpcOf(now.subnets[0]) };
   const left = now.subnets.length === 0 && (before.subnets.length > 0 || before.vpc !== null && now.vpc !== before.vpc);
   const next = now.subnets.length > 0 ? (kind === "subnet" ? now.subnets.slice(0, 1) : asRead(now.subnets, nodes)) : left ? [] : was.subnets;
   // A design from before can also name the VPC of a service itself. It goes when the service goes.
@@ -229,11 +251,23 @@ const NAME = 60; // the part of a card with its name
 // How tall a card is without the words about its place: at least, by what else it says, and as it was measured, less the
 // most those words can take. Whether they are needed is decided by both and never by the height as it is now: a card that
 // is taller for its words could need them for being taller, and one without them for being shorter.
-export function heightsOf(node: ServiceNode, { nodes, edges }: Design): [number, number] {
-  const { id, data } = node, uses = [SPECS.security_groups, SPECS.iam_role].some((spec) => attachedResources(id, spec, nodes, edges).length > 0);
-  const ownName = data.serviceID && data.label === labelForService(data.serviceID);
-  const least = (ownName ? 52 : 63) + (data.label.length > 24 ? 18 : 0) + (uses ? 36 : 0) + (data.appLink ? 23 : 0);
-  return [least, Math.max(least, rectOf(node).h - 36)];
+const WORDS = 36, ONE_MORE = 19; // the first line of what a card says below its name, and every further one
+const usesParts = ({ id }: ServiceNode, { nodes, edges }: Design) => [SPECS.security_groups, SPECS.iam_role].some((spec) => attachedResources(id, spec, nodes, edges).length > 0);
+export function heightsOf(node: ServiceNode, design: Design): [number, number] {
+  const { data } = node, ownName = data.serviceID && data.label === labelForService(data.serviceID);
+  const least = (ownName ? 52 : 63) + moreForName(data.label) + (usesParts(node, design) ? WORDS : 0) + (data.appLink ? 23 : 0);
+  return [least, Math.max(least, rectOf(node).h - WORDS)];
+}
+// The same with those words.
+export const heightWithWords = (node: ServiceNode, design: Design) => Math.max(rectOf(node).h, heightsOf(node, design)[0] + (usesParts(node, design) ? ONE_MORE : WORDS));
+
+// How far down the name of a subnet stands: below the cards that are also in the subnet above it, and lie over the border
+// between the two.
+export function nameBelow(box: ServiceNode, design: Design, drawn: ServiceNode[]): number {
+  if (containerRank(box.data.serviceID) !== 2) return 0;
+  const at = rectOf(box), above = new Set(drawn.filter((n) => containerRank(n.data.serviceID) === 2 && bottom(rectOf(n)) <= at.y).map((n) => n.id));
+  const over = drawn.filter((n) => containerRank(n.data.serviceID) === 0 && overTop(at, [rectOf(n)]) > 0);
+  return overTop(at, over.filter((n) => { const { subnets } = placeOf(n.id, design); return subnets.length === 2 && subnets.includes(box.id) && subnets.some((s) => above.has(s)); }).map(rectOf));
 }
 
 export interface Summary {
