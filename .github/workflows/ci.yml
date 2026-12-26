@@ -154,6 +154,42 @@ jobs:
         working-directory: canvas
         run: npm test
 
+  # canvas/e2e in six parts at the same time. One after the other the specs took 57 of this workflow's 70 minutes, and
+  # six of them (the local AWS, the export) 35 of those. canvas/e2e/shard.mjs deals every spec in the directory to
+  # exactly one part, so a new spec cannot be left out by mistake.
+  browser-specs:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      # The same steps as in build-test-lint, which says why they are as they are.
+      - name: install graphviz
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y graphviz
+          dot -V
+
+      - name: install headless chromium
+        working-directory: canvas
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          CHROMIUM="$(find "$HOME/.cache/ms-playwright" -path '*chromium_headless_shell-*' -name chrome-headless-shell -type f | sort | tail -1)"
+          echo "PREFLIGHT_CHROMIUM=$CHROMIUM" >> "$GITHUB_ENV"
+          echo "PREFLIGHT_CHROMIUM_NO_SANDBOX=1" >> "$GITHUB_ENV"
+          "$CHROMIUM" --version
+
+      - name: fetch pinned floci
+        run: docker pull "$(tr -d '[:space:]' < validate/floci.ref)"
+
       # Specs 23-28 build a design in the local AWS (Floci) and check an exported repository, with the tools a person
       # has on their own machine. Same actions as the workflow Preflight writes into an exported repository.
       # No wrappers: Preflight reads the tools' own output.
@@ -172,6 +208,8 @@ jobs:
       # canvas/e2e: the re-runnable evidence behind every "verified live in a browser" claim —
       # real headless Chromium against a real assessd on throwaway state, with assertions (a
       # failed check exits non-zero). Uses the Chromium installed above.
-      - name: browser end-to-end suite
+      - name: browser end-to-end suite, part ${{ matrix.part }} of 6
         working-directory: canvas
+        env:
+          E2E_SHARD: ${{ matrix.part }}/6
         run: npm run e2e

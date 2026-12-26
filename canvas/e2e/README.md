@@ -10,6 +10,7 @@ cd canvas
 npm run e2e                 # starts assessd + Vite on throwaway state, runs all specs, tears down
 E2E_ONLY=02 npm run e2e     # only specs whose filename starts with 02 (comma-separate several: E2E_ONLY=09-narr,20)
 E2E_THEME=dark npm run e2e  # exercise every workflow with system dark appearance
+E2E_SHARD=2/6 npm run e2e   # the second of six parts of about the same length; GitHub runs the six at the same time (shard.mjs)
 ```
 
 Needs Go, Node, and a Playwright Chromium (`npx playwright install chromium`). To point at servers
