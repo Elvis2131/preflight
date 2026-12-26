@@ -569,6 +569,9 @@ func (l *Lab) Up(ctx context.Context, b generate.Bundle) (*Result, error) {
 		l.emit(Event{Phase: PhaseLeftOut, NodeID: p.NodeID, Resource: p.Address, Message: p.Message,
 			Error: &EventError{Code: p.Code, Resource: p.Address, Detail: p.Detail}})
 	}
+	if off := triggersOff(b.Files); off != "" {
+		l.emit(Event{Phase: PhaseNotice, Message: off})
+	}
 
 	// 5. Outputs, values only.
 	var out bytes.Buffer
