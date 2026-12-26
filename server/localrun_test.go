@@ -62,6 +62,9 @@ func (f *fakeLocalRunner) serve(t *testing.T) *httptest.Server {
 			f.mu.Lock()
 			f.designs = append(f.designs, body)
 			rej := f.rejectBy
+			if rej == "" {
+				f.gone = false // a runner knows a session from the moment it takes its design
+			}
 			f.mu.Unlock()
 			if rej != "" {
 				w.WriteHeader(422)
@@ -635,9 +638,6 @@ func TestLocal_AfterTheRunnerWasRestarted_ANewBuildIsFollowedFromTheStart(t *tes
 	fr.events, fr.gone = nil, true
 	fr.mu.Unlock()
 	submit()
-	fr.mu.Lock()
-	fr.gone = false
-	fr.mu.Unlock()
 	fr.push(server.LabEvent{Generation: 1, Phase: "preflight", Step: "prepare_infra", StepStatus: "running", Message: "x"},
 		server.LabEvent{Generation: 1, Phase: "ready", Message: "ready"})
 	waitFor(t, "the second build to be seen", func() bool { return view(t, store, "s").Timeline.Status == server.RunReady })
