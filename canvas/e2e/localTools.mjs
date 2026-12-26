@@ -1,7 +1,7 @@
 // A runner and an assessd of a spec's own, which find a stand-in for docker and for tofu and nothing else. So the state of
 // this computer is what the spec says it is, and no Docker is needed. Everything else is the product's own.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync, mkdirSync, openSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, mkdirSync, openSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -51,9 +51,8 @@ export async function localTools(mode = "ok") {
     // What the page asks about the local environment goes to this pair, and the rest to the server all specs share.
     use: (page) => page.route((url) => url.href.startsWith(API) && /^\/sessions\/[^/]+\/local(\/|$)/.test(url.pathname), (route) => route.continue({ url: route.request().url().replace(API, api) })),
     close: () => {
-      const floci = join(dir, "floci.pid");
-      if (existsSync(floci)) try { process.kill(Number(readFileSync(floci, "utf8"))); } catch { /* it is gone */ }
       for (const c of children) c.kill();
+      for (const f of readdirSync(dir).filter((name) => name.endsWith(".container"))) try { process.kill(Number(readFileSync(join(dir, f), "utf8"))); } catch { /* it is gone */ }
       rmSync(dir, { recursive: true, force: true });
     },
   };
