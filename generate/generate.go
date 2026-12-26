@@ -460,7 +460,7 @@ func planNode(n core.CanvasNode, registry providers.Registry, byID map[string]co
 			p.annotatedSizing[k] = v
 		case limited && !limit.Accepts(v):
 			p.annotatedSizing[k] = v
-			p.contradicts = append(p.contradicts, fmt.Sprintf("the %s, %s. %s", limit.Label, v, limit.Why))
+			p.contradicts = append(p.contradicts, notTaken(limit, v))
 		case arg != "":
 			p.sizing[arg] = v
 		case limited:
@@ -556,6 +556,14 @@ func unemittedFeatures(n core.CanvasNode, e emitter, m providers.ResourceMapping
 		}
 	}
 	return f
+}
+
+// notTaken says that a size of the drawing is not in the code, in words that follow "needs".
+func notTaken(l providers.SizingLimit, value string) string {
+	if len(l.Takes) == 0 {
+		return fmt.Sprintf("no %s, so the %s in the drawing is not in the code. %s", l.Label, value, l.Why)
+	}
+	return fmt.Sprintf("another %s than %s, which is not in the code. %s", l.Label, value, l.Why)
 }
 
 // words is a name from the design's own file as a person reads it: instance_type is "instance type".

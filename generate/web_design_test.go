@@ -75,7 +75,7 @@ func TestGenerate_WebTiers(t *testing.T) {
 		t.Fatalf("left out: %+v", b.Unsupported)
 	}
 	// The one thing the drawing says and the code cannot: a size Aurora does not take.
-	if len(b.Incomplete) != 1 || b.Incomplete[0].NodeID != "managed_database-19" || !strings.Contains(b.Incomplete[0].Reason, "allocated storage (GB), 100") {
+	if len(b.Incomplete) != 1 || b.Incomplete[0].NodeID != "managed_database-19" || !strings.Contains(b.Incomplete[0].Reason, "no allocated storage (GB), so the 100 in the drawing is not in the code") {
 		t.Errorf("incomplete: %+v, want the storage of the cluster and nothing else", b.Incomplete)
 	}
 	for address, want := range map[string]string{
@@ -236,7 +236,7 @@ func TestGenerate_AnInstanceIsWrittenAsDrawn(t *testing.T) {
 		{"in two subnets", newWebDoc(server("vm", nil)).join(core.EdgeTypeContainedIn, "vm", "priv-a", "priv-b"), "subnet_id = var.aws_instance_vm_subnet_id", []string{"one subnet", "Subnet priv-a and Subnet priv-b"}},
 		{"with two roles", newWebDoc(server("vm", nil), role("reader"), role("writer")).join(core.EdgeTypeContainedIn, "vm", "priv-a").join(core.EdgeTypeAuthenticatesVia, "vm", "reader", "writer"),
 			"iam_instance_profile = var.aws_instance_vm_iam_instance_profile", []string{"one role", "Reader and Writer"}},
-		{"three of it", newWebDoc(server("vm", map[string]string{"count": "3"})).join(core.EdgeTypeContainedIn, "vm", "priv-a"), "subnet_id = aws_subnet.priv_a.id", []string{"number of instances, 3"}},
+		{"three of it", newWebDoc(server("vm", map[string]string{"count": "3"})).join(core.EdgeTypeContainedIn, "vm", "priv-a"), "subnet_id = aws_subnet.priv_a.id", []string{"another number of instances than 3"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := bundleFor(t, tc.doc.CanvasDocument)
@@ -296,7 +296,7 @@ func TestGenerate_HowManyInstancesAClusterHas(t *testing.T) {
 		t.Errorf("the storage type Aurora takes is not written, or is reported: %+v", b.Incomplete)
 	}
 	b = bundleFor(t, newWebDoc(db(map[string]string{"storage_type": "gp3"})).join(core.EdgeTypeContainedIn, "db", "priv-a").CanvasDocument)
-	if strings.Contains(resource(b, "aws_rds_cluster.db"), "storage_type") || !strings.Contains(reasons(b.Incomplete)["db"], "storage type, gp3") {
+	if strings.Contains(resource(b, "aws_rds_cluster.db"), "storage_type") || !strings.Contains(reasons(b.Incomplete)["db"], "another storage type than gp3") {
 		t.Errorf("a storage type Aurora does not have is written, or not reported: %+v", b.Incomplete)
 	}
 }
