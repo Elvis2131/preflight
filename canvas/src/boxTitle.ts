@@ -37,6 +37,7 @@ export function boxTitle(data: CanvasNodeData, width: number): BoxTitle {
   const kind = vpc ? "VPC" : "Subnet", says = [...name === kind ? [] : [kind], ...own], parts = data.boxParts ?? [];
   const line = markBeside === "line" && own.length ? longest(own[0], own.slice(1)) : says.length ? longest(says.join(" · "), parts) : longest(parts[0] ?? "", parts.slice(1));
   const words = Math.min(width, Math.max(before + wide.name(name), SIDE + wide.line(line)) + 14);
-  return { name, line, markBeside, icon, places: [{ x: 0, y: 0, width: words, height: 48 },
-    ...(mark ? [{ x: width - Math.min(width, mark + SIDE), y: markBeside === "name" ? 0 : 20, width: Math.min(width, mark + SIDE), height: 28 }] : [])] };
+  const y = data.nameBelow ?? 0;
+  return { name, line, markBeside, icon, places: [{ x: 0, y, width: words, height: 48 },
+    ...(mark ? [{ x: width - Math.min(width, mark + SIDE), y: y + (markBeside === "name" ? 0 : 20), width: Math.min(width, mark + SIDE), height: 28 }] : [])] };
 }

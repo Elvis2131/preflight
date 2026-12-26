@@ -7,9 +7,10 @@ import { DESIGN_CHANGED } from "./simulationLabels";
 // LiveJourneysSection (PC-172): pick declared journeys, send a real request through each on the
 // running local environment, and read the result next to what the design says. A hop the local
 // environment cannot exercise is shown as such, never as passed or failed. Nothing here decides.
-export function LiveJourneysSection({ journeys, ready, busy, report, stale, error, onRun, onJumpToNode }: {
+export function LiveJourneysSection({ journeys, ready, nameOf, busy, report, stale, error, onRun, onJumpToNode }: {
   journeys: { id: string; name: string }[];
-  ready: boolean;
+  ready: boolean; // an environment is there, and no build is running
+  nameOf: (id: string) => string;
   busy: boolean;
   report: LiveJourney[] | null;
   // The report was made for an earlier version of the design.
@@ -25,7 +26,7 @@ export function LiveJourneysSection({ journeys, ready, busy, report, stale, erro
   const allPicked = journeys.length > 0 && picked.size === journeys.length;
 
   return (
-    <section data-testid="live-journeys" aria-labelledby="live-journeys-heading" style={{ borderTop: "1px solid var(--line)", marginTop: 10, paddingTop: 8 }}>
+    <section className="live-journeys" data-testid="live-journeys" aria-labelledby="live-journeys-heading">
       <h3 id="live-journeys-heading" style={{ fontSize: 13, margin: "0 0 4px" }}>Traffic paths on your machine</h3>
       {journeys.length === 0 ? (
         <p data-testid="live-journeys-none" style={{ fontSize: 12 }}>No traffic path is described. Add one in Traffic and limits to send a real request along it.</p>
@@ -49,10 +50,10 @@ export function LiveJourneysSection({ journeys, ready, busy, report, stale, erro
             {hint && <span data-testid="live-request-hint" style={{ color: "var(--muted)" }}>{hint}</span>}
           </fieldset>
           <button data-testid="live-journeys-run" disabled={!ready || busy || picked.size === 0 || hint !== ""} onClick={() => onRun([...picked], toRequest(form))}
-            title={!ready ? "Build the local environment first" : undefined}>
+            title={!ready ? "Wait until the build is done" : undefined}>
             {busy ? "Running…" : "Run on my machine"}
           </button>
-          {!ready && <span style={{ fontSize: 12, marginLeft: 8 }}>Build the environment first.</span>}
+          {!ready && <span style={{ fontSize: 12, marginLeft: 8 }}>Wait until the build is done.</span>}
         </>
       )}
       {error && <p role="alert" data-testid="live-journeys-error" className="toolbar-error">{error}</p>}
@@ -71,8 +72,8 @@ export function LiveJourneysSection({ journeys, ready, busy, report, stale, erro
             <thead><tr><th align="left">Step</th><th align="left">Design says</th><th align="left">Running app</th><th align="left">Result</th></tr></thead>
             <tbody>
               {j.hops.map((h, i) => (
-                <tr key={i} data-testid="live-hop" data-verdict={h.verdict} data-live={h.live.status} style={{ borderTop: "1px solid var(--line)", background: h.verdict === "mismatch" ? "var(--warning-bg, transparent)" : undefined }}>
-                  <td>{h.from} → {h.to}<br /><button className="quiet-action" aria-label={`Show ${h.to} on the drawing`} onClick={() => onJumpToNode(h.to)}>Show</button></td>
+                <tr key={i} data-testid="live-hop" data-from={h.from} data-to={h.to} data-verdict={h.verdict} data-live={h.live.status} style={{ borderTop: "1px solid var(--line)", background: h.verdict === "mismatch" ? "var(--warning-bg, transparent)" : undefined }}>
+                  <td>{nameOf(h.from)} → {nameOf(h.to)}<br /><button className="quiet-action" aria-label={`Show ${nameOf(h.to)} on the drawing`} onClick={() => onJumpToNode(h.to)}>Show</button></td>
                   <td data-testid="live-hop-static">{staticLabel(h)}</td>
                   <td data-testid="live-hop-live">
                     {HOP_STATUS_LABEL[h.live.status]}{h.live.measuredMs !== undefined && <span> · {timing(h.live.measuredMs)} <em>({j.timingLabel})</em></span>}

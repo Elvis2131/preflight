@@ -15,6 +15,9 @@ const (
 	ProblemAdvice ProblemLevel = "advice"
 )
 
+// ProblemTooFewZones is the code of a service whose subnets are in too few zones, or not one in each.
+const ProblemTooFewZones = "too_few_zones"
+
 // DesignProblem is one problem of a drawn design.
 type DesignProblem struct {
 	// ID names this problem in this design. It stays the same while the problem does.

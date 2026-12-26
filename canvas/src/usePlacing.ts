@@ -29,6 +29,8 @@ interface Options {
   outside: Outside;
   // Called when a drop changed the place of something: the line that says so, the design after it and the one before.
   onPlaced: (what: string, after: Design, before: Design) => void;
+  // Called when somebody begins to move or resize something by hand, with the drawing as it is then.
+  onHand: (nodes: ServiceNode[]) => void;
   // What is near on the screen, for a part that is dragged now.
   near: () => Near;
   // Makes the copies that Alt and a drag put down, and hears where they went.
@@ -54,7 +56,7 @@ const placedAs = (laid: ServiceNode[], nodes: ServiceNode[]) => {
 };
 const withoutPlaces = (changes: NodeChange<ServiceNode>[]) => changes.map((c) => c.type === "position" ? { ...c, position: undefined } : c);
 
-export function usePlacing({ nodes, edges, setNodes, setEdges, network, outside, onPlaced, near, copy, onCopied }: Options) {
+export function usePlacing({ nodes, edges, setNodes, setEdges, network, outside, onPlaced, onHand, near, copy, onCopied }: Options) {
   const [hints, setHints] = useState(NO_HINTS);
   const hint = useCallback((next: Map<string, string>) => setHints((now) => sameHints(now, next) ? now : next), []);
   // "over" is a drag that no longer counts, because the design was changed by something else in the middle of it.
@@ -182,6 +184,7 @@ export function usePlacing({ nodes, edges, setNodes, setEdges, network, outside,
     if (dragging && !drag.current) {
       drag.current = hold(meant.current && to.has(meant.current) ? [meant.current] : [...to.keys()]);
       setDragFrom(nodes);
+      onHand(nodes);
     }
     const held = drag.current;
     if (held && held !== "over") for (const c of changes) if (c.type === "dimensions" && c.dimensions) held.sizes.set(c.id, c.dimensions);
@@ -203,6 +206,7 @@ export function usePlacing({ nodes, edges, setNodes, setEdges, network, outside,
     }
     // The arrow keys move a part without a drag.
     if (to.size > 0 && !resizing) {
+      onHand(nodes);
       const ids = [...to.keys()], on = walked && walked.edges === edges && ids.join() === walked.held.ids.join() ? walked : { held: hold(ids), from: { nodes, edges } };
       goes(on.held, to);
       const { start, mouse } = on.held, now = nodes.map((n) => start.has(n.id) ? { ...n, position: { x: start.get(n.id)!.x + mouse.x, y: start.get(n.id)!.y + mouse.y } } : n);
@@ -218,7 +222,10 @@ export function usePlacing({ nodes, edges, setNodes, setEdges, network, outside,
       setNodes((current) => placedAs(rest.nodes, applyCanvasNodeChanges(changes, current)));
       return;
     }
-    if (resizing) resize.current ??= nodes;
+    if (resizing && !resize.current) {
+      resize.current = nodes;
+      onHand(nodes);
+    }
     const limit = (current: ServiceNode[]) => (box: ServiceNode, wanted: Parameters<typeof noSmaller>[1]) => noSmaller(box, wanted, { nodes: current, edges }, drawnOf(current), outside);
     setNodes((current) => applyCanvasNodeChanges(changes, current, limit(current)));
     // A card that says more has become taller. Its boxes make room in the next frame: the browser is still measuring now,

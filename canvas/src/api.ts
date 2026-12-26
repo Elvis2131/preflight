@@ -830,6 +830,8 @@ export interface DeriveResult {
   // What is wrong with the design, the worst first, and one change that puts all of it right.
   problems: DesignProblem[];
   fix_all: DesignFix | null;
+  // Fields of network ACL rules that look like a slip. They are no problems.
+  rule_hints: RuleHint[];
   options?: ConnectionOption[];
   // Set when none of the options is documented: the server's own sentence about it.
   options_note?: string;
@@ -873,6 +875,18 @@ export interface DesignProblem {
   fixes: DesignFix[];
   // Nothing in the design says which of the fixes is meant, so each is offered like the others.
   choose?: boolean;
+  provenance: Provenance;
+}
+
+// Mirrors core.RuleHint: a question about one field of a network ACL rule. typed is what the field said when it was asked.
+export interface RuleHint {
+  node_id: string;
+  rule: number; // its place in the list, the first is 0
+  field: "to_port" | "cidr_block";
+  typed: string;
+  says: string;
+  fix: DesignFix | null;
+  source: ConnectionEvidence | null;
   provenance: Provenance;
 }
 
@@ -1159,15 +1173,21 @@ export interface AIExplanation {
   applied: false;
 }
 
+// What helps next, by the server: build again, change the service, or change the Floci server in Settings.
+export type NextStep = "retry" | "design" | "settings";
+export interface HelpLink { label: string; url: string }
+
 export interface StepFailure {
   nodeId?: string;
   address?: string;
   code: string;
   explanation?: string;
   fix?: string;
+  next?: NextStep;
+  link?: HelpLink;
   ai?: AIExplanation;
   aiPending?: boolean;
-  raw: string;
+  raw: string; // the tool's own text, or empty
   logTail?: string[];
 }
 
@@ -1186,7 +1206,7 @@ export interface TimelineStep {
   failures?: StepFailure[];
 }
 
-export interface NodeRunState { state: "waiting" | "building" | "ready" | "failed"; message?: string; failure?: StepFailure }
+export interface NodeRunState { state: "waiting" | "building" | "ready" | "failed" | "left_out" | "partly"; message?: string; failure?: StepFailure }
 
 export interface Timeline {
   generation: number;
@@ -1198,18 +1218,29 @@ export interface Timeline {
   nodes: Record<string, NodeRunState>;
   notices: string[];
   hasEnvironment: boolean;
+  notBuilt?: string[]; // services of the design that are not part of the local environment
 }
 
 export interface LocalView { runnerAvailable: boolean; active: boolean; timeline: Timeline }
 
+// One thing a local build needs from this computer and does not find.
+export interface LocalNeed { code: string; what: string; todo: string; next: "retry" | "settings"; link?: HelpLink; details?: string }
+
+// A build that was not started, because this computer lacks something. The design was not looked at.
+export class NotReadyError extends APIError {
+  needs: LocalNeed[];
+  constructor(status: number, code: string, message: string, needs: LocalNeed[]) {
+    super(status, code, message);
+    this.needs = needs;
+  }
+}
+
 async function localError(res: Response): Promise<Error> {
   const text = await res.text();
-  let message = `${res.status} ${res.statusText}`;
-  try {
-    const parsed = JSON.parse(text) as { message?: string };
-    if (parsed.message) message = parsed.message;
-  } catch { /* keep the status line */ }
-  return new Error(message);
+  let said: { error_code?: string; message?: string; needs?: LocalNeed[] } = {};
+  try { said = JSON.parse(text) as typeof said; } catch { /* keep the status line */ }
+  const message = said.message ?? `${res.status} ${res.statusText}`, code = said.error_code ?? "";
+  return said.needs ? new NotReadyError(res.status, code, message, said.needs) : new APIError(res.status, code, message);
 }
 
 export async function submitLocalDesign(sessionID: string, canvas: CanvasDocument, region?: string, baseURL: string = ASSESSD_BASE_URL): Promise<void> {
@@ -1217,6 +1248,13 @@ export async function submitLocalDesign(sessionID: string, canvas: CanvasDocumen
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ canvas, ...(region ? { region } : {}) }),
   });
   if (!res.ok) throw await localError(res);
+}
+
+// checkLocalNeeds asks what this computer lacks for a build of the design. It starts nothing.
+export async function checkLocalNeeds(sessionID: string, canvas: CanvasDocument, baseURL: string = ASSESSD_BASE_URL): Promise<LocalNeed[]> {
+  const res = await request(`${baseURL}/sessions/${sessionID}/local/check`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ canvas }) });
+  if (!res.ok) throw await localError(res);
+  return ((await res.json()) as { needs: LocalNeed[] }).needs;
 }
 
 async function postLocal(path: string, sessionID: string, baseURL: string): Promise<void> {
@@ -1429,22 +1467,27 @@ export async function acceptLocalCosts(sessionID: string, runID: string, baseURL
 // Mirrors server/exportrepo.go. The server builds the repository, has the runner check it, and
 // withholds it when a check fails; the canvas only shows the steps and offers what is allowed.
 
-export type ExportStatus = "needs_acknowledgement" | "checking" | "failed" | "needs_unverified_acknowledgement" | "ready";
+export type ExportStatus = "planned" | "needs_acknowledgement" | "checking" | "failed" | "needs_unverified_acknowledgement" | "ready";
 
-export interface ExportStep { id: string; label: string; tool?: string; status: "running" | "passed" | "failed" | "not_verified"; detail?: string; durationMs?: number }
+// detail and todo are sentences for a person: why a step failed or could not run, and what to do. output is the tool's own text.
+export interface ExportStep { id: string; label: string; tool?: string; status: "running" | "passed" | "failed" | "not_verified"; detail?: string; todo?: string; output?: string; durationMs?: number }
 
 export interface ExportView {
   id?: string;
   status: ExportStatus;
-  // incomplete: the component is in the repository, and reason lists what it still needs.
-  omitted: { node_id: string; service_id?: string; reason: string; dropped_edges?: string[]; incomplete?: boolean }[];
+  included: { node_id: string; service_id: string }[];
+  // incomplete: the component is in the repository, and reason lists what it still needs. With not_in_code it needs nothing,
+  // and reason is a sentence about a value of the drawing that its code does not have.
+  omitted: { node_id: string; service_id?: string; reason: string; dropped_edges?: string[]; incomplete?: boolean; not_in_code?: boolean }[];
+  // The values the person fills in before the code can be used, each with the sentence that says what to put there.
+  openValues: { name: string; what: string }[];
   steps: ExportStep[];
   unverified: string[];
   checks: string[];
   files: string[];
 }
 
-export async function startExport(sessionID: string, body: { canvas: CanvasDocument; name?: string; version_number?: number; acknowledgeOmitted?: boolean }, baseURL: string = ASSESSD_BASE_URL): Promise<ExportView> {
+export async function startExport(sessionID: string, body: { canvas: CanvasDocument; name?: string; version_number?: number; acknowledgeOmitted?: boolean; planOnly?: boolean }, baseURL: string = ASSESSD_BASE_URL): Promise<ExportView> {
   const res = await request(`${baseURL}/sessions/${sessionID}/export/repo`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   if (!res.ok) throw await localError(res);
   return res.json();

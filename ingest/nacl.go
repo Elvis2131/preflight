@@ -160,3 +160,15 @@ func buildNACLAssociationEdges(parsed []ParsedResource, byKey map[string]ParsedR
 	}
 	return edges, owned
 }
+
+// stampCanvasNACLsWithoutRules records that nobody has written rules for a network ACL on the canvas yet, so what it lets
+// through is not known. Without that a subnet with such an ACL read as one with none, which has AWS's default ACL and lets
+// everything through. A default network ACL without rules is AWS's own, and stays that (PC-153).
+func stampCanvasNACLsWithoutRules(nodes []core.Node, doc core.CanvasDocument) {
+	s := newUnresolvedStamper(nodes, nil, nil)
+	for _, n := range doc.Nodes {
+		if n.ServiceID == "aws_network_acl" && len(n.NACLRules) == 0 {
+			s.add(n.ID, core.AffectsNACL, "it has no rules in the design yet")
+		}
+	}
+}

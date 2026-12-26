@@ -10,6 +10,55 @@ Each generated `contracts/*.schema.json` carries its own version in `x-schema-ve
 stamped by `cmd/gen-contracts` — check that field against this file, not the other way
 around, since a schema file is regenerated output, not hand-edited.
 
+## No schema change — 2026-12-26 (the export says what it holds; a local build says what this computer lacks)
+
+None of the frozen schemas has these answers in it. Every field below is new beside the old ones, unless it says otherwise.
+
+**`POST /sessions/{id}/export/repo`** takes `planOnly`: the answer has the status `planned` and says what the repository would hold.
+Nothing is checked or kept. Every answer has `included` (`node_id`, `service_id`) and `openValues` (`name`, and `what` to put
+there). An entry of `omitted` with `not_in_code` beside `incomplete` needs nothing: its `reason` is a sentence about a value of the
+drawing that the code does not have. A step has `todo` and `output`. **`detail` of a step is now a sentence for a person**, and
+what the tool wrote is in `output`.
+
+**`PUT /sessions/{id}/local/design`** answers 409 `computer_not_ready` when Docker, OpenTofu or the named Floci server is missing,
+with `needs`: `code`, `what`, `todo`, `next`, and sometimes `link` and `details`. Nothing is stored then.
+`POST /sessions/{id}/local/check` answers the same `needs` and starts nothing.
+
+**The timeline of a local build**: a failure has `next` and `link`, its `raw` is empty when no tool wrote anything, and a service
+can be `left_out` or `partly` there. `notBuilt` lists what the build leaves out. A run ends as `stopped`, with a notice, when the
+runner was restarted and no longer has the environment, and when Docker was closed or the container was removed. Before, it stayed
+`ready`, and the next build could show the end of the one before it. New codes: `docker_unclear` in `needs`, `docker_disk_full` for
+a failure.
+
+**The generated code** has more in it for the same design: ADR-008, the amendments of 2026-12-26. An export of before reads as it did.
+
+**Migration**: a caller that showed `detail` of a step as the tool's text reads `output` for it. A caller that starts a local build
+handles the 409.
+
+## No schema change — 2026-12-26 (network ACL rules: which one falls short, and what was meant)
+
+None of the frozen schemas has these answers in it.
+
+**`POST /canvas/derive` has `rule_hints`**, always, empty when there is nothing to ask. Each is a question about one field of one
+network ACL rule: `node_id`, `rule` (its place in `nacl_rules`, from 0), `field` (`to_port` or `cidr_block`), `typed` (what the
+field said when it was asked), `says`, `fix` (a change like those of `problems`, or null), `source` and `provenance`. It is asked
+when a TCP or UDP rule from port 0 or 1024 ends between 60000 and 65534, and when an address range cannot be read. A hint is no
+problem: it is in no count, and no answer rests on it.
+
+**The `network_acl` problem says something else.** It names the rule that falls short and in what: its last or first port, its
+addresses, its protocol, or that it denies. When one allow rule for the same addresses and protocol lacks only ports for the
+replies, the repair extends that rule (`Extend rule 100 to port 65535`). It added rules before, and still does when there is no
+such rule. No repair widens the addresses of a rule or changes one that denies. The same rule is not added twice when two
+connections need it, and rules keep their numbers unless one has to go in front of another and no number is free there.
+
+**The `rule_unreadable` problem** of a network ACL completes an address that lacks its last numbers (`0.0.0/0` becomes
+`0.0.0.0/0`). It took the rule out before, and added what was missing without it in the same repair. The rule stays now, so what
+the network ACL still stops is a `network_acl` problem of its own beside it.
+
+The reason of a reply that gets through on only a part of its ports names the rule too. **No verdict changes.**
+
+**Migration**: none. A caller that looks for a repair by its label has to read the labels it is sent.
+
 ## No schema change — 2026-12-26 (what the problems of a network say)
 
 `problems` in the answers of `POST /canvas/derive` and `POST /sessions/{id}/test` is not one of the frozen schemas. There is one

@@ -45,10 +45,10 @@ interface Options {
 export const coveredBelow = (drawing: { width: number }) => drawing.width > 760 && window.innerWidth >= 1400 ? 96 : 140;
 const inText = (target: EventTarget | null) => target instanceof Element && !!target.closest("input, select, textarea, [contenteditable]");
 // Where Cmd or Ctrl with D, C and V belong to the text. A list to choose from or a box to tick holds none.
-const typing = (target: EventTarget | null) => target instanceof Element && !!target.closest("textarea, [contenteditable], input:not([type=checkbox], [type=radio], [type=range], [type=file])");
+export const typing = (target: EventTarget | null) => target instanceof Element && !!target.closest("textarea, [contenteditable], input:not([type=checkbox], [type=radio], [type=range], [type=file])");
 const ARROWS: Record<string, [number, number, string]> = { ArrowLeft: [-1, 0, "left"], ArrowRight: [1, 0, "right"], ArrowUp: [0, -1, "up"], ArrowDown: [0, 1, "down"] };
 const MAC = /Mac|iP(hone|ad)/.test(navigator.platform);
-export const KEY = { command: MAC ? "⌘" : "Ctrl+", remove: MAC ? "⌫" : "Del" };
+export const KEY = { command: MAC ? "⌘" : "Ctrl+", remove: MAC ? "⌫" : "Del", undo: MAC ? "⌘Z" : "Ctrl+Z", redo: MAC ? "⇧⌘Z" : "Ctrl+Shift+Z" };
 
 export function useParts({ nodes, edges, drawn, network, enabled, outside, setNodes, setEdges, selectedNodeID, openSettings, newID, designCount, say, saying, place, fillCopies, move, onDelete, stage, showAll }: Options) {
   const store = useStoreApi();

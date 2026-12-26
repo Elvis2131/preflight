@@ -8,7 +8,10 @@
 resource_type: aws_rds_cluster
 node_type: managed_database
 capability_level: REQUEST_SIMULATION
-local_coverage_unprobed: no probe has asked the local lab for an Aurora cluster
+local_coverage_unprobed: the answer of the probe for an Aurora cluster is not recorded yet
+untried_locally:
+  - {type: aws_rds_cluster, why: no run has created one in the local AWS yet}
+  - {type: aws_rds_cluster_instance, name: its instances, why: no run has created one in the local AWS yet}
 
 # The attribute is only for Multi-AZ DB clusters. An Aurora instance states its own (aws_rds_cluster_instance), and AWS
 # gives no single default.
@@ -39,3 +42,22 @@ service_settings:
       Terraform AWS provider docs, aws_rds_cluster: "engine - (Required) Name of the database engine to be used for this
       DB cluster." raw.githubusercontent.com/hashicorp/terraform-provider-aws/main/website/docs/r/rds_cluster.html.markdown
       (fetched 2026-12-26).
+
+# The canvas asks every database for these two. Aurora takes the first in no form, and the second in two values.
+sizing_limits:
+  - key: allocated_storage_gb
+    label: allocated storage (GB)
+    why: The storage of Aurora grows with the data in it, and AWS takes no size for it
+    url: https://docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_CreateDBInstance.html
+    quote: >-
+      AllocatedStorage [...] This setting doesn't apply to Amazon Aurora DB instances. Aurora cluster volumes automatically
+      grow as the amount of data in your database increases, though you are only charged for the space that you use in an
+      Aurora cluster volume.
+    checked: "2026-12-26"
+  - key: storage_type
+    label: storage type
+    takes: [aurora, aurora-iopt1]
+    why: Aurora has two storage types, aurora and aurora-iopt1
+    url: https://docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_CreateDBCluster.html
+    quote: "StorageType [...] Valid Values: Aurora DB clusters - aurora | aurora-iopt1"
+    checked: "2026-12-26"

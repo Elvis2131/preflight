@@ -104,7 +104,8 @@ function withoutPasswords(content: ProjectContent): ProjectContent {
 interface Saving {
   id: string;
   revision: number;
-  saved: ProjectContent | null; // what the page shows when it opens, or null when that is not on the server yet
+  saved: ProjectContent | null; // what the page opened, or null when that is not on the server yet
+  neat?: ProjectContent; // what it shows instead, when it put something right by itself
   send: (revision: number, content: ProjectContent, leaving: boolean) => Promise<Project>;
   storage: Storage | null;
   copy?: string; // Opening.copy
@@ -118,11 +119,15 @@ export class ProjectSaver {
   private with: Saving;
   private revision: number;
   private saved: string | null;
+  // What the page put right by itself is saved like any other change. But it is nobody's work, and every window that opens
+  // the project does the same again: no copy of it is kept, nobody is asked about it, and it gives way to anything else.
+  private neat: string | null = null;
   private key: string;
   private read: (() => ProjectContent) | null = null; // null: nothing changed since the last look
   private text: string | null = null; // the last look that is not on the server
   private kept: string | null = null; // the text the copy in this browser holds
-  private tried: string[] = []; // sent, and nobody said whether it arrived
+  // Sent, and nobody said whether it arrived. What the page put right by itself counts too: another window can have saved it.
+  private tried: string[] = [];
   private sending = false;
   private flight: Promise<unknown> = Promise.resolve();
   private failures = 0;
@@ -136,6 +141,7 @@ export class ProjectSaver {
     this.with = saving;
     this.revision = saving.revision;
     this.saved = saving.saved && JSON.stringify(saving.saved);
+    this.begin(saving.neat);
     this.key = saving.copy ?? keysOf(saving.id) + crypto.randomUUID();
   }
 
@@ -180,13 +186,19 @@ export class ProjectSaver {
     this.with.storage?.removeItem(this.key);
   }
 
-  // take goes on from this revision, whose content the page shows now.
-  take(revision: number, content: ProjectContent) {
+  // take goes on from this revision, which the page opened now. neat is what it shows, as for a new page.
+  take(revision: number, content: ProjectContent, neat?: ProjectContent) {
     this.revision = revision;
     this.newer = null;
     this.read = null;
     this.done(JSON.stringify(content));
+    this.begin(neat);
     this.say({ is: "saved" });
+  }
+
+  private begin(neat: ProjectContent | undefined) {
+    this.neat = neat ? JSON.stringify(neat) : null;
+    this.tried = this.neat === null ? [] : [this.neat];
   }
 
   close() {
@@ -195,11 +207,13 @@ export class ProjectSaver {
     clearTimeout(this.look);
   }
 
-  // unsaved says that something here is not on the server.
-  get unsaved() { return this.text !== null; }
+  private get ownWork() { return this.text !== null && this.text !== this.neat; }
+
+  // unsaved says that work of a person here is not on the server.
+  get unsaved() { return this.ownWork; }
 
   // unsafe says that closing the page would lose something: it is not on the server, and this browser has no room for it.
-  get unsafe() { return this.text !== null && this.kept !== this.text; }
+  get unsafe() { return this.ownWork && this.kept !== this.text; }
 
   private get stuck() { return this.state.is === "elsewhere" || this.state.is === "gone"; }
 
@@ -224,6 +238,7 @@ export class ProjectSaver {
     }
     if (text === this.text) return;
     this.text = text;
+    if (text !== this.neat) this.neat = null; // somebody goes on from here, and coming back to it is a decision
     this.store(content);
     if (this.stuck || this.closed) return;
     if (this.state.is !== "waiting") this.say({ is: "saving" });
@@ -233,6 +248,7 @@ export class ProjectSaver {
   }
 
   private store(content: ProjectContent) {
+    if (!this.ownWork) return;
     const copy: Copy = { revision: this.revision, at: Date.now(), content: withoutPasswords(content), ...(this.tried.length > 0 ? { sent: markOf(this.tried.at(-1)!) } : {}) };
     try {
       if (!this.with.storage) return;
@@ -273,7 +289,8 @@ export class ProjectSaver {
     this.sending = false;
     landed();
     if (error instanceof ProjectChanged && this.tried.includes(JSON.stringify(error.now.content))) {
-      // It is one of its own: the answer to it got lost. What came after is sent on top of it.
+      // It is one of its own: the answer to it got lost, or it is what this work began from. What came after is sent on top
+      // of it.
       this.revision = error.now.revision;
       this.saved = JSON.stringify(error.now.content);
       this.tried = [];
@@ -303,6 +320,10 @@ export class ProjectSaver {
 
   private failed(error: unknown) {
     const status = (error as { status?: number }).status ?? 0;
+    if (!this.ownWork && this.text !== null && (error instanceof ProjectChanged || status >= 400 && status < 500)) {
+      this.done(this.text); // given up: nobody has to be told
+      if (!(error instanceof ProjectChanged || error instanceof NoSuchProject)) return this.say({ is: "saved" });
+    }
     if (error instanceof ProjectChanged) {
       this.newer = error.now;
       this.say({ is: "elsewhere" });

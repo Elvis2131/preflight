@@ -526,6 +526,7 @@ func compareDrawn(t *testing.T, doc core.CanvasDocument, w core.Workload) map[co
 }
 
 func TestOneAnswer_EveryTemplateAndGoldenDesign(t *testing.T) {
+	t.Parallel()
 	ids, err := templates.IDs()
 	if err != nil {
 		t.Fatal(err)
@@ -533,6 +534,7 @@ func TestOneAnswer_EveryTemplateAndGoldenDesign(t *testing.T) {
 	registry := allMappings(t)
 	for _, id := range ids {
 		t.Run(id, func(t *testing.T) {
+			t.Parallel()
 			tpl, err := templates.Load(id)
 			if err != nil {
 				t.Fatal(err)
@@ -575,6 +577,7 @@ func TestOneAnswer_EveryTemplateAndGoldenDesign(t *testing.T) {
 
 // A page of arrows between real services, and journeys through the parts of the network and the names on it.
 func TestOneAnswer_DrawnArrows(t *testing.T) {
+	t.Parallel()
 	service := func(id string, kind core.NodeType, serviceID string, settings map[string]string) core.CanvasNode {
 		return core.CanvasNode{ID: id, Type: kind, Label: id, Capability: map[string]string{}, ServiceID: serviceID, ServiceSettings: settings}
 	}
@@ -670,6 +673,7 @@ func TestOneAnswer_DrawnArrows(t *testing.T) {
 
 // Calls that are drawn through a private endpoint: each of the two arrows has the answer of the call, wherever it is asked.
 func TestOneAnswer_CallsDrawnThroughAnEndpoint(t *testing.T) {
+	t.Parallel()
 	doc := smallNetwork()
 	for _, n := range []struct{ id, service, kind string }{{"s3", "s3", "Gateway"}, {"sqs", "sqs", "Interface"}, {"wrong", "sqs", "Interface"}, {"many", "s3", "Gateway"}, {"half", "s3", "Gateway"}, {"loop", "s3", "Gateway"}, {"unnamed", "", ""}, {"other", "com.amazonaws.vpce.eu-west-1.vpce-svc-0", "Interface"}} {
 		doc.Nodes = append(doc.Nodes, core.CanvasNode{ID: n.id, Type: core.NodeTypeNetworkBoundary, Label: n.id, ServiceID: "aws_vpc_endpoint", ServiceSettings: map[string]string{"service_name": n.service, "vpc_endpoint_type": n.kind}})

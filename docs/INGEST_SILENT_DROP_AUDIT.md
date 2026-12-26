@@ -44,6 +44,7 @@ Found by the sweep (S) or by reading the code (R). Each has a regression test.
 | 21 | A rule whose protocol is a number (`6`, `-1`), in capitals or `all`, and a port or rule number written as text (R) | compared as text: an allowed connection read as blocked, a denied one as open | read as the rule it is, in one place for Terraform, the canvas and a simulated rule change (`core/rule_reading.go`) |
 | 22 | `aws_vpc_security_group_ingress_rule` and `aws_vpc_security_group_egress_rule`, several sources in one rule, `self` (R) | the rule, or all its sources but one, were left out: "no security group rule allows it" | every source becomes a rule; prefix lists and IPv6 ranges stay unread and mark the group incomplete |
 | 23 | Rules written as a list (`ingress = [...]`), a rule resource with `count` or `for_each`, a rule without ports, source or a known protocol (R) | read as no rule at all | the group or network ACL is marked incomplete and the reason names the rule; not_assessable |
+| 24 | `vpc_id` of a security group, route table or internet gateway (R) | the other way round: it counted as placement, so an unused group without a VPC withdrew every answer about zones | it affects the network (`AffectsNetwork`), not placement |
 
 S = value-level sweep, K = kitchen-sink sweep, R = code review.
 

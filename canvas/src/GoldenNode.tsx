@@ -84,7 +84,7 @@ export function GoldenNode({ data, selected, isConnectable, width }: NodeProps<G
           borderRadius: 8,
           border: state ? border : `${rank === 1 ? 2 : 1}px ${rank === 1 ? "solid" : "dashed"} ${selected ? "var(--accent)" : rank === 1 ? "#0f766e" : "var(--muted)"}`,
           background: rank === 1 ? "rgba(20,184,166,0.04)" : "rgba(100,116,139,0.08)",
-          padding: "5px 10px",
+          padding: `${5 + (data.nameBelow ?? 0)}px 10px 5px`,
           fontSize: 12,
           position: "relative",
         }}
@@ -239,8 +239,8 @@ function AppLinkBadge({ data }: { data: CanvasNodeData }) {
 }
 
 // LocalStateChip (PC-173): grey while the box waits for its turn, accent while it builds, green
-// once it runs locally, red when it failed. The state is the server's; the title carries its
-// words, so the colour is never the only signal.
+// once it runs locally, red when it failed, and grey again when the local AWS did not create it, or not
+// all of it. The state is the server's; the title carries its words, so the colour is never the only signal.
 function LocalStateChip({ run }: { run: NonNullable<CanvasNodeData["localRun"]> }) {
   const color = run.state === "failed" ? "var(--danger-ink)" : run.state === "ready" ? "var(--success-ink)" : run.state === "building" ? "var(--accent)" : "var(--subtle)";
   return (

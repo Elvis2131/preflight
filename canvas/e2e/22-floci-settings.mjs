@@ -19,7 +19,8 @@ const fakeFloci = (version) => new Promise((resolve) => {
 
 const { page, close } = await open();
 const dialog = page.getByTestId("settings-dialog");
-const openSettings = async () => { await tool(page, "open-settings"); await dialog.waitFor(); };
+// The choices are locked until the stored one has arrived.
+const openSettings = async () => { await tool(page, "open-settings"); await dialog.waitFor(); await page.waitForFunction(() => document.querySelector('[data-testid="floci-mode-managed"]')?.matches(":enabled")); };
 const endpoint = page.getByTestId("floci-endpoint");
 const view = async () => page.getByTestId("floci-check").getAttribute("data-view");
 

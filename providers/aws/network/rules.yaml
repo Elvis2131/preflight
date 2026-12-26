@@ -73,9 +73,21 @@ rules:
     url: https://docs.aws.amazon.com/vpc/latest/userguide/custom-network-acl.html
     quote: In practice, to cover the different types of clients that might initiate traffic to public-facing instances in your VPC, you can open ephemeral ports 1024-65535.
     checked: 2026-12-26
+  acl_address:
+    url: https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_CreateNetworkAclEntry.html
+    quote: The IPv4 network range to allow or deny, in CIDR notation
+    checked: 2026-12-26
   acl_order:
     url: https://docs.aws.amazon.com/vpc/latest/userguide/nacl-rules.html
     quote: As soon as a rule matches traffic, it's applied regardless of any higher-numbered rule that might contradict it.
+    checked: 2026-12-26
+  acl_no_match:
+    url: https://docs.aws.amazon.com/vpc/latest/userguide/custom-network-acl.html
+    quote: These rules ensure that if a packet doesn't match any of the other rules, it's denied.
+    checked: 2026-12-26
+  acl_number_used:
+    url: https://docs.aws.amazon.com/vpc/latest/userguide/create-network-acl.html
+    quote: Enter a rule number that is not already in use
     checked: 2026-12-26
   group_needed:
     url: https://docs.aws.amazon.com/vpc/latest/userguide/vpc-security-groups.html

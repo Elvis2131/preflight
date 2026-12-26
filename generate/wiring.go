@@ -100,13 +100,13 @@ func OutputValues(outputs map[string]json.RawMessage) map[string]string {
 var (
 	wireKind = map[string]string{
 		"aws_sqs_queue": "QUEUE", "aws_dynamodb_table": "TABLE", "aws_db_instance": "DB",
-		"aws_lambda_function": "FUNCTION", "aws_lb": "LB",
+		"aws_lambda_function": "FUNCTION", "aws_lb": "LB", "aws_rds_cluster": "DB", "aws_s3_bucket": "BUCKET",
 	}
 	wireField = map[string]string{
-		"url": "URL", "name": "NAME", "address": "HOST", "port": "PORT", "function_name": "NAME", "dns_name": "HOST",
+		"url": "URL", "name": "NAME", "address": "HOST", "port": "PORT", "function_name": "NAME", "dns_name": "HOST", "endpoint": "HOST", "bucket": "NAME",
 	}
 	// askedFor are the kinds an app asks for their data: it opens the connection, whichever way the data goes.
-	askedFor = map[string]bool{"QUEUE": true, "TABLE": true, "DB": true}
+	askedFor = map[string]bool{"QUEUE": true, "TABLE": true, "DB": true, "BUCKET": true}
 	nonName  = regexp.MustCompile(`[^A-Z0-9]+`)
 )
 

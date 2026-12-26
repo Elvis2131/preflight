@@ -1,6 +1,7 @@
 package generate_test
 
 import (
+	"cmp"
 	"os/exec"
 	"reflect"
 	"strings"
@@ -132,12 +133,13 @@ func TestGenerate_VPCEndpointsThatAreNotFinished(t *testing.T) {
 		if !reflect.DeepEqual(asks, c.asks) {
 			t.Errorf("%s: asks for %v, want %v", name, asks, c.asks)
 		}
-		said := ""
+		const noVPC = "a VPC. Nothing in the drawing says which one it belongs to"
+		var said []string
 		for _, u := range b.Incomplete {
-			said += u.Reason
+			said = append(said, u.Reason)
 		}
-		if c.lacks == "" && said != "" || !strings.HasPrefix(said, c.lacks) {
-			t.Errorf("%s: says it lacks %q, want %q", name, said, c.lacks)
+		if len(said) == 0 || said[0] != noVPC || len(said) != 1+min(1, len(c.lacks)) || !strings.HasPrefix(said[len(said)-1], cmp.Or(c.lacks, noVPC)) {
+			t.Errorf("%s: says it lacks %q, want a VPC and %q", name, said, c.lacks)
 		}
 		main := squeeze(b.Files["main.tf"])
 		if name == "a name nobody can read" && !strings.Contains(main, `service_name = "com.amazonaws.vpce.eu-west-1.vpce-svc-1"`) {

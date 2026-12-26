@@ -3,11 +3,10 @@ package pipeline
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"regexp"
 
 	"preflight/validate/exportgate"
+	"preflight/validate/plugincache"
 )
 
 // ExportGateRequest is the body of POST /v1/local/export/gates: the files of an exported
@@ -15,6 +14,7 @@ import (
 type ExportGateRequest struct {
 	Files            map[string]string `json:"files"`
 	Addresses        map[string]string `json:"addresses"`
+	Labels           map[string]string `json:"labels,omitempty"` // node ID -> the name the person gave it
 	ExternalEndpoint string            `json:"externalEndpoint,omitempty"`
 }
 
@@ -46,18 +46,6 @@ func asBytes(files map[string]string) (map[string][]byte, error) {
 	return out, nil
 }
 
-func pluginCache() string {
-	base, err := os.UserCacheDir()
-	if err != nil {
-		return ""
-	}
-	dir := filepath.Join(base, "preflight", "plugin-cache")
-	if os.MkdirAll(dir, 0o755) != nil {
-		return ""
-	}
-	return dir
-}
-
 // StartExportGate begins checking an export and returns its id; read progress with ExportGateState.
 func (s *Service) StartExportGate(ctx context.Context, req ExportGateRequest) (string, error) {
 	files, err := asBytes(req.Files)
@@ -65,9 +53,9 @@ func (s *Service) StartExportGate(ctx context.Context, req ExportGateRequest) (s
 		return "", err
 	}
 	o := s.ExportOptions
-	o.Addresses, o.ExternalEndpoint = req.Addresses, req.ExternalEndpoint
-	if o.PluginCache == "" {
-		o.PluginCache = pluginCache()
+	o.Addresses, o.Labels, o.ExternalEndpoint = req.Addresses, req.Labels, req.ExternalEndpoint
+	if o.PluginCache == "" && o.Runner == nil { // a test's runner never touches the user's own cache
+		o.PluginCache = plugincache.DefaultDir()
 	}
 	return s.exports.Begin(ctx, files, o)
 }

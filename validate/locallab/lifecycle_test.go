@@ -11,6 +11,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,6 +23,7 @@ import (
 	"preflight/golden/templates"
 	awsprovider "preflight/providers/aws"
 	"preflight/validate"
+	"preflight/validate/plugincache"
 )
 
 // fakeRunner records every command and answers tofu with canned output.
@@ -231,6 +234,42 @@ func TestLab_TofuNeverSeesParentCredentials(t *testing.T) {
 	}
 }
 
+// The shared plugin folder is the one variable that Preflight adds, to init only: for the design and for
+// the stand-ins. The parent's own setting never gets through.
+func TestLab_OnlyInitGetsThePluginFolder_AndItIsPreflightsOwn(t *testing.T) {
+	t.Setenv(plugincache.EnvVar, "/planted/plugins")
+	r := &fakeRunner{applyOut: applyOK}
+	l, _ := newTestLab(t, r, fakeFloci(t, validate.FlociVersion(), FlociAccount))
+	l.PluginCache = filepath.Join(t.TempDir(), "plugins")
+	if _, err := l.Up(context.Background(), testBundle(s3Bundle)); err != nil {
+		t.Fatal(err)
+	}
+	l.Down(context.Background())
+	for _, sub := range []string{"version", "init", "apply", "output", "destroy"} {
+		env, ok := r.envs[sub]
+		if !ok {
+			t.Fatalf("tofu %s did not run", sub)
+		}
+		want := Env("us-east-1")
+		if sub == "init" {
+			want = append(want, plugincache.EnvVar+"="+l.PluginCache)
+		}
+		if !slices.Equal(env, want) {
+			t.Errorf("tofu %s ran with %v; want %v", sub, env, want)
+		}
+	}
+}
+
+// Tests that replace the runner must never reach the cache of the person who runs them.
+func TestLab_TheUsersOwnPluginFolderIsForTheRealRunnerOnly(t *testing.T) {
+	fake, real := &Lab{Runner: &fakeRunner{}}, &Lab{}
+	fake.defaults()
+	real.defaults()
+	if fake.PluginCache != "" || real.PluginCache != plugincache.DefaultDir() {
+		t.Errorf("fake %q, real %q", fake.PluginCache, real.PluginCache)
+	}
+}
+
 // A guard refusal is a failed guard_refused event before any applying event, and no
 // tofu command runs at all. Covers the identity layer (wrong Floci, real account) and
 // the bundle layer (an aliased provider).
@@ -301,6 +340,20 @@ func TestLab_ApplyFailureCarriesBoxErrors(t *testing.T) {
 		t.Errorf("phases %v do not end torn_down", p)
 	}
 	assertSeq(t, *events)
+}
+
+// An apply that stops without an error of its own still says what the tool wrote.
+func TestLab_ApplyThatDiesCarriesTheToolsWords(t *testing.T) {
+	r := &fakeRunner{applyErr: &CommandError{Name: "tofu apply", Err: errors.New("exit status 1"), Stderr: "Error acquiring the state lock"}}
+	l, events := newTestLab(t, r, fakeFloci(t, validate.FlociVersion(), FlociAccount))
+	if _, err := l.Up(context.Background(), testBundle(s3Bundle)); err == nil {
+		t.Fatal("Up succeeded despite a failed apply")
+	}
+	last := (*events)[len(*events)-1]
+	if last.Error == nil || last.Error.Code != CodeApplyFailed || !strings.Contains(last.Error.Output, "state lock") {
+		t.Errorf("last event = %+v; want apply_failed with the tool's own words", last)
+	}
+	l.Down(context.Background())
 }
 
 // Floci that never becomes healthy is floci_unavailable, and the guard never runs.
@@ -471,7 +524,9 @@ func TestLab_ApplyEventsCarryCountsAndTimings(t *testing.T) {
 // Live, golden: every golden template's generated bundle is applied to the real pinned
 // Floci by real OpenTofu, outputs are read, and teardown leaves nothing behind. Opt-in
 // like TestLab_Live. A template Floci cannot apply is reported, not skipped silently:
-// that is exactly the second gate (ADR-007 section 1) doing its job.
+// that is exactly the second gate (ADR-007 section 1) doing its job. three-tier-vpc used
+// to stop for a value: no security group was placed in a VPC. The generator now reads the
+// VPC off the drawing, and every template builds.
 func TestLab_Live_GoldenTemplates(t *testing.T) {
 	if os.Getenv("PREFLIGHT_LOCALLAB_LIVE") == "" {
 		t.Skip("PREFLIGHT_LOCALLAB_LIVE not set")
@@ -508,15 +563,6 @@ func TestLab_Live_GoldenTemplates(t *testing.T) {
 
 			res, err := l.Up(ctx, bundle)
 			last := events[len(events)-1]
-			if id == "three-tier-vpc" {
-				// Its security groups are not placed in a VPC: a real gap in the design,
-				// not something the lab may paper over with an invented network.
-				if err == nil || last.Error == nil || last.Error.Code != CodeInputsMissing {
-					t.Fatalf("three-tier-vpc: want a stop with %s, got err=%v last=%+v", CodeInputsMissing, err, last)
-				}
-				t.Logf("three-tier-vpc correctly stopped: %s", last.Error.Detail)
-				return
-			}
 			if err != nil {
 				for _, be := range last.BoxErrors {
 					t.Logf("box error: node=%s addr=%s raw=%s", be.NodeID, be.Address, be.Raw)
@@ -528,6 +574,9 @@ func TestLab_Live_GoldenTemplates(t *testing.T) {
 				maxTotal = max(maxTotal, e.Total)
 			}
 			t.Logf("%s applied: %d outputs, plan total %d", id, len(res.Outputs), maxTotal)
+			for _, lo := range res.LeftOut {
+				t.Logf("%s, %s: %s (%s)", id, lo.Address, lo.Message, lo.Detail)
+			}
 			if (id == "event-driven" || id == "serverless-api") && len(res.Outputs) == 0 {
 				t.Errorf("%s: no apply outputs, so PC-169 would have nothing to inject", id)
 			}

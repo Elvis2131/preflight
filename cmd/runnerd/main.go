@@ -164,12 +164,37 @@ func main() {
 
 	// A real long-lived process, not select{} — select{} with no other goroutine
 	// is a guaranteed Go runtime deadlock panic, not a graceful indefinite block.
-	sig := make(chan os.Signal, 1)
+	sig := make(chan os.Signal, 2)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	<-sig
-	log.Println("runnerd (P3): shutting down")
-	sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	shutDown(srv, localRuns, sig)
+}
+
+// closer is what has to be removed from this computer before the process ends.
+type closer interface{ Close(context.Context) error }
+
+// cleanUpTime is how long the environments may take to be removed. It is not the time the open requests get: assessd
+// always has one open that waits for news, and it would use all of it up.
+const cleanUpTime = 2 * time.Minute
+
+// shutDown removes every environment this process started, and then closes srv. A second signal ends it at once.
+func shutDown(srv *http.Server, runs closer, again <-chan os.Signal) {
+	log.Println("runnerd (P3): shutting down, and removing the local environments (press Ctrl-C again to leave them)")
+	ctx, cancel := context.WithTimeout(context.Background(), cleanUpTime)
 	defer cancel()
-	_ = srv.Shutdown(sctx)
-	_ = localRuns.Close(sctx) // tears down every environment this process started
+	go func() {
+		select {
+		case <-again:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	if err := runs.Close(ctx); err != nil {
+		log.Printf("runnerd (P3): not everything of the local environments could be removed: %v", err)
+	}
+	sctx, done := context.WithTimeout(context.Background(), 5*time.Second)
+	defer done()
+	if srv.Shutdown(sctx) != nil {
+		_ = srv.Close()
+	}
 }

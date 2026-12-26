@@ -164,6 +164,7 @@ export interface CanvasNodeData extends Record<string, unknown> {
   summary?: { place?: string; parts?: string; all: string };
   boxParts?: string[];
   boxAround?: string; // the name of the VPC a subnet is drawn in
+  nameBelow?: number; // how far down the name of a subnet stands, below the cards over its upper border
   dropHint?: string;
   // In its box on the drawing a card is shorter: the name of the service says what kind it is.
   compact?: boolean;
@@ -188,7 +189,7 @@ export interface CanvasNodeData extends Record<string, unknown> {
   appBuild?: AppBuild;
   simState?: SimState;
   // localRun (PC-173) is the server-reported state of this box in the local environment.
-  localRun?: { state: "waiting" | "building" | "ready" | "failed"; message?: string };
+  localRun?: { state: "waiting" | "building" | "ready" | "failed" | "left_out" | "partly"; message?: string };
   journeyOnPath?: boolean;
   trafficStep?: number;
   trafficDimmed?: boolean;

@@ -1,6 +1,8 @@
 // The network is worked out by the server and put into the drawing. Nobody types an address range, a zone, a port or a
 // rule: what is dropped gets them, and Undo takes the whole drop back. What somebody types all the same is taken, and what
 // is wrong with it stands at the field, with one button that puts it right and changes nothing else.
+import { readFile } from "node:fs/promises";
+import { isDeepStrictEqual } from "node:util";
 import { API, UI, open, project, check, done, connect, drop, fit, mode, select, testDesign, tool } from "./lib.mjs";
 
 const { page, close } = await open();
@@ -21,6 +23,8 @@ const placesOf = (doc, id) => doc.edges.filter((e) => e.type === "contained_in" 
 const groupsOf = (doc, id) => doc.edges.filter((e) => e.type === "depends_on" && e.from === id).map((e) => part(doc, e.to).label).join();
 // What a drop did is said in one line. The server has answered when it is there.
 const line = async (text) => { await offer.getByText(text, { exact: true }).waitFor({ timeout: 5000 }).catch(() => {}); return (await words(offer)).replace(/ Undo ×$/, ""); };
+// The settings follow the server too, a moment after that line.
+const shows = async (text) => { for (let i = 0; i < 50 && !(await words(settings)).includes(text); i++) await page.waitForTimeout(100); return (await words(settings)).includes(text); };
 const undo = async () => { await offer.getByRole("button", { name: "Undo" }).click(); await page.waitForTimeout(500); };
 const middle = async (...ids) => {
   const stage = await page.locator(".canvas-stage").boundingBox();
@@ -35,11 +39,11 @@ const ofIreland = { network_ranges: [{ region: "eu-west-1", cidr: "10.20.0.0/14"
 await goTo(await project({ workload: ofIreland, view: { network: true } }));
 const vpc = await drop(page, "network_boundary", "aws_vpc", 60, 80);
 check("a VPC gets the first free part of the project's range", (await line("VPC gets 10.20.0.0/16.")) === "VPC gets 10.20.0.0/16.", await words(offer));
-check("its settings show it, with the number of addresses", await range.inputValue() === "10.20.0.0/16" && (await words(settings)).includes("65,536 addresses"), await words(settings));
+check("its settings show it, with the number of addresses", await shows("65,536 addresses") && await range.inputValue() === "10.20.0.0/16", await words(settings));
 const box = await page.locator(`.react-flow__node[data-id="${vpc}"]`).boundingBox(), stage = await page.locator(".canvas-stage").boundingBox();
 const first = await drop(page, "network_boundary", "aws_subnet", box.x - stage.x + 40, box.y - stage.y + 80);
 check("a subnet gets a free part of the VPC and the first zone", (await line("Subnet gets 10.20.0.0/24 in eu-west-1a.")) === "Subnet gets 10.20.0.0/24 in eu-west-1a.", await words(offer));
-check("of its addresses AWS keeps 5", (await words(settings)).includes("251 addresses for you, 5 kept by AWS"), await words(settings));
+check("of its addresses AWS keeps 5", await shows("251 addresses for you, 5 kept by AWS"), await words(settings));
 const beside = await page.locator(`.react-flow__node[data-id="${first}"]`).boundingBox();
 const second = await drop(page, "network_boundary", "aws_subnet", beside.x - stage.x + beside.width + 40, beside.y - stage.y + 40);
 check("the next one the next part, and the next zone", (await line("Subnet 2 gets 10.20.1.0/24 in eu-west-1b.")) === "Subnet 2 gets 10.20.1.0/24 in eu-west-1b.", await words(offer));
@@ -146,6 +150,7 @@ await zone.selectOption("eu-west-1c");
 await problems.first().getByRole("button", { name: "Give Private A its own range" }).click();
 await page.waitForTimeout(2600);
 await page.unroute("**/canvas/derive");
+await problems.first().waitFor({ state: "hidden", timeout: 10000 }).catch(() => {});
 check("a repair pressed while the server still looks at the drawing keeps what was chosen since", await zone.inputValue() === "eu-west-1c" && await range.inputValue() === "10.20.2.0/24" && await problems.count() === 0, `${await range.inputValue()} in ${await zone.inputValue()}`);
 await zone.selectOption("eu-west-1a");
 await page.waitForTimeout(900);
@@ -159,6 +164,45 @@ await shots("zone");
 await problems.first().getByRole("button").first().click();
 await page.waitForTimeout(700);
 check("one press puts it back into the region", JSON.stringify(await read()) === before, await zone.inputValue());
+
+// ---- a network ACL with a slip in it: 65353 where 65535 was meant ----------------------------------------------------------
+const slip = JSON.parse(await readFile(new URL("../../server/testdata/acl-ports-too-low.json", import.meta.url), "utf8"));
+await goTo(await project({ canvas: slip.canvas, workload: slip.workload, view: { network: true } }));
+await page.locator('.react-flow__node[data-id="config-10"]').click({ position: { x: 12, y: 12 } });
+await page.getByTestId("configuration-network_acl").locator(".resource-name").click();
+const acl = page.getByTestId("nacl-editor"), hints = acl.getByTestId("rule-hint"), stopped = settings.getByTestId("part-problem");
+const until = acl.getByLabel("To port of rule 1"), until2 = acl.getByLabel("To port of rule 2"), from = acl.getByLabel(/^IP range of rule 1,/);
+const said = async (locator, text) => { await locator.filter({ hasText: text }).first().waitFor({ timeout: 5000 }).catch(() => {}); return (await locator.allInnerTexts()).join(" ").replace(/\s+/g, " "); };
+const typed = JSON.stringify(await read());
+check("the port can be read as it was typed", await until.evaluate((field) => field.scrollWidth <= field.clientWidth), await until.inputValue());
+check("the message names the rule and where it stops", (await said(stopped, "stops at port")).includes("Rule 100 of the inbound rules stops at port 65353 and rule 100 of the outbound rules stops at port 65000. Replies use ports 1024 to 65535, so some of them are dropped."), await said(stopped, "stops at port"));
+check("each field asks whether 65535 was meant", (await said(hints, "Did you mean 65535?")).match(/Did you mean 65535\? Use 65535/g)?.length === 2, await said(hints, "Did you mean"));
+await until.scrollIntoViewIfNeeded();
+await shots("acl-slip");
+await stopped.getByRole("button", { name: "Extend 2 rules to port 65535", exact: true }).click();
+await offer.getByText("The addresses stay the same.").waitFor();
+const wider = JSON.parse(typed);
+for (const rule of part(wider, "config-16").nacl_rules) rule.to_port = 65535;
+check("one press extends the two rules, adds none and touches nothing else", isDeepStrictEqual(await read(), wider), JSON.stringify(part(await read(), "config-16")));
+await page.waitForTimeout(700);
+check("and nothing is wrong or asked any more", await stopped.count() === 0 && await hints.count() === 0, await words(settings));
+await undo();
+check("Undo gives both back as they were typed", JSON.stringify(await read()) === typed, await until.inputValue());
+await until2.fill("65535");
+await page.waitForTimeout(700);
+await hints.getByRole("button", { name: "Use 65535", exact: true }).click();
+check("the button at the field changes that field", await line('In "Private", rule 100 of the inbound rules goes to port 65535 instead of 65353.') === 'In "Private", rule 100 of the inbound rules goes to port 65535 instead of 65353.' && await until.inputValue() === "65535", await words(offer));
+await until.fill("8080");
+await page.waitForTimeout(700);
+check("a port that is no slip is not asked about", await hints.count() === 0, await said(hints, ""));
+await until.fill("65535");
+await from.fill("0.0.0/0");
+check("an address with a number missing says so at the field", (await said(hints, "Did you mean")).startsWith("An address has four numbers, and 0.0.0/0 has three. Did you mean 0.0.0.0/0?"), await said(hints, ""));
+await shots("acl-address");
+await hints.getByRole("button", { name: "Use 0.0.0.0/0", exact: true }).click();
+await offer.getByText("is for 0.0.0.0/0").waitFor();
+await page.waitForTimeout(700);
+check("and one press completes it", await from.inputValue() === "0.0.0.0/0" && await hints.count() === 0, await from.inputValue());
 
 // ---- the boxes make room, and nothing goes out of sight ------------------------------------------------------------------
 await page.setViewportSize({ width: 1440, height: 900 });

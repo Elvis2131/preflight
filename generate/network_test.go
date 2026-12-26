@@ -16,8 +16,8 @@ import (
 // TestGenerate_NetworkTemplates_Partial pins the network slices of PC-164: every
 // primitive, load balancer, database, subnet group and IAM role node generates, the
 // partial bundle passes terraform validate, generation is deterministic, and exactly the
-// nodes with no emitter yet are reported (aws_instance has none). No round trip yet:
-// the unsupported nodes' edges are dropped, so findings cannot match.
+// nodes with no emitter yet are reported. No round trip against the fixtures: the edges of a node that is left out are
+// dropped, and the role of the simple network states its trust policy, which only the code reader reads.
 func TestGenerate_NetworkTemplates_Partial(t *testing.T) {
 	if _, err := exec.LookPath("terraform"); err != nil {
 		t.Skip("terraform not on PATH")
@@ -32,7 +32,7 @@ func TestGenerate_NetworkTemplates_Partial(t *testing.T) {
 		generated   int
 		unsupported []string
 	}{
-		{"simple-aws-network", 21, []string{"aws_instance.simple"}},
+		{"simple-aws-network", 22, nil},
 		{"three-tier-vpc", 22, []string{"aws_eks_cluster.app", "aws_elasticache_replication_group.cache"}},
 	} {
 		t.Run(tc.template, func(t *testing.T) {
@@ -118,8 +118,8 @@ func TestGenerate_Sizing(t *testing.T) {
 			t.Errorf("%s: reason %q, want the multi-region report", id, got[id])
 		}
 	}
-	if !strings.Contains(got["aws_lb.c"], "sizing.instance_type") {
-		t.Errorf("aws_lb.c: reason %q, want sizing.instance_type reported", got["aws_lb.c"])
+	if !strings.Contains(got["aws_lb.c"], "instance type") {
+		t.Errorf("aws_lb.c: reason %q, want the instance type reported", got["aws_lb.c"])
 	}
 }
 
@@ -197,8 +197,8 @@ func TestGenerate_FallbackVariablesDoNotCollide(t *testing.T) {
 }
 
 // TestGenerate_Route53Record_StatedArgs: a record's name and type are literals when the
-// design states them and deploy-time variables when it does not; zone_id, ttl and
-// records are never in the design, so they are always variables.
+// design states them. Both templates lead the name to a load balancer, so what it answers with and its type are in the drawing;
+// zone_id never is.
 func TestGenerate_Route53Record_StatedArgs(t *testing.T) {
 	registry, err := awsprovider.Load()
 	if err != nil {
@@ -209,8 +209,8 @@ func TestGenerate_Route53Record_StatedArgs(t *testing.T) {
 		literals       []string
 		vars           []string
 	}{
-		{"simple-aws-network", "simple", []string{`name    = "app.example.com"`, `type    = "A"`}, []string{"zone_id", "ttl", "records"}},
-		{"three-tier-vpc", "app", nil, []string{"zone_id", "name", "type", "ttl", "records"}},
+		{"simple-aws-network", "simple", []string{`name    = "app.example.com"`, `type    = "A"`, "aws_lb.simple.dns_name"}, []string{"zone_id", "evaluate_target_health"}},
+		{"three-tier-vpc", "app", []string{"aws_lb.web.dns_name"}, []string{"zone_id", "name", "evaluate_target_health"}},
 	} {
 		t.Run(tc.template, func(t *testing.T) {
 			tpl, err := templates.Load(tc.template)
@@ -227,7 +227,7 @@ func TestGenerate_Route53Record_StatedArgs(t *testing.T) {
 					t.Errorf("main.tf lacks %s", l)
 				}
 			}
-			for _, arg := range []string{"zone_id", "name", "type", "ttl", "records"} {
+			for _, arg := range []string{"zone_id", "name", "type", "ttl", "records", "evaluate_target_health"} {
 				v := "aws_route53_record_" + tc.name + "_" + arg
 				want := false
 				for _, a := range tc.vars {
@@ -241,9 +241,9 @@ func TestGenerate_Route53Record_StatedArgs(t *testing.T) {
 	}
 }
 
-// The load balancer itself is written, so it is not one of the parts left out. What it needs before it works is listed
-// beside them, and only for load balancers that are written.
-func TestGenerate_ALoadBalancerWithoutAListenerIsIncomplete(t *testing.T) {
+// A load balancer with an arrow to a target is written with its listener, its target group and the target. One without an
+// arrow is written too, and what it needs before it works is listed: the drawing does not say where it sends anything.
+func TestGenerate_ALoadBalancerWithoutATargetIsIncomplete(t *testing.T) {
 	registry, err := awsprovider.Load()
 	if err != nil {
 		t.Fatal(err)
@@ -265,17 +265,14 @@ func TestGenerate_ALoadBalancerWithoutAListenerIsIncomplete(t *testing.T) {
 	if len(b.Unsupported) != 1 || b.Unsupported[0].NodeID != "odd" || b.Unsupported[0].Incomplete {
 		t.Errorf("left out: %+v, want only the one that is not written", b.Unsupported)
 	}
-	want := map[string]bool{"web": true, "plain": false} // whether it calls a function
-	if len(b.Incomplete) != len(want) {
-		t.Fatalf("incomplete: %+v, want web and plain", b.Incomplete)
+	if len(b.Incomplete) != 1 || b.Incomplete[0].NodeID != "plain" || !b.Incomplete[0].Incomplete ||
+		!strings.Contains(b.Incomplete[0].Reason, "listener") || !strings.Contains(b.Incomplete[0].Reason, "target group") || !strings.Contains(b.Incomplete[0].Reason, "no arrow") {
+		t.Errorf("incomplete: %+v, want the one that sends nothing anywhere", b.Incomplete)
 	}
-	for _, m := range b.Incomplete {
-		callsFunction, ok := want[m.NodeID]
-		if !ok || !m.Incomplete || !strings.Contains(m.Reason, "listener") || !strings.Contains(m.Reason, "target group") || strings.Contains(m.Reason, "permission to call Box fn") != callsFunction {
-			t.Errorf("incomplete: %+v", m)
+	main := string(b.Files["main.tf"])
+	for _, part := range []string{`"aws_lb_listener" "web"`, `"aws_lb_target_group" "web"`, `"aws_lb_target_group_attachment" "web_fn"`, `"aws_lambda_permission" "web_fn"`} {
+		if strings.Count(main, "resource "+part) != 1 {
+			t.Errorf("the code has %d of %s, want one:\n%s", strings.Count(main, "resource "+part), part, main)
 		}
-	}
-	if b.Incomplete[0].NodeID != "plain" {
-		t.Errorf("the list is not sorted: %+v", b.Incomplete)
 	}
 }

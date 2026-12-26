@@ -9,13 +9,18 @@ package server
 //   - An estimate exists only when earlier runs of the same session really finished that step;
 //     it is their median, never a default, and absent otherwise.
 //   - A step the run did not run is "skipped" or "waiting", never "done".
-//   - A failure carries the built-in explanation if the code owns one, the AI explanation (labelled,
-//     and separate) only if one arrived, and always the raw error underneath.
-//   - Box states come from events that name the box; nothing is inferred for a box no event named.
+//   - A failure always has a sentence of its own (localwords.go), the AI explanation (labelled, and
+//     separate) only if one arrived, and what the tool wrote underneath when a tool wrote something.
+//   - Box states come from events that name the box; nothing is inferred for a box no event named. A box
+//     is only shown as running while its environment exists.
 
 import (
 	"fmt"
+	"maps"
+	"regexp"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"preflight/applyerr"
@@ -43,6 +48,15 @@ type LabEvent struct {
 	StepStatus string              `json:"stepStatus,omitempty"`
 	Image      string              `json:"image,omitempty"`
 	LogTail    []string            `json:"logTail,omitempty"`
+	Missing    []LabMissingInput   `json:"missing,omitempty"`
+}
+
+// LabMissingInput mirrors locallab.MissingInput.
+type LabMissingInput struct {
+	Variable string `json:"variable"`
+	Address  string `json:"address,omitempty"`
+	NodeID   string `json:"nodeId,omitempty"`
+	Argument string `json:"argument,omitempty"`
 }
 
 // LabEventError mirrors locallab.EventError.
@@ -50,6 +64,8 @@ type LabEventError struct {
 	Code     string `json:"code"`
 	Resource string `json:"resource,omitempty"`
 	Detail   string `json:"detail"`
+	Kind     string `json:"kind,omitempty"`
+	Output   string `json:"output,omitempty"`
 }
 
 // RunEvent is one entry of a session's stored stream. Seq is P1's own and strictly increasing;
@@ -64,17 +80,31 @@ type RunEvent struct {
 	Stop   *StopEvent  `json:"stop,omitempty"`
 }
 
-// StopEvent marks the end of a local environment at the user's request. Everything before it
-// belongs to an environment that no longer exists; the runner's own sequence numbers start again
-// after it. Error is set when the runner could not confirm a clean removal.
+// StopEvent marks the end of a local environment, at the user's request or because the runner was
+// restarted and does not know it any more (Lost). Everything before it belongs to an environment that
+// no longer exists; the runner's own sequence numbers start again after it. Error is set when the
+// runner could not confirm a clean removal.
 type StopEvent struct {
 	Error string `json:"error,omitempty"`
+	Lost  bool   `json:"lost,omitempty"`
 }
 
 // CheckEvent is P1's static gate result for one submitted design.
 type CheckEvent struct {
 	Status     string   `json:"status"` // "running", "passed", "failed"
 	Violations []string `json:"violations,omitempty"`
+	// Problems are the violations with the service each belongs to. Checks stored before it existed only
+	// have the violations.
+	Problems []CheckProblem `json:"problems,omitempty"`
+	// NotBuilt are the services of the design that the build leaves out.
+	NotBuilt []string `json:"notBuilt,omitempty"`
+}
+
+// CheckProblem is one reason why a design cannot be built: Text is a sentence that may name other
+// services by their id, and NodeID is empty when it is about the whole design.
+type CheckProblem struct {
+	NodeID string `json:"nodeId,omitempty"`
+	Text   string `json:"text"`
 }
 
 // AIEvent is an AI explanation (or the fact that none came) for one apply error.
@@ -146,21 +176,24 @@ type TimelineLine struct {
 }
 
 // StepFailure is everything the UI shows when a step fails: what happened in words, the box it
-// belongs to, a suggested fix, and the raw error underneath. Built-in text comes from code and
-// exists for known causes; the AI text, when present, is separate and labelled.
+// belongs to, what to do, and what the tool wrote. The AI text, when present, is separate and labelled.
 type StepFailure struct {
 	NodeID  string `json:"nodeId,omitempty"`
 	Address string `json:"address,omitempty"`
 	Code    string `json:"code"`
-	// Explanation and Fix are the built-in plain-language text (PC-166 for apply errors, this
-	// file's table for the rest). Empty when the code has none; then the AI may supply one.
-	Explanation string         `json:"explanation,omitempty"`
-	Fix         string         `json:"fix,omitempty"`
-	AI          *AIExplanation `json:"ai,omitempty"`
+	// Explanation and Fix are the built-in plain-language text (PC-166 for apply errors, localwords.go
+	// for the rest). The explanation follows the name of the service, so it never repeats it.
+	Explanation string `json:"explanation,omitempty"`
+	Fix         string `json:"fix,omitempty"`
+	// Next is what helps: NextRetry, NextDesign or NextSettings.
+	Next string         `json:"next,omitempty"`
+	Link *HelpLink      `json:"link,omitempty"`
+	AI   *AIExplanation `json:"ai,omitempty"`
 	// AIPending is true while an AI explanation may still arrive for this error.
-	AIPending bool     `json:"aiPending,omitempty"`
-	Raw       string   `json:"raw"`
-	LogTail   []string `json:"logTail,omitempty"`
+	AIPending bool `json:"aiPending,omitempty"`
+	// Raw is what the tool itself wrote. Empty when no tool said anything.
+	Raw     string   `json:"raw"`
+	LogTail []string `json:"logTail,omitempty"`
 }
 
 // Progress is "12 of 18 created".
@@ -184,9 +217,19 @@ type TimelineStep struct {
 	Failures   []StepFailure  `json:"failures,omitempty"`
 }
 
+// The states of a box that the local AWS did not create, or not all of. The build went on without it.
+const (
+	NodeLeftOut = "left_out"
+	NodePartly  = "partly"
+)
+
+// leftOutMeans is what a person has to know about it: nobody has created such a part in the local AWS before
+// (untried_locally in the provider data), so the refusal is no verdict on the design. The parts stand under it (Nodes).
+const leftOutMeans = "The local AWS did not create everything. The rest of the design is built. Preflight had not tried these parts there before, so this does not mean that something is wrong with your design. The export as code still has them."
+
 // NodeState is what to show on one canvas box.
 type NodeState struct {
-	State   string       `json:"state"` // "waiting", "building", "ready", "failed"
+	State   string       `json:"state"` // "waiting", "building", "ready", "failed", NodeLeftOut, NodePartly
 	Message string       `json:"message,omitempty"`
 	Failure *StepFailure `json:"failure,omitempty"`
 }
@@ -206,6 +249,13 @@ type Timeline struct {
 	Notices []string `json:"notices"`
 	// HasEnvironment: a finished environment exists (this run's, or the kept previous one).
 	HasEnvironment bool `json:"hasEnvironment"`
+	// NotBuilt are the services of the design that are not part of the local environment.
+	NotBuilt []string `json:"notBuilt,omitempty"`
+
+	// envNodes are the boxes of the environment that exists, for when a later build ends without one.
+	envNodes map[string]NodeState
+	// tearingDown is set between tearing_down and torn_down: what fails there is not the build.
+	tearingDown bool
 }
 
 // StepHistory holds how long earlier runs of a session really took per step (milliseconds),
@@ -232,14 +282,22 @@ func ProjectTimeline(events []RunEvent, history StepHistory) Timeline {
 		pendingGen   = -1
 		checkStarted time.Time
 		checkPassed  time.Time
+		notBuilt     []string
 		failuresByID = map[string]failRef{} // node|address -> where that failure lives, so AI text can attach
 	)
 	reset := func(g int) {
-		keepEnv := t.HasEnvironment
+		keepEnv, keepNodes := t.HasEnvironment, t.envNodes
 		*t = *newTimeline()
-		t.HasEnvironment = keepEnv
+		t.HasEnvironment, t.envNodes, t.NotBuilt = keepEnv, keepNodes, notBuilt
 		t.Generation, gen = g, g
 		failuresByID = map[string]failRef{}
+	}
+	checked := func(t *Timeline) { // the design of this attempt passed its checks
+		if !checkPassed.IsZero() {
+			cs := &t.Steps[stepIndex("check_design")]
+			cs.Status, cs.StartedAt = StepDone, ptr(nonZero(checkStarted, checkPassed))
+			finish(cs, StepDone, checkPassed)
+		}
 	}
 	idx := func(id string) *TimelineStep {
 		if i := stepIndex(id); i >= 0 {
@@ -298,6 +356,7 @@ func ProjectTimeline(events []RunEvent, history StepHistory) Timeline {
 		return &t.Steps[0]
 	}
 
+	retiring := false
 	for _, ev := range events {
 		switch {
 		case ev.Check != nil:
@@ -305,7 +364,7 @@ func ProjectTimeline(events []RunEvent, history StepHistory) Timeline {
 			case "running":
 				checkStarted = ev.At
 			case "passed":
-				checkPassed = ev.At
+				checkPassed, notBuilt = ev.At, ev.Check.NotBuilt
 			case "failed":
 				// A design the static gate refused: its own attempt, ended at once.
 				reset(gen)
@@ -314,48 +373,67 @@ func ProjectTimeline(events []RunEvent, history StepHistory) Timeline {
 				st := idx("check_design")
 				st.Status, st.StartedAt = StepFailed, ptr(nonZero(checkStarted, ev.At))
 				finish(st, StepFailed, ev.At)
-				for _, v := range ev.Check.Violations {
-					line("check_design", ev.At, "", v, "error")
+				problems := ev.Check.Problems
+				if len(problems) == 0 { // stored before the problems had their services
+					for _, v := range ev.Check.Violations {
+						problems = append(problems, oldProblem(v))
+					}
 				}
-				st.Failures = append(st.Failures, StepFailure{
-					Code: "static_check_failed", Explanation: builtinExplanation["static_check_failed"].Explanation, Fix: builtinExplanation["static_check_failed"].Fix,
-					Raw: joinLines(ev.Check.Violations),
-				})
-				t.Notices = append(t.Notices, "The design did not pass its checks, so nothing was built. If a local environment was running, it is still running.")
+				for _, p := range problems {
+					st.Failures = append(st.Failures, StepFailure{NodeID: p.NodeID, Code: "static_check_failed", Explanation: sentence(p.Text), Next: NextDesign})
+				}
+				if len(problems) == 0 {
+					st.Failures = append(st.Failures, failureOf(&LabEventError{Code: "static_check_failed"}))
+				}
+				if t.HasEnvironment {
+					t.Notices = append(t.Notices, stillRunning)
+				}
+				t.NotBuilt, notBuilt = nil, nil
 				pendingGen = -1
 				t.PendingChanges = false
 			}
 		case ev.Lab != nil:
 			e := ev.Lab
+			// The environment before this one is being removed. That says nothing about this one.
+			if e.Generation > 0 && e.Generation < gen && (e.Phase == "tearing_down" || retiring) {
+				retiring = e.Phase != "torn_down"
+				continue
+			}
 			// A new generation is a new attempt: the timeline starts again for it.
 			if e.Generation > 0 && e.Generation != gen && e.Phase != "pending" {
 				reset(e.Generation)
 				t.Status = RunRunning
 				t.StartedAt = ptr(ev.At)
-				if !checkPassed.IsZero() {
-					cs := idx("check_design")
-					cs.Status, cs.StartedAt = StepDone, ptr(nonZero(checkStarted, checkPassed))
-					finish(cs, StepDone, checkPassed)
-				}
+				checked(t)
 				if e.Generation > pendingGen {
 					t.PendingChanges = false
 				}
 			}
 			applyLab(t, e, ev.At, start, line, setNode, failNode, currentStep, failuresByID)
-			if e.Phase == "pending" {
+			switch {
+			case e.Phase != "pending":
+			case t.HasEnvironment || t.Status == RunRunning || t.Status == RunCancelling:
 				t.PendingChanges, pendingGen = true, e.Generation
+			default:
+				// Nothing is there and nothing is being built: this is the start of a build, although the
+				// runner still waits a moment for more changes.
+				reset(max(gen, 0))
+				t.Status, t.StartedAt = RunRunning, ptr(ev.At)
+				checked(t)
 			}
 		case ev.AI != nil:
 			attachAI(t, ev.AI, failuresByID)
 		case ev.Stop != nil:
+			lost := ev.Stop.Lost && (t.HasEnvironment || t.Status == RunRunning || t.Status == RunCancelling)
 			*t = *newTimeline()
-			gen, pendingGen, checkStarted, checkPassed = -1, -1, time.Time{}, time.Time{}
+			gen, pendingGen, checkStarted, checkPassed, notBuilt = -1, -1, time.Time{}, time.Time{}, nil
 			failuresByID = map[string]failRef{}
 			t.Status, t.FinishedAt = RunStopped, ptr(ev.At)
+			if lost {
+				t.Notices = append(t.Notices, "Preflight was restarted, so the local environment is gone. Press Build locally to build it again.")
+			}
 			if ev.Stop.Error != "" {
-				t.Notices = append(t.Notices, "The environment was stopped, but cleaning up did not finish: "+ev.Stop.Error)
-			} else {
-				t.Notices = append(t.Notices, "The local environment was stopped and removed.")
+				t.Notices = append(t.Notices, "Preflight could not confirm that everything was removed. "+sentence(strings.TrimPrefix(ev.Stop.Error, "server: ")))
 			}
 		}
 	}
@@ -382,9 +460,10 @@ func applyLab(t *Timeline, e *LabEvent, at time.Time,
 				finish(&t.Steps[i], StepDone, at)
 			}
 		case "skipped":
-			if i := stepIndex(e.Step); i >= 0 && (t.Steps[i].Status == StepWaiting) {
+			if i := stepIndex(e.Step); i >= 0 && t.Steps[i].Status == StepWaiting {
 				t.Steps[i].Status = StepSkipped
 				line(e.Step, at, "", e.Message, "info")
+				return // and it is said once
 			}
 		}
 	}
@@ -398,10 +477,13 @@ func applyLab(t *Timeline, e *LabEvent, at time.Time,
 	case "applying":
 		if e.Resource != "" {
 			if len(e.Message) > 8 && e.Message[:8] == "Creating" {
-				setNode(e.NodeID, "building", e.Message)
+				setNode(e.NodeID, "building", "Being created")
 			} else {
-				setNode(e.NodeID, "ready", e.Message)
+				setNode(e.NodeID, "ready", "Created")
 				text := e.Message
+				if e.NodeID != "" {
+					text = "Created" // the service has a name; what Preflight adds next to it has only an address
+				}
 				if e.ElapsedMs > 0 {
 					text += fmt.Sprintf(" (%.1fs)", float64(e.ElapsedMs)/1000)
 				}
@@ -419,9 +501,25 @@ func applyLab(t *Timeline, e *LabEvent, at time.Time,
 				st.Progress = &p
 			}
 		}
+	case "left_out": // the local AWS cannot create it yet, and the build goes on without it
+		state := NodeLeftOut
+		if e.Error != nil && e.Error.Code == NodePartly {
+			state = NodePartly
+		}
+		setNode(e.NodeID, state, e.Message)
+		line("create_resources", at, e.NodeID, e.Message, "warn")
+		if e.Error != nil && e.Error.Detail != "" {
+			line("create_resources", at, e.NodeID, e.Error.Detail, "log")
+		}
 	case "applied":
 		if st := &t.Steps[stepIndex("create_resources")]; st.Progress != nil {
 			st.Progress.Done = st.Progress.Total
+		}
+		for _, n := range t.Nodes {
+			if n.State == NodeLeftOut || n.State == NodePartly {
+				t.Notices = append(t.Notices, leftOutMeans)
+				break
+			}
 		}
 	case "app_building":
 		setNode(e.NodeID, "building", e.Message)
@@ -442,20 +540,32 @@ func applyLab(t *Timeline, e *LabEvent, at time.Time,
 		}
 		line(stepOf(e, "connect_apps"), at, e.NodeID, e.Message, "ok")
 	case "app_failed":
-		f := StepFailure{NodeID: e.NodeID, Address: e.Resource, Raw: e.Message, LogTail: e.LogTail}
-		if e.Error != nil {
-			f.Code, f.Raw = e.Error.Code, e.Error.Detail
-			if b, ok := builtinExplanation[e.Error.Code]; ok {
-				f.Explanation, f.Fix = b.Explanation, b.Fix
-			}
+		if t.Status == RunCancelling {
+			return // cut off, not failed
 		}
+		f := failureOf(errorOf(e))
+		f.NodeID, f.Address, f.LogTail = e.NodeID, e.Resource, e.LogTail
 		st := &t.Steps[stepIndex(stepOf(e, "build_apps"))]
 		st.Failures = append(st.Failures, f)
-		line(st.ID, at, e.NodeID, e.Message, "error")
 		failNode(f)
 		finish(st, StepFailed, at)
 		t.Status = RunFailed
+	case "tearing_down":
+		t.tearingDown = true
+	case "torn_down":
+		t.tearingDown = false
 	case "failed":
+		if t.tearingDown {
+			// The container is removed with everything in it. Only on a server of somebody's own can
+			// something stay behind.
+			if e.Error != nil && (e.Error.Kind == "server" || strings.Contains(e.Error.Detail, "may still be on the Floci server")) {
+				t.Notices = append(t.Notices, "Cleaning up did not finish. Some of the resources may still be on your Floci server.")
+			}
+			return
+		}
+		if t.Status == RunCancelling {
+			return
+		}
 		// The lab's own failure: it belongs to the step that was running.
 		st := currentStep()
 		fs := failuresFromLab(e)
@@ -465,10 +575,6 @@ func applyLab(t *Timeline, e *LabEvent, at time.Time,
 			failures[key] = failRef{step: stepIndex(st.ID), idx: len(st.Failures) - 1}
 			failNode(fs[i])
 		}
-		if e.NodeID == "" && len(e.BoxErrors) == 0 && len(fs) == 0 {
-			st.Failures = append(st.Failures, StepFailure{Code: "internal", Raw: e.Message})
-		}
-		line(st.ID, at, e.NodeID, e.Message, "error")
 		finish(st, StepFailed, at)
 		t.Status = RunFailed
 		t.FinishedAt = ptr(at)
@@ -485,25 +591,71 @@ func applyLab(t *Timeline, e *LabEvent, at time.Time,
 		finish(rs, StepDone, at)
 		for id, n := range t.Nodes {
 			if n.State == "waiting" || n.State == "building" {
-				n.State = "ready"
+				n.State, n.Message = "ready", "Created"
 				t.Nodes[id] = n
 			}
 		}
+		t.envNodes = maps.Clone(t.Nodes)
 	case "kept_previous":
-		t.Notices = append(t.Notices, "The rebuild failed, so your previous environment is still running.")
+		t.Notices = append(t.Notices, stillRunning)
 		t.HasEnvironment = true
 	case "replacing":
-		t.Notices = append(t.Notices, e.Message)
-		t.HasEnvironment = false
+		t.Notices = append(t.Notices, "Your Floci server holds one environment at a time, so the previous one was removed first.")
+		t.HasEnvironment, t.envNodes = false, nil
 	case "swapping":
-		t.Notices = append(t.Notices, "The new environment is ready and replaces the old one.")
+	case "lost": // nobody asked for it: Docker was closed, or the container was removed
+		t.HasEnvironment, t.envNodes = false, nil
+		t.Notices = slices.DeleteFunc(t.Notices, func(n string) bool { return n == stillRunning })
+		switch t.Status {
+		case RunRunning, RunCancelling:
+			return // the build under way says what comes of it
+		case RunReady:
+			g := t.Generation
+			*t = *newTimeline()
+			t.Generation, t.Status, t.FinishedAt = g, RunStopped, ptr(at)
+		}
+		t.Notices = append(t.Notices, environmentGone)
 	case "cancelling":
 		t.Status = RunCancelling
 	case "cancelled":
-		t.Status, t.FinishedAt = RunCancelled, ptr(at)
 		t.PendingChanges = false
-		t.Notices = append(t.Notices, "Cancelled. Everything this build started was removed; your previous environment, if any, is untouched.")
+		if t.Status != RunRunning && t.Status != RunCancelling {
+			return // only the rebuild that was waiting; what there is stays as it is
+		}
+		t.Status, t.FinishedAt = RunCancelled, ptr(at)
+		// What was cut off did not fail. Streams from before the runner said "cancelling" first have it as a failure.
+		for i := range t.Steps {
+			if t.Steps[i].Status == StepFailed {
+				t.Steps[i].Status, t.Steps[i].Failures = StepSkipped, nil
+			}
+		}
+		if t.HasEnvironment {
+			t.Notices = append(t.Notices, stillRunning)
+		}
 	}
+}
+
+// oldProblem reads a stored violation, "placement: [RULE] service: why".
+func oldProblem(v string) CheckProblem {
+	if m := oldViolation.FindStringSubmatch(v); m != nil {
+		return CheckProblem{NodeID: m[1], Text: m[2]}
+	}
+	return CheckProblem{Text: v}
+}
+
+var oldViolation = regexp.MustCompile(`^(?:placement|network controls|app link): \[[A-Z0-9-]+\] (\S+): (.+)$`)
+
+const (
+	stillRunning    = "Your previous environment is still running."
+	environmentGone = "The local environment is gone, because Docker was stopped or its container was removed. Press Build locally to build it again."
+)
+
+// errorOf is an event's error. One that came without a code is Preflight's own.
+func errorOf(e *LabEvent) *LabEventError {
+	if e.Error != nil {
+		return e.Error
+	}
+	return &LabEventError{Code: "internal", Detail: e.Message}
 }
 
 // stepOf is the step an event names, or fallback.
@@ -521,29 +673,23 @@ func doneOf(st *TimelineStep) int {
 	return 0
 }
 
-// failuresFromLab turns a lab failed event into one failure per box error, or one for the event.
+// failuresFromLab turns a lab failed event into one failure per box error or service, or one for the event.
 func failuresFromLab(e *LabEvent) []StepFailure {
-	var out []StepFailure
-	for _, b := range e.BoxErrors {
-		f := StepFailure{NodeID: b.NodeID, Address: b.Address, Code: "apply_failed", Raw: b.Raw}
-		if b.Explanation != "" {
-			f.Explanation = b.Explanation
-		} else if applyerr.NeedsAI(b) {
-			f.AIPending = true
+	if len(e.BoxErrors) > 0 {
+		var out []StepFailure
+		for _, b := range e.BoxErrors {
+			f := boxFailure(b.NodeID, b.Address, b.Explanation, b.Raw)
+			f.AIPending = applyerr.NeedsAI(b)
+			out = append(out, f)
 		}
-		out = append(out, f)
-	}
-	if len(out) > 0 {
 		return out
 	}
-	if e.Error != nil {
-		f := StepFailure{NodeID: e.NodeID, Address: e.Resource, Code: e.Error.Code, Raw: e.Error.Detail}
-		if b, ok := builtinExplanation[e.Error.Code]; ok {
-			f.Explanation, f.Fix = b.Explanation, b.Fix
-		}
-		return []StepFailure{f}
+	if len(e.Missing) > 0 {
+		return missingFailures(e.Missing)
 	}
-	return nil
+	f := failureOf(errorOf(e))
+	f.NodeID, f.Address = e.NodeID, e.Resource
+	return []StepFailure{f}
 }
 
 // failRef locates a step failure by index, because the slices holding them can grow.
@@ -608,6 +754,20 @@ func finishRun(t *Timeline) {
 			}
 		}
 	}
+	// What a build that ended without an environment had created is gone. The boxes show what is there:
+	// the environment before it, and what failed.
+	if t.Status == RunFailed || t.Status == RunCancelled {
+		nodes := map[string]NodeState{}
+		if t.HasEnvironment {
+			maps.Copy(nodes, t.envNodes)
+		}
+		for id, n := range t.Nodes {
+			if n.State == "failed" && t.Status == RunFailed {
+				nodes[id] = n
+			}
+		}
+		t.Nodes = nodes
+	}
 	// In every other state a waiting step stays waiting.
 	for i := range t.Steps {
 		sort.SliceStable(t.Steps[i].Detail, func(a, b int) bool { return t.Steps[i].Detail[a].At.Before(t.Steps[i].Detail[b].At) })
@@ -653,37 +813,4 @@ func nonZero(a, b time.Time) time.Time {
 		return a
 	}
 	return b
-}
-
-func joinLines(ss []string) string {
-	out := ""
-	for i, s := range ss {
-		if i > 0 {
-			out += "\n"
-		}
-		out += s
-	}
-	return out
-}
-
-// builtinExplanation is the plain-language text the code owns for failures that are not apply
-// diagnostics (those come from applyerr, PC-166). Each states what happened and what to do.
-var builtinExplanation = map[string]struct{ Explanation, Fix string }{
-	"static_check_failed": {"The design did not pass its checks, so nothing was built.", "Fix the problems listed. The environment rebuilds by itself once the design passes."},
-	"guard_refused":       {"Preflight's safety check refused to continue, because something could have reached real AWS. Nothing was applied.", "Check the Floci address in Settings, and that no AWS credentials are being passed in."},
-	"floci_unavailable":   {"Preflight could not reach Floci, the local AWS.", "Make sure Docker is running. If you use a Floci server, check that it is up and that the address in Settings is right."},
-	"init_failed":         {"OpenTofu could not get ready. The first run downloads the AWS provider.", "Check your internet connection and try again."},
-	"tofu_missing":        {"OpenTofu is not installed, or Preflight's runner cannot find it.", "Install OpenTofu, check that the command tofu works in a terminal, and start the runner again."},
-	"inputs_missing":      {"Preflight has no local value for something this resource needs in order to run.", "Complete the design: for example, place security groups inside a VPC."},
-	"destroy_failed":      {"Cleaning up did not finish.", "Check the details below; some resources may still exist."},
-	"internal":            {"Preflight hit an unexpected problem.", "Try again; if it repeats, the details below say where."},
-	"invalid_link":        {"The app link is not valid.", "Open the service's settings and check the folder, Dockerfile path and build context."},
-	"source_missing":      {"Preflight could not find the app's folder.", "Check the folder path linked to this service."},
-	"token_missing":       {"The environment variable that should hold the repository token is not set.", "Set that variable in the environment Preflight's runner starts in, then rebuild."},
-	"clone_failed":        {"Preflight could not fetch the repository.", "Check the repository name and branch; for a private repository, link a token variable."},
-	"path_escape":         {"A path in the app link points outside the app's folder.", "Use a Dockerfile and build context inside the linked folder."},
-	"dockerfile_missing":  {"The Dockerfile was not found where the link says.", "Check the Dockerfile path and build context linked to this service."},
-	"docker_unavailable":  {"Docker is not running or not installed.", "Start Docker and rebuild."},
-	"build_failed":        {"The app's image did not build.", "The build log below shows where it stopped."},
-	"start_failed":        {"The app's container could not be started.", "Check the details below."},
 }

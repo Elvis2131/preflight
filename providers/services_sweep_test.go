@@ -31,6 +31,9 @@ type sweep struct {
 	trees map[string]*yaml.Node
 	data  ServiceData
 	files []checkedFile // in the order of raw.files
+	// ready is the builder before it has checked any file. What it read from the directory and the groups never changes
+	// after that, so a change to one record does not read them again.
+	ready *serviceBuilder
 }
 
 // checkedFile is what the loader made of one file, before it looked at the others.
@@ -62,6 +65,7 @@ func newSweep(t *testing.T, files fs.FS) sweep {
 	if s.data, err = s.raw.build(); err != nil {
 		t.Fatal(err)
 	}
+	s.ready = s.raw.prepare()
 	for i := range s.raw.files {
 		b := s.raw.prepare()
 		r := b.record(&s.raw.files[i])
@@ -141,12 +145,20 @@ func (s sweep) places() []place {
 	return out
 }
 
-// changed is a file with one place changed.
+// changed is a file with one place changed. Only the way down to that place is copied: nothing writes on the rest.
 func (s sweep) changed(p place, change func(parent *yaml.Node, i int)) *yaml.Node {
-	root := deepCopy(s.trees[p.file])
+	own := func(n *yaml.Node) *yaml.Node {
+		c := *n
+		c.Content = slices.Clone(n.Content)
+		return &c
+	}
+	root := own(s.trees[p.file])
 	parent, last := root, len(p.path)-1
-	for _, i := range p.path[:last] {
-		parent = parent.Content[i]
+	for at, i := range p.path {
+		parent.Content[i] = own(parent.Content[i])
+		if at < last {
+			parent = parent.Content[i]
+		}
 	}
 	change(parent, p.path[last])
 	return root
@@ -179,31 +191,54 @@ func (s sweep) with(p place, change func(parent *yaml.Node, i int)) (ServiceData
 	return raw.build()
 }
 
+// builder checks files that review the same services as the real ones.
+func (s sweep) builder(files []serviceFile) *serviceBuilder {
+	b := *s.ready
+	b.outside, b.usedValue, b.usedGroup, b.lost = maps.Clone(b.outside), map[string]bool{}, map[string]bool{}, map[core.ConnectionEvidence]bool{}
+	b.citations, b.problems = slices.Clone(b.citations), slices.Clone(b.problems)
+	b.owner = make(map[string]*serviceFile, len(s.ready.owner))
+	for i := range files {
+		b.claimIdentities(&files[i])
+	}
+	return &b
+}
+
+// everyFile stands for "any record may have changed".
+const everyFile = -1
+
 // quickly does the same as with for a change that brings in no new key, and leaves out the work that cannot come out
 // differently. When the changed file still says the same, for example after a condition is gone, it gives the data as
-// it was.
-func (s sweep) quickly(p place, change func(parent *yaml.Node, i int)) (ServiceData, error) {
+// it was. It also says which file is the only one whose record can be another, or everyFile.
+func (s sweep) quickly(p place, change func(parent *yaml.Node, i int)) (ServiceData, int, error) {
 	at := slices.IndexFunc(s.raw.files, func(f serviceFile) bool { return f.file == p.file })
 	if at < 0 {
-		return s.with(p, change)
+		data, err := s.with(p, change)
+		return data, everyFile, err
 	}
 	raw := s.raw
 	raw.files = slices.Clone(raw.files)
 	was, is := &s.raw.files[at], &raw.files[at]
 	*is = serviceFile{file: p.file}
 	if err := s.changed(p, change).Decode(is); err != nil {
-		return ServiceData{}, err
+		return ServiceData{}, at, err
 	}
-	b := raw.prepare()
+	sameServices := slices.Equal(was.ids(), is.ids())
+	var b *serviceBuilder
+	if sameServices {
+		b = s.builder(raw.files)
+	} else {
+		b = raw.prepare()
+	}
 	r := b.record(is)
 	if len(b.problems) > 0 { // its own file refuses most changes
-		return ServiceData{}, b.problems[0]
+		return ServiceData{}, at, b.problems[0]
 	}
-	if !slices.Equal(was.ids(), is.ids()) || !reflect.DeepEqual(was.Settings, is.Settings) || !reflect.DeepEqual(was.Also, is.Also) {
-		return raw.build() // the other files are checked against these
+	if !sameServices || !reflect.DeepEqual(was.Settings, is.Settings) || !reflect.DeepEqual(was.Also, is.Also) {
+		data, err := raw.build() // the other files are checked against these
+		return data, everyFile, err
 	}
 	if !b.marked && reflect.DeepEqual(bones(core.CatalogueService{Record: r}), s.files[at].bones) {
-		return s.data, nil
+		return s.data, at, nil
 	}
 	records := make([]*core.ServiceRecord, len(raw.files))
 	for i, f := range s.files {
@@ -216,7 +251,11 @@ func (s sweep) quickly(p place, change func(parent *yaml.Node, i int)) (ServiceD
 		maps.Copy(b.usedValue, f.usedValue)
 		maps.Copy(b.usedGroup, f.usedGroup)
 	}
-	return b.finish(raw, records)
+	data, err := b.finish(raw, records)
+	if b.marked {
+		at = everyFile // other records may cite the marked words as well
+	}
+	return data, at, err
 }
 
 // sameAsWith checks that quickly really does the same.
@@ -408,12 +447,36 @@ func (s sweep) standing() standing {
 	return out
 }
 
+// changesIn compares what quickly gives with what there was before: with only one file changed, just the services it
+// reviews. With proof it compares all of them, and has to find the same.
+func (s sweep) changesIn(before standing, data ServiceData, file int, proof bool) (map[string]changed, error) {
+	if file == everyFile {
+		return before.changes(data.Services), nil
+	}
+	ids := s.raw.files[file].ids()
+	own := slices.DeleteFunc(slices.Clone(data.Services), func(c core.CatalogueService) bool { return !slices.Contains(ids, c.ID) })
+	if len(own) != len(ids) {
+		return nil, fmt.Errorf("%d of the %d services of %s are left", len(own), len(ids), s.raw.files[file].file)
+	}
+	out := before.changesOf(own, map[string]changed{})
+	if proof {
+		if all := before.changes(data.Services); !reflect.DeepEqual(all, out) {
+			return nil, fmt.Errorf("the sweep would have looked at %d changed services, and there are %d", len(out), len(all))
+		}
+	}
+	return out, nil
+}
+
 // changes compares the services with what they were before.
 func (before standing) changes(after []core.CatalogueService) map[string]changed {
 	out := map[string]changed{}
 	for id := range before.facts {
 		out[id] = changed{everybody: true} // it is gone, unless it turns up below
 	}
+	return before.changesOf(after, out)
+}
+
+func (before standing) changesOf(after []core.CatalogueService, out map[string]changed) map[string]changed {
 	for _, service := range after {
 		c := changed{services: map[string]bool{}}
 		for _, u := range service.Unconfirmed {
@@ -552,7 +615,7 @@ func TestServices_AGapNeverMakesAnAnswerBolder(t *testing.T) {
 		ask := func(cat core.ServiceCatalogue, from, to, use int) (core.ConnectionQuestion, core.ConnectionCheck) {
 			q := uses[use]
 			q.Source, q.Target = ends[from], ends[to]
-			return q, core.CheckConnection(cat, q)
+			return q, core.CheckConnectionWithoutHint(cat, q)
 		}
 		was := make([][]core.ConnectionVerdict, len(ends))
 		inParallel(len(ends), func(from int) {
@@ -580,7 +643,7 @@ func TestServices_AGapNeverMakesAnAnswerBolder(t *testing.T) {
 		proof := proofs(places)
 		var loaded, asked, unchanged atomic.Int64
 		inParallel(len(places), func(i int) {
-			data, err := s.quickly(places[i], drop)
+			data, file, err := s.quickly(places[i], drop)
 			if proof[i] {
 				if err := s.sameAsWith(places[i], drop, data, err); err != nil {
 					t.Errorf("%s without %s: %v", places[i].file, places[i].what, err)
@@ -590,7 +653,10 @@ func TestServices_AGapNeverMakesAnAnswerBolder(t *testing.T) {
 				return
 			}
 			loaded.Add(1)
-			changes := before.changes(data.Services)
+			changes, err := s.changesIn(before, data, file, proof[i])
+			if err != nil {
+				t.Errorf("%s without %s: %v", places[i].file, places[i].what, err)
+			}
 			if len(changes) == 0 {
 				return
 			}

@@ -1,0 +1,476 @@
+{
+  "nodes": [
+    {
+      "id": "network_boundary-1",
+      "type": "network_boundary",
+      "label": "Network",
+      "capability": {},
+      "service_id": "aws_vpc",
+      "service_settings": {
+        "enable_dns_hostnames": "true",
+        "enable_dns_support": "true"
+      },
+      "cidr_block": "10.20.0.0/24"
+    },
+    {
+      "id": "network_boundary-2",
+      "type": "network_boundary",
+      "label": "Public A",
+      "capability": {},
+      "service_id": "aws_subnet",
+      "availability_zone": "us-east-1a",
+      "cidr_block": "10.20.0.0/27"
+    },
+    {
+      "id": "network_boundary-3",
+      "type": "network_boundary",
+      "label": "Public routes",
+      "capability": {},
+      "service_id": "aws_route_table",
+      "routes": [
+        {
+          "destination_cidr": "0.0.0.0/0",
+          "target": "network_boundary-4"
+        }
+      ]
+    },
+    {
+      "id": "network_boundary-4",
+      "type": "network_boundary",
+      "label": "Internet gateway",
+      "capability": {},
+      "service_id": "aws_internet_gateway"
+    },
+    {
+      "id": "network_boundary-5",
+      "type": "network_boundary",
+      "label": "Public network rules",
+      "capability": {},
+      "service_id": "aws_network_acl",
+      "nacl_rules": [
+        {
+          "direction": "ingress",
+          "number": 10,
+          "protocol": "tcp",
+          "cidr_block": "0.0.0.0/0",
+          "action": "allow",
+          "from_port": 0,
+          "to_port": 65535
+        },
+        {
+          "direction": "egress",
+          "number": 20,
+          "protocol": "tcp",
+          "cidr_block": "0.0.0.0/0",
+          "action": "allow",
+          "from_port": 0,
+          "to_port": 65535
+        }
+      ]
+    },
+    {
+      "id": "network_boundary-6",
+      "type": "network_boundary",
+      "label": "Public B",
+      "capability": {},
+      "service_id": "aws_subnet",
+      "availability_zone": "us-east-1b",
+      "cidr_block": "10.20.0.32/27"
+    },
+    {
+      "id": "network_boundary-7",
+      "type": "network_boundary",
+      "label": "Private A",
+      "capability": {},
+      "service_id": "aws_subnet",
+      "availability_zone": "us-east-1a",
+      "cidr_block": "10.20.0.64/27"
+    },
+    {
+      "id": "network_boundary-8",
+      "type": "network_boundary",
+      "label": "NAT gateway 1",
+      "capability": {},
+      "service_id": "aws_nat_gateway"
+    },
+    {
+      "id": "network_boundary-9",
+      "type": "network_boundary",
+      "label": "Private routes",
+      "capability": {},
+      "service_id": "aws_route_table",
+      "routes": [
+        {
+          "destination_cidr": "0.0.0.0/0",
+          "target": "network_boundary-8"
+        }
+      ]
+    },
+    {
+      "id": "network_boundary-10",
+      "type": "network_boundary",
+      "label": "Private network rules",
+      "capability": {},
+      "service_id": "aws_network_acl",
+      "nacl_rules": [
+        {
+          "direction": "ingress",
+          "number": 100,
+          "protocol": "tcp",
+          "to_port": 65353,
+          "cidr_block": "10.20.0.0/24",
+          "action": "allow"
+        },
+        {
+          "direction": "egress",
+          "number": 100,
+          "protocol": "tcp",
+          "to_port": 65535,
+          "cidr_block": "10.20.0.0/24",
+          "action": "allow"
+        },
+        {
+          "direction": "ingress",
+          "number": 110,
+          "protocol": "tcp",
+          "from_port": 1024,
+          "to_port": 65535,
+          "cidr_block": "10.20.0.96/27",
+          "action": "allow"
+        },
+        {
+          "direction": "ingress",
+          "number": 120,
+          "protocol": "tcp",
+          "from_port": 1024,
+          "to_port": 65535,
+          "cidr_block": "10.20.0.64/27",
+          "action": "allow"
+        }
+      ]
+    },
+    {
+      "id": "network_boundary-11",
+      "type": "network_boundary",
+      "label": "Private B",
+      "capability": {},
+      "service_id": "aws_subnet",
+      "availability_zone": "us-east-1b",
+      "cidr_block": "10.20.0.96/27"
+    },
+    {
+      "id": "network_boundary-12",
+      "type": "network_boundary",
+      "label": "NAT gateway 2",
+      "capability": {},
+      "service_id": "aws_nat_gateway"
+    },
+    {
+      "id": "load_balancer-13",
+      "type": "load_balancer",
+      "label": "Front",
+      "capability": {},
+      "sizing": {
+        "load_balancer_type": "application",
+        "region": "us-east-1"
+      },
+      "service_id": "aws_lb"
+    },
+    {
+      "id": "network_boundary-14",
+      "type": "network_boundary",
+      "label": "Front door",
+      "capability": {},
+      "service_id": "aws_security_group",
+      "security_group_rules": [
+        {
+          "direction": "ingress",
+          "protocol": "tcp",
+          "from_port": 443,
+          "to_port": 443,
+          "cidr_blocks": [
+            "0.0.0.0/0"
+          ]
+        },
+        {
+          "direction": "egress",
+          "protocol": "tcp",
+          "from_port": 0,
+          "to_port": 443,
+          "cidr_blocks": [
+            "0.0.0.0/0"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "compute-15",
+      "type": "compute",
+      "label": "Server A",
+      "capability": {},
+      "service_id": "aws_instance"
+    },
+    {
+      "id": "network_boundary-16",
+      "type": "network_boundary",
+      "label": "Servers",
+      "capability": {},
+      "service_id": "aws_security_group",
+      "security_group_rules": [
+        {
+          "direction": "ingress",
+          "protocol": "tcp",
+          "from_port": 443,
+          "to_port": 443,
+          "source_security_group": "network_boundary-14"
+        },
+        {
+          "direction": "ingress",
+          "protocol": "tcp",
+          "from_port": 80,
+          "to_port": 80,
+          "source_security_group": "network_boundary-14"
+        },
+        {
+          "direction": "egress",
+          "protocol": "tcp",
+          "from_port": 5432,
+          "to_port": 5432,
+          "source_security_group": "network_boundary-20"
+        }
+      ]
+    },
+    {
+      "id": "identity-17",
+      "type": "identity",
+      "label": "Server role",
+      "capability": {},
+      "service_id": "aws_iam_role"
+    },
+    {
+      "id": "compute-18",
+      "type": "compute",
+      "label": "Server B",
+      "capability": {},
+      "service_id": "aws_instance"
+    },
+    {
+      "id": "managed_database-19",
+      "type": "managed_database",
+      "label": "Orders",
+      "capability": {},
+      "sizing": {
+        "region": "us-east-1",
+        "allocated_storage_gb": "100"
+      },
+      "service_id": "aws_rds_cluster",
+      "service_settings": {
+        "engine": "aurora-postgresql"
+      }
+    },
+    {
+      "id": "network_boundary-20",
+      "type": "network_boundary",
+      "label": "Database access",
+      "capability": {},
+      "service_id": "aws_security_group",
+      "security_group_rules": [
+        {
+          "direction": "ingress",
+          "protocol": "tcp",
+          "from_port": 5432,
+          "to_port": 5432,
+          "source_security_group": "network_boundary-16"
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "connection-1",
+      "type": "contained_in",
+      "from": "network_boundary-2",
+      "to": "network_boundary-1"
+    },
+    {
+      "id": "connection-2",
+      "type": "depends_on",
+      "from": "network_boundary-2",
+      "to": "network_boundary-3"
+    },
+    {
+      "id": "connection-3",
+      "type": "contained_in",
+      "from": "network_boundary-4",
+      "to": "network_boundary-1"
+    },
+    {
+      "id": "connection-4",
+      "type": "depends_on",
+      "from": "network_boundary-2",
+      "to": "network_boundary-5"
+    },
+    {
+      "id": "connection-5",
+      "type": "contained_in",
+      "from": "network_boundary-6",
+      "to": "network_boundary-1"
+    },
+    {
+      "id": "connection-6",
+      "type": "depends_on",
+      "from": "network_boundary-6",
+      "to": "network_boundary-3"
+    },
+    {
+      "id": "connection-7",
+      "type": "depends_on",
+      "from": "network_boundary-6",
+      "to": "network_boundary-5"
+    },
+    {
+      "id": "connection-8",
+      "type": "contained_in",
+      "from": "network_boundary-7",
+      "to": "network_boundary-1"
+    },
+    {
+      "id": "connection-9",
+      "type": "depends_on",
+      "from": "network_boundary-7",
+      "to": "network_boundary-9"
+    },
+    {
+      "id": "connection-10",
+      "type": "depends_on",
+      "from": "network_boundary-7",
+      "to": "network_boundary-10"
+    },
+    {
+      "id": "connection-11",
+      "type": "contained_in",
+      "from": "network_boundary-11",
+      "to": "network_boundary-1"
+    },
+    {
+      "id": "connection-12",
+      "type": "depends_on",
+      "from": "network_boundary-11",
+      "to": "network_boundary-9"
+    },
+    {
+      "id": "connection-13",
+      "type": "depends_on",
+      "from": "network_boundary-11",
+      "to": "network_boundary-10"
+    },
+    {
+      "id": "connection-14",
+      "type": "depends_on",
+      "from": "load_balancer-13",
+      "to": "network_boundary-14"
+    },
+    {
+      "id": "connection-15",
+      "type": "contained_in",
+      "from": "load_balancer-13",
+      "to": "network_boundary-2"
+    },
+    {
+      "id": "connection-16",
+      "type": "contained_in",
+      "from": "load_balancer-13",
+      "to": "network_boundary-6"
+    },
+    {
+      "id": "connection-17",
+      "type": "contained_in",
+      "from": "compute-15",
+      "to": "network_boundary-7"
+    },
+    {
+      "id": "connection-18",
+      "type": "depends_on",
+      "from": "compute-15",
+      "to": "network_boundary-16"
+    },
+    {
+      "id": "connection-19",
+      "type": "authenticates_via",
+      "from": "compute-15",
+      "to": "identity-17"
+    },
+    {
+      "id": "connection-20",
+      "type": "depends_on",
+      "from": "compute-18",
+      "to": "network_boundary-16"
+    },
+    {
+      "id": "connection-21",
+      "type": "authenticates_via",
+      "from": "compute-18",
+      "to": "identity-17"
+    },
+    {
+      "id": "connection-22",
+      "type": "contained_in",
+      "from": "compute-18",
+      "to": "network_boundary-11"
+    },
+    {
+      "id": "connection-23",
+      "type": "contained_in",
+      "from": "managed_database-19",
+      "to": "network_boundary-7"
+    },
+    {
+      "id": "connection-24",
+      "type": "contained_in",
+      "from": "managed_database-19",
+      "to": "network_boundary-11"
+    },
+    {
+      "id": "connection-25",
+      "type": "depends_on",
+      "from": "managed_database-19",
+      "to": "network_boundary-20"
+    },
+    {
+      "id": "connection-26",
+      "type": "reads/writes",
+      "from": "compute-15",
+      "to": "managed_database-19"
+    },
+    {
+      "id": "connection-27",
+      "type": "reads/writes",
+      "from": "compute-18",
+      "to": "managed_database-19"
+    },
+    {
+      "id": "connection-28",
+      "type": "contained_in",
+      "from": "network_boundary-8",
+      "to": "network_boundary-6"
+    },
+    {
+      "id": "connection-29",
+      "type": "contained_in",
+      "from": "network_boundary-12",
+      "to": "network_boundary-6"
+    },
+    {
+      "id": "connection-30",
+      "type": "routes_to",
+      "from": "load_balancer-13",
+      "to": "compute-15"
+    },
+    {
+      "id": "connection-31",
+      "type": "routes_to",
+      "from": "load_balancer-13",
+      "to": "compute-18"
+    }
+  ]
+}

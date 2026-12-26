@@ -36,6 +36,7 @@ local_coverage: api_only
 # PC-158: attributes the engine reads. Declared but unreadable (a variable, a function, or something
 # outside this bundle) is recorded on the node, and the result that depends on it is not_assessable.
 unresolved_matters:
+  # It belongs to a VPC and stands in no zone, so this says nothing about what is lost with a zone.
   - attribute: vpc_id
-    affects: placement
+    affects: network
 

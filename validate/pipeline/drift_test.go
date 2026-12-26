@@ -38,7 +38,8 @@ func TestLabEventMirrorsLocallabEvent(t *testing.T) {
 		out := make([]string, len(in))
 		for i, s := range in {
 			// Phase/Step/StepStatus are typed strings in locallab and plain strings in P1.
-			for _, pair := range [][2]string{{"locallab.Phase", "string"}, {"locallab.StepStatus", "string"}, {"locallab.Step", "string"}, {"locallab.EventError", "server.LabEventError"}} {
+			for _, pair := range [][2]string{{"locallab.Phase", "string"}, {"locallab.StepStatus", "string"}, {"locallab.Step", "string"}, {"locallab.EventError", "server.LabEventError"},
+				{"locallab.MissingInput", "server.LabMissingInput"}} {
 				s = replace(s, pair[0], pair[1])
 			}
 			out[i] = s
@@ -51,9 +52,13 @@ func TestLabEventMirrorsLocallabEvent(t *testing.T) {
 	if a, b := jsonKeys(locallab.EventError{}), jsonKeys(server.LabEventError{}); !reflect.DeepEqual(a, b) {
 		t.Errorf("EventError drifted:\n %v\n %v", a, b)
 	}
+	if a, b := jsonKeys(locallab.MissingInput{}), jsonKeys(server.LabMissingInput{}); !reflect.DeepEqual(a, b) {
+		t.Errorf("MissingInput drifted:\n %v\n %v", a, b)
+	}
 	// A real event survives the trip through the mirror unchanged.
 	in := locallab.Event{RunID: "r", Seq: 3, Generation: 2, Phase: locallab.PhaseAppFailed, Step: locallab.StepBuild, StepStatus: locallab.StepRunning,
-		NodeID: "a", Message: "m", Image: "i", LogTail: []string{"x"}, Error: &locallab.EventError{Code: "c", Resource: "r", Detail: "d"}}
+		NodeID: "a", Message: "m", Image: "i", LogTail: []string{"x"}, Error: &locallab.EventError{Code: "c", Resource: "r", Detail: "d", Kind: "k", Output: "o"},
+		Missing: []locallab.MissingInput{{Variable: "v", Address: "a", NodeID: "n", Argument: "g"}}}
 	raw, _ := json.Marshal(in)
 	var mid server.LabEvent
 	if err := json.Unmarshal(raw, &mid); err != nil {

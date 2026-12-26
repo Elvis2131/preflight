@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { contentOf, type OpenDesign } from "./projectContent";
+import { contentOf, storedOf, type OpenDesign } from "./projectContent";
 import { getProject, NoSuchProject, saveProject } from "./projects";
 import { ProjectSaver, type FoundCopy, type SaveState } from "./projectSaver";
 
@@ -32,7 +32,7 @@ export function useProjectSaving(opened: OpenedProject, { nodes, edges, form, ne
     const windows = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("preflight-projects");
     const s = saver.current = new ProjectSaver({
       id: opened.id, revision: opened.revision, copy: opened.copy, storage: browserStorage(), onState: setState,
-      saved: opened.saved ? contentOf(opened.design) : null,
+      saved: opened.saved ? storedOf(opened.design) : null, neat: opened.saved && opened.design.stored ? contentOf(opened.design) : undefined,
       send: (revision, content, leaving) => saveProject(opened.id, revision, content, leaving),
       onSaved: (revision) => { try { windows?.postMessage({ id: opened.id, revision }); } catch { /* closed already */ } },
     });

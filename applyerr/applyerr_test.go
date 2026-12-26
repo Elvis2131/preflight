@@ -82,6 +82,28 @@ func TestMap_UnlinkableErrorsAreNotGuessed(t *testing.T) {
 	}
 }
 
+// What Floci 2.2.0 answers when it does not have an operation, as the provider passes it on.
+func TestClassify_WhatTheLocalAWSDoesNotHave(t *testing.T) {
+	for raw, want := range map[string]Class{
+		"creating RDS Proxy (x): operation error RDS: CreateDBProxy, https response error StatusCode: 400, api error UnsupportedOperation: Operation CreateDBProxy is not supported.": ClassNotInLocalAWS,
+		"api error InvalidAction: Action BatchGetThings is not supported":                                       ClassNotInLocalAWS,
+		"Unsupported: Your requested instance type (m9.x) is not supported in your requested Availability Zone": ClassInstanceTypeInvalid,
+		"api error InternalError: something else":                                                               ClassUnknown,
+	} {
+		if got := classify(raw); got != want {
+			t.Errorf("%q = %s, want %s", raw, got, want)
+		}
+	}
+}
+
+func TestExplanations_AreWhatHappenedAndWhatToDo(t *testing.T) {
+	for class, text := range explanations {
+		if what, todo, ok := strings.Cut(text, ". "); !ok || what == "" || !strings.HasSuffix(todo, ".") {
+			t.Errorf("%s: %q; want two sentences", class, text)
+		}
+	}
+}
+
 func TestMap_PlantedSecretsNeverSurvive(t *testing.T) {
 	const planted = "hunter2-planted"
 	got := mapFixture(t, []string{planted})
