@@ -13,14 +13,6 @@ import (
 // Amazon RDS 2014-10-31 (CreateDBCluster, CreateDBInstance), IAM 2010-05-08 (CreateInstanceProfile,
 // AddRoleToInstanceProfile), Lambda 2015-03-31 (AddPermission, CreateEventSourceMapping).
 
-// Untried is a probe for every resource type that no build has created in the local AWS yet (untried_locally in
-// providers/aws). They stand apart from All because nothing is recorded for them: what they find is a finding to read, not
-// a promise to keep. When a build has created a type, move its probe to All, record it, and take its untried_locally entry
-// away.
-func Untried() []Probe {
-	return []Probe{lambdaPermissionProbe, eventSourceProbe}
-}
-
 func elb(c *Client, ctx context.Context, action string, p map[string]string) (resp, error) {
 	return c.query(ctx, "elasticloadbalancing", "2015-12-01", action, p)
 }

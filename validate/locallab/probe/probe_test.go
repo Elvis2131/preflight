@@ -48,7 +48,7 @@ func nodeMappings(r providers.Registry) map[string]providers.ResourceMapping {
 
 // companions are the types the generator writes beside a service. They are no service on the canvas, so the registry has no
 // mapping for them, and what is recorded for them is used by nobody but the next run of the probes.
-var companions = []string{"aws_iam_instance_profile", "aws_lb_listener", "aws_lb_target_group", "aws_lb_target_group_attachment", "aws_rds_cluster_instance"}
+var companions = []string{"aws_iam_instance_profile", "aws_lambda_event_source_mapping", "aws_lambda_permission", "aws_lb_listener", "aws_lb_target_group", "aws_lb_target_group_attachment", "aws_rds_cluster_instance"}
 
 // The registry's local_coverage is exactly what the probes last observed: no service is
 // claimed beyond a recorded observation, and no observation is left unused.

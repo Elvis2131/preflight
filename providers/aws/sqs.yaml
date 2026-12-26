@@ -33,8 +33,6 @@ capability_level: REQUEST_SIMULATION
 # PC-178. Observed by a probe against the pinned Floci; see validate/locallab/probe/coverage.json.
 # Probe: real traffic flows through Floci (validate/locallab/probe).
 local_coverage: real_backend
-untried_locally:
-  - {type: aws_lambda_event_source_mapping, name: the trigger that hands its messages to a function, why: "the probe's call is accepted, and no build has created one in the local AWS yet"}
 
 zone_spread:
   always: true

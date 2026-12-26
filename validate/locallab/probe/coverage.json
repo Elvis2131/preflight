@@ -56,9 +56,17 @@
       "level": "api_only",
       "evidence": "VPCs, subnets, gateways, route tables, security groups, network ACLs and addresses are accepted and stored; no probe shows packets being routed or filtered, so none is treated as enforced"
     },
+    "aws_lambda_event_source_mapping": {
+      "level": "api_only",
+      "evidence": "Lambda CreateEventSourceMapping is accepted and stored; no probe shows real traffic through it, so it is api_only"
+    },
     "aws_lambda_function": {
       "level": "api_only",
       "evidence": "function created, but invoking it does not run its handler (Floci needs a Docker daemon it cannot reach in the lab)"
+    },
+    "aws_lambda_permission": {
+      "level": "api_only",
+      "evidence": "Lambda AddPermission is accepted and stored; no probe shows real traffic through it, so it is api_only"
     },
     "aws_lb": {
       "level": "api_only",

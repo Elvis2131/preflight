@@ -18,7 +18,11 @@ export async function localTools(mode = "ok") {
   const set = (now) => writeFileSync(join(dir, "mode"), now);
   set(mode);
   for (const name of ["docker", "tofu"]) writeFileSync(join(bin, name), `#!/bin/sh\nexec "${process.execPath}" "${standin}" ${name} "${dir}" "$@"\n`, { mode: 0o755 });
-  const built = spawnSync("go", ["build", "-o", `${dir}/`, "./cmd/assessd", "./cmd/runnerd"], { cwd: root, stdio: "inherit" });
+  // For these specs nobody has created an Aurora cluster in the local AWS yet, whatever the provider data says today.
+  const aurora = join(root, "providers/aws/aurora.yaml"), untried = join(dir, "aurora.yaml"), overlay = join(dir, "overlay.json");
+  writeFileSync(untried, `${readFileSync(aurora, "utf8")}\nuntried_locally:\n  - {type: aws_rds_cluster, why: a spec says so}\n`);
+  writeFileSync(overlay, JSON.stringify({ Replace: { [aurora]: untried } }));
+  const built = spawnSync("go", ["build", "-overlay", overlay, "-o", `${dir}/`, "./cmd/assessd", "./cmd/runnerd"], { cwd: root, stdio: "inherit" });
   if (built.status !== 0) throw new Error("assessd and runnerd were not built");
   const start = (name, env) => {
     const log = openSync(join(dir, `${name}.log`), "w");

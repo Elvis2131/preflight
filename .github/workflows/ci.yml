@@ -232,11 +232,11 @@ jobs:
           E2E_ONLY: "49"
         run: tests/container/check.sh npm run e2e
 
-  # What the local AWS can create. For some resource types nobody knows yet (untried_locally in providers/aws). This
-  # asks the pinned Floci for each of them, builds two designs there with OpenTofu, and puts the answers and the time
-  # each resource took on the page of this run. It also asks again for every service whose coverage is recorded. It does
-  # not block: a refusal is a finding about Floci, not a mistake in this repository. When a type works, record it and
-  # take its entry away. A job of its own, beside the others: it takes long, and no browser spec has to wait for it.
+  # What the local AWS can create. This asks the pinned Floci again for every type whose coverage is recorded, builds two
+  # designs there with OpenTofu, and puts what was created and the time each resource took on the page of this run. It does
+  # not block: a refusal is a finding about Floci, not a mistake in this repository. When a type of untried_locally
+  # (providers/aws) is created, record it and take its entry away. A job of its own, beside the others: it takes long, and
+  # no browser spec has to wait for it.
   local-aws-coverage:
     name: what the local AWS can create (reports, does not block)
     runs-on: ubuntu-latest
