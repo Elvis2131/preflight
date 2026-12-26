@@ -143,7 +143,7 @@ func TestGenerate_ANameForALoadBalancer(t *testing.T) {
 
 	// Two load balancers are two answers. A name that leads to something else is still asked for.
 	b = bundleFor(t, dnsDoc("", "front", "back"))
-	if got := reasons(b.Incomplete)["name"]; !strings.Contains(got, "one load balancer") || !strings.Contains(got, "BACK and FRONT") && !strings.Contains(got, "FRONT and BACK") {
+	if got := reasons(b.Incomplete)["name"]; !strings.Contains(got, "one place to lead to") || !strings.Contains(got, "BACK and FRONT") && !strings.Contains(got, "FRONT and BACK") {
 		t.Errorf("still needs %q", got)
 	}
 	if got := block(t, b, "aws_route53_record.name"); strings.Contains(got, "alias") || !strings.Contains(got, "records = var.") {
@@ -321,4 +321,45 @@ func TestGenerate_ASubnetWithTwoNetworkACLs(t *testing.T) {
 		t.Errorf("one of two network ACLs was picked for the subnet:\n%s\n%s", one, two)
 	}
 	sameAnswers(t, doc.CanvasDocument, awsRegistry(t))
+}
+
+// A name that is drawn to a load balancer and to something else has two answers as well, whatever the other one is.
+func TestGenerate_ANameForALoadBalancerAndSomethingElse(t *testing.T) {
+	doc := dnsDoc("A", "front")
+	doc.Nodes = append(doc.Nodes, server("vm", nil))
+	alone := core.CanvasDocument{Nodes: doc.Nodes, Edges: slices.DeleteFunc(slices.Clone(doc.Edges), func(e core.CanvasEdge) bool { return e.From == "name" })}
+	arrowToServer := arrow("to-vm", core.EdgeTypeRoutesTo, "name", "vm", core.PurposeRequest)
+	doc.Edges, alone.Edges = append(doc.Edges, arrowToServer), append(alone.Edges, arrowToServer)
+	label := doc.Nodes[len(doc.Nodes)-1].Label
+
+	b := bundleFor(t, doc)
+	if got := reasons(b.Incomplete)["name"]; !strings.Contains(got, "one place to lead to") || !strings.Contains(got, "FRONT") || !strings.Contains(got, label) {
+		t.Errorf("still needs %q", got)
+	}
+	if got := block(t, b, "aws_route53_record.name"); strings.Contains(got, "alias") || !strings.Contains(got, "records = var.") {
+		t.Errorf("one of two places was picked: %s", got)
+	}
+	sameAnswers(t, doc, awsRegistry(t))
+
+	// The question for the answer says where the drawing leads the name.
+	if vars := variables(bundleFor(t, alone)); !strings.Contains(vars, "such as 192.0.2.10. The drawing leads it to "+label+".") {
+		t.Errorf("the question does not say what the name is drawn to: %s", vars)
+	}
+}
+
+// Following the health of the target is a part of an alias. A record that is none does not take it, and an alias block with only
+// that in it is code nobody can use.
+func TestGenerate_ANameThatIsNoAliasFollowsNoHealth(t *testing.T) {
+	for _, doc := range []core.CanvasDocument{dnsDoc("CNAME", "front"), dnsDoc("A"), dnsDoc("A", "front", "back")} {
+		doc.Nodes[slices.IndexFunc(doc.Nodes, func(n core.CanvasNode) bool { return n.ID == "name" })].Capability["evaluate_target_health"] = "true"
+		b := bundleFor(t, doc)
+		if got := block(t, b, "aws_route53_record.name"); strings.Contains(got, "alias") || !strings.Contains(got, "ttl = ") {
+			t.Errorf("an alias beside an answer: %s", got)
+		}
+		if !slices.ContainsFunc(b.Incomplete, func(u generate.Unsupported) bool {
+			return u.NodeID == "name" && u.NotInCode && strings.Contains(u.Reason, "the health of what it leads to, true, is not in the code")
+		}) {
+			t.Errorf("nothing says that it is left out: %+v", b.Incomplete)
+		}
+	}
 }
