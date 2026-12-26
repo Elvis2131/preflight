@@ -190,8 +190,10 @@ func nodeIDs(ir *core.IR) []string {
 }
 
 func TestServiceFacts_ChangeNoAnswerOnAnyDesign(t *testing.T) {
+	t.Parallel()
 	for _, d := range everyDesign(t) {
 		t.Run(d.name, func(t *testing.T) {
+			t.Parallel()
 			from := nodeIDs(d.ir)
 			if len(from) > 25 { // every node of the small designs, a spread of the large ones
 				from = slices.DeleteFunc(from, func(id string) bool { return slices.Index(nodeIDs(d.ir), id)%4 != 0 })
@@ -229,6 +231,7 @@ func TestServiceFacts_ChangeNoAnswerOnAnyDesign(t *testing.T) {
 
 // A version stored before these fields existed still opens and gives the same answers.
 func TestServiceFacts_AVersionStoredBeforeThemStillWorks(t *testing.T) {
+	t.Parallel()
 	store := memoryStore(t)
 	for _, d := range everyDesign(t) {
 		old := withoutFacts(d.ir)
@@ -346,6 +349,7 @@ func memoryStore(t *testing.T) *server.Store {
 // Every palette entry reaches the stored version as the service the person placed, and naming a service never
 // claims that its behaviour is modelled.
 func TestServiceFacts_EveryPaletteEntryReachesTheStoredVersion(t *testing.T) {
+	t.Parallel()
 	doc, store, registry := paletteDesign(t), memoryStore(t), allMappings(t)
 	workload := baseInlineWorkload(nil)
 	if _, err := server.AssessCanvas(store, server.AssessCanvasRequest{SessionID: "s", Canvas: doc, Workload: &workload}); err != nil {

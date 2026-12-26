@@ -11,6 +11,7 @@ import (
 
 // The pages about the network are read again like the others, and what has gone from one is marked in its own folder.
 func TestDowngrade_AQuoteAboutTheNetwork(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	folder := filepath.Join(root, "providers/aws/network")
 	if err := os.CopyFS(folder, os.DirFS("../../providers/aws/network")); err != nil {

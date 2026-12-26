@@ -969,6 +969,7 @@ func TestCheckDesign_SameAnswerInAnyOrderAndNoNulls(t *testing.T) {
 }
 
 func TestCheckDesign_OfABigDesign(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("checks 5000 connections")
 	}
