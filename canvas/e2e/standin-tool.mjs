@@ -26,15 +26,15 @@ if (tool === "floci") {
     if (mode === "stopped") fail("failed to connect to the docker API at unix:///var/run/docker.sock; check if the path is correct and if the daemon is running: dial unix /var/run/docker.sock: connect: no such file or directory");
     if (mode === "refused") fail("permission denied while trying to connect to the docker API at unix:///var/run/docker.sock");
     if (mode === "silent") await wait(20000);
-    const pid = join(folder, "floci.pid");
+    const container = (name) => join(folder, `${name}.container`); // the process that stands for it
     if (args[0] === "version") console.log("29.0.0");
     if (args[0] === "run") {
       const port = args[args.indexOf("-p") + 1].split(":")[1];
       const child = spawn(process.execPath, [process.argv[1], "floci", port], { detached: true, stdio: "ignore" });
       child.unref();
-      writeFileSync(pid, String(child.pid));
+      writeFileSync(container(args[args.indexOf("--name") + 1]), String(child.pid));
     }
-    if (args[0] === "rm" && existsSync(pid)) { try { process.kill(Number(readFileSync(pid, "utf8"))); } catch { /* it is gone */ } rmSync(pid); }
+    if (args[0] === "rm") for (const pid of args.slice(1).map(container).filter((f) => existsSync(f))) { try { process.kill(Number(readFileSync(pid, "utf8"))); } catch { /* it is gone */ } rmSync(pid); }
   } else {
     const say = (line) => console.log(JSON.stringify(line));
     const written = (block) => readdirSync(".").filter((f) => f.endsWith(".tf")).sort().flatMap((f) => [...readFileSync(f, "utf8").matchAll(block)]);
