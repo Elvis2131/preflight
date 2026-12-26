@@ -64,7 +64,7 @@ import { ExportRepoDialog } from "./ExportRepoDialog";
 import { LoadTester } from "./LoadTester";
 import { runLiveJourneys, type LiveJourney, type LiveRequest } from "./api";
 import { FINISHED, useLocalRun } from "./useLocalRun";
-import { namesWithKind } from "./localRun";
+import { isBusy, namesWithKind } from "./localRun";
 import { GoldenNode } from "./GoldenNode";
 import { Inspector } from "./Inspector";
 import { boundsOf, boxesAt, CARD_WIDTH, CONTAINER_SIZE, containerRank, NAME_LINE, overlaps, rectOf } from "./containment";
@@ -1955,7 +1955,7 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
         {local.view?.timeline.hasEnvironment && <>
           <LiveJourneysSection
             journeys={(buildWorkload(workloadForm).journeys ?? []).map((j) => ({ id: j.id, name: j.name ?? j.id }))}
-            ready={local.view.timeline.status === "ready"}
+            ready={!isBusy(local.view.timeline.status)} nameOf={(id) => localNameOf(id) ?? labelForNode(id)}
             busy={liveBusy} report={liveReport?.journeys ?? null} stale={!!liveReport && liveReport.inputKey !== simulationInputKey} error={liveError}
             onRun={(ids, request) => void runJourneysLive(ids, request)}
             onJumpToNode={showLocalPart} />

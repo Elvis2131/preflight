@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -782,5 +783,72 @@ func TestLocal_AFailedBuildWithoutAnEnvironmentIsNotActive(t *testing.T) {
 	waitFor(t, "the failure", func() bool { return view(t, store, "s").Timeline.Status == server.RunFailed })
 	if view(t, store, "s").Active {
 		t.Error("nothing runs and nothing is being built, so there is nothing to keep up to date")
+	}
+}
+
+// Preflight was started again, and so was its runner. Whoever opens the project hears that the environment is gone, without
+// having to press anything.
+func TestLocal_AfterBothWereStartedAgain_OpeningTheProjectFindsOutThatTheEnvironmentIsGone(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s.db")
+	fr := &fakeLocalRunner{}
+	runner := fr.serve(t).URL
+	open := func() *server.Store {
+		store, err := server.OpenStore(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		store.AttachRunner(runner)
+		return store
+	}
+	store := open()
+	if err := store.SubmitLocal(context.Background(), "s", server.LocalSubmit{Canvas: goodDesign()}); err != nil {
+		t.Fatal(err)
+	}
+	fr.push(server.LabEvent{Generation: 1, Phase: "ready", Message: "ready"})
+	waitFor(t, "ready", func() bool { return view(t, store, "s").Timeline.Status == server.RunReady })
+	store.Close()
+	fr.mu.Lock()
+	fr.events, fr.gone = nil, true
+	fr.mu.Unlock()
+
+	store = open()
+	defer store.Close()
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /sessions/{id}/local", server.GetLocalHandler(store))
+	mux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/sessions/s/local", nil))
+	waitFor(t, "the environment to be gone", func() bool { v := view(t, store, "s"); return !v.Timeline.HasEnvironment && !v.Active })
+}
+
+// One security group used in two VPCs: the advice is not what the person has already done.
+func TestGateLocalDesign_AGroupUsedInTwoVPCsIsSaidWithTheirNames(t *testing.T) {
+	doc := core.CanvasDocument{
+		Nodes: []core.CanvasNode{
+			{ID: "a", Type: core.NodeTypeNetworkBoundary, ServiceID: "aws_vpc", Label: "Shop network", CIDRBlock: "10.0.0.0/16"},
+			{ID: "b", Type: core.NodeTypeNetworkBoundary, ServiceID: "aws_vpc", Label: "Office network", CIDRBlock: "10.1.0.0/16"},
+			{ID: "sa", Type: core.NodeTypeNetworkBoundary, ServiceID: "aws_subnet", Label: "Shop subnet", CIDRBlock: "10.0.1.0/24"},
+			{ID: "sb", Type: core.NodeTypeNetworkBoundary, ServiceID: "aws_subnet", Label: "Office subnet", CIDRBlock: "10.1.1.0/24"},
+			{ID: "one", Type: core.NodeTypeCompute, ServiceID: "aws_instance", Label: "One"},
+			{ID: "two", Type: core.NodeTypeCompute, ServiceID: "aws_instance", Label: "Two"},
+			{ID: "sg", Type: core.NodeTypeNetworkBoundary, ServiceID: "aws_security_group", Label: "Server group"},
+		},
+		Edges: []core.CanvasEdge{
+			{ID: "1", From: "sa", To: "a", Type: core.EdgeTypeContainedIn}, {ID: "2", From: "sb", To: "b", Type: core.EdgeTypeContainedIn},
+			{ID: "3", From: "one", To: "sa", Type: core.EdgeTypeContainedIn}, {ID: "4", From: "two", To: "sb", Type: core.EdgeTypeContainedIn},
+			{ID: "5", From: "one", To: "sg", Type: core.EdgeTypeDependsOn}, {ID: "6", From: "two", To: "sg", Type: core.EdgeTypeDependsOn},
+		},
+	}
+	problems, _, err := server.GateLocalDesign(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(problems) != 1 || problems[0].NodeID != "sg" || !strings.HasPrefix(problems[0].Text, "It is used in Shop network and Office network, and Preflight can build it in one VPC only.") {
+		t.Errorf("problems %+v", problems)
+	}
+}
+
+func TestGateLocalDesign_AnEmptyDrawing(t *testing.T) {
+	problems, _, err := server.GateLocalDesign(core.CanvasDocument{})
+	if err != nil || len(problems) != 1 || !strings.HasPrefix(problems[0].Text, "The drawing is empty.") {
+		t.Errorf("problems %+v, %v", problems, err)
 	}
 }

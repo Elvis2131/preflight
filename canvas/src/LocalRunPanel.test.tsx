@@ -27,6 +27,11 @@ describe("LocalRunPanel", () => {
     expect(buttons(html).filter((b) => b.main).map((b) => b.text)).toEqual(["Build locally"]);
     expect(html).toMatch(/<details><summary>Details<\/summary>.*failed to connect/);
   });
+  it("calls the button what the message calls it, also while an environment is there", () => {
+    const up = timeline({ status: "ready", hasEnvironment: true });
+    expect(buttons(panel(up)).map((b) => b.text)).toContain("Build again");
+    expect(buttons(panel(up, { needs: [need] })).map((b) => b.text)).toContain("Build locally");
+  });
   it("offers Cancel and Stop only when there is something to stop", () => {
     const offered = (t: Timeline) => buttons(panel(t)).map((b) => b.text);
     expect(offered(timeline({}))).not.toContain("Cancel");

@@ -68,7 +68,7 @@ const results = journeys.getByTestId("live-journey-result");
 check("both journeys report", (await results.count()) === 2);
 const checkout = journeys.locator('[data-journey="checkout"]');
 check("the real request was answered by the app", (await checkout.getByTestId("live-journey-entry").getAttribute("data-status")) === "passed");
-const hop = (j, to) => j.locator(`[data-testid="live-hop"]`).filter({ hasText: to });
+const hop = (j, id) => j.locator(`[data-testid="live-hop"]:is([data-from="${id}"], [data-to="${id}"])`);
 check("the hop into the queue passed because a message really arrived", (await hop(checkout, "aws_sqs_queue.orders").getAttribute("data-live")) === "passed");
 check("a hop through DNS is 'can't test locally', never passed or failed", (await hop(checkout, "aws_route53_record.orders").first().getAttribute("data-live")) === "cant_test_locally");
 check("its reason comes from what the local lab runs", (await hop(checkout, "aws_route53_record.orders").first().innerText()).includes("nothing runs behind it"));

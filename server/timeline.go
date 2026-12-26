@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"maps"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -602,6 +603,18 @@ func applyLab(t *Timeline, e *LabEvent, at time.Time,
 		t.Notices = append(t.Notices, "Your Floci server holds one environment at a time, so the previous one was removed first.")
 		t.HasEnvironment, t.envNodes = false, nil
 	case "swapping":
+	case "lost": // nobody asked for it: Docker was closed, or the container was removed
+		t.HasEnvironment, t.envNodes = false, nil
+		t.Notices = slices.DeleteFunc(t.Notices, func(n string) bool { return n == stillRunning })
+		switch t.Status {
+		case RunRunning, RunCancelling:
+			return // the build under way says what comes of it
+		case RunReady:
+			g := t.Generation
+			*t = *newTimeline()
+			t.Generation, t.Status, t.FinishedAt = g, RunStopped, ptr(at)
+		}
+		t.Notices = append(t.Notices, environmentGone)
 	case "cancelling":
 		t.Status = RunCancelling
 	case "cancelled":
@@ -632,7 +645,10 @@ func oldProblem(v string) CheckProblem {
 
 var oldViolation = regexp.MustCompile(`^(?:placement|network controls|app link): \[[A-Z0-9-]+\] (\S+): (.+)$`)
 
-const stillRunning = "Your previous environment is still running."
+const (
+	stillRunning    = "Your previous environment is still running."
+	environmentGone = "The local environment is gone, because Docker was stopped or its container was removed. Press Build locally to build it again."
+)
 
 // errorOf is an event's error. One that came without a code is Preflight's own.
 func errorOf(e *LabEvent) *LabEventError {

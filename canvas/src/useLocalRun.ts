@@ -48,7 +48,8 @@ export function useLocalRun({ sessionID, docKey, design, empty, covered }: { ses
       if (document.hidden) return;
       checkLocalNeeds(sessionID, latestDesign.current()).then((found) => { if (!closed) setNeeds((was) => JSON.stringify(was) === JSON.stringify(found) ? was : found); }).catch(() => undefined); // the build says it then
     };
-    if (!missing) { look(); return () => { closed = true; }; }
+    look();
+    if (!missing) return () => { closed = true; };
     const timer = setInterval(look, LOOK_AGAIN_MS);
     document.addEventListener("visibilitychange", look);
     window.addEventListener("focus", look);
@@ -102,7 +103,12 @@ export function useLocalRun({ sessionID, docKey, design, empty, covered }: { ses
     stop: () => {
       setError(null);
       setAsked({ is: "stop" });
-      stopLocalRun(sessionID).then(() => setSentKey(null)).catch((e) => setError(said(e))).finally(() => setAsked(null));
+      // A runner that is not there is something this computer lacks. That message goes away by itself.
+      stopLocalRun(sessionID).then(() => setSentKey(null)).catch(async (e) => {
+        const found = await checkLocalNeeds(sessionID, latestDesign.current()).catch(() => []);
+        setNeeds(found);
+        if (found.length === 0) setError(said(e));
+      }).finally(() => setAsked(null));
     },
   };
 }
