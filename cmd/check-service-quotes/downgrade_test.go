@@ -236,6 +236,32 @@ func TestDowngrade_AQuoteThatHasGone(t *testing.T) {
 	}
 }
 
+// What the directory says about the end of a service is checked like every other quote.
+func TestDowngrade_TheEndOfAService(t *testing.T) {
+	root := repository(t)
+	_, citations := load(t, root)
+	d, before := newDocs(t, citations), files(t, root)
+	quote := citation(t, citations, "aws/_directory.yaml", "aws_service:workmail")
+	d.pages[quote.URL] = strings.ReplaceAll(d.pages[quote.URL], "effective March 31, 2027", "effective June 30, 2028")
+	r, err := d.run(t, root)
+	if err != nil || len(r.gone) != 1 || r.gone[0].File != "aws/_directory.yaml" {
+		t.Fatalf("got %+v %v, want one quote gone", r.gone, err)
+	}
+	if added := marks(t, before, files(t, root)); !maps.Equal(added, map[string]int{"_directory.yaml": 1}) {
+		t.Errorf("want one mark in _directory.yaml, got %v", added)
+	}
+	data, err := providers.LoadServices(os.DirFS(filepath.Join(root, "providers/aws/services")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := data.Listings["aws_service:workmail"].Availability; a != nil {
+		t.Errorf("people are still told %q", a.Summary)
+	}
+	if data.Listings["aws_appmesh_mesh"].Availability == nil {
+		t.Error("the same is no longer said of another service")
+	}
+}
+
 func TestDowngrade_AListThatHasChanged(t *testing.T) {
 	for name, c := range map[string]struct {
 		old, new string

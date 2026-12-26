@@ -86,20 +86,20 @@ export function FlowTracePanel({ options, busy, designKey, onFindPaths, onCheck,
       <p className="test-note">Pick where traffic starts and ends. Preflight finds the way your drawing gives it and checks each step.</p>
       <div className="flow-trace-ends">
         <label>From
-          <select aria-label="Flow start" autoFocus data-testid="flow-start" value={start} onChange={(e) => { setStart(e.target.value); reset(); }}>
+          <select autoFocus data-testid="flow-start" value={start} onChange={(e) => { setStart(e.target.value); reset(); }}>
             <option value="" disabled>Choose where traffic starts</option>
             <option value={INTERNET_ID}>Internet clients</option>
             {options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
           </select>
         </label>
         <label>To
-          <select aria-label="Flow end" data-testid="flow-end" value={end} onChange={(e) => { setEnd(e.target.value); reset(); }}>
+          <select data-testid="flow-end" value={end} onChange={(e) => { setEnd(e.target.value); reset(); }}>
             <option value="" disabled>Choose where it should end</option>
             {options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
           </select>
         </label>
         <label>Protocol
-          <select aria-label="Flow protocol" value={protocol} onChange={(e) => chooseProtocol(e.target.value as FlowProtocol)}>
+          <select value={protocol} onChange={(e) => chooseProtocol(e.target.value as FlowProtocol)}>
             <option value="tcp">TCP</option><option value="udp">UDP</option>
           </select>
         </label>

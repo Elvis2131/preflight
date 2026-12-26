@@ -237,10 +237,22 @@ func TestMCP_MinimalWorkloadIn_UnknownCapacityOut(t *testing.T) {
 		}
 	}
 	var assessed server.AssessResponse
-	call("assess_canvas", map[string]any{"session_id": "mcp", "canvas": canvas, "workload": workload, "workload_path": ""}, &assessed)
+	call("assess_canvas", map[string]any{"session_id": "mcp", "canvas": canvas, "workload": workload}, &assessed) // with no path to a file: the workload is right there
 	var sim core.SimulateResponse
 	call("simulate", map[string]any{"session_id": "mcp", "version_number": assessed.VersionNumber, "faults": []any{}}, &sim)
 	if len(sim.Load) != 2 || sim.Load[0].Capacity != nil || sim.Load[0].OfferedRPS != 800 {
 		t.Errorf("load = %+v, want two components with 800 arriving and an unknown capacity", sim.Load)
+	}
+}
+
+func TestAssessCanvas_NoWorkloadAtAllIsSaidPlainly(t *testing.T) {
+	store, err := server.OpenStore(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	_, err = server.AssessCanvas(store, server.AssessCanvasRequest{SessionID: "s"})
+	if err == nil || !strings.Contains(err.Error(), "no workload was sent. Send one in workload") {
+		t.Errorf("%v", err)
 	}
 }

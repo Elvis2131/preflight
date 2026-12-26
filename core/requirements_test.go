@@ -82,7 +82,7 @@ func TestRPO_TextValueSaysNotANumber(t *testing.T) {
 		}
 	}
 	undeclared := rpoFinding(t, asyncDatabaseIR())
-	if strings.Contains(undeclared.Outcome.Reason, "not a number") || !strings.Contains(undeclared.Outcome.Reason, "no rpo_seconds requirement declared") {
+	if strings.Contains(undeclared.Outcome.Reason, "not a number") || !strings.Contains(undeclared.Outcome.Reason, "no target is declared") {
 		t.Errorf("undeclared: reason = %q, want it to say nothing was declared", undeclared.Outcome.Reason)
 	}
 }
@@ -150,6 +150,34 @@ func TestReport_OnlyTheDecidingTargetIsEvaluated(t *testing.T) {
 	}
 	if e := r.NFRConformance[1]; !e.Evaluated {
 		t.Errorf("hard = %+v, want evaluated", e)
+	}
+}
+
+// A budget that could not be compared was not checked, and the report says why, also in its count.
+func TestReport_ABudgetThatCouldNotBeComparedIsNotChecked(t *testing.T) {
+	w := minimalWorkload()
+	w.Requirements = []core.Requirement{{ID: core.CostBudgetRequirementID, Value: 500, Priority: core.PriorityHard}}
+	ir := asyncDatabaseIR()
+	for name, tc := range map[string]struct {
+		cost    *core.CostReport
+		checked bool
+		reason  string
+	}{
+		"no prices":         {nil, false, "no prices were available"},
+		"part has no price": {&core.CostReport{PricedTotal: 200, UnpricedCount: 1}, false, "1 part of the design has no price"},
+		"nothing has one":   {&core.CostReport{UnpricedCount: 3}, false, "no part of the design has a price"},
+		"all priced":        {&core.CostReport{PricedTotal: 200, Components: []core.ComponentCost{{Decision: core.CostPriced}}}, true, ""},
+		"over the budget":   {&core.CostReport{PricedTotal: 900, UnpricedCount: 1, BudgetExceeded: true}, true, ""},
+	} {
+		findings := core.BuildCostBudgetFindings(tc.cost, w.Requirements)
+		r := openservices.BuildReport("s", 1, "", ir, w, findings, core.BuildScorecard(findings, 1), tc.cost, core.PriceTable{}, nil)
+		e := r.NFRConformance[0]
+		if e.Evaluated != tc.checked || !strings.Contains(e.Reason, tc.reason) || (e.Reason == "") != tc.checked {
+			t.Errorf("%s: %+v, want checked %v and a reason with %q", name, e, tc.checked, tc.reason)
+		}
+		if got := r.ExecutiveSummary.NFREvaluatedCount == 1; got != tc.checked {
+			t.Errorf("%s: %d of the targets counted as checked", name, r.ExecutiveSummary.NFREvaluatedCount)
+		}
 	}
 }
 

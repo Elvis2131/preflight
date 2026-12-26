@@ -131,10 +131,10 @@ func addressCanvas() core.CanvasDocument {
 	return canvas
 }
 
-// Names lead to an interface endpoint only with two settings of its VPC on. A design that does not state them is not a
-// pass, unless another way is there: a gateway endpoint takes calls to the usual public addresses, and so does a NAT gateway.
+// A private endpoint takes calls only with two settings of its VPC on, and AWS asks for both with a gateway endpoint too.
+// A design that does not state them is not a pass, unless another way is there, such as a NAT gateway.
 func TestAPrivateEndpointInAVPCThatSaysNothingAboutNames(t *testing.T) {
-	const both, needs = "whether DNS hostnames and DNS resolution are on in vpc", "it needs DNS hostnames and DNS resolution on in its VPC, and the design does not say whether they are"
+	const both = "whether DNS hostnames and DNS resolution are on in vpc"
 	on := map[string]string{"enable_dns_support": "true", "enable_dns_hostnames": "true"}
 	type design struct{ settings, sizing, capability map[string]string }
 	endpoint := func(id, service, kind string) core.CanvasNode {
@@ -156,10 +156,16 @@ func TestAPrivateEndpointInAVPCThatSaysNothingAboutNames(t *testing.T) {
 		{"interface endpoint, both on", design{settings: on}, []core.CanvasNode{endpoint("ep", "sqs", "Interface")}, "queue", "shut", core.NetworkOpen, "through the private endpoint ep", "DNS"},
 		{"both on, stated as sizing", design{sizing: on}, []core.CanvasNode{endpoint("ep", "sqs", "Interface")}, "queue", "shut", core.NetworkOpen, "through the private endpoint ep", "DNS"},
 		{"both on, as a starter design used to state it", design{capability: on}, []core.CanvasNode{endpoint("ep", "sqs", "Interface")}, "queue", "shut", core.NetworkOpen, "through the private endpoint ep", "DNS"},
-		{"the setting wins over the older place", design{capability: on, settings: map[string]string{"enable_dns_hostnames": "false"}}, []core.CanvasNode{endpoint("ep", "sqs", "Interface")}, "queue", "shut", core.NetworkCouldNotCheck, "DNS hostnames are off in vpc", ""},
+		{"both on, with capitals", design{capability: map[string]string{"enable_dns_support": "True", "enable_dns_hostnames": " TRUE"}}, []core.CanvasNode{endpoint("ep", "sqs", "Interface")}, "queue", "shut", core.NetworkOpen, "through the private endpoint ep", "DNS"},
+		{"one in each place", design{capability: map[string]string{"enable_dns_support": "true"}, settings: map[string]string{"enable_dns_hostnames": "true", "enable_dns_support": " "}}, []core.CanvasNode{endpoint("ep", "sqs", "Interface")}, "queue", "shut", core.NetworkOpen, "through the private endpoint ep", "DNS"},
+		{"the older place says on and the setting off", design{capability: on, settings: map[string]string{"enable_dns_hostnames": "false"}}, []core.CanvasNode{endpoint("ep", "sqs", "Interface")}, "queue", "shut", core.NetworkCouldNotCheck, "the design gives two different answers to whether DNS hostnames are on in vpc", "off in vpc"},
+		{"the older place says off and the setting on", design{capability: map[string]string{"enable_dns_support": "false"}, settings: on}, nil, "table", "shut", core.NetworkCouldNotCheck, "the design gives two different answers to whether DNS resolution is on in vpc", "off in vpc"},
 		{"beside a NAT gateway", design{}, []core.CanvasNode{endpoint("ep", "sqs", "Interface")}, "queue", "out", core.NetworkOpen, "NAT gateway nat", ""},
-		{"beside a gateway endpoint", design{}, []core.CanvasNode{endpoint("ep", "s3", "Interface"), endpoint("gw", "s3", "Gateway")}, "bucket", "shut", core.NetworkOpen, "through the private endpoint gw", ""},
-		{"gateway endpoint, nothing said", design{}, nil, "table", "shut", core.NetworkOpen, needs, ""},
+		{"beside a gateway endpoint", design{}, []core.CanvasNode{endpoint("ep", "s3", "Interface"), endpoint("gw", "s3", "Gateway")}, "bucket", "shut", core.NetworkCouldNotCheck, both, ""},
+		{"beside a gateway endpoint, both on", design{settings: on}, []core.CanvasNode{endpoint("ep", "s3", "Interface"), endpoint("gw", "s3", "Gateway")}, "bucket", "shut", core.NetworkOpen, "through the private endpoint", "DNS"},
+		{"gateway endpoint, nothing said", design{}, nil, "table", "shut", core.NetworkCouldNotCheck, both, ""},
+		{"gateway endpoint, one said", design{settings: map[string]string{"enable_dns_support": "true"}}, nil, "table", "shut", core.NetworkCouldNotCheck, "whether DNS hostnames are on in vpc", ""},
+		{"gateway endpoint beside a NAT gateway", design{}, []core.CanvasNode{endpoint("gw", "s3", "Gateway")}, "bucket", "out", core.NetworkOpen, "NAT gateway nat", ""},
 		{"gateway endpoint, both on", design{settings: on}, nil, "table", "shut", core.NetworkOpen, "through the private endpoint endpoint", "DNS"},
 		{"gateway endpoint, one off", design{settings: map[string]string{"enable_dns_support": "true", "enable_dns_hostnames": "false"}}, nil, "table", "shut", core.NetworkCouldNotCheck, "DNS hostnames are off in vpc", ""},
 	} {
@@ -170,7 +176,7 @@ func TestAPrivateEndpointInAVPCThatSaysNothingAboutNames(t *testing.T) {
 		for _, e := range c.endpoints {
 			canvas.Nodes = append(canvas.Nodes, e)
 			places := map[string][]string{"Interface": {"closed"}, "Gateway": {"vpc"}}[e.ServiceSettings["vpc_endpoint_type"]]
-			needs := map[string][]string{"Interface": {"sg"}, "Gateway": {"rt_closed"}}[e.ServiceSettings["vpc_endpoint_type"]]
+			needs := map[string][]string{"Interface": {"sg"}, "Gateway": {"rt_closed", "rt_private"}}[e.ServiceSettings["vpc_endpoint_type"]]
 			for _, in := range places {
 				canvas.Edges = append(canvas.Edges, core.CanvasEdge{ID: e.ID + "-" + in, Type: core.EdgeTypeContainedIn, From: e.ID, To: in})
 			}

@@ -1,0 +1,101 @@
+# AWS Clean Rooms: several companies ask questions of their data together without showing it to each other. There are no
+# surveys. A member can bring a PySpark script or a model, but the pages found do not say that one can call other
+# services, so it does not count as running customer code. CloudTrail's and Config's own files say what they record of it.
+id: aws_service:clean-rooms
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/clean-rooms/latest/userguide/what-is.html
+      quote: AWS Clean Rooms helps you and your partners analyze and collaborate on your collective datasets to gain new insights without revealing underlying data to one another.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller must be the member of the collaboration who may run queries.
+    sources:
+      - url: https://docs.aws.amazon.com/clean-rooms/latest/apireference/API_StartProtectedQuery.html
+        quote: Creates a protected query that is started by AWS Clean Rooms.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/clean-rooms/latest/userguide/running-sql-queries.html
+        quote: When the member who can query runs a SQL query on the tables in the collaboration, AWS Clean Rooms assumes the relevant roles to access the tables on their behalf.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/clean-rooms/latest/userguide/vpc-interface-endpoints.html
+        quote: AWS Clean Rooms and AWS Clean Rooms ML support making calls to all of their API operations through the interface endpoint.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: table_read
+    summary: Clean Rooms reads the tables of each member where they are.
+    from: [aws_glue_job, aws_s3_bucket, aws_service:athena]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Make a configured table for it, with a role that may read the data.
+    conditions_for:
+      - ends: [aws_s3_bucket]
+        conditions:
+          - The files need a table in the Glue Data Catalog. If the bucket is registered with Lake Formation, use Athena as the source instead.
+      - ends: [aws_service:athena]
+        conditions:
+          - Only for data that is kept in S3.
+    sources:
+      - url: https://docs.aws.amazon.com/clean-rooms/latest/userguide/prepare-data-S3.html
+        quote: You can analyze data tables that have been cataloged in AWS Glue and stored in Amazon S3.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/clean-rooms/latest/userguide/prepare-data-S3.html
+        quote: The Amazon S3 bucket isn't registered with AWS Lake Formation.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/clean-rooms/latest/userguide/create-config-table-athena.html
+        quote: With the Amazon Athena data source option, you can query data stored in Amazon S3, cataloged in the AWS Glue data catalog or federated catalogs, and access controlled through AWS Lake Formation.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/clean-rooms/latest/userguide/create-config-table-athena.html
+        quote: Only Amazon S3-based datasets can be queried through the Athena data source integration.
+        checked: 2026-12-25
+
+  - mechanism: query_results
+    summary: Clean Rooms writes the results to a bucket of the member who receives them.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - This cannot be a bucket that the data comes from.
+    sources:
+      - url: https://docs.aws.amazon.com/clean-rooms/latest/userguide/receive-query-results.html
+        quote: Members who can receive results can review the query results in either the AWS Clean Rooms console or in the Amazon S3 buckets.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/clean-rooms/latest/userguide/receive-query-results.html
+        quote: The Results destination in Amazon S3 can't be within the same Amazon S3 bucket as any data source.
+        checked: 2026-12-25
+
+  - mechanism: analysis_logs
+    summary: Clean Rooms writes a log of the queries and jobs to CloudWatch Logs.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on analysis logging when you create the collaboration.
+    sources:
+      - url: https://docs.aws.amazon.com/clean-rooms/latest/userguide/query-logs.html
+        quote: When you create a collaboration and turn on Analysis logging, members can store relevant logs from queries or jobs in Amazon CloudWatch Logs.
+        checked: 2026-12-25
+
+  - mechanism: collaboration_events
+    summary: Clean Rooms sends an event when something changes in a collaboration.
+    to: [aws_cloudwatch_event_bus]
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the collaboration, not the data in it or the results. They go to the default bus.
+    sources:
+      - url: https://docs.aws.amazon.com/clean-rooms/latest/userguide/eventbridge-integration-full.html
+        quote: As with many AWS services, AWS Clean Rooms generates and sends events to the EventBridge default event bus.
+        checked: 2026-12-25

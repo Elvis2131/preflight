@@ -1,0 +1,80 @@
+# AWS Signer signs code, so that others can check who made it. Signing images is in the record of ECR. No survey: only
+# what its pages say it reads, writes and reports is here.
+id: aws_service:signer
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/signer/latest/developerguide/Welcome.html
+      quote: AWS Signer is a fully managed code-signing service to ensure the trust and integrity of your code.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - This has code signed. The caller needs permission for the signing profile.
+    sources:
+      - url: https://docs.aws.amazon.com/signer/latest/api/API_SignPayload.html
+        quote: Signs a binary payload and returns a signature envelope.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/signer/latest/developerguide/Welcome.html
+        quote: You can use AWS CloudTrail to record API calls made to AWS Signer.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: unsigned_code
+    summary: A signing job reads the code to sign from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Versioning must be on for the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/signer/latest/api/API_StartSigningJob.html
+        quote: You must create an Amazon S3 source bucket.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/signer/latest/api/API_StartSigningJob.html
+        quote: Your S3 source bucket must be version enabled.
+        checked: 2026-12-25
+
+  - mechanism: signed_code
+    summary: A signing job writes the signed code to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Name the bucket when you start the job.
+    sources:
+      - url: https://docs.aws.amazon.com/signer/latest/developerguide/s3-destination-lambda.html
+        quote: This topic discusses how to prepare an Amazon S3 destination bucket where AWS Signer can deposit your signed object files.
+        checked: 2026-12-25
+
+  - mechanism: signing_events
+    summary: Signer sends events about signing jobs to EventBridge.
+    to: [aws_cloudwatch_event_bus]
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about signing jobs, not events of your application. The default event bus gets them.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-signer.html
+        quote: Signer sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to Signer.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/signer/latest/developerguide/Welcome.html
+        quote: You can use AWS CloudTrail to record API calls made to AWS Signer.
+        checked: 2026-12-25

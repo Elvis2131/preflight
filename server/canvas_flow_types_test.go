@@ -34,6 +34,9 @@ func TestCanvasTypes_MirrorTheTraceAndFlowAnswers(t *testing.T) {
 			got = append(got, string(f[1]))
 		}
 		for _, f := range reflect.VisibleFields(reflect.TypeOf(v)) {
+			if !f.IsExported() { // encoding/json never sends one
+				continue
+			}
 			tag, _, _ := strings.Cut(f.Tag.Get("json"), ",")
 			want = append(want, cmp.Or(tag, f.Name))
 		}

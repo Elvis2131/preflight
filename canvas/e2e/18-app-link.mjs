@@ -12,7 +12,7 @@ await page.locator(".canvas-stage").evaluate((stage) => {
 });
 await page.waitForTimeout(400);
 const node = page.locator(".react-flow__node").first();
-check("an unlinked box says 'No app attached' and is not an error", (await node.getByTestId("app-link-badge").innerText()).includes("No app attached"));
+check("an unlinked box says 'No app linked' and is not an error", (await node.getByTestId("app-link-badge").innerText()).includes("No app linked"));
 await node.click();
 const panel = page.getByTestId("app-link-panel");
 check("the inspector offers the app-code panel", await panel.isVisible());

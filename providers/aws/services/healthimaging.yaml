@@ -1,0 +1,117 @@
+# AWS HealthImaging stores medical images. Any program with permission can ask for them, so there are no surveys here.
+id: aws_service:healthimaging
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/healthimaging/latest/devguide/what-is.html
+      quote: AWS HealthImaging is a HIPAA eligible service that empowers health care providers, life science organizations, and their software partners to store, analyze, and share medical images in the cloud at petabyte scale.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to call the API.
+    sources:
+      - url: https://docs.aws.amazon.com/healthimaging/latest/devguide/what-is.html
+        quote: AWS HealthImaging offers DICOMweb conformant APIs to simplify integrations and enable interoperability with existing applications.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/healthimaging/latest/devguide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for HealthImaging as events.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: image_import
+    summary: HealthImaging reads images from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Start an import job, with a role that may read the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/healthimaging/latest/devguide/importing-imaging-data.html
+        quote: Importing is the process of moving your medical imaging data from an Amazon S3 input bucket to an AWS HealthImaging data store.
+        checked: 2026-12-25
+
+  - mechanism: import_results
+    summary: HealthImaging writes the results of an import job to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - These are reports about the import, not the images.
+    sources:
+      - url: https://docs.aws.amazon.com/healthimaging/latest/devguide/start-dicom-import-job.html
+        quote: The import job processing results are stored in the Amazon S3 output bucket specified by the outputS3Uri parameter.
+        checked: 2026-12-25
+
+  - mechanism: image_events
+    summary: HealthImaging sends an event when an import job, a data store or a set of images changes.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-medical-imaging.html
+        quote: HealthImaging sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/healthimaging/latest/devguide/event-notifications.html
+        quote: AWS HealthImaging provides durable delivery of state changes to EventBridge.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about imports and images to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The last page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These events say what changed. They do not carry the images.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-medical-imaging.html
+        quote: HealthImaging sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/healthimaging/latest/devguide/event-notifications.html
+        quote: AWS HealthImaging provides durable delivery of state changes to EventBridge.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: usage_metrics
+    summary: HealthImaging sends metrics to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/healthimaging/latest/devguide/monitoring-cloudwatch.html
+        quote: 'HealthImaging publishes the following types of metrics to CloudWatch, in the AWS/HealthImaging namespace:'
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: HealthImaging encrypts its data with your KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the key when you create the data store.
+    sources:
+      - url: https://docs.aws.amazon.com/healthimaging/latest/devguide/encryption-rest.html
+        quote: Optionally, you can configure HealthImaging to encrypt data at rest using a symmetric customer-managed AWS KMS key that you create, own, and manage.
+        checked: 2026-12-25

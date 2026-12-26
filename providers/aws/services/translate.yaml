@@ -1,0 +1,119 @@
+# Amazon Translate turns text into other languages. Any program with permission can ask it, so there are no surveys
+# here.
+id: aws_service:translate
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/translate/latest/dg/what-is.html
+      quote: Amazon Translate is a text translation service that uses advanced machine learning technologies to provide high-quality translation on demand.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to call the API.
+    sources:
+      - url: https://docs.aws.amazon.com/translate/latest/dg/sync-api.html
+        quote: Use the TranslateText operation to translate a single block of text.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/translate/latest/dg/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for Amazon Translate as events.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: job_input
+    summary: Translate reads the documents of a batch job from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Start a batch job, with a role that may read the bucket.
+      - The bucket must be in the same Region as the job.
+    sources:
+      - url: https://docs.aws.amazon.com/translate/latest/dg/async-prereqs.html
+        quote: Your input files must be in a folder in an Amazon S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: job_output
+    summary: Translate writes the translated documents to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Start a batch job, with a role that may write to the bucket.
+      - The bucket must be in the same Region as the job.
+    sources:
+      - url: https://docs.aws.amazon.com/translate/latest/dg/encryption-at-rest.html
+        quote: When Amazon Translate completes a batch translation job, it puts the output in an Amazon S3 bucket in your AWS account.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: Translate encrypts the output of a batch job with a KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/translate/latest/dg/encryption-at-rest.html
+        quote: With this option, your output is encrypted with a key that is stored in AWS Key Management Service (AWS KMS).
+        checked: 2026-12-25
+
+  - mechanism: job_state_events
+    summary: Translate sends an event when a translation job or a parallel data resource changes.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-translate.html
+        quote: Amazon Translate sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/translate/latest/dg/monitoring-with-eventbridge.html
+        quote: Amazon Translate integrates with Amazon EventBridge to notify you about changes that affect your translation jobs and parallel data resources.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about translation jobs to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The last page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about jobs, such as a job that ends, not translated text.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-translate.html
+        quote: Amazon Translate sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/translate/latest/dg/monitoring-with-eventbridge.html
+        quote: Amazon Translate integrates with Amazon EventBridge to notify you about changes that affect your translation jobs and parallel data resources.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: usage_metrics
+    summary: Translate sends metrics to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/translate/latest/dg/translate-cloudwatch.html
+        quote: To monitor your solution's performance, use the Amazon CloudWatch metrics and dimensions for Amazon Translate.
+        checked: 2026-12-25

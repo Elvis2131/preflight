@@ -1,0 +1,493 @@
+# Less common services: data, networking and industry. Each row was written from its AWS page before its record was tried.
+
+# cloud directory
+- from: aws_lambda_function
+  to: aws_cloud_directory_directory
+  want: possible
+  url: https://docs.aws.amazon.com/clouddirectory/latest/developerguide/what_is_cloud_directory.html
+  why: Programs read and write objects through its API.
+- from: aws_cloud_directory_directory
+  to: aws_dynamodb_table
+  want: not_assessable
+  url: https://docs.aws.amazon.com/clouddirectory/latest/developerguide/cloud-directory-availability-change.html
+  why: AWS names DynamoDB as a replacement. That is not a connection, and no survey says that there is none.
+
+# cloudsearch
+- from: aws_lambda_function
+  to: aws_cloudsearch_domain
+  want: possible
+  url: https://docs.aws.amazon.com/cloudsearch/latest/developerguide/what-is-cloudsearch.html
+  why: A program sends documents and search requests to the domain's addresses.
+- from: aws_api_gateway_rest_api
+  to: aws_cloudsearch_domain
+  want: possible
+  url: https://docs.aws.amazon.com/cloudsearch/latest/developerguide/api-gateway.html
+  why: AWS shows a REST API that calls the domain.
+- from: aws_dynamodb_table
+  to: aws_cloudsearch_domain
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/cloudsearch/latest/developerguide/searching-dynamodb-data.html
+  why: The console copies the items of a table.
+- from: aws_dynamodb_table
+  to: aws_cloudsearch_domain
+  purpose: replication
+  want: not_assessable
+  url: https://docs.aws.amazon.com/cloudsearch/latest/developerguide/searching-dynamodb-data.html
+  why: The page says that you have to send later changes yourself, so this is no copy that is kept up to date.
+- from: aws_sns_topic
+  to: aws_cloudsearch_domain
+  want: not_assessable
+  url: https://docs.aws.amazon.com/cloudsearch/latest/developerguide/submitting-doc-requests.html
+  why: The domain takes documents in its own form, so a message posted to a web address is not known to work.
+
+# glacier
+- from: aws_instance
+  to: aws_glacier_vault
+  want: possible
+  url: https://docs.aws.amazon.com/amazonglacier/latest/dev/introduction.html
+  why: Archives are uploaded by code or the command line.
+- from: aws_glacier_vault
+  to: aws_sns_topic
+  want: possible
+  url: https://docs.aws.amazon.com/amazonglacier/latest/dev/configuring-notifications.html
+  why: The vault tells a topic when a job is done.
+- from: aws_s3_bucket
+  to: aws_glacier_vault
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/amazonglacier/latest/dev/introduction.html
+  why: Lifecycle rules move objects to a storage class of S3, not to a vault. People draw it all the same.
+
+# appfabric
+- from: aws_lambda_function
+  to: aws_service:appfabric
+  want: possible
+  url: https://docs.aws.amazon.com/appfabric/latest/api/API_StartUserAccessTasks.html
+  why: A program can ask who has access to the connected applications.
+- from: aws_service:appfabric
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/appfabric/latest/adminguide/prerequisites.html
+  why: Audit logs go to a bucket.
+- from: aws_service:appfabric
+  to: aws_kinesis_firehose_delivery_stream
+  want: possible
+  url: https://docs.aws.amazon.com/appfabric/latest/adminguide/prerequisites.html
+  why: Audit logs go to a Firehose stream.
+- from: aws_service:appfabric
+  to: aws_service:security-lake
+  want: not_assessable
+  url: https://docs.aws.amazon.com/appfabric/latest/adminguide/security-lake.html
+  why: The page puts a Firehose stream in between, so the direct arrow is loose.
+
+# application recovery controller
+- from: aws_lambda_function
+  to: aws_service:application-recovery-controller-arc
+  want: possible
+  url: https://docs.aws.amazon.com/r53recovery/latest/dg/routing-control.update.api.html
+  why: A program reads and changes routing controls through the API.
+- from: aws_service:application-recovery-controller-arc
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/r53recovery/latest/dg/custom-action-lambda-block.html
+  why: A recovery plan can run a function.
+- from: aws_service:application-recovery-controller-arc
+  to: aws_lb
+  to_with: {load_balancer_type: network}
+  want: possible
+  url: https://docs.aws.amazon.com/r53recovery/latest/dg/arc-zonal-shift.resource-types.html
+  why: Both kinds of load balancer take a zonal shift.
+- from: aws_service:application-recovery-controller-arc
+  to: aws_lb
+  to_with: {load_balancer_type: gateway}
+  want: not_assessable
+  url: https://docs.aws.amazon.com/r53recovery/latest/dg/arc-zonal-shift.resource-types.html
+  why: The page does not name a Gateway Load Balancer. It does not say no either.
+- from: aws_service:application-recovery-controller-arc
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/r53recovery/latest/dg/eventbridge-zonal-autoshift.html
+  why: ARC sends events about shifts.
+
+# b2b data interchange
+- from: aws_lambda_function
+  to: aws_service:b2b-data-interchange
+  want: possible
+  url: https://docs.aws.amazon.com/b2bi/latest/userguide/transform-inbound-variations.html
+  why: A program starts a transformer job through the API.
+- from: aws_s3_bucket
+  to: aws_service:b2b-data-interchange
+  want: possible
+  url: https://docs.aws.amazon.com/b2bi/latest/userguide/b2bi-concepts.html
+  why: The service watches a folder of the bucket for new documents.
+- from: aws_service:b2b-data-interchange
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/b2bi/latest/userguide/transform-outbound-variations.html
+  why: Finished documents are saved in a bucket.
+- from: aws_service:b2b-data-interchange
+  to: aws_dynamodb_table
+  want: not_assessable
+  url: https://docs.aws.amazon.com/b2bi/latest/userguide/what-is-b2bi.html
+  why: The guide describes buckets only and does not say that a table is impossible.
+
+# clean rooms
+- from: aws_lambda_function
+  to: aws_service:clean-rooms
+  want: possible
+  url: https://docs.aws.amazon.com/clean-rooms/latest/apireference/API_StartProtectedQuery.html
+  why: A program starts a query through the API.
+- from: aws_s3_bucket
+  to: aws_service:clean-rooms
+  want: possible
+  url: https://docs.aws.amazon.com/clean-rooms/latest/userguide/prepare-data-S3.html
+  why: The tables of a member can be files in a bucket.
+- from: aws_service:clean-rooms
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/clean-rooms/latest/userguide/receive-query-results.html
+  why: The results go to a bucket of the member who receives them.
+- from: aws_redshift_cluster
+  to: aws_service:clean-rooms
+  want: not_assessable
+  url: https://docs.aws.amazon.com/clean-rooms/latest/userguide/what-is.html
+  why: The pages read name S3, Athena and Snowflake as sources. They do not say that Redshift cannot be one.
+
+# data exchange
+- from: aws_lambda_function
+  to: aws_service:data-exchange
+  want: possible
+  url: https://docs.aws.amazon.com/data-exchange/latest/apireference/Welcome.html
+  why: A program exports data sets through the API.
+- from: aws_service:data-exchange
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/data-exchange/latest/userguide/auto-export-rev-s3-console-sub.html
+  why: New revisions are exported to a bucket of the subscriber.
+- from: aws_service:data-exchange
+  to: aws_api_gateway_rest_api
+  want: possible
+  url: https://docs.aws.amazon.com/data-exchange/latest/userguide/publish-API-product.html
+  why: A subscriber's request is passed on to the provider's API.
+- from: aws_service:data-exchange
+  to: aws_dynamodb_table
+  want: not_assessable
+  url: https://docs.aws.amazon.com/data-exchange/latest/apireference/Welcome.html
+  why: The page names other destinations and does not refuse this one.
+
+# data lifecycle manager
+- from: aws_lambda_function
+  to: aws_service:data-lifecycle-manager
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/dlm/latest/APIReference/Welcome.html
+  why: A program can make and change policies through the API.
+- from: aws_service:data-lifecycle-manager
+  to: aws_service:elastic-block-store
+  want: possible
+  url: https://docs.aws.amazon.com/ebs/latest/userguide/snapshot-lifecycle.html
+  why: It makes and deletes snapshots of the volume.
+- from: aws_service:data-lifecycle-manager
+  to: aws_instance
+  want: possible
+  url: https://docs.aws.amazon.com/ebs/latest/userguide/script-flow.html
+  why: A policy can run a script on the instance around a snapshot.
+
+# data pipeline
+- from: aws_instance
+  to: aws_service:data-pipeline
+  want: possible
+  url: https://docs.aws.amazon.com/datapipeline/latest/APIReference/API_PollForTask.html
+  why: A worker program on an instance asks for its next task.
+- from: aws_s3_bucket
+  to: aws_service:data-pipeline
+  want: possible
+  url: https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-template-copys3tords.html
+  why: A pipeline copies files from a bucket.
+- from: aws_service:data-pipeline
+  to: aws_redshift_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-object-redshiftcopyactivity.html
+  why: A copy step loads data into Redshift.
+- from: aws_db_instance
+  with: {engine: oracle-ee}
+  to: aws_service:data-pipeline
+  want: not_assessable
+  url: https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-template-copyrdstos3.html
+  why: The templates read are for MySQL. They do not refuse another engine.
+
+# datazone
+- from: aws_lambda_function
+  to: aws_service:datazone
+  want: possible
+  url: https://docs.aws.amazon.com/datazone/latest/userguide/quickstart-apis.html
+  why: Programs send HTTPS requests to its API.
+- from: aws_redshift_cluster
+  to: aws_service:datazone
+  want: possible
+  url: https://docs.aws.amazon.com/datazone/latest/userguide/create-redshift-data-source.html
+  why: DataZone imports descriptions of Redshift tables.
+- from: aws_service:datazone
+  to: aws_service:lake-formation
+  want: possible
+  url: https://docs.aws.amazon.com/datazone/latest/userguide/grant-access-to-glue-asset.html
+  why: DataZone gives access to an approved table through Lake Formation.
+- from: aws_service:datazone
+  to: aws_sns_topic
+  want: not_assessable
+  url: https://docs.aws.amazon.com/datazone/latest/userguide/working-with-events-and-notifications.html
+  why: The page names EventBridge for its messages. It does not say that a topic is impossible.
+
+# lake formation
+- from: aws_instance
+  to: aws_service:lake-formation
+  want: possible
+  url: https://docs.aws.amazon.com/lake-formation/latest/dg/privatelink.html
+  why: Every action of its API can be called from a network.
+- from: aws_service:athena
+  to: aws_service:lake-formation
+  want: possible
+  url: https://docs.aws.amazon.com/lake-formation/latest/dg/how-it-works.html
+  why: Athena asks for access before it reads a registered table.
+- from: aws_service:lake-formation
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/lake-formation/latest/dg/how-vending-works.html
+  why: A folder of the bucket is registered, so Lake Formation gives out the access to it.
+- from: aws_s3_bucket
+  to: aws_service:lake-formation
+  purpose: log_or_export
+  want: not_assessable
+  url: https://docs.aws.amazon.com/lake-formation/latest/dg/how-vending-works.html
+  why: The page says that Lake Formation does not read the files, so they do not flow to it.
+
+# location service
+- from: aws_lambda_function
+  to: aws_service:location-service
+  want: possible
+  url: https://docs.aws.amazon.com/location/latest/developerguide/send-location-updates.html
+  why: A program sends the position of a device through the API.
+- from: aws_service:iot-core
+  to: aws_service:location-service
+  want: possible
+  url: https://docs.aws.amazon.com/iot/latest/developerguide/location-rule-action.html
+  why: A rule in IoT Core has an action for it.
+- from: aws_service:location-service
+  to: aws_cloudwatch_event_bus
+  want: possible
+  url: https://docs.aws.amazon.com/location/latest/developerguide/location-events.html
+  why: Entering or leaving an area is sent to EventBridge.
+- from: aws_service:location-service
+  to: aws_sns_topic
+  want: not_assessable
+  url: https://docs.aws.amazon.com/location/latest/developerguide/location-events.html
+  why: The page puts EventBridge in between, so the direct arrow is loose.
+
+# managed blockchain
+- from: aws_lambda_function
+  to: aws_service:managed-blockchain
+  want: possible
+  url: https://docs.aws.amazon.com/managed-blockchain/latest/ethereum-dev/ethereum-concepts.html
+  why: A program reads from a node and sends it transactions.
+- from: aws_instance
+  to: aws_service:managed-blockchain
+  want: possible
+  url: https://docs.aws.amazon.com/managed-blockchain/latest/hyperledger-fabric-dev/managed-blockchain-endpoints.html
+  why: The guide sets up the client of a private network on an instance.
+- from: aws_service:managed-blockchain
+  to: aws_service:cloudwatch
+  want: possible
+  url: https://docs.aws.amazon.com/managed-blockchain/latest/hyperledger-fabric-dev/monitoring-cloudwatch-logs.html
+  why: The logs of a node go to CloudWatch Logs.
+- from: aws_service:managed-blockchain
+  to: aws_lambda_function
+  want: not_assessable
+  url: https://docs.aws.amazon.com/managed-blockchain/latest/hyperledger-fabric-dev/managed-blockchain-hyperledger-develop-chaincode.html
+  why: A program runs on the nodes, but the pages do not say whether it can call out.
+
+# managed grafana
+- from: aws_instance
+  to: aws_service:managed-grafana
+  want: possible
+  url: https://docs.aws.amazon.com/grafana/latest/userguide/Using-Grafana-APIs.html
+  why: A program can use the HTTP API of a workspace.
+- from: aws_service:cloudwatch
+  to: aws_service:managed-grafana
+  want: possible
+  url: https://docs.aws.amazon.com/grafana/latest/userguide/what-is-Amazon-Managed-Service-Grafana.html
+  why: Dashboards show metrics from CloudWatch.
+- from: aws_service:managed-service-for-prometheus
+  to: aws_service:managed-grafana
+  want: possible
+  url: https://docs.aws.amazon.com/grafana/latest/userguide/what-is-Amazon-Managed-Service-Grafana.html
+  why: Dashboards show metrics from Prometheus.
+- from: aws_service:managed-grafana
+  to: aws_sns_topic
+  want: possible
+  url: https://docs.aws.amazon.com/grafana/latest/userguide/old-alert-notifications.html
+  why: A topic can be a notification channel.
+- from: aws_dynamodb_table
+  to: aws_service:managed-grafana
+  want: not_assessable
+  url: https://docs.aws.amazon.com/grafana/latest/userguide/AMG-data-sources-builtin.html
+  why: The list of sources has no DynamoDB, but the page says that plugins add more.
+
+# managed service for prometheus
+- from: aws_instance
+  to: aws_service:managed-service-for-prometheus
+  want: possible
+  url: https://docs.aws.amazon.com/prometheus/latest/userguide/AMP-onboard-ingest-metrics-remote-write-EC2.html
+  why: A Prometheus server on an instance writes metrics to it.
+- from: aws_service:managed-service-for-prometheus
+  to: aws_sns_topic
+  want: possible
+  url: https://docs.aws.amazon.com/prometheus/latest/userguide/AMP-alertmanager-receiver.html
+  why: Alerts go to a topic.
+- from: aws_opensearch_domain
+  with: {vpc_attached: "true"}
+  to: aws_service:managed-service-for-prometheus
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/prometheus/latest/userguide/prom-opensearch-integration.html
+  why: A managed collector reads the metrics of a domain in a VPC.
+- from: aws_service:managed-service-for-prometheus
+  to: aws_sqs_queue
+  want: not_assessable
+  url: https://docs.aws.amazon.com/prometheus/latest/userguide/AMP-alertmanager-receiver.html
+  why: The page names SNS and PagerDuty as receivers. It does not refuse a queue in words.
+
+# security lake
+- from: aws_lambda_function
+  to: aws_service:security-lake
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/security-lake/latest/userguide/security-vpc-endpoints.html
+  why: Its API can be called from a network.
+- from: aws_eks_cluster
+  to: aws_service:security-lake
+  want: possible
+  url: https://docs.aws.amazon.com/security-lake/latest/userguide/eks-audit-logs.html
+  why: Security Lake collects the audit logs of a cluster.
+- from: aws_route53_zone
+  to: aws_service:security-lake
+  want: possible
+  url: https://docs.aws.amazon.com/security-lake/latest/userguide/route-53-logs.html
+  why: Security Lake collects the log of looked-up names from Route 53.
+- from: aws_service:security-lake
+  to: aws_service:athena
+  want: possible
+  url: https://docs.aws.amazon.com/security-lake/latest/userguide/subscriber-query-access.html
+  why: Athena is the main way to query what it collected.
+- from: aws_service:security-lake
+  to: aws_sqs_queue
+  want: possible
+  url: https://docs.aws.amazon.com/security-lake/latest/userguide/create-subscriber-data-access.html
+  why: A subscriber can be told about new files through a queue.
+- from: aws_db_instance
+  with: {engine: postgres}
+  to: aws_service:security-lake
+  want: not_assessable
+  url: https://docs.aws.amazon.com/security-lake/latest/userguide/internal-sources.html
+  why: The list of sources has no database, but anything may be added as a custom source.
+
+# cloud map
+- from: aws_lambda_function
+  to: aws_service_discovery_service
+  want: possible
+  url: https://docs.aws.amazon.com/cloud-map/latest/dg/what-is-cloud-map.html
+  why: A program asks where another part of the application is.
+- from: aws_service_discovery_service
+  to: aws_route53_zone
+  want: possible
+  url: https://docs.aws.amazon.com/cloud-map/latest/dg/services-route53.html
+  why: Cloud Map makes DNS records in Route 53.
+- from: aws_service_discovery_service
+  to: aws_dynamodb_table
+  want: not_assessable
+  url: https://docs.aws.amazon.com/cloud-map/latest/dg/working-with-instances.html
+  why: A table can be registered by name. The page does not say that Cloud Map sends it anything.
+
+# oracle database at aws
+- from: aws_instance
+  to: aws_service:oracle-database
+  want: possible
+  url: https://docs.aws.amazon.com/odb/latest/UserGuide/how-it-works.html
+  why: Application servers on EC2 reach the databases through a peering.
+- from: aws_service:oracle-database
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/odb/latest/UserGuide/managing-backups.html
+  why: Backups go to a bucket.
+- from: aws_service:oracle-database
+  to: aws_redshift_cluster
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/odb/latest/UserGuide/zero-etl-integration.html
+  why: A zero-ETL integration copies changes to Redshift.
+- from: aws_service:oracle-database
+  to: aws_dynamodb_table
+  want: not_assessable
+  url: https://docs.aws.amazon.com/odb/latest/UserGuide/zero-etl-integration.html
+  why: The page names Redshift only. It does not refuse another store in words.
+
+# research and engineering studio
+- from: aws_service:research-and-engineering-studio-on-aws
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/res/latest/ug/S3-buckets.html
+  why: Desktops can mount buckets.
+- from: aws_service:elastic-file-system
+  to: aws_service:research-and-engineering-studio-on-aws
+  want: possible
+  url: https://docs.aws.amazon.com/res/latest/ug/features-and-benefits.html
+  why: Desktops open files on a shared file system.
+- from: aws_service:research-and-engineering-studio-on-aws
+  to: aws_cognito_user_pool
+  want: possible
+  url: https://docs.aws.amazon.com/res/latest/ug/architecture-overview.html
+  why: People sign in to the portal through Cognito.
+- from: aws_cloudwatch_event_bus
+  to: aws_service:research-and-engineering-studio-on-aws
+  want: not_assessable
+  url: https://docs.aws.amazon.com/res/latest/ug/overview.html
+  why: The guide does not say that events can start something in the studio.
+
+# rtb fabric
+- from: aws_instance
+  to: aws_service:rtb-fabric
+  want: possible
+  url: https://docs.aws.amazon.com/rtb-fabric/latest/userguide/what-is-rtb-fabric.html
+  why: A bidding application sends its requests to a gateway.
+- from: aws_service:rtb-fabric
+  to: aws_eks_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/rtb-fabric/latest/userguide/managed-endpoints.html
+  why: A gateway sends requests to the pods that answer them.
+- from: aws_service:rtb-fabric
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/rtb-fabric/latest/userguide/configuring-link-logging.html
+  why: The log of a link can go to a bucket.
+- from: aws_sns_topic
+  to: aws_service:rtb-fabric
+  want: not_assessable
+  url: https://docs.aws.amazon.com/rtb-fabric/latest/userguide/best-practices-gateway-network.html
+  why: The gateway takes only OpenRTB requests, so a message posted to a web address is not known to work.
+
+# supply chain
+- from: aws_lambda_function
+  to: aws_service:supply-chain
+  want: possible
+  url: https://docs.aws.amazon.com/aws-supply-chain/latest/APIReference/API_SendDataIntegrationEvent.html
+  why: A program sends data through the API.
+- from: aws_s3_bucket
+  to: aws_service:supply-chain
+  want: possible
+  url: https://docs.aws.amazon.com/aws-supply-chain/latest/APIReference/API_CreateDataIntegrationFlow.html
+  why: A data flow loads files from a bucket.
+- from: aws_redshift_cluster
+  to: aws_service:supply-chain
+  want: not_assessable
+  url: https://docs.aws.amazon.com/aws-supply-chain/latest/APIReference/API_DataIntegrationFlowSource.html
+  why: The API lists S3 and its own datasets as sources. The user guide was not found, so nobody can say that there is no other way.

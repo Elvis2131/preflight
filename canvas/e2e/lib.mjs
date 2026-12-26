@@ -44,8 +44,8 @@ export const select = async (page, id) => {
 };
 export const loadTemplate = async (page, id) => {
   await page.locator('[data-testid="template-picker"]').selectOption(id);
-  const confirmation = page.getByRole("dialog", { name: "Switch architecture sample?" });
-  if (await confirmation.count()) await confirmation.getByRole("button", { name: "Switch sample", exact: true }).click();
+  const confirmation = page.getByRole("dialog", { name: "Replace your design?" });
+  if (await confirmation.count()) await confirmation.getByRole("button", { name: "Open template", exact: true }).click();
   await page.waitForTimeout(1200);
 };
 export const fit = async (page) => {

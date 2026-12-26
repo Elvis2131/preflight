@@ -133,8 +133,8 @@ type Sizing struct {
 }
 
 // NodeService says which provider service a node is. Type alone cannot: Athena and a third-party payment
-// provider are both external_dependency. It is a name, never a claim: it gives a node no capability_level,
-// and no assessment, trace, simulation or cost reads it.
+// provider are both external_dependency. It is a name, never a claim: it gives a node no capability_level. What
+// is known about a service (the catalogue, and the parts a provider does not charge for) is looked up by this name.
 type NodeService struct {
 	ID       string               `json:"id" validate:"required" jsonschema:"required,minLength=1,description=The service the design names: the canvas service_id as sent (a resource type or a directory identity such as aws_service:athena) or the Terraform resource type. Not a claim that Preflight models it."`
 	Settings []NodeServiceSetting `json:"settings,omitempty" validate:"dive" jsonschema:"description=Design facts that change what this service can connect to. Sorted by key. A setting that is missing here is not stated by the design."`

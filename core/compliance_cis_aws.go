@@ -37,12 +37,7 @@ func BuildCISAWSCatalog(ir *IR, workload Workload) []ComplianceControlResult {
 			"Managed database storage encryption at rest", prov, "this IR has no managed_database node to evaluate"))
 	}
 	for _, db := range databases {
-		var encrypted *bool
-		if db.Capability != nil && db.Capability.EncryptionMechanism != nil {
-			v := *db.Capability.EncryptionMechanism == "true"
-			encrypted = &v
-		}
-		status, rationale := StorageEncryptionCheck(encrypted, prov)
+		status, evidence := storageEncryptionOf(db, prov)
 		nodeID := db.ID
 		results = append(results, ComplianceControlResult{
 			ControlID: "cis_aws.storage_encryption", Framework: FrameworkCISAWS, RequirementID: "unmapped",
@@ -51,7 +46,7 @@ func BuildCISAWSCatalog(ir *IR, workload Workload) []ComplianceControlResult {
 			// citable CIS AWS Foundations Benchmark control ID was found for this
 			// check via any publicly-accessible source.
 			Title: "Managed database storage encryption at rest", Classification: ClassificationAssessable,
-			NodeID: nodeID, Result: status, Rationale: rationale,
+			NodeID: nodeID, Result: status, Rationale: evidence.Description,
 		})
 	}
 

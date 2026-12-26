@@ -4,6 +4,8 @@
 package core
 
 import (
+	"strings"
+
 	"preflight/core/internal/analyse"
 )
 
@@ -50,40 +52,10 @@ func NACLProfileForSubnet(nodes []Node, edges []Edge, subnetID string) (NACLProf
 		if !hasRawRules(n.RawAttributes["nacl_rules"]) {
 			continue
 		}
-		rawRules := rawRuleMaps(n.RawAttributes["nacl_rules"])
-		profile := NACLProfile{NACLID: n.ID}
-		for _, raw := range rawRules {
-			profile.Rules = append(profile.Rules, toNACLRule(raw))
-		}
-		return profile, true
+		rules, _ := readNACLRules(n.RawAttributes["nacl_rules"])
+		return NACLProfile{NACLID: n.ID, Rules: rules}, true
 	}
 	return NACLProfile{}, false
-}
-
-func toNACLRule(raw map[string]any) NACLRule {
-	rule := NACLRule{}
-	rule.Direction, _ = raw["direction"].(string)
-	rule.Protocol, _ = raw["protocol"].(string)
-	rule.CIDR, _ = raw["cidr"].(string)
-	rule.Allow, _ = raw["allow"].(bool)
-	if n, ok := raw["number"].(float64); ok {
-		rule.Number = int(n)
-	} else if n, ok := raw["number"].(int); ok {
-		rule.Number = n
-	} else {
-		rule.Number = NACLCatchAll
-	}
-	if v, ok := raw["from_port"].(float64); ok {
-		rule.FromPort = int(v)
-	} else if v, ok := raw["from_port"].(int); ok {
-		rule.FromPort = v
-	}
-	if v, ok := raw["to_port"].(float64); ok {
-		rule.ToPort = int(v)
-	} else if v, ok := raw["to_port"].(int); ok {
-		rule.ToPort = v
-	}
-	return rule
 }
 
 // NACLSource says where a subnet's effective NACL came from (PC-149).
@@ -110,6 +82,28 @@ const NACLAssumedDefaultReason = "no NACL is associated with this subnet and the
 type NACLResolution struct {
 	Profile NACLProfile
 	Source  NACLSource
+	// Problem says which rule or association could not be read, when that is why the NACL is not known.
+	Problem string
+}
+
+// unreadableNACL is a NACL whose rules or associations could not all be read.
+func unreadableNACL(n Node) (NACLResolution, bool) {
+	problems := UnresolvedInputs(n, AffectsNACL)
+	if len(problems) == 0 {
+		_, problems = readNACLRules(n.RawAttributes["nacl_rules"])
+	}
+	if len(problems) == 0 {
+		return NACLResolution{}, false
+	}
+	return NACLResolution{Problem: "part of " + n.ID + " could not be read: " + strings.Join(problems, "; ")}, true
+}
+
+// unknownNACL is the reason a check gives when the network ACL of subnet is not known.
+func (r NACLResolution) unknownNACL(subnet string) string {
+	if r.Problem != "" {
+		return "the network ACL of " + subnet + " is not known, because " + r.Problem
+	}
+	return "the network ACL of " + subnet + " is not known"
 }
 
 // ResolveSubnetNACL applies AWS's association rule (VPC User Guide, "Control subnet
@@ -127,7 +121,8 @@ type NACLResolution struct {
 func ResolveSubnetNACL(nodes []Node, edges []Edge, subnetID string) (NACLResolution, bool) {
 	// PC-158: an association or a rule ingest could not read puts this subnet's NACL in doubt.
 	if n, ok := nodeIn(nodes, subnetID); ok && len(UnresolvedInputs(n, AffectsNACL)) > 0 {
-		return NACLResolution{}, false
+		unknown, _ := unreadableNACL(n)
+		return unknown, false
 	}
 	if p, ok := NACLProfileForSubnet(nodes, edges, subnetID); ok {
 		// "a subnet can be associated with only one network ACL at a time" (vpc-network-acls.html): with two in
@@ -137,8 +132,10 @@ func ResolveSubnetNACL(nodes []Node, edges []Edge, subnetID string) (NACLResolut
 				return NACLResolution{}, false
 			}
 		}
-		if n, ok := nodeIn(nodes, p.NACLID); ok && len(UnresolvedInputs(n, AffectsNACL)) > 0 {
-			return NACLResolution{}, false // a rule or association ingest could not read: the profile is incomplete
+		if n, ok := nodeIn(nodes, p.NACLID); ok {
+			if unknown, bad := unreadableNACL(n); bad {
+				return unknown, false // a rule or association that could not be read: the profile is incomplete
+			}
 		}
 		return NACLResolution{Profile: p, Source: NACLExplicit}, true
 	}
@@ -162,16 +159,13 @@ func ResolveSubnetNACL(nodes []Node, edges []Edge, subnetID string) (NACLResolut
 			continue
 		}
 		declaredAny = true
-		if len(UnresolvedInputs(*n, AffectsNACL)) > 0 {
-			return NACLResolution{}, false // the declared default has a rule ingest could not read
+		if unknown, bad := unreadableNACL(*n); bad {
+			return unknown, false // the declared default has a rule that could not be read
 		}
 		for e := range outgoing(edges, EdgeTypeContainedIn, n.ID) {
 			if e.To == vpcID && vpcID != "" {
-				profile := NACLProfile{NACLID: n.ID}
-				for _, raw := range rawRuleMaps(n.RawAttributes["nacl_rules"]) {
-					profile.Rules = append(profile.Rules, toNACLRule(raw))
-				}
-				return NACLResolution{Profile: profile, Source: NACLDeclaredDefault}, true
+				rules, _ := readNACLRules(n.RawAttributes["nacl_rules"])
+				return NACLResolution{Profile: NACLProfile{NACLID: n.ID, Rules: rules}, Source: NACLDeclaredDefault}, true
 			}
 		}
 	}

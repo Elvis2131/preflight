@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from "react";
-import { APIError, simulateBaseline, testDesign, type DesignTestResponse, type SimulateResponse } from "./api";
+import { APIError, NO_ANSWER, simulateBaseline, testDesign, type DesignTestResponse, type SimulateResponse } from "./api";
 import { serverText } from "./designTest";
+import { drawingProblems, type DrawingProblem } from "./refusedDrawing";
 import type { CanvasDocument } from "./types";
 import { refusedField, type WorkloadField } from "./workloadModel";
 import type { Workload } from "./workloadTypes";
@@ -26,14 +27,18 @@ export interface TestFailure extends Unanswered {
   refused?: "workload" | "drawing";
   // The field of the Workload form to put right.
   field?: WorkloadField;
+  // What is wrong with the drawing, and the service that has it.
+  problems?: DrawingProblem[];
 }
 
 const unanswered = (err: unknown): Unanswered => ({
-  message: err instanceof APIError ? "The server could not finish this check." : "The server did not answer. See that it is running, then try again.",
-  details: err instanceof Error ? err.message : String(err),
+  message: err instanceof APIError ? "The server could not finish this check." : NO_ANSWER,
+  details: err instanceof Error ? (err.cause instanceof Error ? err.cause : err).message : String(err),
 });
-// inWords says a refused workload value by the name of its field.
-export function failure(inputKey: string, err: unknown, inWords: (message: string) => string = (message) => message): TestFailure {
+// How this page says what the server refused: a workload value by its field, and a service by its name on the drawing.
+export interface RefusalWords { inWords: (message: string) => string; names: (id: string) => string }
+const AS_WRITTEN: RefusalWords = { inWords: (message) => message, names: (id) => id };
+export function failure(inputKey: string, err: unknown, { inWords, names }: RefusalWords = AS_WRITTEN): TestFailure {
   if (!(err instanceof APIError) || err.status < 400 || err.status >= 500) return { inputKey, ...unanswered(err) };
   if (err.code === "invalid_workload") {
     const reason = inWords(err.message).replace(/^.*?frozen workload schema: /, ""), field = refusedField(err.message);
@@ -41,7 +46,9 @@ export function failure(inputKey: string, err: unknown, inWords: (message: strin
     if (/^Key: /.test(reason)) return { inputKey, refused: "workload", field, message: "Something is missing in Workload, or has a value that can't be used.", details: err.message };
     return { inputKey, refused: "workload", field, message: serverText(reason, (id) => id) };
   }
-  return { inputKey, refused: "drawing", message: err.message };
+  const problems = drawingProblems(err.message, names);
+  if (problems.length > 0) return { inputKey, refused: "drawing", message: "Put this right in the drawing, then test again.", problems, details: err.message };
+  return { inputKey, refused: "drawing", message: serverText(err.message, names) };
 }
 
 interface Calls {
@@ -77,7 +84,7 @@ export function useDesignTest(sessionID: string) {
   const [busy, setBusy] = useState(false);
   const latest = useRef(0);
 
-  const run = useCallback(async (canvas: CanvasDocument, workload: Workload, inputKey: string, inWords?: (message: string) => string) => {
+  const run = useCallback(async (canvas: CanvasDocument, workload: Workload, inputKey: string, words?: RefusalWords) => {
     const mine = ++latest.current;
     const wanted = () => latest.current === mine;
     setBusy(true);
@@ -86,7 +93,7 @@ export function useDesignTest(sessionID: string) {
     try {
       return await runDesignTest(server, sessionID, canvas, workload, inputKey, wanted, setTest);
     } catch (err) {
-      if (wanted()) setFailed(failure(inputKey, err, inWords));
+      if (wanted()) setFailed(failure(inputKey, err, words));
       return null;
     } finally {
       if (wanted()) setBusy(false);

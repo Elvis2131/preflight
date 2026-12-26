@@ -50,6 +50,11 @@ func (d designRun) path(nodes []string) CheckedPath {
 		}
 		var c CheckedConnection
 		switch {
+		case len(lookups) == 0 && d.leads[[2]string{source, to}]:
+			// The component before it only says where to go, so the request comes from whoever asked it.
+			if c = d.wayIn([]string{source}, to); i > 1 {
+				c = d.throughNames(nodes[i-2], to, []string{source})
+			}
 		case len(lookups) == 0:
 			c = d.between[[2]string{source, to}]
 		case source == "":

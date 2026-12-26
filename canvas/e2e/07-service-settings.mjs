@@ -58,9 +58,9 @@ const inspector = page.locator(".inspector-panel");
 await inspector.getByLabel("Name", { exact: true }).fill("Worker EC2");
 const create = async (setting, name) => {
   const section = inspector.getByTestId(`configuration-${setting}`);
-  await section.getByRole("button", { name: /^Create / }).click();
+  await section.getByRole("button", { name: /^\+ New: / }).click();
   await section.getByLabel("Name", { exact: true }).fill(name);
-  await section.getByRole("button", { name: "Create & assign", exact: true }).click();
+  await section.getByRole("button", { name: "Create and use it", exact: true }).click();
 };
 await create("security_groups", "Worker traffic");
 await create("iam_role", "Worker role");

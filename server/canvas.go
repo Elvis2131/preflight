@@ -7,6 +7,7 @@
 package server
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -31,7 +32,7 @@ type AssessCanvasRequest struct {
 	// browser posts exactly what canvas/src/serialize.ts produces.
 	Canvas core.CanvasDocument `json:"canvas"`
 
-	WorkloadPath string `json:"workload_path"`
+	WorkloadPath string `json:"workload_path,omitempty" jsonschema:"description=A workload file on the server. Leave it out when workload is sent."`
 
 	// Workload (PC-87) is an inline core.Workload — the NFR form's own output, posted
 	// directly rather than as a server-filesystem path. A browser has no meaningful
@@ -48,6 +49,10 @@ type AssessCanvasRequest struct {
 	// PriceSnapshotID mirrors AssessRequest's own field (server/assess.go) — see its
 	// doc comment for the full resolution rule.
 	PriceSnapshotID string `json:"price_snapshot_id,omitempty"`
+
+	// ReuseUnchanged answers from the latest version when the design and workload are the ones it holds. Whoever only
+	// needs a version to simulate against sends it, so the version list keeps to real changes of the design.
+	ReuseUnchanged bool `json:"reuse_unchanged,omitempty" jsonschema:"description=Do not store a new version when the design and workload are those of the latest one: answer from that one (reused_version is then true). Send it before a simulation so the version list only has real changes."`
 }
 
 // AssessCanvas builds an IR directly from a posted canvas document
@@ -76,6 +81,15 @@ func AssessCanvas(store *Store, req AssessCanvasRequest) (AssessResponse, error)
 	workload, result, err := readCanvas(req, versionNumber)
 	if err != nil {
 		return AssessResponse{}, err
+	}
+	if req.ReuseUnchanged && hadPrev && result.Insufficient == nil && store.holds(prev, result.IR, workload, req.PriceSnapshotID) {
+		if err := store.Rename(req.SessionID, prev.VersionNumber, result.Labels); err != nil {
+			return AssessResponse{}, err
+		}
+		unlock()
+		resp, err := GetStoredVersion(store, req.SessionID, prev.VersionNumber)
+		resp.ReusedVersion = err == nil
+		return resp, err
 	}
 	resp, err := assessFromResult(store, req.SessionID, versionNumber, hadPrev, prev, workload, result, start, req.PriceSnapshotID)
 	if err != nil {
@@ -179,6 +193,9 @@ func loadOrValidateWorkload(inline *core.Workload, path string) (core.Workload, 
 			return core.Workload{}, fmt.Errorf("inline workload does not satisfy the frozen workload schema: %w", err)
 		}
 		return *inline, nil
+	}
+	if path == "" {
+		return core.Workload{}, errors.New("no workload was sent. Send one in workload, or the path of a file in workload_path")
 	}
 	return ingest.LoadWorkload(path)
 }

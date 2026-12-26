@@ -77,7 +77,7 @@ check("the hop into the table passed because an item really arrived", (await hop
 check("timings are labelled as measured on this machine", (await checkout.innerText()).includes("measured on your machine"));
 check("results are typed functional", (await checkout.innerText()).includes("Result type: functional"));
 check("the static side and the live side are side by side", (await hop(checkout, "aws_sqs_queue.orders").getByTestId("live-hop-static").innerText()).length > 0);
-const compared = await checkout.getByTestId("live-hop").evaluateAll((rows) => rows.map((r) => ({ verdict: r.dataset.verdict, live: r.dataset.live, undecided: r.innerText.includes("Could not be decided") })));
+const compared = await checkout.getByTestId("live-hop").evaluateAll((rows) => rows.map((r) => ({ verdict: r.dataset.verdict, live: r.dataset.live, undecided: r.innerText.includes("Couldn't check") })));
 check("hops the design could not decide, or this machine could not test, are not compared", compared.length === 4 && compared.every((h) => (!h.undecided && h.live !== "cant_test_locally") || h.verdict === "not_compared"), JSON.stringify(compared));
 check("the load balancer in front is 'can't test locally': the request goes straight to the app", (await hop(checkout, "aws_lb.orders").evaluateAll((rows) => rows.length === 2 && rows.every((r) => r.getAttribute("data-live") === "cant_test_locally"))));
 

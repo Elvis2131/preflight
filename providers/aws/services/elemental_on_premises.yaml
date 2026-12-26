@@ -1,0 +1,62 @@
+# AWS Elemental On-Premises: AWS software for video that runs on machines in your own building. No surveys: nobody
+# read every page of it. The connections are those of Elemental Live.
+id: aws_service:elemental-on-premises
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/elemental-live/latest/ug/what-is-aws-elemental-live.html
+      quote: AWS Elemental Live is video encoding solution that runs on hardware or on virtual machines in your premises.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: udp
+    conditions:
+      - The network of your building must let the video in.
+    sources:
+      - url: https://docs.aws.amazon.com/elemental-live/latest/ug/supported-inputs-live-types.html
+        quote: Receive a transport stream (TS), using the UDP protocol.
+        checked: 2026-12-25
+  - traffic: tcp
+    conditions:
+      - The network of your building must let the video in.
+    sources:
+      - url: https://docs.aws.amazon.com/elemental-live/latest/ug/supported-inputs-live-types.html
+        quote: Receive an RTSP stream using the TCP or UDP protocol.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: video_delivery
+    summary: Elemental Live in your building sends its video to AWS.
+    to:
+      - aws_s3_bucket
+      - "aws_service:elemental-mediapackage"
+      - "aws_service:elemental-mediaconnect"
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Give Elemental Live the keys of a user that may write there. The network of your building must let it reach AWS.
+    sources:
+      - url: https://docs.aws.amazon.com/elemental-live/latest/ug/cc-outputs-aws.html
+        quote: Send HLS content to an Amazon S3 bucket.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/elemental-live/latest/ug/output-empV4.html
+        quote: This section describes how to deliver an HLS output from AWS Elemental Live to an AWS Elemental MediaPackage channel that uses MediaPackage v2.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/elemental-live/latest/ug/setting-up-live-as-contribution-encoder-for-mediaconnect.html
+        quote: You can set up an AWS Elemental MediaConnect flow as the output from Elemental Live.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: Elemental Live reads the key that encrypts its video.
+    to: [aws_secretsmanager_secret]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Only for encrypted video to MediaConnect. The user of Elemental Live must be allowed to read the secret.
+    sources:
+      - url: https://docs.aws.amazon.com/elemental-live/latest/ug/setting-up-live-as-contribution-encoder-for-mediaconnect-how-it-works-at-runtime.html
+        quote: Elemental Live uses the secret ARN to get the secret (the encryption key) from Secrets Manager.
+        checked: 2026-12-25

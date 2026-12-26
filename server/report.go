@@ -37,6 +37,7 @@ func GetReport(store *Store, sessionID string, versionNumber int) (core.Report, 
 	}
 
 	var delta []core.DeltaEntry
+	var earlier []core.Finding
 	if versionNumber > 1 {
 		prev, prevOK, err := store.GetVersion(sessionID, versionNumber-1)
 		if err != nil {
@@ -45,6 +46,7 @@ func GetReport(store *Store, sessionID string, versionNumber int) (core.Report, 
 		if prevOK {
 			prov := core.NewProvenance(core.KindDerived, "server:report:assurance-delta")
 			delta = core.ComputeScorecardDelta(prev.Scorecard, stored.Scorecard, prov)
+			earlier = prev.Findings
 		}
 	}
 
@@ -52,14 +54,11 @@ func GetReport(store *Store, sessionID string, versionNumber int) (core.Report, 
 	// Cost was computed from — re-fetched by the SAME snapshot ID CostReport already
 	// carries (never the currently-active snapshot, which may have since changed),
 	// mirroring computeCostIfAvailable's own row-conversion (server/assess.go).
-	var priceTable core.PriceTable
+	var prices core.PriceTable
 	if stored.Cost != nil && store.pricingStore != nil {
 		if snap, ok, err := store.pricingStore.GetSnapshot(stored.Cost.SnapshotID); err == nil && ok {
-			priceTable.SnapshotID = snap.ID
-			for _, e := range snap.Entries {
-				priceTable.Rows = append(priceTable.Rows, core.PriceRow{
-					Service: e.Service, Region: e.Region, SKUAttributes: e.SKUAttributes, Unit: e.Unit, Price: e.Price, Currency: e.Currency,
-				})
+			if prices, err = priceTable(snap); err != nil {
+				return core.Report{}, err
 			}
 		}
 	}
@@ -68,12 +67,13 @@ func GetReport(store *Store, sessionID string, versionNumber int) (core.Report, 
 	if err != nil {
 		return core.Report{}, err
 	}
-	graphSVG := graphOrFailureMessage(stored.IR)
+	names := core.NamesOfParts(stored.Labels)
+	graphSVG := pictures.named(stored.IR, names)
 	cat, err := serviceCatalogue()
 	if err != nil {
 		return core.Report{}, err
 	}
-	report := core.BuildReport(sessionID, versionNumber, graphSVG, stored.IR, cat, stored.Workload, stored.Findings, scorecard, stored.Cost, priceTable, delta)
+	report := core.BuildReport(sessionID, versionNumber, graphSVG, stored.IR, cat, stored.Workload, stored.Findings, scorecard, stored.Cost, prices, delta).WithEarlierFindings(earlier).WithNames(names)
 
 	// PC-131: saved Failure Lab scenarios, re-evaluated NOW against THIS version — the
 	// report must reflect the current design, never a stored earlier result.

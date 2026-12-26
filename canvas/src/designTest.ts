@@ -1,6 +1,6 @@
 import type { CheckedConnection, CheckedPath, CheckedPort, DerivedConnection, DesignTestResponse, HopStatus, JourneyFlowResult, JourneyHopFlow, NetworkAnswer } from "./api";
 import { connectionWords, type ConnectionWords } from "./connectionWords";
-import { namesIn, plainWords, splitReason, type Tone } from "./simulationLabels";
+import { plainNames, splitReason, type Tone } from "./simulationLabels";
 import { providerOf } from "./sourcePages";
 
 // Words and order for the answers of POST /sessions/{id}/test. The server decided every one of them; this only puts
@@ -41,7 +41,7 @@ const asSentence = (text: string) => {
 };
 
 // The server's own words as a sentence, in the names on the drawing.
-export const serverText = (text: string, names: Names) => asSentence(plainWords(namesIn(text, names)));
+export const serverText = (text: string, names: Names) => asSentence(plainNames(text, names));
 
 // The server starts a reason with the answer and the place, which the page already shows.
 const withoutPlace = (reason: string) => splitReason(reason).why;
@@ -97,7 +97,7 @@ export function headline(r: DesignTestResponse): Headline {
 
 function arrowsNotChecked(r: DesignTestResponse): string {
   const n = r.not_checked_as_traffic.length;
-  return n === 0 ? "" : ` ${count(n, "arrow does not say", "arrows do not say")} that traffic flows.`;
+  return n === 0 ? "" : ` ${count(n, "arrow was", "arrows were")} not checked as traffic.`;
 }
 
 // Why a connection has its answer, in one or two sentences. When the two services do not go together, or nobody knows
@@ -147,7 +147,7 @@ export function journeyReason(f: JourneyFlowResult, names: Names): string {
   // The word next to it says whether traffic is stopped there or nobody knows.
   const { place, why } = splitReason(f.BlockedReason);
   const at = place ?? (f.NotAssessable && why ? undefined : f.BlockedAt);
-  return asSentence(plainWords([at && `At ${names(at)}`, why && namesIn(why, names)].filter(Boolean).join(": ")));
+  return asSentence([at && `At ${names(at)}`, why && plainNames(why, names)].filter(Boolean).join(": "));
 }
 
 // What the server says of a path that only gets as far as looking up a name. Nothing was sent, so it is no pass.

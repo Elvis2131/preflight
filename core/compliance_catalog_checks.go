@@ -125,7 +125,7 @@ func perDatabaseSG(ir *IR, c ctl, prov Provenance, direction string, violates fu
 			continue
 		}
 		if len(profile.SGIDs) == 0 {
-			out = append(out, c.result(db.ID, ComplianceNotAssessable, "no security group is attached to this resource, so its "+direction+" posture is unknown, never assumed", prov))
+			out = append(out, c.result(db.ID, ComplianceNotAssessable, "the design shows no security group with rules for this resource, so its "+direction+" posture is unknown, never assumed", prov))
 			continue
 		}
 		var bad []string
@@ -157,12 +157,8 @@ func checkStoredDataProtection(ir *IR, c ctl, prov Provenance, whyNotAFailure st
 	}
 	var out []ComplianceControlResult
 	for _, db := range dbs {
-		var encrypted *bool
-		if db.Capability != nil && db.Capability.EncryptionMechanism != nil {
-			v := *db.Capability.EncryptionMechanism == "true"
-			encrypted = &v
-		}
-		res, rationale := StorageEncryptionCheck(encrypted, prov)
+		res, evidence := storageEncryptionOf(db, prov)
+		rationale := evidence.Description
 		switch res.Status {
 		case ComplianceSatisfied:
 			out = append(out, c.result(db.ID, ComplianceApplicable, rationale+"; "+whyNotAFailure+" — storage encryption supports this but does not satisfy it alone", prov))

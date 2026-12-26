@@ -1,0 +1,121 @@
+# AWS Control Tower: sets up many AWS accounts with the same rules. It carries no traffic. What it needs from AWS Config is
+# in config.yaml.
+id: aws_service:control-tower
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/controltower/latest/userguide/what-is-control-tower.html
+      quote: AWS Control Tower offers a straightforward way to set up and govern an AWS multi-account environment, following prescriptive best practices.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/controltower/latest/APIReference/Welcome.html
+        quote: AWS Control Tower offers application programming interface (API) operations that support programmatic interaction with these types of resources
+        checked: 2026-12-25
+
+connections:
+  - mechanism: accounts_set_up
+    summary: Control Tower creates accounts and sets them up through these services.
+    to:
+      - aws_service:organizations
+      - aws_service:service-catalog
+      - aws_ssoadmin_permission_set
+    maybe_also: []
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Set up a landing zone.
+    sources:
+      - url: https://docs.aws.amazon.com/controltower/latest/userguide/what-is-control-tower.html
+        quote: AWS Control Tower orchestrates the capabilities of several other AWS services, including AWS Organizations, AWS Service Catalog, and AWS IAM Identity Center, to build a landing zone in less than an hour.
+        checked: 2026-12-25
+
+  - mechanism: central_logs
+    summary: Control Tower sets up a trail and a bucket that hold the logs of all accounts.
+    to:
+      - aws_s3_bucket
+      - aws_service:cloudtrail
+    purpose: [log_or_export, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/controltower/latest/userguide/about-logging.html
+        quote: AWS Control Tower sets up a new CloudTrail trail when you set up a landing zone.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/controltower/latest/userguide/s3.html
+        quote: When you set up your landing zone, an Amazon S3 bucket is created in your log archive account to contain all logs across all accounts in your landing zone.
+        checked: 2026-12-25
+
+  - mechanism: drift_alert
+    summary: Control Tower sends alerts through a topic when accounts no longer follow the rules.
+    to: [aws_sns_topic]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Control Tower creates the topics. From landing zone version 4.0 on, messages about drift no longer go to a topic.
+    sources:
+      - url: https://docs.aws.amazon.com/controltower/latest/userguide/sns.html
+        quote: AWS Control Tower uses Amazon SNS to send programmatic alerts to the email addresses of your management account and your audit account.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/controltower/latest/userguide/sns-guidance.html
+        quote: AWS Control Tower will stop sending drift notifications to SNS topic for all customers on LZ4.0+.
+        checked: 2026-12-25
+
+  - mechanism: lifecycle_events
+    summary: Control Tower sends an event when it has changed an account or a control.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Lifecycle events need a CloudTrail trail that is logging.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-controltower.html
+        quote: AWS Control Tower sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/controltower/latest/userguide/lifecycle-events.html
+        quote: Each lifecycle event also is delivered to the Amazon EventBridge and Amazon CloudWatch Events services.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about accounts and controls to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about what Control Tower did, or about drift.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-controltower.html
+        quote: AWS Control Tower sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: security_standard
+    summary: Security Hub checks the accounts against the standard for Control Tower.
+    to: [aws_service:security-hub]
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on the controls of this standard in Control Tower.
+    sources:
+      - url: https://docs.aws.amazon.com/controltower/latest/userguide/security-hub.html
+        quote: 'AWS Control Tower is integrated with AWS Security Hub CSPM by means of the Security Hub CSPM standard called Service-Managed Standard: AWS Control Tower.'
+        checked: 2026-12-25

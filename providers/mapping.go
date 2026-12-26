@@ -154,6 +154,23 @@ type ZoneClasses struct {
 	OwnerAttribute string   `yaml:"owner_attribute,omitempty"`
 }
 
+// AlwaysEncryptedMapping is the provider's statement that a service encrypts everything it stores and that nobody can turn
+// that off. A design does not have to state it, and one that seems to say otherwise only chooses another key. A default that
+// can be changed is not this: leave it out, and the answer stays "not stated".
+type AlwaysEncryptedMapping struct {
+	URL     string `yaml:"url"`
+	Quote   string `yaml:"quote"`
+	Checked string `yaml:"checked"`
+}
+
+// MoreRangesMapping names the resource type that adds an address range to a network, and its attribute that says which one.
+type MoreRangesMapping struct {
+	ResourceType   string `yaml:"resource_type"`
+	OwnerAttribute string `yaml:"owner_attribute"`
+	// Citation is required: the documentation page and its words.
+	Citation string `yaml:"citation"`
+}
+
 // WorkersMapping says which other resources a component's work runs on, for a component that Terraform places
 // apart from that work: an EKS cluster's own subnets are not where its nodes run.
 type WorkersMapping struct {
@@ -462,7 +479,11 @@ type ResourceMapping struct {
 	Failover     *FailoverMapping    `yaml:"failover,omitempty"`
 	ZoneSpread   *ZoneSpreadMapping  `yaml:"zone_spread,omitempty"`
 	Workers      *WorkersMapping     `yaml:"workers,omitempty"`
-	Edge         *EdgeMapping        `yaml:"edge,omitempty"`
+	// MoreRanges is set for a network that can have more address ranges than the one it states itself.
+	MoreRanges *MoreRangesMapping `yaml:"more_ranges,omitempty"`
+	// AlwaysEncrypted is set for a service whose storage encryption cannot be turned off.
+	AlwaysEncrypted *AlwaysEncryptedMapping `yaml:"always_encrypted,omitempty"`
+	Edge            *EdgeMapping            `yaml:"edge,omitempty"`
 
 	// StatesConnections is for a resource whose whole job is to join two services, such as a subscription. It produces
 	// neither a node nor an edge: the connection is checked, and nothing is simulated from it.
@@ -592,6 +613,9 @@ func (m ResourceMapping) validate() error {
 		if m.ZoneSpread != nil {
 			return fmt.Errorf("mapping %s: zone_spread is not permitted on an edge mapping — an edge runs nowhere", m.ResourceType)
 		}
+		if m.AlwaysEncrypted != nil {
+			return fmt.Errorf("mapping %s: always_encrypted is not permitted on an edge mapping — an edge stores nothing", m.ResourceType)
+		}
 		if m.Workers != nil {
 			return fmt.Errorf("mapping %s: workers is not permitted on an edge mapping — an edge runs nowhere", m.ResourceType)
 		}
@@ -701,6 +725,12 @@ func (m ResourceMapping) validate() error {
 		if z.Citation == "" {
 			return fmt.Errorf("mapping %s: zone_spread requires a citation", m.ResourceType)
 		}
+	}
+	if a := m.AlwaysEncrypted; a != nil && (a.URL == "" || a.Quote == "" || a.Checked == "") {
+		return fmt.Errorf("mapping %s: always_encrypted requires url, quote and checked", m.ResourceType)
+	}
+	if r := m.MoreRanges; r != nil && (r.ResourceType == "" || r.OwnerAttribute == "" || r.Citation == "" || m.NetworkRole != "vpc") {
+		return fmt.Errorf("mapping %s: more_ranges requires resource_type, owner_attribute, a citation and network_role vpc", m.ResourceType)
 	}
 	if w := m.Workers; w != nil {
 		if len(w.From) == 0 || w.Citation == "" {

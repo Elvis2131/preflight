@@ -173,7 +173,6 @@ services:
   - Amazon Keyspaces Streams
   - Amazon Kinesis Analytics
   - Amazon Kinesis Video Signaling Channels
-  - Amazon Kinesis Video Streams
   - Amazon Kinesis Video Streams Archived Media
   - Amazon Kinesis Video Streams Media
   - Amazon Kinesis Video WebRTC Storage

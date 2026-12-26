@@ -135,7 +135,7 @@ func explainConnectionDelta(e *DeltaEntry, older, newer []ConnectionStatus) {
 		case now.Status == string(ComplianceNotAssessable):
 			set(DeltaNotAssessable, after+" cannot be checked in this version, so the problem may still be there. "+now.Reason)
 		case now.Status == StatusNotCheckedAsTraffic:
-			set(DeltaNotAssessable, after+" is no longer drawn as traffic, so it is not checked and the problem may still be there.")
+			set(DeltaNotAssessable, after+" is not checked as traffic in this version, so the problem may still be there.")
 		default:
 			set(rankedChange(e.OldStatus, now.Status), after+" has a problem too.")
 		}

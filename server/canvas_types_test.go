@@ -23,7 +23,7 @@ func TestCanvasTypes_MirrorTheDeriveAndCatalogueAnswers(t *testing.T) {
 		"ConnectionCheck": core.ConnectionCheck{}, "ConnectionWay": core.ConnectionWay{}, "ConnectionEvidence": core.ConnectionEvidence{},
 		"SuggestedPort": core.SuggestedPort{}, "MissingSetting": core.MissingSetting{}, "MissingSettingChoice": core.MissingSettingChoice{},
 		"AcceptedRisk": core.Waiver{}, "ServedCatalogEntry": server.ServiceCatalogEntry{}, "ServiceSettingOption": server.ServiceSettingOption{},
-		"ServiceSettingValue": server.ServiceSettingValue{}, "CloudCoverage": server.CloudCoverage{},
+		"ServiceSettingValue": server.ServiceSettingValue{}, "CloudCoverage": server.CloudCoverage{}, "ServiceAvailability": server.ServiceAvailability{},
 	} {
 		body := regexp.MustCompile(`(?s)export interface ` + name + ` \{\n(.*?)\n\}`).FindSubmatch(src)
 		if body == nil {
@@ -35,6 +35,9 @@ func TestCanvasTypes_MirrorTheDeriveAndCatalogueAnswers(t *testing.T) {
 			got = append(got, string(f[1]))
 		}
 		for _, f := range reflect.VisibleFields(reflect.TypeOf(v)) {
+			if !f.IsExported() { // encoding/json never sends one
+				continue
+			}
 			tag, optional := strings.CutSuffix(f.Tag.Get("json"), ",omitempty")
 			if optional {
 				tag += "?"

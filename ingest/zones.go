@@ -5,6 +5,7 @@ package ingest
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -64,6 +65,20 @@ func localName(expr hcl.Expression) (string, bool) {
 	return attr.Name, ok
 }
 
+// withAlwaysEncrypted stamps the provider's statement that this service always encrypts what it stores.
+func withAlwaysEncrypted(raw map[string]any, mapping providers.ResourceMapping) map[string]any {
+	delete(raw, core.AlwaysEncryptedAttr) // ours to write, never the design's
+	a := mapping.AlwaysEncrypted
+	if a == nil {
+		return raw
+	}
+	if raw == nil {
+		raw = make(map[string]any, 1)
+	}
+	raw[core.AlwaysEncryptedAttr] = map[string]any{"url": a.URL, "quote": a.Quote, "checked": a.Checked}
+	return raw
+}
+
 // withZoneSpread stamps whether the component runs in one zone or in several, where the provider data and the
 // design settle it. The canvas may state it under the provider's attribute name or the canonical one. Nothing
 // is stamped when it is not stated, is not exactly true or false, or is stated two ways that disagree.
@@ -110,6 +125,49 @@ func withZoneSpread(raw map[string]any, mapping providers.ResourceMapping) map[s
 			}
 		}
 	}
+	return raw
+}
+
+// stampMoreRanges records what else in the bundle may give a network another address range than the one it states: a
+// resource that adds one, to this network or to one that cannot be read, or a module that is given the network.
+func stampMoreRanges(dir string, nodes []core.Node, addresses []string, mappings []providers.ResourceMapping, parsed []ParsedResource, byKey map[string]ParsedResource) error {
+	for i, n := range nodes {
+		delete(n.RawAttributes, core.MoreRangesAttr) // ours to write, never the design's
+		more := mappings[i].MoreRanges
+		if more == nil {
+			continue
+		}
+		owner := byKey[addresses[i]]
+		var by []string
+		for _, r := range parsed {
+			if r.Type == more.ResourceType {
+				if ours, known := belongsTo(r, more.OwnerAttribute, owner, byKey); ours || !known {
+					by = append(by, r.Key())
+				}
+			}
+		}
+		modules, err := topLevelBlocks(dir, "module")
+		if err != nil {
+			return err
+		}
+		for _, m := range modules {
+			if len(m.Labels) == 1 && isGiven(m, owner) {
+				by = append(by, "module."+m.Labels[0])
+			}
+		}
+		if len(by) > 0 {
+			slices.Sort(by)
+			nodes[i].RawAttributes = withRaw(n.RawAttributes, core.MoreRangesAttr, by)
+		}
+	}
+	return nil
+}
+
+func withRaw(raw map[string]any, key string, value any) map[string]any {
+	if raw == nil {
+		raw = make(map[string]any, 1)
+	}
+	raw[key] = value
 	return raw
 }
 

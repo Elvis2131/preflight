@@ -35,7 +35,7 @@ export function K6SettingsSection() {
   return (
     <section aria-labelledby="k6-heading" data-testid="k6-settings">
       <h3 id="k6-heading">Load tests (k6)</h3>
-      <p className="setting-help">The k6 image load tests run from. It runs on this machine's Docker, next to your app containers, which it reaches by name on their private network.</p>
+      <p className="setting-help">Load tests on your machine run from this image.</p>
       <div className="endpoint-field">
         <label htmlFor="k6-image">k6 image</label>
         <input id="k6-image" data-testid="k6-image" value={image} spellCheck={false} autoComplete="off" placeholder="grafana/k6:2.3.0"
@@ -96,13 +96,13 @@ export function LLMSettingsSection() {
         <input id="llm-url" data-testid="llm-url" value={form.baseUrl} spellCheck={false} autoComplete="off" placeholder={view?.defaultBaseUrl ?? "https://host/v1"}
           onChange={(e) => change({ baseUrl: e.target.value })} />
         <label htmlFor="llm-model">Model</label>
-        <input id="llm-model" data-testid="llm-model" value={form.model} spellCheck={false} autoComplete="off" placeholder="the reason worker's default"
+        <input id="llm-model" data-testid="llm-model" value={form.model} spellCheck={false} autoComplete="off" placeholder="the AI service's default"
           onChange={(e) => change({ model: e.target.value })} />
         <label htmlFor="llm-keyenv">Name of the variable that holds the key</label>
         <input id="llm-keyenv" data-testid="llm-keyenv" value={form.keyEnv} spellCheck={false} autoComplete="off" placeholder={kind === "custom" ? `${KEY_ENV_PREFIX}MYGATEWAY` : "not needed here"}
           disabled={kind === "nvidia"} onChange={(e) => change({ keyEnv: e.target.value })} />
         <p data-testid="llm-note" className="setting-help" style={{ color: show && hint ? "var(--danger-ink)" : undefined }}>
-          {show && hint ? hint : "The key itself is never entered here: set it in the reason worker's environment under that name. For a remote address the name must start with " + KEY_ENV_PREFIX + "."}
+          {show && hint ? hint : "The key itself is never entered here: set it under that name in the environment of the AI service (reasond). For a remote address the name must start with " + KEY_ENV_PREFIX + "."}
         </p>
         <div className="settings-inline-actions">
           <button type="button" data-testid="llm-save" onClick={() => void save(form)} disabled={busy || !dirty}>Save endpoint</button>

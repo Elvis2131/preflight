@@ -500,8 +500,9 @@ func TestSweep_NegativeControl_EngineBlindToUnreadableValues(t *testing.T) {
 		t.Errorf("blind engine: the wildcard-admin finding did not flip: %s", joined)
 	}
 
-	// And it catches the other mechanisms too (security-group rule, placement, tags).
-	for _, label := range []string{"aws_security_group.database/ingress.to_port", "aws_nat_gateway.nat_a.subnet_id", "aws_subnet.public_a.tags"} {
+	// And it catches the other mechanisms too (security-group rule, placement, tags). The rule's owner, not one of its
+	// values: a rule that lacks a value is not_assessable in core whatever ingest recorded.
+	for _, label := range []string{"aws_security_group_rule.workload_to_database.security_group_id", "aws_nat_gateway.nat_a.subnet_id", "aws_subnet.public_a.tags"} {
 		label := label
 		found, _ := sweep(t, goldenDir("aws"), w, true, func(tg target, kind string) bool { return tg.label == label })
 		if len(found) == 0 {

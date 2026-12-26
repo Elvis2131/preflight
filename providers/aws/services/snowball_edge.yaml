@@ -1,0 +1,95 @@
+# AWS Snowball Edge: a device that AWS ships to you, to move data in or out of a bucket or to run programs where you are.
+# AWS pages disagree about it: the user guide says existing customers can go on, and a list in the AWS General Reference
+# (general/latest/gr/full_shutdown_services.html, read on 2026-12-25) names it among the services that were shut down.
+id: aws_service:snowball-edge
+
+runs_customer_code:
+  answer: true
+  conditions:
+    - The program runs on a device in your own building, outside AWS. The device needs a way to reach the other end.
+    - AWS takes no new customers for Snowball Edge.
+  sources:
+    - url: https://docs.aws.amazon.com/snowball/latest/developer-guide/using-ec2.html
+      quote: You can run Amazon EC2-compatible compute instances hosted on a Snowball Edge with the sbe1, sbe-c, and sbe-g instance types.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/snowball/latest/developer-guide/snowball-edge-availability-change.html
+      quote: AWS Snowball Edge is no longer available to new customers.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions:
+      - The caller needs permission to order devices.
+      - AWS takes no new customers for Snowball Edge.
+    sources:
+      - url: https://docs.aws.amazon.com/snowball/latest/api-reference/API_CreateJob.html
+        quote: Creates a job to import or export data between Amazon S3 and your on-premises data center.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/snowball/latest/developer-guide/snowball-edge-availability-change.html
+        quote: AWS Snowball Edge is no longer available to new customers.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: import_job
+    summary: AWS copies the files from the returned device into your bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export, replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - You copy the files to the device and ship it back. Nothing is copied over the network of your design.
+      - AWS takes no new customers for Snowball Edge.
+    sources:
+      - url: https://docs.aws.amazon.com/snowball/latest/developer-guide/importtype.html
+        quote: When you import files, each file becomes an object in Amazon S3 and each directory becomes a prefix.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/snowball/latest/developer-guide/snowball-edge-availability-change.html
+        quote: AWS Snowball Edge is no longer available to new customers.
+        checked: 2026-12-25
+
+  - mechanism: export_job
+    summary: AWS copies objects from your bucket to the device before shipping it.
+    from: [aws_s3_bucket]
+    purpose: [log_or_export, replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Order an export job. Nothing is copied over the network of your design.
+      - AWS takes no new customers for Snowball Edge.
+    sources:
+      - url: https://docs.aws.amazon.com/snowball/latest/developer-guide/exporttype.html
+        quote: Your data source for an export job is one or more Amazon S3 buckets.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/snowball/latest/developer-guide/snowball-edge-availability-change.html
+        quote: AWS Snowball Edge is no longer available to new customers.
+        checked: 2026-12-25
+
+  - mechanism: job_status_topic
+    summary: Snowball Edge tells a topic about the progress of an order.
+    to: [aws_sns_topic]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the topic when you order the device.
+      - AWS takes no new customers for Snowball Edge.
+    sources:
+      - url: https://docs.aws.amazon.com/snowball/latest/developer-guide/notifications.html
+        quote: you choose an existing SNS topic or create a new one.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/snowball/latest/developer-guide/snowball-edge-availability-change.html
+        quote: AWS Snowball Edge is no longer available to new customers.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to the job management API.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/snowball/latest/developer-guide/logging-using-cloudtrail.html
+        quote: The AWS Snowball or Snowball Edge service integrates with AWS CloudTrail, a service that provides a record of actions taken by a user, role, or service.
+        checked: 2026-12-25

@@ -1,0 +1,85 @@
+# AWS RTB Fabric: carries bid requests for advertising from one company's application to another's. There are no surveys.
+# It takes only requests in the OpenRTB form, so "https" here would say too much.
+id: aws_service:rtb-fabric
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/rtb-fabric/latest/userguide/what-is-rtb-fabric.html
+      quote: Rather than hosting applications directly, RTB Fabric acts as the connecting fabric that enables your applications to communicate efficiently over private networks instead of the public internet.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - Only bid requests in the OpenRTB form.
+      - The address works only from inside your VPC. The other company must have accepted the link.
+    sources:
+      - url: https://docs.aws.amazon.com/rtb-fabric/latest/userguide/what-is-rtb-fabric.html
+        quote: Requester applications connect to RTB Fabric requester gateways, which forward requests through links to RTB Fabric responder gateways.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/rtb-fabric/latest/userguide/best-practices-gateway-network.html
+        quote: RTB Fabric supports OpenRTB traffic. RTB Fabric doesn't support other payload formats, even if they pass through today.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/rtb-fabric/latest/userguide/testing-and-using-links.html
+        quote: Link addresses will only be visible and accessible from within your VPC.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/rtb-fabric/latest/userguide/what-is-rtb-fabric.html
+        quote: Links are created by requester gateways and must be accepted by the AWS account that owns the responder gateway before becoming active.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/rtb-fabric/latest/userguide/logging-using-cloudtrail.html
+        quote: The calls captured include calls from the RTB Fabric console and code calls to the RTB Fabric API operations.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: bid_delivery
+    summary: A gateway passes bid requests on to the servers that answer them.
+    to: [aws_autoscaling_group, aws_eks_cluster]
+    maybe_also: [aws_instance, {service: aws_lb, when: any}, "accepts:http", "accepts:https"]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The security group of the servers must let the gateway in on the port you chose.
+      - Sending straight to these servers, without a load balancer, has to be arranged with AWS first.
+    sources:
+      - url: https://docs.aws.amazon.com/rtb-fabric/latest/userguide/managed-endpoints.html
+        quote: RTB Fabric integrates with your EKS cluster to send traffic to your bidder application pods
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/rtb-fabric/latest/userguide/managed-endpoints.html
+        quote: RTB Fabric uses information from your Auto Scaling groups to determine the set of IP addresses to send traffic to
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/rtb-fabric/latest/userguide/managed-endpoints.html
+        quote: If you are interested in using managed endpoints for your responder gateway, please contact your AWS solution architect (SA).
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/rtb-fabric/latest/userguide/best-practices-gateway-network.html
+        quote: The security groups allow traffic from the gateway.
+        checked: 2026-12-25
+
+  - mechanism: link_logs
+    summary: RTB Fabric writes a log of the requests on a link.
+    to: [aws_kinesis_firehose_delivery_stream, aws_s3_bucket, aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Set up where the logs go for each link.
+    sources:
+      - url: https://docs.aws.amazon.com/rtb-fabric/latest/userguide/configuring-link-logging.html
+        quote: You can configure individual links to deliver logs Amazon S3, Amazon Data Firehose, or Amazon CloudWatch Logs using the RTB Fabric API.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to RTB Fabric.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/rtb-fabric/latest/userguide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for RTB Fabric as events.
+        checked: 2026-12-25

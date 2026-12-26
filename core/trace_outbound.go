@@ -45,6 +45,7 @@ func outboundNetwork(l *stepList, ir *IR, caller Node, protocol string, port int
 		placements = append(placements, hopPlacement{source: s, steps: outboundSteps(ir, caller.ID, s, srcSG, protocol, port, l.prov)})
 	}
 	l.steps = append(l.steps, agreeOnPlacements(placements, caller.ID, "")...)
+	l.checkRanges(ir, caller.ID)
 	if l.stopped() {
 		return
 	}
@@ -130,7 +131,7 @@ func crossNATSubnets(l *stepList, ir *IR, gatewayID, callerSubnet, protocol stri
 	for _, s := range subnets {
 		acl, ok := ResolveSubnetNACL(ir.Nodes, ir.Edges, s)
 		if !ok {
-			l.add(step, s, operation, TraceNotAssessable, "the network ACL of "+s+", where "+gatewayID+" is, is not known", natACLRule)
+			l.add(step, s, operation, TraceNotAssessable, acl.unknownNACL(s)+", and "+gatewayID+" is there", natACLRule)
 			return
 		}
 		assumed := ""
@@ -159,6 +160,7 @@ func crossNATSubnets(l *stepList, ir *IR, gatewayID, callerSubnet, protocol stri
 		}
 		l.add(step, acl.Profile.NACLID, operation, TraceAllow, "the network ACL of "+s+", where "+gatewayID+" is, lets the request and its answer through"+assumed, natACLRule)
 	}
+	l.checkRanges(ir, gatewayID)
 }
 
 // leaveSubnet checks what every request to an address outside the design's subnets crosses on the way out: the network
@@ -167,7 +169,7 @@ func leaveSubnet(l *stepList, ir *IR, sourceID, subnetID string, srcSG SGProfile
 	// NACL: the outbound rule on the source subnet, and the stateless return leg.
 	srcRes, hasNACL := ResolveSubnetNACL(ir.Nodes, ir.Edges, subnetID)
 	if !hasNACL {
-		l.add("nacl_check", subnetID, "resolve the associated NACL for the source subnet", TraceNotAssessable, "the network ACL of "+subnetID+" is not known", "")
+		l.add("nacl_check", subnetID, "resolve the associated NACL for the source subnet", TraceNotAssessable, srcRes.unknownNACL(subnetID), "")
 		return
 	}
 	srcCIDR := addressOf(ir, subnetID)
@@ -194,7 +196,7 @@ func leaveSubnet(l *stepList, ir *IR, sourceID, subnetID string, srcSG SGProfile
 	}
 	if len(srcSG.SGIDs) == 0 {
 		l.add("sg_source_egress", sourceID, sgOperation, TraceNotAssessable,
-			"no security group is attached to "+sourceID+", so what it may send is not known", "")
+			"the design shows no security group with rules for "+sourceID+", so what it may send is not known", "")
 		return
 	}
 	openSG := SGProfile{SGIDs: []string{"internet"}, Rules: []SGRule{{Direction: "ingress", Protocol: "-1", CIDRs: []string{"0.0.0.0/0"}}}}

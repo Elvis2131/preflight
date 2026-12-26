@@ -1,0 +1,63 @@
+# Amazon Polly turns text into speech. Any program with permission can ask it, so there are no surveys here.
+id: aws_service:polly
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/polly/latest/dg/what-is.html
+      quote: Amazon Polly is a cloud service that converts text into lifelike speech.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to call the API.
+    sources:
+      - url: https://docs.aws.amazon.com/polly/latest/APIReference/API_SynthesizeSpeech.html
+        quote: Synthesizes UTF-8 input, plain text or SSML, to a stream of bytes.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/polly/latest/dg/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for Amazon Polly as events.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: speech_files
+    summary: Polly writes long recordings to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Only for speech synthesis tasks. The user who starts the task must be allowed to write to the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/polly/latest/dg/asynchronous.html
+        quote: Amazon Polly then uploads the resulting speech or speech marks stream directly to your (required) Amazon Simple Storage Service (Amazon S3) bucket, and notifies you about the completed file's availability through your (optional) SNS topic.
+        checked: 2026-12-25
+
+  - mechanism: task_notification
+    summary: Polly tells an SNS topic when a recording is ready.
+    to: [aws_sns_topic]
+    purpose: [request, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for speech synthesis tasks. The user who starts the task must be allowed to publish to the topic.
+    sources:
+      - url: https://docs.aws.amazon.com/polly/latest/dg/asynchronous.html
+        quote: You can be notified when the synthesized audio is ready by providing an optional SNS Topic identifier.
+        checked: 2026-12-25
+
+  - mechanism: usage_metrics
+    summary: Polly sends metrics to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/polly/latest/dg/cloud-watch.html
+        quote: When you interact with Amazon Polly, it sends the following metrics and dimensions to CloudWatch every minute.
+        checked: 2026-12-25

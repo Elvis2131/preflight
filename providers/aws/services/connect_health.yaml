@@ -1,0 +1,82 @@
+# Amazon Connect Health: agents for doctors and clinics that answer patients, write notes and find medical codes. No
+# surveys: nobody read every page of it.
+id: aws_service:connect-health
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/connecthealth/latest/userguide/what-is-service.html
+      quote: Point of care agents assist clinicians and coders across the visit (before, during, and after) by providing relevant information and supporting clinical documentation and coding.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to use the domain.
+    sources:
+      - url: https://docs.aws.amazon.com/connecthealth/latest/userguide/what-is-service.html
+        quote: You integrate them into your own application through the Amazon Connect Health SDKs and APIs.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/connecthealth/latest/APIReference/API_StartMedicalCodingJob.html
+        quote: Starts an asynchronous job that generates medical codes (ICD-10 and CPT) for clinical text.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/connecthealth/latest/userguide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for Amazon Connect Health as events.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: notes_and_results
+    summary: The service writes notes, summaries and codes to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Name the bucket when you start the session or the job. The caller must be allowed to write there.
+    sources:
+      - url: https://docs.aws.amazon.com/connecthealth/latest/APIReference/API_StartMedicalCodingJob.html
+        quote: When the job succeeds, Amazon Connect Health writes the results to the output Amazon S3 location.
+        checked: 2026-12-25
+
+  - mechanism: patient_documents
+    summary: The service reads documents about the patient from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for patient insights, which is a preview.
+    sources:
+      - url: https://docs.aws.amazon.com/connecthealth/latest/userguide/patient-insights.html
+        quote: Integrates with AWS HealthLake as a FHIR-compliant data store and Amazon S3 for both document ingestion and summary delivery.
+        checked: 2026-12-25
+
+  - mechanism: patient_records
+    summary: The service reads the records of the patient from HealthLake.
+    from: ["aws_service:healthlake"]
+    maybe_also: ["accepts:https"]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for patient insights, which is a preview. Give it the address of the data store and a token.
+    sources:
+      - url: https://docs.aws.amazon.com/connecthealth/latest/userguide/patient-insights.html
+        quote: The service connects to your FHIR-compliant data store (such as AWS HealthLake) to pull structured clinical records.
+        checked: 2026-12-25
+
+  - mechanism: phone_agents
+    summary: A contact flow in Connect Customer hands the call to an agent of Connect Health.
+    from: ["aws_service:connect-customer"]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add the agent to the contact flow.
+    sources:
+      - url: https://docs.aws.amazon.com/connecthealth/latest/userguide/what-is-service.html
+        quote: 'Patient engagement agents integrate deeply with Amazon Connect Customer: they are invoked from your contact flows'
+        checked: 2026-12-25

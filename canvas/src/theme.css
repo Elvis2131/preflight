@@ -57,8 +57,6 @@ body { background: var(--workspace-bg); color: var(--ink); }
 .workspace-main { background: var(--workspace-bg); }
 .canvas-stage, .react-flow__background { background: var(--canvas-bg); }
 .brand-mark, .navigation-tooltip, .primary-action, .traffic-node-step { color: var(--on-accent); }
-.primary-action:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); }
-.toolbar-main-row .toolbar-test-action:hover { background: var(--strong-surface); border-color: var(--strong-surface); }
 .react-flow { --xy-edge-label-background-color: var(--canvas-bg); --xy-edge-label-color: var(--muted); --xy-minimap-background-color: var(--surface); --xy-minimap-mask-background-color: #00000015; }
 .react-flow__edge-textbg { fill: var(--canvas-bg); }
 .react-flow__edge-text { fill: var(--muted); }
@@ -66,10 +64,9 @@ body { background: var(--workspace-bg); color: var(--ink); }
 .react-flow__minimap { background: var(--surface); }
 .theme-toggle { display: grid; place-items: center; width: 36px; height: 36px; margin: 0 auto 15px; background: transparent; border: 0; border-radius: 9px; color: var(--muted); }
 .theme-toggle:hover { background: var(--surface-soft); box-shadow: none; }
-.rail-avatar { margin: 0 auto; }
 .template-load-error { margin: -8px 0 18px; padding: 10px; border: 1px solid var(--danger-line); border-radius: 8px; background: var(--danger-soft); color: var(--danger-ink); font-size: 11px; line-height: 1.6; }
 .template-load-error p { margin: 0 0 8px; }
-.template-load-error button { padding: 5px 8px; color: var(--ink); font-size: 10px; }
+.template-load-error button { padding: 5px 8px; color: var(--ink); font-size: 11px; }
 pre { color: var(--ink-secondary); }
 .canvas-stage > pre { background: #0f172a !important; color: #e2e8f0 !important; }
 
@@ -82,7 +79,7 @@ pre { color: var(--ink-secondary); }
 
 :root[data-theme="dark"] .guide-card { background: var(--surface-soft); color: var(--muted); }
 :root[data-theme="dark"] .react-flow__attribution { background: var(--surface-overlay); }
-:root[data-theme="dark"] .react-flow__attribution a { color: var(--subtle); }
+.react-flow__attribution a { color: var(--subtle); }
 
 .service-node > .react-flow__handle { width: 10px; height: 10px; border: 2px solid var(--surface); background: var(--line-strong); }
 .service-node:hover > .react-flow__handle { background: var(--accent); }

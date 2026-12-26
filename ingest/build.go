@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 
 	"preflight/core"
 	"preflight/providers"
@@ -60,6 +61,12 @@ type Result struct {
 	// StatedConnections are the connections stated by a resource of their own (an event source mapping, a topic
 	// subscription). They are kept out of the IR on purpose: they are checked, never simulated.
 	StatedConnections []core.StatedConnection
+
+	// Modules are the names of the module calls. What a module contains is not read.
+	Modules []string
+
+	// Labels are the names a drawing gives its parts, by id. They are not in the IR: a name decides nothing.
+	Labels map[string]string
 }
 
 // Ingest parses dir, maps resources through registry, runs the MVG check, and returns
@@ -86,6 +93,12 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 		}
 	}
 
+	modules := moduleCallsIn(files)
+	var moduleNames []string
+	for _, m := range modules {
+		moduleNames = append(moduleNames, strings.TrimPrefix(m.key, "module."))
+	}
+
 	var nodes []core.Node
 	var nodeMappings []providers.ResourceMapping // same order as nodes
 	var oov []OutOfVocabularyResource
@@ -104,7 +117,7 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 			// real edge — see the EdgeOnlyResources append after buildRouteEdges runs.
 			continue
 		}
-		if r.Type == "aws_security_group_rule" {
+		if _, isRule := sgRuleResources[r.Type]; isRule {
 			// PC-112: same reasoning as aws_route above — a real, recognized resource
 			// that produces no node/generic edge of its own; its rule data is merged
 			// onto its owning aws_security_group node by mergeSecurityGroupRules,
@@ -186,13 +199,13 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 		for _, r := range integrations {
 			edgeOnly = append(edgeOnly, EdgeOnlyResource{ResourceType: r.Type, ResourceName: r.Name})
 		}
-		return Result{Insufficient: insufficient, OutOfVocabulary: oov, EdgeOnlyResources: edgeOnly}, nil
+		return Result{Insufficient: insufficient, OutOfVocabulary: oov, EdgeOnlyResources: edgeOnly, Modules: moduleNames}, nil
 	}
 
 	routeEdges, unsupportedRoutes, ownedRouteRefs, routeProducedFor, unmodelledRoutes := buildRouteEdges(parsed, byKey, registry)
 	stampUnmodelledRoutes(nodes, unmodelledRoutes)
 	stampVPCLinks(nodes, parsed, byKey, registry)
-	stampModuleInputs(nodes, moduleCallsIn(files), byKey)
+	stampModuleInputs(nodes, modules, byKey)
 	for _, r := range parsed {
 		if r.Type != "aws_route" {
 			continue
@@ -247,9 +260,12 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 	sort.Slice(stated, func(i, j int) bool { return stated[i].ID < stated[j].ID })
 	// After the annotations, which may state what the resource arguments leave out.
 	for i := range nodes {
-		nodes[i].RawAttributes = withZoneSpread(nodes[i].RawAttributes, nodeMappings[i])
+		nodes[i].RawAttributes = withAlwaysEncrypted(withZoneSpread(nodes[i].RawAttributes, nodeMappings[i]), nodeMappings[i])
 	}
 	if err := stampZoneClasses(dir, nodes, addresses, nodeMappings, byKey); err != nil {
+		return Result{}, err
+	}
+	if err := stampMoreRanges(dir, nodes, addresses, nodeMappings, parsed, byKey); err != nil {
 		return Result{}, err
 	}
 	if err := stampWorkerSubnets(dir, nodes, addresses, nodeMappings, parsed, byKey, registry); err != nil {
@@ -267,7 +283,7 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 		Nodes:         nodes,
 		Edges:         edges,
 	}
-	return Result{IR: ir, OutOfVocabulary: oov, EdgeOnlyResources: edgeOnly, UnsupportedRoutes: unsupportedRoutes, StatedConnections: stated}, nil
+	return Result{IR: ir, OutOfVocabulary: oov, EdgeOnlyResources: edgeOnly, UnsupportedRoutes: unsupportedRoutes, StatedConnections: stated, Modules: moduleNames}, nil
 }
 
 // buildMappedEdge resolves an EdgeMapping's from/to attributes to their referenced
@@ -481,7 +497,7 @@ func unresolvedConstructReason(r ParsedResource) string {
 	case r.HasForEach:
 		return "resource uses for_each, outside the v1 parser subset (CLAUDE.md §15)"
 	default:
-		return "resource contains a dynamic block, outside the v1 parser subset (CLAUDE.md §15)"
+		return core.DynamicBlockReason
 	}
 }
 

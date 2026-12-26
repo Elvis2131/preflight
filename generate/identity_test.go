@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -170,8 +171,8 @@ func TestGenerate_SettingsAreRealArguments(t *testing.T) {
 	}
 }
 
-// Whether names in a network lead to a private endpoint is an argument of the network. The setting on the drawing wins
-// over the older place among the exported arguments, and nothing stated writes nothing.
+// Whether names in a network lead to a private endpoint is an argument of the network. An older design states it among
+// the exported arguments. Two different answers write neither and say so, and nothing stated writes nothing.
 func TestGenerate_TheNameSettingsOfANetwork(t *testing.T) {
 	registry, err := awsprovider.Load()
 	if err != nil {
@@ -183,7 +184,8 @@ func TestGenerate_TheNameSettingsOfANetwork(t *testing.T) {
 		want                 []string
 	}{
 		{"stated", map[string]string{"enable_dns_support": "true", "enable_dns_hostnames": "true"}, nil, []string{"enable_dns_hostnames = true", "enable_dns_support = true"}},
-		{"stated in both places", map[string]string{"enable_dns_hostnames": "false"}, map[string]string{"enable_dns_support": "true", "enable_dns_hostnames": "true"}, []string{"enable_dns_hostnames = false", "enable_dns_support = true"}},
+		{"stated in both places", map[string]string{"enable_dns_hostnames": "false"}, map[string]string{"enable_dns_support": "true", "enable_dns_hostnames": "False"}, []string{"enable_dns_hostnames = false", "enable_dns_support = true"}},
+		{"two different answers", map[string]string{"enable_dns_hostnames": "false"}, map[string]string{"enable_dns_support": "true", "enable_dns_hostnames": "true"}, []string{"enable_dns_support = true"}},
 		{"nothing stated", nil, nil, nil},
 	} {
 		doc := identityDoc()
@@ -207,6 +209,12 @@ func TestGenerate_TheNameSettingsOfANetwork(t *testing.T) {
 		}
 		if strings.Contains(string(b.Files["preflight.tf"]), "enable_dns_") {
 			t.Errorf("%s: preflight.tf repeats what main.tf states", c.name)
+		}
+		said := slices.ContainsFunc(b.Incomplete, func(u generate.Unsupported) bool {
+			return u.ServiceID == "aws_vpc" && strings.Contains(u.Reason, "one answer to whether DNS hostnames should be on: the design states both false and true")
+		})
+		if said != (c.name == "two different answers") {
+			t.Errorf("%s: said to be contradictory: %v", c.name, said)
 		}
 	}
 }

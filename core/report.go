@@ -101,7 +101,7 @@ type ReportCostSection struct {
 
 // costDisclaimer is the Card's own required "cost with disclaimer" section text —
 // stated once here, not duplicated at each call site.
-const costDisclaimer = "Cost figures are estimates derived from a dated AWS Price List snapshot and declared sizing. They are not a bill, do not reflect any negotiated discount, and do not include usage-based charges (data transfer, request volume, storage I/O) unless separately modelled."
+const costDisclaimer = "Cost figures are estimates derived from a dated AWS Price List snapshot and declared sizing. They are not a bill, do not reflect any negotiated discount, and do not include public IPv4 addresses or usage-based charges (data transfer, request volume, storage I/O) unless separately modelled."
 
 // ReportExecutiveSummary is per-dimension counts only — CLAUDE.md §10's own rule
 // ("per-dimension, never a composite architecture score") applied to the report as a
@@ -187,8 +187,12 @@ type Report struct {
 	Assumptions []ReportAssumption `json:"assumptions"`
 	Provenance  Provenance         `json:"provenance" validate:"required" jsonschema:"required"`
 
-	// What the workload calls its journeys, for the printed page. The JSON has their ids only.
+	// What the workload calls itself and its journeys, for the printed page. The JSON has the ids only.
+	workloadName string
 	journeyNames map[string]string
+	partNames    map[string]string // by id, see WithNames
+	// The findings of the version before. A change can be about one that this version no longer has.
+	earlier []Finding
 }
 
 // Validate checks this Report against the same struct tags contracts/
@@ -201,6 +205,12 @@ func (r Report) Validate() error {
 func (r Report) WithScenarios(ir *IR, cat ServiceCatalogue, workload Workload, saved []SavedScenario) Report {
 	prov := NewProvenance(KindDerived, "core/report:scenarios")
 	r.Scenarios = EvaluateScenarios(ir, cat, workload, saved, prov)
+	return r
+}
+
+// WithEarlierFindings gives the printed page the names of checks that only the version before had.
+func (r Report) WithEarlierFindings(findings []Finding) Report {
+	r.earlier = findings
 	return r
 }
 
@@ -253,7 +263,7 @@ func BuildReport(sessionID string, versionNumber int, graphSVG string, ir *IR, c
 
 	traffic := ReportTrafficSection{}
 	if len(workload.Journeys) == 0 {
-		traffic.UnavailableReason = "no journeys are declared in this version's workload — traffic and capacity have nothing to compute over"
+		traffic.UnavailableReason = "no journey is declared in the workload of this version"
 	} else {
 		traffic.Available = true
 		traffic.Flows = ComputeAllJourneyFlows(ir, cat, workload, nil)
@@ -307,7 +317,7 @@ func BuildReport(sessionID string, versionNumber int, graphSVG string, ir *IR, c
 		Provenance: prov,
 	}
 	report.Assumptions = gatherReportAssumptions(report)
-	report.journeyNames = map[string]string{}
+	report.workloadName, report.journeyNames = workload.Name, map[string]string{}
 	for _, j := range workload.Journeys {
 		report.journeyNames[j.ID] = j.Name
 	}
@@ -326,14 +336,22 @@ func buildNFRConformance(requirements []Requirement, findings []Finding) []Repor
 	out := make([]ReportNFREntry, 0, len(requirements))
 	for i, req := range requirements {
 		var addressing []string
+		unanswered := "" // why the check that is there could not answer
 		for _, f := range findings {
-			if requirementAddressedBy(req.ID, f) {
-				addressing = append(addressing, f.ID)
+			if !requirementAddressedBy(req.ID, f) {
+				continue
 			}
+			if req.ID == CostBudgetRequirementID && f.Outcome.State == AssessmentStateNotAssessable {
+				unanswered = f.Outcome.Reason
+				continue
+			}
+			addressing = append(addressing, f.ID)
 		}
 		entry := ReportNFREntry{RequirementID: req.ID, Priority: req.Priority, Value: req.Value, FindingIDs: addressing}
 		if _, isNumber := req.numericValue(); !isNumber && slices.Contains(NumericRequirementIDs, req.ID) {
 			entry.FindingIDs, entry.Reason = nil, req.notANumberReason()
+		} else if unanswered != "" {
+			entry.Reason = unanswered
 		} else if len(addressing) == 0 {
 			entry.Reason = "no finding in this version currently evaluates this requirement"
 		} else if decidingRequirement(requirements, req.ID) != i {

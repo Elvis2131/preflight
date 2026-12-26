@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 
@@ -41,8 +42,9 @@ func (l *stepList) stopped() bool {
 	return len(l.steps) > 0 && l.steps[len(l.steps)-1].Decision != TraceAllow
 }
 
-// trafficSubnets lists every subnet a component's traffic may use, or says why that is not known: where it is
-// placed and, for a cluster, where its worker nodes run.
+// trafficSubnets lists every subnet a component's traffic may use: where it is placed and, for a cluster, where its
+// worker nodes run. unknown says why its traffic cannot be checked, or is "": the subnets are not known, or the
+// addresses of one of them are not.
 func trafficSubnets(ir *IR, id string) (subnets []string, unknown string) {
 	subnets, unknown = placedSubnets(ir, id)
 	if unknown != "" {
@@ -66,7 +68,63 @@ func trafficSubnets(ir *IR, id string) (subnets []string, unknown string) {
 	if len(subnets) == 0 {
 		return nil, id + " is not placed in a subnet, so the routes and network ACLs its traffic crosses are not known"
 	}
-	return subnets, ""
+	return subnets, unreadableRange(ir, subnets)
+}
+
+// MoreRangesAttr is the RawAttributes key ingest writes on a network that may have more address ranges than the one it
+// states: what else in the design may add one.
+const MoreRangesAttr = "more_address_ranges"
+
+// unreadableRange names the first of these subnets whose own address range, or whose VPC's, cannot be read. Which rules
+// its traffic matches is then not known.
+func unreadableRange(ir *IR, subnets []string) string {
+	for _, s := range subnets {
+		vpc, _ := containingVPC(ir, s)
+		for _, id := range []string{s, vpc} {
+			if cidr, ok := subnetCIDR(ir, id); ok {
+				if problem := addressRangeProblem(cidr); problem != "" {
+					return "the addresses of " + id + " are not known: " + problem
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// checkRanges stops a request that got through when a subnet one of these components uses is outside its VPC's range.
+// It comes last: a refusal, or a reason already found, holds whatever the range should have been.
+func (l *stepList) checkRanges(ir *IR, ids ...string) {
+	for _, id := range ids {
+		if id == "" || l.stopped() {
+			continue
+		}
+		subnets, _ := trafficSubnets(ir, id)
+		for _, s := range subnets {
+			vpc, _ := containingVPC(ir, s)
+			if problem := outsideItsNetwork(ir, s, vpc); problem != "" {
+				l.add("route_selection", s, "check the subnet's range is inside its VPC's", TraceNotAssessable, problem, "")
+				break
+			}
+		}
+	}
+}
+
+// outsideItsNetwork says that a subnet's range is not inside its VPC's. That is not certainly wrong: a VPC can have more
+// ranges than one ("You can associate secondary IPv4 CIDR blocks with your VPC", VPC User Guide, "VPC CIDR blocks", fetched
+// 2026-12-25), and a design states one. Two IPv4 ranges are compared, and nothing is said about any other pair.
+func outsideItsNetwork(ir *IR, subnet, vpc string) string {
+	network, ok := findNode(ir, vpc)
+	if !ok || network.RawAttributes[MoreRangesAttr] != nil {
+		return ""
+	}
+	inner, _ := subnetCIDR(ir, subnet)
+	outer, _ := subnetCIDR(ir, vpc)
+	in, errIn := netip.ParsePrefix(inner)
+	out, errOut := netip.ParsePrefix(outer)
+	if errIn != nil || errOut != nil || !in.Addr().Is4() || !out.Addr().Is4() || (in.Bits() >= out.Bits() && out.Contains(in.Addr())) {
+		return ""
+	}
+	return fmt.Sprintf("the range of %s, %s, is outside the range of %s, %s. If %s has a second range, this design does not say so", subnet, inner, vpc, outer, vpc)
 }
 
 // hopPlacement is one way a hop may run: the subnet each end uses, "" for an end outside the design.
@@ -302,7 +360,7 @@ func (h hopCheck) networkACLs(l *stepList, sourceSubnet, destSubnet string) {
 		}
 		acl, ok := ResolveSubnetNACL(h.ir.Nodes, h.ir.Edges, subnet)
 		if !ok {
-			l.add("nacl_check", subnet, "resolve the associated NACL for the "+which+" subnet", TraceNotAssessable, "the network ACL of "+subnet+" is not known", "")
+			l.add("nacl_check", subnet, "resolve the associated NACL for the "+which+" subnet", TraceNotAssessable, acl.unknownNACL(subnet), "")
 		}
 		return acl, ok
 	}
@@ -348,7 +406,7 @@ func (h hopCheck) networkACLs(l *stepList, sourceSubnet, destSubnet string) {
 // component, so the closest real fact is its subnet's cidr_block. When even that is not known it is every
 // address, which makes a rule for a narrower range ambiguous (not_assessable) rather than a guess.
 func addressOf(ir *IR, subnet string) string {
-	if c, ok := subnetCIDR(ir, subnet); ok {
+	if c, ok := subnetCIDR(ir, subnet); ok && addressRangeProblem(c) == "" {
 		return c
 	}
 	return "0.0.0.0/0"
@@ -379,7 +437,7 @@ func (h hopCheck) securityGroups(l *stepList, sourceSubnet, destSubnet string) {
 		if len(h.destSG.SGIDs) > 0 {
 			bare = h.sourceID
 		}
-		l.add("sg_dest_ingress", bare, operation, TraceNotAssessable, "no security group is attached to "+bare+", so what it accepts or sends is not known", "")
+		l.add("sg_dest_ingress", bare, operation, TraceNotAssessable, "the design shows no security group with rules for "+bare+", so what it accepts or sends is not known", "")
 		return
 	}
 	_, initiator, responder := EvaluateConnection(h.sourceSG, h.destSG, h.sourceAddress(sourceSubnet), addressOf(h.ir, destSubnet), h.protocol, h.port)

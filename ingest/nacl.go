@@ -8,6 +8,7 @@ package ingest
 
 import (
 	"fmt"
+	"strings"
 
 	"preflight/core"
 	"preflight/providers"
@@ -57,8 +58,12 @@ func normalizeNACLRule(direction string, attrs map[string]any, inline bool) map[
 	if v, ok := attrs[naclAttrCIDRBlock]; ok {
 		rule["cidr"] = v
 	}
-	if action, ok := attrs[actionAttr].(string); ok {
-		rule["allow"] = action == "allow"
+	// Any other word leaves the action out, and core then says that the rule could not be read.
+	switch action, _ := attrs[actionAttr].(string); strings.ToLower(action) {
+	case "allow":
+		rule["allow"] = true
+	case "deny":
+		rule["allow"] = false
 	}
 	return rule
 }
@@ -90,7 +95,7 @@ func mergeNetworkACLRules(nodes []core.Node, parsed []ParsedResource) {
 				continue
 			}
 			direction := "ingress"
-			if egress, _ := r.Attributes[naclAttrEgress].(bool); egress {
+			if strings.EqualFold(fmt.Sprint(r.Attributes[naclAttrEgress]), "true") { // Terraform also takes "true" as text
 				direction = "egress"
 			}
 			rulesByNACL[owner[0].Key()] = append(rulesByNACL[owner[0].Key()], normalizeNACLRule(direction, r.Attributes, false))

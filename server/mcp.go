@@ -97,12 +97,12 @@ func assessTool(store *Store) mcp.ToolHandlerFor[AssessRequest, AssessResponse] 
 	return func(_ context.Context, _ *mcp.CallToolRequest, input AssessRequest) (*mcp.CallToolResult, AssessResponse, error) {
 		resp, err := Assess(store, input)
 		if err != nil {
-			return nil, AssessResponse{}, err
+			return nil, AssessResponse{}, forCaller(err)
 		}
 
 		buf, err := json.Marshal(resp)
 		if err != nil {
-			return nil, AssessResponse{}, err
+			return nil, AssessResponse{}, forCaller(err)
 		}
 		return &mcp.CallToolResult{
 			Content:           []mcp.Content{&mcp.TextContent{Text: string(buf)}},
@@ -117,12 +117,12 @@ func simulateTool(store *Store) mcp.ToolHandlerFor[SimulateRequest, core.Simulat
 	return func(_ context.Context, _ *mcp.CallToolRequest, input SimulateRequest) (*mcp.CallToolResult, core.SimulateResponse, error) {
 		resp, err := Simulate(store, input)
 		if err != nil {
-			return nil, core.SimulateResponse{}, err
+			return nil, core.SimulateResponse{}, forCaller(err)
 		}
 
 		buf, err := json.Marshal(resp)
 		if err != nil {
-			return nil, core.SimulateResponse{}, err
+			return nil, core.SimulateResponse{}, forCaller(err)
 		}
 		return &mcp.CallToolResult{
 			Content:           []mcp.Content{&mcp.TextContent{Text: string(buf)}},
@@ -140,12 +140,12 @@ func assessCanvasTool(store *Store) mcp.ToolHandlerFor[AssessCanvasRequest, Asse
 	return func(_ context.Context, _ *mcp.CallToolRequest, input AssessCanvasRequest) (*mcp.CallToolResult, AssessResponse, error) {
 		resp, err := AssessCanvas(store, input)
 		if err != nil {
-			return nil, AssessResponse{}, err
+			return nil, AssessResponse{}, forCaller(err)
 		}
 
 		buf, err := json.Marshal(resp)
 		if err != nil {
-			return nil, AssessResponse{}, err
+			return nil, AssessResponse{}, forCaller(err)
 		}
 		return &mcp.CallToolResult{
 			Content:           []mcp.Content{&mcp.TextContent{Text: string(buf)}},
@@ -161,12 +161,12 @@ func traceTool(store *Store) mcp.ToolHandlerFor[TraceRequest, core.Trace] {
 	return func(_ context.Context, _ *mcp.CallToolRequest, input TraceRequest) (*mcp.CallToolResult, core.Trace, error) {
 		resp, err := Trace(store, input)
 		if err != nil {
-			return nil, core.Trace{}, err
+			return nil, core.Trace{}, forCaller(err)
 		}
 
 		buf, err := json.Marshal(resp)
 		if err != nil {
-			return nil, core.Trace{}, err
+			return nil, core.Trace{}, forCaller(err)
 		}
 		return &mcp.CallToolResult{
 			Content:           []mcp.Content{&mcp.TextContent{Text: string(buf)}},
@@ -179,11 +179,11 @@ func designTestTool(store *Store) mcp.ToolHandlerFor[DesignTestRequest, DesignTe
 	return func(_ context.Context, _ *mcp.CallToolRequest, input DesignTestRequest) (*mcp.CallToolResult, DesignTestResponse, error) {
 		resp, err := RunDesignTest(store, input)
 		if err != nil {
-			return nil, DesignTestResponse{}, err
+			return nil, DesignTestResponse{}, forCaller(err)
 		}
 		buf, err := json.Marshal(resp)
 		if err != nil {
-			return nil, DesignTestResponse{}, err
+			return nil, DesignTestResponse{}, forCaller(err)
 		}
 		return &mcp.CallToolResult{
 			Content:           []mcp.Content{&mcp.TextContent{Text: string(buf)}},

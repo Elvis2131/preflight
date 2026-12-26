@@ -1,0 +1,52 @@
+# Amazon Comprehend Medical finds medical facts in text. Any program with permission can ask it, so there are no
+# surveys here.
+id: aws_service:comprehend-medical
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/comprehend-medical/latest/dev/comprehendmedical-textanalysis.html
+      quote: Use Amazon Comprehend Medical to examine clinical documents and to gain various insights about their content using pre-trained natural language processing (NLP) models.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to call the API.
+    sources:
+      - url: https://docs.aws.amazon.com/comprehend-medical/latest/dev/comprehendmedical-welcome.html
+        quote: This guide includes information about using Amazon Comprehend Medical programmatically through either the AWS CLI or the Amazon Comprehend Medical APIs.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/comprehend-medical/latest/dev/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for Amazon Comprehend Medical as events.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: job_input
+    summary: Comprehend Medical reads the files of a batch job from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Start a batch job, with a role that may read the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/comprehend-medical/latest/dev/textanalysis-batchapi.html
+        quote: Use Amazon Comprehend Medical to analyze medical text stored in an Amazon S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: job_output
+    summary: Comprehend Medical writes the results of a batch job to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Start a batch job, with a role that may write to the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/comprehend-medical/latest/dev/textanalysis-batchapi.html
+        quote: When you start the job, tell Amazon Comprehend Medical the name of the input S3 bucket that contains the input files and designate the output S3 bucket to write the files after batch analysis.
+        checked: 2026-12-25

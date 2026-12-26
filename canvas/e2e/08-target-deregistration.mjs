@@ -16,7 +16,7 @@ check("the registered targets of that load balancer are offered, and only those"
 
 await lab.locator('[data-testid="add-fault"]').click();
 const listed = await lab.locator('[data-testid="scenario-faults"] li').allInnerTexts();
-check("the declared fault is described in words", listed.length === 1 && /deregister App cluster from Application Load Balancer/.test(listed[0]), listed.join(" | "));
+check("the declared fault is described in words", listed.length === 1 && /take App cluster out of Application Load Balancer/i.test(listed[0]), listed.join(" | "));
 
 await lab.locator('[data-testid="run-scenario"]').click();
 await page.waitForTimeout(2500);
@@ -27,7 +27,7 @@ await lab.locator('[data-testid="rerun-all"]').click();
 await page.waitForTimeout(2500);
 const result = await lab.locator('[data-testid="scenario-results"]').innerText();
 // PC-161 renamed the label from "failed journeys" to "broken by the fault": a journey that never worked is not listed here.
-const failed = (result.match(/broken by the fault:[^\n]*/) ?? ["(none)"])[0];
+const failed = (result.match(/Broken by the fault:[^\n]*/) ?? ["(none)"])[0];
 check("the server reports the LB -> app journey (api) as failed", failed.includes("Load balancer to app"), failed);
 check("the journeys that do not cross that hop are not reported failed", !/Clients to load balancer|App to database/.test(failed), failed);
 await close();

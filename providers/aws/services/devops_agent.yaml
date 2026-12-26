@@ -1,0 +1,107 @@
+# AWS DevOps Agent, called AWS Ops Agent since December 2026, investigates incidents. No survey: it can be connected to
+# tools of other companies and to the customer's own. A preview feature, the sandbox, lets the agent run code. That code
+# may only send HTTP requests and read from AWS, so it is not recorded here as running the customer's code.
+id: aws_service:devops-agent
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/devopsagent/latest/userguide/about-aws-devops-agent.html
+      quote: AWS Ops Agent is an AI-powered, always-available agent that spans Code Change Risk Analysis and production operations
+      checked: 2026-12-25
+
+accepts:
+  - traffic: https
+    conditions:
+      - Create a webhook in the Agent Space, and sign the request or send its key.
+    sources:
+      - url: https://docs.aws.amazon.com/devopsagent/latest/userguide/configuring-integrations-and-knowledge-invoking-devops-agent-through-webhook.html
+        quote: This enables integration with ticketing systems, monitoring tools, and other platforms that can send HTTP requests when incidents occur.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/devopsagent/latest/userguide/configuring-integrations-and-knowledge-invoking-devops-agent-through-webhook.html
+        quote: 'Choose an authentication method: HMAC or API key (bearer token).'
+        checked: 2026-12-25
+  - traffic: data_api
+    conditions:
+      - The caller needs an access token of the Agent Space or permission in AWS.
+    sources:
+      - url: https://docs.aws.amazon.com/devopsagent/latest/userguide/about-aws-devops-agent.html
+        quote: Operates as a remote server so other applications or agents can request code change reviews, trigger investigations, or query operational health.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/devopsagent/latest/userguide/connecting-to-devops-agent-remote-servers-authentication-and-security.html
+        quote: 'Two authentication methods are available for both MCP and A2A endpoints:'
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/devopsagent/latest/userguide/aws-devops-agent-security.html
+        quote: All AWS Ops Agent API calls are automatically captured by AWS CloudTrail within the hosting AWS account.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: agent_tools
+    summary: The agent calls a tool server that you connect to it.
+    to:
+      - group:load_balancer_targets
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+    maybe_also: ["accepts:https", "runs:customer_code"]
+    covers_ends_because: A tool server is a program of yours, which can run on a server or in a container, with or without a load balancer in front.
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The other end must be an MCP server with streamable HTTP and a way to sign in.
+      - The agent reaches a private address only over a private connection to that VPC.
+    sources:
+      - url: https://docs.aws.amazon.com/devopsagent/latest/userguide/configuring-integrations-and-knowledge-connecting-mcp-servers.html
+        quote: Only MCP servers that implement the Streamable HTTP transport protocol are supported.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/devopsagent/latest/userguide/configuring-integrations-and-knowledge-connecting-to-privately-hosted-tools.html
+        quote: A private connection creates a secure network path between AWS Ops Agent and a target resource in your VPC.
+        checked: 2026-12-25
+
+  - mechanism: agent_logs
+    summary: The agent writes its own logs to the place you choose.
+    to: [aws_service:cloudwatch, aws_s3_bucket, aws_kinesis_firehose_delivery_stream]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Set up the delivery of its logs. These are logs of the agent, not of your application.
+    sources:
+      - url: https://docs.aws.amazon.com/devopsagent/latest/userguide/configuring-integrations-and-knowledge-vended-logs-and-metrics.html
+        quote: Vended logs use the Amazon CloudWatch Logs infrastructure to deliver logs to your preferred destination.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/devopsagent/latest/userguide/configuring-integrations-and-knowledge-vended-logs-and-metrics.html
+        quote: Amazon S3 – An S3 bucket in your account
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/devopsagent/latest/userguide/configuring-integrations-and-knowledge-vended-logs-and-metrics.html
+        quote: Amazon Data Firehose – A Firehose delivery stream in your account
+        checked: 2026-12-25
+
+  - mechanism: investigation_events
+    summary: The agent sends events about its investigations to EventBridge.
+    to: [aws_cloudwatch_event_bus]
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about investigations, not events of your application. The default event bus gets them.
+    sources:
+      - url: https://docs.aws.amazon.com/devopsagent/latest/userguide/configuring-integrations-and-knowledge-integrating-devops-agent-into-event-driven-applications-using-amazon-eventbridge-index.html
+        quote: AWS Ops Agent sends events to Amazon EventBridge when the state of an investigation or mitigation changes.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to the agent.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/devopsagent/latest/userguide/aws-devops-agent-security.html
+        quote: All AWS Ops Agent API calls are automatically captured by AWS CloudTrail within the hosting AWS account.
+        checked: 2026-12-25

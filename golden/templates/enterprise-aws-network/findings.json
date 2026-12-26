@@ -380,7 +380,7 @@
   },
   {
     "id": "finding.compliance.rds-rpo-feasibility.aws_db_instance.production",
-    "title": "RDS RPO feasibility against the declared workload requirement",
+    "title": "RDS can meet the data loss you accept (RPO)",
     "dimensions": {
       "trigger": "primary database failure with an infeasible replication mode for the declared RPO",
       "affected_components": [
@@ -422,7 +422,7 @@
         },
         "rpo_feasible": {
           "state": "not_assessable",
-          "reason": "no rpo_seconds requirement declared in workload.yaml",
+          "reason": "no target is declared for how much data may be lost",
           "provenance": {
             "kind": "derived",
             "source": "core/analyse:rpo-feasibility:aws_db_instance.production"
@@ -433,12 +433,12 @@
     "evidence": [
       {
         "node_id": "aws_db_instance.production",
-        "description": "no rpo_seconds requirement declared in workload.yaml"
+        "description": "no target is declared for how much data may be lost"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "no rpo_seconds requirement declared in workload.yaml",
+      "reason": "no target is declared for how much data may be lost",
       "provenance": {
         "kind": "derived",
         "source": "core/analyse:rpo-feasibility:aws_db_instance.production"
@@ -719,7 +719,7 @@
   },
   {
     "id": "finding.resilience.configuration-blast-surface.production_request",
-    "title": "Journey \"Full production application request\": configuration blast surface (single rule changes that would break it)",
+    "title": "Journey \"Full production application request\": rules it depends on",
     "dimensions": {
       "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
       "affected_components": [
@@ -774,7 +774,7 @@
     },
     "evidence": [
       {
-        "description": "13 of 18 rules on the security groups and NACLs along this journey's path (every rule on those groups), if removed alone, would break it"
+        "description": "13 of 18 security group and network ACL rules on this journey's path (every rule on those groups, not only the ones it uses) would break it if removed alone"
       },
       {
         "node_id": "aws_security_group.prod_entry",
@@ -844,7 +844,7 @@
     ],
     "outcome": {
       "state": "assessed",
-      "value": "13 of 18 rules on the security groups and NACLs along this journey's path (every rule on those groups, not only the ones this journey uses) would break it if changed alone",
+      "value": "13 of the 18 security group and network ACL rules on this journey's path would break it if changed alone",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:production_request"
@@ -853,7 +853,7 @@
   },
   {
     "id": "finding.resilience.configuration-blast-surface.production_web",
-    "title": "Journey \"Internet to production HTTPS\": configuration blast surface (single rule changes that would break it)",
+    "title": "Journey \"Internet to production HTTPS\": rules it depends on",
     "dimensions": {
       "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
       "affected_components": [
@@ -906,7 +906,7 @@
     },
     "evidence": [
       {
-        "description": "3 of 7 rules on the security groups and NACLs along this journey's path (every rule on those groups), if removed alone, would break it"
+        "description": "3 of 7 security group and network ACL rules on this journey's path (every rule on those groups, not only the ones it uses) would break it if removed alone"
       },
       {
         "node_id": "aws_security_group.prod_entry",
@@ -926,7 +926,7 @@
     ],
     "outcome": {
       "state": "assessed",
-      "value": "3 of 7 rules on the security groups and NACLs along this journey's path (every rule on those groups, not only the ones this journey uses) would break it if changed alone",
+      "value": "3 of the 7 security group and network ACL rules on this journey's path would break it if changed alone",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:production_web"
@@ -935,7 +935,7 @@
   },
   {
     "id": "finding.resilience.configuration-blast-surface.production_api",
-    "title": "Journey \"Production entry to private app\": configuration blast surface (single rule changes that would break it)",
+    "title": "Journey \"Production entry to private app\": rules it depends on",
     "dimensions": {
       "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
       "affected_components": [
@@ -988,7 +988,7 @@
     },
     "evidence": [
       {
-        "description": "4 of 15 rules on the security groups and NACLs along this journey's path (every rule on those groups), if removed alone, would break it"
+        "description": "4 of 15 security group and network ACL rules on this journey's path (every rule on those groups, not only the ones it uses) would break it if removed alone"
       },
       {
         "node_id": "aws_security_group.prod_entry",
@@ -1013,7 +1013,7 @@
     ],
     "outcome": {
       "state": "assessed",
-      "value": "4 of 15 rules on the security groups and NACLs along this journey's path (every rule on those groups, not only the ones this journey uses) would break it if changed alone",
+      "value": "4 of the 15 security group and network ACL rules on this journey's path would break it if changed alone",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:production_api"
@@ -1022,7 +1022,7 @@
   },
   {
     "id": "finding.resilience.configuration-blast-surface.production_data",
-    "title": "Journey \"Production app to isolated database\": configuration blast surface (single rule changes that would break it)",
+    "title": "Journey \"Production app to isolated database\": rules it depends on",
     "dimensions": {
       "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
       "affected_components": [
@@ -1075,7 +1075,7 @@
     },
     "evidence": [
       {
-        "description": "6 of 11 rules on the security groups and NACLs along this journey's path (every rule on those groups), if removed alone, would break it"
+        "description": "6 of 11 security group and network ACL rules on this journey's path (every rule on those groups, not only the ones it uses) would break it if removed alone"
       },
       {
         "node_id": "aws_security_group.prod_app",
@@ -1110,7 +1110,7 @@
     ],
     "outcome": {
       "state": "assessed",
-      "value": "6 of 11 rules on the security groups and NACLs along this journey's path (every rule on those groups, not only the ones this journey uses) would break it if changed alone",
+      "value": "6 of the 11 security group and network ACL rules on this journey's path would break it if changed alone",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:production_data"
@@ -1119,7 +1119,7 @@
   },
   {
     "id": "finding.resilience.configuration-blast-surface.hybrid_dns",
-    "title": "Journey \"Corporate DNS through redundant VPNs\": configuration blast surface (single rule changes that would break it)",
+    "title": "Journey \"Corporate DNS through redundant VPNs\": rules it depends on",
     "dimensions": {
       "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
       "affected_components": [
@@ -1174,12 +1174,12 @@
     },
     "evidence": [
       {
-        "description": "whether journey \"hybrid_dns\" flows today is not known (Couldn't check aws_vpn_connection.hybrid_a: the network traffic of aws_vpn_connection.hybrid_a is not modelled). Which single rule changes would break it can only be worked out for a journey that flows"
+        "description": "whether journey \"hybrid_dns\" flows today is not known (Couldn't check aws_vpn_connection.hybrid_a: the network traffic of aws_vpn_connection.hybrid_a is not modelled). Which rules it depends on can only be worked out for a journey that flows"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "whether journey \"hybrid_dns\" flows today is not known (Couldn't check aws_vpn_connection.hybrid_a: the network traffic of aws_vpn_connection.hybrid_a is not modelled). Which single rule changes would break it can only be worked out for a journey that flows",
+      "reason": "whether journey \"hybrid_dns\" flows today is not known (Couldn't check aws_vpn_connection.hybrid_a: the network traffic of aws_vpn_connection.hybrid_a is not modelled). Which rules it depends on can only be worked out for a journey that flows",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:hybrid_dns"
@@ -1188,7 +1188,7 @@
   },
   {
     "id": "finding.resilience.configuration-blast-surface.nonproduction_shared",
-    "title": "Journey \"Non-production to shared network hub\": configuration blast surface (single rule changes that would break it)",
+    "title": "Journey \"Non-production to shared network hub\": rules it depends on",
     "dimensions": {
       "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
       "affected_components": [
@@ -1241,12 +1241,12 @@
     },
     "evidence": [
       {
-        "description": "whether journey \"nonproduction_shared\" flows today is not known (Couldn't check aws_ec2_transit_gateway.hub: the network traffic of aws_ec2_transit_gateway.hub is not modelled). Which single rule changes would break it can only be worked out for a journey that flows"
+        "description": "whether journey \"nonproduction_shared\" flows today is not known (Couldn't check aws_ec2_transit_gateway.hub: the network traffic of aws_ec2_transit_gateway.hub is not modelled). Which rules it depends on can only be worked out for a journey that flows"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "whether journey \"nonproduction_shared\" flows today is not known (Couldn't check aws_ec2_transit_gateway.hub: the network traffic of aws_ec2_transit_gateway.hub is not modelled). Which single rule changes would break it can only be worked out for a journey that flows",
+      "reason": "whether journey \"nonproduction_shared\" flows today is not known (Couldn't check aws_ec2_transit_gateway.hub: the network traffic of aws_ec2_transit_gateway.hub is not modelled). Which rules it depends on can only be worked out for a journey that flows",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:nonproduction_shared"
@@ -1255,7 +1255,7 @@
   },
   {
     "id": "finding.connections.summary",
-    "title": "Whether the declared connections between services are documented",
+    "title": "Every connection between services is documented",
     "dimensions": {
       "trigger": "the design declares a connection the provider does not document",
       "affected_components": [
@@ -1317,6 +1317,9 @@
       {
         "edge_id": "routes_to:aws_route53_resolver_endpoint.outbound:aws_ec2_transit_gateway.hub",
         "description": "aws_route53_resolver_endpoint.outbound to aws_ec2_transit_gateway.hub could not be checked. Traffic goes on from there to aws_route53_resolver_endpoint.inbound, and the arrows do not say which service sends to which. Draw an arrow from aws_route53_resolver_endpoint.outbound to the service it sends to."
+      },
+      {
+        "description": "6 arrows are to or from a part of the network, or an identity, and not in this answer: aws_ec2_transit_gateway.hub to aws_route53_resolver_endpoint.inbound, aws_vpc.nonprod to aws_ec2_transit_gateway.hub, aws_vpc.prod to aws_ec2_transit_gateway.hub, aws_vpc.shared to aws_ec2_transit_gateway.hub, aws_vpn_connection.hybrid_a to aws_ec2_transit_gateway.hub, aws_vpn_connection.hybrid_b to aws_ec2_transit_gateway.hub."
       }
     ],
     "outcome": {

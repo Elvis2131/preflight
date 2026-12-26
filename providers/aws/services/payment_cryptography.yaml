@@ -1,0 +1,37 @@
+# AWS Payment Cryptography: encrypts and checks card and PIN data, with keys that stay inside the service.
+id: aws_service:payment-cryptography
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/payment-cryptography/latest/userguide/what-is.html
+      quote: AWS Payment Cryptography is a managed AWS service that provides access to cryptographic functions and key management used in payment processing
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/payment-cryptography/latest/userguide/what-is.html
+        quote: You can use the AWS Payment Cryptography Data Plane API to use encryption keys for payment-related transaction processing and associated cryptographic operations.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/payment-cryptography/latest/userguide/what-is.html
+        quote: You can use the AWS Payment Cryptography Control Plane API to create and manage keys.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: api_call_events
+    summary: EventBridge receives an event when somebody changes a key.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These events are records of API calls, which CloudTrail passes on.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-payment-cryptography.html
+        quote: AWS Payment Cryptography Controlplane sends service events to EventBridge via AWS CloudTrail.
+        checked: 2026-12-25

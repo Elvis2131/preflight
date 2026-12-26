@@ -46,7 +46,7 @@ const saved = async () => {
 // --- The library says how much it knows, in the server's numbers.
 const coverage = (await (await fetch(`${API}/catalog/coverage`)).json()).find((c) => c.cloud === "aws");
 const line = page.getByTestId("library-coverage");
-check("the library shows the server's counts", (await line.getByRole("button").innerText()) === `${coverage.listed} services · ${coverage.reviewed} with connection rules · ${coverage.simulated} fully simulated`);
+check("the library shows the server's counts", (await line.getByRole("button").innerText()) === `${coverage.listed} services to draw · connections checked for ${coverage.reviewed} · failures and cost for ${coverage.simulated}`);
 const tip = line.getByRole("tooltip", { includeHidden: true });
 check("the explanation waits for the pointer or the keyboard", !(await tip.isVisible()));
 await line.getByRole("button").focus();
@@ -70,7 +70,7 @@ await connect(rds, table);
 check("the warning is there within a second", await says(answer, "No documented way", 1000));
 const banner = await answer.innerText();
 check("it says why, in words", /no documented way for Amazon RDS/.test(banner), banner);
-check("it says how to fix it", /How to fix it\. .*function or application between them/.test(banner), banner);
+check("it says what to do about it", /What to do\. .*function or application between them/.test(banner), banner);
 check("it links to the AWS page, with the date it was checked", (await answer.getByRole("link").first().getAttribute("href")).startsWith("https://docs.aws.amazon.com/") && /checked \d+ \w+ \d{4}/.test(banner), banner);
 check("no internal words", !INTERNAL.test(await dialog.innerText()), await dialog.innerText());
 check("nobody is told the arrow is backwards", !/backwards|wrong way|reverse/i.test(await dialog.innerText()));

@@ -1,0 +1,97 @@
+# AWS Elemental MediaConvert: it turns video files into other formats. No surveys: nobody read every page of it. Step
+# Functions and Secrets Manager say in their own files how they connect with it.
+id: aws_service:elemental-mediaconvert
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/mediaconvert/latest/ug/what-is.html
+      quote: AWS Elemental MediaConvert is a file-based video processing service that provides scalable video processing for content owners and distributors with media libraries of any size.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to create the job, and to pass its role to MediaConvert.
+    sources:
+      - url: https://docs.aws.amazon.com/mediaconvert/latest/apireference/jobs.html
+        quote: Create a new transcoding job. For information about jobs and job settings, see the User Guide
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/mediaconvert/latest/apireference/queues.html
+        quote: Create a new transcoding queue. For information about queues, see Working With Queues in the User Guide
+        checked: 2026-12-25
+
+connections:
+  - mechanism: input_files
+    summary: A job reads video files from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The role of the job must be allowed to read them.
+    sources:
+      - url: https://docs.aws.amazon.com/mediaconvert/latest/ug/setting-up.html
+        quote: at least one input file stored in Amazon S3 or on an HTTP/HTTPS server
+        checked: 2026-12-25
+
+  - mechanism: output_files
+    summary: A job writes the finished files to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The role of the job must be allowed to write there.
+    sources:
+      - url: https://docs.aws.amazon.com/mediaconvert/latest/ug/setting-up.html
+        quote: an Amazon S3 bucket for your output files
+        checked: 2026-12-25
+
+  - mechanism: input_from_web_server
+    summary: A job reads a video file from a web server.
+    from: [aws_instance, aws_cloudfront_distribution]
+    maybe_also: ["accepts:http", "accepts:https"]
+    covers_ends_because: The file can be on any web server that everybody can read. An instance can run one, and CloudFront serves files the same way.
+    purpose: [request]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Anybody on the internet must be able to read the file, without signing in.
+    sources:
+      - url: https://docs.aws.amazon.com/mediaconvert/latest/ug/http-input-requirements.html
+        quote: When your input file source is HTTP(S), you specify the URL rather than an Amazon S3 path.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/mediaconvert/latest/ug/http-input-requirements.html
+        quote: The HTTP(S) server must not require authentication.
+        checked: 2026-12-25
+
+  - mechanism: job_events
+    summary: MediaConvert sends an event when a job moves on, finishes or fails.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-mediaconvert.html
+        quote: MediaConvert sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/mediaconvert/latest/ug/mediaconvert_event_list.html
+        quote: AWS Elemental MediaConvert emits an event to Amazon EventBridge when the status of a job changes.
+        checked: 2026-12-25
+
+  - mechanism: service_metrics
+    summary: MediaConvert sends metrics about jobs to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/mediaconvert/latest/ug/metrics.html
+        quote: AWS Elemental MediaConvert sends the following metrics to CloudWatch at the end of every job.
+        checked: 2026-12-25

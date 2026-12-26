@@ -1,0 +1,31 @@
+# Amazon Cloud Directory: a store for objects in a hierarchy, called through its API. It is not a sign-in directory. AWS
+# closed it to new customers and ends it in 2027. There are no surveys. CloudTrail's own file says what it records of it.
+id: aws_cloud_directory_directory
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/clouddirectory/latest/developerguide/what_is_cloud_directory.html
+      quote: Amazon Cloud Directory is a highly available multi-tenant directory-based store in AWS.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions: &closing
+      - Only for accounts that already used it. AWS closed Cloud Directory to new customers and ends support on July 24, 2027.
+    sources:
+      - url: https://docs.aws.amazon.com/clouddirectory/latest/developerguide/what_is_cloud_directory.html
+        quote: Cloud Directory includes a set of API operations to access various objects and policies stored in your Cloud Directory-based directories.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/clouddirectory/latest/developerguide/what_is_cloud_directory.html
+        quote: Amazon Cloud Directory is no longer open to new customers, and will reach end of support on July 24, 2027.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: *closing
+    sources:
+      - url: https://docs.aws.amazon.com/clouddirectory/latest/developerguide/cloud-directory-availability-change.html
+        quote: Customers with data stored on Cloud Directory are able to continue using Cloud Directory normally, including creating new directories, adding and updating data and using all existing Cloud Directory functionality.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/clouddirectory/latest/developerguide/what_is_cloud_directory.html
+        quote: Amazon Cloud Directory is no longer open to new customers, and will reach end of support on July 24, 2027.
+        checked: 2026-12-25

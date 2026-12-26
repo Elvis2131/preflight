@@ -5,6 +5,7 @@ package core_test
 // preference, a trade-off entry — both tested."
 
 import (
+	"strings"
 	"testing"
 
 	"preflight/core"
@@ -64,6 +65,34 @@ func TestBuildCostBudgetFindings_HardWithinBudget_ProducesSatisfiedFinding(t *te
 	status, ok := findings[0].Outcome.Value.(string)
 	if !ok || status != string(core.ComplianceSatisfied) {
 		t.Fatalf("Outcome.Value = %v, want %q", findings[0].Outcome.Value, core.ComplianceSatisfied)
+	}
+}
+
+// A total that leaves parts out says nothing about staying within the budget. Exceeding it is certain all the same.
+func TestBuildCostBudgetFindings_WithinBudgetButPartsWithoutAPrice_NotAssessable(t *testing.T) {
+	for name, tc := range map[string]struct {
+		total  float64
+		status core.ComplianceStatus
+	}{
+		"under the budget": {200, core.ComplianceNotAssessable},
+		"at the budget":    {500, core.ComplianceNotAssessable},
+		"over the budget":  {1000, core.ComplianceUnsatisfied},
+	} {
+		report := reportWithTotal(tc.total)
+		report.UnpricedCount = 2
+		report = core.ApplyCostBudget(report, hardBudgetRequirement(500))
+		findings := core.BuildCostBudgetFindings(&report, hardBudgetRequirement(500))
+		if len(findings) != 1 {
+			t.Fatalf("%s: got %d findings, want exactly 1", name, len(findings))
+		}
+		o := findings[0].Outcome
+		if tc.status == core.ComplianceNotAssessable {
+			if o.State != core.AssessmentStateNotAssessable || !strings.Contains(o.Reason, "2 parts of the design have no price") {
+				t.Errorf("%s: outcome = %+v, want not assessable, saying how many parts have no price", name, o)
+			}
+		} else if o.Value != string(tc.status) {
+			t.Errorf("%s: outcome = %+v, want %s", name, o, tc.status)
+		}
 	}
 }
 

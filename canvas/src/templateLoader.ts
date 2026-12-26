@@ -14,7 +14,7 @@ import { fromWire } from "./appLink";
 // REPLACES the edge instead of leaving a stale second parent behind (PC-105). Edges
 // that geometry cannot own — a node spanning two subnets, a resource inside a
 // non-container such as a DB subnet group — keep their own ids and stay hand-maintained.
-export function templateToCanvasState(t: Template): { nodes: Node<CanvasNodeData>[]; edges: Edge<CanvasEdgeData>[] } {
+export function templateToCanvasState(t: Pick<Template, "canvas" | "layout">): { nodes: Node<CanvasNodeData>[]; edges: Edge<CanvasEdgeData>[] } {
   const nodes: Node<CanvasNodeData>[] = t.canvas.nodes.map((n) => {
     const pos = t.layout[n.id] ?? { x: 0, y: 0 };
     const rank = containerRank(n.service_id);

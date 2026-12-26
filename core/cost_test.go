@@ -48,6 +48,11 @@ func realPriceTable() core.PriceTable {
 
 func realGoldenIR(t *testing.T) *core.IR {
 	t.Helper()
+	return realGolden(t).IR
+}
+
+func realGolden(t *testing.T) ingest.Result {
+	t.Helper()
 	awsReg, err := awsprovider.Load()
 	if err != nil {
 		t.Fatalf("awsprovider.Load(): %v", err)
@@ -59,7 +64,7 @@ func realGoldenIR(t *testing.T) *core.IR {
 	if result.Insufficient != nil {
 		t.Fatalf("got insufficient_model: %+v", result.Insufficient)
 	}
-	return result.IR
+	return result
 }
 
 func TestComputeCost_GoldenBundle_HandVerifiedAgainstRealPriceRows(t *testing.T) {
@@ -261,6 +266,31 @@ func TestComputeCost_NATGateways_UnpricedWithoutARow_IsUnknownNeverZero(t *testi
 	for id, c := range natComponents(t, "aws", other) {
 		if c.Decision != core.CostUnknown {
 			t.Errorf("%s priced from another region's row: %+v", id, c)
+		}
+	}
+}
+
+// The canvas keeps every setting as text, and Terraform takes "true" in quotes. Read as "not a true or false", a database
+// with a standby was priced as one without: about half of what it costs.
+func TestComputeCost_MultiAZWrittenAsText(t *testing.T) {
+	table := realPriceTable()
+	single := table.Rows[0]
+	single.Price = 0.4495
+	single.SKUAttributes = map[string]string{"instanceType": "db.r6g.xlarge", "databaseEngine": "PostgreSQL", "deploymentOption": "Single-AZ"}
+	table.Rows = append(table.Rows, single)
+	class := "db.r6g.xlarge"
+	for value, want := range map[any]float64{true: 0.899, "true": 0.899, false: 0.4495, "false": 0.4495, nil: 0.4495, "maybe": 0} {
+		db := core.Node{ID: "aws_db_instance.d", Type: core.NodeTypeManagedDatabase, Resolution: core.ResolutionKnown,
+			Sizing: &core.Sizing{InstanceClass: &class}, RawAttributes: map[string]any{"engine": "postgres"}}
+		if value != nil {
+			db.RawAttributes["multi_az"] = value
+		}
+		report := core.ComputeCost(&core.IR{Nodes: []core.Node{db}}, table, []string{"eu-west-1"}, core.NewProvenance(core.KindDerived, "test"))
+		if got := report.PricedTotal; got != want*core.HoursPerMonthAssumption {
+			t.Errorf("multi_az = %#v: %v a month, want %v", value, got, want*core.HoursPerMonthAssumption)
+		}
+		if value == "maybe" && report.UnpricedCount != 1 {
+			t.Error("a multi_az nobody can read is priced")
 		}
 	}
 }

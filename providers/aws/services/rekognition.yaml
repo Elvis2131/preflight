@@ -1,0 +1,128 @@
+# Amazon Rekognition finds things, faces and text in images and video. Any program with permission can ask it, so
+# there are no surveys here. It also watches streams from Kinesis Video Streams, which nobody has reviewed.
+id: aws_service:rekognition
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/rekognition/latest/dg/what-is.html
+      quote: The Amazon Rekognition API enables analysis via deep learning without requiring any machine learning knowledge.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to call the API.
+    sources:
+      - url: https://docs.aws.amazon.com/rekognition/latest/dg/what-is.html
+        quote: You can add features that detect objects, text, unsafe content, analyze images/videos, and compare faces to your application using Rekognition's APIs.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/rekognition/latest/dg/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for Amazon Rekognition as events.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: media_input
+    summary: Rekognition reads the image or the video from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Your program makes the call and names the file. A new file in the bucket does not start it by itself.
+    sources:
+      - url: https://docs.aws.amazon.com/rekognition/latest/dg/images-s3.html
+        quote: Amazon Rekognition Image can analyze images that are stored in an Amazon S3 bucket or images that are supplied as image bytes.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/rekognition/latest/dg/api-video.html
+        quote: Amazon Rekognition Video is an asynchronous API that you can use to analyze videos that are stored in an Amazon Simple Storage Service (Amazon S3) bucket.
+        checked: 2026-12-25
+
+  - mechanism: video_notification
+    summary: Rekognition tells an SNS topic when it has finished a video.
+    to: [aws_sns_topic]
+    purpose: [request, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Name the topic when you start the work, with a role that may publish to it.
+    sources:
+      - url: https://docs.aws.amazon.com/rekognition/latest/dg/api-video.html
+        quote: Amazon Rekognition Video publishes the result of the analysis request to an Amazon Simple Notification Service (Amazon SNS) topic.
+        checked: 2026-12-25
+
+  - mechanism: stream_labels
+    summary: Rekognition writes what it sees in a live video to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [event, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Only if you already used it. AWS closed Rekognition for streaming video to new customers on April 30, 2026.
+      - Set up a stream processor that finds labels.
+    sources:
+      - url: https://docs.aws.amazon.com/rekognition/latest/dg/streaming-video.html
+        quote: Rekognition sends label detection results from streaming video events as Amazon SNS and Amazon S3 notifications.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/rekognition/latest/dg/rekognition-availability-changes.html
+        quote: Streaming Video and Bulk Image Analysis features will no longer be available to new customers, effective April 30, 2026.
+        checked: 2026-12-25
+
+  - mechanism: stream_faces
+    summary: Rekognition writes the faces it finds in a live video to a stream.
+    to: [aws_kinesis_stream]
+    covers_ends_because: A Kinesis data stream is what Kinesis Data Streams provides.
+    purpose: [event, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Only if you already used it. AWS closed Rekognition for streaming video to new customers on April 30, 2026.
+      - Set up a stream processor that searches for faces.
+    sources:
+      - url: https://docs.aws.amazon.com/rekognition/latest/dg/collections-streaming.html
+        quote: The analysis results are output from Amazon Rekognition Video to a Kinesis data stream and then read by your client application.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/rekognition/latest/dg/rekognition-availability-changes.html
+        quote: Streaming Video and Bulk Image Analysis features will no longer be available to new customers, effective April 30, 2026.
+        checked: 2026-12-25
+
+  - mechanism: human_review
+    summary: Rekognition sends images it is unsure about to people for review.
+    to: [aws_service:a2i]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for finding unsafe images. Name the review workflow in the call.
+      - Amazon A2I is closed to new customers.
+    sources:
+      - url: https://docs.aws.amazon.com/rekognition/latest/dg/a2i-rekognition.html
+        quote: Amazon Rekognition is directly integrated with Amazon A2I so that you can easily implement human review for the use case of detecting unsafe images.
+        checked: 2026-12-25
+
+  - mechanism: usage_metrics
+    summary: Rekognition sends metrics to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/rekognition/latest/dg/rekognition-monitoring.html
+        quote: With CloudWatch, you can get metrics for individual Rekognition operations or global Rekognition metrics for your account
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to Rekognition.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/rekognition/latest/dg/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for Amazon Rekognition as events.
+        checked: 2026-12-25

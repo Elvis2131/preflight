@@ -38,10 +38,10 @@ export function CodeAnalysisPanel({ sessionID, canvas }: { sessionID: string; ca
         What it finds are suspicions, not facts: each one says how to test it, and only a local test can confirm it.
       </p>
       <button data-testid="code-analysis-run" disabled={busy || linked === 0} onClick={() => void run()}
-        title={linked === 0 ? "Link an app to a box first" : "Send short snippets of your code for analysis (needs your opt-in above)"}>
-        {busy ? "Analysing…" : "Analyse my code"}
+        title={linked === 0 ? "Link an app to a service first" : "Send short snippets of your code for analysis (needs your opt-in above)"}>
+        {busy ? "Analyzing…" : "Analyze my code"}
       </button>
-      {linked === 0 && <p data-testid="code-analysis-nolink" style={{ fontSize: 12, color: "var(--muted)" }}>No box has an app linked yet, so there is no code to look at.</p>}
+      {linked === 0 && <p data-testid="code-analysis-nolink" style={{ fontSize: 12, color: "var(--muted)" }}>No service has an app linked yet, so there is no code to look at. Link one in the settings of the service, on Draw.</p>}
       {error && <p role="alert" data-testid="code-analysis-error" className="toolbar-error">{error}</p>}
       {state && state.apps.map((a) => (
         <p key={a.nodeId} data-testid="code-analysis-app" data-status={a.status} style={{ fontSize: 12, margin: "6px 0 0" }}>
@@ -64,7 +64,7 @@ export function CodeAnalysisPanel({ sessionID, canvas }: { sessionID: string; ca
                 <summary>Test it on my machine</summary>
                 {h.checkKind.startsWith("fault:") && <FaultTester sessionID={sessionID} apps={[]} hypothesis={h} onDone={() => void refresh()} />}
                 {h.checkKind.startsWith("load_test:") && <LoadTester sessionID={sessionID} apps={[]} hypothesis={h} onDone={() => void refresh()} />}
-                {!h.checkKind.startsWith("fault:") && !h.checkKind.startsWith("load_test:") && <p data-testid="test-not-available" style={{ fontSize: 12 }}>This one is checked by a different kind of test ({h.checkKind}), which the local lab does not run yet.</p>}
+                {!h.checkKind.startsWith("fault:") && !h.checkKind.startsWith("load_test:") && <p data-testid="test-not-available" style={{ fontSize: 12 }}>This one needs a kind of test that Preflight can't run on your machine yet.</p>}
               </details>
             </li>
           ))}

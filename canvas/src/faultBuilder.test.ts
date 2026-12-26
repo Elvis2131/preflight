@@ -75,7 +75,7 @@ describe("faultBuilder (PC-131): names faults, never decides what they break", (
     expect(describeFault({ type: "nat_gateway_loss", target: "egress" }, name)).toBe("lose NAT gateway Way out");
     expect(describeFault({ type: "nacl_rule_change", target: "acl" }, name)).toBe("nacl rule change Public rules"); // saved through the API
     expect(describeFault({ type: "node_loss", target: "db" }, name)).toBe("lose Orders database");
-    expect(describeFault({ type: "target_deregistration", target: "lb", deregister_target: "app" }, name)).toBe("deregister Orders app from Web balancer");
+    expect(describeFault({ type: "target_deregistration", target: "lb", deregister_target: "app" }, name)).toBe("take Orders app out of Web balancer");
     expect(describeFault({ type: "zone_loss", target: "db" }, name)).toBe("lose availability zone db"); // a zone is not a component
   });
 });
@@ -101,7 +101,7 @@ describe("target deregistration (PC-130)", () => {
   it("builds the declared fault, refusing to guess the target", () => {
     expect(buildFault("target_deregistration", "lb", undefined, "app")).toEqual({ type: "target_deregistration", target: "lb", deregister_target: "app" });
     expect(() => buildFault("target_deregistration", "lb")).toThrow();
-    expect(describeFault({ type: "target_deregistration", target: "lb", deregister_target: "app" })).toBe("deregister app from lb");
+    expect(describeFault({ type: "target_deregistration", target: "lb", deregister_target: "app" })).toBe("take app out of lb");
   });
 });
 
@@ -110,6 +110,14 @@ describe("ruleLabel", () => {
     const names = (id: string) => ({ sg_lb: "Load balancer firewall" })[id] ?? id;
     expect(ruleLabel({ direction: "ingress", protocol: "tcp", from_port: 443, to_port: 443, cidr_blocks: ["0.0.0.0/0"] }, names)).toBe("Inbound TCP, port 443, from 0.0.0.0/0");
     expect(ruleLabel({ direction: "ingress", protocol: "tcp", from_port: 8080, to_port: 8090, source_security_group: "sg_lb" }, names)).toBe("Inbound TCP, ports 8080 to 8090, from Load balancer firewall");
-    expect(ruleLabel({ direction: "egress", protocol: "-1", from_port: 0, to_port: 0 }, names)).toBe("Outbound any protocol, all ports, to anywhere");
+    expect(ruleLabel({ direction: "egress", protocol: "-1", from_port: 0, to_port: 0, cidr_blocks: ["0.0.0.0/0"] }, names)).toBe("Outbound any protocol, all ports, to 0.0.0.0/0");
+    expect(ruleLabel({ direction: "ingress", protocol: "all", cidr_blocks: ["10.0.0.0/8"] }, names)).toBe("Inbound any protocol, all ports, from 10.0.0.0/8");
+  });
+
+  // The server cannot check such a rule and says so. "All ports, from anywhere" would say the opposite of an unfinished rule.
+  it("says what an unfinished rule leaves out", () => {
+    expect(ruleLabel({ direction: "ingress", protocol: "tcp" })).toBe("Inbound TCP, no ports given, no source given");
+    expect(ruleLabel({ direction: "egress", protocol: "-1" })).toBe("Outbound any protocol, all ports, no destination given");
+    expect(ruleLabel({ direction: "ingress", protocol: "", cidr_blocks: ["10.0.0.0/8"] })).toBe("Inbound, no protocol given, from 10.0.0.0/8");
   });
 });

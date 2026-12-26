@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -67,11 +66,8 @@ func TestServices_AnUnconfirmedFactOnlyEverGivesCouldNotCheck(t *testing.T) {
 		full := core.NewServiceCatalogue(s.data.Services)
 		stated, uses := len(s.ends()), everyUse()
 		ends := append(s.ends(), openEnds(s.data.Services)...) // what these get rests on the answers for each setting
-		partners, _ := s.partners(ends)
-		before := map[string]core.CatalogueService{}
-		for _, service := range s.data.Services {
-			before[service.ID] = bones(service)
-		}
+		crowd := s.crowd(ends)
+		before := s.standing()
 		was := make([][]answer, len(ends))
 		inParallel(len(ends), func(from int) {
 			for to := range ends {
@@ -84,12 +80,16 @@ func TestServices_AnUnconfirmedFactOnlyEverGivesCouldNotCheck(t *testing.T) {
 
 		var changedAnswers atomic.Int64
 		places := s.markable()
+		proof := proofs(places)
 		inParallel(len(places), func(i int) {
 			var gone core.ConnectionEvidence
-			data, err := s.with(places[i], func(parent *yaml.Node, at int) {
+			data, err := s.quickly(places[i], func(parent *yaml.Node, at int) {
 				gone = evidenceAt(parent)
 				markLost(parent, at)
 			})
+			if err == nil && proof[i] {
+				err = s.sameAsWith(places[i], markLost, data, err)
+			}
 			if err != nil {
 				t.Errorf("%s: marking %s: %v", places[i].file, places[i].what, err)
 				return
@@ -101,7 +101,7 @@ func TestServices_AnUnconfirmedFactOnlyEverGivesCouldNotCheck(t *testing.T) {
 			cat, rest := core.NewServiceCatalogue(data.Services), core.NewServiceCatalogue(withoutIt)
 			// A changed list may name any service, and without its page nobody knows what a setting can be.
 			wide := strings.HasPrefix(places[i].what, ".closed_lists") || strings.HasPrefix(places[i].what, ".settings")
-			check := func(from, to int) bool {
+			crowd.pairs(before.changes(data.Services), proof[i], func(from, to int, concerned bool) bool {
 				for use, q := range uses {
 					q.Source, q.Target = ends[from], ends[to]
 					was, check := was[from][to*len(uses)+use], core.CheckConnection(cat, q)
@@ -111,6 +111,8 @@ func TestServices_AnUnconfirmedFactOnlyEverGivesCouldNotCheck(t *testing.T) {
 						problem = "it may only become could not check"
 					case gone.URL != "" && slices.Contains(check.Evidence, gone):
 						problem = "it still quotes the lost words"
+					case !concerned && (is.verdict != was.verdict || !same(was, is)):
+						problem = "the sweep would not have asked"
 					case is.verdict != was.verdict && !wide && from < stated && to < stated && same(was, shorten(core.CheckConnection(rest, q))):
 						problem = "it did not rest on the lost words"
 					case is.verdict != was.verdict:
@@ -124,23 +126,7 @@ func TestServices_AnUnconfirmedFactOnlyEverGivesCouldNotCheck(t *testing.T) {
 					}
 				}
 				return true
-			}
-			changed := map[string]bool{}
-			for _, id := range full.IDs() {
-				if after, _ := cat.Service(id); !reflect.DeepEqual(bones(after), before[id]) {
-					changed[id] = true
-				}
-			}
-			for a := range ends {
-				if !changed[ends[a].ServiceID] {
-					continue
-				}
-				for _, b := range partners[ends[a].ServiceID] {
-					if !check(a, b) || !check(b, a) {
-						return
-					}
-				}
-			}
+			})
 		})
 		t.Logf("%s: %d marks, %d answers became could not check", cloud, len(places), changedAnswers.Load())
 		if cloud == "aws" && (len(places) < 1000 || changedAnswers.Load() < 10000) {
@@ -154,70 +140,105 @@ func TestServices_ManyUnconfirmedFacts(t *testing.T) {
 	s := newSweep(t, os.DirFS("aws/services"))
 	full, places := core.NewServiceCatalogue(s.data.Services), s.markable()
 	ends, uses := append(s.ends(), openEnds(s.data.Services)...), everyUse()
-	inParallel(4, func(round int) {
-		every := []int{2, 7, 40, 200}[round]
-		trees := map[string]*yaml.Node{}
-		var parents []*yaml.Node
-		var at []int
-		for i, p := range places {
-			if i%every != 0 {
-				continue
-			}
-			if trees[p.file] == nil {
-				trees[p.file] = deepCopy(s.trees[p.file])
-			}
-			parent, last := trees[p.file], len(p.path)-1
-			for _, down := range p.path[:last] {
-				parent = parent.Content[down]
-			}
-			parents, at = append(parents, parent), append(at, p.path[last])
-		}
-		for i := range parents {
-			markLost(parents[i], at[i])
-		}
-		raw := s.raw
-		raw.files = slices.Clone(raw.files)
-		for i, f := range raw.files {
-			if trees[f.file] == nil {
-				continue
-			}
-			content, err := yaml.Marshal(trees[f.file])
-			if err != nil {
-				t.Error(err)
-				return
-			}
-			raw.files[i] = serviceFile{file: f.file}
-			if err := decodeStrict(content, &raw.files[i]); err != nil {
-				t.Error(err)
-				return
+	was := make([][]core.ConnectionVerdict, len(ends))
+	inParallel(len(ends), func(from int) {
+		for _, to := range ends {
+			for _, q := range uses {
+				q.Source, q.Target = ends[from], to
+				was[from] = append(was[from], core.CheckConnection(full, q).Verdict)
 			}
 		}
-		data, err := raw.build()
-		if err != nil {
-			t.Error(err)
-			return
+	})
+	for _, every := range []int{2, 7, 40, 200} {
+		var marked []place
+		for i := 0; i < len(places); i += every {
+			marked = append(marked, places[i])
 		}
-		cat, changed := core.NewServiceCatalogue(data.Services), 0
-		for _, from := range ends {
-			for _, to := range ends {
-				for _, q := range uses {
-					q.Source, q.Target = from, to
-					was, is := core.CheckConnection(full, q), core.CheckConnection(cat, q)
-					if is.Verdict == was.Verdict {
+		cat := core.NewServiceCatalogue(s.allMarked(t, marked).Services)
+		var changed atomic.Int64
+		inParallel(len(ends), func(from int) {
+			for to := range ends {
+				for use, q := range uses {
+					q.Source, q.Target = ends[from], ends[to]
+					was, is := was[from][to*len(uses)+use], core.CheckConnection(cat, q)
+					if is.Verdict == was {
 						continue
 					}
-					if changed++; is.Verdict != core.ConnectionNotAssessable {
-						t.Errorf("%d marks: %+v was %s and is %s: %s", len(parents), q, was.Verdict, is.Verdict, is.Reason)
+					if changed.Add(1); is.Verdict != core.ConnectionNotAssessable {
+						t.Errorf("%d marks: %+v was %s and is %s: %s", len(marked), q, was, is.Verdict, is.Reason)
 						return
 					}
 				}
 			}
+		})
+		t.Logf("%d marks: %d answers became could not check", len(marked), changed.Load())
+		if changed.Load() == 0 {
+			t.Errorf("%d marks changed no answer", len(marked))
 		}
-		t.Logf("%d marks: %d answers became could not check", len(parents), changed)
-		if changed == 0 {
-			t.Errorf("%d marks changed no answer", len(parents))
+	}
+}
+
+// When the page about a setting has changed, the setting can have any value. What another change at the same moment takes
+// back has to be asked with the setting left open, because that is how a design that does not state it is read.
+func TestUnconfirmed_ASettingAndAnotherFactAtOnce(t *testing.T) {
+	s := newSweep(t, os.DirFS("aws/services"))
+	find := func(file, what string) place {
+		for _, p := range s.places() {
+			if p.file == file && p.what == what {
+				return p
+			}
 		}
-	})
+		t.Fatalf("%s has no %s", file, what)
+		return place{}
+	}
+	namedCallers, setting := find("connect_talent.yaml", ".accepts_from_named_callers[0].sources[0].checked"), find("lambda.yaml", ".settings[0].sources[0].checked")
+	q := core.ConnectionQuestion{Source: core.ConnectionEnd{ServiceID: "aws_lambda_function"}, Target: core.ConnectionEnd{ServiceID: "aws_service:connect-talent"}, Edge: core.EdgeTypeRoutesTo}
+	for name, marked := range map[string][]place{"nothing": nil, "the callers": {namedCallers}, "the setting": {setting}, "both": {namedCallers, setting}} {
+		if got := core.CheckConnection(core.NewServiceCatalogue(s.allMarked(t, marked).Services), q); got.Verdict != core.ConnectionNotAssessable {
+			t.Errorf("with %s marked: got %s, want not_assessable: %s", name, got.Verdict, got.Reason)
+		}
+	}
+}
+
+// allMarked builds the records with all these marks at once.
+func (s sweep) allMarked(t *testing.T, marked []place) ServiceData {
+	t.Helper()
+	trees := map[string]*yaml.Node{}
+	var parents []*yaml.Node
+	var at []int
+	for _, p := range marked {
+		if trees[p.file] == nil {
+			trees[p.file] = deepCopy(s.trees[p.file])
+		}
+		parent, last := trees[p.file], len(p.path)-1
+		for _, down := range p.path[:last] {
+			parent = parent.Content[down]
+		}
+		parents, at = append(parents, parent), append(at, p.path[last])
+	}
+	for i := range parents { // only now, because a mark moves what stands behind it
+		markLost(parents[i], at[i])
+	}
+	raw := s.raw
+	raw.files = slices.Clone(raw.files)
+	for i, f := range raw.files {
+		if trees[f.file] == nil {
+			continue
+		}
+		content, err := yaml.Marshal(trees[f.file])
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw.files[i] = serviceFile{file: f.file}
+		if err := decodeStrict(content, &raw.files[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, err := raw.build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }
 
 // openEnds lists the reviewed identities that have settings, without stating any.

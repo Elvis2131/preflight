@@ -1,0 +1,52 @@
+# Amazon Verified Permissions: your application asks it whether a user may do something. The user pool that says who the
+# user is, is in cognito.yaml.
+id: aws_verifiedpermissions_policy_store
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/verifiedpermissions/latest/userguide/what-is-avp.html
+      quote: Amazon Verified Permissions is a scalable, fine-grained permissions management and authorization service for custom applications built by you.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/verifiedpermissions/latest/apireference/API_IsAuthorized.html
+        quote: Makes an authorization decision about a service request described in the parameters.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/verifiedpermissions/latest/userguide/monitoring-cloudtrail.html
+        quote: The calls captured include calls from the Verified Permissions console and code calls to the Verified Permissions API operations.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: encryption_key
+    summary: Verified Permissions encrypts the policy store with a KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the key when you create the policy store.
+    sources:
+      - url: https://docs.aws.amazon.com/verifiedpermissions/latest/userguide/security-data-protection-cmk.html
+        quote: Amazon Verified Permissions allows you to encrypt your policy stores using AWS Key Management Service (AWS KMS) customer managed key
+        checked: 2026-12-25
+
+  - mechanism: api_call_events
+    summary: EventBridge receives an event when somebody changes a policy.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These events are records of API calls, which CloudTrail passes on.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-verifiedpermissions.html
+        quote: Verified Permissions sends service events to EventBridge via AWS CloudTrail.
+        checked: 2026-12-25

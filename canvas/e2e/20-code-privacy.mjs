@@ -130,7 +130,8 @@ await page.locator('[data-mode="analyze"]').click();
 await page.getByTestId("code-privacy-stale").waitFor();
 check("stale consent says the provider changed", (await page.getByTestId("code-privacy-stale").innerText()).includes("provider changed"));
 check("stale consent is off until agreed again", (await state().getAttribute("data-state")) === "needs_renewal");
-await page.unroute("**/code-privacy");
+// The page asks more than once; let every changed answer arrive before the page is reloaded.
+await page.unrouteAll({ behavior: "wait" });
 
 // A run whose snippets fail to load offers a retry.
 await page.reload();

@@ -1,7 +1,6 @@
 package ingest
 
 import (
-	"cmp"
 	"slices"
 	"strings"
 
@@ -140,6 +139,18 @@ func endpointService(name, prefix string) (service, problem string) {
 	return "", name + " is not in the form of a name of the provider's own services, so which service it is for is not known"
 }
 
+// StatedNameSetting is what a drawn network says about one of its name settings, once per different answer. Designs drawn
+// before service_settings existed state it among the capabilities, which are the arguments an export writes.
+func StatedNameSetting(n core.CanvasNode, attribute string) []string {
+	var out []string
+	for _, place := range []map[string]string{n.ServiceSettings, n.Sizing, n.Capability} {
+		if v := strings.ToLower(strings.TrimSpace(place[attribute])); v != "" && !slices.Contains(out, v) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
 // stampCanvasServiceEndpoints does the same for the private endpoints of a drawn design, which states the facts in
 // service_settings under the names Terraform has for them. What the design leaves out is "not stated", never the default
 // Terraform would take: nobody chose it here. The same goes for what names need in a drawn VPC.
@@ -159,17 +170,15 @@ func stampCanvasServiceEndpoints(nodes []core.Node, edges []core.Edge, doc core.
 		}
 		settings := CanvasServiceSettings(n, mapping)
 		nodes[i].RawAttributes = stampNameLookup(nodes[i].RawAttributes, mapping, func(s providers.NameLookupSetting) string {
-			// A starter design used to state it among the arguments it exports.
-			switch cmp.Or(n.Sizing[s.Attribute], settings[s.Attribute], n.Capability[s.Attribute]) {
-			case "true":
+			switch stated := StatedNameSetting(n, s.Attribute); {
+			case len(stated) > 1:
+				return core.NameLookupContradicted
+			case len(stated) == 0 && drawn:
+				return core.NameLookupNotStated // it only matters for an endpoint
+			case len(stated) == 0 || stated[0] == "true":
 				return ""
-			case "false":
+			case stated[0] == "false":
 				return core.NameLookupOff
-			case "":
-				if drawn {
-					return core.NameLookupNotStated // it only matters for an endpoint
-				}
-				return ""
 			}
 			return core.NameLookupUnread
 		})

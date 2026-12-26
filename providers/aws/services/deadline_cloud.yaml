@@ -1,0 +1,92 @@
+# AWS Deadline Cloud: it runs rendering and other large jobs on a group of machines. No surveys: a job is a script of
+# yours, so it can call anything that takes calls.
+id: aws_deadline_farm
+
+runs_customer_code:
+  answer: jobs
+  conditions:
+    - The job runs on a worker of the fleet. The role of the queue must allow calls to AWS.
+    - A service-managed fleet needs a VPC resource endpoint to reach something private. A customer-managed fleet uses your own network.
+  sources:
+    - url: https://docs.aws.amazon.com/deadline-cloud/latest/developerguide/smf-admin.html
+      quote: Host configuration scripts allow you to perform administrative tasks, such as software installation, on the workers in your fleet.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/deadline-cloud/latest/developerguide/smf-vpc.html
+      quote: VPC resource endpoints use VPC Lattice to create a secure connection between your Deadline Cloud SMF workers and resources in your VPC.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to submit jobs to the queue.
+    sources:
+      - url: https://docs.aws.amazon.com/deadline-cloud/latest/APIReference/API_CreateJob.html
+        quote: A job is a set of instructions that Deadline Cloud uses to schedule and run work on available workers.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/deadline-cloud/latest/APIReference/API_CreateFarm.html
+        quote: Creates a farm to allow space for queues and fleets.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: job_output
+    summary: The workers write the files a job makes to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Give the queue a bucket for job attachments, and a role that may use it.
+    sources:
+      - url: https://docs.aws.amazon.com/deadline-cloud/latest/developerguide/run-jobs-job-attachments.html
+        quote: Then, Deadline Cloud handles the details of transferring and storing your job data in Amazon Simple Storage Service (Amazon S3) buckets.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/deadline-cloud/latest/developerguide/cmf-network.html
+        quote: Workers transfer input and output files through Amazon S3 using GetObject and PutObject API operations.
+        checked: 2026-12-25
+
+  - mechanism: job_input
+    summary: The workers read the files a job needs from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Give the queue a bucket for job attachments, and a role that may use it.
+    sources:
+      - url: https://docs.aws.amazon.com/deadline-cloud/latest/userguide/storage-job-attachments.html
+        quote: Deadline Cloud stores the job attachment files required for your job in an S3 bucket.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/deadline-cloud/latest/developerguide/cmf-network.html
+        quote: Workers transfer input and output files through Amazon S3 using GetObject and PutObject API operations.
+        checked: 2026-12-25
+
+  - mechanism: job_logs
+    summary: The workers send the log of each job to CloudWatch Logs.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/deadline-cloud/latest/developerguide/monitoring-cloudwatch.html
+        quote: For Deadline Cloud, workers upload these logs to CloudWatch Logs.
+        checked: 2026-12-25
+
+  - mechanism: service_events
+    summary: Deadline Cloud sends events about jobs, fleets and budgets to EventBridge.
+    to: [aws_cloudwatch_event_bus]
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about jobs and budgets, not the files of a job.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-deadline.html
+        quote: Deadline Cloud sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/deadline-cloud/latest/developerguide/eventbridge-integration.html
+        quote: As with many AWS services, Deadline Cloud generates and sends events to the EventBridge default event bus.
+        checked: 2026-12-25

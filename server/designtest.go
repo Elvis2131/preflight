@@ -19,7 +19,7 @@ import (
 // A design too small to assess, or whose workload has no name or region, gets its connections checked and is not stored.
 
 // aboutDesignTest says how to read the answer, for the API document and the MCP tool.
-const aboutDesignTest = "Each connection has one status. works: it was checked and nothing stops it. makes_sense_network_not_checked: the provider documents this connection, and whether the design's network lets it through is not known. blocked: the network or the protocol stops it. no_documented_way: the provider documents no way for these two to connect directly. not_supported: the provider says they cannot. could_not_check: not enough is known, which is never a pass. check has the evidence and what to do instead, network what the design's network says, and port where the port comes from (stated by a journey, assumed from the provider's documentation, or unknown). The status of the whole design is all_connections_work only when every connection, path and declared journey was checked and works. That takes a journey for a design that starts at a DNS name, because nothing else says who looks the name up, and every one of the parallel components a journey names has to be reached. journey_fallbacks has the other path of each journey that declares one, checked the same way: it has to work too. not_checked_as_traffic lists arrows such as \"depends on\", which do not say that traffic flows. paths_truncated is present when not every path is listed; every connection is checked all the same. journey_notes names the journeys that end where a name is only looked up, which is no checked traffic. assessment says whether the design was also stored as a version. too_small (no entry point or nothing that keeps data) and workload_incomplete (no name or no region) mean it was not: version_number is then 0, the connections are answered all the same, missing and guidance say what an assessment needs, and the status is never all_connections_work. A reason calls a component by its label on the drawing, or by its ID when the label is not unique; every other field has the ID."
+const aboutDesignTest = "Each connection has one status. works: it was checked and nothing stops it. makes_sense_network_not_checked: the provider documents this connection, and whether the design's network lets it through is not known. blocked: the network or the protocol stops it. no_documented_way: the provider documents no way for these two to connect directly. not_supported: the provider says they cannot. could_not_check: not enough is known, which is never a pass. check has the evidence and what to do instead, network what the design's network says, and port where the port comes from (stated by a journey, assumed from the provider's documentation, or unknown). The status of the whole design is all_connections_work only when every connection, path and declared journey was checked and works. That takes a journey for a design that starts at a DNS name, because nothing else says who looks the name up, and every one of the parallel components a journey names has to be reached. journey_fallbacks has the other path of each journey that declares one, checked the same way: it has to work too. not_checked_as_traffic lists arrows such as \"depends on\", which do not say that traffic flows, and the arrow of a DNS name, which only shows where the name leads: whoever looks it up connects there. paths_truncated is present when not every path is listed; every connection is checked all the same. journey_notes names the journeys that end where a name is only looked up, which is no checked traffic. assessment says whether the design was also stored as a version. too_small (no entry point or nothing that keeps data) and workload_incomplete (no name or no region) mean it was not: version_number is then 0, the connections are answered all the same, missing and guidance say what an assessment needs, and the status is never all_connections_work. A reason calls a component by its label on the drawing, or by its ID when the label is not unique; every other field has the ID."
 
 // DesignTestRequest is the body of POST /sessions/{id}/test, with the fields of POST /sessions/{id}/canvas.
 type DesignTestRequest struct {
@@ -82,7 +82,7 @@ func RunDesignTest(store *Store, req DesignTestRequest) (DesignTestResponse, err
 	if err != nil {
 		return DesignTestResponse{}, err
 	}
-	d, err := store.designToTest(AssessCanvasRequest(req), registry)
+	d, err := store.designToTest(AssessCanvasRequest{SessionID: req.SessionID, Canvas: req.Canvas, WorkloadPath: req.WorkloadPath, Workload: req.Workload, PriceSnapshotID: req.PriceSnapshotID}, registry)
 	if err != nil {
 		return DesignTestResponse{}, err
 	}
@@ -130,7 +130,7 @@ func (s *Store) designToTest(req AssessCanvasRequest, registry providers.Registr
 	}
 
 	stored := DesignAssessment{Status: AssessmentStored, Missing: []string{}, Guidance: []string{}}
-	if hadPrev && sameDesign(prev.IR, result.IR) && sameJSON(prev.Workload, workload) && s.pricedWith(prev, req.PriceSnapshotID) {
+	if hadPrev && s.holds(prev, result.IR, workload, req.PriceSnapshotID) {
 		return designToTest{version: prev.VersionNumber, reused: true, ir: prev.IR, workload: prev.Workload, assessment: stored}, nil
 	}
 	if _, err := assessFromResult(s, req.SessionID, number, hadPrev, prev, workload, result, start, req.PriceSnapshotID); err != nil {
@@ -189,6 +189,11 @@ func notAssessed(small *ingest.InsufficientModel, lacks []workloadLacks) DesignA
 	}
 	a.Reason = "The connections were checked, but not what happens when something fails, because " + strings.Join(why, " and ") + ". Nothing was stored as a version, and this is no pass for the whole design."
 	return a
+}
+
+// holds reports whether a stored version is of this very design and workload, with the prices the caller asks for.
+func (s *Store) holds(v StoredVersion, ir *core.IR, workload core.Workload, snapshot string) bool {
+	return sameDesign(v.IR, ir) && sameJSON(v.Workload, workload) && s.pricedWith(v, snapshot)
 }
 
 // pricedWith reports whether a version's costs are from the snapshot a caller asks for. One who asks for none takes

@@ -1,0 +1,107 @@
+# AWS Amplify hosts a web app: the current AWS Amplify and the older Amplify Hosting. An app with a server part runs the
+# customer's code, so it can call anything that accepts calls, and has no survey. The rows about WAF, Route 53 and
+# certificates are in the records of those services.
+id: aws_amplify_app
+
+runs_customer_code:
+  answer: jobs
+  conditions:
+    - Only an app with a server part runs your code on Amplify. A static site is files that a browser loads.
+    - The role of the app must allow the call when the other end is an AWS service.
+    - Amplify runs outside your VPC. To reach a private address the current AWS Amplify needs a network connector. The older Amplify Hosting cannot.
+  sources:
+    - url: https://docs.aws.amazon.com/amplify/hosting/userguide/amplify-SSR-compute-role.html
+      quote: enables you to assign an IAM role to the Amplify SSR Compute service to allow your server-side rendered (SSR) application to securely access specific AWS resources based on the role's permissions.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/amplify/latest/userguide/customize-your-app-vpc.html
+      quote: Use a network connector when your app must reach a private resource in an existing Amazon Virtual Private Cloud (VPC), for example a database with no public endpoint.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/amplify/latest/userguide/amplify-gen3-vs-amplify-hosting.html
+      quote: Private VPC resources No Connect your app to resources in your VPC.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: https
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/amplify/hosting/userguide/custom-domains.html
+        quote: users see that your app is hosted on a custom URL, such as https://www.example.com.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/amplify/hosting/userguide/logging-using-cloudtrail.html
+        quote: The calls captured include calls from the Amplify console and code calls to the Amplify API operations.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: site_files
+    summary: Amplify publishes a static website from the files in a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for a static site on Amplify Hosting. The bucket must be a general purpose bucket in the same account.
+    sources:
+      - url: https://docs.aws.amazon.com/amplify/hosting/userguide/deploy-website-from-s3.html
+        quote: You can only deploy to Amplify from an Amazon S3 general purpose bucket located in your own account.
+        checked: 2026-12-25
+
+  - mechanism: server_log
+    summary: Amplify writes the log of the app's server part to CloudWatch Logs.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only an app with a server part has this log. On Amplify Hosting the app needs a service role that may write it.
+    sources:
+      - url: https://docs.aws.amazon.com/amplify/latest/userguide/monitoring-runtime-logs.html
+        quote: Amplify delivers all runtime logs, without sampling, to Amazon CloudWatch Logs.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/amplify/hosting/userguide/monitoring-with-cloudwatch.html
+        quote: Amplify sends information about your SSR runtime to Amazon CloudWatch Logs in your AWS account.
+        checked: 2026-12-25
+
+  - mechanism: app_metrics
+    summary: Amplify publishes metrics about the app to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/amplify/latest/userguide/monitoring-with-cloudwatch.html
+        quote: You can monitor your app with the metrics that Amplify publishes to Amazon CloudWatch (CloudWatch).
+        checked: 2026-12-25
+
+  - mechanism: access_log
+    summary: Amplify delivers the access log of the app to a bucket.
+    to: [aws_s3_bucket]
+    only_when_stated: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are records of requests to the app, not its data. Turn on S3 delivery for each environment.
+      - Only the current AWS Amplify delivers them to a bucket. Amplify Hosting keeps them in its console.
+    sources:
+      - url: https://docs.aws.amazon.com/amplify/latest/userguide/using-access-logs.html
+        quote: You can also send your access logs to a new or existing Amazon S3 bucket for long-term retention and analysis.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/amplify/hosting/userguide/using-access-logs.html
+        quote: All access logs for an app are available in the Amplify console.
+        checked: 2026-12-25
+
+  - mechanism: build_notice
+    summary: Amplify Hosting tells an SNS topic when a build succeeds or fails.
+    to: [aws_sns_topic]
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are notices about builds, not messages from the app. Amplify makes the topic itself and uses it for email.
+    sources:
+      - url: https://docs.aws.amazon.com/amplify/hosting/userguide/notifications.html
+        quote: Amplify Hosting creates an Amazon Simple Notification Service (SNS) topic in your account and uses it to configure email notifications.
+        checked: 2026-12-25

@@ -132,8 +132,14 @@ func TestDesignTest_EveryTemplate(t *testing.T) {
 		if first.Counts != want {
 			t.Errorf("%s: counts = %+v, want %+v", id, first.Counts, want)
 		}
-		if first.Status == core.DesignAllWork && (count[core.HopWorks] != len(first.Connections) || len(first.NotCheckedAsTraffic) > 0) {
+		if first.Status == core.DesignAllWork && count[core.HopWorks] != len(first.Connections) {
 			t.Errorf("%s: all connections work, with %+v", id, first.Counts)
+		}
+		for _, a := range first.NotCheckedAsTraffic { // only the arrow of a name, whose way in a journey of the template has
+			fromName := slices.ContainsFunc(tpl.Canvas.Nodes, func(n core.CanvasNode) bool { return n.ID == a.From && n.Type == core.NodeTypeDNS })
+			if first.Status == core.DesignAllWork && (!fromName || !strings.Contains(a.Reason, "the name leads to ")) {
+				t.Errorf("%s: all connections work, and %s was not checked: %s", id, a.EdgeID, a.Reason)
+			}
 		}
 		if len(first.Connections) == 0 || len(first.Paths) == 0 {
 			t.Errorf("%s: %d connections, %d paths", id, len(first.Connections), len(first.Paths))
@@ -245,6 +251,66 @@ func TestDesignTest_TakesUpFromAnAssessment(t *testing.T) {
 	}
 	if got := assess(); got.VersionNumber != 2 || got.Graph == nil || *got.Graph == "" {
 		t.Errorf("an assessment always makes a version, with its picture: %d", got.VersionNumber)
+	}
+}
+
+// The canvas app assesses the drawing before each simulation. The version list is for steps in the design, so it asks for
+// the version that is there already.
+func TestAssessCanvas_ASimulationOfAnUnchangedDesignKeepsItsVersion(t *testing.T) {
+	store := memoryStore(t)
+	assess := func(canvas core.CanvasDocument, w *core.Workload, reuse bool) server.AssessResponse {
+		t.Helper()
+		got, err := server.AssessCanvas(store, server.AssessCanvasRequest{SessionID: "s", Canvas: canvas, Workload: w, ReuseUnchanged: reuse})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	first := assess(realCanvas(), workloadWith(), true)
+	if first.VersionNumber != 1 || first.ReusedVersion {
+		t.Fatalf("the first one: version %d, reused %v", first.VersionNumber, first.ReusedVersion)
+	}
+	again := assess(realCanvas(), workloadWith(), true)
+	if again.VersionNumber != 1 || !again.ReusedVersion || latestVersion(t, store) != 1 {
+		t.Errorf("the same again: version %d, reused %v, latest %d", again.VersionNumber, again.ReusedVersion, latestVersion(t, store))
+	}
+	if !reflect.DeepEqual(again.Findings, first.Findings) || !reflect.DeepEqual(again.Scorecard, first.Scorecard) || again.Graph == nil || *again.Graph != *first.Graph {
+		t.Error("the version that is used again does not say what it said the first time")
+	}
+	cut := realCanvas()
+	cut.Edges = cut.Edges[:len(cut.Edges)-1]
+	if got := assess(cut, workloadWith(), true); got.VersionNumber != 2 || got.ReusedVersion {
+		t.Errorf("a connection less: version %d, reused %v", got.VersionNumber, got.ReusedVersion)
+	}
+	if got := assess(cut, workloadWith(checkedJourney("j", "tcp", 6000, "fn", "orders")), true); got.VersionNumber != 3 {
+		t.Errorf("another workload: version %d", got.VersionNumber)
+	}
+	if got := tested(t, store, cut, nil); got.VersionNumber != 3 || !got.ReusedVersion {
+		t.Errorf("the test of the design just simulated: version %d, reused %v", got.VersionNumber, got.ReusedVersion)
+	}
+	if got := assess(cut, workloadWith(checkedJourney("j", "tcp", 6000, "fn", "orders")), false); got.VersionNumber != 4 {
+		t.Errorf("who does not ask for it gets a new version: %d", got.VersionNumber)
+	}
+}
+
+// A design that has become too small to assess has nothing to compare with the version before it.
+func TestAssessCanvas_ADesignThatBecameTooSmallIsRefusedInWords(t *testing.T) {
+	store := memoryStore(t)
+	assess := func(canvas core.CanvasDocument) error {
+		_, err := server.AssessCanvas(store, server.AssessCanvasRequest{SessionID: "s", Canvas: canvas, Workload: workloadWith(), ReuseUnchanged: true})
+		return err
+	}
+	if err := assess(realCanvas()); err != nil {
+		t.Fatal(err)
+	}
+	small := realCanvas()
+	small.Nodes, small.Edges = small.Nodes[:1], nil
+	var refused *server.APIError
+	if err := assess(small); !errors.As(err, &refused) || refused.Code != "insufficient_model" || !strings.Contains(refused.Message, "too small to check") {
+		t.Errorf("got %v", err)
+	}
+	if latestVersion(t, store) != 1 {
+		t.Error("the refused design made a version")
 	}
 }
 
@@ -386,5 +452,105 @@ func TestDesignTest_SameOverHTTPAndMCP(t *testing.T) {
 	}
 	if code, answer := post([]byte(`{"canvas":{"nodes":[],"edges":[]}}`)); code != http.StatusUnprocessableEntity || !strings.Contains(string(answer), "insufficient_model") {
 		t.Errorf("an empty design: %d %s", code, answer)
+	}
+}
+
+// A DNS name only leads to its load balancer. No answer about the two may read as traffic that the provider delivers, and a
+// path that goes on keeps the answer of what comes after.
+func TestANameThatLeadsToALoadBalancer(t *testing.T) {
+	const name, lb, app, db = "aws_route53_record.app", "aws_lb.web", "aws_eks_cluster.app", "aws_db_instance.db"
+	tpl, err := templates.Load("three-tier-vpc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range tpl.Canvas.Nodes {
+		tpl.Canvas.Nodes[i].Label = tpl.Canvas.Nodes[i].ID
+	}
+	store := memoryStore(t)
+	says := func(where, reason string) {
+		t.Helper()
+		if !strings.Contains(reason, "the name leads to "+lb) || strings.Contains(reason, "deliver") {
+			t.Errorf("%s says %q, want where the name leads", where, reason)
+		}
+	}
+	design := tested(t, store, tpl.Canvas, &tpl.Workload)
+	if design.Status != core.DesignAllWork || slices.ContainsFunc(design.Connections, func(c core.CheckedConnection) bool { return c.From == name }) || len(design.NotCheckedAsTraffic) != 1 {
+		t.Errorf("the test of the design: %s, %+v, not checked as traffic %+v", design.Status, design.Counts, design.NotCheckedAsTraffic)
+	} else {
+		says("the test of the design", design.NotCheckedAsTraffic[0].Reason)
+	}
+
+	v := design.VersionNumber
+	trace, err := server.Trace(store, server.TraceRequest{SessionID: "s", VersionNumber: v, Source: name, Destination: lb, Protocol: "tcp", Port: 443})
+	if err != nil || trace.Allowed {
+		t.Errorf("a trace: %v %+v", err, trace)
+	}
+	says("a trace", trace.Concise)
+	hop := onlyHop(t, store, "s", v, name, lb)
+	if hop.NeedsPort {
+		t.Errorf("no port is checked there: %+v", hop)
+	}
+	says("the path to trace", hop.NoPortReason)
+
+	check := func(ports map[string]int, path ...string) core.JourneyFlowResult {
+		t.Helper()
+		got, err := store.FlowCheck("s", server.FlowCheckRequest{VersionNumber: v, Path: path, Protocol: "tcp", Ports: ports})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Flow
+	}
+	if ends := check(nil, name, lb); ends.Flows || !ends.NotAssessable {
+		t.Errorf("a path that ends there: %+v, want could not check", ends)
+	} else {
+		says("a path that ends there", ends.BlockedReason)
+	}
+	on := check(map[string]int{app: 8080, db: 5432}, name, lb, app, db)
+	if !on.Flows || len(on.Hops) != 3 {
+		t.Fatalf("a path that goes on: %+v", on)
+	}
+	says("its first step", on.Hops[0].NetworkReason)
+	if shut := check(map[string]int{app: 8080, db: 6379}, name, lb, app, db); shut.Flows || shut.NotAssessable || shut.BlockedAt != db {
+		t.Errorf("a path that goes on to a closed port: %+v", shut)
+	}
+}
+
+// Where a name leads is a fact about the service, whatever kind of name it is and whichever cloud it is in. A key it signs
+// with, or the endpoint that answers for it, is not where the name leads.
+func TestOnlyWhereANameLeadsIsALookup(t *testing.T) {
+	const leads, deliver = "the name leads to Other", "delivered by the provider"
+	for _, c := range []struct{ name, other, says string }{
+		{"aws_route53_record", "aws_cloudfront_distribution", leads},
+		{"aws_route53_zone", "aws_cloudfront_distribution", leads},
+		{"aws_route53_zone", "aws_s3_bucket", leads},
+		{"azurerm_dns_a_record", "azurerm_application_gateway", leads},
+		{"azurerm_dns_a_record", "azurerm_kubernetes_cluster", leads},
+		{"azurerm_dns_a_record", "azurerm_dns_a_record", "the name leads to another name, Other"},
+		{"aws_route53_record", "aws_kms_key", deliver},
+		{"aws_route53_record", "aws_route53_resolver_endpoint", deliver},
+		{"aws_route53_record", "aws_service:cloudwatch", deliver},
+	} {
+		kind := core.NodeTypeExternalDependency
+		if c.other == c.name {
+			kind = core.NodeTypeDNS
+		}
+		store := memoryStore(t)
+		got := tested(t, store, core.CanvasDocument{
+			Nodes: []core.CanvasNode{{ID: "a", Label: "Name", Type: core.NodeTypeDNS, ServiceID: c.name, Capability: map[string]string{}}, {ID: "b", Label: "Other", Type: kind, ServiceID: c.other, Capability: map[string]string{}}},
+			Edges: []core.CanvasEdge{{ID: "e", From: "a", To: "b", Type: core.EdgeTypeRoutesTo}}}, workloadWith())
+		if c.says == deliver {
+			if len(got.Connections) != 1 || got.Connections[0].Status != core.HopWorks || !strings.Contains(got.Connections[0].Reason, deliver) || len(got.NotCheckedAsTraffic) != 0 {
+				t.Errorf("%s to %s: %+v, not checked as traffic %+v, want a delivery", c.name, c.other, got.Connections, got.NotCheckedAsTraffic)
+			}
+			continue
+		}
+		if len(got.Connections) != 0 || len(got.NotCheckedAsTraffic) != 1 || !strings.Contains(got.NotCheckedAsTraffic[0].Reason, c.says) || got.Status != core.DesignNotAllChecked {
+			t.Errorf("%s to %s: %s, %+v, not checked as traffic %+v, want %q", c.name, c.other, got.Status, got.Connections, got.NotCheckedAsTraffic, c.says)
+		}
+		for _, p := range got.Paths {
+			if p.Status == core.HopWorks {
+				t.Errorf("%s to %s: nobody says who looks it up, and the path is said to work: %+v", c.name, c.other, p)
+			}
+		}
 	}
 }

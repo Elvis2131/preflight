@@ -1,0 +1,53 @@
+# Amazon Connect Talent: it interviews and tests people who apply for a job. No surveys: nobody read every page of it.
+# The page about endpoints names none, so how a call reaches its API is not known.
+id: aws_service:connect-talent
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/talent/latest/adminguide/what-is-talent.html
+      quote: Amazon Connect Talent is an agentic AI hiring solution built for talent acquisition leaders managing scaled hiring.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/talent/latest/adminguide/logging-using-cloudtrail.html
+        quote: The calls captured include calls from the Amazon Connect Talent console and code calls to the Amazon Connect Talent API operations.
+        checked: 2026-12-25
+
+accepts_from_named_callers:
+  - traffic: https
+    because: Only the browser of a recruiter or a candidate uses it.
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/talent/latest/userguide/candidate-experience.html
+        quote: When the candidate chooses the button or opens the link, Amazon Connect Talent launches the browser-based evaluation experience described in this chapter.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: service_events
+    summary: The service sends events about itself to EventBridge.
+    to: [aws_cloudwatch_event_bus]
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The page does not list the events. They describe changes in AWS resources.
+    sources:
+      - url: https://docs.aws.amazon.com/talent/latest/adminguide/monitoring-events.html
+        quote: You can monitor Amazon Connect Talent events in EventBridge
+        checked: 2026-12-25
+
+  - mechanism: service_metrics
+    summary: You see metrics about the service in CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/talent/latest/adminguide/monitoring-cloudwatch.html
+        quote: You can monitor Amazon Connect Talent using CloudWatch, which collects raw data and processes it into readable, near real-time metrics.
+        checked: 2026-12-25

@@ -126,7 +126,11 @@ func IngestCanvas(doc core.CanvasDocument, registry providers.Registry, versionN
 		Edges:         edges,
 	}
 
-	return Result{IR: ir}, nil
+	labels := make(map[string]string, len(doc.Nodes))
+	for _, n := range doc.Nodes {
+		labels[n.ID] = n.Label
+	}
+	return Result{IR: ir, Labels: labels}, nil
 }
 
 // DeriveCanvasIR builds the IR a canvas document WOULD produce, WITHOUT the Minimum Viable
@@ -217,7 +221,9 @@ func canvasCapabilityToRawAttributes(capability map[string]string) map[string]an
 	}
 	raw := make(map[string]any, len(capability))
 	for k, v := range capability {
-		if k != core.ZoneSpreadAttr && k != core.ZoneSpreadReasonAttr { // ours to write (withZoneSpread), also for a service with no mapping
+		switch k {
+		case core.ZoneSpreadAttr, core.ZoneSpreadReasonAttr, core.MoreRangesAttr: // ours to write, also for a service with no mapping
+		default:
 			raw[k] = v
 		}
 	}
@@ -291,9 +297,9 @@ func withCanvasFailover(capability *core.CapabilityModel, n core.CanvasNode, reg
 // produces, not a new one built for canvas.
 func resolveCanvasCapabilityLevel(raw map[string]any, registry providers.Registry, n core.CanvasNode) map[string]any {
 	mapping, ok := canvasServiceMapping(registry, n.ServiceID, n.Type)
-	// Which zones a service can run in is a fact about the service, not a capability the canvas has to back, so
-	// it is kept for an ingest-only one too.
-	raw = withZoneSpread(raw, mapping)
+	// Which zones a service can run in, and whether it always encrypts, are facts about the service, not capabilities
+	// the canvas has to back, so they are kept for an ingest-only one too.
+	raw = withAlwaysEncrypted(withZoneSpread(raw, mapping), mapping)
 	if !ok {
 		return raw
 	}

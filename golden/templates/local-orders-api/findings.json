@@ -272,8 +272,11 @@
     "evidence": [
       {
         "node_id": "aws_dynamodb_table.orders",
-        "description": "storage encryption is enabled — data at rest, snapshots, and automated backups are protected",
-        "attribute": "encryption_mechanism"
+        "description": "this service always encrypts what it stores, and nobody can turn that off",
+        "attribute": "encryption_mechanism",
+        "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/encryption.usagenotes.html",
+        "quote": "Server-side encryption at rest is enabled on all DynamoDB table data and cannot be disabled.",
+        "checked": "2026-12-25"
       }
     ],
     "outcome": {
@@ -287,7 +290,7 @@
   },
   {
     "id": "finding.compliance.managed-database-rpo-feasibility.aws_dynamodb_table.orders",
-    "title": "managed database RPO feasibility against the declared workload requirement",
+    "title": "managed database can meet the data loss you accept (RPO)",
     "dimensions": {
       "trigger": "primary database failure with an infeasible replication mode for the declared RPO",
       "affected_components": [
@@ -329,7 +332,7 @@
         },
         "rpo_feasible": {
           "state": "not_assessable",
-          "reason": "no rpo_seconds requirement declared in workload.yaml",
+          "reason": "no target is declared for how much data may be lost",
           "provenance": {
             "kind": "derived",
             "source": "core/analyse:rpo-feasibility:aws_dynamodb_table.orders"
@@ -340,12 +343,12 @@
     "evidence": [
       {
         "node_id": "aws_dynamodb_table.orders",
-        "description": "no rpo_seconds requirement declared in workload.yaml"
+        "description": "no target is declared for how much data may be lost"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "no rpo_seconds requirement declared in workload.yaml",
+      "reason": "no target is declared for how much data may be lost",
       "provenance": {
         "kind": "derived",
         "source": "core/analyse:rpo-feasibility:aws_dynamodb_table.orders"
@@ -354,7 +357,7 @@
   },
   {
     "id": "finding.resilience.configuration-blast-surface.checkout",
-    "title": "Journey \"Checkout\": configuration blast surface (single rule changes that would break it)",
+    "title": "Journey \"Checkout\": rules it depends on",
     "dimensions": {
       "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
       "affected_components": [
@@ -410,7 +413,7 @@
     },
     "evidence": [
       {
-        "description": "1 of 1 rules on the security groups and NACLs along this journey's path (every rule on those groups), if removed alone, would break it"
+        "description": "the only security group or network ACL rule on this journey's path (every rule on those groups, not only the ones it uses) would break it if removed alone"
       },
       {
         "node_id": "aws_security_group.lb",
@@ -420,7 +423,7 @@
     ],
     "outcome": {
       "state": "assessed",
-      "value": "1 of 1 rules on the security groups and NACLs along this journey's path (every rule on those groups, not only the ones this journey uses) would break it if changed alone",
+      "value": "the only security group or network ACL rule on this journey's path would break it if changed alone",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:checkout"
@@ -429,7 +432,7 @@
   },
   {
     "id": "finding.resilience.configuration-blast-surface.order_record",
-    "title": "Journey \"Order record\": configuration blast surface (single rule changes that would break it)",
+    "title": "Journey \"Order record\": rules it depends on",
     "dimensions": {
       "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
       "affected_components": [
@@ -485,7 +488,7 @@
     },
     "evidence": [
       {
-        "description": "1 of 1 rules on the security groups and NACLs along this journey's path (every rule on those groups), if removed alone, would break it"
+        "description": "the only security group or network ACL rule on this journey's path (every rule on those groups, not only the ones it uses) would break it if removed alone"
       },
       {
         "node_id": "aws_security_group.lb",
@@ -495,7 +498,7 @@
     ],
     "outcome": {
       "state": "assessed",
-      "value": "1 of 1 rules on the security groups and NACLs along this journey's path (every rule on those groups, not only the ones this journey uses) would break it if changed alone",
+      "value": "the only security group or network ACL rule on this journey's path would break it if changed alone",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:order_record"
@@ -504,7 +507,7 @@
   },
   {
     "id": "finding.connections.summary",
-    "title": "Whether the declared connections between services are documented",
+    "title": "Every connection between services is documented",
     "dimensions": {
       "trigger": "the design declares a connection the provider does not document",
       "affected_components": [

@@ -32,12 +32,18 @@ From a subnet, the ways are tried in the order a call takes them:
 3. The default route: a public NAT gateway, or an internet gateway if the caller has a public address. The network ACL of
    the NAT gateway's own subnet has to let the call out and the answer back.
 
-An endpoint takes calls to the service's usual name only when the VPC has DNS hostnames and DNS resolution on. When a
-design does not say whether they are, an interface endpoint gives "could not be checked", naming the two settings, unless
-the call also gets through another way: a gateway endpoint or a NAT gateway. A gateway endpoint takes calls to the usual
-public address, so there the answer stays "open" and says that AWS asks for both settings. On the canvas a VPC and an
-endpoint state all this as service settings. In Terraform, what is left out is the provider's default, and DNS hostnames
-are off by default.
+An endpoint of either kind takes calls to the service's usual name only when the VPC has DNS hostnames and DNS
+resolution on. For a gateway endpoint AWS writes: "If you're using the Amazon DNS servers, you must enable both DNS
+hostnames and DNS resolution for your VPC." When a setting is off, or a design does not say whether it is on, the answer
+is "could not be checked" and names the setting, unless the call also gets through a NAT or internet gateway. On the
+canvas a VPC and an endpoint state all this as service settings. In Terraform, what is left out is the provider's
+default, and DNS hostnames are off by default. (Until 2026-12-25 a gateway endpoint read "open" with a note. The owner
+decided that AWS's words count for both kinds.)
+
+A drawn design states the two settings in the VPC's service settings. Designs from before those existed state them
+among the VPC's capabilities, and that still counts. A design that says on in one place and off in the other is not
+decided for the user: the answer is "could not be checked" with that reason, the settings editor asks which one it is,
+and an export leaves the argument out and says so.
 
 If an endpoint has a policy of its own, it has to let the call through. AWS gives full access when there is none.
 
@@ -94,8 +100,6 @@ was added to `ir.schema.json`; the facts are in the node's raw attributes, like 
 ## Limits
 
 - One region. A call to another region is not told apart, and a gateway endpoint only serves its own region.
-- A gateway endpoint in a VPC that says nothing about its DNS settings reads "open" with the note above. AWS writes: "If
-  you're using the Amazon DNS servers, you must enable both DNS hostnames and DNS resolution for your VPC."
 - A DNS server of the VPC's own (DHCP options) is not read. With one, an endpoint may need more than the two settings.
 - The newer kind of event bus has its own address, and one identity stands for both kinds. So an endpoint for one of the
   two addresses gives "could not be checked". Terraform's page for its bus does not say which kind it makes either.

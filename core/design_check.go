@@ -163,7 +163,7 @@ const onlyLookedUp = "this step only looks up a name, so no traffic was checked 
 // CheckDesign tests the design ir. cat is what is known about each service; with an empty one every connection "could
 // not be checked".
 func CheckDesign(ir *IR, cat ServiceCatalogue, w Workload) DesignCheck {
-	d := designRun{ir: ir, cat: cat, ports: portsOfJourneys(ir, cat, w.Journeys), copies: map[string]int{}, between: map[[2]string]CheckedConnection{}}
+	d := designRun{ir: ir, cat: cat, ports: portsOfJourneys(ir, cat, w.Journeys), copies: map[string]int{}, leads: map[[2]string]bool{}, between: map[[2]string]CheckedConnection{}}
 	for _, n := range ir.Nodes {
 		d.copies[n.ID]++
 	}
@@ -175,7 +175,7 @@ func CheckDesign(ir *IR, cat ServiceCatalogue, w Workload) DesignCheck {
 			continue // a route table entry, or where something is placed
 		}
 		if why := d.noTraffic(e); why != "" {
-			if d.joinsComponents(e) {
+			if d.joinsComponents(e) || drawnAsTraffic(e) {
 				out.NotCheckedAsTraffic = append(out.NotCheckedAsTraffic, UncheckedArrow{EdgeID: e.ID, From: e.From, To: e.To, Type: e.Type, Reason: why})
 			}
 			continue
@@ -193,10 +193,12 @@ func CheckDesign(ir *IR, cat ServiceCatalogue, w Workload) DesignCheck {
 			d.between[pair] = c
 		}
 	}
-	// Traffic between the two was drawn and checked, so an arrow that says something else about them hides nothing.
+	// Traffic between the two was drawn and checked, or a name leads there, so an arrow that says something else about them
+	// hides nothing.
 	out.NotCheckedAsTraffic = slices.DeleteFunc(out.NotCheckedAsTraffic, func(a UncheckedArrow) bool {
-		_, checked := d.between[[2]string{a.From, a.To}]
-		return checked
+		pair := [2]string{a.From, a.To}
+		_, checked := d.between[pair]
+		return checked || (d.leads[pair] && !drawnAsTraffic(Edge{Type: a.Type}))
 	})
 	slices.SortStableFunc(out.NotCheckedAsTraffic, func(a, b UncheckedArrow) int {
 		return cmp.Or(cmp.Compare(a.EdgeID, b.EdgeID), cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To))
@@ -241,7 +243,7 @@ func CheckDesign(ir *IR, cat ServiceCatalogue, w Workload) DesignCheck {
 // overall is never "all connections work" while anything is wrong or was not checked.
 func (d designRun) overall(r DesignCheck, journeys []DeclaredJourney) DesignStatus {
 	problem := false
-	unchecked := len(r.Connections) == 0 || len(r.NotCheckedAsTraffic) > 0 || len(r.JourneyNotes) > 0
+	unchecked := len(r.Connections) == 0 || len(r.JourneyNotes) > 0
 	add := func(s HopStatus) {
 		problem = problem || s.refused()
 		unchecked = unchecked || s != HopWorks
@@ -250,6 +252,13 @@ func (d designRun) overall(r DesignCheck, journeys []DeclaredJourney) DesignStat
 		add(c.Status)
 		if d.isName(c.From) {
 			add(d.wayIn([]string{c.From}, c.To).Status) // also when the path it starts is not among those listed
+		}
+	}
+	for _, a := range r.NotCheckedAsTraffic {
+		if d.leads[[2]string{a.From, a.To}] {
+			add(d.wayIn([]string{a.From}, a.To).Status) // where a name leads is checked from whoever looks it up
+		} else {
+			unchecked = true
 		}
 	}
 	for _, p := range r.Paths {
@@ -314,6 +323,8 @@ type designRun struct {
 	cat    ServiceCatalogue
 	ports  journeyPorts
 	copies map[string]int // how many components have each ID
+	// leads has the pairs, from -> to, with an arrow that only shows where a DNS name leads.
+	leads map[[2]string]bool
 	// between has the best answer among the arrows from one component to another.
 	between map[[2]string]CheckedConnection
 }
@@ -327,14 +338,22 @@ func (d designRun) joinsComponents(e Edge) bool {
 	return part(e.From) && part(e.To)
 }
 
+func drawnAsTraffic(e Edge) bool {
+	return e.Type == EdgeTypeRoutesTo || e.Type == EdgeTypeReadsWrites || e.Type == EdgeTypeReplicatesTo
+}
+
 // noTraffic is why an arrow is not checked as traffic, or "" when it is.
 func (d designRun) noTraffic(e Edge) string {
 	source, _ := findNode(d.ir, e.From)
 	dest, _ := findNode(d.ir, e.To)
 	switch e.Type {
 	case EdgeTypeRoutesTo, EdgeTypeReadsWrites, EdgeTypeReplicatesTo:
-		if isNameResolution(dest) {
+		if isNameResolution(dest) && !d.warned(e, source, dest) {
 			return "a name is looked up at " + e.To + ", and no traffic is sent to it"
+		}
+		if d.copies[e.From] == 1 && d.copies[e.To] == 1 && d.onlyLeads(e, source, dest) {
+			d.leads[[2]string{e.From, e.To}] = true
+			return nameLeadsTo(dest)
 		}
 		return ""
 	case EdgeTypeDependsOn:
@@ -344,6 +363,19 @@ func (d designRun) noTraffic(e Edge) string {
 		return check.Reason
 	}
 	return ""
+}
+
+// onlyLeads reports whether an arrow only shows where a DNS name leads.
+func (d designRun) onlyLeads(e Edge, source, dest Node) bool {
+	ways, _ := waysToCheck(CheckConnection(d.cat, ConnectionQuestionOf(e, source, dest)).Ways, Hop{Edge: e.Type, Purpose: e.Purpose})
+	return onlyALookup(ways)
+}
+
+// warned reports whether what is known about the two services already speaks against the arrow. That is an answer for an
+// arrow into a name too, and the findings give it.
+func (d designRun) warned(e Edge, source, dest Node) bool {
+	v := CheckConnection(d.cat, ConnectionQuestionOf(e, source, dest)).Verdict
+	return v == ConnectionNoDocumentedPath || v == ConnectionNotSupported
 }
 
 func (d designRun) connection(e Edge) CheckedConnection {

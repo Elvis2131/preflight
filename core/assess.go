@@ -184,3 +184,29 @@ func StorageEncryptionCheck(encrypted *bool, prov Provenance) (result Compliance
 	status, reason := analyse.StorageEncryptionCheck(encrypted)
 	return ComplianceResult{Status: ComplianceStatus(status), Provenance: prov}, reason
 }
+
+// AlwaysEncryptedAttr is the RawAttributes key ingest writes for a service whose provider says that it encrypts everything
+// it stores and that nobody can turn that off: the page ("url"), its words ("quote") and the day they were read ("checked").
+const AlwaysEncryptedAttr = "always_encrypted"
+
+// storageEncryptionOf answers the storage encryption question for one component, with what backs the answer. What the
+// provider always does wins over what the design states: a design can only choose the key.
+func storageEncryptionOf(node Node, prov Provenance) (ComplianceResult, EvidenceRef) {
+	evidence := EvidenceRef{NodeID: &node.ID}
+	always, _ := node.RawAttributes[AlwaysEncryptedAttr].(map[string]any)
+	if url, ok := always["url"].(string); ok {
+		quote, _ := always["quote"].(string)
+		checked, _ := always["checked"].(string)
+		evidence.URL, evidence.Quote, evidence.Checked = &url, &quote, &checked
+		evidence.Description = "this service always encrypts what it stores, and nobody can turn that off"
+		return ComplianceResult{Status: ComplianceSatisfied, Provenance: prov}, evidence
+	}
+	var encrypted *bool
+	if node.Capability != nil && node.Capability.EncryptionMechanism != nil {
+		v := *node.Capability.EncryptionMechanism == "true"
+		encrypted = &v
+	}
+	result, rationale := StorageEncryptionCheck(encrypted, prov)
+	evidence.Description = rationale
+	return result, evidence
+}

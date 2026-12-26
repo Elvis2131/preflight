@@ -4,9 +4,9 @@ import type { ConnectionCheck, ConnectionEvidence, DerivedConnection } from "./a
 import type { CanvasDocument, CanvasNodeData } from "./types";
 import { labelForService } from "./awsIcons";
 import { Accepting, type AcceptingActions } from "./AcceptWarning";
-import { EVERY_MEANING, connectionChoices, explainOnce, inTwoSteps, meaningKey, requestOpener, type ArrowMeaning, type ConnectionChoice } from "./connectionChoices";
+import { EVERY_MEANING, GENERAL_TRAFFIC, connectionChoices, explainOnce, inTwoSteps, meaningKey, requestOpener, type ArrowMeaning, type ConnectionChoice } from "./connectionChoices";
 import { NOT_CHECKED_NOW, connectionWords } from "./connectionWords";
-import { statedValue, stateValue } from "./statedSettings";
+import { statedValues, stateValue, type StatedSettings } from "./statedSettings";
 import { SettingSelect } from "./SettingSelect";
 import { namesIn, plainDate, plainDates } from "./simulationLabels";
 import { pageWords, providerOf } from "./sourcePages";
@@ -26,7 +26,7 @@ interface Props extends AcceptingActions {
   labelForNode: (id: string) => string;
   anchor: CardAnchor;
   onChoose: (meaning: ArrowMeaning) => void;
-  onSettings: (nodeID: string, settings: Pick<CanvasNodeData, "sizing" | "serviceSettings">) => void;
+  onSettings: (nodeID: string, settings: StatedSettings) => void;
   onDelete: () => void;
   onClose: () => void;
 }
@@ -73,7 +73,7 @@ export function ConnectionPicker(props: Props) {
     <div className="connection-answer" role="status" aria-busy={checking} data-testid="connection-answer">
       {checking && !answer && <StatusPill text="Checking…" />}
       {failed && <><StatusPill text={NOT_CHECKED_NOW} />
-        <p>Preflight got no answer from its server. {drawn ? "The connection stays as it is." : "You can draw the connection anyway."}</p>
+        <p>The server did not answer. {drawn ? "The connection stays as it is." : "You can draw the connection anyway."}</p>
         <button onClick={retry}>Retry</button></>}
       {answer && (drawn || touched.length > 0 || check!.verdict !== "possible") && <Answer answer={answer} checking={checking} words={words} drawn={drawn} settings={settings} />}
     </div>
@@ -87,7 +87,7 @@ export function ConnectionPicker(props: Props) {
       </>
       : (settled || choices.others.length > 0) && <>
         <Choices choices={choices} banner={check?.verdict} words={words} source={source} target={target} onChoose={onChoose} warned={!suggested && (tone === "warn" || tone === "bad")} />
-        <div className="connection-picker-footer">Choose what the arrow means to draw it. Esc to cancel.</div>
+        <div className="connection-picker-footer">{[...choices.suggested, ...choices.others].some((c) => c.title === GENERAL_TRAFFIC) && `Not sure? Pick "${GENERAL_TRAFFIC}". You can change it later. `}Esc to cancel.</div>
       </>}
   </dialog>;
 }
@@ -128,13 +128,13 @@ function Answer({ answer, checking, words, drawn, settings }: { answer: DerivedC
     {checking ? <StatusPill text="Checking…" /> : <StatusPill status={check.verdict} acceptedBy={accepted?.accepted_by} />}
     {ways.length > 1 ? <>
       <p>There are {ways.length} documented ways:</p>
-      <ul className="connection-ways">{ways.map((way) => <li key={way.mechanism}>{words(way.summary)}
+      <ul className="connection-ways">{ways.map((way, i) => <li key={i}>{words(way.summary)}
         {way.only_if && <small>{words(way.only_if)}</small>}
         <Needs conditions={way.conditions} words={words} />
       </li>)}</ul>
     </> : <p>{words(check.reason)}</p>}
     {ways.length <= 1 && <Needs conditions={check.conditions} words={words} />}
-    {check.fix && <p><strong>How to fix it.</strong> {words(check.fix)}</p>}
+    {check.fix && <p><strong>What to do.</strong> {words(check.fix)}</p>}
     {drawn && check.hint && <Hint verdict={check.verdict} text={words(check.hint)} />}
     {settings}
     <Pages pages={pages} checked={check.checked ?? pages[0]?.checked} />
@@ -152,7 +152,7 @@ function Needs({ conditions, words }: { conditions?: string[]; words: (text: str
 }
 
 // The first page is in view. The rest, and what each one says, open on request.
-function Pages({ pages, checked }: { pages: ConnectionEvidence[]; checked?: string }) {
+export function Pages({ pages, checked }: { pages: ConnectionEvidence[]; checked?: string }) {
   if (pages.length === 0) return null;
   return <div className="connection-pages">
     <a href={pages[0].url} target="_blank" rel="noreferrer">{pageWords(pages[0].url)}<span className="visually-hidden"> (opens in a new tab)</span> <span aria-hidden>↗</span></a>
@@ -178,12 +178,12 @@ function Settings({ nodes, edge, check, touched, onTouch, labelForNode, onSettin
     const asked = missing.filter((m) => id === (m.end === "source" ? edge.from : edge.to));
     const known = entries.find((e) => e.resource_type === node.data.serviceID)?.settings ?? [];
     return [...known, ...asked.filter((m) => !known.some((o) => o.key === m.key)).map(({ key, label, values }) => ({ key, label, values, sizing_field: undefined }))]
-      .map((option) => ({ option, node, asked: asked.find((m) => m.key === option.key), stated: statedValue(node.data, option), id: `${id}:${option.key}` }))
-      .filter((s) => s.asked || touched.includes(s.id) || settle && s.stated);
+      .map((option) => ({ option, node, asked: asked.find((m) => m.key === option.key), stated: statedValues(node.data, option), id: `${id}:${option.key}` }))
+      .filter((s) => s.asked || touched.includes(s.id) || settle && s.stated.length > 0);
   });
   if (shown.length === 0) return null;
   return <div className="connection-settle">
-    <strong>What would change the answer</strong>
+    <strong>Settings that decide the answer</strong>
     {shown.map(({ option, node, asked, stated, id }) => <SettingSelect key={id} label={`${option.label} of ${labelForNode(node.id)}`} stated={stated} values={asked?.values ?? option.values}
       onChange={(value) => { onTouch(id); onSettings(node.id, stateValue(node.data, option, value)); }} />)}
   </div>;

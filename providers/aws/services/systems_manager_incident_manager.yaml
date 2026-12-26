@@ -1,0 +1,113 @@
+# AWS Systems Manager Incident Manager: calls the right people when something breaks. It is closed to new customers.
+# Incidents that an EventBridge rule starts are in eventbridge.yaml.
+id: aws_service:systems-manager-incident-manager
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/incident-manager/latest/userguide/what-is-incident-manager.html
+      quote: Incident Manager, a tool in AWS Systems Manager, is designed to help you mitigate and recover from incidents affecting your applications hosted on AWS.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - Only for accounts that already use it. AWS closed Incident Manager to new customers on 7 November 2025.
+    sources:
+      - url: https://docs.aws.amazon.com/incident-manager/latest/APIReference/API_StartIncident.html
+        quote: Used to start an incident from CloudWatch alarms, EventBridge events, or manually.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/incident-manager/latest/userguide/incident-manager-availability-change.html
+        quote: AWS has made the decision to stop accepting new customers to AWS Systems Manager Incident Manager beginning on November 7, 2025
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions:
+      - Only for accounts that already use it. AWS closed Incident Manager to new customers on 7 November 2025.
+    sources:
+      - url: https://docs.aws.amazon.com/incident-manager/latest/userguide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for Incident Manager as events.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/incident-manager/latest/userguide/incident-manager-availability-change.html
+        quote: AWS has made the decision to stop accepting new customers to AWS Systems Manager Incident Manager beginning on November 7, 2025
+        checked: 2026-12-25
+
+connections:
+  - mechanism: alarm_starts_incident
+    summary: A CloudWatch alarm starts an incident.
+    from: [aws_service:cloudwatch]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add the action to the alarm and choose a response plan.
+    sources:
+      - url: https://docs.aws.amazon.com/incident-manager/latest/userguide/integration.html
+        quote: You can configure CloudWatch alarms to create incidents in Incident Manager.
+        checked: 2026-12-25
+
+  - mechanism: chat_updates
+    summary: Incident Manager sends updates about an incident to a topic, which passes them to a chat channel.
+    to: [aws_sns_topic]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add a chat channel to the response plan.
+    sources:
+      - url: https://docs.aws.amazon.com/incident-manager/latest/userguide/chat.html
+        quote: It sends these notifications using one or more Amazon Simple Notification Service (Amazon SNS) topics that you specify in your chat room configuration.
+        checked: 2026-12-25
+
+  - mechanism: runbook
+    summary: Incident Manager starts a runbook when an incident starts.
+    to: [aws_service:systems-manager]
+    purpose: [request, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Name the runbook in the response plan.
+    sources:
+      - url: https://docs.aws.amazon.com/incident-manager/latest/userguide/runbooks.html
+        quote: You can use runbooks from AWS Systems Manager Automation, a tool in AWS Systems Manager, to automate common application and infrastructure tasks in your AWS Cloud environment.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/incident-manager/latest/userguide/runbooks.html
+        quote: When you specify a runbook in a response plan definition, the system can automatically start the runbook when an incident starts.
+        checked: 2026-12-25
+
+  - mechanism: incident_metrics
+    summary: Incident Manager sends metrics about incidents.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/incident-manager/latest/userguide/incident-manager-metrics.html
+        quote: Incident Manager provides aggregate metrics that you can monitor in Amazon CloudWatch.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: Incident Manager encrypts its data with a KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/incident-manager/latest/userguide/data-protection.html
+        quote: Incident Manager uses AWS Key Management Service (AWS KMS) keys to encrypt your Incident Manager resources.
+        checked: 2026-12-25
+
+  - mechanism: api_call_events
+    summary: EventBridge receives an event when somebody changes a response plan or an incident.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These events are records of API calls, which CloudTrail passes on.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-ssm-incidents.html
+        quote: Incident Manager sends service events to EventBridge via AWS CloudTrail.
+        checked: 2026-12-25

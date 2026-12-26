@@ -21,8 +21,13 @@ await lab.locator('[data-testid="fault-kind"]').selectOption("node_loss");
 
 await lab.locator('[data-testid="run-scenario"]').click();
 await page.waitForTimeout(2200);
-check("running it assesses the design (a version appears)", /latest v\d/.test(await sessionLabel(page)));
-check("the server's structural result is shown in plain language", (await page.getByTestId("simulation-status").innerText()).includes("Disconnected destinations:") && (await page.getByTestId("simulation-status").innerText()).includes("Fault simulation"));
+check("running it assesses the design (a version appears)", /^Version \d+$/.test(await sessionLabel(page)));
+check("the server's structural result is shown in plain language", (await page.getByTestId("simulation-status").innerText()).includes("Cut off:") && (await page.getByTestId("simulation-status").innerText()).includes("With the fault"));
+
+const assessed = await sessionLabel(page);
+await lab.locator('[data-testid="run-scenario"]').click();
+await page.waitForTimeout(2200);
+check("running it again makes no new version: the design did not change", (await sessionLabel(page)) === assessed, `${assessed} -> ${await sessionLabel(page)}`);
 
 await lab.locator('[data-testid="scenario-name"]').fill("lose both lambdas");
 await lab.locator('[data-testid="save-scenario"]').click();
@@ -32,7 +37,8 @@ check("the scenario is saved", (await lab.locator('[data-testid="saved-scenarios
 await lab.locator('[data-testid="rerun-all"]').click();
 await page.waitForTimeout(2200);
 const first = await lab.locator('[data-testid="scenario-results"]').innerText();
-check("re-run against the unchanged design is assessed", /Connections only: (No data store|Some data stores|No entry point)/.test(first) && !/Connections only: Could not be checked/.test(first), first.slice(0, 160));
+check("nor does running the saved scenarios", (await sessionLabel(page)) === assessed, await sessionLabel(page));
+check("re-run against the unchanged design is assessed", /Connections only: (No data store|Some data stores|No entry point)/.test(first) && !/Connections only: Couldn't check/.test(first), first.slice(0, 160));
 
 const killed = page.locator(".react-flow__node", { hasText: "KILLED" });
 const killedBefore = await killed.count();
@@ -47,12 +53,11 @@ await lab.locator('[data-testid="rerun-all"]').click();
 await page.waitForTimeout(2200);
 const second = await lab.locator('[data-testid="scenario-results"]').innerText();
 check("after the design changed, the SAME saved scenario is re-evaluated: could not be checked, naming the missing node",
-  /Connections only: Could not be checked/.test(second) && /aws_lambda_function\.consumer/.test(second), second.slice(0, 200));
+  /Connections only: Couldn't check/.test(second) && /aws_lambda_function\.consumer/.test(second), second.slice(0, 200));
 
 await mode(page, "report");
-await page.click("text=Generate / view report");
 await page.waitForTimeout(2000);
 const card = await page.locator('[data-testid="report-scenarios"]').innerText().catch(() => "");
-check("the report lists the scenario with its CURRENT result", /lose both lambdas/.test(card) && /Could not (check|be checked)/.test(card), card.slice(0, 400));
+check("the report lists the scenario with its CURRENT result", /lose both lambdas/.test(card) && /Couldn't check/.test(card), card.slice(0, 400));
 await close();
 done("03-failure-lab");

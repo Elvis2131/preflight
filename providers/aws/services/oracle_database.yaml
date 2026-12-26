@@ -1,0 +1,119 @@
+# Oracle Database@AWS: Oracle's own database machines, standing in AWS data centres and run by Oracle. They sit in a
+# network of their own that is joined to your VPC. There are no surveys. CloudTrail's own file says what it records of it.
+id: aws_service:oracle-database
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/odb/latest/UserGuide/how-it-works.html
+      quote: Oracle Exadata Database Service on Dedicated Infrastructure is an OCI service that provides Exadata Database Machine.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: tcp
+    conditions:
+      - The caller must be in a VPC that is peered with the database's network, and its route table must lead there.
+      - The VPC needs a subnet in the same Availability Zone as the database's network.
+    default_port:
+      number: 1521
+      sources:
+        - url: https://docs.aws.amazon.com/odb/latest/UserGuide/getting-started.html
+          quote: For SCAN listener port (TCP/IP), enter a port number for TCP access to the single client access name (SCAN) listener. The default port is 1521.
+          checked: 2026-12-25
+    sources:
+      - url: https://docs.aws.amazon.com/odb/latest/UserGuide/how-it-works.html
+        quote: An ODB network, which you peer to an Amazon VPC, enables Amazon EC2 application servers to access your Exadata databases.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/odb/latest/UserGuide/configuring.html
+        quote: After you create a peering connection using the console, CLI, or API, make sure to update your VPC route tables and configure DNS resolution.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/odb/latest/UserGuide/configuring.html
+        quote: Currently, your Amazon VPC must have at least one subnet in the Availability Zone where you deployed your ODB network.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/odb/latest/UserGuide/how-it-works.html
+        quote: To create VM clusters on Exadata infrastructure, you use the AWS console, CLI, or APIs.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: database_backup
+    summary: The database writes its backups and exported files to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - For backups that Oracle manages, choose S3 when you create the database. For your own, turn on direct access to S3 for the network.
+    sources:
+      - url: https://docs.aws.amazon.com/odb/latest/UserGuide/managing-backups.html
+        quote: You can use Oracle managed backups that integrate seamlessly with Amazon S3 or create your own user-managed backups using Oracle Recovery Manager (RMAN).
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/odb/latest/UserGuide/managing-backups.html
+        quote: To back up your database manually to Amazon S3, enable direct access to S3 from your ODB network.
+        checked: 2026-12-25
+
+  - mechanism: file_import
+    summary: The database loads files from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Turn on direct access to S3 for the network of the database.
+    sources:
+      - url: https://docs.aws.amazon.com/odb/latest/UserGuide/getting-started.html
+        quote: Enable direct ODB network access to Amazon S3. Your databases can access S3 for data import/export or custom backups.
+        checked: 2026-12-25
+
+  - mechanism: zero_etl
+    summary: Changes in the database are copied to Redshift as they happen.
+    to: [aws_redshift_cluster]
+    purpose: [replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Set up a zero-ETL integration. The two must be in the same Region, and the database must take encrypted connections on port 2484.
+      - Only for Exadata and for Autonomous Database on Dedicated Infrastructure, in the versions that AWS lists.
+    sources:
+      - url: https://docs.aws.amazon.com/odb/latest/UserGuide/zero-etl-integration.html
+        quote: Zero-ETL integration allows Oracle Database@AWS to replicate data to Amazon Redshift.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/odb/latest/UserGuide/zero-etl-integration.html
+        quote: With this solution, you can replicate data to Amazon Redshift from your Oracle databases running on Oracle Exadata or Autonomous Database on Dedicated Exadata Infrastructure.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/odb/latest/UserGuide/zero-etl-prerequisites.html
+        quote: The source Oracle database and target Amazon Redshift cluster must be in the same AWS Region.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/odb/latest/UserGuide/zero-etl-integration.html
+        quote: Establishing secure connection to the Oracle database using SSL on port 2484
+        checked: 2026-12-25
+
+  - mechanism: database_metrics
+    summary: The service sends numbers about the databases to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/odb/latest/UserGuide/monitoring-cloudwatch.html
+        quote: The Oracle Database@AWS service reports metrics to CloudWatch in the AWS/ODB namespace.
+        checked: 2026-12-25
+
+  - mechanism: resource_events
+    summary: The service sends an event when a network, a machine or a database changes state.
+    to: [aws_cloudwatch_event_bus]
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the resources, not the data. Those from Oracle's side go to a bus of their own that the service makes.
+    sources:
+      - url: https://docs.aws.amazon.com/odb/latest/UserGuide/monitoring-events.html
+        quote: You can monitor Oracle Database@AWS events in EventBridge, which delivers a stream of real-time data from applications and AWS services.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/odb/latest/UserGuide/monitoring-events.html
+        quote: Oracle Database@AWS creates an event bus with prefix aws.partner/odb/ in your AWS account to receive events from OCI.
+        checked: 2026-12-25

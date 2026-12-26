@@ -1,4 +1,4 @@
-import type { AssessmentEnvelope, ComponentLoad, Journey, JourneyFlowResult } from "./api";
+import type { AssessmentEnvelope, ComponentLoad, Journey, JourneyFlowResult, SimulateResponse } from "./api";
 
 // Plain words for answers the server already gave. Nothing here decides an outcome. An answer that is
 // missing or not recognised reads as unknown, never as a success.
@@ -13,18 +13,17 @@ export interface ResultLabel {
 export const DESIGN_CHANGED = "Design changed. Test again.";
 export const SCENARIO_CHANGED = "This scenario has changed since it was run. Run it again.";
 export const SCENARIO_DELETED = "This scenario has been deleted.";
-export const RATES_ADD_UP = "Where journeys share a component, their peak rates add up. A peak rate of 0 means the journey's traffic is already counted in another journey.";
 
 const TRAFFIC = new Map<unknown, ResultLabel>([
-  ["all_journeys_flow", { text: "Traffic still flows on every traffic path.", tone: "ok" }],
+  ["all_journeys_flow", { text: "Every traffic path still gets through.", tone: "ok" }],
   // Also the answer when a journey only works through its fallback path; the reason says which.
   ["some_journeys_broken", { text: "The fault breaks or weakens some traffic paths.", tone: "warn" }],
   ["all_journeys_broken", { text: "The fault breaks every traffic path.", tone: "bad" }],
 ]);
 
 export function trafficLabel(traffic: AssessmentEnvelope | null | undefined): ResultLabel {
-  if (!traffic) return { text: "No traffic result: the server did not say whether traffic survives the fault.", tone: "unknown" };
-  if (traffic.state !== "assessed") return { text: "Could not check whether traffic survives the fault.", tone: "unknown", reason: traffic.reason };
+  if (!traffic) return { text: "No answer: the server did not say whether traffic still gets through.", tone: "unknown" };
+  if (traffic.state !== "assessed") return { text: "Couldn't check whether traffic still gets through.", tone: "unknown", reason: traffic.reason };
   const label = TRAFFIC.get(traffic.value) ?? { text: `Traffic result not recognised: ${String(traffic.value)}`, tone: "unknown" };
   return traffic.reason ? { ...label, reason: traffic.reason } : label;
 }
@@ -37,8 +36,17 @@ const CONNECTIONS = new Map<unknown, ResultLabel>([
   ["total_outage", { text: "No entry point is left, or every data store is cut off.", tone: "bad" }],
 ]);
 
+export const alreadyBlocked = (result: SimulateResponse) => result.baseline?.summary.state === "assessed" && result.baseline.summary.value === "some_declared_journeys_blocked";
+// The one line that says what the fault does to traffic. The page also reads it out when a run ends.
+export function faultHeadline(result: SimulateResponse): ResultLabel {
+  // The already-blocked journeys are listed with their reasons, so this line does not repeat them.
+  return alreadyBlocked(result) && result.traffic?.state !== "assessed"
+    ? { text: "No answer for this fault: some traffic did not get through even before it.", tone: "unknown" }
+    : trafficLabel(result.traffic);
+}
+
 export function connectionLabel(verdict: AssessmentEnvelope): ResultLabel {
-  if (verdict.state !== "assessed") return { text: "Could not be checked.", tone: "unknown", reason: verdict.reason };
+  if (verdict.state !== "assessed") return { text: "Couldn't check.", tone: "unknown", reason: verdict.reason };
   return CONNECTIONS.get(verdict.value) ?? { text: `Result not recognised: ${String(verdict.value)}`, tone: "unknown" };
 }
 
@@ -103,9 +111,9 @@ export function flowLabel(flow: JourneyFlowResult, labelForNode: (id: string) =>
 // What the server could not give for a component's load, or nothing when it gave a utilisation.
 export function loadNote(load: ComponentLoad | undefined): string | undefined {
   if (!load || load.Utilization !== null) return undefined;
-  if (load.Capacity !== null) return "Load could not be checked";
+  if (load.Capacity !== null) return "Load not known";
   // With no traffic known to arrive, the missing capacity may not be the only gap. The reason says what is.
-  return load.OfferedRPS > 0 ? "Capacity unknown" : "Utilization could not be checked";
+  return load.OfferedRPS > 0 ? "Capacity not known" : "Load not known";
 }
 
 // The names on the drawing, looked up by component id. The server's text writes a journey's id in quotes, because
@@ -118,13 +126,29 @@ export function drawingNames(nodes: { id: string; data: { label?: string } }[], 
   };
 }
 
+// The same names, and for what is gone from the drawing the name it had. A journey keeps its name under its id in
+// quotes, the way the server writes it: its id can be the word a service or a sentence uses too.
+export function namesKept(now: (id: string) => string, seen: Record<string, string>): (id: string) => string {
+  return (id) => {
+    const name = now(id);
+    if (name !== id) return name;
+    const bare = id.replace(/^"(.*)"$/, "$1");
+    return seen[id] ? (bare === id ? seen[id] : `"${seen[id]}"`) : bare !== id && seen[bare] ? `"${seen[bare]}"` : id;
+  };
+}
+
 // The server's text names a component by its id. Swap in its name, but only where the id is a whole word: "app"
-// must not change "app_node_rps" or "app.web". The word "internet" is left as it is written.
+// must not change "app_node_rps" or "app.web". The word "internet" is left as it is written, and so is an id that is an
+// ordinary word where the sentence uses that word: "in a subnet".
+const AFTER_ARTICLE = /(?:\b(?:an?|the|one|each|every|its|their|no|any|this|another|same)|'s) $/i;
 export function namesIn(text: string, labelForNode: (id: string) => string): string {
-  return text.replace(/"[^"]+"|\w(?:[\w.-]*\w)?/g, (word) => {
-    if (word === "internet") return word;
+  return text.replace(/"[^"]+"|\w(?:[\w./-]*\w)?/g, (word, at: number) => {
+    if (word === "internet" || (/^[a-z]+$/.test(word) && AFTER_ARTICLE.test(text.slice(0, at)))) return word;
     const name = labelForNode(word);
-    return name === word && word.startsWith('"') ? `"${namesIn(word.slice(1, -1), labelForNode)}"` : name;
+    if (name !== word || !word.startsWith('"')) return name;
+    // What else stands in quotes is somebody's own name for something. Only all of it can be an id.
+    const id = word.slice(1, -1);
+    return `"${labelForNode(id)}"`;
   });
 }
 
@@ -137,10 +161,16 @@ export function plainDate(date: string): string {
 }
 
 // The server says "journey" for what the workload form and the results call a traffic path. A name in quotes stays. What
-// only the server's own data or its authors use is left out: a code in brackets, the number of a ticket or a decision.
-export const plainWords = (text: string) => plainDates(text).split(/("[^"]*")/).map((part) => part.startsWith('"') ? part
-  : part.replace(/\bjourney's path\b/g, "traffic path").replace(/\b(?:declared )?journey/g, "traffic path").replace(/\bJourney/g, "Traffic path")
+// only the server's own data or its authors use is left out: a code in brackets, the number of a ticket or a decision. What
+// it calls a component is a service on the screen, but not inside an id.
+const EVERY_OF_ITS_KIND = /: declare one for this component, or "\w+"(?: or "\w+")* for every component of its kind/g;
+export const plainWords = (text: string) => plainDates(text).replace(EVERY_OF_ITS_KIND, ". State it in the settings of the service, or in Workload for all of its kind").split(/("[^"]*")/).map((part) => part.startsWith('"') ? part
+  : part.replace(/\bjourney's path\b/g, "traffic path").replace(/(?<![\w./-])(?:declared )?journey/g, "traffic path").replace(/(?<![\w./-])Journey/g, "Traffic path")
     .replace(/ \((?:[a-z]+(?:_[a-z]+)+|(?:PC|ADR)-\d+[^)]*)\)/g, "").replace(/ — cost_unknown(?:, never a default)?/g, "").replace(/\bcapacity_unknown: /g, "")
     .replace(/\brpo_seconds\b/g, "RPO").replace(/\brto_seconds\b/g, "RTO").replace(/\bworkload\.yaml\b/g, "Workload").replace(/\bNACLs\b/g, "network ACLs").replace(/ -> /g, " → ")
+    .replace(/(?<![\w./-]|system )([Cc])omponent(?=s?(?![\w/-]|\.\w))/g, (_, c: string) => (c === "C" ? "Service" : "service"))
     .replace(/\b(?:cache_node|load_balancer|instance)_(?:type|class)\b/g, (field) => field.replaceAll("_", " "))
     .replace(/\b(\d+) (\w+)\(s\)/g, (_, n: string, what: string) => `${n} ${what}${n === "1" ? "" : "s"}`)).join("");
+
+// A sentence of the server for the screen. The names come last: a service may be called "Journey component".
+export const plainNames = (text: string, labelForNode: (id: string) => string) => namesIn(plainWords(text), labelForNode);

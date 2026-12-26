@@ -29,19 +29,19 @@ const resize = async (id) => {
   return after;
 };
 // Explicitly authored containers remain usable; template infrastructure stays hidden.
-const drop = async (serviceID) => {
-  await page.locator(".canvas-stage").evaluate((stage, serviceID) => {
+const drop = async (serviceID, x, y) => {
+  await page.locator(".canvas-stage").evaluate((stage, { serviceID, x, y }) => {
     const rect = stage.getBoundingClientRect();
     const data = new DataTransfer();
     data.setData("application/preflight-node-type", "network_boundary");
     data.setData("application/preflight-service-id", serviceID);
-    stage.dispatchEvent(new DragEvent("drop", { bubbles: true, dataTransfer: data, clientX: rect.x + 100, clientY: rect.y + 100 }));
-  }, serviceID);
+    stage.dispatchEvent(new DragEvent("drop", { bubbles: true, dataTransfer: data, clientX: rect.x + x, clientY: rect.y + y }));
+  }, { serviceID, x, y });
   const current = await document();
   return current.nodes.find((n) => n.service_id === serviceID && !n.id.startsWith("aws_")).id;
 };
-const vpcID = await drop("aws_vpc");
-const subnetID = await drop("aws_subnet");
+const vpcID = await drop("aws_vpc", 20, 100);
+const subnetID = await drop("aws_subnet", 20, 500);
 const original = await document();
 const vpcSize = await resize(vpcID);
 const subnetSize = await resize(subnetID);

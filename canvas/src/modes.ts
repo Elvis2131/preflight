@@ -55,10 +55,12 @@ export function capabilities(mode: Mode): ModeCapabilities {
   }
 }
 
-// The line under the canvas in the two test modes: what the architect can do next, in this mode.
-export function canvasHint(mode: Mode, hasPaths: boolean): string {
+// The line under the canvas in the two test modes: what the architect can do next, in this mode, and
+// what the purple outline on the drawing means. Short, and without a typed name: two lines have to do.
+export function canvasHint(mode: Mode, hasPaths: boolean, pathOutlined = false): string {
   if (capabilities(mode).canInjectFaults) {
-    const next = "Select a service on the canvas and kill it, or put several faults together in the panel.";
+    const next = "Select a service and kill it, or combine faults in the panel.";
+    if (pathOutlined) return `${next} Purple outline: the traffic path selected there.`;
     return hasPaths ? next : `${next} With no traffic path described, only connections are checked, not traffic.`;
   }
   return "Select an arrow to see its answer. To see what a failure does, go to See what breaks.";

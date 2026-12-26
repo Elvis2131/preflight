@@ -60,6 +60,10 @@ the day somebody read them.
   provider's own words refusing that pair can make it red. If the receiver needs more than a network path, such as a
   file system that has to be mounted, only the senders a page names can use it. For the rest the answer is
   `not_assessable`.
+- A rule about a kind of service, such as "any HTTPS address" or "your own code", covers only what is open to
+  everybody. It does not reach a service that only named callers can use. If a service runs code only in jobs that
+  something has to start, such as a build, the rule does not say that an event starts one. Both answers are
+  `not_assessable`. (Added on 2026-12-25, when the less common services were reviewed.)
 - A setting value nobody has reviewed (a custom engine, say) makes the answer `not_assessable`, also for facts that
   hold for every reviewed value.
 - When a setting the design leaves open changes the answer, the answer is `not_assessable` and names the setting. The

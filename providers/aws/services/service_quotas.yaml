@@ -1,0 +1,86 @@
+# Service Quotas: shows the limits of your account and asks for higher ones. It carries no traffic.
+id: aws_service:service-quotas
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/servicequotas/latest/userguide/intro.html
+      quote: With Service Quotas, you can view and manage your quotas for AWS services from a central location.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/servicequotas/latest/userguide/automatic-management.html
+        quote: Enable Automatic Management using the Service Quotas console, AWS CLI, or API.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: quota_notice
+    summary: Service Quotas warns you in AWS Health before you reach a limit.
+    to: [aws_service:health]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on Automatic Management in Service Quotas.
+    sources:
+      - url: https://docs.aws.amazon.com/servicequotas/latest/userguide/automatic-management.html
+        quote: Both modes send you notifications about supported service quotas usage to the AWS Health dashboard.
+        checked: 2026-12-25
+
+  - mechanism: quota_events
+    summary: Service Quotas sends an event when you come close to a limit.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on Automatic Management in Service Quotas.
+      - The events arrive as events of AWS Health.
+    sources:
+      - url: https://docs.aws.amazon.com/servicequotas/latest/userguide/eventbridge-integration.html
+        quote: As with many AWS services, Service Quotas generates and sends events to the EventBridge default event bus.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/servicequotas/latest/userguide/eventbridge-integration.html
+        quote: To monitor these Service Quotas events, you'll need to start Service Quotas Automatic Management.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about quotas to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about a limit that you come close to. They arrive as events of AWS Health.
+      - Turn on Automatic Management in Service Quotas.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/servicequotas/latest/userguide/eventbridge-integration.html
+        quote: With Amazon EventBridge rules, you can monitor Service Quotas events and AWS Health notifications to automate responses when quotas change or approach their limits.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: organization_template
+    summary: New accounts of the organization ask for the same higher limits.
+    to: [aws_service:organizations]
+    from: [aws_service:organizations]
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on all features of the organization and use a request template.
+    sources:
+      - url: https://docs.aws.amazon.com/servicequotas/latest/userguide/organization-templates.html
+        quote: You can only use quota request templates with AWS accounts that are members of an organization managed by AWS Organizations.
+        checked: 2026-12-25

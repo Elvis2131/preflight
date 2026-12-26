@@ -40,8 +40,14 @@ await connect(source, target);
 check("finishing a drag opens the connection picker", await page.getByRole("heading", { name: "What goes from Amazon EKS to Amazon RDS?" }).waitFor({ timeout: 3000 }).then(() => true, () => false));
 check("the picker names both endpoints", /Amazon EKS\s*→\s*(to\s+)?Amazon RDS/.test(await page.getByRole("dialog").getByRole("heading", { level: 2 }).innerText()));
 check("an unconfirmed connection never enters the saved document", (await read()).edges.length === 0);
-const pickerBox = await page.getByRole("dialog").boundingBox();
-check("all connection options fit within the viewport", pickerBox.y >= 0 && pickerBox.y + pickerBox.height <= page.viewportSize().height);
+// The dialog grows when the server's answers arrive, and moves up for them: read it once it has stopped moving.
+let pickerBox = await page.getByRole("dialog").boundingBox();
+for (let before = null; JSON.stringify(before) !== JSON.stringify(pickerBox);) {
+  before = pickerBox;
+  await page.waitForTimeout(300);
+  pickerBox = await page.getByRole("dialog").boundingBox();
+}
+check("all connection options fit within the viewport", pickerBox.y >= 0 && pickerBox.y + pickerBox.height <= page.viewportSize().height, JSON.stringify(pickerBox));
 await page.screenshot({ path: "/tmp/preflight-connection-picker.png" });
 await page.setViewportSize({ width: 600, height: 800 });
 await page.waitForTimeout(200);

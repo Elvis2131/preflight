@@ -54,12 +54,12 @@ await inspector.getByLabel("Load balancer type").selectOption("network");
 await node("Security group").click({ force: true, position: { x: 10, y: 10 } });
 await page.waitForTimeout(300);
 const rule = async (port) => {
-  await page.click("text=+ rule");
+  await page.getByRole("button", { name: "Add a rule" }).click();
   const a = page.locator(".inspector-panel");
-  await a.locator('input[placeholder="protocol"]').last().fill("tcp");
-  await a.locator('input[placeholder="from"]').last().fill(String(port));
-  await a.locator('input[placeholder="to"]').last().fill(String(port));
-  await a.locator('input[placeholder="cidr_blocks (comma-separated)"]').last().fill("0.0.0.0/0");
+  await a.getByLabel("Protocol", { exact: true }).last().fill("tcp");
+  await a.getByLabel("From port").last().fill(String(port));
+  await a.getByLabel("To port").last().fill(String(port));
+  await a.getByLabel("Allowed IP ranges").last().fill("0.0.0.0/0");
 };
 await rule(5432); // the allowing rule
 await rule(443); // an unrelated one, so removing the first leaves a real SG with no match
@@ -78,17 +78,17 @@ await page.waitForTimeout(500);
 await node("Elastic Load Balancing").click({ force: true, position: { x: 10, y: 10 } });
 const create = async (setting, name) => {
   const section = inspector.getByTestId(`configuration-${setting}`);
-  await section.getByRole("button", { name: /^Create / }).last().click();
+  await section.getByRole("button", { name: /^\+ New: / }).last().click();
   await section.getByLabel("Name", { exact: true }).last().fill(name);
-  await section.getByRole("button", { name: "Create & assign", exact: true }).click();
+  await section.getByRole("button", { name: "Create and use it", exact: true }).click();
 };
 await create("subnets", "Public subnet"); // each new resource opens its own settings, where the next one is made
 await create("vpc", "Main VPC");
 await create("internet_gateway", "Internet gateway");
 await create("route_table", "Public routes");
 const routes = inspector.getByTestId("routes-editor");
-await routes.getByRole("button", { name: "+ route" }).click();
-await routes.getByPlaceholder("destination CIDR").fill("0.0.0.0/0");
+await routes.getByRole("button", { name: "Add a route" }).click();
+await routes.getByLabel("Destination range of route 1").fill("0.0.0.0/0");
 
 await page.click("[data-mode=simulate]");
 await page.waitForTimeout(500);

@@ -30,7 +30,7 @@ export interface StoredNarratives {
 }
 
 export const LLM_NOTICE =
-  "Written by a language model from the findings; it explains them and decides nothing. The findings, their statuses and every number are the engine's, not the model's.";
+  "A language model wrote these from the answers above. It explains them and decides nothing.";
 
 export type NarrativePhase = "idle" | "streaming" | "complete" | "degraded";
 

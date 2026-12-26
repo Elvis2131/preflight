@@ -13,6 +13,12 @@ export function Answer({ words, accepted }: { words: ConnectionWords; accepted?:
   return <span className="answer" data-tone={words.tone}><AnswerMark tone={words.tone} accepted={accepted} />{words.text}</span>;
 }
 
+// More than one documented way is a list, not one long sentence.
+function Ways({ ways }: { ways: NonNullable<ConnectionCheck["ways"]> }) {
+  const said = [...new Set(ways.map((way) => serverText(way.summary, (id) => id)))];
+  return <details className="documented-ways"><summary>{ways.length} documented ways</summary><ul>{said.map((way) => <li key={way}>{way}</li>)}</ul></details>;
+}
+
 interface TwoAnswersProps {
   check?: ConnectionCheck;
   // One end is the internet, which is not a service AWS documents connections for.
@@ -30,7 +36,8 @@ export function TwoAnswers({ check, fromInternet, network, networkReason, names,
   return <dl className="two-answers">
     <div><dt>Does it make sense?</dt>
       <dd>{check || !fromInternet ? <Answer words={connectionWords(check?.verdict)} /> : <Answer words={{ text: "Not asked", tone: "neutral" }} />}
-        {why(check ? serverText(check.reason, (id) => id) : fromInternet ? "One end is the internet." : "The server gave no answer.")}</dd></div>
+        {check?.ways && check.ways.length > 1 && serverText(check.reason, (id) => id) !== said ? <Ways ways={check.ways} />
+          : why(check ? serverText(check.reason, (id) => id) : fromInternet ? "One end is the internet." : "The server gave no answer.")}</dd></div>
     <div><dt>Is the network open?</dt>
       <dd><Answer words={networkWords(network)} />{why(networkReason ? serverText(networkReason, names) : "The server gave no answer.")}</dd></div>
   </dl>;

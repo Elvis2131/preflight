@@ -1,0 +1,115 @@
+# Amazon DevOps Guru looks for trouble in the metrics and logs of your resources. AWS ends it on September 30, 2027.
+# It has no surveys: the list of what it watches is on a price page, not in the documentation. Performance data from
+# Aurora is recorded with Aurora.
+id: aws_service:devops-guru
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/devops-guru/latest/userguide/welcome.html
+      quote: DevOps Guru is a fully managed operations service that makes it easy for developers and operators to improve the performance and availability of their applications.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - Only if you already use DevOps Guru. It has been closed to new customers since October 29, 2026, and ends on September 30, 2027.
+      - The caller needs permission to call the API.
+    sources:
+      - url: https://docs.aws.amazon.com/devops-guru/latest/userguide/vpc-interface-endpoints.html
+        quote: DevOps Guru supports making calls to all of its API actions from your VPC.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/devops-guru/latest/userguide/welcome.html
+        quote: Amazon DevOps Guru will stop accepting new customers on October 29, 2026.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/devops-guru/latest/userguide/welcome.html
+        quote: After September 30, 2027 you will no longer be able to access Amazon DevOps Guru.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/devops-guru/latest/userguide/logging-using-cloudtrail.html
+        quote: CloudTrail captures API calls for DevOps Guru as events.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: metrics_read
+    summary: DevOps Guru reads the metrics of your resources from CloudWatch.
+    from: [aws_service:cloudwatch]
+    maybe_also: []
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose which resources DevOps Guru watches.
+    sources:
+      - url: https://docs.aws.amazon.com/devops-guru/latest/userguide/enable-services-for-devops-guru.html
+        quote: DevOps Guru uses Amazon CloudWatch metrics, AWS CloudTrail events, and more to help analyze resources.
+        checked: 2026-12-25
+
+  - mechanism: database_load_read
+    summary: DevOps Guru reads the performance data of the database.
+    from: [{service: aws_db_instance, when: {engine: [postgres]}}]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on Performance Insights for the database.
+    sources:
+      - url: https://docs.aws.amazon.com/devops-guru/latest/userguide/monitoring-relational-databases.html
+        quote: 'For Amazon RDS, Performance Insights data is also ingested for the following engine types: RDS for PostgreSQL, Aurora PostgreSQL, and Aurora MySQL.'
+        checked: 2026-12-25
+
+  - mechanism: insight_notification
+    summary: DevOps Guru tells an SNS topic about problems it finds.
+    to: [aws_sns_topic]
+    maybe_also: []
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the topic in the settings of DevOps Guru.
+    sources:
+      - url: https://docs.aws.amazon.com/devops-guru/latest/userguide/setting-up.html
+        quote: You use one or two Amazon SNS topics to generate notifications about important DevOps Guru events, such as when an insight is created.
+        checked: 2026-12-25
+
+  - mechanism: insight_events
+    summary: DevOps Guru sends an event when it finds or updates a problem.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-devops-guru.html
+        quote: DevOps Guru sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/devops-guru/latest/userguide/working-with-eventbridge.html
+        quote: Amazon DevOps Guru integrates with Amazon EventBridge to notify you of certain events relating to insights and corresponding insight updates.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about problems DevOps Guru found to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The last page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about problems DevOps Guru found in your resources.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-devops-guru.html
+        quote: DevOps Guru sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/devops-guru/latest/userguide/working-with-eventbridge.html
+        quote: Amazon DevOps Guru integrates with Amazon EventBridge to notify you of certain events relating to insights and corresponding insight updates.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25

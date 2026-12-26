@@ -1,0 +1,149 @@
+# Amazon Textract reads text, forms and tables from scanned documents. Any program with permission can ask it, so
+# there are no surveys here.
+id: aws_service:textract
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/textract/latest/dg/what-is.html
+      quote: Amazon Textract is a document analysis service that helps you add document text detection and analysis to your applications.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to call the API.
+    sources:
+      - url: https://docs.aws.amazon.com/textract/latest/dg/lambda.html
+        quote: You can call Amazon Textract Core API operations from within an AWS Lambda function.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/textract/latest/dg/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for Amazon Textract Core as events.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: document_input
+    summary: Textract reads the document from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Your program starts the work and names the document. A new file in the bucket does not start it by itself.
+      - The caller needs permission to read the document.
+    sources:
+      - url: https://docs.aws.amazon.com/textract/latest/dg/api-async.html
+        quote: Amazon Textract Core asynchronously processes a document stored in an Amazon S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: result_files
+    summary: Textract writes its results to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Name the bucket when you start the job. Otherwise Textract keeps the results itself.
+    sources:
+      - url: https://docs.aws.amazon.com/textract/latest/dg/api-async.html
+        quote: Results of asynchronous calls are encrypted and stored for 7 days in an Amazon Textract Core–owned bucket by default, unless you specify an Amazon S3 bucket using an operation's OutputConfig argument.
+        checked: 2026-12-25
+
+  - mechanism: job_notification
+    summary: Textract tells an SNS topic when a job ends.
+    to: [aws_sns_topic]
+    purpose: [request, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Name the topic when you start the job, with a role that may publish to it.
+      - It must be a standard topic in the same Region.
+    sources:
+      - url: https://docs.aws.amazon.com/textract/latest/dg/api-async.html
+        quote: The completion status of the request is published to an Amazon SNS topic.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/textract/latest/dg/api-async-roles.html
+        quote: Create an Amazon SNS standard topic.
+        checked: 2026-12-25
+
+  - mechanism: job_state_events
+    summary: Textract sends an event when a Document Insights job ends.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for Textract Insights. Turn it on for each job.
+    sources:
+      - url: https://docs.aws.amazon.com/textract/latest/dg/insights-running-monitoring.html
+        quote: When you enable notifications on a job, Amazon Textract Insights sends one event to EventBridge when the job finishes.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about Document Insights jobs to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The last page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about jobs that ended, not the text of the document.
+      - Create an EventBridge rule for these events, with the other service as its target.
+      - Only for Textract Insights. Turn it on for each job.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/textract/latest/dg/insights-running-monitoring.html
+        quote: When you enable notifications on a job, Amazon Textract Insights sends one event to EventBridge when the job finishes.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: Textract encrypts what it stores and its results with your KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the key when you start the job.
+    sources:
+      - url: https://docs.aws.amazon.com/textract/latest/dg/insights-data-protection.html
+        quote: Amazon Textract Insights encrypts your data at rest by default and lets you bring your own AWS KMS key for tighter control.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/textract/latest/dg/api-async.html
+        quote: Additionally, you can set the KMSKeyID parameter to a customer managed key to encrypt your output.
+        checked: 2026-12-25
+
+  - mechanism: human_review
+    summary: Textract sends documents it is unsure about to people for review.
+    to: [aws_service:a2i]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for documents of one page. Name the review workflow in the call.
+      - Amazon A2I is closed to new customers.
+    sources:
+      - url: https://docs.aws.amazon.com/sagemaker/latest/dg/a2i-start-human-loop.html
+        quote: Amazon A2I integrates with Amazon Textract so that you can configure and start a human loop using the Amazon Textract API.
+        checked: 2026-12-25
+
+  - mechanism: usage_metrics
+    summary: Textract sends metrics to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/textract/latest/dg/textract-monitoring.html
+        quote: With CloudWatch, you can get metrics for individual Amazon Textract Core operations or global Amazon Textract Core metrics for your account.
+        checked: 2026-12-25

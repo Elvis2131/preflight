@@ -91,6 +91,7 @@ const (
 	NameLookupOffByDefault = "off_by_default" // the design leaves it out
 	NameLookupUnread       = "unread"
 	NameLookupNotStated    = "not_stated"
+	NameLookupContradicted = "contradicted" // the design states it twice, differently
 )
 
 // addressCall is one call to a service's address from code that runs in subnets of the design.
@@ -193,6 +194,7 @@ func (r hopRun) callService(l *stepList, opener ConnectionOpener, caller, callee
 		last.Decision = TraceNotAssessable
 		last.Reason = "code in " + caller.ID + " cannot reach it: " + last.Reason + ". But the provider also makes calls to " + service.Name + " for " + caller.ID + " by itself, and Preflight has no record of where it makes them from"
 	}
+	l.checkRanges(r.ir, caller.ID)
 	if l.stopped() {
 		return
 	}
@@ -496,11 +498,7 @@ func (c addressCall) endpoints(subnetID, tableID string, name ServiceAddressName
 		case kind == EndpointKindAddress && (name.OwnNameOnly || (facts["usual_name"] != "yes" && len(unread) == 0)):
 			ep.unusable = n.ID + " is a private endpoint for " + c.service + ". Calls to the usual name of the service do not go to it, only calls to the endpoint's own name"
 		}
-		trouble := names.trouble
-		if trouble == "" && kind == EndpointKindAddress {
-			trouble = names.unstated
-		}
-		if trouble != "" && ep.unusable == "" {
+		if trouble := cmp.Or(names.trouble, names.unstated); trouble != "" && ep.unusable == "" { // AWS asks for both settings with either kind
 			doubts = append(doubts, "calls go to it only with DNS hostnames and DNS resolution on in the VPC, and "+trouble)
 		}
 		if ep.lost, _ = facts["lost"].(bool); ep.lost {
@@ -559,6 +557,8 @@ func (c addressCall) names(subnetID string) vpcNames {
 			says = vpc + " does not turn " + f.words + " on, which" + f.are + " off by default"
 		case NameLookupUnread:
 			says = "whether " + f.words + f.are + " on in " + vpc + " could not be read"
+		case NameLookupContradicted:
+			says = "the design gives two different answers to whether " + f.words + f.are + " on in " + vpc
 		case NameLookupNotStated:
 			unstated = append(unstated, f.words)
 		}
@@ -640,6 +640,7 @@ func (c addressCall) through(ep serviceEndpoint, subnetID, tableID string, name 
 			placements = append(placements, hopPlacement{source: subnetID, dest: s, steps: h.steps(subnetID, s)})
 		}
 		l.steps = append(l.steps, agreeOnPlacements(placements, c.caller.ID, id)...)
+		l.checkRanges(c.ir, id)
 	default:
 		return c.stop(stepEndpoint, id, TraceNotAssessable, id+" may take the calls to "+c.service+", but "+cmp.Or(ep.doubt, "what kind of endpoint it is, is not known"), nil)
 	}
@@ -649,11 +650,7 @@ func (c addressCall) through(ep serviceEndpoint, subnetID, tableID string, name 
 	if !l.stopped() && name.NotEnough != "" {
 		l.add(stepEndpoint, id, operation, TraceNotAssessable, id+" is not enough by itself: "+name.NotEnough, firstURL(name.Evidence))
 	}
-	via := "the private endpoint " + id
-	if ep.kind == EndpointKindRoute && c.names(subnetID).unstated != "" {
-		via += " (it needs DNS hostnames and DNS resolution on in its VPC, and the design does not say whether they are)"
-	}
-	return wayOut{steps: l.steps, via: via}
+	return wayOut{steps: l.steps, via: "the private endpoint " + id}
 }
 
 // endpointPolicy checks what an endpoint's own policy lets through. An endpoint without one lets everything through.

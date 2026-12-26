@@ -18,7 +18,7 @@ const offered = [
 describe("the choices of the connection card", () => {
   it("keeps the server's order, and offers what reads the same once", () => {
     const c = connectionChoices(offered, names);
-    expect(titles(c.suggested)).toEqual(["Traffic (purpose not stated)", "Requests: App calls Database", "Events or messages"]);
+    expect(titles(c.suggested)).toEqual(["Traffic in general", "Requests: App calls Database", "Events or messages"]);
     expect(titles(c.others)).toEqual(["Administration", "Copies of the data (replication)", "Depends on Database (not traffic)", "Is inside Database (not traffic)", "Signs in through Database"]);
     expect(titles(c.sameAgain)).toEqual(["Reads / writes data", "Reads / writes data: requests", "Reads / writes data: events or messages", "Reads / writes data: administration", "Replicates data to"]);
   });

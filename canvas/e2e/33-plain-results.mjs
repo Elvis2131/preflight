@@ -19,7 +19,7 @@ await page.getByTestId("configuration-security_groups").getByRole("button", { na
 await mode(page, "simulate");
 await testDesign(page);
 const summary = await plain("the results use the drawing's names", panel);
-check("and say why a traffic path could not be checked", /no security group is attached to .+, so what it accepts or sends is not known/i.test(summary), summary);
+check("and say why a traffic path could not be checked", /the design shows no security group with rules for .+, so what it accepts or sends is not known/i.test(summary), summary);
 await shot("baseline");
 const described = panel.locator('[data-testid^="journey-"]');
 check("every described traffic path has its answer", (await described.count()) === 4, String(await described.count()));
@@ -45,7 +45,7 @@ await mode(page, "simulate");
 await testDesign(page);
 let text = await plain("with no rate declared, the panel says what is missing", panel);
 const names = await panel.locator('[data-testid^="journey-"] > strong').allInnerTexts();
-check("for each traffic path, by name", text.includes("No load could be worked out.") && names.length === count && names.every((name) => text.split("\n").find((line) => line.includes("no peak rate is stated"))?.includes(name)), text);
+check("for each traffic path, by name", text.includes("The load couldn't be worked out.") && names.length === count && names.every((name) => text.split("\n").find((line) => line.includes("no peak rate is stated"))?.includes(name)), text);
 await shot("no-rates");
 await mode(page, "design");
 await openWorkload(page, "traffic");
@@ -55,9 +55,9 @@ await testDesign(page);
 text = await plain("the load table uses the drawing's names", panel);
 check("explains that rates add up", /their peak rates add up/.test(text), text);
 const database = await page.getByTestId("load-aws_db_instance.simple").innerText();
-check("and lists a component the traffic could not be followed to, with what is not known", /utilization could not be checked/.test(database) && /the load is unknown/.test(database) && !/req\/s/.test(database), database);
+check("and lists a component the traffic could not be followed to, with what is not known", /load not known/i.test(database) && /the load is unknown/.test(database) && !/req\/s/.test(database), database);
 const server = await page.getByTestId("load-aws_instance.simple").innerText();
-check("a component that some traffic certainly reaches says that more may", /100 req\/s arriving, capacity unknown/.test(server) && /More may arrive: whether all the traffic of "Full application request"/.test(server), server);
+check("a component that some traffic certainly reaches says that more may", /100 req\/s arriving, capacity not known/.test(server) && /More may arrive: whether all the traffic of "Full application request"/.test(server), server);
 await shot("load-unknown");
 
 // ---- a fault, and a scenario redefined under its own name --------------------------------------------------------
@@ -82,12 +82,12 @@ await addNodeLoss("aws_lb.web");
 await lab.getByTestId("scenario-name").fill("bad day");
 await answered("/scenarios", () => lab.getByTestId("save-scenario").click());
 const outdated = await results.innerText();
-check("saving the scenario again with another fault marks its result out of date", outdated.includes("This scenario has changed since it was run. Run it again.") && !/The fault breaks|broken by the fault/.test(outdated), outdated);
+check("saving the scenario again with another fault marks its result out of date", outdated.includes("This scenario has changed since it was run. Run it again.") && !/The fault breaks|broken by the fault/i.test(outdated), outdated);
 await results.scrollIntoViewIfNeeded();
 await shot("scenario-outdated");
 await answered("/scenarios", () => lab.getByTestId("rerun-all").click());
 check("running it again shows the result for the new faults", !(await results.innerText()).includes("has changed") && (await results.innerText()).split("lose ").length === 3, await results.innerText());
-await answered("/scenarios", () => lab.getByRole("button", { name: "delete", exact: true }).click());
+await answered("/scenarios", () => lab.getByRole("button", { name: "Delete bad day", exact: true }).click());
 check("deleting it says so", (await results.innerText()).includes("This scenario has been deleted."), await results.innerText());
 
 // ---- a design too small to check -----------------------------------------------------------------------------------
@@ -101,9 +101,9 @@ for (const wayIn of ["aws_route53_record.api", "aws_lb.api"]) {
 await mode(page, "failure_lab");
 await select(page, "aws_dynamodb_table.items");
 await page.getByRole("button", { name: "Kill selected service" }).click();
-const error = page.getByRole("alert").filter({ hasText: "Simulation could not run" });
+const error = page.getByRole("alert").filter({ hasText: "Couldn't run this failure" });
 await error.waitFor();
-check("a design with no way in gets advice, not a printed value", (await error.innerText()) === "Simulation could not run: This design is too small to check. Add an entry point (a DNS record or a load balancer), so there is a way in for traffic to follow.", await error.innerText());
+check("a design with no way in gets advice, not a printed value", (await error.innerText()) === "Couldn't run this failure. This design is too small to check. Add an entry point (a DNS record or a load balancer), so there is a way in for traffic to follow.", await error.innerText());
 await shot("too-small");
 
 await close();

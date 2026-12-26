@@ -1,0 +1,50 @@
+# Amazon DCV: software you install on a server to show its screen on another computer. No surveys: nobody read every
+# page of it.
+id: aws_service:dcv
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/dcv/latest/adminguide/what-is-dcv.html
+      quote: Amazon DCV is a high-performance remote display protocol.
+      checked: 2026-12-25
+
+accepts: []
+
+accepts_from_named_callers:
+  - traffic: https
+    because: Only a DCV client or a web browser can open a session.
+    conditions:
+      - The security group of the server must let the client in.
+    default_port:
+      number: 8443
+      sources:
+        - url: https://docs.aws.amazon.com/dcv/latest/adminguide/manage-port-addr.html
+          quote: By default, the Amazon DCV server is configured to listen on TCP port 8443 and to communicate on any of the network interfaces on the host it runs on.
+          checked: 2026-12-25
+    sources:
+      - url: https://docs.aws.amazon.com/dcv/latest/adminguide/disable-quic.html
+        quote: Amazon DCV supports both the WebSocket protocol, which is based on TCP, and the QUIC protocol, which is based on UDP for data transport.
+        checked: 2026-12-25
+  - traffic: udp
+    because: Only a DCV client can open a session.
+    conditions:
+      - The security group of the server must allow UDP.
+    sources:
+      - url: https://docs.aws.amazon.com/dcv/latest/adminguide/disable-quic.html
+        quote: You can use QUIC only if UDP traffic is permitted by your network and security configuration.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: license_check
+    summary: A DCV server on EC2 looks in a bucket of AWS to see whether it has a licence.
+    from: [aws_s3_bucket]
+    only_when_stated: [request]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - This is about the licence, not about files of yours. Only for DCV on an EC2 server. The bucket belongs to AWS, and the server needs a way to S3 and permission to read it.
+    sources:
+      - url: https://docs.aws.amazon.com/dcv/latest/adminguide/setting-up-license.html
+        quote: The Amazon DCV server automatically detects that it is running on an Amazon EC2 instance and periodically connects to an S3 bucket to determine whether a valid license is available.
+        checked: 2026-12-25

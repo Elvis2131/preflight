@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"reflect"
+	"regexp"
 	"runtime"
 	"runtime/debug"
 	"slices"
@@ -21,20 +22,30 @@ import (
 )
 
 // The sweeps change the real data in every place they can, one place at a time, so they grow with the data without
-// anybody adding cases. They have to stay quick with a hundred records: a change is decoded and checked against its
-// own file first, and only a change that means something is asked about.
+// anybody adding cases. They have to stay quick with hundreds of records: a change is decoded and checked against its
+// own file first, only a change that means something is asked about, and only of the services that it can matter to.
+// For a part of the changes a sweep takes none of these shortcuts, and must come to the same result.
 
 type sweep struct {
 	raw   rawServices
 	trees map[string]*yaml.Node
 	data  ServiceData
+	files []checkedFile // in the order of raw.files
+}
+
+// checkedFile is what the loader made of one file, before it looked at the others.
+type checkedFile struct {
+	record    core.ServiceRecord
+	bones     core.CatalogueService
+	usedValue map[string]bool
+	usedGroup map[string]bool
 }
 
 // swept is everything the sweeps change: both clouds, and the example in the guide, which uses every part of the format.
 func swept(t *testing.T) map[string]sweep {
 	t.Helper()
-	// Every change loads all the records again and throws them away. With so little kept, the usual collector would run
-	// all the time. Letting one gigabyte of it pile up first takes a third off the time.
+	// Every change makes records and answers and throws them away. With so little kept, the usual collector would run all
+	// the time, so let one gigabyte of it pile up first.
 	percent, limit := debug.SetGCPercent(-1), debug.SetMemoryLimit(1<<30)
 	t.Cleanup(func() { debug.SetGCPercent(percent); debug.SetMemoryLimit(limit) })
 	return map[string]sweep{"aws": newSweep(t, os.DirFS("aws/services")), "azure": newSweep(t, os.DirFS("azure/services")), "example": newSweep(t, readmeExample(t))}
@@ -50,6 +61,11 @@ func newSweep(t *testing.T, files fs.FS) sweep {
 	}
 	if s.data, err = s.raw.build(); err != nil {
 		t.Fatal(err)
+	}
+	for i := range s.raw.files {
+		b := s.raw.prepare()
+		r := b.record(&s.raw.files[i])
+		s.files = append(s.files, checkedFile{*r, bones(core.CatalogueService{Record: r}), b.usedValue, b.usedGroup})
 	}
 	names := []string{directoryName}
 	if len(s.raw.groups) > 0 {
@@ -125,15 +141,20 @@ func (s sweep) places() []place {
 	return out
 }
 
-// with loads the folder with one place changed.
-func (s sweep) with(p place, change func(parent *yaml.Node, i int)) (ServiceData, error) {
+// changed is a file with one place changed.
+func (s sweep) changed(p place, change func(parent *yaml.Node, i int)) *yaml.Node {
 	root := deepCopy(s.trees[p.file])
 	parent, last := root, len(p.path)-1
 	for _, i := range p.path[:last] {
 		parent = parent.Content[i]
 	}
 	change(parent, p.path[last])
-	content, err := yaml.Marshal(root)
+	return root
+}
+
+// with loads the folder with one place changed.
+func (s sweep) with(p place, change func(parent *yaml.Node, i int)) (ServiceData, error) {
+	content, err := yaml.Marshal(s.changed(p, change))
 	if err != nil {
 		return ServiceData{}, err
 	}
@@ -147,22 +168,74 @@ func (s sweep) with(p place, change func(parent *yaml.Node, i int)) (ServiceData
 		err = decodeStrict(content, &g)
 		raw.groups = g.Groups
 	default:
-		i := slices.IndexFunc(raw.files, func(f serviceFile) bool { return f.file == p.file })
 		raw.files = slices.Clone(raw.files)
+		i := slices.IndexFunc(raw.files, func(f serviceFile) bool { return f.file == p.file })
 		raw.files[i] = serviceFile{file: p.file}
-		if err = decodeStrict(content, &raw.files[i]); err == nil {
-			// Its own file refuses most changes. The rest of the folder need not be read for that.
-			b := raw.prepare()
-			b.record(&raw.files[i])
-			if len(b.problems) > 0 {
-				return ServiceData{}, b.problems[0]
-			}
-		}
+		err = decodeStrict(content, &raw.files[i])
 	}
 	if err != nil {
 		return ServiceData{}, err
 	}
 	return raw.build()
+}
+
+// quickly does the same as with for a change that brings in no new key, and leaves out the work that cannot come out
+// differently. When the changed file still says the same, for example after a condition is gone, it gives the data as
+// it was.
+func (s sweep) quickly(p place, change func(parent *yaml.Node, i int)) (ServiceData, error) {
+	at := slices.IndexFunc(s.raw.files, func(f serviceFile) bool { return f.file == p.file })
+	if at < 0 {
+		return s.with(p, change)
+	}
+	raw := s.raw
+	raw.files = slices.Clone(raw.files)
+	was, is := &s.raw.files[at], &raw.files[at]
+	*is = serviceFile{file: p.file}
+	if err := s.changed(p, change).Decode(is); err != nil {
+		return ServiceData{}, err
+	}
+	b := raw.prepare()
+	r := b.record(is)
+	if len(b.problems) > 0 { // its own file refuses most changes
+		return ServiceData{}, b.problems[0]
+	}
+	if !slices.Equal(was.ids(), is.ids()) || !reflect.DeepEqual(was.Settings, is.Settings) || !reflect.DeepEqual(was.Also, is.Also) {
+		return raw.build() // the other files are checked against these
+	}
+	if !b.marked && reflect.DeepEqual(bones(core.CatalogueService{Record: r}), s.files[at].bones) {
+		return s.data, nil
+	}
+	records := make([]*core.ServiceRecord, len(raw.files))
+	for i, f := range s.files {
+		if i == at {
+			records[i] = r
+			continue
+		}
+		f.record.Connections = slices.Clone(f.record.Connections) // finish writes on them
+		records[i] = &f.record
+		maps.Copy(b.usedValue, f.usedValue)
+		maps.Copy(b.usedGroup, f.usedGroup)
+	}
+	return b.finish(raw, records)
+}
+
+// sameAsWith checks that quickly really does the same.
+func (s sweep) sameAsWith(p place, change func(parent *yaml.Node, i int), data ServiceData, err error) error {
+	all, allErr := s.with(p, change)
+	switch {
+	case err != nil && allErr == nil:
+		return fmt.Errorf("only the quick load refuses it: %w", err)
+	case err != nil || allErr != nil && reflect.DeepEqual(data.Services, s.data.Services): // nothing to ask about
+		return nil
+	case allErr != nil:
+		return fmt.Errorf("only a whole load refuses it: %w", allErr)
+	}
+	for i := range all.Services {
+		if !reflect.DeepEqual(bones(all.Services[i]), bones(data.Services[i])) {
+			return fmt.Errorf("a whole load has another %s than the quick one", all.Services[i].ID)
+		}
+	}
+	return nil
 }
 
 func drop(parent *yaml.Node, i int) {
@@ -207,39 +280,82 @@ func refs(r *core.ServiceRecord) []core.ServiceRef {
 	return out
 }
 
-// kind describes an end to a service that neither names it nor is named by it: all that is left is what it takes,
-// whether it runs code, its rules about kinds of service, its complete lists and its surveys.
-func kind(s core.CatalogueService, settings map[string]string) string {
-	s = bones(s)
-	r := *s.Record
-	general := func(in []core.ServiceRef) []core.ServiceRef {
-		return slices.DeleteFunc(slices.Clone(in), func(r core.ServiceRef) bool { return r.ID != "" })
+// about is what a record says about one other service, or with "" about kinds of service.
+func about(id string, r core.ServiceRecord) (connections []core.DocumentedConnection, refused []core.UnsupportedConnection, lists []core.ClosedList) {
+	only := func(in []core.ServiceRef) []core.ServiceRef {
+		return slices.DeleteFunc(slices.Clone(in), func(r core.ServiceRef) bool { return r.ID != id })
 	}
-	r.ID, r.Settings = "", nil
-	var connections []core.DocumentedConnection
 	for _, c := range r.Connections {
-		c.To, c.From, c.MaybeAlso, c.Mechanism, c.Summary = general(c.To), general(c.From), general(c.MaybeAlso), "", ""
+		c.To, c.From, c.MaybeAlso, c.Mechanism, c.Summary = only(c.To), only(c.From), only(c.MaybeAlso), "", ""
 		if len(c.To)+len(c.From)+len(c.MaybeAlso) > 0 {
 			connections = append(connections, c)
 		}
 	}
-	r.Connections = connections
-	for i, l := range r.ClosedLists {
-		r.ClosedLists[i].Items, r.ClosedLists[i].Mechanisms, r.ClosedLists[i].Summary = general(l.Items), nil, ""
+	for _, n := range r.NotSupported {
+		n.To, n.From = only(n.To), only(n.From)
+		if len(n.To)+len(n.From) > 0 {
+			refused = append(refused, n)
+		}
 	}
-	r.NotSupported = slices.DeleteFunc(r.NotSupported, func(n core.UnsupportedConnection) bool {
-		return len(general(n.To))+len(general(n.From)) == 0
-	})
-	out, err := json.Marshal([]any{s.Provider, s.Role, settings, r})
+	for _, l := range r.ClosedLists {
+		// A complete list is also about everybody who is not on it.
+		if l.Items, l.Mechanisms, l.Summary = only(l.Items), nil, ""; id == "" || len(l.Items) > 0 {
+			lists = append(lists, l)
+		}
+	}
+	return connections, refused, lists
+}
+
+func asText(facts ...any) string {
+	out, err := json.Marshal(facts)
 	if err != nil {
 		panic(err)
 	}
 	return string(out)
 }
 
-// partners picks the ends worth asking about when a service changes: every end that it names, that names it or that
-// shares its record, and one of each kind of all the others. standsFor says which end answers for each one left out.
-func (s sweep) partners(ends []core.ConnectionEnd) (partners map[string][]int, standsFor map[string]map[int]int) {
+// kind describes an end to a service that neither names it nor is named by it: all that is left is what it takes,
+// whether it runs code, its rules about kinds of service, its complete lists and its surveys.
+func kind(s core.CatalogueService, settings map[string]string) string {
+	r := *bones(s).Record
+	r.ID = ""
+	if len(settings) > 0 {
+		r.Settings = nil // every one of them is stated
+	}
+	r.Connections, r.NotSupported, r.ClosedLists = about("", r)
+	return asText(s.Provider, s.Role, settings, r)
+}
+
+// facts splits the bones of a service by the other service that they are about. Under "" is what matters to everybody.
+func facts(s core.CatalogueService) map[string]string {
+	if s.Record == nil {
+		return map[string]string{"": ""}
+	}
+	r := *s.Record
+	out := map[string]string{}
+	for _, ref := range refs(&r) {
+		out[ref.ID] = ""
+	}
+	for id := range out {
+		connections, refused, lists := about(id, r)
+		out[id] = asText(connections, refused, lists)
+	}
+	r.Connections, r.NotSupported, r.ClosedLists = about("", r)
+	s.Record = &r
+	out[""] = asText(s)
+	return out
+}
+
+// crowd knows which ends are worth asking about when a service changes.
+type crowd struct {
+	ends  []core.ConnectionEnd
+	kinds []string // of every end
+	// By service: every end that it names, that names it or that shares its record, and one of each kind of the rest.
+	related, others map[string][]int
+	standsFor       map[string]map[int]int // which end answers for each one left out
+}
+
+func (s sweep) crowd(ends []core.ConnectionEnd) crowd {
 	services := map[string]core.CatalogueService{}
 	named := map[string]map[string]bool{}
 	for _, service := range s.data.Services {
@@ -251,27 +367,122 @@ func (s sweep) partners(ends []core.ConnectionEnd) (partners map[string][]int, s
 			}
 		}
 	}
-	kinds := make([]string, len(ends))
-	for i, end := range ends {
-		kinds[i] = kind(services[end.ServiceID], end.Settings)
+	c := crowd{ends: ends, related: map[string][]int{}, others: map[string][]int{}, standsFor: map[string]map[int]int{}}
+	for _, end := range ends {
+		c.kinds = append(c.kinds, kind(services[end.ServiceID], end.Settings))
 	}
-	partners, standsFor = map[string][]int{}, map[string]map[int]int{}
 	for id := range named {
-		standsFor[id] = map[int]int{}
+		c.standsFor[id] = map[int]int{}
 		first := map[string]int{}
 		for i, end := range ends {
-			related := named[id][end.ServiceID] || named[end.ServiceID][id] || services[id].Record.ID == services[end.ServiceID].Record.ID
-			if one, ok := first[kinds[i]]; ok && !related {
-				standsFor[id][i] = one
-				continue
+			if named[id][end.ServiceID] || named[end.ServiceID][id] || services[id].Record.ID == services[end.ServiceID].Record.ID {
+				c.related[id] = append(c.related[id], i)
+			} else if one, ok := first[c.kinds[i]]; ok {
+				c.standsFor[id][i] = one
+			} else {
+				first[c.kinds[i]] = i
+				c.others[id] = append(c.others[id], i)
 			}
-			if !related {
-				first[kinds[i]] = i
-			}
-			partners[id] = append(partners[id], i)
 		}
 	}
-	return partners, standsFor
+	return c
+}
+
+// changed says what is no longer the same about a service: something that matters to everybody, or only to some.
+type changed struct {
+	everybody bool
+	services  map[string]bool
+}
+
+// standing is what there was before a change, by service.
+type standing struct {
+	bones map[string]core.CatalogueService
+	facts map[string]map[string]string
+}
+
+func (s sweep) standing() standing {
+	out := standing{map[string]core.CatalogueService{}, map[string]map[string]string{}}
+	for _, service := range s.data.Services {
+		out.bones[service.ID], out.facts[service.ID] = bones(service), facts(bones(service))
+	}
+	return out
+}
+
+// changes compares the services with what they were before.
+func (before standing) changes(after []core.CatalogueService) map[string]changed {
+	out := map[string]changed{}
+	for id := range before.facts {
+		out[id] = changed{everybody: true} // it is gone, unless it turns up below
+	}
+	for _, service := range after {
+		c := changed{services: map[string]bool{}}
+		for _, u := range service.Unconfirmed {
+			c.services[u.To] = true
+		}
+		service.Unconfirmed = nil
+		if service = bones(service); !reflect.DeepEqual(service, before.bones[service.ID]) {
+			was, is := before.facts[service.ID], facts(service)
+			c.everybody = was[""] != is[""]
+			for id := range was {
+				c.services[id] = c.services[id] || was[id] != is[id]
+			}
+			for id := range is {
+				c.services[id] = c.services[id] || was[id] != is[id]
+			}
+		} else if len(c.services) == 0 {
+			delete(out, service.ID)
+			continue
+		}
+		out[service.ID] = c
+	}
+	return out
+}
+
+var anyIndex = regexp.MustCompile(`\[\d+\]`)
+
+// proofs picks the places where a sweep also does everything that its shortcuts leave out, and has to find nothing
+// there: at least ten of each part of the format, or all if there are fewer.
+func proofs(places []place) []bool {
+	total, seen := map[string]int{}, map[string]int{}
+	part := func(p place) string { return anyIndex.ReplaceAllString(p.what, "[]") }
+	for _, p := range places {
+		total[part(p)]++
+	}
+	out := make([]bool, len(places))
+	for i, p := range places {
+		out[i] = seen[part(p)]%max(1, total[part(p)]/10) == 0
+		seen[part(p)]++
+	}
+	return out
+}
+
+// pairs asks about the pairs of ends that a change concerns, in both directions. With proof it also asks about pairs
+// that it does not, which must all have the same answer as before.
+func (c crowd) pairs(changes map[string]changed, proof bool, ask func(a, b int, concerned bool) bool) {
+	for a, end := range c.ends {
+		change, ok := changes[end.ServiceID]
+		if !ok {
+			continue
+		}
+		worthAsking := make([]bool, len(c.ends))
+		for _, b := range slices.Concat(c.related[end.ServiceID], c.others[end.ServiceID]) {
+			worthAsking[b] = true
+		}
+		for b, other := range c.ends {
+			back, both := changes[other.ServiceID]
+			if both && b < a {
+				continue // already asked from the other side
+			}
+			asked := both || worthAsking[b]
+			concerned := change.services[other.ServiceID] || back.services[end.ServiceID] || asked && (change.everybody || back.everybody)
+			if !concerned && !(asked && proof) {
+				continue
+			}
+			if !ask(a, b, concerned) || a != b && !ask(b, a, concerned) {
+				return
+			}
+		}
+	}
 }
 
 // everyUse is every way an arrow that can carry traffic can be drawn, and what a resource that is a connection can state.
@@ -288,20 +499,25 @@ func everyUse() []core.ConnectionQuestion {
 	return out
 }
 
-// bones is what a verdict can depend on: a service without its citations and its wording.
+// bones is what a verdict can depend on: a service without its citations, its wording and its addresses.
 func bones(s core.CatalogueService) core.CatalogueService {
 	if s.Record == nil {
 		return s
 	}
 	r := *s.Record
-	r.RunsCustomerCode = core.CitedAnswer{Yes: r.RunsCustomerCode.Yes}
+	r.RunsCustomerCode = core.CitedAnswer{Yes: r.RunsCustomerCode.Yes, OnlyInJobs: r.RunsCustomerCode.OnlyInJobs}
+	r.Address, r.CallsFrom, r.MayAccept = nil, nil, nil // only a trace asks about these
 	r.Accepts = slices.Clone(r.Accepts)
 	for i := range r.Accepts {
-		r.Accepts[i].Conditions, r.Accepts[i].Evidence, r.Accepts[i].Port = nil, nil, nil
+		a := &r.Accepts[i]
+		a.Conditions, a.Evidence, a.Port = nil, nil, nil
+		if a.NamedCallersOnly != "" {
+			a.NamedCallersOnly = "a reason"
+		}
 	}
 	r.Connections = slices.Clone(r.Connections)
 	for i := range r.Connections {
-		r.Connections[i].Conditions, r.Connections[i].Evidence = nil, nil
+		r.Connections[i].Conditions, r.Connections[i].OnlyFor, r.Connections[i].Evidence = nil, nil, nil
 	}
 	r.NotSupported = slices.Clone(r.NotSupported)
 	for i := range r.NotSupported {
@@ -350,35 +566,36 @@ func TestServices_AGapNeverMakesAnAnswerBolder(t *testing.T) {
 		answers := func(from, to int) []core.ConnectionVerdict { return was[from][to*len(uses) : (to+1)*len(uses)] }
 
 		// One end may answer for another only if the two really do get the same answers.
-		partners, standsFor := s.partners(ends)
+		crowd := s.crowd(ends)
 		for a := range ends {
-			for b, one := range standsFor[ends[a].ServiceID] {
+			for b, one := range crowd.standsFor[ends[a].ServiceID] {
 				if !slices.Equal(answers(a, b), answers(a, one)) || !slices.Equal(answers(b, a), answers(one, a)) {
 					t.Fatalf("%s: %v does not stand for %v next to %v", cloud, ends[one], ends[b], ends[a])
 				}
 			}
 		}
 
-		before := map[string]core.CatalogueService{}
-		for _, service := range s.data.Services {
-			before[service.ID] = bones(service)
-		}
+		before := s.standing()
 		places := s.places()
-		var loaded, asked atomic.Int64
+		proof := proofs(places)
+		var loaded, asked, unchanged atomic.Int64
 		inParallel(len(places), func(i int) {
-			data, err := s.with(places[i], drop)
+			data, err := s.quickly(places[i], drop)
+			if proof[i] {
+				if err := s.sameAsWith(places[i], drop, data, err); err != nil {
+					t.Errorf("%s without %s: %v", places[i].file, places[i].what, err)
+				}
+			}
 			if err != nil {
 				return
 			}
 			loaded.Add(1)
-			cat := core.NewServiceCatalogue(data.Services)
-			changed := map[string]bool{}
-			for _, id := range full.IDs() {
-				if after, ok := cat.Service(id); !ok || !reflect.DeepEqual(bones(after), before[id]) {
-					changed[id] = true
-				}
+			changes := before.changes(data.Services)
+			if len(changes) == 0 {
+				return
 			}
-			check := func(from, to int) bool {
+			cat := core.NewServiceCatalogue(data.Services)
+			crowd.pairs(changes, proof[i], func(from, to int, concerned bool) bool {
 				for use := range uses {
 					asked.Add(1)
 					q, got := ask(cat, from, to, use)
@@ -387,21 +604,18 @@ func TestServices_AGapNeverMakesAnAnswerBolder(t *testing.T) {
 						t.Errorf("%s without %s: %+v was %s and became %s: %s", places[i].file, places[i].what, q, before, got.Verdict, got.Reason)
 						return false
 					}
-				}
-				return true
-			}
-			for a := range ends {
-				if !changed[ends[a].ServiceID] {
-					continue
-				}
-				for _, b := range partners[ends[a].ServiceID] {
-					if !check(a, b) || !check(b, a) {
-						return
+					if concerned {
+						continue
+					}
+					if unchanged.Add(1); got.Verdict != before {
+						t.Errorf("%s without %s: %+v was %s and became %s, and the sweep would not have asked", places[i].file, places[i].what, q, before, got.Verdict)
+						return false
 					}
 				}
-			}
+				return true
+			})
 		})
-		t.Logf("%s: %d deletions, %d still loaded, %d questions", cloud, len(places), loaded.Load(), asked.Load())
+		t.Logf("%s: %d deletions, %d still loaded, %d questions, %d of them only to see that nothing changed", cloud, len(places), loaded.Load(), asked.Load(), unchanged.Load())
 		if cloud == "aws" && (len(places) < 3000 || loaded.Load() < 100 || asked.Load() < 10000) ||
 			cloud == "azure" && (len(places) < 1000 || loaded.Load() < 100 || asked.Load() < 10000) {
 			t.Errorf("the sweep is not reaching the data")

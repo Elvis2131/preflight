@@ -1,5 +1,5 @@
 import type { NodeType, EdgeType } from "./goldenVocabulary";
-import type { SubnetFact } from "./api";
+import type { ServiceAvailability, SubnetFact } from "./api";
 import type { ArrowMark } from "./connectionAnswers";
 import type { AppLink, AppBuild, WireAppLink } from "./appLink";
 
@@ -155,6 +155,8 @@ export interface CanvasNodeData extends Record<string, unknown> {
   servicePosition?: { x: number; y: number };
   infrastructurePosition?: { x: number; y: number };
   configurationSummary?: string[];
+  // What AWS says about a service that is ending, from the catalogue and attached at render time. Never serialized.
+  availability?: ServiceAvailability;
   canResizeContainer?: boolean;
   securityGroupRules?: CanvasSecurityGroupRule[];
   availabilityZone?: string;

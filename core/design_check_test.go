@@ -315,7 +315,7 @@ func TestCheckDesign_APortIsAskedForOnlyWhenItWouldSettleTheAnswer(t *testing.T)
 		{"no default is documented", base("site"), true, "no default port is documented for x", ""},
 		{"the rules let in one port, so the port decides", base("db").only("x", 5002), true, "Which port?", ""},
 		{"nobody knows where one end runs", loose(base("db"), "x"), false, "x", "port"},
-		{"nobody knows what lets the traffic in", bare(base("db"), "x"), false, "no security group is attached to x", "port"},
+		{"nobody knows what lets the traffic in", bare(base("db"), "x"), false, "the design shows no security group with rules for x", "port"},
 		{"whether the caller is let in is not known on any port", halfOpen(base("db"), "x"), false, "only part of", "port"},
 		{"nobody knows whether the two connect", base("nobody_reviewed_this"), false, "Stating one would not settle whether this works", "Which port?"},
 	}
@@ -364,7 +364,8 @@ func callingCatalogue() ServiceCatalogue {
 				{Mechanism: "collect", Summary: "Code collects messages.", To: toCode, Purposes: []string{useEvent}, Opener: OpenerTarget, Sender: SenderCustomerCode, Evidence: cite("collect messages")},
 				{Mechanism: "push", Summary: "The queue calls code.", To: toCode, Purposes: []string{useRequest}, Opener: OpenerSource, Sender: SenderService, Evidence: cite("push messages")}}}},
 		{ID: "names", Name: "Names", Provider: "cloud", Record: &ServiceRecord{ID: "names", Connections: []DocumentedConnection{
-			{Mechanism: "answer", Summary: "The name service answers with the address.", To: toCode, Purposes: []string{useRequest}, Opener: OpenerServiceSide, Sender: SenderService, Evidence: cite("answers a lookup")}}}},
+			{Mechanism: "answer", Summary: "The name service answers with the address.", To: toCode, Purposes: []string{useRequest}, Opener: OpenerServiceSide, OnlyLookup: true, Sender: SenderService, Evidence: cite("answers a lookup")},
+			{Mechanism: "sign", Summary: "The name service signs its answers with your queue.", To: []ServiceRef{{ID: "queue"}}, Purposes: []string{useRequest}, Opener: OpenerServiceSide, Sender: SenderService, Evidence: cite("signs its answers")}}}},
 	})
 }
 
@@ -664,6 +665,30 @@ func TestCheckDesign_APathThroughAName(t *testing.T) {
 	}
 }
 
+// "Only looked up" must not hide a warning that the findings of the same design give about the arrow.
+func TestCheckDesign_AWarningAboutAnArrowIntoANameIsNotHidden(t *testing.T) {
+	names := CatalogueService{ID: "names", Name: "Names", Provider: "cloud", Record: &ServiceRecord{ID: "names"}}
+	feed := CatalogueService{ID: "feed", Name: "Feed", Provider: "cloud", Record: &ServiceRecord{ID: "feed",
+		NotSupported: []UnsupportedConnection{{Statement: "Feed cannot send to names.", To: []ServiceRef{{ID: "names"}}, CoversUnstated: true, Evidence: cite("not to names")}}}}
+	cat := NewServiceCatalogue([]CatalogueService{names, feed})
+	d := newDrawing().part("feed", "feed").record("name").arrow("feed>name")
+	d.ir.Nodes[len(d.ir.Nodes)-1].Service = &NodeService{ID: "names", Provenance: NewProvenance(KindStated, DrawnDesignSource)}
+	got := CheckDesign(d.ir, cat, Workload{})
+	if len(got.Connections) != 1 || got.Connections[0].Status != HopNotSupported || got.Status != DesignProblemsFound || len(got.NotCheckedAsTraffic) != 0 {
+		t.Errorf("connections %+v, not checked %+v, overall %s", got.Connections, got.NotCheckedAsTraffic, got.Status)
+	}
+}
+
+// A firewall is no end of traffic, but an arrow drawn as traffic is never left out without a word.
+func TestCheckDesign_EveryTrafficArrowIsInOneOfTheLists(t *testing.T) {
+	d := newDrawing().record("name")
+	d.node("wall", NodeTypeNetworkBoundary, nil)
+	got := d.arrow("wall>name").check()
+	if len(got.Connections)+len(got.NotCheckedAsTraffic) != 1 || got.Status == DesignAllWork {
+		t.Errorf("connections %+v, not checked %+v, overall %s", got.Connections, got.NotCheckedAsTraffic, got.Status)
+	}
+}
+
 // A journey may end at a name. It "flows", because a lookup sends nothing through the network, and that must not read as
 // checked traffic.
 func TestCheckDesign_AJourneyThatEndsAtANameIsNoCheckedTraffic(t *testing.T) {
@@ -737,8 +762,12 @@ func TestCheckDesign_WhoLooksANameUp(t *testing.T) {
 		if len(c.got.Paths) != 1 || c.got.Paths[0].Status != c.path || !strings.Contains(c.got.Paths[0].Reason, c.says) || c.got.Status != c.design {
 			t.Errorf("%s: %+v, overall %s, want the path %s and overall %s", c.name, c.got.Paths, c.got.Status, c.path, c.design)
 		}
-		if n := c.got.between(t, "name", "front"); n.Status != HopWorks {
-			t.Errorf("%s: the lookup itself is documented, and got %s: %s", c.name, n.Status, n.Reason)
+		// The name sends nothing itself, so its arrow is no connection that works.
+		if u := c.got.NotCheckedAsTraffic; len(u) != 1 || u[0].From != "name" || u[0].To != "front" || !strings.Contains(u[0].Reason, "the name leads to front") || strings.Contains(u[0].Reason, "deliver") {
+			t.Errorf("%s: not checked as traffic: %+v, want what the name leads to", c.name, u)
+		}
+		if len(c.got.Connections) != 1 || c.got.Connections[0].From != "front" || len(c.got.Unconnected) != 0 {
+			t.Errorf("%s: connections %+v, not connected %v, want only what front sends", c.name, c.got.Connections, c.got.Unconnected)
 		}
 	}
 
@@ -753,6 +782,101 @@ func TestCheckDesign_WhoLooksANameUp(t *testing.T) {
 	got := check(many)
 	if len(got.Paths) != maxDesignPaths || got.Counts.Works != len(got.Connections) || got.Status != DesignNotAllChecked {
 		t.Errorf("the path from the name is not listed: %d paths, %+v, overall %s", len(got.Paths), got.Counts, got.Status)
+	}
+}
+
+// The provider does not carry traffic from a name to what it leads to: whoever looks it up connects there. So a trace or a
+// journey that stops there has checked nothing, and one that goes on is about what comes after.
+func TestANameSendsNothingToWhatItLeadsTo(t *testing.T) {
+	cat := callingCatalogue()
+	d := newDrawing().part("front", "code").part("jobs", "queue").public("front").record("name").arrow("name>front", "front>jobs")
+	for i := range d.ir.Nodes {
+		if n := &d.ir.Nodes[i]; n.ID == "name" {
+			n.Service = &NodeService{ID: "names", Provenance: n.Provenance}
+		}
+	}
+	says := func(what, reason string) {
+		t.Helper()
+		if !strings.Contains(reason, "the name leads to front") || strings.Contains(reason, "deliver") || strings.Contains(reason, "reaches its destination") {
+			t.Errorf("%s says %q, want where the name leads", what, reason)
+		}
+	}
+	for _, protocol := range []string{"tcp", "udp"} {
+		tr := BuildTrace(d.ir, cat, "name", "front", "", protocol, 443)
+		if tr.Allowed || tr.Network != NetworkCouldNotCheck || tr.NetworkStep != stepNameLookup || tr.Connection.Verdict != ConnectionPossible {
+			t.Errorf("a trace over %s: %+v, want no traffic checked", protocol, tr)
+		}
+		says("a trace", tr.Concise)
+		says("its network answer", tr.NetworkReason)
+	}
+	ends := ComputeJourneyFlow(d.ir, cat, journeyOver("j", "tcp", 443, "name", "front"), nil)
+	if ends.Flows || !ends.NotAssessable || ends.BlockedAt != "front" {
+		t.Errorf("a journey that ends there: %+v, want could not check", ends)
+	}
+	says("a journey that ends there", ends.BlockedReason)
+
+	on := journeyOver("j", "tcp", 443, "name", "front", "jobs")
+	flow := ComputeJourneyFlow(d.ir, cat, on, nil)
+	if !flow.Flows || len(flow.Hops) != 2 || !flow.Hops[0].Allowed || flow.Hops[0].NotAssessable || flow.Hops[0].Step != "" || flow.Hops[0].Network != NetworkNotReached {
+		t.Fatalf("a journey that goes on: %+v, want it to flow, and nothing checked on the first step", flow)
+	}
+	says("its first step", flow.Hops[0].Reason)
+	says("the network answer of its first step", flow.Hops[0].NetworkReason)
+	if lost := ComputeJourneyFlow(d.ir, cat, on, map[string]bool{"front": true}); lost.Flows || lost.BlockedAt != "front" {
+		t.Errorf("without what the name leads to: %+v", lost)
+	}
+	if port := PortForConnection(d.ir, cat, "name", "front", nil); port.Needed || strings.Contains(port.WhyNot, "deliver") || !strings.Contains(port.WhyNot, "name leads to front") {
+		t.Errorf("its port: %+v", port)
+	}
+}
+
+// The record says which connection only tells a caller where to go. What else the provider does for a name is a delivery like
+// any other, and a service that answers lookups does so whether or not its component is marked as a name.
+func TestOnlyALookupIsTreatedAsOne(t *testing.T) {
+	cat := callingCatalogue()
+	signs := newDrawing().part("jobs", "queue").record("name").arrow("name>jobs")
+	for i := range signs.ir.Nodes {
+		if n := &signs.ir.Nodes[i]; n.ID == "name" {
+			n.Service = &NodeService{ID: "names", Provenance: n.Provenance}
+		}
+	}
+	if tr := BuildTrace(signs.ir, cat, "name", "jobs", "", "tcp", 443); !tr.Allowed || tr.NetworkStep != stepDelivery || strings.Contains(tr.Concise, "leads to") {
+		t.Errorf("the name service signs with the queue, and the name does not lead there: %+v", tr)
+	}
+	if c := CheckDesign(signs.ir, cat, Workload{}).between(t, "name", "jobs"); c.Status != HopWorks {
+		t.Errorf("signing: %s: %s", c.Status, c.Reason)
+	}
+
+	d := newDrawing().part("front", "code").part("jobs", "queue").part("zone", "names").public("front").arrow("zone>front", "front>jobs")
+	if tr := BuildTrace(d.ir, cat, "zone", "front", "", "tcp", 443); tr.Allowed || tr.NetworkStep != stepNameLookup || !strings.Contains(tr.Concise, "the name leads to front") {
+		t.Errorf("the zone only says where the name leads: %+v", tr)
+	}
+	d.edge(EdgeTypeDependsOn, "zone", "front", "") // says nothing that the other arrow does not
+	in := journeyOver("in", "tcp", 443, JourneyInternetSentinel, "front")
+	for _, c := range []struct {
+		name     string
+		journeys []DeclaredJourney
+		path     HopStatus
+		design   DesignStatus
+	}{
+		{"nobody says who looks the name up", nil, HopNetworkNotChecked, DesignNotAllChecked},
+		{"a journey comes in from there", []DeclaredJourney{in}, HopWorks, DesignAllWork},
+	} {
+		got := CheckDesign(d.ir, cat, Workload{Journeys: c.journeys})
+		if u := got.NotCheckedAsTraffic; len(u) != 1 || u[0].Type != EdgeTypeRoutesTo || !strings.Contains(u[0].Reason, "the name leads to front") {
+			t.Errorf("%s: not checked as traffic: %+v, want only where the zone leads", c.name, u)
+		}
+		if len(got.Paths) != 1 || got.Paths[0].Status != c.path || got.Status != c.design {
+			t.Errorf("%s: %+v, overall %s, want the path %s and overall %s", c.name, got.Paths, got.Status, c.path, c.design)
+		}
+	}
+
+	// Somebody the design does show looks the name up: the request goes from there to what the name leads to.
+	d.part("app", "code").arrow("app>zone").shut("front")
+	for _, p := range CheckDesign(d.ir, cat, Workload{Journeys: []DeclaredJourney{journeyOver("call", "tcp", 443, "app", "front")}}).Paths {
+		if p.Nodes[0] == "app" && (!p.Status.refused() || p.StoppedAt != "front") {
+			t.Errorf("front lets nobody in, and app goes there: %+v", p)
+		}
 	}
 }
 

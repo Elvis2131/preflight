@@ -1,0 +1,153 @@
+# AWS CodePipeline runs the steps of a release: it fetches the source, builds, tests and deploys. No survey, because a
+# pipeline can run commands of the customer. Images from ECR are in the record of ECR.
+id: aws_service:codepipeline
+
+runs_customer_code:
+  answer: jobs
+  conditions:
+    - Only a pipeline with a Commands action runs code of yours, and only while that step runs.
+    - The role of the pipeline must allow the call when the other end is an AWS service.
+  sources:
+    - url: https://docs.aws.amazon.com/codepipeline/latest/userguide/action-reference-Commands.html
+      quote: The Commands action allows you to run shell commands in a virtual compute instance.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/codepipeline/latest/userguide/action-reference-Commands.html
+      quote: For this action, CodePipeline will assume the pipeline service role and use that role to allow access to resources at runtime.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - This starts a pipeline or reports the result of a step. The caller needs permission for that.
+    sources:
+      - url: https://docs.aws.amazon.com/codepipeline/latest/APIReference/API_StartPipelineExecution.html
+        quote: Specifically, it begins processing the latest commit to the source location specified as part of the pipeline.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/codepipeline/latest/userguide/monitoring-cloudtrail-logs.html
+        quote: The calls captured include calls from the CodePipeline console and code calls to the CodePipeline API operations.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: source_bucket
+    summary: A pipeline takes its source from a bucket and starts when the file changes.
+    from: [aws_s3_bucket]
+    purpose: [request, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the bucket as the source action. Its versioning must be on.
+    sources:
+      - url: https://docs.aws.amazon.com/codepipeline/latest/userguide/integrations-action-type.html
+        quote: You can configure CodePipeline to use a versioned Amazon S3 bucket as the source action for your code.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/codepipeline/latest/userguide/integrations-action-type.html
+        quote: CodePipeline uses Amazon EventBridge (previously Amazon CloudWatch Events) to detect changes in your Amazon S3 source bucket.
+        checked: 2026-12-25
+
+  - mechanism: files_to_bucket
+    summary: A pipeline writes the files its steps share, and files it deploys, to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The role of the pipeline must be allowed to write to the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/codepipeline/latest/userguide/welcome-introducing-artifacts.html
+        quote: Actions use input and output artifacts that are stored in the Amazon S3 artifact bucket you chose when you created the pipeline.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/codepipeline/latest/userguide/action-reference-S3Deploy.html
+        quote: You use an Amazon S3 deploy action to deploy files to an Amazon S3 bucket for static website hosting or archive.
+        checked: 2026-12-25
+
+  - mechanism: pipeline_calls
+    summary: A step of the pipeline calls a function or starts a workflow.
+    to:
+      - {service: aws_lambda_function, when: any}
+      - aws_sfn_state_machine
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Add the action for this to the pipeline. Its role must allow the call.
+    conditions_for:
+      - ends: [aws_lambda_function]
+        conditions:
+          - The function must tell the pipeline whether it succeeded.
+    sources:
+      - url: https://docs.aws.amazon.com/codepipeline/latest/userguide/actions-invoke-lambda-function.html
+        quote: Returning success or failure results to CodePipeline
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/codepipeline/latest/userguide/actions-invoke-lambda-function.html
+        quote: You can create Lambda functions and add them as actions in your pipelines.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/codepipeline/latest/userguide/action-reference-StepFunctions.html
+        quote: Starts an AWS Step Functions state machine execution from your pipeline.
+        checked: 2026-12-25
+
+  - mechanism: pipeline_builds_and_deploys
+    summary: A step of the pipeline builds, tests or deploys with the other service.
+    to:
+      - aws_service:codebuild
+      - aws_service:codedeploy
+      - aws_service:cloudformation
+      - aws_service:device-farm
+      - aws_ecs_service
+      - aws_instance
+      - aws_elastic_beanstalk_environment
+    purpose: [request, administration]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Add the action for this to the pipeline. Its role must allow it.
+    sources:
+      - url: https://docs.aws.amazon.com/codepipeline/latest/userguide/action-reference-CodeBuild.html
+        quote: When you run a CodeBuild build or test action, commands specified in the buildspec are run inside of a CodeBuild container.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/codepipeline/latest/userguide/action-reference-CodeDeploy.html
+        quote: You use an AWS CodeDeploy action to deploy application code to your deployment fleet.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/codepipeline/latest/userguide/action-reference-CloudFormation.html
+        quote: Executes an operation on an CloudFormation stack.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/devicefarm/latest/developerguide/codepipeline.html
+        quote: You can use AWS CodePipeline to incorporate mobile app tests configured in Device Farm into an AWS-managed automated release pipeline.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/codepipeline/latest/userguide/action-reference-ECS.html
+        quote: You can use an Amazon ECS action to deploy an Amazon ECS service and task set.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/codepipeline/latest/userguide/action-reference-EC2Deploy.html
+        quote: You use an Amazon EC2 EC2 action to deploy application code to your deployment fleet.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/codepipeline/latest/userguide/action-reference-Beanstalk.html
+        quote: You use an Elastic Beanstalk action to deploy application code to your deployment environment.
+        checked: 2026-12-25
+
+  - mechanism: approval_notice
+    summary: A pipeline tells an SNS topic that a step waits for somebody's approval.
+    to: [aws_sns_topic]
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are notices about the release. Add an approval step with the topic, and let the role of the pipeline publish to it.
+    sources:
+      - url: https://docs.aws.amazon.com/codepipeline/latest/userguide/approvals.html
+        quote: You can configure an approval action to publish a message to an Amazon Simple Notification Service topic when the pipeline stops at the action.
+        checked: 2026-12-25
+
+  - mechanism: pipeline_events
+    summary: CodePipeline sends events about its pipelines to EventBridge.
+    to: [aws_cloudwatch_event_bus]
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about releases, not events of your application. The default event bus gets them.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-codepipeline.html
+        quote: CodePipeline sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25

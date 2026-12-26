@@ -1,0 +1,88 @@
+# AWS Network Security Manager: puts the same firewall rules on many resources and accounts. It is replacing AWS Firewall
+# Manager. It carries no traffic itself.
+id: aws_service:network-security-manager
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/network-security-manager/latest/devguide/what-is.html
+      quote: With AWS Network Security Manager, you can centrally define and deploy network security protections
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/network-security-manager/latest/devguide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for AWS Network Security Manager as management events.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: web_acl_deployed
+    summary: Network Security Manager puts a web ACL with your rules on each resource you choose.
+    to: [aws_wafv2_web_acl]
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Publish a deployment with a policy and a scope.
+    sources:
+      - url: https://docs.aws.amazon.com/network-security-manager/latest/devguide/managing-waf.html
+        quote: With AWS Network Security Manager, you centrally configure and deploy AWS WAF web access control lists (web ACLs) across accounts and resources in your organization.
+        checked: 2026-12-25
+
+  - mechanism: shield_deployed
+    summary: Network Security Manager adds Shield Advanced to each resource you choose.
+    to: [aws_shield_protection]
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Publish a deployment with a policy and a scope. This subscribes the account to Shield Advanced.
+    sources:
+      - url: https://docs.aws.amazon.com/network-security-manager/latest/devguide/managing-shield.html
+        quote: With AWS Network Security Manager, you centrally configure and deploy AWS Shield Advanced protections across accounts and resources in your organization.
+        checked: 2026-12-25
+
+  - mechanism: internet_firewall
+    summary: Network Security Manager creates a firewall for the internet gateway of each VPC you choose.
+    to:
+      - aws_vpc
+      - aws_internet_gateway
+    covers_ends_because: The sentence is about the internet gateways of a VPC.
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - This is a public preview.
+    sources:
+      - url: https://docs.aws.amazon.com/network-security-manager/latest/devguide/managing-internet-gateway-firewall.html
+        quote: Automated internet firewall protects all internet traffic that enters or leaves your VPCs through their internet gateways.
+        checked: 2026-12-25
+
+  - mechanism: organization_accounts
+    summary: Network Security Manager covers the accounts of your organization.
+    to: [aws_service:organizations]
+    from: [aws_service:organizations]
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an administrator account for it. A single account can use it without an organization.
+    sources:
+      - url: https://docs.aws.amazon.com/network-security-manager/latest/devguide/setting-up.html
+        quote: Use AWS Network Security Manager with AWS Organizations to protect resources across multiple accounts.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to Network Security Manager.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/network-security-manager/latest/devguide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for AWS Network Security Manager as management events.
+        checked: 2026-12-25

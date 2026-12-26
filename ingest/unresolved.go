@@ -182,15 +182,15 @@ func (s *unresolvedStamper) stampAssociation(r ParsedResource, edge providers.Ed
 	s.addAll(func(n core.Node) bool { return n.RawAttributes["network_role"] == edge.AffectsRole }, edge.Affects, problem)
 }
 
-var sgRuleValueFields = []string{"protocol", "from_port", "to_port", "cidr_blocks"}
+var sgRuleValueFields = []string{sgAttrProtocol, sgAttrIPProtocol, sgAttrFromPort, sgAttrToPort, sgAttrCIDRBlocks, sgAttrCIDRIPv4, sgAttrSelf}
 
 // sgRuleUnmodelledFields name rule sources the engine does not model; a rule using one is not silently
 // reduced to "matches nothing".
-var sgRuleUnmodelledFields = []string{"ipv6_cidr_blocks", "prefix_list_ids", "self"}
+var sgRuleUnmodelledFields = []string{"ipv6_cidr_blocks", "cidr_ipv6", "prefix_list_ids", "prefix_list_id"}
 
 // sgRuleProblems lists why one security-group rule (an inline block or a standalone resource) cannot be
-// read in full. info maps the rule's attribute names to what ingest knows.
-func (s *unresolvedStamper) sgRuleProblems(info map[string]AttrInfo) []string {
+// read in full. info maps the rule's attribute names to what ingest knows, and attrs to their constant values.
+func (s *unresolvedStamper) sgRuleProblems(attrs map[string]any, info map[string]AttrInfo) []string {
 	var out []string
 	for _, f := range sgRuleValueFields {
 		if i, ok := info[f]; ok && i.Shape != ShapeLiteral {
@@ -198,18 +198,36 @@ func (s *unresolvedStamper) sgRuleProblems(info map[string]AttrInfo) []string {
 		}
 	}
 	for _, f := range sgRuleUnmodelledFields {
-		if _, ok := info[f]; ok {
+		if i, ok := info[f]; ok && !(i.Shape == ShapeLiteral && saysNothing(attrs[f])) {
 			out = append(out, f+": this rule source is not modelled")
 		}
 	}
-	for _, f := range []string{"security_groups", "source_security_group_id"} {
-		if i, ok := info[f]; ok {
+	for _, f := range []string{sgAttrSourceSGs, sgAttrSourceSG1, sgAttrReferencedSG} {
+		if i, ok := info[f]; ok && !(i.Shape == ShapeLiteral && saysNothing(attrs[f])) {
 			if p := s.relationshipProblem(i); p != "" {
 				out = append(out, f+": "+p)
 			}
 		}
 	}
 	return out
+}
+
+// rulesAsList says that a resource states its rules as a list value ("ingress = [...]") and not as blocks. Terraform takes
+// both, and only blocks are read.
+func rulesAsList(r ParsedResource, direction string) string {
+	info, ok := r.AttrInfo[direction]
+	if !ok || info.Shape == ShapeLiteral && saysNothing(r.Attributes[direction]) {
+		return ""
+	}
+	return direction + ": its rules are written as a list, which is not read"
+}
+
+// repeatedRule says why a rule resource may stand for no rule, or for several.
+func repeatedRule(r ParsedResource) []string {
+	if r.HasCount || r.HasForEach {
+		return []string{"it uses count or for_each, so which rules the design creates is not known"}
+	}
+	return nil
 }
 
 func (s *unresolvedStamper) stampSecurityGroupRules(parsed []ParsedResource) {
@@ -220,26 +238,30 @@ func (s *unresolvedStamper) stampSecurityGroupRules(parsed []ParsedResource) {
 		}
 	}
 	for _, r := range parsed {
-		switch r.Type {
-		case "aws_security_group":
+		direction, isRule := sgRuleResources[r.Type]
+		switch {
+		case r.Type == "aws_security_group":
 			if r.HasDynamicBlock {
 				s.add(r.Key(), core.AffectsSGRules, "a dynamic block generates rules ingest cannot expand")
 			}
 			for _, dir := range []string{"ingress", "egress"} {
+				if p := rulesAsList(r, dir); p != "" {
+					s.add(r.Key(), core.AffectsSGRules, p)
+				}
 				for i, nb := range r.NestedBlocks[dir] {
-					for _, p := range s.sgRuleProblems(nb.Info) {
+					for _, p := range s.sgRuleProblems(nb.Attributes, nb.Info) {
 						s.add(r.Key(), core.AffectsSGRules, fmt.Sprintf("%s[%d].%s", dir, i, p))
 					}
 				}
 			}
-		case "aws_security_group_rule":
+		case isRule:
 			owner := r.AttrInfo["security_group_id"]
 			ownerProblem := s.relationshipProblem(owner)
-			var problems []string
-			if t, ok := r.AttrInfo["type"]; !ok || t.Shape != ShapeLiteral {
+			problems := repeatedRule(r)
+			if t, ok := r.AttrInfo["type"]; direction == "" && (!ok || t.Shape != ShapeLiteral) {
 				problems = append(problems, "type: the rule direction is not a static value")
 			}
-			problems = append(problems, s.sgRuleProblems(r.AttrInfo)...)
+			problems = append(problems, s.sgRuleProblems(r.Attributes, r.AttrInfo)...)
 			switch {
 			case ownerProblem != "" || len(owner.Refs) != 1:
 				// The rule cannot be attached to any group, so it could belong to any of them.
@@ -288,6 +310,9 @@ func (s *unresolvedStamper) stampNACLs(parsed []ParsedResource) {
 				s.add(r.Key(), core.AffectsNACL, "a dynamic block generates rules ingest cannot expand")
 			}
 			for _, dir := range []string{"ingress", "egress"} {
+				if p := rulesAsList(r, dir); p != "" {
+					s.add(r.Key(), core.AffectsNACL, p)
+				}
 				for i, nb := range r.NestedBlocks[dir] {
 					for _, p := range naclRuleProblems(nb.Info, naclAttrInlineRuleNo, naclAttrInlineAction) {
 						s.add(r.Key(), core.AffectsNACL, fmt.Sprintf("%s[%d].%s", dir, i, p))
@@ -303,7 +328,7 @@ func (s *unresolvedStamper) stampNACLs(parsed []ParsedResource) {
 			}
 		case "aws_network_acl_rule":
 			owner := r.AttrInfo["network_acl_id"]
-			var problems []string
+			problems := repeatedRule(r)
 			if e, ok := r.AttrInfo[naclAttrEgress]; ok && e.Shape != ShapeLiteral {
 				problems = append(problems, "egress: the rule direction is not a static value")
 			}

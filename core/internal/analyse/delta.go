@@ -149,7 +149,7 @@ func ComputeDelta(oldStatuses, newStatuses map[string]string) []DeltaEntry {
 		case hadOld && !hasNew:
 			entries = append(entries, DeltaEntry{
 				FindingID: id, Kind: DeltaNotAssessable, OldStatus: oldStatus,
-				Reason: "finding was removed between versions — the underlying resource may have been removed too; claiming a direction would be guessing, not deriving",
+				Reason: "the earlier version had this check and this one does not. The part of the design it was about may be gone, so this is neither better nor worse",
 			})
 		case !hadOld && hasNew:
 			entries = append(entries, newFindingEntry(id, newStatus))
@@ -164,7 +164,7 @@ func newFindingEntry(id, newStatus string) DeltaEntry {
 	rank, ok := statusRank(newStatus)
 	if !ok {
 		return DeltaEntry{FindingID: id, Kind: DeltaNotAssessable, NewStatus: newStatus,
-			Reason: "new finding's status (\"" + newStatus + "\") is not directly rankable"}
+			Reason: "this check is new, and its result is neither good nor bad news"}
 	}
 	if rank == bestRank {
 		return DeltaEntry{FindingID: id, Kind: DeltaImprovement, NewStatus: newStatus}
@@ -188,7 +188,7 @@ func comparedEntry(id, oldStatus, newStatus string) DeltaEntry {
 	}
 	if newStatus == "not_assessable" && oldOK {
 		return DeltaEntry{FindingID: id, Kind: DeltaNotAssessable, OldStatus: oldStatus, NewStatus: newStatus,
-			Reason: "this finding was assessable in the older version but is not_assessable in the newer one — information was lost, not necessarily the underlying state; claiming a direction would be guessing"}
+			Reason: "the earlier version could check this and this one could not: something it needs is no longer known. That says nothing about the design being better or worse"}
 	}
 
 	if oldStatus == StatusTradeOff && newStatus == StatusTradeOff {
@@ -197,7 +197,7 @@ func comparedEntry(id, oldStatus, newStatus string) DeltaEntry {
 
 	if !oldOK || !newOK {
 		return DeltaEntry{FindingID: id, Kind: DeltaNotAssessable, OldStatus: oldStatus, NewStatus: newStatus,
-			Reason: "at least one side's status is not directly rankable (applicable/trade_off/not_assessable)"}
+			Reason: "at least one of the two results is neither good nor bad news, so they cannot be compared"}
 	}
 	switch {
 	case newRank > oldRank:

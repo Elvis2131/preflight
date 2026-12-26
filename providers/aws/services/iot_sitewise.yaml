@@ -1,0 +1,112 @@
+# AWS IoT SiteWise: stores and calculates measurements of industrial equipment. The secret of a gateway's data source is in
+# secrets_manager.yaml, messages from an IoT rule are in iot_core.yaml, and TwinMaker reading it is in iot_twinmaker.yaml.
+id: aws_service:iot-sitewise
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/iot-sitewise/latest/userguide/what-is-sitewise.html
+      quote: AWS IoT SiteWise is a managed service with which you can collect, store, organize and monitor data from industrial equipment at scale to help you make better, data-driven decisions.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to write or read measurements.
+    sources:
+      - url: https://docs.aws.amazon.com/iot-sitewise/latest/APIReference/API_BatchPutAssetPropertyValue.html
+        quote: Sends a list of asset property values to AWS IoT SiteWise.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/iot-sitewise/latest/userguide/query-industrial-data.html
+        quote: You can use the AWS IoT SiteWise API operations to query your asset properties' current values, historical values, and aggregates over specific time intervals.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/iot-sitewise/latest/APIReference/API_CreateAsset.html
+        quote: Creates an asset from an existing asset model.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: measurement_updates
+    summary: SiteWise publishes each new measurement to a topic of IoT Core.
+    to: [aws_service:iot-core]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on notifications for the asset property.
+    sources:
+      - url: https://docs.aws.amazon.com/iot-sitewise/latest/userguide/property-notifications.html
+        quote: You can enable property notifications to publish asset data updates to AWS IoT Core, and then run queries on your data.
+        checked: 2026-12-25
+
+  - mechanism: cold_storage
+    summary: SiteWise copies measurements to a bucket for long storage.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export, replication]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on the cold tier, and give SiteWise a role that can write to the bucket. It copies every 6 hours.
+    sources:
+      - url: https://docs.aws.amazon.com/iot-sitewise/latest/userguide/manage-data-storage.html
+        quote: The cold storage tier uses an Amazon S3 bucket to store data that's rarely used.
+        checked: 2026-12-25
+
+  - mechanism: bulk_import
+    summary: SiteWise loads files with measurements from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Start a bulk import job, and give SiteWise a role that can read the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/iot-sitewise/latest/userguide/CreateBulkImportJob.html
+        quote: Use the CreateBulkImportJob API operation to transfer data from Amazon S3 to AWS IoT SiteWise.
+        checked: 2026-12-25
+
+  - mechanism: grafana_dashboards
+    summary: Dashboards in Amazon Managed Grafana show measurements from SiteWise.
+    to: [aws_service:managed-grafana]
+    covers_ends_because: AWS Managed Service for Grafana (AMG) is Amazon Managed Grafana.
+    purpose: [request]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Add the SiteWise plugin to the Grafana workspace.
+    sources:
+      - url: https://docs.aws.amazon.com/iot-sitewise/latest/userguide/grafana-integration.html
+        quote: You can use the AWS IoT SiteWise plugin in the AWS Managed Service for Grafana (AMG).
+        checked: 2026-12-25
+
+  - mechanism: service_logs
+    summary: SiteWise writes a log to CloudWatch Logs.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on logging in SiteWise.
+    sources:
+      - url: https://docs.aws.amazon.com/iot-sitewise/latest/userguide/monitor-cloudwatch-logs.html
+        quote: Configure AWS IoT SiteWise to log information to CloudWatch Logs to monitor and troubleshoot the service.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: SiteWise encrypts measurements with a KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose a key of your own. Otherwise AWS uses one of its own.
+    sources:
+      - url: https://docs.aws.amazon.com/iot-sitewise/latest/userguide/encryption-at-rest.html
+        quote: You can choose to use a customer managed key to encrypt asset property values and aggregate values in AWS IoT SiteWise.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/iot-sitewise/latest/userguide/encryption-at-rest.html
+        quote: You can create, manage, and view your encryption key through AWS KMS.
+        checked: 2026-12-25

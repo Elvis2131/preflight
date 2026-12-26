@@ -20,6 +20,8 @@ export interface AssessmentEnvelope {
 export interface AssessResponse {
   session_id: string;
   version_number: number;
+  // Present when the latest version already held this very design and workload, so no new one was made.
+  reused_version?: boolean;
   findings: unknown[];
   scorecard: unknown;
   assurance_delta?: unknown[];
@@ -127,7 +129,7 @@ export interface JourneyHopFlow {
   NetworkReason?: string;
 }
 
-// NetworkAnswer mirrors core.NetworkAnswer. not_reached: an earlier step stopped the request.
+// NetworkAnswer mirrors core.NetworkAnswer. not_reached: an earlier step stopped the request, or a DNS name is followed to what it leads to.
 export type NetworkAnswer = "open" | "blocked" | "could_not_check" | "not_reached";
 
 export interface JourneyFlowResult {
@@ -289,8 +291,12 @@ export interface PricingSnapshot {
   active: boolean;
 }
 
+// NO_ANSWER is what a person reads when no answer came at all. The browser's own words, "Failed to fetch", say nothing.
+export const NO_ANSWER = "The server did not answer. See that it is running, then try again.";
+const request = (url: string, init?: RequestInit) => fetch(url, init).catch((cause) => { throw new Error(NO_ANSWER, { cause }); });
+
 async function getJSON<T>(url: string): Promise<T> {
-  const res = await fetch(url);
+  const res = await request(url);
   if (!res.ok) {
     const text = await res.text();
     try {
@@ -334,15 +340,29 @@ export interface ServedCatalogEntry {
   coverage: "listed" | "reviewed" | "simulated";
   connections_reviewed: boolean;
   settings: ServiceSettingOption[];
+  // Other names of the service, so that a search finds it under an old one.
+  also_called?: string[];
+  availability?: ServiceAvailability;
+}
+
+// ServiceAvailability is what AWS says about a service that it has ended, will end or has closed to new customers, in
+// the server's words. It is information: no answer about a design changes with it.
+export interface ServiceAvailability {
+  ended_on?: string;
+  summary: string;
+  note?: string;
+  sources: ConnectionEvidence[];
 }
 
 // ServiceSettingOption is a design choice that changes what the service can connect to. It is stated in the node's
-// service_settings, or in its sizing under sizing_field when that is set.
+// service_settings, or in its sizing under sizing_field when that is set. Older designs state one with a
+// capability_field among the node's capabilities, which counts as well.
 export interface ServiceSettingOption {
   key: string;
   label: string;
   values: ServiceSettingValue[];
   sizing_field?: string;
+  capability_field?: string;
 }
 
 export interface ServiceSettingValue {
@@ -389,9 +409,10 @@ export function listLocalCoverage(baseURL: string = ASSESSD_BASE_URL): Promise<L
 
 // listVersions (PC-123) backs the Report mode's own version picker — GET
 // /sessions/{id}/versions (PC-92) returns one AssessResponse-shaped entry per stored
-// version; only version_number is actually read by the picker today.
+// version. The picker reads version_number, and the change table the titles of findings a later version no longer has.
 export interface VersionSummary {
   version_number: number;
+  findings?: { id: string; title: string; dimensions?: { affected_components?: unknown } }[];
 }
 export function listVersions(sessionID: string, baseURL: string = ASSESSD_BASE_URL): Promise<VersionSummary[]> {
   return getJSON(`${baseURL}/sessions/${sessionID}/versions`);
@@ -457,7 +478,7 @@ export interface RiskAcceptance {
 export interface ReportFailureModesSection {
   available: boolean;
   unavailable_reason?: string;
-  findings?: Array<{ id: string; title: string; dimensions: Record<string, unknown>; outcome: { state: string; value?: unknown; reason?: string } }>;
+  findings?: Array<{ id: string; title: string; dimensions: Record<string, unknown>; outcome: { state: string; value?: unknown; reason?: string }; evidence?: { description: string }[] }>;
   accepted_risks?: Array<RiskAcceptance & { finding_id: string }>;
 }
 export interface ReportTrafficSection {
@@ -493,6 +514,8 @@ export interface ReportCostSection {
       // it (component | workload) — absent when no region resolved.
       Region?: string;
       RegionSource?: string;
+      // The page that says there is no charge, when Decision is "no_charge".
+      SourceURL?: string;
     }>;
   };
   usage_based_charges: UsageBasedCostEntry[];
@@ -536,10 +559,8 @@ export function getReport(sessionID: string, versionNumber: number, baseURL: str
   return getJSON(`${baseURL}/sessions/${sessionID}/versions/${versionNumber}/report`);
 }
 
-// reportExportURL (PC-123) builds the URL for the HTML/PDF export links — a plain
-// string, not a fetch: the browser's own "open in new tab" / native download handling
-// is the export mechanism, this app performs no client-side rendering of either
-// format (that would duplicate PC-122's own server-side renderer).
+// reportExportURL (PC-123) builds the URL for the HTML/PDF export links. The server
+// renders both formats (PC-122); the browser only opens the page or saves the file.
 export function reportExportURL(sessionID: string, versionNumber: number, format: "html" | "pdf", baseURL: string = ASSESSD_BASE_URL): string {
   return `${baseURL}/sessions/${sessionID}/versions/${versionNumber}/report?format=${format}`;
 }
@@ -549,7 +570,7 @@ async function postJSON<T>(url: string, body: unknown): Promise<T> {
 }
 
 async function sendJSON(method: "POST" | "PUT" | "DELETE", url: string, body?: unknown): Promise<Response> {
-  const res = await fetch(url, {
+  const res = await request(url, {
     method,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -582,15 +603,19 @@ async function sendJSON(method: "POST" | "PUT" | "DELETE", url: string, body?: u
 // server/canvas.go's AssessCanvasRequest.Workload) rather than a server-filesystem
 // path: a browser has no meaningful way to hand assessd a WorkloadPath, since there is
 // no client-writable path on the SERVER's own disk that would mean anything.
+// An unchanged design keeps the version it has, so a simulation or a check of one path adds nothing to the version list.
+// again: make a new version all the same, as pricing the design again does.
 export function assessCanvas(
   sessionID: string,
   canvas: CanvasDocument,
   workload: Workload,
+  again = false,
   baseURL: string = ASSESSD_BASE_URL,
 ): Promise<AssessResponse> {
   return postJSON(`${baseURL}/sessions/${sessionID}/canvas`, {
     canvas,
     workload,
+    ...(again ? {} : { reuse_unchanged: true }),
   });
 }
 
@@ -649,7 +674,7 @@ export interface Template {
 }
 
 export async function listTemplates(): Promise<TemplateMeta[]> {
-  const res = await fetch(`${ASSESSD_BASE_URL}/templates`);
+  const res = await request(`${ASSESSD_BASE_URL}/templates`);
   if (!res.ok) throw new Error(res.status === 404
     ? "This server does not support templates. Connect to an updated backend and retry."
     : `Could not load templates (HTTP ${res.status}). Please retry.`);
@@ -657,7 +682,7 @@ export async function listTemplates(): Promise<TemplateMeta[]> {
 }
 
 export async function getTemplate(id: string): Promise<Template> {
-  const res = await fetch(`${ASSESSD_BASE_URL}/templates/${encodeURIComponent(id)}`);
+  const res = await request(`${ASSESSD_BASE_URL}/templates/${encodeURIComponent(id)}`);
   if (!res.ok) throw new Error(`getTemplate(${id}): HTTP ${res.status}`);
   return res.json();
 }
@@ -715,7 +740,7 @@ export function listScenarios(sessionID: string, baseURL: string = ASSESSD_BASE_
 }
 
 export async function saveScenario(sessionID: string, sc: SavedScenario, baseURL: string = ASSESSD_BASE_URL): Promise<SavedScenario> {
-  const res = await fetch(`${baseURL}/sessions/${sessionID}/scenarios/${encodeURIComponent(sc.name)}`, {
+  const res = await request(`${baseURL}/sessions/${sessionID}/scenarios/${encodeURIComponent(sc.name)}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ faults: sc.faults }),
@@ -725,7 +750,7 @@ export async function saveScenario(sessionID: string, sc: SavedScenario, baseURL
 }
 
 export async function deleteScenario(sessionID: string, name: string, baseURL: string = ASSESSD_BASE_URL): Promise<void> {
-  const res = await fetch(`${baseURL}/sessions/${sessionID}/scenarios/${encodeURIComponent(name)}`, { method: "DELETE" });
+  const res = await request(`${baseURL}/sessions/${sessionID}/scenarios/${encodeURIComponent(name)}`, { method: "DELETE" });
   if (!res.ok && res.status !== 404) throw new Error(`deleteScenario: ${res.status} ${await res.text()}`);
 }
 
@@ -903,7 +928,7 @@ export function getCodePrivacy(sessionID: string, baseURL: string = ASSESSD_BASE
 // setCodeConsent grants (naming the disclosure version the user read) or withdraws. Withdrawing
 // never needs a version and is never refused for a changed disclosure.
 export async function setCodeConsent(sessionID: string, granted: boolean, disclosureVersion?: string, baseURL: string = ASSESSD_BASE_URL): Promise<CodePrivacyState> {
-  const res = await fetch(`${baseURL}/sessions/${sessionID}/code-privacy/consent`, {
+  const res = await request(`${baseURL}/sessions/${sessionID}/code-privacy/consent`, {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(granted ? { granted, disclosureVersion } : { granted }),
   });
   if (!res.ok) {
@@ -978,7 +1003,7 @@ export function getFlociSettings(baseURL: string = ASSESSD_BASE_URL): Promise<Fl
 }
 
 export async function putFlociSettings(s: { mode: "managed" | "external"; endpoint?: string }, baseURL: string = ASSESSD_BASE_URL): Promise<FlociSettings> {
-  const res = await fetch(`${baseURL}/settings/floci`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(s) });
+  const res = await request(`${baseURL}/settings/floci`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(s) });
   if (!res.ok) {
     const text = await res.text();
     let message = `${res.status} ${res.statusText}`;
@@ -992,7 +1017,7 @@ export async function putFlociSettings(s: { mode: "managed" | "external"; endpoi
 }
 
 export async function checkFlociConnection(endpoint?: string, baseURL: string = ASSESSD_BASE_URL): Promise<FlociCheck> {
-  const res = await fetch(`${baseURL}/settings/floci/check`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(endpoint ? { endpoint } : {}) });
+  const res = await request(`${baseURL}/settings/floci/check`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(endpoint ? { endpoint } : {}) });
   if (!res.ok) {
     const text = await res.text();
     let message = `${res.status} ${res.statusText}`;
@@ -1075,14 +1100,14 @@ async function localError(res: Response): Promise<Error> {
 }
 
 export async function submitLocalDesign(sessionID: string, canvas: CanvasDocument, region?: string, baseURL: string = ASSESSD_BASE_URL): Promise<void> {
-  const res = await fetch(`${baseURL}/sessions/${sessionID}/local/design`, {
+  const res = await request(`${baseURL}/sessions/${sessionID}/local/design`, {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ canvas, ...(region ? { region } : {}) }),
   });
   if (!res.ok) throw await localError(res);
 }
 
 async function postLocal(path: string, sessionID: string, baseURL: string): Promise<void> {
-  const res = await fetch(`${baseURL}/sessions/${sessionID}/local/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  const res = await request(`${baseURL}/sessions/${sessionID}/local/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
   if (!res.ok) throw await localError(res);
 }
 export const cancelLocalRun = (sessionID: string, baseURL: string = ASSESSD_BASE_URL) => postLocal("cancel", sessionID, baseURL);
@@ -1147,7 +1172,7 @@ export function getCodeAnalysis(sessionID: string, baseURL: string = ASSESSD_BAS
 }
 
 export async function runCodeAnalysis(sessionID: string, canvas: CanvasDocument, baseURL: string = ASSESSD_BASE_URL): Promise<CodeAnalysisState> {
-  const res = await fetch(`${baseURL}/sessions/${sessionID}/code-analysis`, {
+  const res = await request(`${baseURL}/sessions/${sessionID}/code-analysis`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ canvas }),
   });
   if (!res.ok) throw await localError(res);
@@ -1184,7 +1209,7 @@ export interface LiveJourney {
 }
 
 export async function runLiveJourneys(sessionID: string, versionNumber: number, journeys: { id: string; request: LiveRequest }[], baseURL: string = ASSESSD_BASE_URL): Promise<{ journeys: LiveJourney[] }> {
-  const res = await fetch(`${baseURL}/sessions/${sessionID}/journeys/live`, {
+  const res = await request(`${baseURL}/sessions/${sessionID}/journeys/live`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version_number: versionNumber, journeys }),
   });
   if (!res.ok) throw await localError(res);
@@ -1225,7 +1250,7 @@ export function getFaultCatalog(baseURL: string = ASSESSD_BASE_URL): Promise<Fau
 }
 
 export async function runLocalFault(sessionID: string, body: { nodeId?: string; fault: LocalFault; request: LiveRequest; hypothesisId?: string }, baseURL: string = ASSESSD_BASE_URL): Promise<LocalFaultReport> {
-  const res = await fetch(`${baseURL}/sessions/${sessionID}/faults/local`, {
+  const res = await request(`${baseURL}/sessions/${sessionID}/faults/local`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   });
   if (!res.ok) throw await localError(res);
@@ -1268,7 +1293,7 @@ export interface LoadResult {
 }
 
 export async function startLocalLoad(sessionID: string, body: { nodeId?: string; plan: LoadPlan; hypothesisId?: string; declaredConnectionLimit?: number }, baseURL: string = ASSESSD_BASE_URL): Promise<string> {
-  const res = await fetch(`${baseURL}/sessions/${sessionID}/loadtests/local`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const res = await request(`${baseURL}/sessions/${sessionID}/loadtests/local`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   if (!res.ok) throw await localError(res);
   return (await res.json()).runId as string;
 }
@@ -1278,12 +1303,12 @@ export function getLocalLoad(sessionID: string, runID: string, baseURL: string =
 }
 
 export async function cancelLocalLoad(sessionID: string, runID: string, baseURL: string = ASSESSD_BASE_URL): Promise<void> {
-  const res = await fetch(`${baseURL}/sessions/${sessionID}/loadtests/local/${runID}/cancel`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  const res = await request(`${baseURL}/sessions/${sessionID}/loadtests/local/${runID}/cancel`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
   if (!res.ok) throw await localError(res);
 }
 
 export async function acceptLocalCosts(sessionID: string, runID: string, baseURL: string = ASSESSD_BASE_URL): Promise<void> {
-  const res = await fetch(`${baseURL}/sessions/${sessionID}/loadtests/local/${runID}/accept-costs`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  const res = await request(`${baseURL}/sessions/${sessionID}/loadtests/local/${runID}/accept-costs`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
   if (!res.ok) throw await localError(res);
 }
 
@@ -1307,7 +1332,7 @@ export interface ExportView {
 }
 
 export async function startExport(sessionID: string, body: { canvas: CanvasDocument; name?: string; version_number?: number; acknowledgeOmitted?: boolean }, baseURL: string = ASSESSD_BASE_URL): Promise<ExportView> {
-  const res = await fetch(`${baseURL}/sessions/${sessionID}/export/repo`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const res = await request(`${baseURL}/sessions/${sessionID}/export/repo`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   if (!res.ok) throw await localError(res);
   return res.json();
 }
@@ -1317,12 +1342,12 @@ export function getExport(sessionID: string, exportID: string, baseURL: string =
 }
 
 export async function acknowledgeExport(sessionID: string, exportID: string, baseURL: string = ASSESSD_BASE_URL): Promise<void> {
-  const res = await fetch(`${baseURL}/sessions/${sessionID}/export/repo/${exportID}/acknowledge`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  const res = await request(`${baseURL}/sessions/${sessionID}/export/repo/${exportID}/acknowledge`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
   if (!res.ok) throw await localError(res);
 }
 
 export async function pushExport(sessionID: string, exportID: string, repo: string, branch: string, baseURL: string = ASSESSD_BASE_URL): Promise<void> {
-  const res = await fetch(`${baseURL}/sessions/${sessionID}/export/repo/${exportID}/push`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repo, branch }) });
+  const res = await request(`${baseURL}/sessions/${sessionID}/export/repo/${exportID}/push`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repo, branch }) });
   if (!res.ok) throw await localError(res);
 }
 
@@ -1365,13 +1390,13 @@ export interface LLMSettingsView { settings: LLMSettings; kind: "nvidia" | "loca
 export interface LLMCheck { ok: boolean; kind?: string; destination?: string; model?: string; message: string }
 
 async function putSettings<T>(path: string, body: unknown, baseURL: string): Promise<T> {
-  const res = await fetch(`${baseURL}${path}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const res = await request(`${baseURL}${path}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   if (!res.ok) throw await localError(res);
   return res.json();
 }
 
 async function postCheck<T>(path: string, baseURL: string): Promise<T> {
-  const res = await fetch(`${baseURL}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  const res = await request(`${baseURL}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
   if (!res.ok) throw await localError(res);
   return res.json();
 }

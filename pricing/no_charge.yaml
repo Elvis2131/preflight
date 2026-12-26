@@ -1,0 +1,41 @@
+# Parts of a design the provider does not charge for, each with its own words saying so. They count as "no charge" in
+# the cost of a design, so they do not leave a budget unanswered.
+#
+# Only a part a page names belongs here. A page that says nothing about a price is not a page that says it is free:
+# such a part stays without a price. Never list a part that costs money in some form of it: a NAT gateway, a public IPv4
+# address, an interface endpoint, a transit gateway. What passes THROUGH a part is another charge (data transfer), and
+# the cost section says that it is not included.
+#
+# covers: the ids a design uses for the part (providers/<cloud>/services/_directory.yaml).
+no_charge:
+  - covers: [aws_vpc]
+    url: https://docs.aws.amazon.com/vpc/latest/userguide/what-is-amazon-vpc.html
+    quote: There's no additional charge for using a VPC.
+    checked: 2026-12-25
+  # The only AWS page found that names subnets and route tables is this post on the AWS News Blog, of March 2011. The
+  # VPC guide above is newer and covers them only as part of "using a VPC"; the AWS price list for Amazon VPC of
+  # 2026-12-14 has no item for either.
+  - covers: [aws_subnet, aws_route_table, aws_default_route_table]
+    url: https://aws.amazon.com/blogs/aws/new-approach-amazon-ec2-networking/
+    quote: We don’t charge you for creating a VPC, subnet, ACLs, security groups, routing tables, or VPN Gateway
+    checked: 2026-12-25
+  - covers: [aws_security_group]
+    url: https://docs.aws.amazon.com/vpc/latest/userguide/vpc-security-groups.html
+    quote: There is no additional charge for using security groups.
+    checked: 2026-12-25
+  - covers: [aws_network_acl, aws_default_network_acl]
+    url: https://docs.aws.amazon.com/vpc/latest/userguide/vpc-network-acls.html
+    quote: There is no additional charge for using network ACLs.
+    checked: 2026-12-25
+  - covers: [aws_internet_gateway]
+    url: https://docs.aws.amazon.com/vpc/latest/userguide/VPC_Internet_Gateway.html
+    quote: There is no charge for an internet gateway, but there are data transfer charges for EC2 instances that use internet gateways.
+    checked: 2026-12-25
+  - covers: [aws_egress_only_internet_gateway]
+    url: https://docs.aws.amazon.com/vpc/latest/userguide/egress-only-internet-gateway.html
+    quote: There is no charge for an egress-only internet gateway, but there are data transfer charges for EC2 instances that use internet gateways.
+    checked: 2026-12-25
+  - covers: [aws_iam_role]
+    url: https://docs.aws.amazon.com/IAM/latest/UserGuide/introduction.html
+    quote: AWS Identity and Access Management (IAM), AWS IAM Identity Center and AWS Security Token Service (AWS STS) are features of your AWS account offered at no additional charge.
+    checked: 2026-12-25

@@ -1,5 +1,5 @@
-// Command check-service-quotes fetches every page the service catalogue cites (providers/<cloud>/services) and
-// checks that each quote is still on it, word for word, and that a list recorded as complete has the same items as
+// Command check-service-quotes fetches every page the service catalogue cites (providers/<cloud>/services), and every
+// page that says a part costs nothing (pricing/no_charge.yaml), and checks that each quote is still on it, word for word, and that a list recorded as complete has the same items as
 // the page. Only cited pages are fetched, each once, with a pause in between: this checks citations, it does not
 // crawl the documentation (ADR-010).
 //
@@ -13,6 +13,7 @@
 //	go run ./cmd/check-service-quotes sqs.yaml   only the files named, while writing them
 //	go run ./cmd/check-service-quotes azure      every record of one cloud
 //	go run ./cmd/check-service-quotes azure/dns.yaml
+//	go run ./cmd/check-service-quotes pricing    what the provider does not charge for
 //	go run ./cmd/check-service-quotes -downgrade      from the top folder of the repository
 //
 // Like check-conformance-links it depends on somebody else's website, so it is run by hand or on a schedule, never
@@ -33,10 +34,14 @@ import (
 	"time"
 	"unicode"
 
+	"preflight/pricing"
 	"preflight/providers"
 	awsprovider "preflight/providers/aws"
 	azureprovider "preflight/providers/azure"
 )
+
+// pricingFacts is the file of pricing.LoadNoCharge, named the way a citation names its file.
+const pricingFacts = "pricing/no_charge.yaml"
 
 const pause = 300 * time.Millisecond
 
@@ -58,7 +63,14 @@ func main() {
 			citations = append(citations, c)
 		}
 	}
-	citations, err := selected(citations, flag.Args())
+	noCharge, err := pricing.LoadNoCharge()
+	if err != nil {
+		fail(err)
+	}
+	for _, n := range noCharge {
+		citations = append(citations, providers.Citation{File: pricingFacts, Fact: "no charge for " + strings.Join(n.Covers, ", "), URL: n.URL, Quote: n.Quote, Checked: n.Checked, Unconfirmed: n.Unconfirmed})
+	}
+	citations, err = selected(citations, flag.Args())
 	if err != nil {
 		fail(err)
 	}

@@ -278,7 +278,7 @@ func buildOpenAPISpec() map[string]any {
 						map[string]any{
 							"name": "id", "in": "path", "required": true,
 							"schema":      map[string]any{"type": "string"},
-							"description": "Session ID — a new one starts Version 1; an existing one produces the next VersionNumber and a real AssuranceDelta against its predecessor.",
+							"description": "Session ID — a new one starts Version 1; an existing one produces the next VersionNumber and a real AssuranceDelta against its predecessor. With reuse_unchanged in the body, a design and workload that are those of the latest version keep that version, and reused_version is true.",
 						},
 					},
 					"requestBody": map[string]any{
@@ -425,9 +425,24 @@ func flowOperation(summary, description string, request, response any, ok, badRe
 	}}
 }
 
+// describeStorageErrors adds what every route that reads or stores something can answer when the storage cannot.
+func describeStorageErrors(paths map[string]any) {
+	for path, operations := range paths {
+		if path == "/healthz" || strings.HasPrefix(path, "/catalog/") {
+			continue
+		}
+		for _, operation := range operations.(map[string]any) {
+			responses := operation.(map[string]any)["responses"].(map[string]any)
+			responses["500"] = jsonAnswer("The data could not be read or saved (error_code: storage_failed). Nothing was stored", reflectSchema(errorBody{}))
+			responses["503"] = jsonAnswer("Other changes are being saved (error_code: storage_busy). Nothing was stored. Send the request again", reflectSchema(errorBody{}))
+		}
+	}
+}
+
 // OpenAPISpecHandler serves GET /openapi.json.
 func OpenAPISpecHandler() http.HandlerFunc {
 	spec := buildOpenAPISpec()
+	describeStorageErrors(spec["paths"].(map[string]any))
 	buf, err := json.MarshalIndent(spec, "", "  ")
 	if err != nil {
 		panic("server: failed to marshal the OpenAPI spec — this is a bug in buildOpenAPISpec, not a runtime condition: " + err.Error())

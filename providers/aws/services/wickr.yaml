@@ -1,0 +1,89 @@
+# AWS Wickr: encrypted messages, calls and files. No surveys: nobody read every page of it.
+id: aws_service:wickr
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/wickr/latest/adminguide/what-is-wickr.html
+      quote: AWS Wickr is an end-to-end encrypted service that helps organizations and government agencies to communicate securely
+      checked: 2026-12-25
+
+accepts:
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/wickr/latest/APIReference/API_CreateNetwork.html
+        quote: Creates a new Wickr network with specified access level and configuration.
+        checked: 2026-12-25
+
+accepts_from_named_callers:
+  - traffic: https
+    because: Only the Wickr app of a person, or the software for Wickr bots, can send messages.
+    conditions: []
+    default_port:
+      number: 443
+      sources:
+        - url: https://docs.aws.amazon.com/wickr/latest/adminguide/allow-list-ports-domains.html
+          quote: TCP port 443 (for messages and attachments) UDP ports 16384-16584 (for calling)
+          checked: 2026-12-25
+    sources:
+      - url: https://docs.aws.amazon.com/wickr/latest/wickrio/bot-overview.html
+        quote: AWS Wickr bots are powerful tools that enable external services and workflows to communicate seamlessly with AWS Wickr users.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/wickr/latest/adminguide/allow-list-ports-domains.html
+        quote: TCP port 443 (for messages and attachments) UDP ports 16384-16584 (for calling)
+        checked: 2026-12-25
+  - traffic: udp
+    because: Only the Wickr app of a person can make a call.
+    conditions:
+      - The network must allow UDP ports 16384 to 16584.
+    sources:
+      - url: https://docs.aws.amazon.com/wickr/latest/adminguide/allow-list-ports-domains.html
+        quote: TCP port 443 (for messages and attachments) UDP ports 16384-16584 (for calling)
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/wickr/latest/wickrio/bot-overview.html
+        quote: AWS Wickr bots cannot initiate or join calls at this time.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: bot_messages
+    summary: A Wickr bot on the server sends messages and files.
+    from: [aws_instance]
+    maybe_also: ["runs:customer_code"]
+    purpose: [request, event]
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - Run the Wickr bot software in a Docker container on the server, with a bot user of your network.
+    sources:
+      - url: https://docs.aws.amazon.com/wickr/latest/wickrio/host-machine-requirements.html
+        quote: The Wickr IO Docker container can be deployed on any Docker capable machine (like Amazon EC2 instances, VMs, etc.).
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/wickr/latest/wickrio/bot-overview.html
+        quote: Bots can send and receive messages, handle file attachments, manage rooms and groups, and add interactive UI elements for enhanced user engagement.
+        checked: 2026-12-25
+  - mechanism: message_archive
+    summary: Wickr keeps a copy of every message in a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export, request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on data retention for the network, and choose a bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/wickr/latest/adminguide/data-retention.html
+        quote: Wickr stores decrypted messages in an Amazon S3 bucket. Wickr encrypts the bucket contents with your customer managed key.
+        checked: 2026-12-25
+
+  - mechanism: retention_bot_status
+    summary: The data retention bot says how it is doing.
+    to: [aws_sns_topic, "aws_service:cloudwatch"]
+    purpose: [event, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only if you run the data retention bot on a machine of your own. That machine sends this, so it must reach AWS and be allowed to.
+    sources:
+      - url: https://docs.aws.amazon.com/wickr/latest/adminguide/metrics-events.html
+        quote: Following are the Amazon CloudWatch (CloudWatch) metrics and Amazon Simple Notification Service (Amazon SNS) events that are currently supported
+        checked: 2026-12-25

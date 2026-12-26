@@ -23,7 +23,7 @@ type errorBody struct {
 // behavior rather than a broken or misleading response.
 func writeError(w http.ResponseWriter, err error) {
 	var apiErr *APIError
-	if errors.As(err, &apiErr) {
+	if errors.As(forCaller(err), &apiErr) {
 		writeJSONStatus(w, apiErr.Status, errorBody{Code: apiErr.Code, Message: apiErr.Message})
 		return
 	}

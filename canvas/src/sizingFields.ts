@@ -13,6 +13,7 @@ export interface SizingFieldDef {
   key: string;
   label: string;
   kind: "text" | "int";
+  example: string;
   // instanceTypeKind, when set, marks this field as filterable by a pricing
   // snapshot's own SKU rows (PC-116) for this AWS service — see PricingContext's own
   // instanceTypesFor.
@@ -21,22 +22,22 @@ export interface SizingFieldDef {
 
 export const SIZING_FIELDS: Partial<Record<NodeType, SizingFieldDef[]>> = {
   compute: [
-    { key: "instance_type", label: "Instance type", kind: "text", instanceTypeKind: "compute" },
-    { key: "count", label: "Count", kind: "int" },
+    { key: "instance_type", label: "Instance type", kind: "text", example: "e.g. m5.large", instanceTypeKind: "compute" },
+    { key: "count", label: "How many", kind: "int", example: "e.g. 2" },
   ],
   container_workload: [
-    { key: "task_cpu", label: "Task vCPU", kind: "text" },
-    { key: "task_memory", label: "Task memory", kind: "text" },
-    { key: "count", label: "Count", kind: "int" },
+    { key: "task_cpu", label: "Task vCPU", kind: "text", example: "e.g. 0.5" },
+    { key: "task_memory", label: "Task memory", kind: "text", example: "e.g. 1 GB" },
+    { key: "count", label: "How many", kind: "int", example: "e.g. 2" },
   ],
   managed_database: [
-    { key: "instance_class", label: "Instance class", kind: "text", instanceTypeKind: "managed_database" },
-    { key: "allocated_storage_gb", label: "Allocated storage (GB)", kind: "int" },
-    { key: "storage_type", label: "Storage type", kind: "text" },
+    { key: "instance_class", label: "Instance class", kind: "text", example: "e.g. db.r5.large", instanceTypeKind: "managed_database" },
+    { key: "allocated_storage_gb", label: "Allocated storage (GB)", kind: "int", example: "e.g. 100" },
+    { key: "storage_type", label: "Storage type", kind: "text", example: "e.g. gp3" },
   ],
   cache: [
-    { key: "cache_node_type", label: "Cache node type", kind: "text", instanceTypeKind: "cache" },
-    { key: "count", label: "Count", kind: "int" },
+    { key: "cache_node_type", label: "Cache node type", kind: "text", example: "e.g. cache.r6g.large", instanceTypeKind: "cache" },
+    { key: "count", label: "How many", kind: "int", example: "e.g. 2" },
   ],
-  load_balancer: [{ key: "load_balancer_type", label: "Load balancer type", kind: "text" }],
+  load_balancer: [{ key: "load_balancer_type", label: "Load balancer type", kind: "text", example: "e.g. application" }],
 };

@@ -334,7 +334,11 @@ func resolveFaults(ir *IR, workload Workload, faults []Fault) (effect faultEffec
 					return refuse("the design has no security group " + f.Target + " with exactly this rule, so the rule could not be removed")
 				}
 			} else {
-				mutated, ok = WithSGRuleAdded(mutatedIR, f.Target, *f.SGRuleAdd)
+				rule, problem := sgRuleToAdd(*f.SGRuleAdd)
+				if problem != "" {
+					return refuse("the security group rule to add could not be read: " + problem)
+				}
+				mutated, ok = WithSGRuleAdded(mutatedIR, f.Target, rule)
 				if !ok {
 					return refuse(missingFromDesign("the security group", f.Target))
 				}
@@ -360,7 +364,11 @@ func resolveFaults(ir *IR, workload Workload, faults []Fault) (effect faultEffec
 					return refuse("the design has no network ACL " + f.Target + " with exactly this rule, so the rule could not be removed")
 				}
 			} else {
-				mutated, ok = WithNACLRuleAdded(mutatedIR, f.Target, *f.NACLRuleAdd)
+				rule, problem := naclRuleToAdd(*f.NACLRuleAdd)
+				if problem != "" {
+					return refuse("the network ACL rule to add could not be read: " + problem)
+				}
+				mutated, ok = WithNACLRuleAdded(mutatedIR, f.Target, rule)
 				if !ok {
 					return refuse(missingFromDesign("the network ACL", f.Target))
 				}

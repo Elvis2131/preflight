@@ -42,6 +42,8 @@ export interface TestResultsProps extends AcceptingActions {
   // Writes a setting into the design and tests it again.
   onStateSetting: (nodeID: string, setting: MissingSetting, value: string) => void;
   onDraw: () => void;
+  // Goes to the drawing with the settings of one service open.
+  onOpenSettings: (nodeID: string) => void;
   onBreak: () => void;
   onFollow: (what: { id: string; name: string; nodes: string[]; flow: JourneyFlowResult }) => void;
 }
@@ -59,15 +61,17 @@ export function TestResults(p: TestResultsProps) {
         : head ? <h2 className="test-headline" data-tone={head.tone} data-testid="test-headline"><AnswerMark tone={head.tone} /><span>{head.text}</span></h2>
         : !failed && <p className="test-note">{empty ? "There is nothing to test yet. Draw at least two services and an arrow between them." : "Not tested yet. Press Test design to check every connection."}</p>}
     </div>
-    {failed && !busy && !stale && <Failure failed={failed} onTest={p.onTest} onOpenWorkload={p.onOpenWorkload} onDraw={p.onDraw} />}
+    {failed && !busy && !stale && <Failure failed={failed} onTest={p.onTest} onOpenWorkload={p.onOpenWorkload} onDraw={p.onDraw} names={p.names} onOpenSettings={p.onOpenSettings} />}
     {shown && <Results key={shown.inputKey} {...p} test={shown} />}
   </aside>;
 }
 
-function Failure({ failed, onTest, onOpenWorkload, onDraw }: { failed: TestFailure; onTest: () => void; onOpenWorkload: (field: WorkloadField) => void; onDraw: () => void }) {
+function Failure({ failed, onTest, onOpenWorkload, onDraw, names, onOpenSettings }: { failed: TestFailure } & Pick<TestResultsProps, "onTest" | "onOpenWorkload" | "onDraw" | "names" | "onOpenSettings">) {
   return <div className="test-failure" role="alert" data-testid="test-failure">
     <strong>{failed.refused ? "This design could not be tested" : "Couldn't check just now"}</strong>
     <p>{failed.message}</p>
+    {failed.problems && <ul>{failed.problems.map((p, i) => <li key={i}>{p.text}
+      {names(p.id) !== p.id && <button className="link-button" onClick={() => onOpenSettings(p.id)}>Settings of {names(p.id)}</button>}</li>)}</ul>}
     <div className="test-actions">
       {failed.refused === "workload" ? <button onClick={() => onOpenWorkload(failed.field ?? "name")}>Open Workload</button>
         : failed.refused ? <button onClick={onDraw}>Go to the drawing</button> : <button onClick={onTest}>Retry</button>}
@@ -102,7 +106,7 @@ function Results({ test, ...p }: Omit<TestResultsProps, "test"> & { test: Design
     {r.not_checked_as_traffic.length > 0 && <section aria-labelledby="test-arrows" data-testid="test-not-traffic">
       <h3 id="test-arrows">Not checked as traffic</h3>
       <ul className="test-plain">
-        {r.not_checked_as_traffic.map((a) => <li key={a.edge_id} ref={p.picked && p.selectedEdge === a.edge_id ? bringIntoView : undefined}>
+        {r.not_checked_as_traffic.map((a) => <li key={a.edge_id} data-testid={`not-traffic-${a.edge_id}`} ref={p.picked && p.selectedEdge === a.edge_id ? bringIntoView : undefined}>
           <strong>{p.names(a.from)} → {p.names(a.to)}</strong>
           <p>{serverText(a.reason, p.names)}</p>
           <button className="link-button" onClick={() => p.onOpenConnection(a.edge_id)}>Open connection</button>
@@ -134,7 +138,7 @@ function NotAssessed({ assessment: a, onOpenWorkload, onDraw }: { assessment: De
   </section>;
 }
 
-function ConnectionRow({ c, names, typeName, shownEdges, selectedEdge, picked, onSelectEdge, onOpenConnection, onStatePort, onStateSetting, drawnAnswer, ...accepting }: { c: CheckedConnection } & Omit<TestResultsProps, "test">) {
+function ConnectionRow({ c, names, typeName, shownEdges, selectedEdge, picked, onSelectEdge, onOpenConnection, onOpenSettings, onStatePort, onStateSetting, drawnAnswer, ...accepting }: { c: CheckedConnection } & Omit<TestResultsProps, "test">) {
   const open = selectedEdge === c.edge_id;
   const row = useRef<HTMLLIElement>(null);
   useEffect(() => { if (open && picked) row.current?.scrollIntoView({ block: "nearest" }); }, [open, picked]);
@@ -153,19 +157,22 @@ function ConnectionRow({ c, names, typeName, shownEdges, selectedEdge, picked, o
     {open && <div className="test-row-body" id={body}>
       {portIsMissing(c) && <AskPort c={c} onStatePort={onStatePort} />}
       {c.check?.fix && <Block title="What to do"><p>{serverText(c.check.fix, names)}</p></Block>}
-      {settings.length > 0 && <Block title={c.port?.missing_settings?.length ? "Or say what decides it" : "What would settle it"}>
-        {settings.map((m) => <SettingSelect key={`${m.end}-${m.key}`} label={`${m.label} of ${names(settingOf(c, m))}`} stated="" values={m.values} onChange={(value) => onStateSetting(settingOf(c, m), m, value)} />)}
+      {settings.length > 0 && <Block title={c.port?.missing_settings?.length ? "Or say what decides it" : "Settings that decide the answer"}>
+        {settings.map((m) => <SettingSelect key={`${m.end}-${m.key}`} label={`${m.label} of ${names(settingOf(c, m))}`} stated={[]} values={m.values} onChange={(value) => onStateSetting(settingOf(c, m), m, value)} />)}
         <p className="test-note">It is added to the design, and the design is tested again.</p>
       </Block>}
-      {openerIsMissing(c) && <Block title="What would settle it"><p>Say what this connection is for. Open the connection to choose.</p></Block>}
+      {openerIsMissing(c) && <Block title="What to do"><p>Say what this connection is for. Open the connection to choose.</p></Block>}
       <TwoAnswers check={c.check} network={c.network.answer} networkReason={c.network.reason} names={names} said={why} />
       {c.port && c.port.source !== "unknown" && <p data-testid="connection-port"><strong>Port</strong> {portText(c.port)}</p>}
-      {c.accepted && <Block title="Accepted warning"><p>{c.accepted.accepted_by} on {plainDate(c.accepted.accepted_at)}: {c.accepted.reason} It is still a warning.</p></Block>}
+      {c.accepted && <Block title="Accepted warning"><p>{c.accepted.accepted_by} on {plainDate(c.accepted.accepted_at)}: {c.accepted.reason}{/[.!?]$/.test(c.accepted.reason) ? "" : "."} It is still a warning.</p></Block>}
       {!!c.check?.conditions?.length && <Block title="What it needs"><ul>{c.check.conditions.map((t) => <li key={t}>{serverText(t, names)}</li>)}</ul></Block>}
       {c.check?.hint && (c.check.verdict === "possible" ? <details className="other-uses"><summary>Other uses of this arrow</summary><p>{serverText(c.check.hint, names)}</p></details>
         : <p className="test-note">{serverText(c.check.hint, names)}</p>)}
       <Sources c={c} />
       {!shownEdges.has(c.edge_id) && <p className="test-note">This connection is part of the network settings, so the canvas has no arrow for it.</p>}
+      {words.tone !== "ok" && <div className="test-actions">
+        {[...new Set([c.from, c.to])].filter((id) => names(id) !== id).map((id) => <button key={id} onClick={() => onOpenSettings(id)}>Settings of {names(id)}</button>)}
+      </div>}
       <div className="test-actions">
         {shownEdges.has(c.edge_id) && <button onClick={() => onOpenConnection(c.edge_id)}>Open connection</button>}
         {type && <span className="test-note">Drawn as “{type}”</span>}

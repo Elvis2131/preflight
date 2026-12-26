@@ -78,6 +78,7 @@ type ConnectionWay struct {
 	Conditions []string             `json:"conditions,omitempty"`
 	OnlyIf     string               `json:"only_if,omitempty"`
 	Evidence   []ConnectionEvidence `json:"evidence"`
+	onlyLookup bool
 }
 
 // SuggestedPort is a documented default port of the side being called.
@@ -283,9 +284,12 @@ func (e connectionEvaluation) worlds() []connectionWorld {
 
 // settings reads one end's settings out of a world.
 func (e connectionEvaluation) settings(w connectionWorld, end string) map[string]string {
-	out := map[string]string{}
+	var out map[string]string // most services have none
 	for i, c := range e.choices {
 		if c.end == end {
+			if out == nil {
+				out = map[string]string{}
+			}
 			out[c.setting.Key] = w[i]
 		}
 	}
@@ -324,6 +328,15 @@ type worldEnds struct {
 	srcSettings, dstSettings map[string]string
 	// settled holds the settings the design states at both ends.
 	settled map[string]bool
+	// acrossClouds lets a rule about a kind of service reach another provider's services, to find out whether that is all
+	// that keeps the ends apart.
+	acrossClouds bool
+}
+
+func (x worldEnds) differentClouds() bool { return x.src.Provider != x.dst.Provider }
+
+func (x worldEnds) differentCloudsReason() string {
+	return fmt.Sprintf("%s and %s belong to different clouds. Preflight has not reviewed connections between clouds.", x.src.Name, x.dst.Name)
 }
 
 func (r ServiceRef) matches(s CatalogueService, settings map[string]string) bool {
@@ -344,10 +357,11 @@ func refsMatch(refs []ServiceRef, s CatalogueService, settings map[string]string
 }
 
 // joins reports whether refs cover the other end in this world. Two ends that have to share a setting fail only when
-// the design says they do not: while either is open, the fact holds and its conditions say what must match.
+// the design says they do not: while either is open, the fact holds and its conditions say what must match. A fact about
+// a kind of service, such as your own code, is about the services of the provider that states it.
 func (x worldEnds) joins(refs []ServiceRef, other CatalogueService, others map[string]string) bool {
 	return slices.ContainsFunc(refs, func(r ServiceRef) bool {
-		return r.matches(other, others) && !slices.ContainsFunc(r.Same, func(key string) bool {
+		return (r.ID != "" || !x.differentClouds() || x.acrossClouds) && r.matches(other, others) && !slices.ContainsFunc(r.Same, func(key string) bool {
 			return x.settled[key] && x.srcSettings[key] != x.dstSettings[key]
 		})
 	})
@@ -358,7 +372,10 @@ func refsName(refs []ServiceRef, s CatalogueService) bool {
 }
 
 func (e connectionEvaluation) ends(w connectionWorld) worldEnds {
-	x := worldEnds{src: e.src, dst: e.dst, srcSettings: e.settings(w, "source"), dstSettings: e.settings(w, "target"), settled: map[string]bool{}}
+	x := worldEnds{src: e.src, dst: e.dst, srcSettings: e.settings(w, "source"), dstSettings: e.settings(w, "target")}
+	if len(e.choices) > 0 {
+		x.settled = map[string]bool{}
+	}
 	for _, c := range e.choices {
 		before, seen := x.settled[c.setting.Key]
 		x.settled[c.setting.Key] = c.settled() && (before || !seen)
@@ -400,28 +417,30 @@ func (e connectionEvaluation) unstated(x worldEnds) []DocumentedConnection {
 // A fact that names the other end replaces one that only covers its kind and serves the same purpose.
 func (x worldEnds) documented(asked func(DocumentedConnection) bool) []DocumentedConnection {
 	var named, general []DocumentedConnection
-	add := func(c DocumentedConnection, refs []ServiceRef, other CatalogueService) {
+	add := func(c DocumentedConnection, refs []ServiceRef, other CatalogueService, others map[string]string) {
 		if !asked(c) {
 			return
 		}
 		c.Conditions, c.OnlyFor = c.conditionsFor(other), nil
 		if refsName(refs, other) {
 			named = append(named, c)
-		} else if !x.excepted(c.Except) {
-			general = append(general, c)
+		} else if !x.excepted(c.Except) && ruleHolds(refs, other, others) {
+			if c.Purposes = purposesByRule(c, other); len(c.Purposes) > 0 && asked(c) {
+				general = append(general, c)
+			}
 		}
 	}
 	if r := x.src.Record; r != nil {
-		for _, c := range r.Connections {
-			if c.When.holds(x.srcSettings) && x.joins(c.To, x.dst, x.dstSettings) {
-				add(c, c.To, x.dst)
+		for i := range r.Connections { // most do not join these two, and a copy of each would cost more than the look
+			if c := &r.Connections[i]; c.When.holds(x.srcSettings) && x.joins(c.To, x.dst, x.dstSettings) {
+				add(*c, c.To, x.dst, x.dstSettings)
 			}
 		}
 	}
 	if r := x.dst.Record; r != nil {
-		for _, c := range r.Connections {
-			if c.When.holds(x.dstSettings) && x.joins(c.From, x.src, x.srcSettings) {
-				add(c, c.From, x.src)
+		for i := range r.Connections {
+			if c := &r.Connections[i]; c.When.holds(x.dstSettings) && x.joins(c.From, x.src, x.srcSettings) {
+				add(*c, c.From, x.src, x.srcSettings)
 			}
 		}
 	}
@@ -433,6 +452,54 @@ func (x worldEnds) documented(asked func(DocumentedConnection) bool) []Documente
 	return named
 }
 
+// ruleHolds reports whether a general end, such as anything that takes HTTPS, really covers a service. What only named
+// callers can use is not open to a caller that merely speaks the protocol.
+func ruleHolds(refs []ServiceRef, s CatalogueService, settings map[string]string) bool {
+	return slices.ContainsFunc(refs, func(r ServiceRef) bool {
+		return r.matches(s, settings) && (r.Accepts == "" || slices.ContainsFunc(s.Record.Accepts, func(a AcceptedTraffic) bool {
+			return a.Kind == r.Accepts && a.NamedCallersOnly == "" && a.When.holds(settings)
+		}))
+	})
+}
+
+// purposesByRule is what a general rule can be for with this service at the other end. Code that runs only in jobs may
+// read a queue, but a rule about code does not say that an event starts the job.
+func purposesByRule(c DocumentedConnection, other CatalogueService) []string {
+	if other.Record == nil || !other.Record.RunsCustomerCode.OnlyInJobs {
+		return c.Purposes
+	}
+	return slices.DeleteFunc(slices.Clone(c.Purposes), func(p string) bool { return p == useEvent })
+}
+
+// ruleFallsShort finds a general rule that covers the other end on paper only, and says what is missing.
+func (x worldEnds) ruleFallsShort(asked func(DocumentedConnection) bool) (connectionResult, bool) {
+	look := func(owner, other CatalogueService, own, others map[string]string, end func(*DocumentedConnection) []ServiceRef) (connectionResult, bool) {
+		if owner.Record == nil || other.Record == nil {
+			return connectionResult{}, false
+		}
+		for i := range owner.Record.Connections {
+			c := &owner.Record.Connections[i]
+			refs := end(c)
+			if !c.When.holds(own) || !x.joins(refs, other, others) || !asked(*c) || refsName(refs, other) || x.excepted(c.Except) {
+				continue
+			}
+			reason := fmt.Sprintf("%s runs your code only after something starts it. Preflight has no record that %s can.", other.Name, owner.Name)
+			if !ruleHolds(refs, other, others) {
+				i := slices.IndexFunc(other.Record.Accepts, func(a AcceptedTraffic) bool {
+					return a.When.holds(others) && slices.ContainsFunc(refs, func(r ServiceRef) bool { return r.Accepts == a.Kind })
+				})
+				reason = fmt.Sprintf("%s %s Preflight has no record that %s can.", c.Summary, other.Record.Accepts[i].NamedCallersOnly, owner.Name)
+			}
+			return connectionResult{verdict: ConnectionNotAssessable, reason: reason, evidence: c.Evidence}, true
+		}
+		return connectionResult{}, false
+	}
+	if r, ok := look(x.src, x.dst, x.srcSettings, x.dstSettings, func(c *DocumentedConnection) []ServiceRef { return c.To }); ok {
+		return r, true
+	}
+	return look(x.dst, x.src, x.dstSettings, x.srcSettings, func(c *DocumentedConnection) []ServiceRef { return c.From })
+}
+
 func sharePurpose(a, b []string) bool {
 	return slices.ContainsFunc(a, func(p string) bool { return slices.Contains(b, p) })
 }
@@ -440,16 +507,16 @@ func sharePurpose(a, b []string) bool {
 // maybeOpenEnded returns a mechanism that the question is about and whose own wording leaves this other end open.
 func (x worldEnds) maybeOpenEnded(asked func(DocumentedConnection) bool) (DocumentedConnection, bool) {
 	if r := x.src.Record; r != nil {
-		for _, c := range r.Connections {
-			if asked(c) && len(c.To) > 0 && c.When.holds(x.srcSettings) && x.joins(c.MaybeAlso, x.dst, x.dstSettings) {
-				return c, true
+		for i := range r.Connections {
+			if c := &r.Connections[i]; len(c.To) > 0 && c.When.holds(x.srcSettings) && x.joins(c.MaybeAlso, x.dst, x.dstSettings) && asked(*c) {
+				return *c, true
 			}
 		}
 	}
 	if r := x.dst.Record; r != nil {
-		for _, c := range r.Connections {
-			if asked(c) && len(c.From) > 0 && c.When.holds(x.dstSettings) && x.joins(c.MaybeAlso, x.src, x.srcSettings) {
-				return c, true
+		for i := range r.Connections {
+			if c := &r.Connections[i]; len(c.From) > 0 && c.When.holds(x.dstSettings) && x.joins(c.MaybeAlso, x.src, x.srcSettings) && asked(*c) {
+				return *c, true
 			}
 		}
 	}
@@ -491,13 +558,17 @@ func (e connectionEvaluation) judge(w connectionWorld) connectionResult {
 		return connectionResult{verdict: ConnectionNotAssessable, reason: reason}
 	}
 
+	asked := func(c DocumentedConnection) bool { return e.counts(c) && (!e.signIn || c.SignsIn) }
 	var ways []ConnectionWay
-	for _, c := range x.documented(func(c DocumentedConnection) bool { return e.counts(c) && (!e.signIn || c.SignsIn) }) {
+	for _, c := range x.documented(asked) {
 		ways = append(ways, ConnectionWay{Mechanism: c.Mechanism, Summary: c.Summary, Purposes: sortedUnique(c.Purposes),
-			Opener: c.Opener, Sender: c.Sender, Conditions: c.Conditions, Evidence: c.Evidence})
+			Opener: c.Opener, Sender: c.Sender, Conditions: c.Conditions, Evidence: c.Evidence, onlyLookup: c.OnlyLookup})
 	}
 	unreviewed := e.unreviewedReason()
 	if e.specificOnly {
+		if x.acrossClouds = x.differentClouds(); x.acrossClouds && len(x.documented(asked)) > 0 {
+			return connectionResult{verdict: ConnectionNotAssessable, reason: x.differentCloudsReason()}
+		}
 		switch {
 		case len(ways) == 0:
 			return connectionResult{verdict: ConnectionNotTraffic}
@@ -558,6 +629,9 @@ func (n UnsupportedConnection) result() connectionResult {
 
 // nothingDocumented decides between a refusal, a warning and "cannot say" when no record and no rule joins the ends.
 func (e connectionEvaluation) nothingDocumented(x worldEnds) connectionResult {
+	if r, ok := x.ruleFallsShort(e.counts); ok {
+		return r
+	}
 	if c, ok := x.maybeOpenEnded(e.counts); ok {
 		return connectionResult{verdict: ConnectionNotAssessable, evidence: c.Evidence, exception: e.noWayFound(x).exception,
 			reason: c.Summary + " The provider does not list every service this works with, and Preflight has no record for this pair."}
@@ -611,7 +685,7 @@ func suggestedPorts(s CatalogueService, settings map[string]string) []SuggestedP
 // customerCodeWays applies the general rule: code the customer runs can call whatever the other end takes.
 func (e connectionEvaluation) customerCodeWays(x worldEnds) []ConnectionWay {
 	s, d := x.src.Record, x.dst.Record
-	if s == nil || d == nil || !s.RunsCustomerCode.Yes || x.src.Provider != x.dst.Provider {
+	if s == nil || d == nil || !s.RunsCustomerCode.Yes || x.differentClouds() {
 		return nil
 	}
 	var app, admin []ConnectionWay
@@ -669,7 +743,7 @@ func takesTraffic(s CatalogueService) bool {
 // also have looked for the other end's own ways: until then it may have one that nobody wrote down. Code the customer
 // runs is never held to a list, because it can call the service instead of using the listed mechanism.
 func (e connectionEvaluation) closedList(x worldEnds) (connectionResult, bool) {
-	if e.purpose == "" || x.src.Provider != x.dst.Provider || x.src.Record == nil || x.dst.Record == nil || x.src.Record.RunsCustomerCode.Yes {
+	if e.purpose == "" || x.differentClouds() || x.src.Record == nil || x.dst.Record == nil || x.src.Record.RunsCustomerCode.Yes {
 		return connectionResult{}, false
 	}
 	try := func(owner, other CatalogueService, own, others map[string]string, limits func(ClosedList) bool) (connectionResult, bool) {
@@ -717,8 +791,8 @@ func (e connectionEvaluation) noWayFound(x worldEnds) connectionResult {
 		return na(fmt.Sprintf("Preflight has not reviewed what %s can connect to.", src.Name))
 	case dst.Record == nil:
 		return na(fmt.Sprintf("Preflight has not reviewed what %s can connect to.", dst.Name))
-	case src.Provider != dst.Provider:
-		return na(fmt.Sprintf("%s and %s belong to different clouds. Preflight has not reviewed connections between clouds.", src.Name, dst.Name))
+	case x.differentClouds():
+		return na(x.differentCloudsReason())
 	case src.Record.RunsCustomerCode.Yes && e.purpose == useReplication:
 		return na(fmt.Sprintf("%s runs code you write. Preflight cannot tell whether that code copies data to %s.", src.Name, dst.Name))
 	case src.Record.RunsCustomerCode.Yes && x.namedCallersOnly() != "":

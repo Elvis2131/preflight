@@ -1,0 +1,125 @@
+# Amazon Fraud Detector says how risky an online event is. It is closed to new customers. Any program with permission
+# can ask it, so there are no surveys here.
+id: aws_service:fraud-detector
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/frauddetector/latest/ug/what-is-frauddetector.html
+      quote: Amazon Fraud Detector is a fully managed fraud detection service that automates the detection of potentially fraudulent activities online.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - Only if you already use Fraud Detector. It has been closed to new customers since November 7, 2025.
+      - The caller needs permission to call the API.
+    sources:
+      - url: https://docs.aws.amazon.com/frauddetector/latest/ug/real-time-fraud-prediction.html
+        quote: You can evaluate online activities for fraud in real time by calling GetEventPrediction API.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/frauddetector/latest/ug/what-is-frauddetector.html
+        quote: Amazon Fraud Detector is no longer open to new customers as of November 7, 2025.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/frauddetector/latest/ug/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for Amazon Fraud Detector as events, including calls from the Amazon Fraud Detector console and calls from code to the Amazon Fraud Detector APIs.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: event_files
+    summary: Fraud Detector reads past events, or events to judge, from a file in a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Start a batch job, with a role that may read the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/frauddetector/latest/ug/batch-predictions.html
+        quote: The CreateBatchPredictionJob API operation uses a specified detector version to make predictions based on data provided in an input CSV file that is located in an Amazon S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: prediction_files
+    summary: Fraud Detector writes the results of a batch job to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Start a batch job, with a role that may write to the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/frauddetector/latest/ug/batch-predictions.html
+        quote: The API then returns the resulting CSV file to an S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: own_model
+    summary: Fraud Detector asks your own model on a SageMaker AI endpoint.
+    to: [aws_service:sagemaker-ai]
+    from: [aws_service:sagemaker-ai]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Import the model, and give Fraud Detector permission to call the endpoint.
+    sources:
+      - url: https://docs.aws.amazon.com/frauddetector/latest/ug/import-an-amazon-sagemaker-model.html
+        quote: As part of the GetEventPrediction request, Amazon Fraud Detector will invoke your SageMaker AI endpoint and pass the results to your rules.
+        checked: 2026-12-25
+
+  - mechanism: prediction_events
+    summary: Fraud Detector sends an event when it has judged something.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on event orchestration for the type of event.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-frauddetector.html
+        quote: Amazon Fraud Detector sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/frauddetector/latest/ug/event-orchestration.html
+        quote: Event orchestration makes it easy for you to send events to AWS services for downstream processing, using Amazon EventBridge.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes each judged event to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The last page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on event orchestration for the type of event.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-frauddetector.html
+        quote: Amazon Fraud Detector sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/frauddetector/latest/ug/event-orchestration.html
+        quote: Event orchestration makes it easy for you to send events to AWS services for downstream processing, using Amazon EventBridge.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: Fraud Detector encrypts its data with your KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose a symmetric key of your own. Otherwise AWS uses one of its own.
+    sources:
+      - url: https://docs.aws.amazon.com/frauddetector/latest/ug/encryption-at-rest.html
+        quote: You can control access to your customer managed KMS key using key policies.
+        checked: 2026-12-25

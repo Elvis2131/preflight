@@ -19,7 +19,7 @@ const answer = (status: DesignTestResponse["status"], connections: CheckedConnec
 const tested = (result: DesignTestResponse, over: Partial<DesignTest> = {}): DesignTest => ({ inputKey: "key", result, simulation: null, ...over });
 const markup = (over: Partial<TestResultsProps>) => renderToStaticMarkup(<TestResults test={null} failed={null} stale={false} busy={false} empty={false} journeys={[]} names={names}
   typeName={() => "Reads / writes data"} shownEdges={new Set(["works-1", "no_documented_way-1", "makes_sense_network_not_checked-1"])} selectedEdge={null} picked={false}
-  onSelectEdge={nothing} onTest={nothing} onOpenConnection={nothing} drawnAnswer={() => undefined} onAccept={async () => {}} onWithdraw={async () => {}} onStatePort={nothing} onStateSetting={nothing} onOpenWorkload={nothing} onDraw={nothing} onBreak={nothing} onFollow={nothing} {...over} />);
+  onSelectEdge={nothing} onTest={nothing} onOpenConnection={nothing} drawnAnswer={() => undefined} onAccept={async () => {}} onWithdraw={async () => {}} onStatePort={nothing} onStateSetting={nothing} onOpenWorkload={nothing} onDraw={nothing} onOpenSettings={nothing} onBreak={nothing} onFollow={nothing} {...over} />);
 // What is read without opening Details.
 const text = (over: Partial<TestResultsProps>) => markup(over).replace(/<details class="simulation-diagnostics">[\s\S]*?<\/details>/g, "").replace(/<[^>]+>/g, "|").replace(/\|+/g, "|").replace(/&#x27;/g, "'").replace(/&quot;/g, '"');
 
@@ -27,6 +27,20 @@ const noWay = connection("no_documented_way", { from: "aws_db_instance.db", to: 
   check: { verdict: "no_documented_path", reason: "We found no documented way for this", fix: "Put a function between them.", provenance, evidence: [{ url: "https://docs.aws.amazon.com/rds.html", quote: "Amazon RDS sends events to SNS.", checked: "2026-12-25" }] } });
 
 describe("test results", () => {
+  it("go from an answer that is not a yes to the settings of its two services", () => {
+    const row = (c: CheckedConnection) => markup({ test: tested(answer("problems_found", [c])), selectedEdge: c.edge_id });
+    expect(row(connection("could_not_check"))).toContain("Settings of App</button>");
+    expect(row(connection("could_not_check"))).toContain("Settings of Orders database</button>");
+    expect(row(connection("works"))).not.toContain("Settings of");
+  });
+
+  it("list what is wrong with a refused drawing, each with the way to it", () => {
+    const failed = { inputKey: "key", refused: "drawing" as const, message: "Put this right in the drawing, then test again.", problems: [{ id: "app", text: "App: it is in no subnet." }, { id: "gone-1", text: "gone-1: it is in no subnet." }] };
+    expect(text({ failed })).toContain("App: it is in no subnet.");
+    expect(markup({ failed })).toContain("Settings of App</button>");
+    expect(markup({ failed })).not.toContain("Settings of gone-1");
+  });
+
   it("say what to do before anything was tested, and why an empty canvas has no answer", () => {
     expect(text({ empty: true })).toContain("There is nothing to test yet.");
     expect(text({})).toContain("Not tested yet.");
@@ -49,7 +63,7 @@ describe("test results", () => {
     expect(t).toContain("Port number");
     expect(t).toContain("|Or say what decides it|Engine of Orders database|Not stated|PostgreSQL|");
     const use = connection("could_not_check", { check: { verdict: "not_assessable", reason: "It depends on the sign-in.", missing_settings: [signIn], provenance } });
-    expect(text({ test: tested(answer("could_not_check_everything", [use])), selectedEdge: "could_not_check-1" })).toContain("|What would settle it|Sign-in of App|Not stated|IAM · Makes sense|");
+    expect(text({ test: tested(answer("could_not_check_everything", [use])), selectedEdge: "could_not_check-1" })).toContain("|Settings that decide the answer|Sign-in of App|Not stated|IAM · Makes sense|");
   });
 
   it("offer each answer that is there as a filter", () => {

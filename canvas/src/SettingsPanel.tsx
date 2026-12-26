@@ -20,10 +20,9 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
   const [justSaved, setJustSaved] = useState(false);
 
   useEffect(() => {
-    const el = dialog.current;
-    if (!el) return;
+    const el = dialog.current!, before = document.activeElement;
     el.showModal();
-    return () => el.close();
+    return () => { el.close(); (before as HTMLElement | null)?.focus({ preventScroll: true }); };
   }, []);
 
   useEffect(() => {

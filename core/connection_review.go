@@ -44,6 +44,10 @@ type ConnectionReview struct {
 	// Connections were judged. NotCheckedAsTraffic are arrows between two services whose type says they carry none.
 	Connections         []ReviewedConnection
 	NotCheckedAsTraffic []ReviewedConnection
+	// PartOfNetwork are drawn arrows for traffic with an end that sends or takes none itself: a part of the network, or
+	// an identity. No finding is about them. The scorecard keeps them, so that the next version does not take an arrow
+	// that had a problem for gone.
+	PartOfNetwork []ReviewedConnection
 	// Facts are observations about the shape of the design. They are information, never a result.
 	Facts []DesignFact
 }
@@ -139,7 +143,7 @@ func (r *connectionReviewer) nameApart() {
 			strings.Compare(string(a.Type), string(b.Type)), strings.Compare(a.Question.Purpose, b.Question.Purpose))
 	}
 	taken := map[string]bool{}
-	lists := []*[]ReviewedConnection{&r.out.Connections, &r.out.NotCheckedAsTraffic}
+	lists := []*[]ReviewedConnection{&r.out.Connections, &r.out.NotCheckedAsTraffic, &r.out.PartOfNetwork}
 	for _, list := range lists {
 		slices.SortStableFunc(*list, inOrder)
 		for _, c := range *list {
@@ -200,6 +204,9 @@ func (r *connectionReviewer) arrows(drawsTraffic bool) {
 			continue
 		}
 		if !fromOK || !toOK || !isService(from) || !isService(to) || r.cat.roleOf(from) != "" || r.cat.roleOf(to) != "" {
+			if r.out.Drawn && drawnAsTraffic(e) {
+				r.out.PartOfNetwork = append(r.out.PartOfNetwork, c)
+			}
 			continue
 		}
 		// In Terraform "depends on" is any mention of another resource, so there it hides nothing unless the design
@@ -293,7 +300,13 @@ func (r *connectionReviewer) hops(journeys []DeclaredJourney) {
 func (r *connectionReviewer) throughNetwork() {
 	ways := newNetworkWays(r.ir, r.cat)
 	for i, e := range r.ir.Edges {
-		if _, ok := r.nodes[e.From]; !ok || !arrowCarries(e) || ways.passes[e.From] || !ways.passes[e.To] || r.judged[[2]string{e.From, e.To}] {
+		if _, ok := r.nodes[e.From]; !ok || !arrowCarries(e) || ways.passes[e.From] || !ways.passes[e.To] {
+			continue
+		}
+		if slices.ContainsFunc(ways.beyond(e.To), func(to string) bool { return to != e.From }) { // about those services, not the network
+			r.out.PartOfNetwork = slices.DeleteFunc(r.out.PartOfNetwork, func(c ReviewedConnection) bool { return c.arrow == i+1 })
+		}
+		if r.judged[[2]string{e.From, e.To}] {
 			continue
 		}
 		reaches := slices.DeleteFunc(slices.Clone(ways.beyond(e.To)), func(to string) bool {
@@ -378,8 +391,9 @@ func unreadSettings(n Node) []UnreadSetting {
 
 // Statuses is the answer to every connection, kept with the version so that a later one can say what became of it.
 func (r ConnectionReview) Statuses() []ConnectionStatus {
-	out := make([]ConnectionStatus, 0, len(r.Connections)+len(r.NotCheckedAsTraffic)) // never nil: nil means nobody looked
-	for _, c := range append(slices.Clone(r.Connections), r.NotCheckedAsTraffic...) {
+	all := slices.Concat(r.Connections, r.NotCheckedAsTraffic, r.PartOfNetwork)
+	out := make([]ConnectionStatus, 0, len(all)) // never nil: nil means nobody looked
+	for _, c := range all {
 		out = append(out, c.Status())
 	}
 	slices.SortStableFunc(out, func(a, b ConnectionStatus) int { return strings.Compare(a.FindingID, b.FindingID) })

@@ -190,7 +190,7 @@ func TestListServiceCatalog_SaysHowFarEachServiceIsCovered(t *testing.T) {
 		coverage server.ServiceCoverage
 		reviewed bool
 	}{
-		"aws_deadline_farm":            {server.CoverageListed, false}, // a name, nothing more
+		"aws_service:chime":            {server.CoverageListed, false}, // a name, nothing more
 		"aws_service:cloudwatch":       {server.CoverageReviewed, true},
 		"aws_dynamodb_global_table":    {server.CoverageReviewed, true}, // reviewed together with the table
 		"aws_db_instance":              {server.CoverageSimulated, true},
@@ -211,7 +211,7 @@ func TestListServiceCatalog_SaysHowFarEachServiceIsCovered(t *testing.T) {
 			t.Errorf("%s: %+v", id, e)
 		}
 	}
-	if raw := asJSON(t, entries["aws_deadline_farm"]); raw != `{"resource_type":"aws_deadline_farm","coverage":"listed","connections_reviewed":false,"settings":[]}` {
+	if raw := asJSON(t, entries["aws_service:chime"]); raw != `{"resource_type":"aws_service:chime","coverage":"listed","connections_reviewed":false,"settings":[]}` {
 		t.Errorf("got %s", raw)
 	}
 }
@@ -316,7 +316,7 @@ func TestListServiceCatalog_OffersWhatAPrivateEndpointIsFor(t *testing.T) {
 func TestListServiceCatalog_OffersTheNameSettingsOfANetwork(t *testing.T) {
 	settings := catalogEntries(t)["aws_vpc"].Settings
 	onOff := []server.ServiceSettingValue{{Value: "true", Label: "on"}, {Value: "false", Label: "off"}}
-	want := []server.ServiceSettingOption{{Key: "enable_dns_hostnames", Label: "DNS hostnames", Values: onOff}, {Key: "enable_dns_support", Label: "DNS resolution", Values: onOff}}
+	want := []server.ServiceSettingOption{{Key: "enable_dns_hostnames", Label: "DNS hostnames", Values: onOff, CapabilityField: "enable_dns_hostnames"}, {Key: "enable_dns_support", Label: "DNS resolution", Values: onOff, CapabilityField: "enable_dns_support"}}
 	if !reflect.DeepEqual(settings, want) {
 		t.Fatalf("got %+v", settings)
 	}
@@ -412,5 +412,40 @@ func TestCatalogHandlers_ServeTheWholeCatalogue(t *testing.T) {
 	}
 	if len(entries) != total || total < 258 {
 		t.Errorf("%d services listed, %d counted", len(entries), total)
+	}
+}
+
+// What AWS says about a service that is ending reaches whoever asks for the catalogue. Each row was read on its page.
+func TestCatalogHandlers_SayWhichServicesAreEnding(t *testing.T) {
+	rec := httptest.NewRecorder()
+	server.ListServiceCatalogHandler()(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	var entries []server.ServiceCatalogEntry
+	if err := json.Unmarshal(rec.Body.Bytes(), &entries); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]server.ServiceCatalogEntry{}
+	for _, e := range entries {
+		got[e.ResourceType] = e
+	}
+	for id, want := range map[string]struct{ endedOn, summary string }{
+		"aws_appmesh_mesh":                    {"2026-09-30", "AWS ended this service on September 30, 2026."},
+		"aws_service:chime":                   {"2026-02-20", "AWS ended this service on February 20, 2026."},
+		"aws_service:workmail":                {"", "AWS ends this service on March 31, 2027."},
+		"aws_service:kendra":                  {"", "AWS takes no new customers for this service."},
+		"aws_service:snowball-edge":           {"", "AWS takes no new customers for this service, and one of its pages says that it has ended."}, // they disagree
+		"aws_service:infrastructure-composer": {"", "AWS ended the separate console of this service in December 2026."},                          // not all of it
+	} {
+		a := got[id].Availability
+		if a == nil || a.EndedOn != want.endedOn || a.Summary != want.summary || len(a.Sources) == 0 || !strings.HasPrefix(a.Sources[0].URL, "https://docs.aws.amazon.com/") {
+			t.Errorf("%s: got %+v, want %+v", id, a, want)
+		}
+	}
+	for _, id := range []string{"aws_service:chime-sdk", "aws_sqs_queue", "azurerm_mssql_database"} {
+		if a := got[id].Availability; a != nil {
+			t.Errorf("%s: got %+v", id, a)
+		}
+	}
+	if e := got["aws_service:devops-agent"]; !slices.Contains(e.AlsoCalled, "AWS DevOps Agent") {
+		t.Errorf("the old name does not find the renamed service: %+v", e)
 	}
 }

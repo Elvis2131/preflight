@@ -1,0 +1,128 @@
+# AWS Audit Manager: collects evidence for audits. It is closed to new customers. What it reads from AWS Config and
+# CloudTrail is in the files of those services.
+id: aws_service:audit-manager
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/audit-manager/latest/userguide/what-is.html
+      quote: Audit Manager automates evidence collection so you can more easily assess whether your policies, procedures, and activities—also known as controls—are operating effectively.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions:
+      - Only for accounts that already use it. AWS closed Audit Manager to new customers on 30 April 2026.
+    sources:
+      - url: https://docs.aws.amazon.com/audit-manager/latest/APIReference/Welcome.html
+        quote: This guide is for developers who need detailed information about the Audit Manager API operations, data types, and errors.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/audit-manager/latest/userguide/audit-manager-availability-change.html
+        quote: Audit Manager is transitioning to maintenance mode and from April 30th 2026 customers will no longer be able to set up the service in new accounts.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: assessment_report
+    summary: Audit Manager writes assessment reports to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the bucket as the destination for reports.
+    sources:
+      - url: https://docs.aws.amazon.com/audit-manager/latest/userguide/settings-destination.html
+        quote: When you generate an assessment report, Audit Manager publishes the report to the S3 bucket of your choice.
+        checked: 2026-12-25
+
+  - mechanism: evidence_files
+    summary: Audit Manager imports evidence files from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Somebody imports each file.
+    sources:
+      - url: https://docs.aws.amazon.com/audit-manager/latest/userguide/import-from-s3.html
+        quote: You can manually import evidence files from an Amazon S3 bucket into your assessment.
+        checked: 2026-12-25
+
+  - mechanism: findings_as_evidence
+    summary: Audit Manager collects findings as evidence.
+    from: [aws_service:security-hub]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Name the Security Hub controls in a control of the assessment.
+    sources:
+      - url: https://docs.aws.amazon.com/audit-manager/latest/userguide/control-data-sources-ash.html
+        quote: You can use Audit Manager to capture Security Hub CSPM findings as evidence for audits.
+        checked: 2026-12-25
+
+  - mechanism: review_notification
+    summary: Audit Manager tells a topic when somebody hands over or finishes a review.
+    to: [aws_sns_topic]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the topic in the settings.
+    sources:
+      - url: https://docs.aws.amazon.com/audit-manager/latest/userguide/settings-notifications.html
+        quote: You can configure Audit Manager to send notifications to the Amazon SNS topic of your choice.
+        checked: 2026-12-25
+
+  - mechanism: assessment_events
+    summary: Audit Manager sends an event when an assessment changes.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-auditmanager.html
+        quote: Audit Manager sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about assessments to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about assessments, not the evidence.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-auditmanager.html
+        quote: Audit Manager sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: Audit Manager encrypts its data with a KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    maybe_also: []
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The key must be in the Region of the assessment.
+    sources:
+      - url: https://docs.aws.amazon.com/audit-manager/latest/userguide/settings-KMS.html
+        quote: However, if you want to customize your data encryption settings, you can specify your own symmetric encryption customer managed key.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/audit-manager/latest/userguide/settings-KMS.html
+        quote: Using your own KMS key gives you more flexibility, including the ability to create, rotate, and disable keys.
+        checked: 2026-12-25

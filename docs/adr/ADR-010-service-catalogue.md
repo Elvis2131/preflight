@@ -46,6 +46,9 @@ to give one complete answer. And deleting any one thing from any file may never 
 "not supported". It can still turn one amber: a survey that misses a feature looks the same as a feature that does not
 exist. That is why a survey needs a second reader.
 
+After a deletion, the second sweep asks only about the services that the deletion can matter to. For some deletions in
+every part of the format it asks about the others too, and fails if one of their answers changed.
+
 ### 4. How this meets "scenario-driven minimalism"
 
 That rule governs the **model** (the IR): what a failure scenario needs to be simulated. It still does. No scenario
@@ -70,6 +73,16 @@ list's `stated_by`, so that it refuses nothing until a person has read the page 
 *Changed on 2026-12-25 by [ADR-011](ADR-011-knowledge-upkeep.md): a weekly job now marks what has gone as
 `unconfirmed`, and proposes that as a pull request. The mark takes the place of removing `stated_by` by hand.*
 
+### 6. Services that end
+
+*Added on 2026-12-25.* A service that the provider has ended, will end or has closed to new customers stays listed, so
+that old designs open. `_directory.yaml` says so with a quote, like every other fact, and `GET /catalog/services` passes
+it on in words that are true on any day. Nothing here asks what day it is: whether an end was over is decided by the day
+somebody read the page.
+
+No answer about a design rests on this, so core is not handed it. An arrow to an ended service gets the answer it always
+got.
+
 ## Rejected alternatives
 
 - **Keep the facts in the browser.** The browser never decides a verdict, and agents calling the API would get no
@@ -85,7 +98,7 @@ list's `stated_by`, so that it refuses nothing until a person has read the page 
 ## Consequences
 
 - The first reviewed services were RDS, DynamoDB, Lambda, SQS, Elastic Load Balancing, S3, CloudWatch and WAF. On
-  2026-12-25, 269 AWS identities are listed, 75 reviewed and 26 simulated; for Azure it is 40, 12 and 8.
+  2026-12-25, 271 AWS identities are listed, 232 reviewed and 26 simulated; for Azure it is 40, 12 and 8.
   `GET /catalog/coverage` gives the counts as they are now.
 - Adding settings to a service makes every file that names it say which settings it means. Those files fail to load
   until they do. That is deliberate.

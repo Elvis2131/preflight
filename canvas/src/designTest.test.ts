@@ -31,7 +31,7 @@ describe("the headline", () => {
       [answer("could_not_check_everything", everyWorks), "Not everything could be checked."],
       [answer("could_not_check_everything", everyWorks, { journeys: [journey({ NotAssessable: true })] }), "1 traffic path you described couldn't be checked."],
       [answer("could_not_check_everything", everyWorks, { paths: [{ nodes: ["site", "lb"], status: "makes_sense_network_not_checked", stopped_at: "lb" }] }), "1 path couldn't be checked from start to end."],
-      [answer("could_not_check_everything", everyWorks, { not_checked_as_traffic: [{ edge_id: "e", from: "app", to: "table", type: "depends_on", reason: "" }] }), "1 arrow does not say that traffic flows."],
+      [answer("could_not_check_everything", everyWorks, { not_checked_as_traffic: [{ edge_id: "e", from: "app", to: "table", type: "depends_on", reason: "" }] }), "1 arrow was not checked as traffic."],
       [answer("problems_found", everyWorks, { journeys: [journey({})] }), "1 traffic path you described doesn't get through."],
       [answer("problems_found", everyWorks, { journeys: [journey({ Flows: true })], journey_fallbacks: [journey({})] }), "1 traffic path you described doesn't get through."],
     ] as const) {
@@ -96,7 +96,7 @@ describe("one connection", () => {
     expect(connectionReason(connection("no_documented_way", { check: check("no_documented_path"), network: { answer: "not_reached", reason: "not checked, because the connection itself is the problem" } }), names))
       .toBe("We found no documented way for Amazon RDS to send to Amazon DynamoDB (checked 25 Dec 2026).");
     expect(connectionReason(connection("blocked", { network: { answer: "blocked", reason: "no inbound rule of aws_db_instance.db allows port 5432" } }), names)).toBe("No inbound rule of Orders database allows port 5432.");
-    expect(connectionReason(connection("could_not_check", { check: undefined, reason: "Could not be checked at gone: the design has no component gone" }), names)).toBe("The design has no component gone.");
+    expect(connectionReason(connection("could_not_check", { check: undefined, reason: "Could not be checked at gone: the design has no component gone" }), names)).toBe("The design has no service gone.");
   });
   it("asks for the port only when the port is what is missing", () => {
     const port = { source: "unknown" as const, provenance };

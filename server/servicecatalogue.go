@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"preflight/core"
+	"preflight/providers"
 	"preflight/providers/catalogue"
 )
 
@@ -16,4 +17,13 @@ var serviceCatalogue = sync.OnceValues(func() (core.ServiceCatalogue, error) {
 		return cat, fmt.Errorf("server: %w", err)
 	}
 	return cat, nil
+})
+
+// serviceListings is what people are told about every service besides that. No answer about a design reads it.
+var serviceListings = sync.OnceValues(func() (map[string]providers.Listing, error) {
+	listings, err := catalogue.Listings()
+	if err != nil {
+		return nil, fmt.Errorf("server: %w", err)
+	}
+	return listings, nil
 })

@@ -1,0 +1,125 @@
+# Amazon Application Recovery Controller (ARC): moves traffic away from a failing zone or Region. No traffic of an
+# application goes through it. Programs ask it for the state of a routing control and change it. There are no surveys.
+# Route 53 and Auto Scaling say in their own files what ARC does with them, and CloudTrail's says what it records of it.
+id: aws_service:application-recovery-controller-arc
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/r53recovery/latest/dg/what-is-route53-recovery.html
+      quote: Amazon Application Recovery Controller (ARC) helps you prepare for and complete faster recovery for applications running on the AWS Global Cloud Infrastructure.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - This reads or changes a routing control, which moves traffic between Regions. Your application's own traffic does not go through ARC.
+      - The cluster has an address in each of five Regions, and one of them can be away for maintenance. The caller must try them in turn.
+    sources:
+      - url: https://docs.aws.amazon.com/r53recovery/latest/dg/routing-control.update.api.html
+        quote: To get or change a routing control state using the API, you connect to one of your Regional cluster endpoints.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/r53recovery/latest/dg/routing-control.update.api.html
+        quote: Your process for getting and changing routing control states should try each endpoint in rotation, as needed, since cluster endpoints are cycled through available and unavailable states for regular maintenance and updates.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/r53recovery/latest/dg/actions.zonalshift.html
+        quote: The following table lists ARC API operations that you can use using zonal shift, which moves traffic away from an Availability Zone for multi-AZ applications.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: zonal_shift
+    summary: A zonal shift tells the load balancer or cluster to stop using a failing zone.
+    to:
+      - aws_eks_cluster
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+    purpose: [administration, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on zonal shift for it first.
+    conditions_for:
+      - ends: [aws_lb]
+        conditions:
+          - If a Network Load Balancer sends to an Application Load Balancer, start the shift on the Network Load Balancer.
+    sources:
+      - url: https://docs.aws.amazon.com/r53recovery/latest/dg/arc-zonal-shift.resource-types.eks.html
+        quote: When you run your workloads in an Amazon EKS cluster, you can further improve fault tolerance and application recovery by using zonal shift or zonal autoshift.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/r53recovery/latest/dg/arc-zonal-shift.resource-types.app-load-balancers.html
+        quote: To use Application Load Balancers with zonal shift, you must enable ARC zonal shift integration in the Application Load Balancer attributes.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/r53recovery/latest/dg/arc-zonal-shift.resource-types.network-load-balancers.html
+        quote: When an Application Load Balancer is the target of a Network Load Balancer, you must start the zonal shift from the Network Load Balancer.
+        checked: 2026-12-25
+
+  - mechanism: recovery_plan_function
+    summary: A recovery plan runs a Lambda function as one of its steps.
+    to: [{service: aws_lambda_function, when: any}]
+    purpose: [request, event, administration]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Add a custom Lambda step to a Region switch plan. The role of the plan must be allowed to run the function.
+      - The plan needs a function in each of its Regions.
+    sources:
+      - url: https://docs.aws.amazon.com/r53recovery/latest/dg/custom-action-lambda-block.html
+        quote: When the plan execution reaches this step, Region switch invokes the designated Lambda function.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/r53recovery/latest/dg/custom-action-lambda-block.html
+        quote: When you create a custom action Lambda execution block, you must specify two Lambda functions, one in each of the plan's Regions.
+        checked: 2026-12-25
+
+  - mechanism: recovery_plan_step
+    summary: A recovery plan scales the service in the other Region, or makes the copy of the database there the main one.
+    to:
+      - aws_autoscaling_group
+      - aws_ecs_service
+      - aws_eks_cluster
+      - {service: aws_rds_cluster, when: any}
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add a step for it to a Region switch plan. The role of the plan must allow the change.
+    conditions_for:
+      - ends: [aws_rds_cluster]
+        conditions:
+          - Making the copy the main one needs a global database.
+      - ends: [aws_autoscaling_group, aws_ecs_service, aws_eks_cluster]
+        conditions:
+          - AWS does not promise that the capacity you ask for is there.
+    sources:
+      - url: https://docs.aws.amazon.com/r53recovery/latest/dg/ec2-auto-scaling-block.html
+        quote: The EC2 Auto Scaling group execution block allows you to scale EC2 instances as part of your multi-Region recovery process.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/r53recovery/latest/dg/working-with-rs-execution-blocks.html
+        quote: Scale Amazon ECS service tasks as part of your plan execution.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/r53recovery/latest/dg/working-with-rs-execution-blocks.html
+        quote: Scale Amazon EKS cluster pods as part of your plan execution.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/r53recovery/latest/dg/aurora-global-database-block.html
+        quote: The Amazon Aurora Global Database execution block allows you to perform a failover or switchover recovery workflow for a global database.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/r53recovery/latest/dg/working-with-rs-execution-blocks.html
+        quote: If you use these execution blocks in a plan, be aware that Region switch does not guarantee that the desired compute capacity with be attained.
+        checked: 2026-12-25
+
+  - mechanism: recovery_events
+    summary: ARC sends an event when AWS moves traffic away from a zone, or when a recovery plan runs.
+    to: [aws_cloudwatch_event_bus]
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about shifts and recovery plans, not your application's data. Some can arrive late or not at all.
+    sources:
+      - url: https://docs.aws.amazon.com/r53recovery/latest/dg/eventbridge-zonal-autoshift.html
+        quote: They're delivered from ARC to EventBridge in near real-time, under normal operational circumstances. However, situations can arise that might delay or prevent delivery of an event.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/r53recovery/latest/dg/eventbridge-region-switch.html
+        quote: You can create rules in Amazon EventBridge to act on the following ARC Region switch events
+        checked: 2026-12-25

@@ -1,0 +1,79 @@
+# Amazon Personalize recommends items to your users. Any program with permission can ask it or send it events, so
+# there are no surveys here.
+id: aws_service:personalize
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/personalize/latest/dg/what-is-personalize.html
+      quote: Amazon Personalize is a fully managed machine learning service that uses your data to generate item recommendations for your users.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to call the API.
+    sources:
+      - url: https://docs.aws.amazon.com/personalize/latest/dg/getting-real-time-item-recommendations.html
+        quote: You can get real-time item recommendations from an Amazon Personalize recommender or custom campaign with the Amazon Personalize console, AWS Command Line Interface (AWS CLI), or AWS SDKs.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/personalize/latest/dg/logging-using-cloudtrail.html
+        quote: CloudTrail captures a subset of API calls for Amazon Personalize as events, including calls from the Amazon Personalize console and from code calls to the Amazon Personalize APIs.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: data_import
+    summary: Personalize reads training data from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Start an import job. Personalize needs permission to read the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/personalize/latest/dg/bulk-data-import-step.html
+        quote: A dataset import job is a bulk import tool that populates a dataset with data from Amazon S3.
+        checked: 2026-12-25
+
+  - mechanism: data_export
+    summary: Personalize writes a copy of its data to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Start an export job. Personalize needs permission to write to the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/personalize/latest/dg/create-dataset-export-job.html
+        quote: After you import your data into a dataset and create an output Amazon S3 bucket, you can export the data to the bucket for analysis.
+        checked: 2026-12-25
+
+  - mechanism: recommendation_metrics
+    summary: Personalize sends metrics about its recommendations to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a metric attribution.
+    sources:
+      - url: https://docs.aws.amazon.com/personalize/latest/dg/metric-attribution-results-cloudwatch.html
+        quote: After you create a metric attribution, Amazon Personalize automatically sends metrics from PutEvents and incremental bulk data to Amazon CloudWatch.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: Personalize encrypts your data with your KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the key when you create the dataset group.
+    sources:
+      - url: https://docs.aws.amazon.com/personalize/latest/dg/data-encryption.html
+        quote: If you provide your own AWS KMS key during resource creation, Amazon Personalize uses the key to encrypt your data and store it.
+        checked: 2026-12-25

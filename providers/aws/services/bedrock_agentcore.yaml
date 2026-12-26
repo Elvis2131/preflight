@@ -1,0 +1,140 @@
+# Amazon Bedrock AgentCore runs AI agents. The agents are code of yours and can call anything they are allowed to, so
+# there are no surveys here. Its gateway turns functions and APIs into tools for agents.
+id: aws_service:bedrock-agentcore
+
+runs_customer_code:
+  answer: jobs
+  conditions:
+    - The role of the agent must allow the call.
+    - To reach something private, connect the agent to your VPC.
+  sources:
+    - url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/agents-tools-runtime.html
+      quote: Amazon Bedrock AgentCore Runtime provides a secure, serverless and purpose-built hosting environment for deploying and running AI agents or tools.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/agentcore-vpc.html
+      quote: By configuring VPC connectivity, you enable secure access to private resources such as databases, internal APIs, and services within your VPC.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to call the agent.
+    sources:
+      - url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-invoke-agent.html
+        quote: The InvokeAgentRuntime operation lets you send requests to specific AgentCore Runtime endpoints identified by their Amazon Resource Name (ARN) and receive streaming responses containing the agent’s output.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-cloudtrail.html
+        quote: CloudTrail captures all API calls for Gateway as events, including calls from the Gateway console and code calls to the Gateway APIs.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: gateway_function
+    summary: A gateway calls a function that an agent uses as a tool.
+    to: [{service: aws_lambda_function, when: any}]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Add the function to the gateway as a target. The role of the gateway must be allowed to call it.
+    sources:
+      - url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-add-target-lambda.html
+        quote: Lambda targets allow you to connect your gateway to AWS Lambda functions that implement your tools.
+        checked: 2026-12-25
+
+  - mechanism: gateway_rest_api
+    summary: A gateway calls a REST API that an agent uses as a tool.
+    to: [aws_api_gateway_rest_api]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Add a stage of the API to the gateway as a target.
+    sources:
+      - url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-target-api-gateway.html
+        quote: An API Gateway REST API target connects your gateway to a stage of your REST API.
+        checked: 2026-12-25
+
+  - mechanism: gateway_workflow
+    summary: A gateway starts a Step Functions workflow for an agent.
+    to: [aws_sfn_state_machine]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Add the Step Functions connector to the gateway.
+    sources:
+      - url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-target-connector-step-functions.html
+        quote: You create a gateway target that uses the connector and choose which Step Functions operations to expose as tools.
+        checked: 2026-12-25
+
+  - mechanism: memory_events
+    summary: AgentCore tells a stream when something an agent remembers changes.
+    to: [aws_kinesis_stream]
+    covers_ends_because: A Kinesis Data Stream is a stream of Kinesis Data Streams.
+    purpose: [event, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Turn on streaming for the memory, and name the stream.
+    sources:
+      - url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/memory-record-streaming.html
+        quote: When memory records change, events are automatically published to your Kinesis Data Stream.
+        checked: 2026-12-25
+
+  - mechanism: browser_recording
+    summary: AgentCore stores a recording of what the agent did in its browser.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Turn on recording for the browser, with a role that may write to the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/browser-session-recording.html
+        quote: When you create a browser with session recording enabled, Amazon Bedrock AgentCore automatically captures browser interactions and stores them in your specified Amazon S3 bucket for later analysis.
+        checked: 2026-12-25
+
+  - mechanism: agent_telemetry
+    summary: AgentCore sends metrics, traces and logs of agents to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/observability.html
+        quote: All of the metrics, spans, and logs output by AgentCore are stored in Amazon CloudWatch, and you can view them on the AgentCore observability page, in the CloudWatch console, or download them from CloudWatch using the AWS CLI or one of the AWS SDKs.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to AgentCore.
+    to: [aws_service:cloudtrail]
+    maybe_also: []
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-cloudtrail.html
+        quote: CloudTrail captures all API calls for Gateway as events, including calls from the Gateway console and code calls to the Gateway APIs.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: AgentCore encrypts what a gateway or a memory stores with your KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the key for the gateway or the memory.
+    sources:
+      - url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-encryption.html
+        quote: 'However, you can optionally provide your own customer managed KMS key for encrypting data at rest when you:'
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/storage-encryption.html
+        quote: Consider using a customer-managed KMS key (CMK) for encryption.
+        checked: 2026-12-25

@@ -1,0 +1,70 @@
+# Amazon Data Lifecycle Manager: makes and deletes EBS snapshots and machine images on a schedule. It has an API for its
+# policies and nothing else to call. What it does to a volume is in the file of EBS. There are no surveys. CloudTrail's own
+# file says what it records of it.
+id: aws_service:data-lifecycle-manager
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/ebs/latest/userguide/snapshot-lifecycle.html
+      quote: You can use Amazon Data Lifecycle Manager to automate the creation, retention, and deletion of EBS snapshots and EBS-backed AMIs.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/dlm/latest/APIReference/Welcome.html
+        quote: You create lifecycle policies, which are used to automate operations on the specified resources.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: snapshot_scripts
+    summary: A policy runs your script on the instance through Systems Manager, just before or after a snapshot.
+    to: [aws_instance, aws_service:systems-manager]
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on scripts in the policy and name the command document.
+    conditions_for:
+      - ends: [aws_instance]
+        conditions:
+          - The Systems Manager agent must run on the instance.
+    sources:
+      - url: https://docs.aws.amazon.com/ebs/latest/userguide/script-flow.html
+        quote: Amazon Data Lifecycle Manager initiates the pre script action by calling the SSM document and passing the pre-script parameter.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/ebs/latest/userguide/script-flow.html
+        quote: Systems Manager sends pre script commands to the SSM Agent running on the target instances. The SSM Agent runs the commands on the instance, and sends status information back to Systems Manager.
+        checked: 2026-12-25
+    covers_ends_because: The target instances of the second quote are EC2 instances. This is the page about snapshots of their volumes.
+
+  - mechanism: policy_events
+    summary: Data Lifecycle Manager sends an event when a policy fails or a script runs.
+    to: [aws_cloudwatch_event_bus]
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about policies and snapshots, not data. Some can go missing.
+    sources:
+      - url: https://docs.aws.amazon.com/ebs/latest/userguide/monitor-cloudwatch-events.html
+        quote: Amazon EBS and Amazon Data Lifecycle Manager emit events related to lifecycle policy actions.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/ebs/latest/userguide/monitor-cloudwatch-events.html
+        quote: Events are emitted on a best effort basis. For more information, see the Amazon EventBridge User Guide.
+        checked: 2026-12-25
+
+  - mechanism: policy_metrics
+    summary: Data Lifecycle Manager sends numbers about its policies to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/ebs/latest/userguide/monitor-dlm-cw-metrics.html
+        quote: You can monitor your Amazon Data Lifecycle Manager lifecycle policies using CloudWatch, which collects raw data and processes it into readable, near real-time metrics.
+        checked: 2026-12-25

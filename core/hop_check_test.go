@@ -335,7 +335,7 @@ func TestCheckHop_AProtocolThatDependsOnASettingNamesIt(t *testing.T) {
 	ask := func(settings map[string]string) Trace {
 		return CheckHop(hopDesign{bService: "box", bSettings: settings, intoB: allIn}.ir(), cat, Hop{To: "b", SourceCIDR: "0.0.0.0/0", Protocol: "udp", Port: 53})
 	}
-	if got := ask(nil); !traceUndecidable(got) || !strings.Contains(got.Concise, "the listener mode of b, which the design does not state") {
+	if got := ask(nil); !traceUndecidable(got) || !strings.Contains(got.Concise, "the design does not state the listener mode of b") {
 		t.Errorf("mode not stated: %s", got.Concise)
 	}
 	if got := ask(map[string]string{"mode": ""}); !strings.Contains(got.Concise, "could not be read: mode: its value is a variable") {
@@ -346,6 +346,36 @@ func TestCheckHop_AProtocolThatDependsOnASettingNamesIt(t *testing.T) {
 	}
 	if got := ask(map[string]string{"mode": "web"}); traceUndecidable(got) || stoppedStep(got) != stepProtocol {
 		t.Errorf("a web box refuses UDP: %s", got.Concise)
+	}
+}
+
+// Some traffic is taken only after somebody turned it on, and no setting of a design says whether that is so.
+func TestCheckHop_AProtocolThatHasToBeTurnedOn(t *testing.T) {
+	const because = "The box takes datagrams only when that is turned on, and the design does not say."
+	box := boxRecord()
+	box.MayAccept = []OptionalTraffic{{Kind: TrafficUDP, When: SettingMatch{"mode": {"web"}}, Port: 443, Because: because, Evidence: cite("turn on datagrams")}}
+	cat := NewServiceCatalogue([]CatalogueService{{ID: "box", Name: "Box", Provider: "cloud", Record: box}})
+	web := map[string]string{"mode": "web"}
+	for _, c := range []struct {
+		name     string
+		settings map[string]string
+		protocol string
+		port     int
+		want     TraceDecision
+		says     string
+	}{
+		{"on its port", web, "udp", 443, TraceNotAssessable, strings.TrimSuffix(because, ".")},
+		{"the port is not stated, so it may be that one", web, "udp", 0, TraceNotAssessable, strings.TrimSuffix(because, ".")},
+		{"on another port", web, "udp", 53, TraceDeny, "Box takes HTTP requests, not UDP"},
+		{"TCP is not asked about", web, "tcp", 443, TraceAllow, "Box takes TCP"},
+		{"in the mode that takes it anyway", map[string]string{"mode": "datagram"}, "udp", 443, TraceAllow, "Box takes UDP"},
+		{"the mode is not stated", nil, "udp", 443, TraceNotAssessable, "the design does not state the listener mode of b"},
+	} {
+		got := CheckHop(hopDesign{bService: "box", bSettings: c.settings, intoB: allIn}.ir(), cat, Hop{To: "b", SourceCIDR: "0.0.0.0/0", Protocol: c.protocol, Port: c.port})
+		step, ok := stepNamed(got, stepProtocol)
+		if !ok || step.Decision != c.want || !strings.Contains(step.Reason, c.says) || (c.want == TraceNotAssessable && (!traceUndecidable(got) || stoppedStep(got) != stepProtocol)) {
+			t.Errorf("%s: got %s (%s), want %s because %q: %s", c.name, step.Decision, step.Reason, c.want, c.says, got.Concise)
+		}
 	}
 }
 

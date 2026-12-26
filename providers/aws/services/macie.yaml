@@ -1,0 +1,148 @@
+# Amazon Macie: looks for personal and secret data in S3 buckets.
+id: aws_service:macie
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/macie/latest/user/what-is-macie.html
+      quote: Amazon Macie is a data security service that discovers sensitive data by using machine learning and pattern matching
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/macie/latest/APIReference/welcome.html
+        quote: You can analyze and process findings, statistics, and other information by using the Amazon Macie API.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: sensitive_data_scan
+    summary: Macie reads the objects in buckets and looks for sensitive data.
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a job or turn on automated discovery.
+      - General purpose buckets only.
+    sources:
+      - url: https://docs.aws.amazon.com/macie/latest/user/discovery-jobs.html
+        quote: A sensitive data discovery job is a series of automated processing and analysis tasks that Macie performs to detect and report sensitive data in Amazon S3 objects.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/macie/latest/user/discovery-supported-storage.html
+        quote: For Macie to analyze an S3 object, the object has to be stored in an Amazon S3 general purpose bucket using a supported storage class.
+        checked: 2026-12-25
+
+  - mechanism: discovery_results
+    summary: Macie writes a record of each object that it analyzed to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the bucket and a KMS key in the settings.
+    sources:
+      - url: https://docs.aws.amazon.com/macie/latest/user/discovery-results-repository-s3.html
+        quote: To access your results and enable long-term storage and retention of them, configure Macie to encrypt the results with an AWS Key Management Service (AWS KMS) key and store them in an S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: Macie encrypts the results with a KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The key must be in the Region of the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/macie/latest/user/discovery-results-repository-s3.html
+        quote: After you verify your permissions, determine which AWS KMS key you want Macie to use to encrypt your sensitive data discovery results.
+        checked: 2026-12-25
+
+  - mechanism: findings_to_security_hub
+    summary: Macie publishes its findings to Security Hub.
+    to: [aws_service:security-hub]
+    purpose: [log_or_export, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Findings about sensitive data are only sent if you choose this in the settings.
+    sources:
+      - url: https://docs.aws.amazon.com/macie/latest/user/securityhub-integration.html
+        quote: Amazon Macie integrates with Security Hub CSPM, which means that you can publish findings from Macie to Security Hub CSPM automatically.
+        checked: 2026-12-25
+
+  - mechanism: finding_events
+    summary: Macie sends an event for each finding.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-macie.html
+        quote: Macie sends service events directly to EventBridge.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about findings to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about findings, not the data itself.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-macie.html
+        quote: Macie sends service events directly to EventBridge.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: job_logs
+    summary: Macie writes the progress of its jobs to CloudWatch Logs.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/macie/latest/user/discovery-jobs-monitor-cw-logs.html
+        quote: You can do this by using near real-time logging data that Amazon Macie automatically publishes to Amazon CloudWatch Logs.
+        checked: 2026-12-25
+
+  - mechanism: user_notifications
+    summary: User Notifications tells people about findings.
+    to: [aws_service:user-notifications]
+    purpose: [event]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Choose the events in User Notifications.
+    sources:
+      - url: https://docs.aws.amazon.com/macie/latest/user/findings-monitor-events-uno.html
+        quote: Amazon Macie integrates with AWS User Notifications, which means you can configure User Notifications to notify you of events that Macie publishes to EventBridge for policy and sensitive data findings.
+        checked: 2026-12-25
+
+  - mechanism: organization_accounts
+    summary: One account runs Macie for the whole organization.
+    to: [aws_service:organizations]
+    from: [aws_service:organizations]
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/macie/latest/user/accounts-mgmt-ao-integrate.html
+        quote: the AWS Organizations management account for the organization designates an account as the delegated Macie administrator account for the organization.
+        checked: 2026-12-25

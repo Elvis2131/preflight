@@ -1,0 +1,79 @@
+# AWS Organizations: groups AWS accounts and sets rules for them. It carries no traffic. Services that cover a whole
+# organization say so in their own files.
+id: aws_service:organizations
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/organizations/latest/userguide/orgs_introduction.html
+      quote: AWS Organizations helps you centrally manage and govern your environment as you grow and scale your AWS resources.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/organizations/latest/APIReference/Welcome.html
+        quote: This guide provides descriptions of the Organizations API.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: policy_applied
+    summary: A policy of the organization sets up the service in each account.
+    to:
+      - aws_instance
+      - aws_s3_bucket
+      - aws_service:backup
+      - aws_service:bedrock
+      - aws_service:guardduty
+      - aws_service:inspector
+      - aws_service:security-hub
+    covers_ends_because: The list under this sentence has a kind of policy for each of these services.
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on all features of the organization, then the kind of policy, and attach the policy.
+    sources:
+      - url: https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies.html
+        quote: Declarative policies help you centrally configure and manage AWS services and their features across an organization.
+        checked: 2026-12-25
+
+  - mechanism: organization_events
+    summary: EventBridge receives an event when somebody changes the organization.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These events are records of API calls. They need a CloudTrail trail and arrive in US East (N. Virginia).
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-organizations.html
+        quote: Organizations sends service events to EventBridge via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/organizations/latest/userguide/orgs_cloudwatch-integration.html
+        quote: AWS Organizations can work with Amazon EventBridge, formerly Amazon CloudWatch Events, to raise events when administrator-specified actions occur in an organization.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about changes to the organization to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are records of calls that change the organization. They need a CloudTrail trail and arrive in US East (N. Virginia).
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-organizations.html
+        quote: Organizations sends service events to EventBridge via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25

@@ -85,7 +85,10 @@ func portOfHop(ir *IR, cat ServiceCatalogue, hop Hop, source, dest Node) HopPort
 	switch check.Verdict {
 	case ConnectionPossible:
 		ways, _ := waysToCheck(check.Ways, hop)
-		openers = openersOf(ways)
+		if openers = openersOf(ways); onlyALookup(ways) {
+			openers = nil
+			out.WhyNot = "the name leads to " + dest.ID + ", and whoever looks it up connects there itself"
+		}
 	case ConnectionNoDocumentedPath, ConnectionNotSupported:
 		openers = nil
 		out.WhyNot = "the connection itself is the problem, so no port is checked"

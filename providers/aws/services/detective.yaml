@@ -1,0 +1,99 @@
+# Amazon Detective: collects logs and findings and shows how they belong together. What GuardDuty and CloudTrail give it
+# is in the files of those services.
+id: aws_service:detective
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/detective/latest/userguide/what-is-detective.html
+      quote: Detective automatically collects log data from your AWS resources.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/detective/latest/APIReference/Welcome.html
+        quote: The Detective API primarily supports the creation and management of behavior graphs.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: findings_collected
+    summary: Detective collects the findings that Security Hub gathers.
+    from: [aws_service:security-hub]
+    purpose: [log_or_export, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on AWS security findings as a data source.
+    sources:
+      - url: https://docs.aws.amazon.com/detective/latest/userguide/detective-source-data-about.html
+        quote: This optional data source package allows Detective to ingest data from Security Hub CSPM and adds that data to your behavior graph.
+        checked: 2026-12-25
+
+  - mechanism: cluster_audit_logs
+    summary: Detective collects the audit logs of clusters.
+    from: [aws_eks_cluster]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - EKS audit logs must be on as a data source.
+    sources:
+      - url: https://docs.aws.amazon.com/detective/latest/userguide/detective-source-data-about.html
+        quote: This optional data source package allows Detective to ingest detailed information on EKS clusters in your environment and adds that data to your behavior graph.
+        checked: 2026-12-25
+
+  - mechanism: security_lake_query
+    summary: Detective can show the raw logs that Security Lake keeps.
+    from: [aws_service:security-lake]
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Set up the integration, with Detective as a subscriber of Security Lake.
+    sources:
+      - url: https://docs.aws.amazon.com/detective/latest/userguide/securitylake-integration.html
+        quote: Amazon Detective integrates with Amazon Security Lake, which means that you can query and retrieve the raw log data stored by Security Lake.
+        checked: 2026-12-25
+
+  - mechanism: security_lake_request
+    summary: Detective asks Security Lake for the raw logs it keeps.
+    to: [aws_service:security-lake]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Set up the integration, with Detective as a subscriber of Security Lake.
+    sources:
+      - url: https://docs.aws.amazon.com/detective/latest/userguide/securitylake-integration.html
+        quote: Amazon Detective integrates with Amazon Security Lake, which means that you can query and retrieve the raw log data stored by Security Lake.
+        checked: 2026-12-25
+
+  - mechanism: organization_accounts
+    summary: One account runs Detective for the whole organization.
+    to: [aws_service:organizations]
+    from: [aws_service:organizations]
+    covers_ends_because: AWS Organizations is named in the sentence before this one.
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/detective/latest/APIReference/Welcome.html
+        quote: The organization management account designates the Detective administrator account for the organization.
+        checked: 2026-12-25
+
+  - mechanism: api_call_events
+    summary: EventBridge receives an event when somebody changes a behavior graph.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These events are records of API calls, which CloudTrail passes on.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-detective.html
+        quote: Detective sends service events to EventBridge via AWS CloudTrail.
+        checked: 2026-12-25

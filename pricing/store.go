@@ -19,9 +19,10 @@ type Store struct {
 // OpenStore opens (creating if necessary) a SQLite database at path and ensures its
 // schema exists. path may be ":memory:" for an ephemeral, test-only store.
 func OpenStore(path string) (*Store, error) {
+	// The fetcher writes while assessd reads and activates: a second writer waits for its turn (see server.OpenStore).
 	dsn := path
 	if path != ":memory:" {
-		dsn = path + "?_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)"
+		dsn = path + "?_txlock=immediate&_pragma=busy_timeout(15000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)"
 	}
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {

@@ -401,7 +401,7 @@
   },
   {
     "id": "finding.compliance.rds-rpo-feasibility.aws_db_instance.payments",
-    "title": "RDS RPO feasibility against the declared workload requirement",
+    "title": "RDS can meet the data loss you accept (RPO)",
     "dimensions": {
       "trigger": "primary database failure with an infeasible replication mode for the declared RPO",
       "affected_components": [
@@ -468,7 +468,7 @@
   },
   {
     "id": "finding.routing.public-subnet-label.aws_subnet.public_a",
-    "title": "Declared-public subnet's route table actually routes to an internet gateway",
+    "title": "A public subnet has a route to an internet gateway",
     "dimensions": {
       "trigger": "a subnet is tagged Tier=public but its effective route table has no default route to an internet gateway",
       "affected_components": [
@@ -535,7 +535,7 @@
   },
   {
     "id": "finding.routing.public-subnet-label.aws_subnet.public_b",
-    "title": "Declared-public subnet's route table actually routes to an internet gateway",
+    "title": "A public subnet has a route to an internet gateway",
     "dimensions": {
       "trigger": "a subnet is tagged Tier=public but its effective route table has no default route to an internet gateway",
       "affected_components": [
@@ -602,7 +602,7 @@
   },
   {
     "id": "finding.routing.public-subnet-label.aws_subnet.public_c",
-    "title": "Declared-public subnet's route table actually routes to an internet gateway",
+    "title": "A public subnet has a route to an internet gateway",
     "dimensions": {
       "trigger": "a subnet is tagged Tier=public but its effective route table has no default route to an internet gateway",
       "affected_components": [
@@ -1077,7 +1077,7 @@
   },
   {
     "id": "finding.resilience.configuration-blast-surface.checkout",
-    "title": "Journey \"Checkout: internet -\u003e ALB -\u003e EKS -\u003e RDS\": configuration blast surface (single rule changes that would break it)",
+    "title": "Journey \"Checkout: internet -\u003e ALB -\u003e EKS -\u003e RDS\": rules it depends on",
     "dimensions": {
       "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
       "affected_components": [
@@ -1132,7 +1132,7 @@
     },
     "evidence": [
       {
-        "description": "5 of 7 rules on the security groups and NACLs along this journey's path (every rule on those groups), if removed alone, would break it"
+        "description": "5 of 7 security group and network ACL rules on this journey's path (every rule on those groups, not only the ones it uses) would break it if removed alone"
       },
       {
         "node_id": "aws_security_group.alb",
@@ -1162,7 +1162,7 @@
     ],
     "outcome": {
       "state": "assessed",
-      "value": "5 of 7 rules on the security groups and NACLs along this journey's path (every rule on those groups, not only the ones this journey uses) would break it if changed alone",
+      "value": "5 of the 7 security group and network ACL rules on this journey's path would break it if changed alone",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:checkout"
@@ -1171,7 +1171,7 @@
   },
   {
     "id": "finding.resilience.configuration-blast-surface.settlement",
-    "title": "Journey \"Settlement: EKS -\u003e SQS\": configuration blast surface (single rule changes that would break it)",
+    "title": "Journey \"Settlement: EKS -\u003e SQS\": rules it depends on",
     "dimensions": {
       "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
       "affected_components": [
@@ -1224,7 +1224,7 @@
     },
     "evidence": [
       {
-        "description": "1 of 4 rules on the security groups and NACLs along this journey's path (every rule on those groups), if removed alone, would break it"
+        "description": "1 of 4 security group and network ACL rules on this journey's path (every rule on those groups, not only the ones it uses) would break it if removed alone"
       },
       {
         "node_id": "aws_security_group.workload",
@@ -1234,7 +1234,7 @@
     ],
     "outcome": {
       "state": "assessed",
-      "value": "1 of 4 rules on the security groups and NACLs along this journey's path (every rule on those groups, not only the ones this journey uses) would break it if changed alone",
+      "value": "1 of the 4 security group and network ACL rules on this journey's path would break it if changed alone",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:settlement"
@@ -1243,7 +1243,7 @@
   },
   {
     "id": "finding.resilience.configuration-blast-surface.payment-rail",
-    "title": "Journey \"Payment rail: EKS -\u003e NAT -\u003e internet\": configuration blast surface (single rule changes that would break it)",
+    "title": "Journey \"Payment rail: EKS -\u003e NAT -\u003e internet\": rules it depends on",
     "dimensions": {
       "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
       "affected_components": [
@@ -1296,7 +1296,7 @@
     },
     "evidence": [
       {
-        "description": "1 of 4 rules on the security groups and NACLs along this journey's path (every rule on those groups), if removed alone, would break it"
+        "description": "1 of 4 security group and network ACL rules on this journey's path (every rule on those groups, not only the ones it uses) would break it if removed alone"
       },
       {
         "node_id": "aws_security_group.workload",
@@ -1306,7 +1306,7 @@
     ],
     "outcome": {
       "state": "assessed",
-      "value": "1 of 4 rules on the security groups and NACLs along this journey's path (every rule on those groups, not only the ones this journey uses) would break it if changed alone",
+      "value": "1 of the 4 security group and network ACL rules on this journey's path would break it if changed alone",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:payment-rail"
@@ -1314,8 +1314,94 @@
     }
   },
   {
+    "id": "finding.input.resources-not-checked",
+    "title": "Resources in the files that Preflight does not check",
+    "dimensions": {
+      "trigger": "the files hold resources that are not part of what was checked",
+      "affected_components": [
+        "aws_acm_certificate.payments",
+        "aws_db_parameter_group.payments",
+        "aws_kms_alias.payments",
+        "aws_kms_key.payments",
+        "aws_route53_health_check.payments_primary",
+        "aws_route53_zone.payments"
+      ],
+      "detection": "unknown",
+      "impact": {
+        "state": "not_assessable",
+        "reason": "what these resources do for the design is not known",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/not_checked"
+        }
+      },
+      "likelihood": {
+        "state": "not_assessable",
+        "reason": "likelihood is not assessable from structural analysis alone — no frequency/probability data exists to assume from; an assumed guess here would be exactly the fabrication CLAUDE.md §10 warns against",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/not_checked"
+        }
+      },
+      "detectability": {
+        "state": "not_assessable",
+        "reason": "no detection mechanism is known or declared for this failure",
+        "provenance": {
+          "kind": "derived",
+          "source": "core/not_checked"
+        }
+      },
+      "recoverability": {
+        "failover_path_exists": {
+          "state": "not_assessable",
+          "reason": "what these resources do for the design is not known",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/not_checked"
+          }
+        },
+        "rpo_feasible": {
+          "state": "not_assessable",
+          "reason": "what these resources do for the design is not known",
+          "provenance": {
+            "kind": "derived",
+            "source": "core/not_checked"
+          }
+        }
+      }
+    },
+    "evidence": [
+      {
+        "description": "aws_acm_certificate: payments"
+      },
+      {
+        "description": "aws_db_parameter_group: payments"
+      },
+      {
+        "description": "aws_kms_alias: payments"
+      },
+      {
+        "description": "aws_kms_key: payments"
+      },
+      {
+        "description": "aws_route53_health_check: payments_primary"
+      },
+      {
+        "description": "aws_route53_zone: payments"
+      }
+    ],
+    "outcome": {
+      "state": "not_assessable",
+      "reason": "6 resources in these files are of kinds Preflight does not check, so nothing here is about them: aws_acm_certificate, aws_db_parameter_group, aws_kms_alias, aws_kms_key, aws_route53_health_check, aws_route53_zone",
+      "provenance": {
+        "kind": "derived",
+        "source": "core/not_checked"
+      }
+    }
+  },
+  {
     "id": "finding.load.bottleneck.aws_db_instance.payments",
-    "title": "Offered load vs. declared capacity: aws_db_instance.payments",
+    "title": "Load against the stated capacity: aws_db_instance.payments",
     "dimensions": {
       "trigger": "declared peak traffic exceeds this component's own declared capacity",
       "affected_components": [
@@ -1382,7 +1468,7 @@
   },
   {
     "id": "finding.load.bottleneck.aws_eks_cluster.payments",
-    "title": "Offered load vs. declared capacity: aws_eks_cluster.payments",
+    "title": "Load against the stated capacity: aws_eks_cluster.payments",
     "dimensions": {
       "trigger": "declared peak traffic exceeds this component's own declared capacity",
       "affected_components": [
@@ -1449,7 +1535,7 @@
   },
   {
     "id": "finding.load.bottleneck.aws_lb.payments",
-    "title": "Offered load vs. declared capacity: aws_lb.payments",
+    "title": "Load against the stated capacity: aws_lb.payments",
     "dimensions": {
       "trigger": "declared peak traffic exceeds this component's own declared capacity",
       "affected_components": [
@@ -1516,7 +1602,7 @@
   },
   {
     "id": "finding.connections.summary",
-    "title": "Whether the declared connections between services are documented",
+    "title": "Every connection between services is documented",
     "dimensions": {
       "trigger": "the design declares a connection the provider does not document",
       "affected_components": [

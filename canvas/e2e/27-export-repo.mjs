@@ -14,8 +14,8 @@ await loadTemplate(page, "local-orders-api");
 
 await tool(page, "open-export");
 const dialog = page.getByTestId("export-dialog");
-check("the Export repo button opens the dialog", await dialog.isVisible());
-check("it says the code is what the local environment applies, with no credentials", (await dialog.innerText()).includes("No credentials are written into it"));
+check("Export as code opens the dialog", await dialog.isVisible());
+check("it says the code is what the local environment applies, with no credentials", /builds it in a local AWS on\s+your machine\. It holds no credentials/.test(await dialog.innerText()));
 await dialog.getByTestId("export-start").click();
 await dialog.getByTestId("export-state").waitFor();
 check("it lists what the load balancer still needs", /listener.*target group/.test(await dialog.getByTestId("export-omitted").innerText()), await dialog.innerText());

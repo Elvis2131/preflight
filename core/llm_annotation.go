@@ -7,7 +7,7 @@ package core
 
 // LLMAnnotationNotice is shown wherever annotations are displayed, so no reader mistakes
 // model-written prose for an engine result.
-const LLMAnnotationNotice = "Written by a language model from the findings above; it explains them and decides nothing. The findings, their statuses and every number are the engine's, not the model's."
+const LLMAnnotationNotice = "A language model wrote these from the answers above. It explains them and decides nothing."
 
 // LLMAnnotation is narrative about ONE finding, produced by an LLM, citing the evidence it
 // reasoned from (CLAUDE.md §12) and tagged llm_reasoned.

@@ -44,7 +44,7 @@ export function WiringPanel({
   return (
     <section data-testid="wiring-panel" aria-labelledby="wiring-heading" style={{ marginTop: 12, paddingTop: 8, borderTop: "1px solid var(--line)" }}>
       <h3 id="wiring-heading" style={{ fontSize: 12, margin: "0 0 4px" }}>Injected variables</h3>
-      <p style={{ fontSize: 10, color: "var(--subtle)", margin: "0 0 6px" }}>
+      <p style={{ fontSize: 11, color: "var(--subtle)", margin: "0 0 6px" }}>
         These are given to this app when it runs against the local environment. Only the services this box has a connection to appear here. The credentials are dummy values for the local emulator, never real ones.
       </p>
       {error && <p role="alert" data-testid="wiring-error" style={{ fontSize: 11, color: "var(--danger-ink)" }}>{error}</p>}
@@ -62,7 +62,7 @@ export function WiringPanel({
                       <>
                         <input aria-label={`Name your app uses for ${v.name}`} style={{ width: "100%", fontSize: 11 }} placeholder="same name" defaultValue={link.envMap?.[v.name] ?? ""} spellCheck={false} autoComplete="off"
                           aria-invalid={!!rowErrors[v.name]} onBlur={(e) => rename(v.name, e.target.value, plan.vars)} />
-                        {rowErrors[v.name] && <div role="alert" style={{ fontSize: 10, color: "var(--danger-ink)" }}>{rowErrors[v.name]}</div>}
+                        {rowErrors[v.name] && <div role="alert" style={{ fontSize: 11, color: "var(--danger-ink)" }}>{rowErrors[v.name]}</div>}
                       </>
                     ) : <span style={{ color: "var(--subtle)" }}>fixed</span>}
                   </td>
@@ -72,10 +72,10 @@ export function WiringPanel({
           </tbody>
         </table>
       )}
-      {plan && !editable && (link.envMap && Object.keys(link.envMap).length > 0) && <p style={{ fontSize: 10, color: "var(--subtle)" }}>Switch to Design to change the names.</p>}
-      {plan?.unreachable?.map((u) => <p key={u} data-testid="wiring-unreachable" style={{ fontSize: 10, color: "var(--muted)", margin: "4px 0 0" }}>{u}</p>)}
+      {plan && !editable && (link.envMap && Object.keys(link.envMap).length > 0) && <p style={{ fontSize: 11, color: "var(--subtle)" }}>Switch to Design to change the names.</p>}
+      {plan?.unreachable?.map((u) => <p key={u} data-testid="wiring-unreachable" style={{ fontSize: 11, color: "var(--muted)", margin: "4px 0 0" }}>{u}</p>)}
       {plan?.unusedMappings && plan.unusedMappings.length > 0 && (
-        <p data-testid="wiring-unused" style={{ fontSize: 10, color: "var(--muted)", margin: "4px 0 0" }}>
+        <p data-testid="wiring-unused" style={{ fontSize: 11, color: "var(--muted)", margin: "4px 0 0" }}>
           Not used: {plan.unusedMappings.join(", ")} (this box has no connection to that service).
         </p>
       )}

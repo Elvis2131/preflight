@@ -66,7 +66,10 @@ export function CodePrivacyPanel({ sessionID }: { sessionID: string }) {
     }
   };
 
-  if (!state) return <section data-testid="code-privacy-panel"><p role="status">{error ?? "Loading code analysis settings…"}</p></section>;
+  if (!state) return <section data-testid="code-privacy-panel" aria-labelledby="code-privacy-heading">
+    <h2 id="code-privacy-heading" style={{ fontSize: 15, margin: "0 0 4px" }}>Code analysis and privacy</h2>
+    {error ? <p role="alert" className="toolbar-error">{error} <button onClick={() => void refresh()}>Retry</button></p> : <p role="status">Loading…</p>}
+  </section>;
   const view = consentView(state);
   const d = state.disclosure;
 

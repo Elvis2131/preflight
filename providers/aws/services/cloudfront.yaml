@@ -35,6 +35,21 @@ accepts:
         quote: The calls captured include calls from the CloudFront console and code calls to the CloudFront API operations.
         checked: 2026-12-25
 
+accepts_if_turned_on:
+  - traffic: udp
+    port: 443
+    because: CloudFront takes HTTP/3, which runs over UDP, only when that is turned on for the distribution, and the design does not say.
+    sources:
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistValuesGeneral.html
+        quote: Choose the HTTP versions that you want your distribution to support when viewers communicate with CloudFront.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistValuesGeneral.html
+        quote: For viewers and CloudFront to use HTTP/3, viewers must support TLSv1.3 and Server Name Indication (SNI).
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/cloudfront/latest/APIReference/API_DistributionConfig.html
+        quote: The default value for new web distributions is http2.
+        checked: 2026-12-25
+
 connections:
   # Only services that run or front your own web server are in "to". Anything else that takes HTTP is in maybe_also: a
   # private service or a DNS endpoint also takes HTTPS, but cannot answer this call.

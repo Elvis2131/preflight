@@ -14,12 +14,12 @@ export function TemplateConfirmation({ name, onCancel, onProceed }: {
 
   return <dialog ref={dialog} className="template-confirmation" aria-labelledby="template-confirmation-title"
     aria-describedby="template-confirmation-description" onCancel={onCancel}>
-    <span className="eyebrow">CHANGE ARCHITECTURE</span>
-    <h2 id="template-confirmation-title">Switch architecture sample?</h2>
-    <p id="template-confirmation-description">Opening <strong>{name}</strong> will replace your current services, connections and workload settings.</p>
+    <span className="eyebrow">TEMPLATE</span>
+    <h2 id="template-confirmation-title">Replace your design?</h2>
+    <p id="template-confirmation-description">Opening <strong>{name}</strong> replaces your services, connections and workload. You can undo this.</p>
     <div className="template-confirmation-actions">
       <button ref={cancel} onClick={onCancel}>Keep current design</button>
-      <button className="primary-action" onClick={onProceed}>Switch sample</button>
+      <button className="primary-action" onClick={onProceed}>Open template</button>
     </div>
   </dialog>;
 }

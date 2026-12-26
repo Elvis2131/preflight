@@ -4,13 +4,16 @@
 id: aws_batch_job_definition
 
 runs_customer_code:
-  answer: true
+  answer: jobs
   conditions:
     - The job role must allow the call if the other end is an AWS service.
     - The security groups and routes of the compute environment must let the connection out.
   sources:
     - url: https://docs.aws.amazon.com/batch/latest/userguide/jobs.html
       quote: Jobs can be invoked as containerized applications that run on Amazon ECS container instances in an ECS cluster.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/batch/latest/userguide/jobs.html
+      quote: Jobs are the unit of work that's started by AWS Batch.
       checked: 2026-12-25
 
 accepts:

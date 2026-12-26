@@ -3,12 +3,15 @@
 id: aws_emr_cluster
 
 runs_customer_code:
-  answer: true
+  answer: jobs
   conditions:
     - The role of the cluster needs permission. The cluster runs in your VPC, so the store must be reachable from its subnet.
   sources:
     - url: https://docs.aws.amazon.com/emr/latest/ManagementGuide/emr-overview.html
       quote: Submitting jobs directly to applications
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/emr/latest/ManagementGuide/emr-work-with-steps.html
+      quote: To submit work, you can add steps, or you can interactively submit Hadoop jobs to the primary node.
       checked: 2026-12-25
 
 accepts:
@@ -56,6 +59,27 @@ connections:
         checked: 2026-12-25
       - url: https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-kinesis.html
         quote: Amazon EMR clusters can read and process Amazon Kinesis streams directly, using familiar tools in the Hadoop ecosystem such as Hive, Pig, MapReduce, the Hadoop Streaming API, and Cascading.
+        checked: 2026-12-25
+
+  - mechanism: kafka_topic_read
+    summary: A streaming program on EMR reads the topic.
+    from: [{service: aws_msk_cluster, when: any}]
+    maybe_also: []
+    purpose: [event, request, log_or_export]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Submit a program that reads the topic, for example with the Kafka connector of Flink or Spark.
+      - The security group of the Kafka cluster must let EMR in, and the sign-in must match what the cluster asks for.
+    sources: # the first page is about clusters, the other names Amazon MSK and is about EMR Serverless
+      - url: https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-flink.html
+        quote: "Additionally, Flink has connectors for third-party data sources, such as the following: Amazon Kinesis Data Streams Apache Kafka"
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/emr/latest/EMR-Serverless-UserGuide/jobs-spark-streaming-connectors.html
+        quote: facilitates Spark structured streaming applications to read data from and write data to self-managed Apache Kafka and Amazon Managed Streaming for Apache Kafka.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/emr/latest/EMR-Serverless-UserGuide/jobs-spark-streaming-connectors.html
+        quote: must have network connectivity to access the Kafka cluster. This is true regardless of whether your Kafka cluster is self-managed or if you use Amazon Managed Streaming for Apache Kafka.
         checked: 2026-12-25
 
   - mechanism: data_written

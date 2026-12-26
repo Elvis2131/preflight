@@ -42,10 +42,10 @@ await page.locator(`.react-flow__node[data-id="${dflt.id}"]`).dispatchEvent("cli
 await page.waitForTimeout(300);
 const notice = page.getByTestId("default-nacl-notice");
 check("the Inspector explains the default NACL", (await notice.innerText()).includes("not associated"));
-check("with nothing authored it says the engine assumes AWS's default", (await notice.innerText()).includes("assumes AWS's default"));
+check("with nothing authored it says AWS's default is taken, and what that is", (await notice.innerText()).includes("Preflight takes AWS's default: rule 100 allows all traffic in and out."));
 
-await page.locator('[data-testid="nacl-editor"] button:has-text("+ rule")').click();
-await page.locator('[data-testid="nacl-editor"] input[placeholder^="cidr_block"]').fill("0.0.0.0/0");
+await page.locator('[data-testid="nacl-editor"] button:has-text("Add a rule")').click();
+await page.locator('[data-testid="nacl-editor"] input[aria-label^="IP range of rule"]').fill("0.0.0.0/0");
 check("once a rule is authored it says the rules replace AWS's defaults", (await notice.innerText()).includes("replace"));
 doc = await readDoc();
 check("the rule is carried on the node", (doc.nodes.find((n) => n.id === dflt.id)?.nacl_rules ?? []).length === 1);

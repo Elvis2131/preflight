@@ -119,7 +119,7 @@ func publicSubnetRouteMismatchFinding(node Node, ir *IR) Finding {
 
 	return Finding{
 		ID:    "finding.routing.public-subnet-label." + node.ID,
-		Title: "Declared-public subnet's route table actually routes to an internet gateway",
+		Title: "A public subnet has a route to an internet gateway",
 		Dimensions: FailureMode{
 			Trigger:            "a subnet is tagged Tier=public but its effective route table has no default route to an internet gateway",
 			AffectedComponents: []string{nodeID},
@@ -226,7 +226,7 @@ func zoneLossFindings(ir *IR, containmentEdges []DirectedEdge, workload Workload
 // unknownZoneFinding says that the loss of a zone could not be judged, and why.
 func unknownZoneFinding(affected []string, reason, evidence string, workload Workload) Finding {
 	prov := NewProvenance(KindDerived, "core/zone_loss:unknown")
-	f := zoneLossFinding("finding.zone-kill.unknown-zone", "Loss of an availability zone that is not known", affected, nil, workload, prov)
+	f := zoneLossFinding("finding.zone-kill.unknown-zone", "Loss of a zone the design does not name", affected, nil, workload, prov)
 	f.Outcome = NotAssessable[any](reason, prov).ToEnvelope()
 	f.Evidence = []EvidenceRef{{Description: evidence}}
 	return f
@@ -289,17 +289,12 @@ func outcomeFromImpact(blastRadiusSize int, prov Provenance) AssessmentEnvelope 
 func storageEncryptionFinding(node Node) Finding {
 	idPrefix, titleNoun, attrName := managedDatabaseLabel(node.ID)
 
-	var encrypted *bool
-	if node.Capability != nil && node.Capability.EncryptionMechanism != nil {
-		v := *node.Capability.EncryptionMechanism == "true"
-		encrypted = &v
-	}
-
 	prov := NewProvenance(KindDerived, "core/analyse:storage-encryption-check:"+node.ID)
-	status, rationale := StorageEncryptionCheck(encrypted, prov)
+	status, evidence := storageEncryptionOf(node, prov)
+	rationale := evidence.Description
 
 	nodeID := node.ID
-	attr := attrName
+	evidence.Attribute = &attrName
 
 	outcome := AssessmentEnvelope{State: AssessmentStateAssessed, Value: string(status.Status), Provenance: prov}
 	if status.Status == ComplianceNotAssessable {
@@ -321,10 +316,8 @@ func storageEncryptionFinding(node Node) Finding {
 				RPOFeasible:        NotAssessable[any]("recoverability not evaluated by this compliance check", prov).ToEnvelope(),
 			},
 		},
-		Evidence: []EvidenceRef{
-			{NodeID: &nodeID, Attribute: &attr, Description: rationale},
-		},
-		Outcome: outcome,
+		Evidence: []EvidenceRef{evidence},
+		Outcome:  outcome,
 	}
 }
 
@@ -416,7 +409,7 @@ func rpoFeasibilityFinding(node Node, workload Workload) Finding {
 
 	return Finding{
 		ID:    "finding.compliance." + idPrefix + "-rpo-feasibility." + node.ID,
-		Title: titleNoun + " RPO feasibility against the declared workload requirement",
+		Title: titleNoun + " can meet the data loss you accept (RPO)",
 		Dimensions: FailureMode{
 			Trigger:            "primary database failure with an infeasible replication mode for the declared RPO",
 			AffectedComponents: []string{nodeID},

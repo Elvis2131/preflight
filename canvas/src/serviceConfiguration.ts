@@ -1,6 +1,7 @@
 import type { Edge, Node } from "@xyflow/react";
 import type { NodeType, EdgeType } from "./goldenVocabulary";
 import type { CanvasNodeData, CanvasEdgeData } from "./types";
+import { arrangeDrawnBoxes, boxOf, CARD, ROOM_FOR_ARROWS } from "./drawnBoxes";
 
 export type ServiceNode = Node<CanvasNodeData>;
 export type ServiceEdge = Edge<CanvasEdgeData>;
@@ -66,6 +67,15 @@ export function configurationSpecs(node: ServiceNode): ConfigurationSpec[] {
   return [];
 }
 
+// These are called at an address AWS runs, or at its edge locations (providers/aws/services/_addresses.yaml): they are
+// in no subnet and have no security group, so the page does not ask for one. One that a design already gives stays shown.
+const OUTSIDE_THE_NETWORK = new Set(["aws_dynamodb_table", "aws_dynamodb_global_table", "aws_timestreamwrite_table", "aws_api_gateway_rest_api", "aws_cloudfront_distribution"]);
+export const isOutsideTheNetwork = (node: ServiceNode) => OUTSIDE_THE_NETWORK.has(node.data.serviceID ?? "");
+export function settableSpecs(node: ServiceNode, nodes: ServiceNode[], edges: ServiceEdge[]): ConfigurationSpec[] {
+  const specs = configurationSpecs(node);
+  return isOutsideTheNetwork(node) ? specs.filter((spec) => attachedResources(node.id, spec, nodes, edges).length > 0) : specs;
+}
+
 export function attachedResources(ownerID: string, spec: ConfigurationSpec, nodes: ServiceNode[], edges: ServiceEdge[]): ServiceNode[] {
   const ids = new Set(edges.filter((e) => e.data?.edgeType === spec.edgeType && (spec.reverse ? e.target : e.source) === ownerID)
     .map((e) => spec.reverse ? e.source : e.target));
@@ -128,14 +138,24 @@ export function arrangeServiceView(nodes: ServiceNode[], edges: ServiceEdge[]): 
       if (degrees.get(edge.target) === 0) queue.push(edge.target);
     }
   }
-  const rows = new Map<number, ServiceNode[]>();
-  for (const n of primary) rows.set(ranks.get(n.id)!, [...(rows.get(ranks.get(n.id)!) ?? []), n]);
-  const positions = new Map<string, { x: number; y: number }>();
-  for (const [rank, row] of rows) row.sort((a, b) => a.id.localeCompare(b.id)).forEach((n, i) => positions.set(n.id, { x: (i - (row.length - 1) / 2) * 320, y: rank * 190 }));
-  return nodes.map((n) => positions.has(n.id) ? {
-    ...n, position: positions.get(n.id)!,
-    data: { ...n.data, infrastructurePosition: n.data.infrastructurePosition ?? n.position },
-  } : n);
+  // A service that is placed inside one drawn subnet stays in it. The others follow the arrows, one row per step.
+  const drawn = visibleServiceNodes(nodes, false);
+  const free = primary.filter((n) => !boxOf(n, drawn, edges));
+  const steps = [...new Set(free.map((n) => ranks.get(n.id)!))].sort((a, b) => a - b);
+  const positions = new Map<string, { x: number; y: number; w?: number; h?: number }>();
+  steps.forEach((rank, step) => free.filter((n) => ranks.get(n.id) === rank).sort((a, b) => a.id.localeCompare(b.id))
+    .forEach((n, i, row) => positions.set(n.id, { x: (i - (row.length - 1) / 2) * 320, y: step * 190 })));
+  const right = Math.max(0, ...[...positions.values()].map((p) => p.x + CARD.w + ROOM_FOR_ARROWS));
+  for (const [id, place] of arrangeDrawnBoxes(drawn, edges, drawn.filter(isConfigurationNode), { x: free.length ? right : 0, y: 0 })) positions.set(id, place);
+  return nodes.map((n) => {
+    const place = positions.get(n.id);
+    if (!place) return n;
+    return {
+      ...n, position: { x: place.x, y: place.y },
+      ...(place.w && place.h ? { style: { ...n.style, width: place.w, height: place.h } } : {}),
+      data: { ...n.data, infrastructurePosition: n.data.infrastructurePosition ?? n.position },
+    };
+  });
 }
 
 export function changeCanvasView(nodes: ServiceNode[], infrastructure: boolean): ServiceNode[] {

@@ -29,7 +29,7 @@ resource "aws_subnet" "a" {
 }
 resource "aws_subnet" "b" {
   vpc_id     = %VPC_OF_B%
-  cidr_block = "10.2.1.0/24"
+  cidr_block = "%RANGE_OF_B%"
 }
 resource "aws_route_table" "a" {
   vpc_id = aws_vpc.a.id
@@ -103,7 +103,7 @@ func twoVPCsIR(t *testing.T, over entry) *core.IR {
 	}
 	vals := entry{"VPC_OF_A": "aws_vpc.a.id", "VPC_OF_B": "aws_vpc.b.id", "ROUTE_A": "", "ROUTE_B": "",
 		"ASSOCIATIONS": bothAssociated, "ACL": acl, "SG": sg, "EXTRA": "",
-		"COPIES_OF_VPC_A": "", "COPIES_OF_SUBNET_A": "", "DB_SUBNET": "aws_subnet.b.id"}
+		"COPIES_OF_VPC_A": "", "COPIES_OF_SUBNET_A": "", "DB_SUBNET": "aws_subnet.b.id", "RANGE_OF_B": "10.2.1.0/24"}
 	for k, v := range over {
 		vals[k] = v
 	}
@@ -192,7 +192,8 @@ func TestHopBetweenVPCs(t *testing.T) {
 		{"a module that only waits for them", entry{"EXTRA": "module \"m\" {\n  source     = \"./m\"\n  depends_on = [aws_vpc.a, aws_vpc.b]\n}"}, app, db, deny, "no route"},
 
 		{"one subnet's VPC is a variable", entry{"VPC_OF_B": "var.vpc"}, app, db, na, "which VPC"},
-		{"the same VPC", entry{"VPC_OF_B": "aws_vpc.a.id"}, app, db, allow, ""},
+		{"the same VPC", entry{"VPC_OF_B": "aws_vpc.a.id", "RANGE_OF_B": "10.1.2.0/24"}, app, db, allow, ""},
+		{"the same VPC, with a range that is not in it", entry{"VPC_OF_B": "aws_vpc.a.id"}, app, db, na, "second range"},
 		{"two copies of one VPC declaration", entry{"COPIES_OF_VPC_A": "for_each = var.vpcs", "VPC_OF_A": `aws_vpc.a["x"].id`, "VPC_OF_B": `aws_vpc.a["y"].id`}, app, db, na, "more than one VPC"},
 		{"copies of one subnet in copies of one VPC", entry{"COPIES_OF_VPC_A": "for_each = var.vpcs", "COPIES_OF_SUBNET_A": "for_each = var.subnets", "VPC_OF_A": "aws_vpc.a[each.key].id", "DB_SUBNET": `aws_subnet.a["y"].id`}, app, db, na, "more than one VPC"},
 		{"copies of one subnet in one VPC", entry{"COPIES_OF_SUBNET_A": "count = 2", "DB_SUBNET": "aws_subnet.a[1].id"}, app, db, allow, ""},

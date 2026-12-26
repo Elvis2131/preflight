@@ -4,6 +4,9 @@
 # The ids are the ones designs use: the palette's service ids and Terraform resource types. also_called lists the
 # other names AWS pages use, so the loader can tell whether a quote names the service.
 # role: network_part and role: identity are judged by the routing and permission engines instead.
+#
+# availability says what AWS says about a service that it has ended, will end or has closed to new customers. People read
+# it in the library; it changes no answer about a design.
 provider: aws
 provider_name: AWS
 docs_host: docs.aws.amazon.com
@@ -18,8 +21,24 @@ identities:
     name: Amazon API Gateway
   - id: aws_appmesh_mesh
     name: AWS App Mesh
+    availability:
+      ended_on: 2026-09-30
+      sources:
+        - url: https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html
+          quote: 'AWS App Mesh September 30, 2026'
+          checked: 2026-12-25
+        - &full_shutdown
+          url: https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html
+          quote: Services and features in full shutdown are completely removed from the AWS portfolio and are no longer available or supported in any capacity.
+          checked: 2026-12-25
   - id: aws_apprunner_service
     name: AWS App Runner
+    availability:
+      takes_no_new_customers: true
+      sources:
+        - url: https://docs.aws.amazon.com/apprunner/latest/dg/what-is-apprunner.html
+          quote: AWS App Runner is no longer open to new customers.
+          checked: 2026-12-25
   - id: aws_appstream_fleet
     name: Amazon WorkSpaces Applications
   - id: aws_autoscaling_group
@@ -29,12 +48,25 @@ identities:
     name: AWS Batch
   - id: aws_cloud_directory_directory
     name: Amazon Cloud Directory
+    availability:
+      ends_on: 2027-07-24
+      note: It takes no new customers.
+      sources:
+        - url: https://docs.aws.amazon.com/clouddirectory/latest/developerguide/cloud-directory-availability-change.html
+          quote: 'Amazon Cloud Directory is no longer open to new customers, and will reach end of support on July 24, 2027.'
+          checked: 2026-12-25
   - id: aws_cloudfront_distribution
     name: Amazon CloudFront
   - id: aws_cloudhsm_v2_cluster
     name: AWS CloudHSM
   - id: aws_cloudsearch_domain
     name: Amazon CloudSearch
+    availability:
+      takes_no_new_customers: true
+      sources:
+        - url: https://docs.aws.amazon.com/cloudsearch/latest/developerguide/what-is-cloudsearch.html
+          quote: Amazon CloudSearch is no longer available to new customers.
+          checked: 2026-12-25
   - id: aws_cloudwatch_event_bus
     name: Amazon EventBridge
   - id: aws_cognito_user_pool
@@ -104,10 +136,18 @@ identities:
     name: Amazon EMR
   - id: aws_fms_policy
     name: AWS Firewall Manager
+  - id: aws_fsx_file_cache
+    name: Amazon File Cache
   - id: aws_gamelift_fleet
     name: Amazon GameLift Servers
   - id: aws_glacier_vault
     name: Amazon Glacier
+    availability:
+      takes_no_new_customers: true
+      sources:
+        - url: https://docs.aws.amazon.com/amazonglacier/latest/dev/introduction.html
+          quote: Amazon Glacier (original standalone vault-based service) is no longer accepting new customers.
+          checked: 2026-12-25
   - id: aws_globalaccelerator_accelerator
     name: AWS Global Accelerator
   - id: aws_glue_job
@@ -129,6 +169,9 @@ identities:
   - id: aws_kinesis_stream
     name: Amazon Kinesis Data Streams
     also_called: [Kinesis data stream, Kinesis stream, Amazon Kinesis]
+  - id: aws_kinesis_video_stream
+    name: Amazon Kinesis Video Streams
+    also_called: [Kinesis video stream]
   - id: aws_kinesisanalyticsv2_application
     name: Amazon Managed Service for Apache Flink
   - id: aws_kms_key
@@ -194,6 +237,12 @@ identities:
     role: network_part
   - id: aws_service:a2i
     name: Amazon A2I
+    availability:
+      takes_no_new_customers: true
+      sources:
+        - url: https://docs.aws.amazon.com/sagemaker/latest/dg/a2i-use-augmented-ai-a2i-human-review-loops.html
+          quote: Amazon SageMaker A2I is no longer open to new customers.
+          checked: 2026-12-25
   - id: aws_service:account-management
     name: AWS Account Management
   - id: aws_service:app-studio
@@ -206,6 +255,16 @@ identities:
     name: Amazon AppFlow
   - id: aws_service:application-discovery-service
     name: AWS Application Discovery Service
+    availability:
+      ends_on: 2027-03-31
+      note: The date is on the page of AWS Migration Hub. The guide of this service gives none, and says that it takes no new customers.
+      sources:
+        - url: https://docs.aws.amazon.com/migrationhub/latest/ug/migrationhub-availability-change.html
+          quote: 'March 31, 2027 – Migration Hub and AWS Application Discovery Service retire.'
+          checked: 2026-12-25
+        - url: https://docs.aws.amazon.com/application-discovery/latest/userguide/what-is-appdiscovery.html
+          quote: AWS Application Discovery Service is no longer open to new customers.
+          checked: 2026-12-25
   - id: aws_service:application-recovery-controller-arc
     name: Amazon Application Recovery Controller (ARC)
   - id: aws_service:appsync
@@ -216,6 +275,12 @@ identities:
     name: Amazon Athena
   - id: aws_service:audit-manager
     name: AWS Audit Manager
+    availability:
+      takes_no_new_customers: true
+      sources:
+        - url: https://docs.aws.amazon.com/audit-manager/latest/userguide/audit-manager-availability-change.html
+          quote: AWS Audit Manager is no longer open to new customers.
+          checked: 2026-12-25
   - id: aws_service:b2b-data-interchange
     name: AWS B2B Data Interchange
   - id: aws_service:backup
@@ -230,6 +295,17 @@ identities:
     name: Amazon Braket
   - id: aws_service:chime
     name: Amazon Chime
+    availability:
+      ended_on: 2026-02-20
+      note: The Amazon Chime SDK is a service of its own and goes on.
+      sources:
+        - url: https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html
+          quote: 'Amazon Chime February 20, 2026'
+          checked: 2026-12-25
+        - *full_shutdown
+        - url: https://docs.aws.amazon.com/chime/latest/ag/what-is-chime.html
+          quote: This does not impact the availability of the Amazon Chime SDK service.
+          checked: 2026-12-25
   - id: aws_service:chime-sdk
     name: Amazon Chime SDK
   - id: aws_service:claude-platform-on-aws
@@ -242,6 +318,12 @@ identities:
     name: AWS Cloud Development Kit (AWS CDK)
   - id: aws_service:cloud9
     name: AWS Cloud9
+    availability:
+      takes_no_new_customers: true
+      sources:
+        - url: https://docs.aws.amazon.com/cloud9/latest/user-guide/welcome.html
+          quote: AWS Cloud9 is no longer available to new customers.
+          checked: 2026-12-25
   - id: aws_service:cloudformation
     name: AWS CloudFormation
   - id: aws_service:cloudshell
@@ -256,6 +338,12 @@ identities:
     name: AWS CodeBuild
   - id: aws_service:codecatalyst
     name: Amazon CodeCatalyst
+    availability:
+      takes_no_new_customers: true
+      sources:
+        - url: https://docs.aws.amazon.com/codecatalyst/latest/userguide/migration.html
+          quote: Amazon CodeCatalyst is no longer open to new customers.
+          checked: 2026-12-25
   - id: aws_service:codedeploy
     name: AWS CodeDeploy
   - id: aws_service:codeguru
@@ -282,10 +370,23 @@ identities:
     name: AWS Control Tower
   - id: aws_service:data-exchange
     name: AWS Data Exchange
+    availability:
+      ends_on: 2028-02-28
+      note: It takes no new subscribers after January 15, 2027.
+      sources:
+        - url: https://docs.aws.amazon.com/data-exchange/latest/userguide/what-is.html
+          quote: 'On February 28, 2028, AWS will end support for AWS Data Exchange. AWS Data Exchange will not accept new subscribers after January 15, 2027.'
+          checked: 2026-12-25
   - id: aws_service:data-lifecycle-manager
     name: Amazon Data Lifecycle Manager
   - id: aws_service:data-pipeline
     name: AWS Data Pipeline
+    availability:
+      takes_no_new_customers: true
+      sources:
+        - url: https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/what-is-datapipeline.html
+          quote: AWS Data Pipeline is no longer available to new customers.
+          checked: 2026-12-25
   - id: aws_service:data-transfer-terminal
     name: AWS Data Transfer Terminal
   - id: aws_service:database-migration-service
@@ -305,9 +406,20 @@ identities:
   - id: aws_service:device-farm
     name: AWS Device Farm
   - id: aws_service:devops-agent
-    name: AWS DevOps Agent
+    name: AWS Ops Agent
+    also_called: [AWS DevOps Agent, DevOps Agent] # its name until December 2026
   - id: aws_service:devops-guru
     name: Amazon DevOps Guru
+    availability:
+      summary: AWS ends this service at the end of September 2027.
+      note: One AWS page gives September 29, 2027, another September 30, 2027. It takes no new customers.
+      sources:
+        - url: https://docs.aws.amazon.com/devops-guru/latest/userguide/welcome.html
+          quote: 'Amazon DevOps Guru will stop accepting new customers on October 29, 2026. Current customers will not be impacted and can continue using Amazon DevOps Guru until September 30, 2027.'
+          checked: 2026-12-25
+        - url: https://docs.aws.amazon.com/general/latest/gr/sunset_services.html
+          quote: 'Amazon DevOps Guru September 29, 2026 September 29, 2027'
+          checked: 2026-12-25
   - id: aws_service:ec2-image-builder
     name: EC2 Image Builder
   - id: aws_service:elastic-block-store
@@ -350,10 +462,29 @@ identities:
     name: AWS Fault Injection Service
   - id: aws_service:finspace
     name: Amazon FinSpace
+    availability:
+      ended_on: 2026-10-07
+      sources:
+        - url: https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html
+          quote: 'Amazon FinSpace October 7, 2026'
+          checked: 2026-12-25
+        - *full_shutdown
   - id: aws_service:forecast
     name: Amazon Forecast
+    availability:
+      takes_no_new_customers: true
+      sources:
+        - url: https://docs.aws.amazon.com/forecast/latest/dg/what-is-forecast.html
+          quote: Amazon Forecast is no longer available to new customers.
+          checked: 2026-12-25
   - id: aws_service:fraud-detector
     name: Amazon Fraud Detector
+    availability:
+      takes_no_new_customers: true
+      sources:
+        - url: https://docs.aws.amazon.com/frauddetector/latest/ug/what-is-frauddetector.html
+          quote: 'Amazon Fraud Detector is no longer open to new customers as of November 7, 2025.'
+          checked: 2026-12-25
   - id: aws_service:freertos
     name: FreeRTOS
   - id: aws_service:fsx
@@ -374,6 +505,19 @@ identities:
     name: AWS HealthOmics
   - id: aws_service:infrastructure-composer
     name: AWS Infrastructure Composer
+    availability:
+      summary: AWS ended the separate console of this service in December 2026.
+      note: One AWS page gives December 7, 2026, another December 21, 2026. Its editor goes on in the AWS Toolkit for Visual Studio Code.
+      sources:
+        - url: https://docs.aws.amazon.com/infrastructure-composer/latest/dg/infrastructure-composer-end-of-support.html
+          quote: 'The standalone Infrastructure Composer console will be shut down on December 21, 2026.'
+          checked: 2026-12-25
+        - url: https://docs.aws.amazon.com/infrastructure-composer/latest/dg/infrastructure-composer-end-of-support.html
+          quote: The AWS Toolkit for Visual Studio Code retains the Infrastructure Composer visual authoring experience.
+          checked: 2026-12-25
+        - url: https://docs.aws.amazon.com/general/latest/gr/sunset_services.html
+          quote: 'AWS Infrastructure Composer September 29, 2026 December 7, 2026'
+          checked: 2026-12-25
   - id: aws_service:inspector
     name: Amazon Inspector
   - id: aws_service:interactive-video-service
@@ -390,6 +534,12 @@ identities:
     name: AWS IoT ExpressLink
   - id: aws_service:iot-fleetwise
     name: AWS IoT FleetWise
+    availability:
+      takes_no_new_customers: true
+      sources:
+        - url: https://docs.aws.amazon.com/iot-fleetwise/latest/developerguide/iotfleetwise-availability-change.html
+          quote: AWS IoT FleetWise is no longer open to new customers.
+          checked: 2026-12-25
   - id: aws_service:iot-greengrass
     name: AWS IoT Greengrass
   - id: aws_service:iot-sitewise
@@ -400,6 +550,12 @@ identities:
     name: AWS IoT Wireless
   - id: aws_service:kendra
     name: Amazon Kendra
+    availability:
+      takes_no_new_customers: true
+      sources:
+        - url: https://docs.aws.amazon.com/kendra/latest/dg/kendra-availability-change.html
+          quote: Amazon Kendra is no longer open to new customers.
+          checked: 2026-12-25
   - id: aws_service:lake-formation
     name: AWS Lake Formation
   - id: aws_service:launch-wizard
@@ -416,16 +572,48 @@ identities:
     name: Amazon Macie
   - id: aws_service:mainframe-modernization
     name: AWS Mainframe Modernization
+    availability:
+      takes_no_new_customers: true
+      sources:
+        - url: https://docs.aws.amazon.com/m2/latest/userguide/what-is-m2.html
+          quote: AWS Mainframe Modernization self-managed experience is no longer open to new customers.
+          checked: 2026-12-25
+        - url: https://docs.aws.amazon.com/m2/latest/userguide/what-is-m2.html
+          quote: AWS Mainframe Modernization Service (Managed Runtime Environment experience) is no longer open to new customers.
+          checked: 2026-12-25
   - id: aws_service:managed-blockchain
     name: Amazon Managed Blockchain
+    availability:
+      ends_on: 2027-09-29
+      note: It takes no new customers.
+      sources:
+        - url: https://docs.aws.amazon.com/managed-blockchain/latest/hyperledger-fabric-dev/what-is-managed-blockchain.html
+          quote: 'Amazon Managed Blockchain (AMB) will stop accepting new customers on October 29, 2026. Existing customers can continue using Amazon Managed Blockchain (AMB) until September 29, 2027.'
+          checked: 2026-12-25
   - id: aws_service:managed-grafana
     name: Amazon Managed Grafana
   - id: aws_service:managed-service-for-prometheus
     name: Amazon Managed Service for Prometheus
   - id: aws_service:migration-hub
     name: AWS Migration Hub
+    availability:
+      ends_on: 2027-03-31
+      note: It takes no new customers.
+      sources:
+        - url: https://docs.aws.amazon.com/migrationhub/latest/ug/migrationhub-availability-change.html
+          quote: 'March 31, 2027 – Migration Hub and AWS Application Discovery Service retire.'
+          checked: 2026-12-25
+        - url: https://docs.aws.amazon.com/migrationhub/latest/ug/migrationhub-availability-change.html
+          quote: 'November 7, 2025 – Migration Hub stopped accepting new customers.'
+          checked: 2026-12-25
   - id: aws_service:monitron
     name: Amazon Monitron
+    availability:
+      takes_no_new_customers: true
+      sources:
+        - url: https://docs.aws.amazon.com/Monitron/latest/user-guide/what-is-monitron.html
+          quote: Amazon Monitron is no longer open to new customers.
+          checked: 2026-12-25
   - id: aws_service:network-security-manager
     name: AWS Network Security Manager
   - id: aws_service:nova
@@ -440,18 +628,43 @@ identities:
     name: AWS Outposts
   - id: aws_service:panorama
     name: AWS Panorama
+    availability:
+      ended_on: 2026-05-20
+      sources:
+        - url: https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html
+          quote: 'AWS Panorama May 20, 2026'
+          checked: 2026-12-25
+        - *full_shutdown
   - id: aws_service:payment-cryptography
     name: AWS Payment Cryptography
   - id: aws_service:personalize
     name: Amazon Personalize
   - id: aws_service:pinpoint
     name: Amazon Pinpoint
+    availability:
+      ended_on: 2026-10-30
+      note: 'Some of its calls still work: push messages, one-time passwords and phone number checks for everyone, and text, voice and email messages for existing customers.'
+      sources:
+        - url: https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html
+          quote: 'Amazon Pinpoint October 30, 2026'
+          checked: 2026-12-25
+        - *full_shutdown
+        - url: https://docs.aws.amazon.com/pinpoint/latest/userguide/migrate.html
+          quote: 'Push notifications, OTP, and phone number validation continue to operate for all customers. SMS, voice, and email sending continue for existing customers only.'
+          checked: 2026-12-25
   - id: aws_service:polly
     name: Amazon Polly
   - id: aws_service:pricing-calculator
     name: AWS Pricing Calculator
   - id: aws_service:proton
     name: AWS Proton
+    availability:
+      ended_on: 2026-10-07
+      sources:
+        - url: https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html
+          quote: 'AWS Proton October 7, 2026'
+          checked: 2026-12-25
+        - *full_shutdown
   - id: aws_service:q-developer-in-chat-applications
     name: Amazon Q Developer in chat applications
   - id: aws_service:quick
@@ -460,6 +673,16 @@ identities:
     name: Amazon Rekognition
   - id: aws_service:research-and-engineering-studio-on-aws
     name: Research and Engineering Studio on AWS
+    availability:
+      summary: AWS has stopped developing this, and supports its last release until September 30, 2027.
+      note: What you already run keeps running. AWS does not support those who start with it now.
+      sources:
+        - url: https://docs.aws.amazon.com/res/latest/ug/res-end-of-support.html
+          quote: 'AWS is discontinuing development of Research and Engineering Studio on AWS (RES). 2026.09 is the final release, supported through September 30, 2027. RES remains open source and keeps running in your account.'
+          checked: 2026-12-25
+        - url: https://docs.aws.amazon.com/res/latest/ug/res-end-of-support.html
+          quote: 'As of September 29, 2026, RES is no longer available for new adoption, and AWS does not provide support to customers who begin using it after this date.'
+          checked: 2026-12-25
   - id: aws_service:resilience-hub
     name: AWS Resilience Hub
   - id: aws_service:resource-explorer
@@ -489,6 +712,12 @@ identities:
     name: AWS Service Catalog
   - id: aws_service:service-management-connector
     name: AWS Service Management Connector
+    availability:
+      ends_on: 2027-03-31
+      sources:
+        - url: https://docs.aws.amazon.com/servicecatalog/latest/smcguide/overview.html
+          quote: 'On March 31, 2027, AWS will end support for AWS Service Management Connector.'
+          checked: 2026-12-25
   - id: aws_service:service-quotas
     name: Service Quotas
   - id: aws_service:signer
@@ -500,6 +729,19 @@ identities:
     name: Amazon Simple Workflow Service
   - id: aws_service:snowball-edge
     name: AWS Snowball Edge
+    availability:
+      summary: AWS takes no new customers for this service, and one of its pages says that it has ended.
+      note: AWS's pages disagree. One lists it as ended on November 12, 2025. Its guide says that customers who already use it can go on.
+      sources:
+        - url: https://docs.aws.amazon.com/snowball/latest/developer-guide/snowball-edge-availability-change.html
+          quote: AWS Snowball Edge is no longer available to new customers.
+          checked: 2026-12-25
+        - url: https://docs.aws.amazon.com/snowball/latest/developer-guide/snowball-edge-availability-change.html
+          quote: This change will not impact customers currently using AWS Snowball Edge to meet their edge compute and data migration needs.
+          checked: 2026-12-25
+        - url: https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html
+          quote: 'AWS Snowball Edge November 12, 2025'
+          checked: 2026-12-25
   - id: aws_service:storage-gateway
     name: AWS Storage Gateway
   - id: aws_service:supply-chain
@@ -510,6 +752,12 @@ identities:
     name: AWS Systems Manager
   - id: aws_service:systems-manager-incident-manager
     name: AWS Systems Manager Incident Manager
+    availability:
+      takes_no_new_customers: true
+      sources:
+        - url: https://docs.aws.amazon.com/incident-manager/latest/userguide/incident-manager-availability-change.html
+          quote: AWS Systems Manager Incident Manager is no longer open to new customers.
+          checked: 2026-12-25
   - id: aws_service:tag-editor
     name: Tag Editor
   - id: aws_service:telco-network-builder
@@ -538,12 +786,32 @@ identities:
     name: AWS Wickr
   - id: aws_service:workmail
     name: Amazon WorkMail
+    availability:
+      ends_on: 2027-03-31
+      note: It takes no new customers.
+      sources:
+        - url: https://docs.aws.amazon.com/workmail/latest/adminguide/workmail-end-of-support.html
+          quote: 'we decided to end support for Amazon WorkMail, effective March 31, 2027. Amazon WorkMail will no longer accept new customers beginning April 30, 2026.'
+          checked: 2026-12-25
   - id: aws_service:workspaces-core
     name: Amazon WorkSpaces Core
   - id: aws_service:workspaces-secure-browser
     name: Amazon WorkSpaces Secure Browser
+    availability:
+      takes_no_new_customers: true
+      sources:
+        - url: https://docs.aws.amazon.com/workspaces-web/latest/adminguide/what-is-workspaces-secure-browser.html
+          quote: 'Amazon WorkSpaces Secure Browser will no longer be open to new customers starting October 29, 2026.'
+          checked: 2026-12-25
   - id: aws_service:workspaces-thin-client
     name: Amazon WorkSpaces Thin Client
+    availability:
+      ends_on: 2027-03-31
+      note: It takes no new customers.
+      sources:
+        - url: https://docs.aws.amazon.com/workspaces-thin-client/latest/ag/workspacesthinclient-end-of-support.html
+          quote: 'we decided to end support for Amazon WorkSpaces Thin Client, effective March 31, 2027. Amazon WorkSpaces Thin Client will no longer accept new customers beginning April 20, 2026.'
+          checked: 2026-12-25
   - id: aws_service:x-ray
     name: AWS X-Ray
   - id: aws_service_discovery_service

@@ -32,14 +32,14 @@ export function isLinkable(nodeType: string): boolean {
   return (LINKABLE_NODE_TYPES as readonly string[]).includes(nodeType);
 }
 
-// "Unlinked" is a neutral state, never an error: a box with no app attached is valid.
+// "Unlinked" is a neutral state, never an error: a box with no app linked is valid.
 export function appLinkState(link?: AppLink, build?: AppBuild): AppLinkState {
   if (!link) return "unlinked";
   return build?.status ?? "linked";
 }
 
 export const APP_LINK_STATE_LABELS: Record<AppLinkState, string> = {
-  unlinked: "No app attached",
+  unlinked: "No app linked",
   linked: "App linked",
   building: "Building…",
   built: "Image built",

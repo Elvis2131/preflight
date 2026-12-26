@@ -1,0 +1,94 @@
+# This is the newer Amazon SageMaker: one place (Unified Studio) to work with data from many AWS services, and a
+# lakehouse over S3 and Redshift. Model training and model endpoints belong to Amazon SageMaker AI, which has a record
+# of its own. Notebooks here run code of yours, so there are no surveys.
+id: aws_service:sagemaker
+
+runs_customer_code:
+  answer: jobs
+  conditions:
+    - Only the code in its notebooks. The role of the project must allow the call.
+  sources:
+    - url: https://docs.aws.amazon.com/sagemaker-unified-studio/latest/userguide/data-connections.html
+      quote: You can query data directly from these sources using SQL cells or Python code.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/next-generation-sagemaker/latest/userguide/what-is-sagemaker.html
+      quote: The original Amazon SageMaker has been renamed SageMaker AI.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - This is for telling the catalog about data. To ask a model of yours a question, call an endpoint of SageMaker AI.
+    sources:
+      - url: https://docs.aws.amazon.com/sagemaker-unified-studio/latest/userguide/datazone-data-lineage-apis.html
+        quote: You can also publish data lineage programmatically using PostLineageEvent API.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/sagemaker-unified-studio/latest/userguide/remote-execution-apis.html
+        quote: Use the following APIs to start, stop, get, or list executions running on remote compute.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: data_used
+    summary: People read and write the data from SageMaker notebooks and queries.
+    to:
+      - aws_dynamodb_table
+      - aws_glue_job
+      - {service: aws_opensearch_domain, when: any}
+      - aws_docdb_cluster
+      - {service: aws_rds_cluster, when: any}
+      - aws_redshift_cluster
+      - aws_s3_bucket
+      - aws_service:athena
+    from:
+      - aws_dynamodb_table
+      - aws_glue_job
+      - {service: aws_opensearch_domain, when: any}
+      - aws_docdb_cluster
+      - {service: aws_rds_cluster, when: any}
+      - aws_redshift_cluster
+      - aws_s3_bucket
+      - aws_service:athena
+    maybe_also: []
+    covers_ends_because: The same page lists DocumentDB, DynamoDB, OpenSearch Service and Aurora as connections to databases.
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add the connection to the project. The role of the project needs permission.
+    conditions_for:
+      - ends: [aws_docdb_cluster, aws_rds_cluster, aws_redshift_cluster]
+        conditions:
+          - The project must be set up with a VPC that can reach the database.
+    sources:
+      - url: https://docs.aws.amazon.com/sagemaker-unified-studio/latest/userguide/data-connections.html
+        quote: Amazon SageMaker Unified Studio notebooks can connect to multiple data sources including Amazon S3, AWS Glue Data Catalog, Amazon Athena, Amazon Redshift, and third-party sources.
+        checked: 2026-12-25
+
+  - mechanism: spark_cluster
+    summary: People run Spark jobs on an EMR cluster from SageMaker.
+    to: [aws_emr_cluster]
+    purpose: [request, administration]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Add the cluster to the project.
+    sources:
+      - url: https://docs.aws.amazon.com/sagemaker-unified-studio/latest/userguide/managing-emr-on-ec2.html
+        quote: You can create and configure Amazon EMR on EC2 clusters, as well as terminate and remove those clusters.
+        checked: 2026-12-25
+
+  - mechanism: bedrock_apps
+    summary: People build apps with Bedrock models in SageMaker.
+    to: [aws_service:bedrock]
+    maybe_also: []
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/sagemaker-unified-studio/latest/userguide/bedrock.html
+        quote: With Amazon Bedrock in SageMaker Unified Studio you can build generative AI apps that use Amazon Bedrock models and features, such as knowledge bases and guardrails, without needing to write any code.
+        checked: 2026-12-25

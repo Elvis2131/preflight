@@ -14,15 +14,23 @@ import { serverText } from "./designTest";
 import { connectionLabel, DESIGN_CHANGED, SCENARIO_CHANGED, SCENARIO_DELETED, trafficLabel } from "./simulationLabels";
 import { FAULT_KINDS, targetsFor, registeredTargets, buildFault, describeFault, ruleLabel, type FaultKind } from "./faultBuilder";
 
+// Why there is nothing to pick for a kind of fault.
+const NOTHING_TO_BREAK: Record<FaultKind, string> = {
+  node_loss: "Nothing is drawn yet.",
+  external_dependency_outage: "This design has no external service.",
+  nat_gateway_loss: "This design has no NAT gateway.",
+  zone_loss: "No subnet states its availability zone. Choose one in the subnet's settings.",
+  region_loss: "Workload names no region. Add one there.",
+  sg_rule_removal: "This design has no security group with rules.",
+  target_deregistration: "No load balancer has an arrow to a target.",
+};
+
 // FailureLab (PC-131) is the Failure Lab mode's scenario panel: pick faults from the
 // architecture, build a scenario of one or more, run it, save it by name, and re-run
 // every saved scenario against the CURRENT design. It names faults and displays what the
 // server returned — which journeys fail or degrade, the verdict, what is severed — and
 // computes none of it. Saved scenarios are definitions only; every result shown here was
 // just computed by the server against the current design, never stored or replayed.
-
-const box: React.CSSProperties = { border: "1px solid var(--line)", borderRadius: 6, padding: 8, marginBottom: 10 };
-const small: React.CSSProperties = { fontSize: 11, color: "var(--muted)" };
 
 export function FailureLab({
   sessionID,
@@ -109,12 +117,12 @@ export function FailureLab({
   };
 
   return (
-    <div className="result-panel" style={{ padding: 16, fontSize: 12 }} data-testid="failure-lab">
-      <h3 style={{ fontSize: 13, margin: "0 0 8px" }}>What should break?</h3>
+    <div className="result-panel failure-lab" data-testid="failure-lab">
+      <h3>What should break?</h3>
 
-      <div className="lab-card" style={box}>
-        <div style={small}>Pick a fault from the architecture, then add it. A scenario can combine several.</div>
-        <select value={kind} onChange={(e) => setKind(e.target.value as FaultKind)} data-testid="fault-kind" style={{ width: "100%", margin: "6px 0" }}>
+      <div className="lab-card">
+        <p className="lab-note">Pick what fails, add it, then run. A scenario can combine several faults.</p>
+        <select value={kind} onChange={(e) => setKind(e.target.value as FaultKind)} aria-label="Kind of fault" data-testid="fault-kind">
           {FAULT_KINDS.map((k) => (
             <option key={k.id} value={k.id}>
               {k.label}
@@ -122,9 +130,9 @@ export function FailureLab({
           ))}
         </select>
         {targets.length === 0 ? (
-          <div style={{ ...small, color: "var(--warning-ink)" }}>{kind === "zone_loss" ? "No subnet in this design has an availability zone. Give each subnet its zone to lose one." : `Nothing in this design a "${FAULT_KINDS.find((k) => k.id === kind)?.label}" fault could apply to.`}</div>
+          <p className="lab-note" data-tone="warn">{NOTHING_TO_BREAK[kind]}</p>
         ) : (
-          <select value={target} onChange={(e) => setTarget(e.target.value)} data-testid="fault-target" style={{ width: "100%", marginBottom: 6 }}>
+          <select value={target} onChange={(e) => setTarget(e.target.value)} aria-label="What fails" data-testid="fault-target">
             {targets.map((t) => (
               <option key={t.value} value={t.value}>
                 {t.label}
@@ -133,7 +141,7 @@ export function FailureLab({
           </select>
         )}
         {kind === "sg_rule_removal" && rules.length > 0 && (
-          <select value={ruleIndex} onChange={(e) => setRuleIndex(Number(e.target.value))} data-testid="fault-rule" style={{ width: "100%", marginBottom: 6 }}>
+          <select value={ruleIndex} onChange={(e) => setRuleIndex(Number(e.target.value))} aria-label="Rule to remove" data-testid="fault-rule">
             {rules.map((r, i) => (
               <option key={i} value={i}>
                 {ruleLabel(r, labelForNode)}
@@ -142,7 +150,7 @@ export function FailureLab({
           </select>
         )}
         {kind === "target_deregistration" && lbTargets.length > 0 && (
-          <select value={deregister} onChange={(e) => setDeregister(e.target.value)} data-testid="fault-deregister-target" style={{ width: "100%", marginBottom: 6 }}>
+          <select value={deregister} onChange={(e) => setDeregister(e.target.value)} aria-label="Target to remove" data-testid="fault-deregister-target">
             {lbTargets.map((t) => (
               <option key={t.value} value={t.value}>
                 {t.label}
@@ -151,75 +159,74 @@ export function FailureLab({
           </select>
         )}
         <button onClick={addFault} disabled={!target || (kind === "target_deregistration" && !deregister)} data-testid="add-fault">
-          + add fault
+          Add fault
         </button>
       </div>
 
-      <div className="lab-card" style={box}>
+      <div className="lab-card">
         <strong>Scenario ({faults.length} fault{faults.length === 1 ? "" : "s"})</strong>
-        {faults.length === 0 && <div style={small}>No faults yet.</div>}
-        <ul style={{ paddingLeft: 16, margin: "4px 0" }} data-testid="scenario-faults">
+        {faults.length === 0 && <p className="lab-note">No faults yet.</p>}
+        <ul data-testid="scenario-faults">
           {faults.map((f, i) => (
             <li key={i}>
               {describeFault(f, labelForNode)}{" "}
-              <button style={{ fontSize: 10 }} onClick={() => setFaults((fs) => fs.filter((_, j) => j !== i))} aria-label="remove fault">
+              <button onClick={() => setFaults((fs) => fs.filter((_, j) => j !== i))} aria-label={`Remove: ${describeFault(f, labelForNode)}`}>
                 ×
               </button>
             </li>
           ))}
         </ul>
-        <button onClick={() => onRun(faults)} disabled={busy || faults.length === 0} data-testid="run-scenario" style={{ background: "var(--danger-soft)", border: "1px solid var(--danger-ink)" }}>
+        <button onClick={() => onRun(faults)} disabled={busy || faults.length === 0} data-testid="run-scenario">
           {busy ? "Running…" : "Run scenario"}
         </button>
-        <div style={{ display: "flex", gap: 4, marginTop: 6 }}>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name this scenario" aria-label="Scenario name" data-testid="scenario-name" style={{ flex: 1, fontSize: 12 }} />
+        <div className="lab-save">
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name this scenario" aria-label="Scenario name" data-testid="scenario-name" />
           <button onClick={save} disabled={!name.trim() || faults.length === 0} data-testid="save-scenario">
             Save
           </button>
         </div>
-        {error && <div style={{ color: "var(--danger-ink)", fontSize: 11, marginTop: 4 }}>{error}</div>}
+        {error && <p className="lab-note" role="alert" data-tone="bad">{error}</p>}
       </div>
 
-      <div className="lab-card" style={box}>
+      <div className="lab-card">
         <strong>Saved scenarios ({saved.length})</strong>
-        {saved.length === 0 && <div style={small}>None saved for this session.</div>}
-        <ul style={{ paddingLeft: 0, listStyle: "none", margin: "4px 0" }} data-testid="saved-scenarios">
+        {saved.length === 0 && <p className="lab-note">None yet. Name a scenario above to save it.</p>}
+        <ul className="lab-list" data-testid="saved-scenarios">
           {saved.map((sc) => (
-            <li key={sc.name} style={{ borderTop: "1px solid var(--surface-soft)", padding: "4px 0" }}>
-              <div style={{ fontWeight: 600 }}>{sc.name}</div>
-              <div style={small}>{sc.faults.map((f) => describeFault(f, labelForNode)).join(" + ")}</div>
-              <button style={{ fontSize: 10 }} onClick={() => setFaults(sc.faults)}>
-                load
+            <li key={sc.name}>
+              <strong>{sc.name}</strong>
+              <div className="lab-note">{sc.faults.map((f) => describeFault(f, labelForNode)).join(" + ")}</div>
+              <button aria-label={`Edit ${sc.name}`} onClick={() => setFaults(sc.faults)}>
+                Edit
               </button>{" "}
-              <button style={{ fontSize: 10 }} disabled={busy} onClick={() => onRun(sc.faults)}>
-                run
+              <button aria-label={`Run ${sc.name}`} disabled={busy} onClick={() => onRun(sc.faults)}>
+                Run
               </button>{" "}
               <button
-                style={{ fontSize: 10 }}
-                onClick={async () => {
-                  await deleteScenario(sessionID, sc.name);
-                  refresh();
+                aria-label={`Delete ${sc.name}`}
+                onClick={() => {
+                  deleteScenario(sessionID, sc.name).then(refresh).catch((e) => setError(e instanceof Error ? e.message : String(e)));
                 }}
               >
-                delete
+                Delete
               </button>
             </li>
           ))}
         </ul>
         <button onClick={onRerunAll} disabled={busy || saved.length === 0} data-testid="rerun-all">
-          Re-run all against the current design
+          Run all on the design as it is now
         </button>
       </div>
 
       {results && resultsStale && (
-        <div className="lab-card result-card" style={box} data-testid="scenario-results-stale" role="status">
+        <div className="lab-card result-card" data-testid="scenario-results-stale" role="status">
           <strong>Results for version {resultsVersion}</strong>
           <div>{DESIGN_CHANGED}</div>
         </div>
       )}
       {results && !resultsStale && (
-        <div className="lab-card result-card" style={box} data-testid="scenario-results">
-          <strong>Results for the design as it is now (version {resultsVersion})</strong>
+        <div className="lab-card result-card" data-testid="scenario-results">
+          <strong>Results for version {resultsVersion}, the design as it is now</strong>
           <ScenarioResults results={results} saved={savedList} labelForNode={labelForNode} journeyLabel={journeyLabel} />
         </div>
       )}
@@ -240,26 +247,24 @@ export function ScenarioResults({ results, saved, labelForNode, journeyLabel }: 
     return JSON.stringify(now.faults) === JSON.stringify(r.faults) ? null : SCENARIO_CHANGED;
   };
   const names = (ids: string[]) => ids.map(journeyLabel).join(", ");
-  return <ul style={{ listStyle: "none", padding: 0, margin: "4px 0 0" }}>
+  return <ul className="lab-list">
     {results.map((r) => {
       const old = outdated(r);
-      return <li key={r.name} style={{ borderTop: "1px solid var(--line)", padding: "6px 0", overflowWrap: "anywhere" }}>
-        <div style={{ fontWeight: 600 }}>{r.name}</div>
-        {old ? <div style={{ color: "var(--warning-ink)" }} role="status" data-testid="scenario-outdated">{old}</div> : <>
-          <div style={small}>{r.faults.map((f) => describeFault(f, labelForNode)).join(" + ")}</div>
+      return <li key={r.name}>
+        <strong>{r.name}</strong>
+        {old ? <div data-tone="warn" role="status" data-testid="scenario-outdated">{old}</div> : <>
+          <div className="lab-note">{r.faults.map((f) => describeFault(f, labelForNode)).join(" + ")}</div>
           <ScenarioOutcome result={r} labelForNode={labelForNode} />
-          {r.failed_journeys.length > 0 && <div style={{ color: "var(--danger-ink)" }}>broken by the fault: {names(r.failed_journeys)}</div>}
-          {r.degraded_journeys.length > 0 && <div style={{ color: "var(--warning-ink)" }}>now works only through its fallback path: {names(r.degraded_journeys)}</div>}
-          {(r.already_blocked_journeys?.length ?? 0) > 0 && <div style={{ color: "var(--warning-ink)" }} data-testid="scenario-already-blocked">already blocked before the fault (not a result of it): {names(r.already_blocked_journeys!)}</div>}
-          {(r.unchecked_journeys?.length ?? 0) > 0 && <div style={{ color: "var(--subtle)" }}>could not be checked: {names(r.unchecked_journeys!)}</div>}
+          {r.failed_journeys.length > 0 && <div data-tone="bad">Broken by the fault: {names(r.failed_journeys)}</div>}
+          {r.degraded_journeys.length > 0 && <div data-tone="warn">Now gets through only on its fallback path: {names(r.degraded_journeys)}</div>}
+          {(r.already_blocked_journeys?.length ?? 0) > 0 && <div data-tone="warn" data-testid="scenario-already-blocked">Did not get through even before the fault: {names(r.already_blocked_journeys!)}</div>}
+          {(r.unchecked_journeys?.length ?? 0) > 0 && <div>Couldn't check: {names(r.unchecked_journeys!)}</div>}
           <Details value={r} />
         </>}
       </li>;
     })}
   </ul>;
 }
-
-const TONE_COLOR = { ok: "var(--success-ink)", warn: "var(--warning-ink)", bad: "var(--danger-ink)", unknown: "var(--muted)" };
 
 // Traffic first, then the structural answer under its own name. Both are the server's words for this scenario.
 export function ScenarioOutcome({ result: r, labelForNode }: { result: ScenarioResult; labelForNode: (id: string) => string }) {
@@ -268,9 +273,9 @@ export function ScenarioOutcome({ result: r, labelForNode }: { result: ScenarioR
   // An older server sends no traffic answer but still lists what happened to each journey below.
   const journeysListed = [r.failed_journeys, r.degraded_journeys, r.already_blocked_journeys, r.unchecked_journeys].some((l) => l?.length);
   return <>
-    {(r.traffic || !journeysListed) && <div style={{ color: TONE_COLOR[traffic.tone] }} data-testid="scenario-traffic" data-tone={traffic.tone}>
+    {(r.traffic || !journeysListed) && <div data-testid="scenario-traffic" data-tone={traffic.tone}>
       {traffic.text}{traffic.reason && traffic.reason !== connections.reason ? ` ${serverText(traffic.reason, labelForNode)}` : ""}
     </div>}
-    <div style={{ color: "var(--muted)" }} data-testid="scenario-connections">Connections only: {connections.text}{connections.reason ? ` ${serverText(connections.reason, labelForNode)}` : ""}</div>
+    <div className="lab-note" data-testid="scenario-connections">Connections only: {connections.text}{connections.reason ? ` ${serverText(connections.reason, labelForNode)}` : ""}</div>
   </>;
 }

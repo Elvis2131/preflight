@@ -16,33 +16,12 @@ sources:
     revision: 90ffd2092716bd2792a7eceb0dedfb59af833496
     licence: Apache-2.0
 connections:
-  - one: AWS Amplify
-    one_ids: [aws_amplify_app]
-    other: AWS CloudFormation
-    other_ids: ['aws_service:cloudformation']
-    seen_in: aws/api-models-aws/models/amplify/service/2017-07-25/amplify-2017-07-25.json
-    as: StackArn
-    answer_now: could not check
   - one: AWS AppSync
     one_ids: ['aws_service:appsync']
     other: Amazon DocumentDB with MongoDB compatibility or Amazon Neptune or Amazon Relational Database Service
     other_ids: [aws_db_instance, aws_neptune_cluster]
     seen_in: aws/api-models-aws/models/appsync/service/2017-07-25/appsync-2017-07-25.json
     as: RdsDataApiConfigResourceArn
-    answer_now: could not check
-  - one: AWS Audit Manager
-    one_ids: ['aws_service:audit-manager']
-    other: AWS Key Management Service
-    other_ids: [aws_kms_key]
-    seen_in: aws/api-models-aws/models/auditmanager/service/2017-07-25/auditmanager-2017-07-25.json
-    as: KmsKey
-    answer_now: could not check
-  - one: AWS Audit Manager
-    one_ids: ['aws_service:audit-manager']
-    other: Amazon Simple Notification Service
-    other_ids: [aws_sns_topic]
-    seen_in: aws/api-models-aws/models/auditmanager/service/2017-07-25/auditmanager-2017-07-25.json
-    as: SnsArn
     answer_now: could not check
   - one: AWS Certificate Manager
     one_ids: [aws_acm_certificate]
@@ -71,13 +50,6 @@ connections:
     other_ids: [aws_secretsmanager_secret]
     seen_in: aws/api-models-aws/models/cleanrooms/service/2022-02-17/cleanrooms-2022-02-17.json
     as: SecretsManagerArn
-    answer_now: could not check
-  - one: AWS CodePipeline
-    one_ids: ['aws_service:codepipeline']
-    other: AWS Lambda or AWS Lambda Core or Lambda MicroVMs or Lambda Web
-    other_ids: [aws_lambda_function]
-    seen_in: aws/api-models-aws/models/codepipeline/service/2015-07-09/codepipeline-2015-07-09.json
-    as: LambdaFunctionArn
     answer_now: could not check
   - one: AWS DevOps Agent Service
     one_ids: ['aws_service:devops-agent']
@@ -114,26 +86,12 @@ connections:
     seen_in: aws/api-models-aws/models/mediaconvert/service/2017-08-29/mediaconvert-2017-08-29.json
     as: __stringMin1PatternArnAwsUsGovCnKmsAZ26EastWestCentralNorthSouthEastWest1912D12KeyAFAF098AFAF094AFAF094AFAF094AFAF0912MrkAFAF0932, __stringPatternArnAwsUsGovCnKmsAZ26EastWestCentralNorthSouthEastWest1912D12KeyAFAF098AFAF094AFAF094AFAF094AFAF0912MrkAFAF0932
     answer_now: could not check
-  - one: AWS Elemental MediaConvert
-    one_ids: ['aws_service:elemental-mediaconvert']
-    other: Amazon CloudWatch Events or Amazon EventBridge or Amazon EventBridgeV2
-    other_ids: [aws_cloudwatch_event_bus]
-    seen_in: aws/api-models-aws/models/mediaconvert/service/2017-08-29/mediaconvert-2017-08-29.json
-    as: __stringPatternArnAwsAZ09EventsAZ090912ConnectionAZAZ09AF0936
-    answer_now: could not check
   - one: AWS End User Messaging Social
     one_ids: ['aws_service:end-user-messaging-social']
     other: AWS Key Management Service
     other_ids: [aws_kms_key]
     seen_in: aws/api-models-aws/models/socialmessaging/service/2024-01-01/socialmessaging-2024-01-01.json
     as: KmsKeyArn
-    answer_now: could not check
-  - one: AWS EntityResolution
-    one_ids: ['aws_service:entity-resolution']
-    other: AWS Glue
-    other_ids: [aws_glue_job]
-    seen_in: aws/api-models-aws/models/entityresolution/service/2018-05-10/entityresolution-2018-05-10.json
-    as: InputSourceARN
     answer_now: could not check
   - one: AWS EntityResolution
     one_ids: ['aws_service:entity-resolution']
@@ -148,62 +106,6 @@ connections:
     other_ids: [aws_kms_key]
     seen_in: aws/api-models-aws/models/groundstation/service/2019-05-23/groundstation-2019-05-23.json
     as: KeyAliasArn
-    answer_now: could not check
-  - one: AWS Ground Station
-    one_ids: ['aws_service:ground-station']
-    other: Amazon Kinesis
-    other_ids: [aws_kinesis_stream]
-    seen_in: aws/api-models-aws/models/groundstation/service/2019-05-23/groundstation-2019-05-23.json
-    as: KinesisDataStreamArn
-    answer_now: could not check
-  - one: AWS Health Imaging
-    one_ids: ['aws_service:healthimaging']
-    other: AWS Key Management Service
-    other_ids: [aws_kms_key]
-    seen_in: aws/api-models-aws/models/medical-imaging/service/2023-07-19/medical-imaging-2023-07-19.json
-    as: KmsKeyArn
-    answer_now: could not check
-  - one: AWS Health Imaging
-    one_ids: ['aws_service:healthimaging']
-    other: AWS Lambda or AWS Lambda Core or Lambda MicroVMs or Lambda Web
-    other_ids: [aws_lambda_function]
-    seen_in: aws/api-models-aws/models/medical-imaging/service/2023-07-19/medical-imaging-2023-07-19.json
-    as: LambdaArn
-    answer_now: could not check
-  - one: AWS IoT FleetWise
-    one_ids: ['aws_service:iot-fleetwise']
-    other: Amazon Simple Storage Service or AWS S3 Control
-    other_ids: [aws_s3_bucket]
-    seen_in: aws/api-models-aws/models/iotfleetwise/service/2021-06-17/iotfleetwise-2021-06-17.json
-    as: S3BucketArn
-    answer_now: could not check
-  - one: AWS IoT FleetWise
-    one_ids: ['aws_service:iot-fleetwise']
-    other: Amazon Timestream Query or Amazon Timestream Write
-    other_ids: [aws_timestreamwrite_table]
-    seen_in: aws/api-models-aws/models/iotfleetwise/service/2021-06-17/iotfleetwise-2021-06-17.json
-    as: TimestreamTableArn
-    answer_now: could not check
-  - one: AWS IoT SiteWise
-    one_ids: ['aws_service:iot-sitewise']
-    other: Amazon Simple Storage Service or AWS S3 Control
-    other_ids: [aws_s3_bucket]
-    seen_in: aws/api-models-aws/models/iotsitewise/service/2019-12-02/iotsitewise-2019-12-02.json
-    as: MountS3AccessPointArn
-    answer_now: could not check
-  - one: AWS IoT TwinMaker
-    one_ids: ['aws_service:iot-twinmaker']
-    other: AWS Lambda or AWS Lambda Core or Lambda MicroVMs or Lambda Web
-    other_ids: [aws_lambda_function]
-    seen_in: aws/api-models-aws/models/iottwinmaker/service/2021-11-29/iottwinmaker-2021-11-29.json
-    as: LambdaArn
-    answer_now: could not check
-  - one: AWS IoT TwinMaker
-    one_ids: ['aws_service:iot-twinmaker']
-    other: Amazon Simple Storage Service or AWS S3 Control
-    other_ids: [aws_s3_bucket]
-    seen_in: aws/api-models-aws/models/iottwinmaker/service/2021-11-29/iottwinmaker-2021-11-29.json
-    as: S3DestinationLocation, S3Location, S3SourceLocation
     answer_now: could not check
   - one: AWS Lambda
     one_ids: [aws_lambda_function]
@@ -240,75 +142,12 @@ connections:
     seen_in: aws/api-models-aws/models/supplychain/service/2024-01-01/supplychain-2024-01-01.json
     as: KmsKeyArn
     answer_now: could not check
-  - one: AWS User Notifications
-    one_ids: ['aws_service:user-notifications']
-    other: Amazon CloudWatch Events or Amazon EventBridge or Amazon EventBridgeV2
-    other_ids: [aws_cloudwatch_event_bus]
-    seen_in: aws/api-models-aws/models/notifications/service/2018-05-10/notifications-2018-05-10.json
-    as: ManagedRuleArn
-    answer_now: could not check
   - one: AWS Well-Architected Tool
     one_ids: ['aws_service:well-architected-tool']
     other: AWS Service Catalog or AWS Service Catalog App Registry
     other_ids: ['aws_service:service-catalog']
     seen_in: aws/api-models-aws/models/wellarchitected/service/2020-03-31/wellarchitected-2020-03-31.json
     as: ApplicationArn
-    answer_now: could not check
-  - one: AWS::Lambda::Function
-    one_ids: [aws_lambda_function]
-    other: AWS::Location::PlaceIndex
-    other_ids: ['aws_service:location-service']
-    seen_in: aws/serverless-application-model/samtranslator/model/connector_profiles/profiles.json
-    as: Read
-    answer_now: could not check
-  - one: AWSDeadlineCloud
-    one_ids: [aws_deadline_farm]
-    other: AWS Key Management Service
-    other_ids: [aws_kms_key]
-    seen_in: aws/api-models-aws/models/deadline/service/2023-10-12/deadline-2023-10-12.json
-    as: KmsKeyArn
-    answer_now: could not check
-  - one: AWSKendraFrontendService
-    one_ids: ['aws_service:kendra']
-    other: AWS Lambda or AWS Lambda Core or Lambda MicroVMs or Lambda Web
-    other_ids: [aws_lambda_function]
-    seen_in: aws/api-models-aws/models/kendra/service/2019-02-03/kendra-2019-02-03.json
-    as: LambdaArn
-    answer_now: could not check
-  - one: Amazon AppStream
-    one_ids: [aws_appstream_fleet]
-    other: AWS Key Management Service
-    other_ids: [aws_kms_key]
-    seen_in: aws/api-models-aws/models/appstream/service/2016-12-01/appstream-2016-12-01.json
-    as: KmsKeyArn
-    answer_now: could not check
-  - one: Amazon AppStream
-    one_ids: [aws_appstream_fleet]
-    other: Amazon Simple Storage Service or AWS S3 Control
-    other_ids: [aws_s3_bucket]
-    seen_in: aws/api-models-aws/models/appstream/service/2016-12-01/appstream-2016-12-01.json
-    as: S3BucketArn
-    answer_now: could not check
-  - one: Amazon Bedrock
-    one_ids: ['aws_service:bedrock']
-    other: Amazon SageMaker Service or Amazon Augmented AI Runtime or Amazon Sagemaker Edge Manager or Amazon SageMaker Feature Store Runtime or Amazon SageMaker Gateway Runtime or Amazon SageMaker Inference Router Runtime or Amazon SageMaker Metrics Service or Amazon SageMaker Runtime or Amazon SageMaker Runtime HTTP2 or Sagemaker Job Runtime Service or SageMaker Training Session Runtime
-    other_ids: ['aws_service:sagemaker']
-    seen_in: aws/api-models-aws/models/bedrock/service/2023-04-20/bedrock-2023-04-20.json
-    as: BedrockModelArn, EvaluationBedrockModelIdentifier, ModelPackageArn
-    answer_now: could not check
-  - one: Amazon Bedrock AgentCore
-    one_ids: ['aws_service:bedrock-agentcore']
-    other: AWS Key Management Service
-    other_ids: [aws_kms_key]
-    seen_in: aws/api-models-aws/models/bedrock-agentcore/service/2024-02-28/bedrock-agentcore-2024-02-28.json
-    as: KmsKeyArn
-    answer_now: could not check
-  - one: Amazon Bedrock AgentCore
-    one_ids: ['aws_service:bedrock-agentcore']
-    other: AWS Secrets Manager
-    other_ids: [aws_secretsmanager_secret]
-    seen_in: aws/api-models-aws/models/bedrock-agentcore/service/2024-02-28/bedrock-agentcore-2024-02-28.json
-    as: SecretArn
     answer_now: could not check
   - one: Amazon Bedrock AgentCore
     one_ids: ['aws_service:bedrock-agentcore']
@@ -324,20 +163,6 @@ connections:
     seen_in: aws/api-models-aws/models/dlm/service/2018-01-12/dlm-2018-01-12.json
     as: CmkArn
     answer_now: could not check
-  - one: Amazon DataZone
-    one_ids: ['aws_service:datazone']
-    other: AWS Key Management Service
-    other_ids: [aws_kms_key]
-    seen_in: aws/api-models-aws/models/datazone/service/2018-05-10/datazone-2018-05-10.json
-    as: KmsKeyArn
-    answer_now: could not check
-  - one: Amazon DevOps Guru
-    one_ids: ['aws_service:devops-guru']
-    other: Amazon Simple Notification Service
-    other_ids: [aws_sns_topic]
-    seen_in: aws/api-models-aws/models/devops-guru/service/2020-12-01/devops-guru-2020-12-01.json
-    as: TopicArn
-    answer_now: could not check
   - one: Amazon Elastic Compute Cloud
     one_ids: [aws_instance]
     other: AWS Outposts
@@ -345,75 +170,12 @@ connections:
     seen_in: aws/api-models-aws/models/ec2/service/2016-11-15/ec2-2016-11-15.json
     as: OutpostArn
     answer_now: could not check
-  - one: Amazon Elastic VMware Service
-    one_ids: ['aws_service:elastic-vmware-service']
-    other: AWS Secrets Manager
-    other_ids: [aws_secretsmanager_secret]
-    seen_in: aws/api-models-aws/models/evs/service/2023-07-27/evs-2023-07-27.json
-    as: SecretIdentifier
-    answer_now: could not check
-  - one: Amazon Forecast Service
-    one_ids: ['aws_service:forecast']
-    other: AWS Key Management Service
-    other_ids: [aws_kms_key]
-    seen_in: aws/api-models-aws/models/forecast/service/2018-06-26/forecast-2018-06-26.json
-    as: KMSKeyArn
-    answer_now: could not check
-  - one: Amazon Fraud Detector
-    one_ids: ['aws_service:fraud-detector']
-    other: AWS Key Management Service
-    other_ids: [aws_kms_key]
-    seen_in: aws/api-models-aws/models/frauddetector/service/2019-11-15/frauddetector-2019-11-15.json
-    as: KmsEncryptionKeyArn
-    answer_now: could not check
-  - one: Amazon HealthLake
-    one_ids: ['aws_service:healthlake']
-    other: AWS Key Management Service
-    other_ids: [aws_kms_key]
-    seen_in: aws/api-models-aws/models/healthlake/service/2017-07-01/healthlake-2017-07-01.json
-    as: EncryptionKeyID
-    answer_now: could not check
-  - one: Amazon HealthLake
-    one_ids: ['aws_service:healthlake']
-    other: AWS Lambda or AWS Lambda Core or Lambda MicroVMs or Lambda Web
-    other_ids: [aws_lambda_function]
-    seen_in: aws/api-models-aws/models/healthlake/service/2017-07-01/healthlake-2017-07-01.json
-    as: LambdaArn
-    answer_now: could not check
-  - one: Amazon Personalize
-    one_ids: ['aws_service:personalize']
-    other: AWS Key Management Service
-    other_ids: [aws_kms_key]
-    seen_in: aws/api-models-aws/models/personalize/service/2018-05-22/personalize-2018-05-22.json
-    as: KmsKeyArn
-    answer_now: could not check
   - one: Amazon Polly
     one_ids: ['aws_service:polly']
     other: AWS Key Management Service
     other_ids: [aws_kms_key]
     seen_in: aws/api-models-aws/models/polly/service/2016-06-10/polly-2016-06-10.json
     as: KmsKeyArn
-    answer_now: could not check
-  - one: Amazon Polly
-    one_ids: ['aws_service:polly']
-    other: Amazon Simple Notification Service
-    other_ids: [aws_sns_topic]
-    seen_in: aws/api-models-aws/models/polly/service/2016-06-10/polly-2016-06-10.json
-    as: SnsTopicArn
-    answer_now: could not check
-  - one: Amazon Rekognition
-    one_ids: ['aws_service:rekognition']
-    other: Amazon Kinesis
-    other_ids: [aws_kinesis_stream]
-    seen_in: aws/api-models-aws/models/rekognition/service/2016-06-27/rekognition-2016-06-27.json
-    as: KinesisDataArn
-    answer_now: could not check
-  - one: Amazon Rekognition
-    one_ids: ['aws_service:rekognition']
-    other: Amazon Simple Notification Service
-    other_ids: [aws_sns_topic]
-    seen_in: aws/api-models-aws/models/rekognition/service/2016-06-27/rekognition-2016-06-27.json
-    as: SNSTopicArn
     answer_now: could not check
   - one: Amazon Route 53 Resolver
     one_ids: [aws_route53_resolver_endpoint]
@@ -422,82 +184,12 @@ connections:
     seen_in: aws/api-models-aws/models/route53resolver/service/2018-04-01/route53resolver-2018-04-01.json
     as: OutpostArn
     answer_now: could not check
-  - one: Amazon SageMaker Service
-    one_ids: ['aws_service:sagemaker']
-    other: AWS CloudFormation
-    other_ids: ['aws_service:cloudformation']
-    seen_in: aws/api-models-aws/models/sagemaker/service/2017-07-24/sagemaker-2017-07-24.json
-    as: CfnStackId
-    answer_now: could not check
-  - one: Amazon SageMaker Service
-    one_ids: ['aws_service:sagemaker']
-    other: AWS Key Management Service
-    other_ids: [aws_kms_key]
-    seen_in: aws/api-models-aws/models/sagemaker/service/2017-07-24/sagemaker-2017-07-24.json
-    as: CustomerKmsKeyArn
-    answer_now: could not check
-  - one: Amazon SageMaker Service
-    one_ids: ['aws_service:sagemaker']
-    other: AWS Lambda or AWS Lambda Core or Lambda MicroVMs or Lambda Web
-    other_ids: [aws_lambda_function]
-    seen_in: aws/api-models-aws/models/sagemaker/service/2017-07-24/sagemaker-2017-07-24.json
-    as: LambdaFunctionArn, TrainingRepositoryCredentialsProviderArn
-    answer_now: could not check
-  - one: Amazon SageMaker Service
-    one_ids: ['aws_service:sagemaker']
-    other: AWS Secrets Manager
-    other_ids: [aws_secretsmanager_secret]
-    seen_in: aws/api-models-aws/models/sagemaker/service/2017-07-24/sagemaker-2017-07-24.json
-    as: ClusterAccountingDatabaseSecretArn, SecretArn
-    answer_now: could not check
-  - one: Amazon SageMaker Service
-    one_ids: ['aws_service:sagemaker']
-    other: Amazon Elastic Kubernetes Service
-    other_ids: [aws_eks_cluster]
-    seen_in: aws/api-models-aws/models/sagemaker/service/2017-07-24/sagemaker-2017-07-24.json
-    as: EksClusterArn
-    answer_now: could not check
-  - one: Amazon SageMaker Service
-    one_ids: ['aws_service:sagemaker']
-    other: Amazon Simple Notification Service
-    other_ids: [aws_sns_topic]
-    seen_in: aws/api-models-aws/models/sagemaker/service/2017-07-24/sagemaker-2017-07-24.json
-    as: InferenceRouterSnsTopicArn, NotificationTopicArn, SnsTopicArn
-    answer_now: could not check
-  - one: Amazon Textract
-    one_ids: ['aws_service:textract']
-    other: Amazon Simple Notification Service
-    other_ids: [aws_sns_topic]
-    seen_in: aws/api-models-aws/models/textract/service/2018-06-27/textract-2018-06-27.json
-    as: SNSTopicArn
-    answer_now: could not check
-  - one: Amazon Translate
-    one_ids: ['aws_service:translate']
-    other: AWS Key Management Service
-    other_ids: [aws_kms_key]
-    seen_in: aws/api-models-aws/models/translate/service/2017-07-01/translate-2017-07-01.json
-    as: EncryptionKeyID
-    answer_now: could not check
   - one: Amazon WorkMail
     one_ids: ['aws_service:workmail']
     other: AWS Key Management Service
     other_ids: [aws_kms_key]
     seen_in: aws/api-models-aws/models/workmail/service/2017-10-01/workmail-2017-10-01.json
     as: KmsKeyArn
-    answer_now: could not check
-  - one: Amazon WorkMail
-    one_ids: ['aws_service:workmail']
-    other: AWS Lambda or AWS Lambda Core or Lambda MicroVMs or Lambda Web
-    other_ids: [aws_lambda_function]
-    seen_in: aws/api-models-aws/models/workmail/service/2017-10-01/workmail-2017-10-01.json
-    as: LambdaArn
-    answer_now: could not check
-  - one: Amazon WorkSpaces
-    one_ids: [aws_workspaces_workspace]
-    other: AWS Secrets Manager
-    other_ids: [aws_secretsmanager_secret]
-    seen_in: aws/api-models-aws/models/workspaces/service/2015-04-08/workspaces-2015-04-08.json
-    as: SecretsManagerArn
     answer_now: could not check
   - one: Amazon WorkSpaces Thin Client
     one_ids: ['aws_service:workspaces-thin-client']

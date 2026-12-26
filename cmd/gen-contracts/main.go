@@ -46,7 +46,7 @@ func main() {
 		{"finding.schema.json", core.Finding{}, "1.3.0"},   // EvidenceRef.url, quote and checked added — see CHANGELOG.md
 		{"adr.schema.json", adrAndWaiver{}, "1.0.0"},
 		{"canvas.schema.json", core.CanvasDocument{}, "1.12.0"}, // a VPC's DNS settings — see CHANGELOG.md
-		{"report.schema.json", core.Report{}, "1.14.0"},         // PC-120: seventh frozen contract — see CHANGELOG.md
+		{"report.schema.json", core.Report{}, "1.15.0"},         // PC-120: seventh frozen contract — see CHANGELOG.md
 	}
 
 	for _, c := range contracts {

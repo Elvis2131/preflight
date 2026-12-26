@@ -1,0 +1,29 @@
+# AWS Events API is about conferences such as re:Invent: which sessions there are, and one attendee's schedule. It has
+# nothing to do with EventBridge. It only answers, so it has no connections of its own.
+id: aws_service:events-api
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/events/latest/devguide/what-is-events-api.html
+      quote: With this API you can list events, read a session catalog, and manage your own schedule
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - This is the program of AWS conferences such as re:Invent. For events in your own system use EventBridge.
+      - A schedule, and the sessions of an event that needs registration, need the token of an attendee, who signs in on their own machine.
+    sources:
+      - url: https://docs.aws.amazon.com/events/latest/devguide/rest-api.html
+        quote: All requests go to https://api.awsevents.com.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/events/latest/devguide/what-is-events-api.html
+        quote: AWS re:Invent, AWS Summits, and other AWS conferences publish session catalogs listing talks, workshops, and labs.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/events/latest/devguide/rest-api.html
+        quote: needs a bearer token from an attendee registered for that event.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/events/latest/devguide/what-is-events-api.html
+        quote: You sign in on your own machine.
+        checked: 2026-12-25

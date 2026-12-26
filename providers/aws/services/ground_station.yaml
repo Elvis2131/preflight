@@ -1,0 +1,142 @@
+# AWS Ground Station: antennas that talk to your satellites. During a contact it passes the data to or from your own
+# instance, or stores it in a bucket.
+id: aws_service:ground-station
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/ground-station/latest/ug/what-is.html
+      quote: AWS Ground Station is a fully managed service that provides secure, fast, and predictable satellite communications across a global infrastructure.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions:
+      - The caller needs permission to reserve contacts.
+    sources:
+      - url: https://docs.aws.amazon.com/ground-station/latest/APIReference/API_ReserveContact.html
+        quote: Reserves a contact using specified parameters.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: downlink_to_instance
+    summary: Ground Station sends what the satellite transmits to your instance.
+    to: [aws_instance]
+    purpose: [request, log_or_export, event]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Install the AWS Ground Station Agent or a dataflow endpoint application on the instance.
+      - The security group of the instance must allow the UDP ports named in the dataflow endpoint group.
+    sources:
+      - url: https://docs.aws.amazon.com/ground-station/latest/ug/dataflows.ec2-configuration.html
+        quote: A networking application that is used by AWS Ground Station to send and receive data between the AWS Ground Station antenna locations, and your Amazon EC2 instances.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/ground-station/latest/ug/dataflows.vpc-configuration.html
+        quote: This security group should allow UDP ingress traffic on the same port range you specify in your Dataflow Endpoint Group.
+        checked: 2026-12-25
+
+  - mechanism: uplink_from_instance
+    summary: Your instance sends data that Ground Station transmits to the satellite.
+    from: [aws_instance]
+    purpose: [request]
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - Install the AWS Ground Station Agent or a dataflow endpoint application on the instance.
+    sources:
+      - url: https://docs.aws.amazon.com/ground-station/latest/ug/dataflows.ec2-configuration.html
+        quote: A networking application that is used by AWS Ground Station to send and receive data between the AWS Ground Station antenna locations, and your Amazon EC2 instances.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/ground-station/latest/ug/dataflows.vpc-configuration.html
+        quote: The reverse of this flow occurs for uplink connections.
+        checked: 2026-12-25
+
+  - mechanism: downlink_to_bucket
+    summary: Ground Station stores what the satellite transmits in your bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The name of the bucket must begin with aws-groundstation. Give Ground Station a role that may write to it.
+    sources:
+      - url: https://docs.aws.amazon.com/ground-station/latest/ug/dataflows.s3-configuration.html
+        quote: You can utilize a Amazon S3 bucket to receive your downlink signals using AWS Ground Station.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/ground-station/latest/ug/how-it-works.config.html
+        quote: The Amazon S3 bucket's name must begin with aws-groundstation .
+        checked: 2026-12-25
+
+  - mechanism: orbit_data
+    summary: Ground Station reads the orbit of a satellite from a file in a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request, administration, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Name the file when you create the ephemeris, which is the data about the orbit.
+    sources:
+      - url: https://docs.aws.amazon.com/ground-station/latest/ug/providing-tle-ephemeris-data.html
+        quote: It is also possible to upload a TLE ephemeris file directly from an S3 bucket by pointing to the bucket and object key.
+        checked: 2026-12-25
+
+  - mechanism: contact_telemetry
+    summary: Ground Station sends measurements about a contact to a stream.
+    to: [aws_kinesis_stream]
+    purpose: [event, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on telemetry in the mission profile. The stream must be in the account and Region where you schedule contacts.
+    sources:
+      - url: https://docs.aws.amazon.com/ground-station/latest/ug/telemetry.html
+        quote: During contacts using this mission profile, AWS Ground Station streams telemetry data to your Kinesis Data Streams stream in near real-time.
+        checked: 2026-12-25
+
+  - mechanism: contact_metrics
+    summary: Ground Station sends metrics about a contact to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/ground-station/latest/ug/monitoring.metrics.html
+        quote: During a contact, AWS Ground Station automatically captures and sends data to CloudWatch for analysis.
+        checked: 2026-12-25
+
+  - mechanism: service_events
+    summary: Ground Station sends an event when a contact changes state.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-groundstation.html
+        quote: AWS Ground Station sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about contacts with satellites to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about contacts with satellites, not your data.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-groundstation.html
+        quote: AWS Ground Station sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25

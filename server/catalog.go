@@ -42,6 +42,20 @@ type ServiceCatalogEntry struct {
 	ConnectionsReviewed bool `json:"connections_reviewed"`
 	// Settings are the design choices that change what the service can connect to.
 	Settings []ServiceSettingOption `json:"settings"`
+	// AlsoCalled are other names of the service, so that a search finds it under an old one.
+	AlsoCalled []string `json:"also_called,omitempty"`
+	// Availability is what the provider says about a service that it has ended, will end or has closed to new customers.
+	// It is information: no answer about a design changes with it.
+	Availability *ServiceAvailability `json:"availability,omitempty"`
+}
+
+// ServiceAvailability is that in words, which stay true on any day.
+type ServiceAvailability struct {
+	// EndedOn is absent for a service that has not ended, and for one whose pages disagree about it.
+	EndedOn string                    `json:"ended_on,omitempty" jsonschema:"format=date"`
+	Summary string                    `json:"summary"`
+	Note    string                    `json:"note,omitempty"`
+	Sources []core.ConnectionEvidence `json:"sources"`
 }
 
 // ServiceSettingOption is one setting the design can state in a component's service_settings.
@@ -51,6 +65,9 @@ type ServiceSettingOption struct {
 	Values []ServiceSettingValue `json:"values"`
 	// SizingField is set when the canvas already asks for this as sizing. State it there: sizing wins.
 	SizingField string `json:"sizing_field,omitempty"`
+	// CapabilityField is set when older designs state this among the component's capabilities, which still counts. Read
+	// it there too, and move it to service_settings when it is changed: a design that says two things is not checked.
+	CapabilityField string `json:"capability_field,omitempty"`
 }
 
 // ServiceSettingValue is one choice.
@@ -80,7 +97,9 @@ func ListServiceCatalog(registry providers.Registry, catalogue core.ServiceCatal
 		}
 		if m := mapping.NameLookup; m != nil && !mapping.IngestOnly {
 			for _, s := range m.Settings() {
-				e.Settings = append(e.Settings, onOrOff(s.Attribute, s.Label))
+				option := onOrOff(s.Attribute, s.Label)
+				option.CapabilityField = s.Attribute
+				e.Settings = append(e.Settings, option)
 			}
 		}
 		if e.ConnectionsReviewed {
@@ -155,9 +174,24 @@ func onOrOff(key, label string) ServiceSettingOption {
 
 // ListServiceCatalogHandler serves GET /catalog/services.
 func ListServiceCatalogHandler() http.HandlerFunc {
-	return catalogHandler(func(registry providers.Registry, catalogue core.ServiceCatalogue) any {
-		return ListServiceCatalog(registry, catalogue)
-	})
+	return func(w http.ResponseWriter, r *http.Request) {
+		listings, err := serviceListings()
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		catalogHandler(func(registry providers.Registry, catalogue core.ServiceCatalogue) any {
+			entries := ListServiceCatalog(registry, catalogue)
+			for i := range entries {
+				e, listing := &entries[i], listings[entries[i].ResourceType]
+				e.AlsoCalled = listing.AlsoCalled
+				if a := listing.Availability; a != nil {
+					e.Availability = &ServiceAvailability{EndedOn: a.EndedOn, Summary: a.Summary, Note: a.Note, Sources: a.Sources}
+				}
+			}
+			return entries
+		})(w, r)
+	}
 }
 
 // CloudCoverage counts the services of one cloud. The three claims are counted separately, because none implies the
@@ -220,7 +254,8 @@ func catalogServicesAPI() map[string]any {
 	return map[string]any{"get": map[string]any{
 		"summary": "Every service a design can name, and how much Preflight knows about it",
 		"description": "coverage is listed (only the name), reviewed (what it can connect to is written down, with sources) or simulated (faults can be applied to it). A simulated service is not always a reviewed one: connections_reviewed says whether questions about its connections can be answered. " +
-			"settings are the design choices that change those answers, to be stated in a component's service_settings, or in its sizing when sizing_field is set.",
+			"settings are the design choices that change those answers, to be stated in a component's service_settings, or in its sizing when sizing_field is set. " +
+			"availability is there for a service that the provider has ended, will end or has closed to new customers, with the pages that say so. It changes no other answer.",
 		"responses": map[string]any{"200": jsonAnswer("The services, sorted by resource_type", map[string]any{"type": "array", "items": reflectSchema(ServiceCatalogEntry{})})},
 	}}
 }

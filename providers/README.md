@@ -37,6 +37,7 @@ mistake this data can make.
 ## Adding a service, step by step
 
 1. Check the service is in `services/_directory.yaml`. Add it if not. That alone gives it an identity and nothing more.
+   If the pages say that it ends or takes no new customers, see "When a cloud ends a service".
 2. Create `services/<service>.yaml`. Read the service's own guide: security, networking, logging, monitoring, events,
    backup, and its "integrations" or "working with other services" pages.
 3. Write `runs_customer_code`, `settings`, `accepts` and `connections`. This is already useful. You can stop here.
@@ -99,19 +100,38 @@ identities:
     name: Example Function
   - id: example_store
     name: Example Store
-    also_called: [object storage]       # other names the pages use, so the loader can see that a quote names it
+    also_called: [object storage]       # other or older names: a quote may use them, and people may search for them
   - id: example_metrics
     name: Example Metrics
   - id: example_directory
     name: Example Directory
   - id: example_server
     name: Example Server
+    availability:                       # see "When a cloud ends a service"
+      summary: Example ends this service in the autumn of 2027.       # only when none of the three below is exact
+      note: One page says September 30, 2027, another says October 7, 2027.
+      sources:
+        - {url: https://docs.example.test/ending, quote: "Example Server September 30, 2027", checked: 2026-01-15}
+        - {url: https://docs.example.test/server/ending, quote: "On October 7, 2027 we will end support for Example Server.", checked: 2026-01-15}
   - id: example_cluster
     name: Example Cluster
+    availability:
+      takes_no_new_customers: true
+      sources:
+        - {url: https://docs.example.test/cluster/overview, quote: Example Cluster is no longer open to new customers., checked: 2026-01-15}
   - id: example_firewall
     name: Example Firewall
+    availability:
+      ended_on: 2025-11-30              # it was over when you read the page
+      note: Example Firewall Rules is another service and goes on.    # what the first sentence leaves out; optional
+      sources:
+        - {url: https://docs.example.test/ended, quote: "Example Firewall ended on November 30, 2025", checked: 2026-01-15}
   - id: example_worker
     name: Example Worker
+    availability:
+      ends_on: 2027-06-30               # it was still to come
+      sources:
+        - {url: https://docs.example.test/worker/ending, quote: "Example Worker will no longer be available after June 30, 2027.", checked: 2026-01-15}
   - id: example_subnet
     name: Example Subnet
     role: network_part                  # network_part or identity: judged by the routing and permission checks instead
@@ -145,6 +165,8 @@ also:
 
 # Can the customer run their own program inside it? If yes, it can call anything that accepts calls, and it never
 # needs an outbound survey. Triggers and SQL extensions are not this: write those as connections.
+# Write jobs instead of true if the code runs only in jobs or sessions that something has to start, such as a build.
+# "Any program can read this queue" then no longer says that a message starts the job: a connection has to say so.
 runs_customer_code:
   answer: false
   # conditions: []                      # required when the answer is true
@@ -164,6 +186,7 @@ settings:
 
 # What it takes from any caller that is allowed in. This is what makes "a function calls it" possible. Traces read it
 # too: a request over UDP is refused unless the list has udp, so a service that takes HTTP/3 needs both https and udp.
+# If it takes that only when somebody turned it on, it goes in accepts_if_turned_on instead.
 accepts:
   - traffic: tcp                        # http, https, tcp, udp, data_api or management_api
     when: any                           # required once the service has settings
@@ -423,6 +446,15 @@ accepts:
     conditions: []
     sources:
       - {url: https://docs.example.test/worker/api, quote: Start a worker with a call to the API., checked: 2026-01-15}
+# What it takes only after somebody turned it on, where no setting of a design says whether that is so. A request on that
+# port gives "could not check" instead of a refusal. It never makes a connection possible.
+accepts_if_turned_on:
+  - traffic: udp
+    port: 443
+    when: any
+    because: The worker takes HTTP/3 only when that is turned on, and the design does not say.   # shown to users
+    sources:
+      - {url: https://docs.example.test/worker/http, quote: Choose the HTTP versions that the worker answers., checked: 2026-01-15}
 connections:
   - mechanism: store_reader
     summary: The worker service reads new files from a bucket and starts the worker with them.
@@ -434,6 +466,17 @@ connections:
     conditions: []
     sources:
       - {url: https://docs.example.test/worker/store, quote: The service reads new files from Example Store and starts your worker., checked: 2026-01-15}
+  - mechanism: name_answer
+    summary: The worker service answers lookups of your name with the address of the server. The caller then connects there itself.
+    only_a_lookup: true                 # it says where the name leads and sends nothing there, so no traffic is delivered
+    to: [example_server]
+    purpose: [request]
+    when: any
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - {url: https://docs.example.test/worker/names, quote: A lookup of the name returns the address of an Example Server., checked: 2026-01-15}
 ```
 
 ### `_addresses.yaml`: how calls reach such a service
@@ -541,6 +584,25 @@ A person then reads the page and settles it, in the same pull request if you lik
 
 Never remove the line without reading the page. To see what the job would do, run
 `go run ./cmd/check-service-quotes -downgrade` and look at `git diff`.
+
+## When a cloud ends a service
+
+The service stays in `_directory.yaml`, so that old designs open, and its record stays too. Say what the cloud says in
+`availability`. People see it in the library, on a service they have drawn and in its settings. It changes no answer.
+
+- `ended_on` for a day that was over when you read the page, `ends_on` for one still to come. The loader compares the
+  day with `checked`, and the sentence it makes stays true whatever the day is. When you read the page again after the
+  end, change `ends_on` to `ended_on`.
+- `takes_no_new_customers` when that is all. Existing customers go on, so the service has not ended.
+- `summary` when none of these is exact: only a part ended, or two pages give different days. Say so in `note`, and do
+  not choose one of the days yourself.
+- A quote has to name the service, and give the day with it: many services end on the same day. Any other day in the
+  words has to be in a quote too.
+- AWS lists what has ended, is ending and is closed to new customers in its General Reference. The service's own guide
+  says it more exactly, but goes away some time after the end. So cite the General Reference first for `ended_on`.
+- If only a feature ends, write it as a condition of the connections that need it, not here.
+
+A service with a new name keeps its `id`. Put the old name in `also_called`: people find it under both.
 
 ## Where to look for what is missing
 

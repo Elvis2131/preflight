@@ -86,6 +86,7 @@ type ServiceRecord struct {
 	RunsCustomerCode CitedAnswer
 	Settings         []ServiceSetting
 	Accepts          []AcceptedTraffic
+	MayAccept        []OptionalTraffic
 	Connections      []DocumentedConnection
 	NotSupported     []UnsupportedConnection
 	ClosedLists      []ClosedList
@@ -101,7 +102,9 @@ type ServiceRecord struct {
 
 // CitedAnswer is a yes or no with its evidence.
 type CitedAnswer struct {
-	Yes        bool
+	Yes bool
+	// OnlyInJobs marks code that runs only in jobs or sessions that something has to start, such as a build.
+	OnlyInJobs bool
 	Conditions []string
 	Evidence   []ConnectionEvidence
 }
@@ -150,6 +153,16 @@ type AcceptedTraffic struct {
 	// Empty means any code that is let in can.
 	NamedCallersOnly string
 	Evidence         []ConnectionEvidence
+}
+
+// OptionalTraffic is traffic a service takes only after somebody turned it on, and no setting of a design says whether
+// that is so. A request on its port is neither taken nor refused, and it makes no connection possible.
+type OptionalTraffic struct {
+	Kind     TrafficKind
+	When     SettingMatch
+	Port     int
+	Because  string
+	Evidence []ConnectionEvidence
 }
 
 // DocumentedPort is the port a provider documents as the default. It is only ever suggested, never assumed silently.
@@ -218,9 +231,11 @@ type DocumentedConnection struct {
 	// OnlyWhenStated keeps the mechanism out of the answer until the arrow states one of its purposes: an arrow without
 	// one most likely means something else, such as the data in a database and not events about the database itself.
 	OnlyWhenStated bool
-	Opener         ConnectionOpener
-	Sender         ConnectionSender
-	When           SettingMatch
+	// OnlyLookup marks a mechanism that only tells whoever asks where a name leads. Nothing is sent to the other end.
+	OnlyLookup bool
+	Opener     ConnectionOpener
+	Sender     ConnectionSender
+	When       SettingMatch
 	// Conditions are what has to be set up for every other end, and OnlyFor what some of them need as well.
 	Conditions []string
 	OnlyFor    []EndConditions

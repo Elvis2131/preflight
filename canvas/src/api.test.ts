@@ -1,5 +1,6 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { APIError, deriveCanvas, describeSimError } from "./api";
+import { APIError, assessCanvas, deriveCanvas, describeSimError } from "./api";
+import { buildWorkload, emptyWorkloadFormValue } from "./workloadModel";
 
 // PC-95's own acceptance criterion, verbatim: "Canvas UI updated to branch on the new
 // structured signal for at least one case (e.g. session-not-found), as proof it's
@@ -55,5 +56,24 @@ describe("deriveCanvas", () => {
   it("can ask what an arrow about to be drawn could mean, and which warnings this session accepted", async () => {
     expect(await sent({ sessionID: "s", candidate: { from: "db", to: "table" } }))
       .toEqual({ canvas: doc, session_id: "s", candidate: { from: "db", to: "table" } });
+  });
+});
+
+describe("assessCanvas", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const doc = { nodes: [], edges: [] }, workload = buildWorkload(emptyWorkloadFormValue());
+  const sent = async (again?: boolean) => {
+    const fetched = vi.fn(async (_url: string, _init: RequestInit) => new Response(JSON.stringify({ version_number: 1 })));
+    vi.stubGlobal("fetch", fetched);
+    await assessCanvas("s", doc, workload, again);
+    return JSON.parse(String(fetched.mock.calls[0][1].body));
+  };
+
+  it("asks for the version that is there when the design has not changed: a simulation is no step in the design", async () => {
+    expect(await sent()).toEqual({ canvas: doc, workload, reuse_unchanged: true });
+  });
+
+  it("makes a new version when that is what was asked for, as pricing the design again does", async () => {
+    expect(await sent(true)).toEqual({ canvas: doc, workload });
   });
 });

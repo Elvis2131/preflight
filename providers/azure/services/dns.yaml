@@ -32,6 +32,7 @@ accepts:
 connections:
   - mechanism: dns_answer
     summary: Azure DNS answers lookups of your name with the address of the resource. The caller then connects there itself.
+    only_a_lookup: true
     to:
       - azurerm_application_gateway
       - azurerm_dns_a_record
@@ -64,6 +65,7 @@ connections:
 
   - mechanism: dns_answer_custom_domain
     summary: Azure DNS answers lookups of your name with the address of the service, which must know the name too.
+    only_a_lookup: true
     to:
       - azurerm_cdn_frontdoor_profile
       - azurerm_cdn_profile
@@ -86,6 +88,7 @@ connections:
 
   - mechanism: dns_answer_kubernetes
     summary: Azure DNS answers lookups of your name with the address of the cluster's ingress. The caller then connects there itself.
+    only_a_lookup: true
     to: [azurerm_kubernetes_cluster]
     purpose: [request]
     opened_by: service_side

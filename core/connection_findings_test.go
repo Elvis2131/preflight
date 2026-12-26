@@ -401,6 +401,34 @@ func TestScorecardDelta_FixedWhileSomethingElseIsUnchecked(t *testing.T) {
 	}
 }
 
+// One end becomes a part of the network, or an identity. The arrow is still drawn, so its problem is not fixed: nobody can
+// tell any more.
+func TestScorecardDelta_AnEndThatIsNoServiceAnyMore(t *testing.T) {
+	arrow := drawnArrow("a", EdgeTypeReadsWrites, "orders", "table")
+	before := scorecardOf(1, drawnDesign(arrow))
+	for _, end := range []Node{svc("orders", "", NodeTypeIdentity), svc("orders", "net", NodeTypeNetworkBoundary)} {
+		ir := drawnDesign(arrow)
+		ir.Nodes[0] = end
+		after := scorecardOf(2, ir)
+		got := deltaFor(t, before, after, "finding.connection.a")
+		if got.Kind != DeltaNotAssessable || strings.Contains(got.Reason, "no longer in the design") || got.NewStatus == "" {
+			t.Errorf("%s: %+v", end.Type, got)
+		}
+		if got := deltaFor(t, before, after, ConnectionSummaryFindingID); got.Kind == DeltaImprovement || got.Kind == DeltaResolvedRisk {
+			t.Errorf("%s, all connections: %+v", end.Type, got)
+		}
+	}
+}
+
+// "All documented" is about the services. An arrow it leaves out is named beside it.
+func TestConnectionSummary_NamesTheArrowsOfTheNetwork(t *testing.T) {
+	ir := withNetwork(drawnDesign(drawnArrow("ok", EdgeTypeReadsWrites, "api", "table"), drawnArrow("e1", EdgeTypeRoutesTo, "api", "nat")))
+	f := findingByID(t, review(ir, Workload{}).Findings(), ConnectionSummaryFindingID)
+	if text := evidenceText(f); !strings.Contains(text, "1 arrow is to or from a part of the network, or an identity, and not in this answer: api to nat.") {
+		t.Errorf("%s\n%s", statusOf(f), text)
+	}
+}
+
 // A version saved before connections were checked knows nothing about them, so nothing in the next one is "new".
 func TestScorecardDelta_AfterAVersionThatNeverChecked(t *testing.T) {
 	newer := scorecardOf(2, drawnDesign(drawnArrow("e2", EdgeTypeReadsWrites, "orders", "table")))

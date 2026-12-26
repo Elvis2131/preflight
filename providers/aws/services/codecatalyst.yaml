@@ -1,0 +1,76 @@
+# Amazon CodeCatalyst plans, builds and deploys software. Its workflows run commands of the customer, which can call
+# anything that accepts calls, so it has no survey. AWS has closed it to new customers.
+id: aws_service:codecatalyst
+
+runs_customer_code:
+  answer: jobs
+  conditions:
+    - AWS closed CodeCatalyst to new customers in November 2025. Existing spaces go on.
+    - It runs only while a workflow runs. A connected AWS account and a role must allow the call when the other end is an AWS service.
+  sources:
+    - url: https://docs.aws.amazon.com/codecatalyst/latest/userguide/migration.html
+      quote: we have made the decision to close new customer access to Amazon CodeCatalyst, effective November 7, 2025.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/codecatalyst/latest/userguide/workflows-working-compute.html
+      quote: Compute refers to the computing engine (the CPU, memory, and operating system) managed and maintained by CodeCatalyst to run workflow actions.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/codecatalyst/latest/userguide/welcome.html
+      quote: You can also integrate AWS resources with your projects by connecting your AWS accounts to your CodeCatalyst space.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions:
+      - AWS closed CodeCatalyst to new customers in November 2025. Existing spaces go on.
+    sources:
+      - url: https://docs.aws.amazon.com/codecatalyst/latest/userguide/ipa-monitoring.html
+        quote: CloudTrail captures API calls and related events made by or on behalf of a CodeCatalyst space
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/codecatalyst/latest/userguide/migration.html
+        quote: we have made the decision to close new customer access to Amazon CodeCatalyst, effective November 7, 2025.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: workflow_calls_function
+    summary: A workflow calls a Lambda function and can use its answer.
+    to:
+      - {service: aws_lambda_function, when: any}
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Add the action for this to the workflow, with a role that may invoke the function.
+    sources:
+      - url: https://docs.aws.amazon.com/codecatalyst/latest/userguide/lam-invoke-action.html
+        quote: The AWS Lambda invoke action invokes the Lambda function that you specify.
+        checked: 2026-12-25
+
+  - mechanism: workflow_publishes_files
+    summary: A workflow copies files to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Add the action for this to the workflow, with a role that may write to the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/codecatalyst/latest/userguide/s3-pub-action.html
+        quote: The Amazon S3 publish action copies files from a source directory to an Amazon S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: workflow_deploys
+    summary: A workflow deploys a new version.
+    to: [aws_ecs_service, aws_service:cloudformation]
+    purpose: [request, administration]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Add the action for this to the workflow, with a role that may deploy there.
+    sources:
+      - url: https://docs.aws.amazon.com/codecatalyst/latest/userguide/deploy-action-ecs.html
+        quote: This section describes how to deploy a containerized application into an Amazon Elastic Container Service cluster using a CodeCatalyst workflow.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/codecatalyst/latest/userguide/deploy-action-cfn.html
+        quote: This section describes how to deploy a AWS CloudFormation stack using a CodeCatalyst workflow.
+        checked: 2026-12-25

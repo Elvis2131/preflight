@@ -1,0 +1,102 @@
+# Amazon Elastic VMware Service: runs VMware Cloud Foundation on EC2 machines in your VPC. Your virtual machines run
+# whatever you install, so they can call anything that accepts calls.
+id: aws_service:elastic-vmware-service
+
+runs_customer_code:
+  answer: true
+  conditions:
+    - The program runs in a virtual machine of yours. The VMware network needs routes to the other end.
+    - A call to the internet needs a NAT gateway.
+  sources:
+    - url: https://docs.aws.amazon.com/evs/latest/userguide/architecture.html
+      quote: In this model, VCF management components and customer workloads run together on a consolidated domain.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/evs/latest/userguide/plan-network-supported.html
+      quote: Amazon EVS requires a NAT gateway for outbound internet connectivity.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: tcp
+    conditions:
+      - A program in the virtual machine must listen on the port.
+      - The VPC needs routes to the VMware network.
+    sources:
+      - url: https://docs.aws.amazon.com/evs/latest/userguide/plan-nsx-design.html
+        quote: The Tier-0 gateway handles all north-south traffic between the NSX overlay networks and the VPC.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/evs/latest/userguide/architecture.html
+        quote: The NSX overlay network carries the VCF management appliances and your workloads.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions:
+      - The caller needs permission to manage environments and hosts.
+    sources:
+      - url: https://docs.aws.amazon.com/evs/latest/APIReference/API_CreateEnvironment.html
+        quote: Creates an Amazon EVS environment that runs VCF software, such as SDDC Manager, NSX Manager, and vCenter Server.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: datastore_read
+    summary: The hosts read the disks of virtual machines from an FSx file system.
+    from: [aws_service:fsx]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Use FSx for NetApp ONTAP in the same VPC. Hosts without disks of their own can also use FSx for OpenZFS.
+      - Add the file system as a datastore of the hosts. Its security group must let the hosts in.
+    sources:
+      - url: https://docs.aws.amazon.com/evs/latest/userguide/fsx-ontap.html
+        quote: You create the FSx for ONTAP file system in the same VPC as your Amazon EVS environment.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/evs/latest/userguide/external-storage-connect.html
+        quote: Configure FSx for OpenZFS as principal storage for diskless hosts.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/evs/latest/userguide/fsx-ontap.html
+        quote: Amazon Elastic VMware Service supports FSx for ONTAP as an NFS, iSCSI, or NVMe/TCP datastore for your ESX hosts and as guest-connected storage for virtual machines.
+        checked: 2026-12-25
+
+  - mechanism: datastore_written
+    summary: The hosts write the disks of virtual machines to an FSx file system.
+    to: [aws_service:fsx]
+    purpose: [request, log_or_export, replication]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Use FSx for NetApp ONTAP in the same VPC. Hosts without disks of their own can also use FSx for OpenZFS.
+      - Add the file system as a datastore of the hosts. Its security group must let the hosts in.
+    sources:
+      - url: https://docs.aws.amazon.com/evs/latest/userguide/fsx-ontap.html
+        quote: You create the FSx for ONTAP file system in the same VPC as your Amazon EVS environment.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/evs/latest/userguide/external-storage-connect.html
+        quote: Configure FSx for OpenZFS as principal storage for diskless hosts.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/evs/latest/userguide/fsx-ontap.html
+        quote: Amazon Elastic VMware Service supports FSx for ONTAP as an NFS, iSCSI, or NVMe/TCP datastore for your ESX hosts and as guest-connected storage for virtual machines.
+        checked: 2026-12-25
+
+  - mechanism: appliance_passwords
+    summary: Elastic VMware Service stores the passwords of the VMware appliances in secrets.
+    to: [aws_secretsmanager_secret]
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The service makes the secrets by itself. People need permission to read them.
+    sources:
+      - url: https://docs.aws.amazon.com/evs/latest/userguide/access-vcf.html
+        quote: Amazon Elastic VMware Service uses AWS Secrets Manager to create, encrypt, and store managed secrets in your account.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to Elastic VMware Service.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/evs/latest/userguide/logging-using-cloudtrail.html
+        quote: Amazon Elastic VMware Service is integrated with AWS CloudTrail, a service that records the actions that an IAM user, an IAM role, or an AWS service takes in Amazon EVS.
+        checked: 2026-12-25

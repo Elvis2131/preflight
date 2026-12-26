@@ -1,0 +1,547 @@
+# IoT, edge, hybrid and migration services. Written from the AWS page in each row before its record.
+
+# iot core
+- from: aws_lambda_function
+  to: aws_service:iot-core
+  want: possible
+  url: https://docs.aws.amazon.com/iot/latest/developerguide/protocols.html
+  why: Any client that signs in can publish a message over HTTPS.
+- from: aws_service:iot-core
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/iot/latest/developerguide/lambda-rule-action.html
+  why: A rule invokes the function with the message.
+- from: aws_service:iot-core
+  to: aws_dynamodb_table
+  want: possible
+  url: https://docs.aws.amazon.com/iot/latest/developerguide/iot-rule-actions.html
+  why: A rule writes messages to a table.
+- from: aws_service:iot-core
+  to: aws_kinesis_stream
+  want: possible
+  url: https://docs.aws.amazon.com/iot/latest/developerguide/kinesis-rule-action.html
+  why: A rule writes messages to a stream.
+- from: aws_service:iot-core
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/iot/latest/developerguide/iot-rule-actions.html
+  why: A rule stores messages in a bucket.
+- from: aws_service:iot-core
+  to: aws_ecs_service
+  want: possible
+  url: https://docs.aws.amazon.com/iot/latest/developerguide/what-is-aws-iot.html
+  why: A program in the container subscribes to a topic.
+- from: aws_service:iot-core
+  to: aws_db_instance
+  never: [possible, no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/iot/latest/developerguide/iot-rule-actions.html
+  why: No rule action writes to RDS, but nobody has looked for every way IoT Core sends data.
+
+# iot device defender
+- from: aws_lambda_function
+  to: aws_service:iot-device-defender
+  want: possible
+  url: https://docs.aws.amazon.com/iot/latest/apireference/API_StartOnDemandAuditTask.html
+  why: A program can start an audit.
+- from: aws_service:iot-device-defender
+  to: aws_sns_topic
+  want: possible
+  url: https://docs.aws.amazon.com/iot-device-defender/latest/devguide/dd-mitigation-actions.html
+  why: Audit findings can be published to a topic.
+- from: aws_service:iot-device-defender
+  to: aws_sqs_queue
+  want: not_assessable
+  url: https://docs.aws.amazon.com/iot-device-defender/latest/devguide/dd-mitigation-actions.html
+  why: The pages name topics, not queues, and nobody has looked for every way.
+
+# iot device management
+- from: aws_lambda_function
+  to: aws_service:iot-device-management
+  want: possible
+  url: https://docs.aws.amazon.com/iot/latest/developerguide/iot-jobs.html
+  why: A program can create a job.
+- from: aws_s3_bucket
+  to: aws_service:iot-device-management
+  want: possible
+  url: https://docs.aws.amazon.com/iot/latest/developerguide/key-concepts-jobs.html
+  why: The instructions of a job can be an object in a bucket.
+- from: aws_service:iot-device-management
+  to: aws_service:cloudwatch
+  want: possible
+  url: https://docs.aws.amazon.com/iot/latest/developerguide/managing-fleet-metrics.html
+  why: A fleet metric is a CloudWatch metric.
+
+# iot fleetwise
+- from: aws_lambda_function
+  to: aws_service:iot-fleetwise
+  want: possible
+  url: https://docs.aws.amazon.com/iot-fleetwise/latest/APIReference/API_CreateCampaign.html
+  why: A program can create a campaign.
+- from: aws_service:iot-fleetwise
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/iot-fleetwise/latest/developerguide/process-visualize-data.html
+  why: A campaign can store vehicle data in a bucket.
+- from: aws_service:iot-fleetwise
+  to: aws_timestreamwrite_table
+  want: possible
+  url: https://docs.aws.amazon.com/iot-fleetwise/latest/developerguide/process-visualize-data.html
+  why: A campaign can store vehicle data in a Timestream table.
+- from: aws_service:iot-fleetwise
+  to: aws_dynamodb_table
+  want: not_assessable
+  url: https://docs.aws.amazon.com/iot-fleetwise/latest/developerguide/process-visualize-data.html
+  why: Not one of the destinations named, but there is no survey, so it must not warn.
+
+# iot sitewise
+- from: aws_lambda_function
+  to: aws_service:iot-sitewise
+  want: possible
+  url: https://docs.aws.amazon.com/iot-sitewise/latest/userguide/ingest-api.html
+  why: A program sends measurements with the API.
+- from: aws_service:iot-core
+  to: aws_service:iot-sitewise
+  want: possible
+  url: https://docs.aws.amazon.com/iot/latest/developerguide/iot-rule-actions.html
+  why: A rule action writes to asset properties.
+- from: aws_service:iot-sitewise
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/iot-sitewise/latest/userguide/manage-data-storage.html
+  why: The cold tier is a bucket.
+- from: aws_s3_bucket
+  to: aws_service:iot-sitewise
+  want: possible
+  url: https://docs.aws.amazon.com/iot-sitewise/latest/userguide/CreateBulkImportJob.html
+  why: A bulk import reads files from a bucket.
+- from: aws_service:iot-sitewise
+  to: aws_service:managed-grafana
+  want: possible
+  url: https://docs.aws.amazon.com/iot-sitewise/latest/userguide/grafana-integration.html
+  why: Managed Grafana has a plugin that shows the data.
+
+# iot twinmaker
+- from: aws_lambda_function
+  to: aws_service:iot-twinmaker
+  want: possible
+  url: https://docs.aws.amazon.com/iot-twinmaker/latest/apireference/API_GetPropertyValue.html
+  why: A program asks for the values of an entity.
+- from: aws_service:iot-twinmaker
+  to: aws_lambda_function
+  want: possible
+  url: https://docs.aws.amazon.com/iot-twinmaker/latest/guide/data-connector-interface.html
+  why: TwinMaker invokes a connector function.
+- from: aws_service:iot-sitewise
+  to: aws_service:iot-twinmaker
+  want: possible
+  url: https://docs.aws.amazon.com/iot-twinmaker/latest/guide/data-connector-interface.html
+  why: There is a connector for SiteWise.
+- from: aws_service:iot-twinmaker
+  to: aws_dynamodb_table
+  want: not_assessable
+  url: https://docs.aws.amazon.com/iot-twinmaker/latest/guide/data-connector-interface.html
+  why: A function has to sit between them.
+
+# iot wireless
+- from: aws_lambda_function
+  to: aws_service:iot-wireless
+  want: possible
+  url: https://docs.aws.amazon.com/iot-wireless/latest/apireference/API_SendDataToWirelessDevice.html
+  why: A program sends a message to a device.
+- from: aws_service:iot-wireless
+  to: aws_service:iot-core
+  want: possible
+  url: https://docs.aws.amazon.com/iot-wireless/latest/developerguide/lorawan-create-destinations.html
+  why: A destination passes messages to a rule or a topic.
+- from: aws_service:iot-wireless
+  to: aws_dynamodb_table
+  want: not_assessable
+  url: https://docs.aws.amazon.com/iot-wireless/latest/developerguide/lorawan-create-destinations.html
+  why: A rule of IoT Core has to sit between them.
+
+# iot greengrass
+- from: aws_service:iot-greengrass
+  to: aws_service:iot-core
+  want: possible
+  url: https://docs.aws.amazon.com/greengrass/v2/developerguide/what-is-iot-greengrass.html
+  why: Devices send their messages to IoT Core.
+- from: aws_service:iot-greengrass
+  to: aws_kinesis_stream
+  want: possible
+  url: https://docs.aws.amazon.com/greengrass/v2/developerguide/stream-export-configurations.html
+  why: The stream manager exports to Kinesis Data Streams.
+- from: aws_service:iot-greengrass
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/greengrass/v2/developerguide/stream-export-configurations.html
+  why: The stream manager exports files to a bucket.
+- from: aws_lambda_function
+  to: aws_service:iot-greengrass
+  want: possible
+  url: https://docs.aws.amazon.com/greengrass/v2/developerguide/run-lambda-functions.html
+  why: A function can be deployed to a device, and a program can start a deployment.
+- from: aws_service:iot-greengrass
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/greengrass/v2/developerguide/deployment-health-notifications.html
+  why: Deployments send events.
+
+# storage gateway
+- from: aws_instance
+  to: aws_service:storage-gateway
+  want: possible
+  url: https://docs.aws.amazon.com/storagegateway/latest/vgw/WhatIsStorageGateway.html
+  why: A gateway gives storage to applications on EC2.
+- from: aws_service:storage-gateway
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/filegateway/latest/files3/what-is-file-s3.html
+  why: Files on a share are objects in the bucket.
+- from: aws_s3_bucket
+  to: aws_service:storage-gateway
+  want: possible
+  url: https://docs.aws.amazon.com/filegateway/latest/files3/what-is-file-s3.html
+  why: Objects appear as files.
+- from: aws_lambda_function
+  to: aws_service:storage-gateway
+  want: not_assessable
+  url: https://docs.aws.amazon.com/storagegateway/latest/vgw/WhatIsStorageGateway.html
+  why: No page says a function can mount a share. It can only call the management API.
+- from: aws_lambda_function
+  to: aws_service:storage-gateway
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/storagegateway/latest/APIReference/API_CreateNFSFileShare.html
+  why: A program can create a file share.
+
+# snowball edge
+- from: aws_lambda_function
+  to: aws_service:snowball-edge
+  want: possible
+  url: https://docs.aws.amazon.com/snowball/latest/api-reference/API_CreateJob.html
+  why: A program can order a job.
+- from: aws_service:snowball-edge
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/snowball/latest/developer-guide/importtype.html
+  why: An import job makes objects of the files.
+- from: aws_s3_bucket
+  to: aws_service:snowball-edge
+  want: possible
+  url: https://docs.aws.amazon.com/snowball/latest/developer-guide/exporttype.html
+  why: An export job reads buckets.
+
+# elastic disaster recovery
+- from: aws_lambda_function
+  to: aws_service:elastic-disaster-recovery
+  want: possible
+  url: https://docs.aws.amazon.com/drs/latest/APIReference/API_StartRecovery.html
+  why: A program can start a recovery.
+- from: aws_instance
+  to: aws_service:elastic-disaster-recovery
+  want: possible
+  url: https://docs.aws.amazon.com/drs/latest/userguide/adding-servers-from-aws-instances.html
+  why: An EC2 instance can be a source server.
+- from: aws_service:elastic-disaster-recovery
+  to: aws_instance
+  want: possible
+  url: https://docs.aws.amazon.com/drs/latest/userguide/failback-preparing-failover.html
+  why: A failover launches recovery instances.
+- from: aws_service:elastic-disaster-recovery
+  to: aws_sns_topic
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-drs.html
+  why: A rule passes its events to a topic.
+- from: aws_service:elastic-disaster-recovery
+  to: aws_dynamodb_table
+  want: not_assessable
+  url: https://docs.aws.amazon.com/drs/latest/userguide/what-is-drs.html
+  why: No page read says so, and nobody has looked for every way.
+
+# transform mgn
+- from: aws_lambda_function
+  to: aws_service:transform-mgn
+  want: possible
+  url: https://docs.aws.amazon.com/mgn/latest/APIReference/API_StartCutover.html
+  why: A program can start a cutover.
+- from: aws_service:transform-mgn
+  to: aws_instance
+  want: possible
+  url: https://docs.aws.amazon.com/mgn/latest/APIReference/API_StartCutover.html
+  why: A cutover launches an instance.
+- from: aws_service:transform-mgn
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/mgn/latest/ug/export-s3.html
+  why: The inventory can be exported to a bucket.
+- from: aws_s3_bucket
+  to: aws_service:transform-mgn
+  want: possible
+  url: https://docs.aws.amazon.com/mgn/latest/ug/import-s3.html
+  why: The inventory can be imported from a bucket.
+
+# application discovery service
+- from: aws_lambda_function
+  to: aws_service:application-discovery-service
+  want: possible
+  url: https://docs.aws.amazon.com/application-discovery/latest/APIReference/API_StartDataCollectionByAgentIds.html
+  why: A program can start the agents.
+- from: aws_s3_bucket
+  to: aws_service:application-discovery-service
+  want: possible
+  url: https://docs.aws.amazon.com/application-discovery/latest/userguide/discovery-import.html
+  why: An import reads a file in a bucket.
+- from: aws_service:application-discovery-service
+  to: aws_service:athena
+  want: possible
+  url: https://docs.aws.amazon.com/application-discovery/latest/userguide/explore-data.html
+  why: Athena queries what the agents collected.
+
+# migration hub
+- from: aws_lambda_function
+  to: aws_service:migration-hub
+  want: possible
+  url: https://docs.aws.amazon.com/migrationhub/latest/ug/API_ImportMigrationTask.html
+  why: A migration tool of your own can register a task.
+- from: aws_service:database-migration-service
+  to: aws_service:migration-hub
+  want: possible
+  url: https://docs.aws.amazon.com/migrationhub/latest/ug/whatishub.html
+  why: DMS is one of the tools that report their status.
+- from: aws_service:application-discovery-service
+  to: aws_service:migration-hub
+  want: possible
+  url: https://docs.aws.amazon.com/application-discovery/latest/userguide/what-is-appdiscovery.html
+  why: Discovered data is stored in the home Region.
+
+# transform
+- from: aws_lambda_function
+  to: aws_service:transform
+  want: possible
+  url: https://docs.aws.amazon.com/transform/latest/userguide/logging-using-cloudtrail.html
+  why: The page speaks of code calls to the API.
+- from: aws_s3_bucket
+  to: aws_service:transform
+  want: possible
+  url: https://docs.aws.amazon.com/transform/latest/userguide/transform-app-mainframe-workflow.html
+  why: Source code is read from a bucket.
+- from: aws_service:transform
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/transform/latest/userguide/custom-s3-bucket.html
+  why: Results can go to your own bucket.
+
+# mainframe modernization
+- from: aws_lambda_function
+  to: aws_service:mainframe-modernization
+  want: possible
+  url: https://docs.aws.amazon.com/m2/latest/userguide/applications-m2-definition.html
+  why: An application listens for HTTP.
+- from: aws_service:mainframe-modernization
+  to: aws_rds_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/m2/latest/userguide/applications-m2-other-resources.html
+  why: Applications hold their data in RDS or Aurora.
+- from: aws_service:mainframe-modernization
+  to: aws_service:elastic-file-system
+  want: possible
+  url: https://docs.aws.amazon.com/m2/latest/userguide/create-environments-m2.html
+  why: EFS can be attached to the environment.
+- from: aws_s3_bucket
+  to: aws_service:mainframe-modernization
+  want: possible
+  url: https://docs.aws.amazon.com/m2/latest/userguide/applications-m2-dataset.html
+  why: Data sets are imported from a bucket.
+
+# lightsail
+- from: aws_lambda_function
+  to: aws_lightsail_instance
+  want: possible
+  url: https://docs.aws.amazon.com/lightsail/latest/userguide/understanding-firewall-and-port-mappings-in-amazon-lightsail.html
+  why: A program can open a web address on the instance.
+- from: aws_lightsail_instance
+  to: aws_rds_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/lightsail/latest/userguide/lightsail-how-to-set-up-vpc-peering-with-aws-resources.html
+  why: A Lightsail server reaches a database through VPC peering.
+- from: aws_lightsail_instance
+  to: aws_dynamodb_table
+  want: possible
+  url: https://docs.aws.amazon.com/lightsail/latest/userguide/lightsail-how-to-set-up-vpc-peering-with-aws-resources.html
+  why: DynamoDB needs no peering.
+- from: aws_lightsail_instance
+  to: aws_instance
+  purpose: replication
+  want: possible
+  url: https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-exporting-snapshots-to-amazon-ec2.html
+  why: A snapshot can be exported to EC2.
+
+# parallel computing service
+- from: aws_lambda_function
+  to: aws_pcs_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/pcs/latest/userguide/slurm-rest-api.html
+  why: A program can submit a job over HTTP.
+- from: aws_pcs_cluster
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/pcs/latest/userguide/monitoring_scheduler-logs.html
+  why: Scheduler logs can go to a bucket.
+- from: aws_pcs_cluster
+  to: aws_service:elastic-file-system
+  want: possible
+  url: https://docs.aws.amazon.com/pcs/latest/userguide/working-with_file-systems.html
+  why: Jobs write to a mounted file system.
+- from: aws_pcs_cluster
+  to: aws_service:managed-service-for-prometheus
+  want: possible
+  url: https://docs.aws.amazon.com/pcs/latest/userguide/slurm-metrics-prometheus.html
+  why: A collector reads the metrics of the scheduler.
+
+# elastic vmware service
+- from: aws_lambda_function
+  to: aws_service:elastic-vmware-service
+  want: possible
+  url: https://docs.aws.amazon.com/evs/latest/userguide/plan-nsx-design.html
+  why: Virtual machines can be reached from the VPC.
+- from: aws_service:elastic-vmware-service
+  to: aws_db_instance
+  want: possible
+  url: https://docs.aws.amazon.com/evs/latest/userguide/what-is-evs.html
+  why: Workloads have direct access to managed databases.
+- from: aws_service:elastic-vmware-service
+  to: aws_service:fsx
+  want: possible
+  url: https://docs.aws.amazon.com/evs/latest/userguide/fsx-ontap.html
+  why: FSx for ONTAP can be a datastore.
+
+# ground station
+- from: aws_lambda_function
+  to: aws_service:ground-station
+  want: possible
+  url: https://docs.aws.amazon.com/ground-station/latest/APIReference/API_ReserveContact.html
+  why: A program can reserve a contact.
+- from: aws_service:ground-station
+  to: aws_instance
+  want: possible
+  url: https://docs.aws.amazon.com/ground-station/latest/ug/dataflows.ec2-configuration.html
+  why: Data from the satellite goes to an instance.
+- from: aws_instance
+  to: aws_service:ground-station
+  want: possible
+  url: https://docs.aws.amazon.com/ground-station/latest/ug/dataflows.vpc-configuration.html
+  why: An uplink is the reverse of that flow.
+- from: aws_service:ground-station
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/ground-station/latest/ug/dataflows.s3-configuration.html
+  why: Data from the satellite can go to a bucket.
+- from: aws_service:ground-station
+  to: aws_kinesis_stream
+  want: possible
+  url: https://docs.aws.amazon.com/ground-station/latest/ug/telemetry.html
+  why: Telemetry goes to a stream.
+- from: aws_service:ground-station
+  to: aws_lambda_function
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-groundstation.html
+  why: A rule passes its events to a function.
+- from: aws_service:ground-station
+  to: aws_dynamodb_table
+  want: not_assessable
+  url: https://docs.aws.amazon.com/ground-station/latest/ug/what-is.html
+  why: No page read says so, and nobody has looked for every way.
+
+# red hat openshift service
+- from: aws_lambda_function
+  to: aws_service:rosa
+  want: possible
+  url: https://docs.aws.amazon.com/rosa/latest/userguide/infrastructure-security.html
+  why: An application route is a web address.
+- from: aws_service:rosa
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/rosa/latest/userguide/what-is-rosa.html
+  why: Containers can call any API.
+- from: aws_service:rosa
+  to: aws_service:elastic-file-system
+  want: possible
+  url: https://docs.aws.amazon.com/rosa/latest/userguide/storage-efs.html
+  why: Containers write to a mounted file system.
+- from: aws_service:elastic-file-system
+  to: aws_service:rosa
+  want: possible
+  url: https://docs.aws.amazon.com/rosa/latest/userguide/storage-efs.html
+  why: Containers read from a mounted file system.
+
+# telco network builder
+- from: aws_lambda_function
+  to: aws_service:telco-network-builder
+  want: possible
+  url: https://docs.aws.amazon.com/tnb/latest/APIReference/API_InstantiateSolNetworkInstance.html
+  why: A program can start a network.
+- from: aws_service:telco-network-builder
+  to: aws_eks_cluster
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/tnb/latest/ug/how-tnb-works.html
+  why: It sets up clusters.
+- from: aws_service:telco-network-builder
+  to: aws_dynamodb_table
+  want: not_assessable
+  url: https://docs.aws.amazon.com/tnb/latest/ug/how-tnb-works.html
+  why: Not on the list of services it works with, but there is no survey, so it must not warn.
+
+# data transfer terminal
+- from: aws_lambda_function
+  to: aws_service:data-transfer-terminal
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/datatransferterminal/latest/userguide/logging-using-cloudtrail.html
+  why: A program can manage reservations.
+- from: aws_service:data-transfer-terminal
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/datatransferterminal/latest/userguide/relatedservices.html
+  why: People upload from their devices to a bucket.
+- from: aws_sqs_queue
+  to: aws_service:data-transfer-terminal
+  want: not_assessable
+  url: https://docs.aws.amazon.com/datatransferterminal/latest/userguide/what-is-dtt.html
+  why: It is a building. Nothing says a queue can send to it.
+
+# places and devices without a record
+- from: aws_lambda_function
+  to: aws_service:local-zones
+  want: not_assessable
+  url: https://docs.aws.amazon.com/local-zones/latest/ug/what-is-aws-local-zones.html
+  why: A place where other services run. Traffic goes to those services.
+- from: aws_lambda_function
+  to: aws_service:wavelength
+  want: not_assessable
+  url: https://docs.aws.amazon.com/wavelength/latest/developerguide/what-is-wavelength.html
+  why: A place where other services run. Traffic goes to those services.
+- from: aws_lambda_function
+  to: aws_service:outposts
+  want: not_assessable
+  url: https://docs.aws.amazon.com/outposts/latest/network-userguide/what-is-outposts.html
+  why: Racks where other services run. Traffic goes to those services.
+- from: aws_lambda_function
+  to: aws_service:interconnect
+  want: not_assessable
+  url: https://docs.aws.amazon.com/interconnect/latest/userguide/what-is-interconnect.html
+  why: A private line to other networks. Traffic goes through it, not to it.
+- from: aws_lambda_function
+  to: aws_service:freertos
+  want: not_assessable
+  url: https://docs.aws.amazon.com/freertos/latest/userguide/what-is-freertos.html
+  why: Software for small devices. It has no address of its own.
+- from: aws_lambda_function
+  to: aws_service:iot-expresslink
+  want: not_assessable
+  url: https://docs.aws.amazon.com/iot-expresslink/latest/programmersguide/elpg-overview.html
+  why: A hardware part that talks over a serial line.

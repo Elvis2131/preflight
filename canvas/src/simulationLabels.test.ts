@@ -1,19 +1,19 @@
 import { describe, expect, it } from "vitest";
 import type { ComponentLoad, Journey, JourneyFlowResult } from "./api";
-import { connectionLabel, drawingNames, flowLabel, groupDestinations, loadNote, namesIn, stopText, trafficLabel } from "./simulationLabels";
+import { connectionLabel, drawingNames, namesKept, flowLabel, groupDestinations, loadNote, namesIn, plainNames, stopText, trafficLabel } from "./simulationLabels";
 
 describe("trafficLabel", () => {
   it("has a label and tone for each answer the server gives", () => {
-    expect(trafficLabel({ state: "assessed", value: "all_journeys_flow" })).toMatchObject({ text: "Traffic still flows on every traffic path.", tone: "ok" });
+    expect(trafficLabel({ state: "assessed", value: "all_journeys_flow" })).toMatchObject({ text: "Every traffic path still gets through.", tone: "ok" });
     expect(trafficLabel({ state: "assessed", value: "some_journeys_broken", reason: "Web now uses its fallback path" })).toEqual({ text: "The fault breaks or weakens some traffic paths.", tone: "warn", reason: "Web now uses its fallback path" });
     expect(trafficLabel({ state: "assessed", value: "all_journeys_broken" })).toMatchObject({ text: "The fault breaks every traffic path.", tone: "bad" });
-    expect(trafficLabel({ state: "not_assessable", reason: "no journey is declared" })).toEqual({ text: "Could not check whether traffic survives the fault.", tone: "unknown", reason: "no journey is declared" });
+    expect(trafficLabel({ state: "not_assessable", reason: "no journey is declared" })).toEqual({ text: "Couldn't check whether traffic still gets through.", tone: "unknown", reason: "no journey is declared" });
   });
   it("never reads a missing or unrecognised answer as a success", () => {
     for (const answer of [undefined, null, { state: "assessed" as const }, { state: "assessed" as const, value: "brand_new_value" }, { state: "assessed" as const, value: "constructor" }]) {
       const label = trafficLabel(answer);
       expect(label.tone).toBe("unknown");
-      expect(label.text).not.toMatch(/flows/i);
+      expect(label.text).not.toMatch(/flows|every traffic path/i);
     }
   });
 });
@@ -25,7 +25,7 @@ describe("connectionLabel", () => {
       expect(label.text).not.toBe("");
       expect(label.tone).not.toBe("ok");
     }
-    expect(connectionLabel({ state: "not_assessable", reason: "no traffic connection is declared" })).toEqual({ text: "Could not be checked.", tone: "unknown", reason: "no traffic connection is declared" });
+    expect(connectionLabel({ state: "not_assessable", reason: "no traffic connection is declared" })).toEqual({ text: "Couldn't check.", tone: "unknown", reason: "no traffic connection is declared" });
   });
 });
 
@@ -83,12 +83,27 @@ describe("flowLabel", () => {
 describe("loadNote", () => {
   const load = (over: Partial<ComponentLoad>): ComponentLoad => ({ NodeID: "db", NodeType: "managed_database", OfferedRPS: 800, CapacityKey: "managed_database_rps", Capacity: null, Utilization: null, NotAssessableReason: "", LoadDivisionNote: "", ...over });
   it("marks every component without a utilisation, and says what is missing", () => {
-    expect(loadNote(load({}))).toBe("Capacity unknown");
-    expect(loadNote(load({ Capacity: 1000 }))).toBe("Load could not be checked");
+    expect(loadNote(load({}))).toBe("Capacity not known");
+    expect(loadNote(load({ Capacity: 1000 }))).toBe("Load not known");
     expect(loadNote(load({ Capacity: 1000, Utilization: 0 }))).toBeUndefined();
     // Nothing certain arrives and no capacity is declared: the capacity is not the only thing missing.
-    expect(loadNote(load({ OfferedRPS: 0 }))).toBe("Utilization could not be checked");
+    expect(loadNote(load({ OfferedRPS: 0 }))).toBe("Load not known");
     expect(loadNote(undefined)).toBeUndefined();
+  });
+});
+
+describe("namesKept", () => {
+  const names = namesKept((id) => ({ app: "Orders app" })[id] ?? id, { app: "Old name", db: "Orders database", '"cache"': "App to cache", '"db"': "App to database" });
+  it("gives a service that is gone the name it had, and the drawing's own name before it", () => {
+    expect(names("app")).toBe("Orders app");
+    expect(names("db")).toBe("Orders database");
+    expect(names("unknown")).toBe("unknown");
+  });
+  it("does not take a word for a traffic path that has the word as its id", () => {
+    expect(names("cache")).toBe("cache");
+    expect(names('"cache"')).toBe('"App to cache"');
+    expect(names('"db"')).toBe('"App to database"');
+    expect(namesIn('Journey "App to cache": rules it depends on', names)).toBe('Journey "App to cache": rules it depends on');
   });
 });
 
@@ -100,6 +115,11 @@ describe("namesIn", () => {
   it("leaves longer words, field names and ordinary text alone", () => {
     for (const text of ['"app_node_rps" or "my-app"', "app.web is unknown", "it reaches the internet"]) expect(namesIn(text, name)).toBe(text);
   });
+  it("leaves an id that is also an ordinary word alone where the sentence uses the word", () => {
+    const words = (id: string) => ({ subnet: "Private A", app: "Orders app", "queue-1": "Orders queue" })[id] ?? id;
+    expect(namesIn("app is not placed in a subnet, so the caller's subnet is not known", words)).toBe("Orders app is not placed in a subnet, so the caller's subnet is not known");
+    expect(namesIn("app is in subnet, and the queue-1 waits", words)).toBe("Orders app is in Private A, and the Orders queue waits");
+  });
   // The three-tier template has journeys "web", "api" and "data", which are also ordinary words.
   it("takes a word for a journey only when the server puts it in quotes", () => {
     const names = drawingNames([{ id: "aws_lb.web", data: { label: "Web balancer" } }], [{ id: "web", name: "Full request" }, { id: "data", name: "App to database" }, { id: "unnamed", name: "" }]);
@@ -107,6 +127,20 @@ describe("namesIn", () => {
     expect(namesIn("some of its data may be kept in one zone, so the web tier is not decided", names)).toBe("some of its data may be kept in one zone, so the web tier is not decided");
     expect(namesIn('journey "unnamed" starts at "aws_lb.web" (tcp "443")', names)).toBe('journey "unnamed" starts at "Web balancer" (tcp "443")');
     expect(names("web")).toBe("web");
+    // A name in quotes is somebody's own words, even when one of them is also an id.
+    expect(namesIn('Journey "Front to data"', (id) => id === "data" ? "Orders database" : id)).toBe('Journey "Front to data"');
     expect(names("internet")).toBe("Internet clients");
+  });
+});
+
+describe("plainNames", () => {
+  const names = (id: string) => ({ "compute-1": "Journey component", "aws_instance.component": "Web server" })[id] ?? id;
+  it("calls a component a service, and leaves names and ids as they are", () => {
+    expect(plainNames("Component compute-1 is one of 2 component(s): this component's journey", names)).toBe("Service Journey component is one of 2 services: this service's traffic path");
+    expect(plainNames('aws_instance.component and module.journey-api.component reach "no component"', names)).toBe('Web server and module.journey-api.component reach "no component"');
+    expect(plainNames("the design has no component.", names)).toBe("the design has no service.");
+  });
+  it("does not change the words of a standard", () => {
+    expect(plainNames("Secure configurations applied to all system components", names)).toBe("Secure configurations applied to all system components");
   });
 });

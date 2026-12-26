@@ -80,7 +80,7 @@ export function AnalyzeView({ sessionID, latestVersion, nameOf }: { sessionID: s
       <h1 style={{ fontSize: 18, margin: "0 0 4px" }}>What Preflight checked, version by version</h1>
       <p style={{ fontSize: 12, color: "var(--muted)", margin: "0 0 16px" }}>
         One row for each check, one column for each version of the design you tested. The small word says how it changed since
-        the version before. Nothing is added up into one number.
+        the version before. Nothing is added up into one number. Report gives the reasons.
         {busy && " Loading…"}
       </p>
       {error && <div className="mode-error" role="alert" style={{ padding: 10, background: "var(--danger-soft)", color: "var(--danger-ink)", fontSize: 12, marginBottom: 12 }}>

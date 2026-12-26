@@ -107,7 +107,20 @@ func TestOpenAPISpec_DescribesDerivingAndTheCatalogue(t *testing.T) {
 	for _, status := range []string{"400", "422"} {
 		has("a refusal", body("/canvas/derive", "post", "responses", status), "error_code", "message")
 	}
-	has("a service", body("/catalog/services", "get", "responses", "200"), "resource_type", "coverage", "connections_reviewed", "settings")
+	for path, operations := range at("paths") {
+		for method := range operations.(map[string]any) {
+			if path == "/healthz" || strings.HasPrefix(path, "/catalog/") {
+				continue // nothing stored is read
+			}
+			for status, code := range map[string]string{"500": "storage_failed", "503": "storage_busy"} {
+				has(method+" "+path+" "+status, body(path, method, "responses", status), "error_code", "message")
+				if said, _ := at("paths", path, method, "responses", status)["description"].(string); !strings.Contains(said, code) {
+					t.Errorf("%s %s: %s does not name %s", method, path, status, code)
+				}
+			}
+		}
+	}
+	has("a service", body("/catalog/services", "get", "responses", "200"), "resource_type", "coverage", "connections_reviewed", "settings", "also_called", "availability")
 	has("the counts", body("/catalog/coverage", "get", "responses", "200"), "cloud", "listed", "reviewed", "simulated")
 
 	// Real answers fit their description.

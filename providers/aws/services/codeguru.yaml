@@ -1,0 +1,110 @@
+# Amazon CodeGuru has two parts. Profiler shows which code in a running program is slow: an agent in the program sends
+# it samples. Reviewer reads source code, and takes no new repositories. Any program can hold the agent, so there are
+# no surveys here.
+id: aws_service:codeguru
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/codeguru/latest/profiler-ug/what-is-codeguru-profiler.html
+      quote: Amazon CodeGuru Profiler collects runtime performance data from your live applications, and provides recommendations that can help you fine-tune your application performance.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - Add the CodeGuru Profiler agent to the program, and let it send its samples.
+    sources:
+      - url: https://docs.aws.amazon.com/codeguru/latest/profiler-ug/integrating-with-java.html
+        quote: After the agent starts, it automatically sends profiles to CodeGuru Profiler service.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/codeguru/latest/profiler-ug/cloudtrail.html
+        quote: CloudTrail captures most API calls for CodeGuru Profiler as events, including calls from the CodeGuru Profiler console and from code calls to the CodeGuru Profiler APIs.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: recommendation_events
+    summary: CodeGuru Profiler sends an event when one of its recommendations changes.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-codeguru-profiler.html
+        quote: CodeGuru Profiler sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/codeguru/latest/profiler-ug/working-with-eventbridge.html
+        quote: CodeGuru Profiler sends events to EventBridge.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about recommendations to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The last page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about recommendations for your code, not the samples.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-codeguru-profiler.html
+        quote: CodeGuru Profiler sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/codeguru/latest/profiler-ug/working-with-eventbridge.html
+        quote: CodeGuru Profiler sends events to EventBridge.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: slow_code_reported
+    summary: DevOps Guru shows the recommendations of CodeGuru Profiler.
+    to: [aws_service:devops-guru]
+    purpose: [event, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - DevOps Guru must watch your resources. It is closed to new customers and ends on September 30, 2027.
+    sources:
+      - url: https://docs.aws.amazon.com/devops-guru/latest/userguide/integrating-with-profiler.html
+        quote: You can view recommendations from CodeGuru Profiler as insights in the DevOps Guru console.
+        checked: 2026-12-25
+
+  - mechanism: recommendation_metrics
+    summary: CodeGuru sends the number of recommendations to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/codeguru/latest/profiler-ug/monitoring.html
+        quote: You can use Amazon CloudWatch to monitor the number of recommendations created on your profiling groups over time.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: CodeGuru Reviewer encrypts what it keeps of a repository with your KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    covers_ends_because: The key is a key of AWS KMS.
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for repositories that were connected before November 7, 2025.
+    sources:
+      - url: https://docs.aws.amazon.com/codeguru/latest/reviewer-ug/encrypt-repository-association.html
+        quote: You can encrypt an associated repository using an AWS Key Management Service key, known as a KMS key, that you manage.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/codeguru/latest/reviewer-ug/welcome.html
+        quote: As of November 7, 2025, you can't create new repository associations in Amazon CodeGuru Reviewer.
+        checked: 2026-12-25

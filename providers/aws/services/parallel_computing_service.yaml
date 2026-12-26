@@ -1,0 +1,168 @@
+# AWS Parallel Computing Service: runs large computing jobs with the Slurm scheduler. The jobs run on EC2 instances in your
+# account, so they can call anything that accepts calls. The key of the scheduler is in secrets_manager.yaml.
+id: aws_pcs_cluster
+
+runs_customer_code:
+  answer: jobs
+  conditions:
+    - The jobs run on EC2 instances in your account. Their security groups and routes must let the connection out.
+    - The role of the compute nodes must allow the call if the other end is an AWS service.
+  sources:
+    - url: https://docs.aws.amazon.com/pcs/latest/userguide/what-is-service.html
+      quote: Empower your users to focus on research and innovation by enabling them to run their applications and jobs in a familiar environment.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/pcs/latest/userguide/working-with_cng.html
+      quote: An AWS Parallel Computing Service (AWS PCS) compute node group is a logical collection of compute nodes (Amazon EC2 instances).
+      checked: 2026-12-25
+
+accepts:
+  - traffic: http
+    conditions:
+      - Turn on the Slurm REST API. It needs Slurm version 25.05 or later.
+      - The address is private and works only inside the VPC of the cluster.
+      - The security group of the cluster must let the caller in on port 6820.
+      - The caller sends a signed token, and the connection is not encrypted.
+    default_port:
+      number: 6820
+      sources:
+        - url: https://docs.aws.amazon.com/pcs/latest/userguide/slurm-rest-api.html
+          quote: Your cluster security group must allow HTTP traffic on port 6820.
+          checked: 2026-12-25
+    sources:
+      - url: https://docs.aws.amazon.com/pcs/latest/userguide/slurm-rest-api.html
+        quote: You can submit jobs, monitor cluster status, and manage resources through standard HTTP requests without requiring direct shell access to your cluster.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/pcs/latest/userguide/slurm-rest-api.html
+        quote: The API endpoint will only be accessible via private IP address within your cluster's VPC.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/pcs/latest/userguide/slurm-rest-api.html
+        quote: Connections to the REST API endpoint are not encrypted with TLS.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions:
+      - The caller needs permission to manage clusters.
+    sources:
+      - url: https://docs.aws.amazon.com/pcs/latest/APIReference/API_CreateCluster.html
+        quote: Creates a cluster in your account.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: mounted_files_read
+    summary: Jobs read files from a file system mounted on the compute nodes.
+    from: [aws_service:elastic-file-system, aws_service:fsx]
+    maybe_also: ["runs:customer_code"]
+    covers_ends_because: Amazon FSx is one service with several kinds of file system, and the second quote names three of them.
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Mount the file system on the compute nodes. The security groups of both must allow it.
+    conditions_for:
+      - ends: [aws_service:fsx]
+        conditions:
+          - Use FSx for Lustre, NetApp ONTAP or OpenZFS.
+    sources:
+      - url: https://docs.aws.amazon.com/pcs/latest/userguide/working-with_file-systems.html
+        quote: You can attach network file systems to nodes launched in an AWS Parallel Computing Service (AWS PCS) compute node group to provide a persistent location where data and files can be written and accessed.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/pcs/latest/userguide/working-with_file-systems.html
+        quote: You can use file systems provided by AWS services, including Amazon Elastic File System (Amazon EFS), Amazon FSx for Lustre, Amazon FSx for NetApp ONTAP, Amazon FSx for OpenZFS, and Amazon File Cache.
+        checked: 2026-12-25
+
+  - mechanism: mounted_files_written
+    summary: Jobs write files to a file system mounted on the compute nodes.
+    to: [aws_service:elastic-file-system, aws_service:fsx]
+    maybe_also: ["runs:customer_code"]
+    covers_ends_because: Amazon FSx is one service with several kinds of file system, and the second quote names three of them.
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - Mount the file system on the compute nodes. The security groups of both must allow it.
+    conditions_for:
+      - ends: [aws_service:fsx]
+        conditions:
+          - Use FSx for Lustre, NetApp ONTAP or OpenZFS.
+    sources:
+      - url: https://docs.aws.amazon.com/pcs/latest/userguide/working-with_file-systems.html
+        quote: You can attach network file systems to nodes launched in an AWS Parallel Computing Service (AWS PCS) compute node group to provide a persistent location where data and files can be written and accessed.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/pcs/latest/userguide/working-with_file-systems.html
+        quote: You can use file systems provided by AWS services, including Amazon Elastic File System (Amazon EFS), Amazon FSx for Lustre, Amazon FSx for NetApp ONTAP, Amazon FSx for OpenZFS, and Amazon File Cache.
+        checked: 2026-12-25
+
+  - mechanism: cluster_logs
+    summary: The cluster delivers the logs of the scheduler and of finished jobs.
+    to: [aws_service:cloudwatch, aws_s3_bucket, aws_kinesis_firehose_delivery_stream]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Set up the delivery of these logs for the cluster.
+    sources:
+      - url: https://docs.aws.amazon.com/pcs/latest/userguide/monitoring_scheduler-logs.html
+        quote: You can configure AWS PCS to send detailed logging data from your cluster scheduler to Amazon CloudWatch Logs, Amazon Simple Storage Service (Amazon S3), and Amazon Data Firehose.
+        checked: 2026-12-25
+
+  - mechanism: scheduler_metrics
+    summary: A managed collector reads the metrics of the scheduler for Prometheus.
+    to: [aws_service:managed-service-for-prometheus]
+    purpose: [log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Turn on Slurm metrics, and create the collector.
+      - The security group of the cluster must let the collector in on port 6817.
+    sources:
+      - url: https://docs.aws.amazon.com/pcs/latest/userguide/slurm-metrics-prometheus.html
+        quote: The managed collector creates elastic network interfaces in your VPC subnets to reach the cluster controller's metrics endpoints on port 6817.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/pcs/latest/userguide/slurm-metrics-prometheus.html
+        quote: Amazon Managed Service for Prometheus workspace – A dedicated Prometheus-compatible metrics store with configurable retention (150 days by default).
+        checked: 2026-12-25
+
+  - mechanism: service_events
+    summary: Parallel Computing Service sends an event when a cluster, a queue or a compute node changes state.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/pcs/latest/userguide/monitoring_eventbridge.html
+        quote: With AWS Parallel Computing Service (AWS PCS), you receive events in EventBridge when cluster, queue, compute node group, and compute node resources change state.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about clusters, queues and compute nodes to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about clusters, queues and compute nodes, not your data.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/pcs/latest/userguide/monitoring_eventbridge.html
+        quote: With AWS Parallel Computing Service (AWS PCS), you receive events in EventBridge when cluster, queue, compute node group, and compute node resources change state.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to Parallel Computing Service.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/pcs/latest/userguide/logging-using-cloudtrail.html
+        quote: AWS PCS is integrated with AWS CloudTrail, a service that provides a record of actions taken by a user, role, or an AWS service in AWS PCS.
+        checked: 2026-12-25

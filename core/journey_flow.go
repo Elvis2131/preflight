@@ -107,7 +107,7 @@ type JourneyHopFlow struct {
 	// network: the service before that part and the one after it.
 	ConnectionFrom string        `json:",omitempty"`
 	ConnectionTo   string        `json:",omitempty"`
-	Network        NetworkAnswer `jsonschema:"enum=open,enum=blocked,enum=could_not_check,enum=not_reached,description=What the routes, network ACLs, security groups and permissions say about this hop, whatever Connection says. not_reached: an earlier step stopped it."`
+	Network        NetworkAnswer `jsonschema:"enum=open,enum=blocked,enum=could_not_check,enum=not_reached,description=What the routes, network ACLs, security groups and permissions say about this hop, whatever Connection says. not_reached: an earlier step stopped it or the step only follows a DNS name to what it leads to."`
 	NetworkReason  string        `jsonschema:"description=Why, in words."`
 }
 
@@ -336,6 +336,9 @@ func computeJourneyPathFlow(ir *IR, cat ServiceCatalogue, j DeclaredJourney, kil
 			var blocked []JourneyHopFlow
 			for _, s := range pairs {
 				trace := check(s, d)
+				if !isFinalTransition { // a journey may start at a name, and goes on from what the name leads to
+					trace = trace.passesOn()
+				}
 				if checkPermission && !trace.Allowed && trace.Network == NetworkOpen {
 					// Something before the network could not be checked. The permission is part of the network's
 					// own answer, so that answer is only complete with it.

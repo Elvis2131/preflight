@@ -120,6 +120,7 @@ func generate() ([]fixture, error) {
 
 		findings := core.BuildFindings(result.IR, cat, workload)
 		findings = append(findings, core.BuildUnsupportedRouteFindings(toUnsupportedRouteInfos(result.UnsupportedRoutes))...)
+		findings = append(findings, core.BuildResourcesNotCheckedFindings(result.NotChecked())...)
 		findings = append(findings, core.LoadFindingsFor(result.IR, cat, workload)...)
 		findings = append(findings, core.ReviewConnections(result.IR, cat, workload, result.StatedConnections).Findings()...)
 		if err := add(b.findName, fmt.Sprintf(" (%d findings)", len(findings)), findings); err != nil {

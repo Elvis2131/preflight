@@ -11,13 +11,13 @@ import type { Fault, FaultSGRule } from "./api";
 export type FaultKind = "node_loss" | "external_dependency_outage" | "nat_gateway_loss" | "zone_loss" | "region_loss" | "sg_rule_removal" | "target_deregistration";
 
 export const FAULT_KINDS: ReadonlyArray<{ id: FaultKind; label: string }> = [
-  { id: "node_loss", label: "Service loss" },
-  { id: "external_dependency_outage", label: "External dependency outage" },
-  { id: "nat_gateway_loss", label: "NAT gateway loss" },
-  { id: "zone_loss", label: "Availability zone loss" },
-  { id: "region_loss", label: "Region loss" },
-  { id: "sg_rule_removal", label: "Security group rule removal" },
-  { id: "target_deregistration", label: "Load balancer target deregistration" },
+  { id: "node_loss", label: "Lose a service" },
+  { id: "external_dependency_outage", label: "Lose an external service" },
+  { id: "nat_gateway_loss", label: "Lose a NAT gateway" },
+  { id: "zone_loss", label: "Lose an availability zone" },
+  { id: "region_loss", label: "Lose a region" },
+  { id: "sg_rule_removal", label: "Remove a security group rule" },
+  { id: "target_deregistration", label: "Take a target out of a load balancer" },
 ];
 
 // The names on the drawing.
@@ -71,10 +71,15 @@ export function registeredTargets(lbID: string, nodes: Node<CanvasNodeData>[], e
 }
 
 export function ruleLabel(r: CanvasSecurityGroupRule, labelForNode: Names = (id) => id): string {
-  const inbound = r.direction === "ingress", protocol = r.protocol === "-1" ? "any protocol" : r.protocol.toUpperCase();
-  const ports = r.from_port === undefined || r.protocol === "-1" ? "all ports" : r.from_port === r.to_port ? `port ${r.from_port}` : `ports ${r.from_port} to ${r.to_port}`;
-  const other = r.source_security_group ? labelForNode(r.source_security_group) : (r.cidr_blocks ?? []).join(", ") || "anywhere";
-  return `${inbound ? "Inbound" : "Outbound"} ${protocol}, ${ports}, ${inbound ? "from" : "to"} ${other}`;
+  const inbound = r.direction === "ingress", protocol = r.protocol.trim().toLowerCase(), any = protocol === "-1" || protocol === "all";
+  const ports = any ? "all ports" : r.from_port === undefined && r.to_port === undefined ? "no ports given"
+    : r.from_port === r.to_port ? `port ${r.from_port}` : `ports ${r.from_port ?? 0} to ${r.to_port ?? "?"}`;
+  const other = r.source_security_group ? labelForNode(r.source_security_group) : (r.cidr_blocks ?? []).join(", ");
+  return [
+    `${inbound ? "Inbound" : "Outbound"}${any ? " any protocol" : protocol ? ` ${protocol.toUpperCase()}` : ""}`,
+    protocol ? ports : "no protocol given",
+    other ? `${inbound ? "from" : "to"} ${other}` : `no ${inbound ? "source" : "destination"} given`,
+  ].join(", ");
 }
 
 // sgRuleToFault names the EXACT authored rule to remove, in core.SGRule's own (untagged)
@@ -109,7 +114,7 @@ export function describeFault(f: Fault, labelForNode: Names = (id) => id): strin
     case "node_loss":
       return `lose ${name}`;
     case "external_dependency_outage":
-      return `${name} outage`;
+      return `lose external service ${name}`;
     case "nat_gateway_loss":
       return /\bNAT\b/i.test(name) ? `lose ${name}` : `lose NAT gateway ${name}`;
     case "zone_loss":
@@ -119,7 +124,7 @@ export function describeFault(f: Fault, labelForNode: Names = (id) => id): strin
     case "sg_rule_change":
       return `remove a security group rule on ${name}`;
     case "target_deregistration":
-      return `deregister ${labelForNode(f.deregister_target ?? "")} from ${name}`;
+      return `take ${labelForNode(f.deregister_target ?? "")} out of ${name}`;
     default:
       return `${f.type.replaceAll("_", " ")} ${name}`; // one this page cannot build, saved through the API
   }

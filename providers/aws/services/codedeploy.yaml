@@ -1,0 +1,135 @@
+# AWS CodeDeploy puts new versions of a program on servers, on ECS and on Lambda. No survey: scripts in a deployment run
+# on the customer's own servers and can call anything.
+id: aws_service:codedeploy
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/codedeploy/latest/userguide/welcome.html
+      quote: CodeDeploy is a deployment service that automates application deployments to Amazon EC2 instances, on-premises instances, serverless Lambda functions, or Amazon ECS services.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - This starts a deployment or reports the result of a check. The caller needs permission for that.
+    sources:
+      - url: https://docs.aws.amazon.com/codedeploy/latest/userguide/tutorial-ecs-with-hooks-create-hooks.html
+        quote: This grants your Lambda functions permission to set the status of a CodeDeploy lifecycle hook during a deployment.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/codedeploy/latest/userguide/monitoring-cloudtrail.html
+        quote: CloudTrail captures API calls from the CodeDeploy console, from CodeDeploy commands through the AWS CLI, or from the CodeDeploy APIs directly.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: deployment_to_servers
+    summary: An agent on the server asks CodeDeploy for work and installs the new version.
+    to: [aws_instance, aws_autoscaling_group]
+    purpose: [request, administration]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - The CodeDeploy agent must run on each server. It calls CodeDeploy over HTTPS, so the server needs a way out to it.
+    sources:
+      - url: https://docs.aws.amazon.com/codedeploy/latest/userguide/codedeploy-agent.html
+        quote: The CodeDeploy agent is required only if you deploy to an EC2/On-Premises compute platform.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/codedeploy/latest/userguide/codedeploy-agent.html
+        quote: The CodeDeploy agent communicates outbound using HTTPS over port 443.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/codedeploy/latest/userguide/welcome.html
+        quote: CodeDeploy is a deployment service that automates application deployments to Amazon EC2 instances, on-premises instances, serverless Lambda functions, or Amazon ECS services.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/codedeploy/latest/userguide/integrations-aws-auto-scaling.html
+        quote: When new Amazon EC2 instances are launched as part of an Amazon EC2 Auto Scaling group, CodeDeploy can deploy your revisions to the new instances automatically.
+        checked: 2026-12-25
+
+  - mechanism: deployment_to_ecs_or_function
+    summary: CodeDeploy moves the traffic of an ECS service or a function to its new version.
+    to:
+      - aws_ecs_service
+      - {service: aws_lambda_function, when: any}
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Give the deployment group a role that may change the service or function.
+    sources:
+      - url: https://docs.aws.amazon.com/codedeploy/latest/userguide/welcome.html
+        quote: CodeDeploy is a deployment service that automates application deployments to Amazon EC2 instances, on-premises instances, serverless Lambda functions, or Amazon ECS services.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/codedeploy/latest/userguide/deployment-steps-ecs.html
+        quote: During deployment, CodeDeploy creates a replacement task set and reroutes traffic from the original task set to the new one.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/codedeploy/latest/userguide/deployment-steps-lambda.html
+        quote: AWS CodeDeploy deploys the Lambda function revision you specified.
+        checked: 2026-12-25
+
+  - mechanism: validation_function
+    summary: CodeDeploy calls a function that checks the new version during a deployment.
+    to:
+      - {service: aws_lambda_function, when: any}
+    purpose: [request, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Name the function in the hooks of the deployment. This works for deployments to ECS and Lambda.
+    sources:
+      - url: https://docs.aws.amazon.com/codedeploy/latest/userguide/reference-appspec-file-structure-hooks.html
+        quote: The 'hooks' section for a Lambda or an Amazon ECS deployment specifies Lambda validation functions to run during a deployment lifecycle event.
+        checked: 2026-12-25
+
+  - mechanism: revision_files
+    summary: A deployment takes the new version from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - In a deployment to servers the agent downloads it, so each server needs a way to S3 and permission to read the file.
+    sources:
+      - url: https://docs.aws.amazon.com/codedeploy/latest/userguide/deployment-steps-server.html
+        quote: The CodeDeploy agent on each instance in the deployment group copies your application revision from Amazon S3 or GitHub to the instance.
+        checked: 2026-12-25
+
+  - mechanism: alarm_stops_deployment
+    summary: A CloudWatch alarm stops a deployment.
+    from: [aws_service:cloudwatch]
+    purpose: [event, request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add the alarm to the deployment group.
+    sources:
+      - url: https://docs.aws.amazon.com/codedeploy/latest/userguide/monitoring-create-alarms.html
+        quote: you can configure a deployment group to stop a deployment whenever any CloudWatch alarm you associate with the deployment group is activated.
+        checked: 2026-12-25
+
+  - mechanism: deployment_notice
+    summary: CodeDeploy tells an SNS topic how deployments go.
+    to: [aws_sns_topic]
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are notices about deployments. Add a trigger to the deployment group, and let its role publish to the topic.
+    sources:
+      - url: https://docs.aws.amazon.com/codedeploy/latest/userguide/monitoring-sns-event-notifications.html
+        quote: These notifications are sent to recipients who are subscribed to an Amazon SNS topic you have made part of the trigger's action.
+        checked: 2026-12-25
+
+  - mechanism: deployment_events
+    summary: CodeDeploy sends events about deployments to EventBridge.
+    to: [aws_cloudwatch_event_bus]
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about deployments, not events of your application. The default event bus gets them.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-codedeploy.html
+        quote: CodeDeploy sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25

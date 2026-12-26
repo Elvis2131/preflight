@@ -1,0 +1,82 @@
+# AWS Application Discovery Service: lists the servers of a data centre before a move to AWS. AWS ends it on March 31, 2027.
+id: aws_service:application-discovery-service
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/application-discovery/latest/userguide/what-is-appdiscovery.html
+      quote: AWS Application Discovery Service helps you plan your migration to the AWS cloud by collecting usage and configuration data about your on-premises servers and databases.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions:
+      - The caller needs permission to manage the collection of data.
+      - AWS takes no new customers for Migration Hub and Application Discovery Service, and ends both on March 31, 2027.
+    sources:
+      - url: https://docs.aws.amazon.com/application-discovery/latest/APIReference/API_StartDataCollectionByAgentIds.html
+        quote: Instructs the specified agents to start collecting data.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/migrationhub/latest/ug/migrationhub-availability-change.html
+        quote: March 31, 2027 – Migration Hub and AWS Application Discovery Service retire.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: import_file
+    summary: The service reads a list of servers from a file in your bucket.
+    from: [aws_s3_bucket]
+    purpose: [log_or_export, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Upload the CSV file to the bucket, then start an import.
+      - AWS takes no new customers for Migration Hub and Application Discovery Service, and ends both on March 31, 2027.
+    sources:
+      - url: https://docs.aws.amazon.com/application-discovery/latest/userguide/discovery-import.html
+        quote: you must upload your CSV formatted import file into Amazon S3 so it can be imported.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/migrationhub/latest/ug/migrationhub-availability-change.html
+        quote: March 31, 2027 – Migration Hub and AWS Application Discovery Service retire.
+        checked: 2026-12-25
+
+  - mechanism: agent_data_export
+    summary: The service stores what its agents collect in a bucket, where Athena can query it.
+    to: [aws_s3_bucket, aws_service:athena]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on data exploration for the agents in the Migration Hub console.
+      - AWS takes no new customers for Migration Hub and Application Discovery Service, and ends both on March 31, 2027.
+    conditions_for:
+      - ends: [aws_service:athena]
+        conditions:
+          - Athena reads the data from the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/application-discovery/latest/userguide/explore-data.html
+        quote: You can then visit Amazon Athena to run pre-defined queries to analyze the time-series system performance for each server, the type of processes that are running on each server and the network dependencies between different servers.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/application-discovery/latest/userguide/explore-data.html
+        quote: the data collection for agents is turned on, data that's collected by agents is automatically get stored in your S3 bucket at regular intervals.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/migrationhub/latest/ug/migrationhub-availability-change.html
+        quote: March 31, 2027 – Migration Hub and AWS Application Discovery Service retire.
+        checked: 2026-12-25
+
+  - mechanism: data_to_migration_hub
+    summary: The servers it finds appear in Migration Hub.
+    to: [aws_service:migration-hub]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the home Region of Migration Hub first.
+      - AWS takes no new customers for Migration Hub and Application Discovery Service, and ends both on March 31, 2027.
+    sources:
+      - url: https://docs.aws.amazon.com/application-discovery/latest/userguide/what-is-appdiscovery.html
+        quote: All discovered data is stored in your AWS Migration Hub home Region.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/migrationhub/latest/ug/migrationhub-availability-change.html
+        quote: March 31, 2027 – Migration Hub and AWS Application Discovery Service retire.
+        checked: 2026-12-25

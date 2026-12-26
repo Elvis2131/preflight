@@ -1,0 +1,75 @@
+# AWS AppFabric: collects audit logs and user details from applications such as Slack or Jira. Those applications are not
+# AWS services, so they are in no list here. There are no surveys. CloudTrail's own file says what it records of it.
+id: aws_service:appfabric
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/appfabric/latest/adminguide/what-is-appfabric.html
+      quote: AWS AppFabric quickly connects software as a service (SaaS) applications across your organization
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller asks who has access to the connected applications. The audit logs do not come back this way.
+    sources:
+      - url: https://docs.aws.amazon.com/appfabric/latest/api/API_StartUserAccessTasks.html
+        quote: Starts the tasks to search user access status for a specific email address.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/appfabric/latest/api/API_BatchGetUserAccessTasks.html
+        quote: This action polls data from the tasks that are kicked off by the StartUserAccessTasks action.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/appfabric/latest/api/Welcome.html
+        quote: You can use these APIs to complete AppFabric tasks, such as setting up audit log ingestions or viewing user access.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: audit_log_delivery
+    summary: AppFabric writes the audit logs it collects to a bucket or a Firehose stream.
+    to: [aws_kinesis_firehose_delivery_stream, aws_s3_bucket]
+    purpose: [log_or_export, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose it as the destination of the ingestion.
+    conditions_for:
+      - ends: [aws_s3_bucket]
+        conditions:
+          - Encrypt the bucket with the keys of S3 or with the default AWS key for S3.
+    sources:
+      - url: https://docs.aws.amazon.com/appfabric/latest/adminguide/prerequisites.html
+        quote: AppFabric for security supports Amazon Simple Storage Service (Amazon S3) and Amazon Data Firehose as audit log ingestion destinations.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/appfabric/latest/adminguide/prerequisites.html
+        quote: Server-side encryption with AWS Key Management Service (AWS KMS) keys (SSE-KMS) using the default AWS managed key (aws/s3).
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: AppFabric encrypts what it keeps with a KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose your own key when you create the app bundle. Otherwise AWS uses one of its own.
+    sources:
+      - url: https://docs.aws.amazon.com/appfabric/latest/adminguide/data-protection.html
+        quote: When you create an app bundle, AppFabric creates a grant on your behalf by sending a CreateGrant request to AWS KMS.
+        checked: 2026-12-25
+
+  - mechanism: service_metrics
+    summary: AppFabric sends metrics to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/appfabric/latest/adminguide/getting-started-security.html
+        quote: It allows the service to send metrics to Amazon CloudWatch.
+        checked: 2026-12-25

@@ -1,0 +1,34 @@
+# AWS Device Farm tests apps on phones, tablets and browsers. The tests are the customer's and can call anything, so it has
+# no survey. CodePipeline starting a test is in the record of CodePipeline.
+id: aws_service:device-farm
+
+runs_customer_code:
+  answer: jobs
+  conditions:
+    - It runs only while a test runs.
+    - Tests reach private addresses only on private or virtual devices, through a VPC in the US West (Oregon) Region.
+  sources:
+    - url: https://docs.aws.amazon.com/devicefarm/latest/developerguide/welcome.html
+      quote: The tests are automatically executed in a fully managed environment on test hosts that you can configure a test spec file.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/devicefarm/latest/developerguide/vpc-eni.html
+      quote: This feature is only available on private devices and on virtual devices.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/devicefarm/latest/developerguide/vpc-eni.html
+      quote: You can connect both Device Farm mobile devices and their host machines to an Amazon Virtual Private Cloud (Amazon VPC) environment in the us-west-2 Region
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - This starts a test or fetches its results. Device Farm runs in the US West (Oregon) Region only.
+    sources:
+      - url: https://docs.aws.amazon.com/devicefarm/latest/developerguide/api-ref.html
+        quote: Programmatic access to Device Farm is a powerful way to automate the common tasks that you need to accomplish, such as scheduling a run or downloading the artifacts for a run, suite, or test.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/devicefarm/latest/developerguide/api-ref.html
+        quote: Programmatic access to Device Farm is a powerful way to automate the common tasks that you need to accomplish, such as scheduling a run or downloading the artifacts for a run, suite, or test.
+        checked: 2026-12-25

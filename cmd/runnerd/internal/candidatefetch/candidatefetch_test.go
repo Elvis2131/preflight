@@ -79,10 +79,10 @@ func small() map[string]map[string]string {
 	files := map[string]map[string]string{
 		samConnectors.name: {"samtranslator/model/connector_profiles/profiles.json": `{"Permissions": {
 			"AWS::S3::Bucket": {"AWS::Lambda::Function": {"Properties": {"AccessCategories": {"Write": {}}}}},
-			"AWS::Lambda::Function": {"AWS::Location::PlaceIndex": {"Properties": {"AccessCategories": {"Write": {}, "Read": {}}}}}}}`},
+			"AWS::Lambda::Function": {"AWS::AppMesh::Mesh": {"Properties": {"AccessCategories": {"Write": {}, "Read": {}}}}}}}`},
 		apiModels.name: {
 			"README.md": "not a model",
-			"models/location/service/2020/location.json":  model("Location", "Amazon Location Service", "geo", ""),
+			"models/app-mesh/service/2019/app-mesh.json":  model("App Mesh", "AWS App Mesh", "appmesh", ""),
 			"models/kinesis/service/2013/kinesis.json":    model("Kinesis", "Amazon Kinesis", "kinesis", ""),
 			"models/polly/service/2016/polly.json":        model("Polly", "Amazon Polly", "polly", pattern("OldArn", "^arn:aws:s3:")),
 			"models/polly/service/2017/polly.json":        model("Polly", "Amazon Polly", "polly", pattern("StreamArn", "^arn:(aws|aws-cn):kinesis:[a-z0-9-]*:")+pattern("OwnArn", "^arn:aws:polly:")+pattern("KeyArn", "^arn:aws:kinesis:")),
@@ -146,9 +146,9 @@ func load(t *testing.T, root string) core.ServiceCatalogue {
 func TestFetch(t *testing.T) {
 	root := checkout(t)
 	c := run(t, root, github{files: small()})
-	// S3 to Lambda has a record already, and New Thing needs an entry in the directory first.
+	// S3 to Lambda has a record already, nobody has reviewed App Mesh, and New Thing needs an entry in the directory first.
 	want := []Connection{
-		{One: "AWS::Lambda::Function", OneIDs: []string{"aws_lambda_function"}, Other: "AWS::Location::PlaceIndex", OtherIDs: []string{"aws_service:location-service"},
+		{One: "AWS::Lambda::Function", OneIDs: []string{"aws_lambda_function"}, Other: "AWS::AppMesh::Mesh", OtherIDs: []string{"aws_appmesh_mesh"},
 			SeenIn: "aws/serverless-application-model/samtranslator/model/connector_profiles/profiles.json", As: "Read, Write", AnswerNow: notChecked},
 		{One: "Amazon Polly", OneIDs: []string{"aws_service:polly"}, Other: "Amazon Kinesis", OtherIDs: []string{"aws_kinesis_stream"},
 			SeenIn: "aws/api-models-aws/models/polly/service/2017/polly.json", As: "KeyArn, StreamArn", AnswerNow: notChecked},

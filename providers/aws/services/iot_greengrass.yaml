@@ -1,0 +1,71 @@
+# AWS IoT Greengrass: runs the customer's programs on devices outside AWS. A program there can call anything that accepts
+# calls, so there is no outbound survey. Container images and secrets are in ecr.yaml and secrets_manager.yaml.
+# Version 1 has been shut down: this record is about version 2.
+id: aws_service:iot-greengrass
+
+runs_customer_code:
+  answer: true
+  conditions:
+    - The program runs on a device of yours outside AWS. The device needs a way to reach the other end.
+    - Calls to AWS services use the role you give the device, which must allow them.
+    - AWS ended version 1 on October 7, 2026. Use version 2.
+  sources:
+    - url: https://docs.aws.amazon.com/greengrass/v2/developerguide/what-is-iot-greengrass.html
+      quote: You can also use AWS IoT Greengrass to package and run your software using Lambda functions, Docker containers, native operating system processes, or custom runtimes of your choice.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/greengrass/v2/developerguide/allow-device-traffic.html
+      quote: Greengrass core devices and Greengrass components perform outbound requests to AWS services and other websites.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/greengrass/v2/developerguide/what-is-iot-greengrass.html
+      quote: On October 7, 2026, AWS ended support for AWS IoT Greengrass Version 1.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions:
+      - The caller needs permission to deploy to your devices.
+    sources:
+      - url: https://docs.aws.amazon.com/greengrass/v2/APIReference/API_CreateDeployment.html
+        quote: Creates a continuous deployment for a target, which is a Greengrass core device or group of core devices.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: component_files
+    summary: A device downloads the files of its programs from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request, administration]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Let the role of the device read the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/greengrass/v2/developerguide/publish-components.html
+        quote: you must add permissions to the role to allow core devices to retrieve component artifacts from this S3 bucket.
+        checked: 2026-12-25
+
+  - mechanism: function_as_component
+    summary: A copy of a Lambda function runs on your devices.
+    from: [{service: aws_lambda_function, when: any}]
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Import a version of the function as a component. The copy on the device does not run in Lambda.
+      - Windows devices cannot do this.
+    sources:
+      - url: https://docs.aws.amazon.com/greengrass/v2/developerguide/run-lambda-functions.html
+        quote: You can import AWS Lambda functions as components that run on AWS IoT Greengrass core devices.
+        checked: 2026-12-25
+
+  - mechanism: deployment_events
+    summary: Greengrass sends an event when a deployment changes state.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/greengrass/v2/developerguide/deployment-health-notifications.html
+        quote: AWS IoT Greengrass sends these events to EventBridge on a best-effort basis.
+        checked: 2026-12-25

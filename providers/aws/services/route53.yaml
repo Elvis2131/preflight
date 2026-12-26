@@ -32,6 +32,17 @@ accepts:
       - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/hosted-zones-private.html
         quote: To get an answer from a private hosted zone, you must be running an EC2 instance in one of the associated VPCs or have an inbound endpoint from a hybrid setup.
         checked: 2026-12-25
+  - traffic: tcp
+    conditions:
+      - Only DNS lookups. The answer is an address, and the caller then connects to that address itself.
+      - A private hosted zone answers only callers in the VPCs it is associated with.
+    sources:
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/dns-test.html
+        quote: The protocol that Amazon Route 53 used to respond to the query, either UDP or TCP.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/DNSBehavior.html
+        quote: Responses exceeding 512 bytes are truncated and the resolver must re-issue the request over TCP.
+        checked: 2026-12-25
   - traffic: management_api
     conditions: []
     sources:
@@ -42,6 +53,7 @@ accepts:
 connections:
   - mechanism: dns_answer
     summary: Route 53 answers lookups of your name with the address of the resource. The caller then connects there itself.
+    only_a_lookup: true
     to:
       - {service: aws_lb, when: {load_balancer_type: [application, network]}}
       - aws_globalaccelerator_accelerator
@@ -91,6 +103,7 @@ connections:
 
   - mechanism: dns_answer_custom_domain
     summary: Route 53 answers lookups of your name with the address of the service, which must know the name too.
+    only_a_lookup: true
     to:
       - aws_api_gateway_rest_api
       - aws_cloudfront_distribution
@@ -138,6 +151,7 @@ connections:
 
   - mechanism: dns_answer_website
     summary: Route 53 answers lookups of your name with the address of the bucket's website.
+    only_a_lookup: true
     to: [aws_s3_bucket]
     purpose: [request]
     opened_by: service_side
@@ -152,6 +166,7 @@ connections:
 
   - mechanism: dns_answer_database
     summary: Route 53 answers lookups of your name with the name of the database. The caller then connects there itself.
+    only_a_lookup: true
     to:
       - {service: aws_db_instance, when: {engine: [db2]}}
     purpose: [request]

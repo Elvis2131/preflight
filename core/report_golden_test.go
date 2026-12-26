@@ -43,7 +43,8 @@ func goldenReportGraphSVG(t *testing.T, _ *core.IR) string {
 // goldenReportFindings is every finding cmd/gen-golden-fixtures puts in the report.
 func goldenReportFindings(t *testing.T, ir *core.IR, cat core.ServiceCatalogue, workload core.Workload) []core.Finding {
 	t.Helper()
-	findings := append(core.BuildFindings(ir, cat, workload), core.LoadFindingsFor(ir, cat, workload)...)
+	findings := append(core.BuildFindings(ir, cat, workload), core.BuildResourcesNotCheckedFindings(realGolden(t).NotChecked())...)
+	findings = append(findings, core.LoadFindingsFor(ir, cat, workload)...)
 	return append(findings, core.ReviewConnections(ir, cat, workload, nil).Findings()...)
 }
 

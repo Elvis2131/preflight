@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { offeredValue, settingsOf, statedValue, stateValue } from "./statedSettings";
+import { offeredValue, settingsOf, statedValue, statedValues, stateValue } from "./statedSettings";
 
 const engine = { key: "engine" }, type = { key: "load_balancer_type", sizing_field: "load_balancer_type" };
 const values = [{ value: "application" }, { value: "network" }];
@@ -16,6 +16,21 @@ describe("what a design states about a service", () => {
     expect(statedValue({ serviceSettings: { load_balancer_type: "application" } }, type)).toBe("application");
   });
 
+  it("reads what an earlier version kept among the capabilities of a VPC, and moves it when it is changed", () => {
+    const dns = { key: "enable_dns_hostnames", capability_field: "enable_dns_hostnames" }, old = { capability: { enable_dns_hostnames: "true", design_account_role: "prod" } };
+    expect(statedValue(old, dns)).toBe("true");
+    expect(statedValue({ capability: { engine: "mysql" } }, engine)).toBe(""); // the server does not read this one there
+    expect(stateValue(old, dns, "false")).toEqual({ serviceSettings: { enable_dns_hostnames: "false" }, capability: { design_account_role: "prod" } });
+    expect(stateValue(old, dns, "").capability).toEqual({ design_account_role: "prod" });
+  });
+
+  it("finds a second place that states something else, and is quiet when both say the same", () => {
+    const dns = { key: "enable_dns_hostnames", capability_field: "enable_dns_hostnames" };
+    expect(statedValues({ serviceSettings: { enable_dns_hostnames: "true" }, capability: { enable_dns_hostnames: "false" } }, dns)).toEqual(["true", "false"]);
+    expect(statedValues({ serviceSettings: { enable_dns_hostnames: "true" }, capability: { enable_dns_hostnames: "TRUE" } }, dns)).toEqual(["true"]);
+    expect(statedValues({ serviceSettings: { engine: "mysql" } }, engine)).toEqual(["mysql"]);
+  });
+
   it("matches an offered value whatever its capitals, and keeps one it does not know", () => {
     expect(offeredValue("Application", values)).toBe("application");
     expect(offeredValue("classic", values)).toBe("classic");
@@ -30,6 +45,25 @@ describe("what a design states about a service", () => {
   it("takes a setting out when it is no longer stated", () => {
     expect(stateValue({ sizing: { load_balancer_type: "network" } }, type, "")).toEqual({ sizing: {}, serviceSettings: {} });
     expect(stateValue({ serviceSettings: { engine: "mysql" } }, engine, "").serviceSettings).toEqual({});
+  });
+
+  // Designs drawn before service settings existed state a network's name settings among its capabilities.
+  it("reads what an older design states among its capabilities, and moves it when it is changed", () => {
+    const dns = { key: "enable_dns_support", capability_field: "enable_dns_support" };
+    const old = { capability: { enable_dns_support: "true", design_account_role: "prod" } };
+    expect(statedValue(old, dns)).toBe("true");
+    expect(statedValue(old, { key: "enable_dns_support" })).toBe(""); // only where the server says it counts
+    expect(stateValue(old, dns, "false")).toEqual({ sizing: undefined, serviceSettings: { enable_dns_support: "false" }, capability: { design_account_role: "prod" } });
+    expect(stateValue(old, dns, "").capability).toEqual({ design_account_role: "prod" });
+    expect(stateValue({}, dns, "true")).toEqual({ sizing: undefined, serviceSettings: { enable_dns_support: "true" } });
+  });
+
+  it("gives both answers of a design that says two things, and one when it says the same twice", () => {
+    const dns = { key: "enable_dns_support", capability_field: "enable_dns_support" };
+    expect(statedValues({ capability: { enable_dns_support: "true" }, serviceSettings: { enable_dns_support: "false" } }, dns)).toEqual(["false", "true"]);
+    expect(statedValues({ capability: { enable_dns_support: "True" }, serviceSettings: { enable_dns_support: "true " } }, dns)).toEqual(["true"]);
+    expect(statedValues({ sizing: { load_balancer_type: "network" }, serviceSettings: { load_balancer_type: "application" } }, type)).toEqual(["network", "application"]);
+    expect(statedValues({}, dns)).toEqual([]);
   });
 
   it("shows what is stated even when nobody offers a choice for it", () => {

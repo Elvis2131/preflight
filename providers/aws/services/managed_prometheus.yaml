@@ -1,0 +1,92 @@
+# Amazon Managed Service for Prometheus: keeps metrics in the form of Prometheus and answers questions about them. There
+# are no surveys. The files of EKS, MSK, OpenSearch and Managed Grafana say how those bring or read metrics. CloudTrail's
+# and Config's own files say what they record of it.
+id: aws_service:managed-service-for-prometheus
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/prometheus/latest/userguide/AMP-collector.html
+      quote: You don't have to manage, install, patch, or maintain agents or scrapers.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs a role that may write or query the metrics of the workspace.
+    sources:
+      - url: https://docs.aws.amazon.com/prometheus/latest/userguide/AMP-APIReference-RemoteWrite.html
+        quote: The RemoteWrite operation writes metrics from a Prometheus server to a remote URL in a standardized format.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/prometheus/latest/userguide/AMP-APIReference-QueryMetrics.html
+        quote: The QueryMetrics operation evaluates an instant query at a single point in time or over a range of time.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/prometheus/latest/userguide/AMP-and-interface-VPC.html
+        quote: Choose this service name to perform workspace management tasks.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: managed_collector
+    summary: A collector that AWS runs reads the metrics of an OpenSearch domain.
+    from:
+      - {service: aws_opensearch_domain, when: {vpc_attached: ["true"]}}
+    purpose: [log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Create a scraper for the domain, and let its security group reach the domain on port 443.
+    sources:
+      - url: https://docs.aws.amazon.com/prometheus/latest/userguide/prom-opensearch-integration.html
+        quote: Managed collectors support only OpenSearch Service domains that have VPC access. Domains with public access are not supported.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/prometheus/latest/userguide/prom-opensearch-integration.html
+        quote: Security groups that allow the managed collector to reach your OpenSearch Service domain endpoint over HTTPS (port 443).
+        checked: 2026-12-25
+
+  - mechanism: alert_message
+    summary: The alert manager sends an alert to a topic.
+    to: [aws_sns_topic]
+    purpose: [event]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The access policy of the topic must let the service publish. If the topic is encrypted with a key of yours, the key must too.
+    sources:
+      - url: https://docs.aws.amazon.com/prometheus/latest/userguide/AMP-alertmanager-receiver.html
+        quote: You can configure Amazon Simple Notification Service (Amazon SNS) and PagerDuty as alert receivers in Amazon Managed Service for Prometheus.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/prometheus/latest/userguide/AMP-alertmanager-receiver-AMPpermission.html
+        quote: You must give Amazon Managed Service for Prometheus permission to send messages to your Amazon SNS topic.
+        checked: 2026-12-25
+
+  - mechanism: pagerduty_key
+    summary: The alert manager reads the key it needs for PagerDuty from a secret.
+    to: [aws_secretsmanager_secret]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Only if alerts go to PagerDuty.
+    sources:
+      - url: https://docs.aws.amazon.com/prometheus/latest/userguide/AMP-alertmanager-pagerduty.html
+        quote: This integration requires you to store your PagerDuty integration key in AWS Secrets Manager and grant Amazon Managed Service for Prometheus permission to read the secret.
+        checked: 2026-12-25
+
+  - mechanism: workspace_logs
+    summary: The service writes its own warnings and numbers to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The logs need a log group and have to be turned on. The numbers come by themselves.
+    sources:
+      - url: https://docs.aws.amazon.com/prometheus/latest/userguide/CW-logs.html
+        quote: Amazon Managed Service for Prometheus logs Alert Manager and Ruler error and warning events in log groups in Amazon CloudWatch Logs.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/prometheus/latest/userguide/AMP-CW-usage-metrics.html
+        quote: Amazon Managed Service for Prometheus vends usage metrics to CloudWatch.
+        checked: 2026-12-25

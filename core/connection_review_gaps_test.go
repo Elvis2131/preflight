@@ -15,8 +15,10 @@ func withNetwork(ir *IR) *IR {
 	return ir
 }
 
+// connectionStatuses leaves out the arrows of the network itself: the scorecard keeps them for the next version only.
 func connectionStatuses(r ConnectionReview) []string {
 	var out []string
+	r.PartOfNetwork = nil
 	for _, c := range r.Statuses() {
 		if c.Provenance.Kind == "" {
 			out = append(out, "no provenance on "+c.FindingID)

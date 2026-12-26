@@ -314,7 +314,7 @@
   },
   {
     "id": "finding.compliance.rds-rpo-feasibility.aws_db_instance.db",
-    "title": "RDS RPO feasibility against the declared workload requirement",
+    "title": "RDS can meet the data loss you accept (RPO)",
     "dimensions": {
       "trigger": "primary database failure with an infeasible replication mode for the declared RPO",
       "affected_components": [
@@ -356,7 +356,7 @@
         },
         "rpo_feasible": {
           "state": "not_assessable",
-          "reason": "no rpo_seconds requirement declared in workload.yaml",
+          "reason": "no target is declared for how much data may be lost",
           "provenance": {
             "kind": "derived",
             "source": "core/analyse:rpo-feasibility:aws_db_instance.db"
@@ -367,12 +367,12 @@
     "evidence": [
       {
         "node_id": "aws_db_instance.db",
-        "description": "no rpo_seconds requirement declared in workload.yaml"
+        "description": "no target is declared for how much data may be lost"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "no rpo_seconds requirement declared in workload.yaml",
+      "reason": "no target is declared for how much data may be lost",
       "provenance": {
         "kind": "derived",
         "source": "core/analyse:rpo-feasibility:aws_db_instance.db"
@@ -381,7 +381,7 @@
   },
   {
     "id": "finding.resilience.configuration-blast-surface.web",
-    "title": "Journey \"Clients to load balancer\": configuration blast surface (single rule changes that would break it)",
+    "title": "Journey \"Clients to load balancer\": rules it depends on",
     "dimensions": {
       "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
       "affected_components": [
@@ -434,7 +434,7 @@
     },
     "evidence": [
       {
-        "description": "3 of 4 rules on the security groups and NACLs along this journey's path (every rule on those groups), if removed alone, would break it"
+        "description": "3 of 4 security group and network ACL rules on this journey's path (every rule on those groups, not only the ones it uses) would break it if removed alone"
       },
       {
         "node_id": "aws_security_group.lb",
@@ -454,7 +454,7 @@
     ],
     "outcome": {
       "state": "assessed",
-      "value": "3 of 4 rules on the security groups and NACLs along this journey's path (every rule on those groups, not only the ones this journey uses) would break it if changed alone",
+      "value": "3 of the 4 security group and network ACL rules on this journey's path would break it if changed alone",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:web"
@@ -463,7 +463,7 @@
   },
   {
     "id": "finding.resilience.configuration-blast-surface.api",
-    "title": "Journey \"Load balancer to app\": configuration blast surface (single rule changes that would break it)",
+    "title": "Journey \"Load balancer to app\": rules it depends on",
     "dimensions": {
       "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
       "affected_components": [
@@ -516,7 +516,7 @@
     },
     "evidence": [
       {
-        "description": "4 of 6 rules on the security groups and NACLs along this journey's path (every rule on those groups), if removed alone, would break it"
+        "description": "4 of 6 security group and network ACL rules on this journey's path (every rule on those groups, not only the ones it uses) would break it if removed alone"
       },
       {
         "node_id": "aws_security_group.lb",
@@ -541,7 +541,7 @@
     ],
     "outcome": {
       "state": "assessed",
-      "value": "4 of 6 rules on the security groups and NACLs along this journey's path (every rule on those groups, not only the ones this journey uses) would break it if changed alone",
+      "value": "4 of the 6 security group and network ACL rules on this journey's path would break it if changed alone",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:api"
@@ -550,7 +550,7 @@
   },
   {
     "id": "finding.resilience.configuration-blast-surface.data",
-    "title": "Journey \"App to database\": configuration blast surface (single rule changes that would break it)",
+    "title": "Journey \"App to database\": rules it depends on",
     "dimensions": {
       "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
       "affected_components": [
@@ -603,7 +603,7 @@
     },
     "evidence": [
       {
-        "description": "4 of 6 rules on the security groups and NACLs along this journey's path (every rule on those groups), if removed alone, would break it"
+        "description": "4 of 6 security group and network ACL rules on this journey's path (every rule on those groups, not only the ones it uses) would break it if removed alone"
       },
       {
         "node_id": "aws_security_group.app",
@@ -628,7 +628,7 @@
     ],
     "outcome": {
       "state": "assessed",
-      "value": "4 of 6 rules on the security groups and NACLs along this journey's path (every rule on those groups, not only the ones this journey uses) would break it if changed alone",
+      "value": "4 of the 6 security group and network ACL rules on this journey's path would break it if changed alone",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:data"
@@ -637,7 +637,7 @@
   },
   {
     "id": "finding.resilience.configuration-blast-surface.cache",
-    "title": "Journey \"App to cache\": configuration blast surface (single rule changes that would break it)",
+    "title": "Journey \"App to cache\": rules it depends on",
     "dimensions": {
       "trigger": "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
       "affected_components": [
@@ -690,7 +690,7 @@
     },
     "evidence": [
       {
-        "description": "4 of 6 rules on the security groups and NACLs along this journey's path (every rule on those groups), if removed alone, would break it"
+        "description": "4 of 6 security group and network ACL rules on this journey's path (every rule on those groups, not only the ones it uses) would break it if removed alone"
       },
       {
         "node_id": "aws_security_group.app",
@@ -715,7 +715,7 @@
     ],
     "outcome": {
       "state": "assessed",
-      "value": "4 of 6 rules on the security groups and NACLs along this journey's path (every rule on those groups, not only the ones this journey uses) would break it if changed alone",
+      "value": "4 of the 6 security group and network ACL rules on this journey's path would break it if changed alone",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:cache"
@@ -724,7 +724,7 @@
   },
   {
     "id": "finding.connections.summary",
-    "title": "Whether the declared connections between services are documented",
+    "title": "Every connection between services is documented",
     "dimensions": {
       "trigger": "the design declares a connection the provider does not document",
       "affected_components": [

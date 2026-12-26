@@ -78,14 +78,18 @@ func (s *Store) AttachPricingStore(ps *pricing.Store) { s.pricingStore = ps }
 // schema exists. path may be ":memory:" for an ephemeral, test-only store.
 func OpenStore(path string) (*Store, error) {
 	// WAL mode per ADR-002 ("SQLite in WAL mode"); _pragma sets are modernc.org/sqlite's
-	// DSN convention for applying PRAGMAs at connection time.
+	// DSN convention for applying PRAGMAs at connection time. SQLite has one writer at a time: without a busy
+	// timeout the second one gets "database is locked" at once instead of waiting for its turn.
 	dsn := path
 	if path != ":memory:" {
-		dsn = path + "?_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)"
+		dsn = path + "?_pragma=busy_timeout(15000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)"
 	}
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("server: open sqlite store: %w", err)
+	}
+	if path == ":memory:" {
+		db.SetMaxOpenConns(1) // a second connection would open a second, empty database
 	}
 	s := &Store{db: db}
 	if err := s.migrate(); err != nil {
@@ -114,6 +118,7 @@ CREATE TABLE IF NOT EXISTS versions (
 	scorecard_json TEXT NOT NULL,
 	workload_json  TEXT NOT NULL DEFAULT '{}',
 	cost_json      TEXT NOT NULL DEFAULT '',
+	labels_json    TEXT NOT NULL DEFAULT '{}',
 	created_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
 	PRIMARY KEY (session_id, version_number)
 );
@@ -145,6 +150,8 @@ CREATE TABLE IF NOT EXISTS accepted_risks (
 	// computed for this version" (no pricing store was attached at assess time),
 	// distinct from a real, marshaled core.CostReport.
 	s.db.Exec(`ALTER TABLE versions ADD COLUMN cost_json TEXT NOT NULL DEFAULT ''`)
+	// The same, for the names a drawing gives its parts.
+	s.db.Exec(`ALTER TABLE versions ADD COLUMN labels_json TEXT NOT NULL DEFAULT '{}'`)
 	if err := s.migrateAnnotations(); err != nil {
 		return err
 	}
@@ -206,6 +213,9 @@ type StoredVersion struct {
 	// pricing store was attached when this version was assessed — not an error, and
 	// not the same thing as "priced at $0."
 	Cost *core.CostReport
+
+	// Labels are the names the drawing gives its parts, by id, for the printed report. Terraform has none.
+	Labels map[string]string
 }
 
 // StoreVersion persists v. VersionNumber must be exactly one greater than the current
@@ -238,12 +248,29 @@ func (s *Store) StoreVersion(v StoredVersion) error {
 		}
 		costJSON = string(b)
 	}
+	labelsJSON, err := json.Marshal(v.Labels)
+	if err != nil {
+		return fmt.Errorf("server: marshal labels: %w", err)
+	}
 	_, err = s.db.Exec(
-		`INSERT INTO versions (session_id, version_number, ir_json, findings_json, scorecard_json, workload_json, cost_json) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		v.SessionID, v.VersionNumber, string(irJSON), string(findingsJSON), string(scorecardJSON), string(workloadJSON), costJSON,
+		`INSERT INTO versions (session_id, version_number, ir_json, findings_json, scorecard_json, workload_json, cost_json, labels_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		v.SessionID, v.VersionNumber, string(irJSON), string(findingsJSON), string(scorecardJSON), string(workloadJSON), costJSON, string(labelsJSON),
 	)
 	if err != nil {
 		return fmt.Errorf("server: store version %d for session %s: %w", v.VersionNumber, v.SessionID, err)
+	}
+	return nil
+}
+
+// Rename gives a stored version the names its drawing has now. Nothing else of a version ever changes: a name decides
+// nothing, so a drawing whose parts were only renamed is the same design.
+func (s *Store) Rename(sessionID string, versionNumber int, labels map[string]string) error {
+	labelsJSON, err := json.Marshal(labels)
+	if err != nil {
+		return fmt.Errorf("server: marshal labels: %w", err)
+	}
+	if _, err := s.db.Exec(`UPDATE versions SET labels_json = ? WHERE session_id = ? AND version_number = ?`, string(labelsJSON), sessionID, versionNumber); err != nil {
+		return fmt.Errorf("server: rename the parts of version %d for session %s: %w", versionNumber, sessionID, err)
 	}
 	return nil
 }
@@ -253,7 +280,7 @@ func (s *Store) StoreVersion(v StoredVersion) error {
 // /assess call produces Version 1, with no prior version to diff against).
 func (s *Store) LatestVersion(sessionID string) (StoredVersion, bool, error) {
 	row := s.db.QueryRow(
-		`SELECT version_number, ir_json, findings_json, scorecard_json, workload_json, cost_json FROM versions
+		`SELECT version_number, ir_json, findings_json, scorecard_json, workload_json, cost_json, labels_json FROM versions
 		 WHERE session_id = ? ORDER BY version_number DESC LIMIT 1`,
 		sessionID,
 	)
@@ -263,7 +290,7 @@ func (s *Store) LatestVersion(sessionID string) (StoredVersion, bool, error) {
 // GetVersion returns a specific version by number.
 func (s *Store) GetVersion(sessionID string, versionNumber int) (StoredVersion, bool, error) {
 	row := s.db.QueryRow(
-		`SELECT version_number, ir_json, findings_json, scorecard_json, workload_json, cost_json FROM versions
+		`SELECT version_number, ir_json, findings_json, scorecard_json, workload_json, cost_json, labels_json FROM versions
 		 WHERE session_id = ? AND version_number = ?`,
 		sessionID, versionNumber,
 	)
@@ -272,10 +299,10 @@ func (s *Store) GetVersion(sessionID string, versionNumber int) (StoredVersion, 
 
 func scanVersion(row *sql.Row, sessionID string) (StoredVersion, bool, error) {
 	var (
-		versionNumber                                               int
-		irJSON, findingsJSON, scorecardJSON, workloadJSON, costJSON string
+		versionNumber                                                           int
+		irJSON, findingsJSON, scorecardJSON, workloadJSON, costJSON, labelsJSON string
 	)
-	if err := row.Scan(&versionNumber, &irJSON, &findingsJSON, &scorecardJSON, &workloadJSON, &costJSON); err != nil {
+	if err := row.Scan(&versionNumber, &irJSON, &findingsJSON, &scorecardJSON, &workloadJSON, &costJSON, &labelsJSON); err != nil {
 		if err == sql.ErrNoRows {
 			return StoredVersion{}, false, nil
 		}
@@ -308,9 +335,13 @@ func scanVersion(row *sql.Row, sessionID string) (StoredVersion, bool, error) {
 		}
 		cost = &c
 	}
+	var labels map[string]string
+	if err := json.Unmarshal([]byte(labelsJSON), &labels); err != nil {
+		return StoredVersion{}, false, fmt.Errorf("server: unmarshal stored labels: %w", err)
+	}
 
 	return StoredVersion{
 		SessionID: sessionID, VersionNumber: versionNumber,
-		IR: &ir, Findings: findings, Scorecard: scorecard, Workload: workload, Cost: cost,
+		IR: &ir, Findings: findings, Scorecard: scorecard, Workload: workload, Cost: cost, Labels: labels,
 	}, true, nil
 }

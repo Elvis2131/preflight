@@ -238,6 +238,7 @@ func hopNetwork(l *stepList, ir *IR, caller, callee Node, sourceCIDR, protocol s
 		subnets, unknown := trafficSubnets(ir, id)
 		if unknown != "" {
 			l.add("route_selection", id, "find the subnets the "+what+" uses", TraceNotAssessable, unknown, "")
+			return nil
 		}
 		return subnets
 	}
@@ -259,6 +260,7 @@ func hopNetwork(l *stepList, ir *IR, caller, callee Node, sourceCIDR, protocol s
 		}
 	}
 	l.steps = append(l.steps, agreeOnPlacements(placements, caller.ID, callee.ID)...)
+	l.checkRanges(ir, caller.ID, callee.ID)
 }
 
 // naclStepDecision and sgStepDecision map an evaluator's decision to a trace decision: an ambiguous one (an

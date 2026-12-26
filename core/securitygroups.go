@@ -48,39 +48,15 @@ func SecurityGroupProfile(nodes []Node, edges []Edge, resourceID string) SGProfi
 	profile := SGProfile{SGIDs: sgIDs, Unresolved: unresolved}
 	for _, sgID := range sgIDs {
 		node, _ := nodeIn(nodes, sgID)
-		for _, u := range UnresolvedInputs(node, AffectsSGRules) {
-			profile.Unresolved = append(profile.Unresolved, sgID+": "+u)
+		rules, problems := readSGRules(node.RawAttributes["security_group_rules"])
+		profile.Rules = append(profile.Rules, rules...)
+		// What could not be read in the files is the reason, not what the rule then lacks.
+		if unread := UnresolvedInputs(node, AffectsSGRules); len(unread) > 0 {
+			problems = unread
 		}
-		for _, raw := range rawRuleMaps(node.RawAttributes["security_group_rules"]) {
-			profile.Rules = append(profile.Rules, toSGRule(raw))
+		for _, p := range problems {
+			profile.Unresolved = append(profile.Unresolved, sgID+": "+p)
 		}
 	}
 	return profile
-}
-
-func toSGRule(raw map[string]any) SGRule {
-	rule := SGRule{}
-	rule.Direction, _ = raw["direction"].(string)
-	rule.Protocol, _ = raw["protocol"].(string)
-	if v, ok := raw["from_port"].(float64); ok {
-		rule.FromPort = int(v)
-	} else if v, ok := raw["from_port"].(int); ok {
-		rule.FromPort = v
-	}
-	if v, ok := raw["to_port"].(float64); ok {
-		rule.ToPort = int(v)
-	} else if v, ok := raw["to_port"].(int); ok {
-		rule.ToPort = v
-	}
-	if cidrs, ok := raw["cidr_blocks"].([]any); ok {
-		for _, c := range cidrs {
-			if s, ok := c.(string); ok {
-				rule.CIDRs = append(rule.CIDRs, s)
-			}
-		}
-	} else if cidrs, ok := raw["cidr_blocks"].([]string); ok {
-		rule.CIDRs = cidrs
-	}
-	rule.SourceSG, _ = raw["source_security_group"].(string)
-	return rule
 }

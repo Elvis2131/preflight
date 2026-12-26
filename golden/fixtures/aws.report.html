@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Architecture Assurance Report — golden v1</title>
+<title>Architecture Assurance Report — payments-api v1</title>
 <style>
 body{font-family:Georgia,serif;max-width:960px;margin:2rem auto;padding:0 1rem;color:#0f172a}
 h1,h2,h3{font-family:Arial,sans-serif}
@@ -17,11 +17,12 @@ th{background:#f1f5f9}
 td a{overflow-wrap:anywhere}
 .diagram{border:1px solid #cbd5e1;padding:.5rem;overflow:auto}
 code{background:#f1f5f9;padding:0 .2rem}
+@media print{.diagram{overflow:visible;border:0;padding:0}.diagram svg{max-width:100%;height:auto}h2,h3{break-after:avoid}tr{break-inside:avoid}}
 </style>
 </head>
 <body>
 <h1>Architecture Assurance Report</h1>
-<p>Session <code>golden</code> — version 1</p>
+<p>payments-api, version 1</p>
 
 <h2>Diagram</h2>
 <div class="diagram"><svg xmlns="http://www.w3.org/2000/svg"><title>golden report diagram placeholder: the real diagram is checked in render/ (structure and determinism in any environment, bytes where the fixture applies)</title></svg></div>
@@ -30,11 +31,11 @@ code{background:#f1f5f9;padding:0 .2rem}
 <p>Counts for each area only. There is no overall score.</p>
 <h3>How the checks came out</h3>
 <table><tr><th>Result</th><th>Count</th></tr>
-<tr><td>1 of 4 rules on the security groups and NACLs along this traffic path (every rule on those groups, not only the ones this traffic path uses) would break it if changed alone</td><td>2</td></tr>
-<tr><td>5 components affected</td><td>3</td></tr>
-<tr><td>5 of 7 rules on the security groups and NACLs along this traffic path (every rule on those groups, not only the ones this traffic path uses) would break it if changed alone</td><td>1</td></tr>
+<tr><td>1 of the 4 security group and network ACL rules on this traffic path would break it if changed alone</td><td>2</td></tr>
+<tr><td>5 services affected</td><td>3</td></tr>
+<tr><td>5 of the 7 security group and network ACL rules on this traffic path would break it if changed alone</td><td>1</td></tr>
 <tr><td>consistent: declared public, and a real default route to an internet gateway confirms it</td><td>3</td></tr>
-<tr><td>couldn&#39;t be checked</td><td>2</td></tr>
+<tr><td>couldn&#39;t be checked</td><td>3</td></tr>
 <tr><td>met</td><td>9</td></tr>
 <tr><td>not met</td><td>2</td></tr>
 </table>
@@ -57,7 +58,7 @@ code{background:#f1f5f9;padding:0 .2rem}
 <td><span class="reason">no finding in this version currently evaluates this requirement</span></td>
 </tr><tr>
 <td>Data you can afford to lose (RPO, in seconds)</td><td>must have</td><td>0</td><td>yes</td>
-<td>RDS RPO feasibility against the declared workload requirement: aws_db_instance.payments<br></td>
+<td>RDS can meet the data loss you accept (RPO): aws_db_instance.payments<br></td>
 </tr></table>
 
 <h2>Compliance by framework</h2>
@@ -335,37 +336,37 @@ code{background:#f1f5f9;padding:0 .2rem}
 <td>availability zone loss</td>
 <td>modeled</td>
 <td>
-5 components in blast radius; workload criticality &#34;tier1&#34;
+5 services in blast radius; workload criticality &#34;tier1&#34;
 </td>
 <td>
-5 components affected
+5 services affected
 </td>
 </tr><tr>
 <td>AZ loss: eu-west-1b</td>
 <td>availability zone loss</td>
 <td>modeled</td>
 <td>
-5 components in blast radius; workload criticality &#34;tier1&#34;
+5 services in blast radius; workload criticality &#34;tier1&#34;
 </td>
 <td>
-5 components affected
+5 services affected
 </td>
 </tr><tr>
 <td>AZ loss: eu-west-1c</td>
 <td>availability zone loss</td>
 <td>modeled</td>
 <td>
-5 components in blast radius; workload criticality &#34;tier1&#34;
+5 services in blast radius; workload criticality &#34;tier1&#34;
 </td>
 <td>
-5 components affected
+5 services affected
 </td>
 </tr><tr>
 <td>NAT gateway redundancy across availability zones</td>
 <td>the availability zone of a NAT gateway is lost</td>
 <td>modeled</td>
 <td class="not-assessable">
-<span class="reason">couldn't be checked: impact dimension not evaluated by this compliance check</span>
+<span class="reason">couldn't be checked: not part of this check</span>
 </td>
 <td>
 met
@@ -375,47 +376,47 @@ met
 <td>unencrypted storage exposed via snapshot, backup, or storage compromise</td>
 <td>modeled</td>
 <td class="not-assessable">
-<span class="reason">couldn't be checked: impact dimension not evaluated by this compliance check</span>
+<span class="reason">couldn't be checked: not part of this check</span>
 </td>
 <td>
 met
 </td>
 </tr><tr>
-<td>RDS RPO feasibility against the declared workload requirement: aws_db_instance.payments</td>
+<td>RDS can meet the data loss you accept (RPO): aws_db_instance.payments</td>
 <td>primary database failure with an infeasible replication mode for the declared RPO</td>
 <td>modeled</td>
 <td class="not-assessable">
-<span class="reason">couldn't be checked: impact dimension not evaluated by this compliance check</span>
+<span class="reason">couldn't be checked: not part of this check</span>
 </td>
 <td>
 met
 </td>
 </tr><tr>
-<td>Declared-public subnet&#39;s route table actually routes to an internet gateway: aws_subnet.public_a</td>
+<td>A public subnet has a route to an internet gateway: aws_subnet.public_a</td>
 <td>a subnet is tagged Tier=public but its effective route table has no default route to an internet gateway</td>
 <td>modeled</td>
 <td class="not-assessable">
-<span class="reason">couldn't be checked: impact dimension not evaluated by this structural check</span>
+<span class="reason">couldn't be checked: not part of this check</span>
 </td>
 <td>
 consistent: declared public, and a real default route to an internet gateway confirms it
 </td>
 </tr><tr>
-<td>Declared-public subnet&#39;s route table actually routes to an internet gateway: aws_subnet.public_b</td>
+<td>A public subnet has a route to an internet gateway: aws_subnet.public_b</td>
 <td>a subnet is tagged Tier=public but its effective route table has no default route to an internet gateway</td>
 <td>modeled</td>
 <td class="not-assessable">
-<span class="reason">couldn't be checked: impact dimension not evaluated by this structural check</span>
+<span class="reason">couldn't be checked: not part of this check</span>
 </td>
 <td>
 consistent: declared public, and a real default route to an internet gateway confirms it
 </td>
 </tr><tr>
-<td>Declared-public subnet&#39;s route table actually routes to an internet gateway: aws_subnet.public_c</td>
+<td>A public subnet has a route to an internet gateway: aws_subnet.public_c</td>
 <td>a subnet is tagged Tier=public but its effective route table has no default route to an internet gateway</td>
 <td>modeled</td>
 <td class="not-assessable">
-<span class="reason">couldn't be checked: impact dimension not evaluated by this structural check</span>
+<span class="reason">couldn't be checked: not part of this check</span>
 </td>
 <td>
 consistent: declared public, and a real default route to an internet gateway confirms it
@@ -425,7 +426,7 @@ consistent: declared public, and a real default route to an internet gateway con
 <td>a compromised or misused credential for this role has unrestricted access to every resource</td>
 <td>modeled</td>
 <td class="not-assessable">
-<span class="reason">couldn't be checked: impact dimension not evaluated by this compliance check</span>
+<span class="reason">couldn't be checked: not part of this check</span>
 </td>
 <td class="not-assessable">
 <span class="reason">couldn't be checked: the identity &#34;aws_iam_role.eks_cluster&#34; has policies that could not be read: arn:aws:iam::aws:policy/AmazonEKSClusterPolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled</span>
@@ -435,7 +436,7 @@ consistent: declared public, and a real default route to an internet gateway con
 <td>any AWS principal, not just the intended one, can assume this role</td>
 <td>modeled</td>
 <td class="not-assessable">
-<span class="reason">couldn't be checked: impact dimension not evaluated by this compliance check</span>
+<span class="reason">couldn't be checked: not part of this check</span>
 </td>
 <td>
 met
@@ -445,7 +446,7 @@ met
 <td>a compromised or misused credential for this role has unrestricted access to every resource</td>
 <td>modeled</td>
 <td class="not-assessable">
-<span class="reason">couldn't be checked: impact dimension not evaluated by this compliance check</span>
+<span class="reason">couldn't be checked: not part of this check</span>
 </td>
 <td class="not-assessable">
 <span class="reason">couldn't be checked: the identity &#34;aws_iam_role.eks_node&#34; has policies that could not be read: arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled; arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy: an attached policy defined outside this bundle (for example an AWS-managed policy); its permissions are not modelled</span>
@@ -455,7 +456,7 @@ met
 <td>any AWS principal, not just the intended one, can assume this role</td>
 <td>modeled</td>
 <td class="not-assessable">
-<span class="reason">couldn't be checked: impact dimension not evaluated by this compliance check</span>
+<span class="reason">couldn't be checked: not part of this check</span>
 </td>
 <td>
 met
@@ -465,7 +466,7 @@ met
 <td>a compromised or misused credential for this role has unrestricted access to every resource</td>
 <td>modeled</td>
 <td class="not-assessable">
-<span class="reason">couldn't be checked: impact dimension not evaluated by this compliance check</span>
+<span class="reason">couldn't be checked: not part of this check</span>
 </td>
 <td>
 met
@@ -475,73 +476,83 @@ met
 <td>any AWS principal, not just the intended one, can assume this role</td>
 <td>modeled</td>
 <td class="not-assessable">
-<span class="reason">couldn't be checked: impact dimension not evaluated by this compliance check</span>
+<span class="reason">couldn't be checked: not part of this check</span>
 </td>
 <td>
 met
 </td>
 </tr><tr>
-<td>Traffic path &#34;Checkout: internet -&gt; ALB -&gt; EKS -&gt; RDS&#34;: configuration blast surface (single rule changes that would break it)</td>
+<td>Traffic path &#34;Checkout: internet -&gt; ALB -&gt; EKS -&gt; RDS&#34;: rules it depends on</td>
 <td>a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed</td>
 <td>unknown</td>
 <td class="not-assessable">
-<span class="reason">couldn't be checked: impact dimension not evaluated by this check</span>
+<span class="reason">couldn't be checked: not part of this check</span>
 </td>
 <td>
-5 of 7 rules on the security groups and NACLs along this traffic path (every rule on those groups, not only the ones this traffic path uses) would break it if changed alone
+5 of the 7 security group and network ACL rules on this traffic path would break it if changed alone
 </td>
 </tr><tr>
-<td>Traffic path &#34;Settlement: EKS -&gt; SQS&#34;: configuration blast surface (single rule changes that would break it)</td>
+<td>Traffic path &#34;Settlement: EKS -&gt; SQS&#34;: rules it depends on</td>
 <td>a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed</td>
 <td>unknown</td>
 <td class="not-assessable">
-<span class="reason">couldn't be checked: impact dimension not evaluated by this check</span>
+<span class="reason">couldn't be checked: not part of this check</span>
 </td>
 <td>
-1 of 4 rules on the security groups and NACLs along this traffic path (every rule on those groups, not only the ones this traffic path uses) would break it if changed alone
+1 of the 4 security group and network ACL rules on this traffic path would break it if changed alone
 </td>
 </tr><tr>
-<td>Traffic path &#34;Payment rail: EKS -&gt; NAT -&gt; internet&#34;: configuration blast surface (single rule changes that would break it)</td>
+<td>Traffic path &#34;Payment rail: EKS -&gt; NAT -&gt; internet&#34;: rules it depends on</td>
 <td>a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed</td>
 <td>unknown</td>
 <td class="not-assessable">
-<span class="reason">couldn't be checked: impact dimension not evaluated by this check</span>
+<span class="reason">couldn't be checked: not part of this check</span>
 </td>
 <td>
-1 of 4 rules on the security groups and NACLs along this traffic path (every rule on those groups, not only the ones this traffic path uses) would break it if changed alone
+1 of the 4 security group and network ACL rules on this traffic path would break it if changed alone
 </td>
 </tr><tr>
-<td>Offered load vs. declared capacity: aws_db_instance.payments</td>
-<td>declared peak traffic exceeds this component&#39;s own declared capacity</td>
+<td>Resources in the files that Preflight does not check</td>
+<td>the files hold resources that are not part of what was checked</td>
+<td>unknown</td>
+<td class="not-assessable">
+<span class="reason">couldn't be checked: what these resources do for the design is not known</span>
+</td>
+<td class="not-assessable">
+<span class="reason">couldn't be checked: 6 resources in these files are of kinds Preflight does not check, so nothing here is about them: aws_acm_certificate, aws_db_parameter_group, aws_kms_alias, aws_kms_key, aws_route53_health_check, aws_route53_zone</span>
+</td>
+</tr><tr>
+<td>Load against the stated capacity: aws_db_instance.payments</td>
+<td>declared peak traffic exceeds this service&#39;s own declared capacity</td>
 <td>modeled</td>
 <td class="not-assessable">
-<span class="reason">couldn't be checked: impact dimension not evaluated by this structural check</span>
+<span class="reason">couldn't be checked: not part of this check</span>
 </td>
 <td>
 not met
 </td>
 </tr><tr>
-<td>Offered load vs. declared capacity: aws_eks_cluster.payments</td>
-<td>declared peak traffic exceeds this component&#39;s own declared capacity</td>
+<td>Load against the stated capacity: aws_eks_cluster.payments</td>
+<td>declared peak traffic exceeds this service&#39;s own declared capacity</td>
 <td>modeled</td>
 <td class="not-assessable">
-<span class="reason">couldn't be checked: impact dimension not evaluated by this structural check</span>
+<span class="reason">couldn't be checked: not part of this check</span>
 </td>
 <td>
 not met
 </td>
 </tr><tr>
-<td>Offered load vs. declared capacity: aws_lb.payments</td>
-<td>declared peak traffic exceeds this component&#39;s own declared capacity</td>
+<td>Load against the stated capacity: aws_lb.payments</td>
+<td>declared peak traffic exceeds this service&#39;s own declared capacity</td>
 <td>modeled</td>
 <td class="not-assessable">
-<span class="reason">couldn't be checked: impact dimension not evaluated by this structural check</span>
+<span class="reason">couldn't be checked: not part of this check</span>
 </td>
 <td>
 met
 </td>
 </tr><tr>
-<td>Whether the declared connections between services are documented</td>
+<td>Every connection between services is documented</td>
 <td>the design declares a connection the provider does not document</td>
 <td>modeled</td>
 <td class="not-assessable">
@@ -564,7 +575,7 @@ met
 
 
 <h2>Cost</h2>
-<div class="disclaimer">Cost figures are estimates derived from a dated AWS Price List snapshot and declared sizing. They are not a bill, do not reflect any negotiated discount, and do not include usage-based charges (data transfer, request volume, storage I/O) unless separately modelled.</div>
+<div class="disclaimer">Cost figures are estimates derived from a dated AWS Price List snapshot and declared sizing. They are not a bill, do not reflect any negotiated discount, and do not include public IPv4 addresses or usage-based charges (data transfer, request volume, storage I/O) unless separately modelled.</div>
 <p class="reason not-assessable">Not available: no pricing snapshot was available when this version was assessed</p>
 
 
@@ -573,12 +584,13 @@ met
 <p>No previous version to compare against, or nothing changed.</p>
 
 <h2>Assumptions and provenance appendix</h2>
-<p>Every value in this report tagged <code>assumed</code> or <code>stated</code> — the concrete payoff of provenance-tagged assertions (I2). Empty means every computed value in this report's own findings/compliance/cost/NFR sections is a derived fact today.</p>
-<p><em>No assumed or stated values are present in this report's own computed sections.</em></p>
+<p>What this report takes from you (stated) or takes for granted (assumed), and where from. Everything else was worked out from the design.</p>
+<p><em>Nothing: every value in this report was worked out from the design.</em></p>
 <h3>Ids</h3>
 <p>The names of the checks above in the data behind this report. There, "couldn't be checked" is <code>not_assessable</code>.</p>
 <table><tr><th>What was checked</th><th>Id</th></tr>
-<tr><td>AZ loss: eu-west-1a</td><td><code>finding.zone-kill.eu-west-1a</code></td></tr><tr><td>AZ loss: eu-west-1b</td><td><code>finding.zone-kill.eu-west-1b</code></td></tr><tr><td>AZ loss: eu-west-1c</td><td><code>finding.zone-kill.eu-west-1c</code></td></tr><tr><td>NAT gateway redundancy across availability zones</td><td><code>finding.compliance.nat-gateway-redundancy</code></td></tr><tr><td>RDS storage encryption at rest: aws_db_instance.payments</td><td><code>finding.compliance.rds-storage-encryption.aws_db_instance.payments</code></td></tr><tr><td>RDS RPO feasibility against the declared workload requirement: aws_db_instance.payments</td><td><code>finding.compliance.rds-rpo-feasibility.aws_db_instance.payments</code></td></tr><tr><td>Declared-public subnet&#39;s route table actually routes to an internet gateway: aws_subnet.public_a</td><td><code>finding.routing.public-subnet-label.aws_subnet.public_a</code></td></tr><tr><td>Declared-public subnet&#39;s route table actually routes to an internet gateway: aws_subnet.public_b</td><td><code>finding.routing.public-subnet-label.aws_subnet.public_b</code></td></tr><tr><td>Declared-public subnet&#39;s route table actually routes to an internet gateway: aws_subnet.public_c</td><td><code>finding.routing.public-subnet-label.aws_subnet.public_c</code></td></tr><tr><td>IAM role aws_iam_role.eks_cluster: least-privilege check for wildcard administrative access</td><td><code>finding.compliance.iam-least-privilege-wildcard-admin.aws_iam_role.eks_cluster</code></td></tr><tr><td>IAM role aws_iam_role.eks_cluster: least-privilege check for an overly broad trust policy</td><td><code>finding.compliance.iam-least-privilege-assumable-by-any-principal.aws_iam_role.eks_cluster</code></td></tr><tr><td>IAM role aws_iam_role.eks_node: least-privilege check for wildcard administrative access</td><td><code>finding.compliance.iam-least-privilege-wildcard-admin.aws_iam_role.eks_node</code></td></tr><tr><td>IAM role aws_iam_role.eks_node: least-privilege check for an overly broad trust policy</td><td><code>finding.compliance.iam-least-privilege-assumable-by-any-principal.aws_iam_role.eks_node</code></td></tr><tr><td>IAM role aws_iam_role.payments_app: least-privilege check for wildcard administrative access</td><td><code>finding.compliance.iam-least-privilege-wildcard-admin.aws_iam_role.payments_app</code></td></tr><tr><td>IAM role aws_iam_role.payments_app: least-privilege check for an overly broad trust policy</td><td><code>finding.compliance.iam-least-privilege-assumable-by-any-principal.aws_iam_role.payments_app</code></td></tr><tr><td>Traffic path &#34;Checkout: internet -&gt; ALB -&gt; EKS -&gt; RDS&#34;: configuration blast surface (single rule changes that would break it)</td><td><code>finding.resilience.configuration-blast-surface.checkout</code></td></tr><tr><td>Traffic path &#34;Settlement: EKS -&gt; SQS&#34;: configuration blast surface (single rule changes that would break it)</td><td><code>finding.resilience.configuration-blast-surface.settlement</code></td></tr><tr><td>Traffic path &#34;Payment rail: EKS -&gt; NAT -&gt; internet&#34;: configuration blast surface (single rule changes that would break it)</td><td><code>finding.resilience.configuration-blast-surface.payment-rail</code></td></tr><tr><td>Offered load vs. declared capacity: aws_db_instance.payments</td><td><code>finding.load.bottleneck.aws_db_instance.payments</code></td></tr><tr><td>Offered load vs. declared capacity: aws_eks_cluster.payments</td><td><code>finding.load.bottleneck.aws_eks_cluster.payments</code></td></tr><tr><td>Offered load vs. declared capacity: aws_lb.payments</td><td><code>finding.load.bottleneck.aws_lb.payments</code></td></tr><tr><td>Whether the declared connections between services are documented</td><td><code>finding.connections.summary</code></td></tr></table>
+<tr><td>AZ loss: eu-west-1a</td><td><code>finding.zone-kill.eu-west-1a</code></td></tr><tr><td>AZ loss: eu-west-1b</td><td><code>finding.zone-kill.eu-west-1b</code></td></tr><tr><td>AZ loss: eu-west-1c</td><td><code>finding.zone-kill.eu-west-1c</code></td></tr><tr><td>NAT gateway redundancy across availability zones</td><td><code>finding.compliance.nat-gateway-redundancy</code></td></tr><tr><td>RDS storage encryption at rest: aws_db_instance.payments</td><td><code>finding.compliance.rds-storage-encryption.aws_db_instance.payments</code></td></tr><tr><td>RDS can meet the data loss you accept (RPO): aws_db_instance.payments</td><td><code>finding.compliance.rds-rpo-feasibility.aws_db_instance.payments</code></td></tr><tr><td>A public subnet has a route to an internet gateway: aws_subnet.public_a</td><td><code>finding.routing.public-subnet-label.aws_subnet.public_a</code></td></tr><tr><td>A public subnet has a route to an internet gateway: aws_subnet.public_b</td><td><code>finding.routing.public-subnet-label.aws_subnet.public_b</code></td></tr><tr><td>A public subnet has a route to an internet gateway: aws_subnet.public_c</td><td><code>finding.routing.public-subnet-label.aws_subnet.public_c</code></td></tr><tr><td>IAM role aws_iam_role.eks_cluster: least-privilege check for wildcard administrative access</td><td><code>finding.compliance.iam-least-privilege-wildcard-admin.aws_iam_role.eks_cluster</code></td></tr><tr><td>IAM role aws_iam_role.eks_cluster: least-privilege check for an overly broad trust policy</td><td><code>finding.compliance.iam-least-privilege-assumable-by-any-principal.aws_iam_role.eks_cluster</code></td></tr><tr><td>IAM role aws_iam_role.eks_node: least-privilege check for wildcard administrative access</td><td><code>finding.compliance.iam-least-privilege-wildcard-admin.aws_iam_role.eks_node</code></td></tr><tr><td>IAM role aws_iam_role.eks_node: least-privilege check for an overly broad trust policy</td><td><code>finding.compliance.iam-least-privilege-assumable-by-any-principal.aws_iam_role.eks_node</code></td></tr><tr><td>IAM role aws_iam_role.payments_app: least-privilege check for wildcard administrative access</td><td><code>finding.compliance.iam-least-privilege-wildcard-admin.aws_iam_role.payments_app</code></td></tr><tr><td>IAM role aws_iam_role.payments_app: least-privilege check for an overly broad trust policy</td><td><code>finding.compliance.iam-least-privilege-assumable-by-any-principal.aws_iam_role.payments_app</code></td></tr><tr><td>Traffic path &#34;Checkout: internet -&gt; ALB -&gt; EKS -&gt; RDS&#34;: rules it depends on</td><td><code>finding.resilience.configuration-blast-surface.checkout</code></td></tr><tr><td>Traffic path &#34;Settlement: EKS -&gt; SQS&#34;: rules it depends on</td><td><code>finding.resilience.configuration-blast-surface.settlement</code></td></tr><tr><td>Traffic path &#34;Payment rail: EKS -&gt; NAT -&gt; internet&#34;: rules it depends on</td><td><code>finding.resilience.configuration-blast-surface.payment-rail</code></td></tr><tr><td>Resources in the files that Preflight does not check</td><td><code>finding.input.resources-not-checked</code></td></tr><tr><td>Load against the stated capacity: aws_db_instance.payments</td><td><code>finding.load.bottleneck.aws_db_instance.payments</code></td></tr><tr><td>Load against the stated capacity: aws_eks_cluster.payments</td><td><code>finding.load.bottleneck.aws_eks_cluster.payments</code></td></tr><tr><td>Load against the stated capacity: aws_lb.payments</td><td><code>finding.load.bottleneck.aws_lb.payments</code></td></tr><tr><td>Every connection between services is documented</td><td><code>finding.connections.summary</code></td></tr></table>
+<p>Session <code>golden</code></p>
 
 </body>
 </html>

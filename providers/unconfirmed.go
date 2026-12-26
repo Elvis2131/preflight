@@ -3,6 +3,7 @@ package providers
 import (
 	"maps"
 	"slices"
+	"sync"
 	"time"
 
 	"preflight/core"
@@ -63,34 +64,59 @@ func (b *serviceBuilder) withdraw(raw rawServices, records []*core.ServiceRecord
 	}
 
 	is := core.NewServiceCatalogue(services)
-	for _, source := range ends {
-		for _, target := range ends {
-			sends, receives := lost[source.ServiceID], lost[target.ServiceID]
-			if !sends.concerns(target.ServiceID) && !receives.concerns(source.ServiceID) {
-				continue
-			}
-			for _, asked := range []core.ConnectionQuestion{{Edge: core.EdgeTypeRoutesTo}, {Edge: core.EdgeTypeRoutesTo, ByResource: true}, {Edge: core.EdgeTypeAuthenticatesVia}} {
-				var unknown []string
-				for _, purpose := range append([]string{""}, core.ConnectionUses()...) {
-					q := asked
-					q.Source, q.Target, q.Purpose = source, target, purpose
-					before := core.CheckConnection(was, q)
-					if q.Edge == core.EdgeTypeAuthenticatesVia && purpose == "" && before.Verdict == core.ConnectionNotTraffic {
-						break // nothing was documented for any purpose, and taking a fact away documents nothing
-					}
-					after := core.CheckConnection(is, q)
-					maybeListed := after.Verdict == core.ConnectionNoDocumentedPath && (sends.listTo.has(purpose) || receives.listFrom.has(purpose))
-					if maybeListed || !sameClaim(before, after) {
-						unknown = append(unknown, purpose)
+	concerned := func(source, target string) bool {
+		return lost[source].concerns(target) || lost[target].concerns(source)
+	}
+	unknown := make([][]core.UnconfirmedAnswer, len(ends))
+	var working sync.WaitGroup
+	for i, source := range ends {
+		if !slices.ContainsFunc(ends, func(target core.ConnectionEnd) bool { return concerned(source.ServiceID, target.ServiceID) }) {
+			continue
+		}
+		working.Go(func() {
+			for _, target := range ends {
+				if !concerned(source.ServiceID, target.ServiceID) {
+					continue
+				}
+				when, toWhen := exactly(source, services[at[source.ServiceID]].Record), exactly(target, services[at[target.ServiceID]].Record)
+				for _, asked := range []core.ConnectionQuestion{{Edge: core.EdgeTypeRoutesTo}, {Edge: core.EdgeTypeRoutesTo, ByResource: true}, {Edge: core.EdgeTypeAuthenticatesVia}} {
+					asked.Source, asked.Target = source, target
+					open := asked // a setting whose own page has changed is left open, as in a design that does not state it
+					open.Source.Settings, open.Target.Settings = stillKnown(when), stillKnown(toWhen)
+					if purposes := nowUnknown(was, is, asked, open, lost[source.ServiceID].listTo, lost[target.ServiceID].listFrom); len(purposes) > 0 {
+						unknown[i] = append(unknown[i], core.UnconfirmedAnswer{To: target.ServiceID, When: when, ToWhen: toWhen,
+							SignIn: asked.Edge == core.EdgeTypeAuthenticatesVia, ByResource: asked.ByResource, Purposes: purposes, Reason: pageChanged})
 					}
 				}
-				if s := &services[at[source.ServiceID]]; len(unknown) > 0 {
-					s.Unconfirmed = append(s.Unconfirmed, core.UnconfirmedAnswer{To: target.ServiceID, When: exactly(source, s.Record), ToWhen: exactly(target, services[at[target.ServiceID]].Record),
-						SignIn: asked.Edge == core.EdgeTypeAuthenticatesVia, ByResource: asked.ByResource, Purposes: unknown, Reason: pageChanged})
-				}
 			}
+		})
+	}
+	working.Wait()
+	for i, source := range ends { // in the order of ends, whoever was ready first
+		s := &services[at[source.ServiceID]]
+		s.Unconfirmed = append(s.Unconfirmed, unknown[i]...)
+	}
+}
+
+// nowUnknown asks one question for every purpose, before and after, and lists the purposes for which nobody knows any
+// more. Afterwards it is also asked as open, with only the settings that are still known. A changed list that sends to, or
+// takes from, other services may now name any of them.
+func nowUnknown(was, is core.ServiceCatalogue, q, open core.ConnectionQuestion, listTo, listFrom purposeSet) []string {
+	settingLost := len(open.Source.Settings) < len(q.Source.Settings) || len(open.Target.Settings) < len(q.Target.Settings)
+	var unknown []string
+	for _, purpose := range append([]string{""}, core.ConnectionUses()...) {
+		q.Purpose, open.Purpose = purpose, purpose
+		before := core.CheckConnection(was, q)
+		if q.Edge == core.EdgeTypeAuthenticatesVia && purpose == "" && before.Verdict == core.ConnectionNotTraffic {
+			break // nothing was documented for any purpose, and taking a fact away documents nothing
+		}
+		after := core.CheckConnection(is, q)
+		maybeListed := after.Verdict == core.ConnectionNoDocumentedPath && (listTo.has(purpose) || listFrom.has(purpose))
+		if maybeListed || !sameClaim(before, after) || (settingLost && !sameClaim(before, core.CheckConnection(is, open))) {
+			unknown = append(unknown, purpose)
 		}
 	}
+	return unknown
 }
 
 // sameClaim reports whether two answers say the same. "Possible" in ways that nobody had given before does not.
@@ -111,6 +137,15 @@ func exactly(end core.ConnectionEnd, r *core.ServiceRecord) core.SettingMatch {
 		}
 	}
 	return m
+}
+
+// stillKnown is the settings that exactly matches.
+func stillKnown(m core.SettingMatch) map[string]string {
+	out := map[string]string{}
+	for key, values := range m {
+		out[key] = values[0]
+	}
+	return out
 }
 
 // loss is what a record no longer says.

@@ -48,7 +48,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          if git diff --quiet -- providers; then
+          if git diff --quiet -- providers pricing; then
             echo "Nothing has gone from its page."
             exit 0
           fi
@@ -60,7 +60,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch --create service-quotes
-          git commit --message "Service records: quotes that are no longer on their page" -- providers
+          git commit --message "Service records: quotes that are no longer on their page" -- providers pricing
           git -c credential.helper='!gh auth git-credential' push --force origin service-quotes
           cat > "$RUNNER_TEMP/body.md" <<BODY
           The weekly check read the pages that the service records cite. Each entry marked \`unconfirmed\` here has words, or a list, that are no longer on its page. Until somebody reads the page again, whatever rests on that entry answers "could not check".

@@ -149,17 +149,17 @@ type CodePrivacyState struct {
 // fetchDisclosure asks the reason worker for the disclosure of its configured provider.
 func (s *Store) fetchDisclosure(ctx context.Context) (*codeprivacy.Disclosure, string) {
 	if s.reasonWorker == nil {
-		return nil, "no reason worker is configured (PREFLIGHT_REASOND_URL), so code analysis is unavailable"
+		return nil, "no AI service is configured (PREFLIGHT_REASOND_URL), so code analysis is unavailable"
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.reasonWorker.url+"/v1/code-disclosure", nil)
 	if err != nil {
-		return nil, "the reason worker address is not valid"
+		return nil, "the AI service address is not valid"
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	resp, err := s.reasonWorker.client.Do(req.WithContext(ctx))
 	if err != nil {
-		return nil, "the reason worker is not reachable, so code analysis is unavailable"
+		return nil, "the AI service can't be reached, so code analysis is unavailable"
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -168,13 +168,13 @@ func (s *Store) fetchDisclosure(ctx context.Context) (*codeprivacy.Disclosure, s
 		}
 		_ = json.NewDecoder(resp.Body).Decode(&body)
 		if body.Reason == "" {
-			body.Reason = "the reason worker has no usable code-analysis provider"
+			body.Reason = "the AI service has no usable code-analysis provider"
 		}
 		return nil, body.Reason
 	}
 	var d codeprivacy.Disclosure
 	if err := json.NewDecoder(resp.Body).Decode(&d); err != nil || d.Version == "" || d.Destination == "" {
-		return nil, "the reason worker returned a disclosure that cannot be used"
+		return nil, "the AI service returned a disclosure that cannot be used"
 	}
 	return &d, ""
 }

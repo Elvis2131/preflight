@@ -1,0 +1,151 @@
+# Amazon Quick, once called QuickSight, shows data in charts and answers questions about it. What it reads from Athena
+# and Timestream is recorded with those services. It can connect to many other things, so there are no surveys here.
+id: aws_service:quick
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/quick/latest/userguide/what-is.html
+      quote: AWS Quick is an AI-powered service for automating tasks, analyzing data, building web applications, and conducting research.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to call the API.
+    sources:
+      - url: https://docs.aws.amazon.com/quick/latest/userguide/quicksight-sdks.html
+        quote: You can manage most aspects of your deployment by using the AWS SDKs to access an API that's tailored to the programming language or platform that you're using.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/quick/latest/userguide/monitoring-with-aws-cloudtrail.html
+        quote: CloudTrail captures API calls for AWS Quick as events.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: database_read
+    summary: Quick reads the database for its charts.
+    from:
+      - {service: aws_db_instance, when: {engine: [postgres, mysql, mariadb, oracle, sqlserver]}}
+      - {service: aws_opensearch_domain, when: any}
+      - {service: aws_rds_cluster, when: any}
+      - aws_redshift_cluster
+    covers_ends_because: The same page lists OpenSearch Service among the sources. The page of all data sources lists the engines.
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - For a database in a private subnet, add a VPC connection in Quick and let its security group in.
+      - Give Quick a login for the database.
+    sources:
+      - url: https://docs.aws.amazon.com/quick/latest/userguide/supported-vpc-data-sources.html
+        quote: Databases hosted by Amazon Redshift, Amazon RDS, and Aurora automatically meet this requirement.
+        checked: 2026-12-25
+
+  - mechanism: database_query
+    summary: Quick asks the database for the data of its charts.
+    to:
+      - {service: aws_db_instance, when: {engine: [postgres, mysql, mariadb, oracle, sqlserver]}}
+      - {service: aws_opensearch_domain, when: any}
+      - {service: aws_rds_cluster, when: any}
+      - aws_redshift_cluster
+    covers_ends_because: The same page lists OpenSearch Service among the sources. The page of all data sources lists the engines.
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - For a database in a private subnet, add a VPC connection in Quick and let its security group in.
+      - Give Quick a login for the database.
+    sources:
+      - url: https://docs.aws.amazon.com/quick/latest/userguide/supported-vpc-data-sources.html
+        quote: Databases hosted by Amazon Redshift, Amazon RDS, and Aurora automatically meet this requirement.
+        checked: 2026-12-25
+
+  - mechanism: files_read
+    summary: Quick reads files from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Give Quick access to the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/quick/latest/userguide/create-a-data-set-s3.html
+        quote: You must grant Quick Sight access to any Amazon S3 buckets that you want to read files from.
+        checked: 2026-12-25
+
+  - mechanism: asset_events
+    summary: Quick sends an event when a dashboard, an analysis or a data set changes.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-quicksight.html
+        quote: Quick sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about dashboards and data sets to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The last page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about dashboards and data sets, not the data in them.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-quicksight.html
+        quote: Quick sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: chat_logs
+    summary: Quick writes a log of chats and usage.
+    to: [aws_kinesis_firehose_delivery_stream, aws_s3_bucket, aws_service:cloudwatch]
+    maybe_also: []
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on log delivery.
+    sources:
+      - url: https://docs.aws.amazon.com/quick/latest/userguide/monitoring-with-cloudwatch-logs.html
+        quote: These logs can be delivered to multiple destinations, such as CloudWatch, Amazon S3, or Amazon Data Firehose (standard rates apply).
+        checked: 2026-12-25
+
+  - mechanism: usage_metrics
+    summary: Quick sends metrics to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/quick/latest/userguide/monitoring-with-cloudwatch-metrics.html
+        quote: AWS Quick sends metrics to Amazon CloudWatch in the AWS/QuickSight namespace.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: Quick encrypts its data with your KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add the key in the settings of Quick.
+    sources:
+      - url: https://docs.aws.amazon.com/quick/latest/userguide/managing-aws-kms-keys.html
+        quote: AWS Quick enables you to encrypt your AWS Quick data with the keys you have stored in AWS Key Management Service (AWS KMS).
+        checked: 2026-12-25

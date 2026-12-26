@@ -1,5 +1,6 @@
 // Snapshot of AWS's product documentation index, retrieved 2026-10-02.
 // Source: https://docs.aws.amazon.com/
+// Added on 2026-12-25, because the index has them only below another product: Kinesis Video Streams and File Cache.
 // Toolkits and guides are excluded. Group assignments describe the role in a
 // design; they do not grant simulation or pricing support. aws_service: IDs name
 // the service in a design; they are not Terraform resource types.
@@ -106,9 +107,16 @@ export const AWS_DIRECTORY_SERVICES: AWSDirectoryService[] = [
     "documentation_url": "https://docs.aws.amazon.com/glue/"
   },
   {
+    "resource_type": "aws_kinesis_video_stream",
+    "node_type": "queue/stream",
+    "display_name": "Amazon Kinesis Video Streams",
+    "category": "Analytics",
+    "documentation_url": "https://docs.aws.amazon.com/kinesis/"
+  },
+  {
     "resource_type": "aws_kinesis_stream",
     "node_type": "queue/stream",
-    "display_name": "Amazon Kinesis",
+    "display_name": "Amazon Kinesis Data Streams",
     "category": "Analytics",
     "documentation_url": "https://docs.aws.amazon.com/kinesis/"
   },
@@ -1102,7 +1110,7 @@ export const AWS_DIRECTORY_SERVICES: AWSDirectoryService[] = [
   {
     "resource_type": "aws_service:devops-agent",
     "node_type": "external_dependency",
-    "display_name": "AWS DevOps Agent",
+    "display_name": "AWS Ops Agent",
     "category": "Management & Governance",
     "documentation_url": "https://docs.aws.amazon.com/devopsagent/"
   },
@@ -1707,6 +1715,13 @@ export const AWS_DIRECTORY_SERVICES: AWSDirectoryService[] = [
     "display_name": "Amazon Elastic File System",
     "category": "Storage",
     "documentation_url": "https://docs.aws.amazon.com/efs/"
+  },
+  {
+    "resource_type": "aws_fsx_file_cache",
+    "node_type": "external_dependency",
+    "display_name": "Amazon File Cache",
+    "category": "Storage",
+    "documentation_url": "https://docs.aws.amazon.com/fsx/"
   },
   {
     "resource_type": "aws_service:fsx",

@@ -1,0 +1,69 @@
+# AWS Elemental Inference: it looks for people, events and speech in live video. No surveys: nobody read every page of
+# it.
+id: aws_service:elemental-inference
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/elemental-inference/latest/userguide/what-is.html
+      quote: AWS Elemental Inference is a real-time service that applies machine learning models to your video, audio, and image content.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - Each feed has an address of its own. The caller needs permission for the feed.
+    sources:
+      - url: https://docs.aws.amazon.com/elemental-inference/latest/userguide/deliver-source.html
+        quote: To deliver the source media, you send HTTP PUT requests to the data endpoint of the feed.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/elemental-inference/latest/APIReference/API_CreateFeed.html
+        quote: Creates a feed. The feed is the target for the live media stream that is being sent by the calling application.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: clip_events
+    summary: The service sends an event when it finds something in the video.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on event clipping in the feed.
+    sources:
+      - url: https://docs.aws.amazon.com/elemental-inference/latest/userguide/monitoring-events.html
+        quote: Elemental Inference automatically turns information about event clipping metadata into events in EventBridge.
+        checked: 2026-12-25
+
+  - mechanism: feed_function
+    summary: A function of the feed asks a Bedrock model of your choice.
+    to: ["aws_service:bedrock"]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Attach a function to the feed, with a role that may use the model.
+    sources:
+      - url: https://docs.aws.amazon.com/elemental-inference/latest/userguide/functions.html
+        quote: Amazon Bedrock model that you choose. The model runs in your account under a role that you control
+        checked: 2026-12-25
+
+  - mechanism: activity_logs
+    summary: The service writes a log of what the feed did.
+    to:
+      - "aws_service:cloudwatch"
+      - aws_s3_bucket
+      - aws_kinesis_firehose_delivery_stream
+    covers_ends_because: The list directly under this sentence names CloudWatch Logs, Amazon S3 and Amazon Data Firehose.
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Set up log delivery.
+    sources:
+      - url: https://docs.aws.amazon.com/elemental-inference/latest/userguide/monitoring-vended-logs.html
+        quote: 'Elemental Inference supports the following log destinations:'
+        checked: 2026-12-25

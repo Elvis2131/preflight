@@ -468,6 +468,32 @@ func TestServiceAddress_CallsTheProviderAlsoMakes(t *testing.T) {
 	}
 }
 
+// A visitor's HTTP/3 request goes to CloudFront over UDP 443, but only if the distribution has it turned on. No design says so.
+func TestCloudFront_HTTP3IsNeitherRefusedNorPromised(t *testing.T) {
+	ir := entryIR(t, entry{"EXTRA": appQueue})
+	for i, n := range ir.Nodes {
+		if n.ID == "aws_sqs_queue.jobs" {
+			ir.Nodes[i].Service = &core.NodeService{ID: "aws_cloudfront_distribution", Provenance: n.Provenance}
+		}
+	}
+	for _, c := range []struct {
+		protocol string
+		port     int
+		want     core.TraceDecision
+		reason   string
+	}{
+		{"udp", 443, core.TraceNotAssessable, "turned on for the distribution, and the design does not say"},
+		{"udp", 53, core.TraceDeny, "Amazon CloudFront takes HTTP requests or HTTPS requests, not UDP"},
+		{"tcp", 443, core.TraceAllow, "takes TCP"},
+	} {
+		tr := core.CheckHop(ir, realCatalogue(t), core.Hop{To: "aws_sqs_queue.jobs", SourceCIDR: "0.0.0.0/0", Protocol: c.protocol, Port: c.port})
+		i := slices.IndexFunc(tr.Steps, func(s core.TraceStep) bool { return s.Step == "protocol_accepted" })
+		if i < 0 || tr.Steps[i].Decision != c.want || !strings.Contains(tr.Steps[i].Reason, c.reason) {
+			t.Errorf("%s %d: %+v, want %s because %q", c.protocol, c.port, tr.Steps, c.want, c.reason)
+		}
+	}
+}
+
 // A journey's permission decides what a private endpoint lets through, so the test of the whole design uses it too: the
 // drawn connection and the journey over it have one answer.
 func TestServiceAddress_AConnectionAndItsJourneyAgree(t *testing.T) {
@@ -651,25 +677,28 @@ func TestServiceAddress_DrawnDesign(t *testing.T) {
 		n := node("endpoint", "aws_vpc_endpoint", network, map[string]string{"service_name": service, "vpc_endpoint_type": "Gateway"})
 		return &n
 	}
+	named := map[string]string{"enable_dns_hostnames": "true", "enable_dns_support": "true"}
 	for _, c := range []struct {
 		name, from, attached string
 		endpoint             *core.CanvasNode
 		want                 core.NetworkAnswer
 		reason               string
+		vpc                  map[string]string
 	}{
-		{"private app, no way out", "app", "", nil, core.NetworkBlocked, "no route to the internet"},
-		{"private app, gateway endpoint", "app", "", endpoint("dynamodb"), core.NetworkOpen, "endpoint"},
-		{"private app, endpoint for another service", "app", "", endpoint("s3"), core.NetworkBlocked, "no private endpoint for Amazon DynamoDB there"},
-		{"private app, endpoint nobody described", "app", "", endpoint(""), core.NetworkCouldNotCheck, "the design does not say which service it is for"},
-		{"function outside a VPC", "fn", "false", nil, core.NetworkOpen, "in the provider's own network"},
-		{"function in a private subnet", "fn", "true", nil, core.NetworkBlocked, "no route to the internet"},
-		{"function that does not say", "fn", "", nil, core.NetworkCouldNotCheck, "does not state the VPC attachment"},
+		{"private app, no way out", "app", "", nil, core.NetworkBlocked, "no route to the internet", nil},
+		{"private app, gateway endpoint", "app", "", endpoint("dynamodb"), core.NetworkOpen, "endpoint", named},
+		{"private app, gateway endpoint, a VPC that says nothing about names", "app", "", endpoint("dynamodb"), core.NetworkCouldNotCheck, "does not say whether DNS hostnames and DNS resolution are on in vpc", nil},
+		{"private app, endpoint for another service", "app", "", endpoint("s3"), core.NetworkBlocked, "no private endpoint for Amazon DynamoDB there", nil},
+		{"private app, endpoint nobody described", "app", "", endpoint(""), core.NetworkCouldNotCheck, "the design does not say which service it is for", nil},
+		{"function outside a VPC", "fn", "false", nil, core.NetworkOpen, "in the provider's own network", nil},
+		{"function in a private subnet", "fn", "true", nil, core.NetworkBlocked, "no route to the internet", nil},
+		{"function that does not say", "fn", "", nil, core.NetworkCouldNotCheck, "does not state the VPC attachment", nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			open := node("sg", "aws_security_group", network, nil)
 			open.SecurityGroupRules = []core.CanvasSecurityGroupRule{{Direction: "egress", Protocol: "-1", CIDRBlocks: []string{"0.0.0.0/0"}}}
 			doc := core.CanvasDocument{
-				Nodes: []core.CanvasNode{node("vpc", "aws_vpc", network, nil), node("subnet", "aws_subnet", network, nil), node("rt", "aws_route_table", network, nil), open,
+				Nodes: []core.CanvasNode{node("vpc", "aws_vpc", network, c.vpc), node("subnet", "aws_subnet", network, nil), node("rt", "aws_route_table", network, nil), open,
 					node("app", "aws_instance", core.NodeTypeCompute, nil), node("fn", "aws_lambda_function", core.NodeTypeCompute, map[string]string{"vpc_attached": c.attached}),
 					node("table", "aws_dynamodb_table", core.NodeTypeManagedDatabase, nil)},
 				Edges: []core.CanvasEdge{

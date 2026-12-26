@@ -1,0 +1,97 @@
+# Amazon Managed Blockchain: nodes and ready-made answers for public blockchains, and private Hyperledger Fabric networks.
+# AWS closed it to new customers and ends it in 2027. A program can run on the nodes of a private network, but the pages
+# found do not say that it can call other services, so it does not count as running customer code. There are no surveys.
+id: aws_service:managed-blockchain
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/managed-blockchain/latest/ambq-dg/what-is-service.html
+      quote: Amazon Managed Blockchain (AMB) is a fully managed service designed to help you build resilient Web3 applications on both public and private blockchains.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - &closing Only for accounts that already used it. AWS closed Managed Blockchain to new customers on October 29, 2026 and ends it on September 29, 2027.
+      - A node of a public blockchain takes calls only from the account that owns it. Sign each call, or send a token with it.
+    sources:
+      - url: https://docs.aws.amazon.com/managed-blockchain/latest/ethereum-dev/ethereum-concepts.html
+        quote: You can use these APIs to communicate with Ethereum node in Amazon Managed Blockchain (AMB). These APIs allow the dapp to read data and write transactions.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/managed-blockchain/latest/ethereum-dev/ethereum-concepts.html
+        quote: Only users in the AWS account that owns the node can make API calls. Calls over HTTP and WebSocket connections are authenticated by using the Signature Version 4 signing process.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/managed-blockchain/latest/ambq-dg/key-concepts.html
+        quote: You can use AMB Query to read data from public blockchain networks, such as Bitcoin Mainnet and Ethereum Mainnet.
+        checked: 2026-12-25
+      - &end_notice
+        url: https://docs.aws.amazon.com/managed-blockchain/latest/hyperledger-fabric-dev/what-is-managed-blockchain.html
+        quote: Amazon Managed Blockchain (AMB) will stop accepting new customers on October 29, 2026. Existing customers can continue using Amazon Managed Blockchain (AMB) until September 29, 2027.
+        checked: 2026-12-25
+  - traffic: tcp
+    conditions:
+      - *closing
+      - Only for a private Hyperledger Fabric network. The caller needs an interface endpoint for that network in its own VPC, and a security group that lets it reach the ports the network lists, between 30000 and 34000.
+    sources:
+      - url: https://docs.aws.amazon.com/managed-blockchain/latest/hyperledger-fabric-dev/managed-blockchain-endpoints.html
+        quote: Any blockchain framework clients that access resources on the network need access to the interface VPC endpoint.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/managed-blockchain/latest/hyperledger-fabric-dev/managed-blockchain-security-sgs.html
+        quote: Custom TCP, Port for Ordering Service (ranging between 30000 and 34000)
+        checked: 2026-12-25
+      - *end_notice
+  - traffic: management_api
+    conditions:
+      - *closing
+    sources:
+      - url: https://docs.aws.amazon.com/managed-blockchain/latest/ethereum-dev/ethereum-api.html
+        quote: Amazon Managed Blockchain (AMB) provides API operations for creating and managing token accessors, nodes, and networks for AMB Access Ethereum.
+        checked: 2026-12-25
+      - *end_notice
+
+connections:
+  - mechanism: node_logs
+    summary: Managed Blockchain writes the logs of a private network, and numbers about its nodes, to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn the logs on for each member and node. The numbers come by themselves.
+    sources:
+      - url: https://docs.aws.amazon.com/managed-blockchain/latest/hyperledger-fabric-dev/monitoring-cloudwatch-logs.html
+        quote: Amazon Managed Blockchain (AMB) Hyperledger Fabric supports publishing peer node, chaincode, and certificate authority (CA) logs to Amazon CloudWatch Logs.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/managed-blockchain/latest/hyperledger-fabric-dev/monitoring-cloudwatch-logs.html
+        quote: AMB Access gathers CloudWatch metrics for peer nodes automatically and separately from CloudWatch Logs for CAs, peer nodes, and chaincode.
+        checked: 2026-12-25
+
+  - mechanism: network_events
+    summary: Managed Blockchain sends an event when an invitation or a proposal in a private network changes.
+    to: [aws_cloudwatch_event_bus]
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about who takes part in the network, not transactions. Some can go missing.
+    sources:
+      - url: https://docs.aws.amazon.com/managed-blockchain/latest/hyperledger-fabric-dev/automating-proposals-with-cloudwatch-events.html
+        quote: Events from AWS services are delivered to CloudWatch Events in near real time on a best-effort basis.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/managed-blockchain/latest/hyperledger-fabric-dev/automating-proposals-with-cloudwatch-events.html
+        quote: With AMB Access, you can monitor CloudWatch Events events to respond to proposals
+        checked: 2026-12-25
+    covers_ends_because: CloudWatch Events is the earlier name of EventBridge, and this is the page about the events of Managed Blockchain.
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to Managed Blockchain.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/managed-blockchain/latest/hyperledger-fabric-dev/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for Managed Blockchain as events.
+        checked: 2026-12-25

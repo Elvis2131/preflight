@@ -32,6 +32,20 @@ accepts:
       - url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/ms_ad_getting_started_what_gets_created.html
         quote: TCP 636 AWS Managed Microsoft AD VPC IPv4 CIDR, or IPv6 CIDR LDAP SSL
         checked: 2026-12-25
+  - traffic: udp
+    conditions:
+      - The caller must speak a protocol of Active Directory that uses UDP, each on its own port, such as DNS (53), Kerberos (88) or LDAP (389).
+      - The security group of the directory lets in the address range of its own VPC. Add yours if the caller is elsewhere.
+    sources:
+      - url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/ms_ad_getting_started_what_gets_created.html
+        quote: TCP & UDP 53 AWS Managed Microsoft AD VPC IPv4 CIDR, or IPv6 CIDR DNS
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/ms_ad_getting_started_what_gets_created.html
+        quote: TCP & UDP 88 AWS Managed Microsoft AD VPC IPv4 CIDR, or IPv6 CIDR Kerberos
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/directoryservice/latest/admin-guide/ms_ad_getting_started_what_gets_created.html
+        quote: TCP & UDP 389 AWS Managed Microsoft AD VPC IPv4 CIDR, or IPv6 CIDR LDAP
+        checked: 2026-12-25
   - traffic: management_api
     conditions:
       - The caller needs permission to change users, groups or directories.

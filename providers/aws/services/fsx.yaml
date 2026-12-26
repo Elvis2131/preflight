@@ -25,6 +25,17 @@ accepts:
       - url: https://docs.aws.amazon.com/fsx/latest/OpenZFSGuide/limit-access-security-groups.html
         quote: can access the data in your file system over the NFS protocol
         checked: 2026-12-25
+  - traffic: udp
+    conditions:
+      - Only an ONTAP or OpenZFS file system. NFS uses UDP next to TCP there.
+      - The security group of the file system must let the caller in.
+    sources:
+      - url: https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/limit-access-security-groups.html
+        quote: UDP 2049 NFS server daemon
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/fsx/latest/OpenZFSGuide/limit-access-security-groups.html
+        quote: UDP 2049 NFS server daemon
+        checked: 2026-12-25
   - traffic: data_api
     conditions:
       - Only an ONTAP or OpenZFS volume with an S3 access point.

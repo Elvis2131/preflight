@@ -67,7 +67,7 @@ func buildOneLoadFinding(l ComponentLoad, prov Provenance) Finding {
 	nodeID := l.NodeID
 	return Finding{
 		ID:    "finding.load.bottleneck." + l.NodeID,
-		Title: "Offered load vs. declared capacity: " + l.NodeID,
+		Title: "Load against the stated capacity: " + l.NodeID,
 		Dimensions: FailureMode{
 			Trigger:            "declared peak traffic exceeds this component's own declared capacity",
 			AffectedComponents: []string{nodeID},

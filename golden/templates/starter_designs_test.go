@@ -45,6 +45,7 @@ func TestStarterDesigns_PassTheirOwnTool(t *testing.T) {
 	for _, id := range mustIDs(t) {
 		t.Run(id, func(t *testing.T) {
 			tpl, got := checkedTemplate(t, id)
+			byID := networkNodes(tpl)
 			undecided := func(what, reason string) {
 				if !namesAKnownLimit(id, reason) {
 					t.Errorf("%s could not be checked, and the reason is not a limit of the tool: %s", what, reason)
@@ -77,6 +78,9 @@ func TestStarterDesigns_PassTheirOwnTool(t *testing.T) {
 				}
 			}
 			for _, a := range got.NotCheckedAsTraffic {
+				if byID[a.From].Type == core.NodeTypeDNS && a.Reason == "the name leads to "+a.To+". Whoever looks it up connects there itself, so the name sends no traffic that could be checked" {
+					continue // the paths and journeys above check who does
+				}
 				t.Errorf("%s hides behind an arrow that carries no traffic: %s", a.EdgeID, a.Reason)
 			}
 			t.Logf("%s %+v", got.Status, got.Counts)
@@ -153,6 +157,27 @@ func TestStarterDesigns_StateNoRates(t *testing.T) {
 		for _, j := range networkTemplate(t, id).Workload.Journeys {
 			if j.SteadyRPS != nil || j.PeakRPS != nil {
 				t.Errorf("%s: journey %s states a rate", id, j.ID)
+			}
+		}
+	}
+}
+
+// Every VPC of a starter design says whether names in it can lead to a private endpoint. Without that, adding an endpoint
+// to the design gives "could not be checked".
+func TestStarterDesigns_EveryVPCStatesItsNameSettings(t *testing.T) {
+	for _, id := range mustIDs(t) {
+		tpl, err := templates.Load(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, n := range tpl.Canvas.Nodes {
+			if n.ServiceID != "aws_vpc" {
+				continue
+			}
+			for _, key := range []string{"enable_dns_support", "enable_dns_hostnames"} {
+				if v := n.ServiceSettings[key]; v != "true" && v != "false" {
+					t.Errorf("%s: %s does not state %s", id, n.ID, key)
+				}
 			}
 		}
 	}

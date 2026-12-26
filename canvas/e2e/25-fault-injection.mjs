@@ -91,7 +91,6 @@ if (await page.getByTestId("local-run-close").count()) await page.getByTestId("l
 await mode(page, "simulate");
 await baseline(page); // assesses the design, so there is a version to report on
 await mode(page, "report");
-await page.click("text=Generate / view report");
 await page.getByTestId("report-local-run").waitFor({ timeout: 30000 });
 const section = page.getByTestId("report-local-run");
 check("the report has a Local run section headed by the measured-on-your-machine disclaimer", (await section.getByTestId("report-local-run-disclaimer").innerText()).includes("not an AWS performance figure"));

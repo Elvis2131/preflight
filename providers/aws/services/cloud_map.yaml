@@ -1,0 +1,52 @@
+# AWS Cloud Map: keeps names for the parts of an application, so that one part can find another. The traffic itself does
+# not pass through it. There are no surveys. The files of ECS and API Gateway say how those two use it. CloudTrail's and
+# Config's own files say what they record of it.
+id: aws_service_discovery_service
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/cloud-map/latest/dg/what-is-cloud-map.html
+      quote: AWS Cloud Map is a fully managed solution that you can use to map logical names to the backend services and resources that your applications depend on.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The answer says where the other part is. The caller then connects to that part itself.
+    sources:
+      - url: https://docs.aws.amazon.com/cloud-map/latest/dg/what-is-cloud-map.html
+        quote: When your application needs to connect to a resource, it calls DiscoverInstances or utilizes public or private DNS queries by specifying the namespace and service that are associated with the resource.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/cloud-map/latest/dg/what-is-cloud-map.html
+        quote: AWS Cloud Map returns information about how to locate one or more resources.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/cloud-map/latest/dg/what-is-cloud-map.html
+        quote: When your application adds a resource, you can call the AWS Cloud Map RegisterInstance API action in the code, which creates a AWS Cloud Map service instance in a service.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: name_records
+    summary: Cloud Map makes the DNS records and health checks for its names in Route 53.
+    to: [aws_route53_zone]
+    purpose: [administration]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Only for a namespace that can be found by DNS. A namespace for API calls only has no records.
+    sources:
+      - url: https://docs.aws.amazon.com/cloud-map/latest/dg/services-route53.html
+        quote: When you create a service in a namespace that supports instance discovery by DNS queries, AWS Cloud Map creates Route 53 DNS records.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/cloud-map/latest/dg/working-with-namespaces.html
+        quote: If you create a namespace to allow for instance discovery by DNS queries in a VPC, AWS Cloud Map automatically creates a private Route 53 hosted zone.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/cloud-map/latest/dg/services-health-checks.html
+        quote: However, there's no DNS record for AWS Cloud Map to associate the health check with.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/cloud-map/latest/dg/services-health-checks.html
+        quote: If you specify settings for an Amazon Route 53 health check, AWS Cloud Map creates a Route 53 health check whenever you register an instance and deletes the health check when you deregister the instance.
+        checked: 2026-12-25

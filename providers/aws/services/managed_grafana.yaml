@@ -1,0 +1,102 @@
+# Amazon Managed Grafana: dashboards that read their numbers from other services. There are no surveys. The files of X-Ray
+# and Secrets Manager say how Grafana uses those two. CloudTrail's and Config's own files say what they record of it.
+id: aws_service:managed-grafana
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/grafana/latest/userguide/what-is-Amazon-Managed-Service-Grafana.html
+      quote: Amazon Managed Grafana is a fully managed and secure data visualization service that you can use to instantly query, correlate, and visualize operational metrics, logs, and traces from multiple sources.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: https
+    conditions:
+      - People have to sign in. A program has to send a token.
+      - If you limited the network access of the workspace, the caller must come from an address or endpoint on its list.
+    sources:
+      - url: https://docs.aws.amazon.com/grafana/latest/userguide/connect-to-workspace.html
+        quote: In the workspace details page, choose the URL displayed under Grafana workspace URL.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/grafana/latest/userguide/connect-to-workspace.html
+        quote: If you are trying to connect to your workspace programmatically, you must use API tokens.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/grafana/latest/userguide/AMG-configure-nac.html
+        quote: However, by default, Amazon Managed Grafana workspaces are open to all network traffic.
+        checked: 2026-12-25
+  - traffic: data_api
+    conditions:
+      - The program has to send a token of the workspace.
+    sources:
+      - url: https://docs.aws.amazon.com/grafana/latest/userguide/Using-Grafana-APIs.html
+        quote: You can use Grafana HTTP APIs with Amazon Managed Grafana workspaces.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/grafana/latest/userguide/Using-Grafana-APIs.html
+        quote: Amazon Managed Grafana also provides AWS APIs for creating and managing workspaces.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: dashboard_source
+    summary: Grafana reads what its dashboards show.
+    from:
+      - {service: aws_opensearch_domain, when: any}
+      - aws_redshift_cluster
+      - aws_service:athena
+      - aws_service:cloudwatch
+      - aws_service:iot-sitewise
+      - aws_service:managed-service-for-prometheus
+      - aws_timestreamwrite_table
+    maybe_also: []
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Add the source in Grafana, and give the workspace a role that may read it.
+      - A source inside a VPC needs a connection from the workspace to that VPC.
+    sources:
+      - url: https://docs.aws.amazon.com/grafana/latest/userguide/what-is-Amazon-Managed-Service-Grafana.html
+        quote: Amazon Managed Grafana is integrated with AWS data sources that collect operational data, such as Amazon CloudWatch, Amazon OpenSearch Service, AWS X-Ray, AWS IoT SiteWise, Amazon Timestream, and Amazon Managed Service for Prometheus.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/grafana/latest/userguide/AWS-Athena.html
+        quote: With Amazon Managed Grafana, you can add Athena as a data source by using the AWS data source configuration option in the Grafana workspace console.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/grafana/latest/userguide/AWS-Redshift.html
+        quote: With Amazon Managed Grafana, you can add Amazon Redshift as a data source by using the AWS data source configuration option in the Grafana workspace console.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/grafana/latest/userguide/AMG-configure-vpc.html
+        quote: If you want to connect to private-facing data sources that are within a VPC, or keep traffic local to a VPC, you can connect your Amazon Managed Grafana workspace to the Amazon Virtual Private Cloud (Amazon VPC) hosting these data sources.
+        checked: 2026-12-25
+
+  - mechanism: dashboard_database
+    summary: Grafana runs the SQL of a dashboard in an Aurora PostgreSQL database.
+    from:
+      - {service: aws_rds_cluster, when: {engine: [aurora-postgresql]}}
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Give Grafana a database user that can only read.
+      - A database inside a VPC needs a connection from the workspace to that VPC.
+    sources:
+      - url: https://docs.aws.amazon.com/grafana/latest/userguide/using-postgresql-in-AMG.html
+        quote: You can use the PostgreSQL data source to query and visualize data from your Amazon Aurora PostgreSQL databases.
+        checked: 2026-12-25
+
+  - mechanism: alert_message
+    summary: Grafana sends an alert to a topic.
+    to: [aws_sns_topic]
+    purpose: [event]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Turn the topic on as a notification channel. With the role that Grafana makes for you, the name of the topic must start with grafana.
+    sources:
+      - url: https://docs.aws.amazon.com/grafana/latest/userguide/old-alert-notifications.html
+        quote: If you have enabled service-managed permissions and included Amazon SNS as a notification channel for your workspace, you only need to provide the SNS Topic ARN when you create your notification channel.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/grafana/latest/userguide/AMG-manage-permissions.html
+        quote: The policy restricts you to only using SNS topics in your account that start with the string grafana.
+        checked: 2026-12-25

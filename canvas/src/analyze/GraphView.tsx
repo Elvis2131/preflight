@@ -1,4 +1,4 @@
-import { changeWords, statusWords } from "../findingWords";
+import { changeWords, nothingToSay, statusWords } from "../findingWords";
 import type { AssessResponse } from "./api";
 
 // GraphView (PC-91) renders exactly one version's `graph` field verbatim — the
@@ -20,7 +20,7 @@ export function GraphView({ version, nameOf, nameOfFinding }: { version: AssessR
   const delta = version.assurance_delta ?? [];
   const hasSVG = typeof version.graph === "string" && /^\s*<(\?xml|svg)/.test(version.graph);
 
-  const changed = delta.filter((d) => d.kind !== "unchanged"), same = delta.length - changed.length;
+  const changed = delta.filter((d) => d.kind !== "unchanged" && !nothingToSay(d)), same = delta.length - changed.length;
 
   return (
     <div>
@@ -39,7 +39,7 @@ export function GraphView({ version, nameOf, nameOfFinding }: { version: AssessR
             </li>;
           })}
         </ul>
-        {same > 0 && <p style={{ color: "var(--muted)", fontSize: 12 }}>{same === 1 ? "1 other check did not change." : `${same} other checks did not change.`}</p>}
+        {same > 0 && <p style={{ color: "var(--muted)", fontSize: 12 }}>{same === 1 ? "1 other check has the same answer." : `${same} other checks have the same answer.`}</p>}
       </>)}
       {/* The server draws it with the ids and types of its own data. */}
       <details className="simulation-diagnostics" data-testid="version-graph"><summary>Details: the design as Preflight read it</summary>

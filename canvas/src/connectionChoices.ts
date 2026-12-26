@@ -32,6 +32,9 @@ const PURPOSES: Record<ConnectionPurpose, string> = {
   administration: "Administration",
 };
 
+// An arrow whose purpose is not stated.
+export const GENERAL_TRAFFIC = "Traffic in general";
+
 // Offered when the server cannot be asked, so that drawing never stops. Nothing here says which one fits.
 export const EVERY_MEANING: OfferedMeaning[] = [
   { edge_type: "routes_to" },
@@ -61,7 +64,7 @@ export function requestOpener(check: ConnectionCheck | undefined): ConnectionOpe
 
 function titleOf(meaning: ArrowMeaning, source: string, target: string, opener: ConnectionOpener | undefined): string {
   switch (sameWords(meaning)) {
-    case "traffic:": return "Traffic (purpose not stated)";
+    case "traffic:": return GENERAL_TRAFFIC;
     case "traffic:request": return opener === "target" ? `Requests: ${target} asks ${source}` : `Requests: ${source} calls ${target}`;
     case "traffic:replication": return "Copies of the data (replication)";
     case "authenticates_via": return `Signs in through ${target}`;

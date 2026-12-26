@@ -68,7 +68,10 @@ func TestRenderReportHTML_GoldenBundle_ContainsComplianceNotAssessableCounts(t *
 func TestRenderReportHTML_MainTextIsPlain(t *testing.T) {
 	ir, workload := realGoldenIR(t), loadGoldenWorkload(t)
 	findings := openservices.BuildFindings(ir, workload)
-	changed := []core.DeltaEntry{{FindingID: findings[0].ID, Kind: "new_risk", OldStatus: "satisfied", NewStatus: "not_assessable", Reason: "a declared journey \"declared journey\" stopped"}}
+	changed := []core.DeltaEntry{{FindingID: findings[0].ID, Kind: "new_risk", OldStatus: "satisfied", NewStatus: "not_assessable", Reason: "a declared journey \"declared journey\" stopped"},
+		{FindingID: findings[0].ID, Kind: "unchanged", OldStatus: "not_assessable", NewStatus: "not_assessable", Reason: `no capacity is declared for app: declare one for this component, or "compute_rps" or "app_node_rps" for every component of its kind`},
+		{FindingID: findings[0].ID, Kind: "unchanged", OldStatus: "not_assessable", NewStatus: "not_assessable", Reason: "no rpo_seconds requirement declared in workload.yaml"},
+		{FindingID: findings[0].ID, Kind: "unchanged", OldStatus: "not_assessable", NewStatus: "not_assessable", Reason: "this IR has no managed_database node to evaluate"}}
 	report := openservices.BuildReport("golden", 1, "<svg/>", ir, workload, findings, core.BuildScorecard(findings, 1), nil, core.PriceTable{}, changed)
 	fault := core.Fault{Type: "node_loss", Target: ir.Nodes[0].ID}
 	report = openservices.WithScenarios(report, ir, workload, []core.SavedScenario{{Name: "lose one", Faults: []core.Fault{fault}}})
@@ -85,7 +88,7 @@ func TestRenderReportHTML_MainTextIsPlain(t *testing.T) {
 	for _, n := range ir.Nodes { // a component's id is its only name in Terraform
 		main = strings.ReplaceAll(main, n.ID, "component")
 	}
-	for _, code := range regexp.MustCompile(`finding\.\S+|\b[a-z]+(?:_[a-z0-9]+)+\b|(?i)\bjourneys?\b`).FindAllString(main, -1) {
+	for _, code := range regexp.MustCompile(`finding\.\S+|\b[a-z]+(?:_[a-z0-9]+)+\b|\bIR\b|workload\.yaml|dimension not evaluated|(?i)\bjourneys?\b`).FindAllString(main, -1) {
 		if i := strings.Index(main, code); code != "journey" || !strings.Contains(main[max(0, i-20):i], "&#34;declared") {
 			t.Errorf("the main text says %q: …%s…", code, main[max(0, i-60):min(len(main), i+60)])
 		}
@@ -95,10 +98,43 @@ func TestRenderReportHTML_MainTextIsPlain(t *testing.T) {
 			t.Errorf("the appendix does not list %s", f.ID)
 		}
 	}
-	for _, want := range []string{"new risk | ", "met | ", "couldn&#39;t be checked", "a traffic path &#34;declared journey&#34; stopped"} {
+	for _, want := range []string{"new risk | ", "met | ", "couldn&#39;t be checked", "a traffic path &#34;declared journey&#34; stopped", "no capacity is declared for app. State it in the settings of the service, or in Workload for all of its kind"} {
 		if !strings.Contains(main, want) {
 			t.Errorf("the page does not say %q", want)
 		}
+	}
+}
+
+// A change can be about a check this version no longer has: a connection that was taken away.
+func TestRenderReportHTML_NamesACheckThatIsGone(t *testing.T) {
+	ir, workload := realGoldenIR(t), loadGoldenWorkload(t)
+	findings := openservices.BuildFindings(ir, workload)
+	gone := core.Finding{ID: "finding.connection.edge-11", Title: "No documented way: orders to sessions"}
+	changed := []core.DeltaEntry{{FindingID: gone.ID, Kind: core.DeltaResolvedRisk, OldStatus: "no_documented_path"}}
+	report := openservices.BuildReport("golden", 2, "<svg/>", ir, workload, findings, core.BuildScorecard(findings, 2), nil, core.PriceTable{}, changed)
+	page, err := core.RenderReportHTML(report.WithEarlierFindings([]core.Finding{gone}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(page, "<td>"+gone.Title+"</td><td>risk gone</td>") || strings.Contains(page, "edge-11") {
+		t.Error("the change table does not name the connection that is gone by its title")
+	}
+}
+
+// The page starts with the name the architect gave the workload. The id of the session is for whoever looks up the data.
+func TestRenderReportHTML_StartsWithTheNameOfTheWorkload(t *testing.T) {
+	ir, workload := realGoldenIR(t), loadGoldenWorkload(t)
+	findings := openservices.BuildFindings(ir, workload)
+	page, err := core.RenderReportHTML(openservices.BuildReport("session-7f3a", 3, "<svg/>", ir, workload, findings, core.BuildScorecard(findings, 3), nil, core.PriceTable{}, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	main, appendix, _ := strings.Cut(page, "<h2>Assumptions")
+	if !strings.Contains(main, "<p>"+workload.Name+", version 3</p>") || strings.Contains(main, "session-7f3a") || !strings.Contains(appendix, "session-7f3a") {
+		t.Errorf("the page does not start with %q, or has the session id outside its appendix", workload.Name)
+	}
+	if !strings.Contains(main, "@media print{.diagram{overflow:visible") {
+		t.Error("on paper the drawing is cut off where it would scroll")
 	}
 }
 

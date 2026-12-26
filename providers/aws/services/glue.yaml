@@ -3,12 +3,15 @@
 id: aws_glue_job
 
 runs_customer_code:
-  answer: true
+  answer: jobs
   conditions:
     - The role of the job needs permission. A job that calls something in a VPC needs a connection to that VPC.
   sources:
     - url: https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming.html
       quote: This section describes the extensions to Apache Spark that AWS Glue has introduced, and provides examples of how to code and run ETL scripts in Python and Scala.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/glue/latest/dg/author-job-glue.html
+      quote: AWS Glue triggers can start jobs based on a schedule or event, or on demand.
       checked: 2026-12-25
 
 accepts:

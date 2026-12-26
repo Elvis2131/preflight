@@ -19,8 +19,8 @@ const status = (id) => page.locator(`[data-testid="baseline-journey-${id}"]`).ge
 
 await loseDatabase();
 const summary = page.getByTestId("baseline-summary");
-check("the baseline is the first thing in the result", await summary.count() === 1 && (await page.getByTestId("simulation-status").innerText()).startsWith("Does traffic flow before the fault?"));
-check("a working design: traffic flows before the fault", (await summary.getAttribute("data-state")) === "assessed" && (await summary.innerText()).includes("Every traffic path gets through before the fault."));
+check("the baseline is the first thing in the result", await summary.count() === 1 && (await page.getByTestId("simulation-status").innerText()).startsWith("Did traffic get through before the fault?"));
+check("a working design: traffic flows before the fault", (await summary.getAttribute("data-state")) === "assessed" && (await summary.innerText()).includes("Yes, on every traffic path."));
 check("web flowed before and after", (await status("web")) === "flows_before_and_after");
 check("data flowed before and the fault breaks it", (await status("data")) === "broken_by_fault");
 
@@ -38,9 +38,9 @@ const rerun = async () => {
 await setApiHopPort("2222");
 await rerun();
 check("api never carried traffic: already blocked, not a result of the fault", (await status("api")) === "already_blocked");
-check("the summary says some journeys never carried traffic", (await summary.getAttribute("data-tone")) === "warn" && (await summary.innerText()).includes("never carried traffic"));
+check("the summary says some journeys never carried traffic", (await summary.getAttribute("data-tone")) === "warn" && (await summary.innerText()).includes("did not get through even before the fault"));
 const text = await page.getByTestId("simulation-status").innerText();
-check("the survival verdict is withheld, not 'no impact'", text.includes("No survival verdict") && !/still flows on every traffic path|no data store loses/i.test(text), text.slice(0, 400));
+check("the survival verdict is withheld, not 'no impact'", text.includes("No answer for this fault") && !/every traffic path still gets through|no data store loses/i.test(text), text.slice(0, 400));
 
 await lab.locator('[data-testid="scenario-name"]').fill("lose the database");
 await lab.locator('[data-testid="save-scenario"]').click();
@@ -49,7 +49,7 @@ await lab.locator('[data-testid="rerun-all"]').click();
 await page.waitForTimeout(2500);
 const results = await lab.locator('[data-testid="scenario-results"]').innerText();
 check("the Failure Lab lists api as already blocked", (await lab.locator('[data-testid="scenario-already-blocked"]').innerText()).includes("Load balancer to app"));
-check("and does not list api as broken by the fault", !/broken by the fault:[^\n]*Load balancer to app/.test(results), results.slice(0, 300));
+check("and does not list api as broken by the fault", !/broken by the fault:[^\n]*Load balancer to app/i.test(results), results.slice(0, 300));
 
 // A hop the engine cannot DECIDE is "could not be checked", never "already blocked": unassign every security
 // group from the cluster, so its own inbound posture is unknown (never assumed).
@@ -70,8 +70,8 @@ await testDesign(page);
 await mode(page, "failure_lab");
 await page.getByTestId("clear-result").click();
 const noFault = await page.getByTestId("simulation-status").innerText();
-check("a run with no fault asks only whether traffic flows", noFault.startsWith("Does traffic flow?") && noFault.includes("With nothing broken"));
-check("and shows no survival verdict, cascade or 'before the fault' text", !/before the fault|survival|still flows|cascade|disconnected|connections only/i.test(noFault), noFault);
+check("a run with no fault asks only whether traffic flows", noFault.startsWith("Does traffic get through?") && noFault.includes("With nothing broken"));
+check("and shows no survival verdict, cascade or 'before the fault' text", !/before the fault|with the fault|survival|still flows|still gets through|cascade|affected|cut off|connections only/i.test(noFault), noFault);
 
 await close();
 done("17-baseline-validity");

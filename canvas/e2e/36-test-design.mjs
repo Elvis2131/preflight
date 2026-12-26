@@ -142,16 +142,23 @@ await mode(page, "design");
 await loadTemplate(page, "enterprise-aws-network");
 await testDesign(page);
 await fit(page);
-const wrong = [], silent = [];
+const wrong = [], silent = [], names = [];
 for (const chip of await page.locator(".tested-chip").all()) {
   const id = await chip.getAttribute("data-edge"), box = await chip.boundingBox();
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await page.waitForTimeout(150);
+  if ((await text(chip)) === "Not checked as traffic") { // its words stand in a list of their own, and nothing opens
+    const said = page.getByTestId(`not-traffic-${id}`);
+    const inView = await said.evaluate((e) => { const p = e.closest(".test-results").getBoundingClientRect(), r = e.getBoundingClientRect(); return r.top >= p.top - 1 && r.bottom <= p.bottom + 1; });
+    names.push([await text(said), inView]);
+    continue;
+  }
   const opened = await page.locator('.test-row[data-open="true"]').getAttribute("data-testid");
   if ((await text(chip)) === "Not part of the test") silent.push([id, opened]);
   else if (opened !== `connection-${id}`) wrong.push(`${id} opened ${opened}`);
 }
 check("a click on an arrow's words opens that arrow's answer, whatever runs across them", wrong.length === 0, wrong.join("; "));
+check("a DNS name only leads to its load balancer, and a click on that arrow shows so", names.length === 1 && names.every(([said, inView]) => inView && said.includes("The name leads to ") && !/works|deliver/i.test(said)), JSON.stringify(names));
 check("an arrow the server gave no answer for says so, and opens no answer of its own", silent.length > 0 && silent.every(([id, opened]) => id.startsWith("depends_on:") && opened !== `connection-${id}`), JSON.stringify(silent));
 
 // ---- the More menu, by keyboard ----------------------------------------------------------------------------------
@@ -163,7 +170,7 @@ const first = await focused();
 await page.keyboard.press("ArrowDown");
 const second = await focused();
 await page.keyboard.press("Escape");
-check("the menu opens on its first tool, arrow keys move, and Escape goes back to the button", first === "View JSON" && second === "Export repo" && (await page.getByRole("menu").count()) === 0 && (await focused()).startsWith("More"), `${first} ${second}`);
+check("the menu opens on its first tool, arrow keys move, and Escape goes back to the button", first === "Save design" && second === "Open a saved design" && (await page.getByRole("menu").count()) === 0 && (await focused()).startsWith("More"), `${first} ${second}`);
 for (const width of [900, 1280]) {
   await page.setViewportSize({ width, height: 800 });
   await page.getByTestId("more-tools").click();

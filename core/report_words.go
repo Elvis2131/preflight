@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -44,6 +45,7 @@ var reportWords = map[string]string{
 	VerdictTotalOutage:        "no entry point is left, or every data store is cut off",
 
 	string(CostUnknown):                "no price",
+	string(CostNoCharge):               "no charge",
 	string(UsageCostNATDataProcessing): "data through a NAT gateway",
 	string(UsageCostInternetEgress):    "data to the internet",
 	string(UsageCostCrossAZTransfer):   "data between zones",
@@ -59,6 +61,14 @@ func inWords(v any) string {
 	return plainReason(text)
 }
 
+// money is an amount with two decimals. One that is too small for that is not shown as nothing.
+func money(currency string, amount float64) string {
+	if amount > 0 && amount < 0.01 {
+		return "less than " + currency + " 0.01"
+	}
+	return fmt.Sprintf("%s %.2f", currency, amount)
+}
+
 // standardName writes the id of a compliance framework as a name, "SOC 2" for soc2.
 func standardName(f ComplianceFramework) string {
 	return strings.ToUpper(standardNumber.ReplaceAllString(strings.ReplaceAll(string(f), "_", " "), "$1 $2"))
@@ -68,15 +78,31 @@ var (
 	standardNumber = regexp.MustCompile(`([a-z])(\d)`)
 	quoted         = regexp.MustCompile(`"[^"]*"`)
 	journeyWord    = regexp.MustCompile(`\b(?:declared )?journey`)
+	everyOfItsKind = regexp.MustCompile(`: declare one for this component, or "\w+"(?: or "\w+")* for every component of its kind`)
+	nothingOfAKind = regexp.MustCompile(`\bthis IR has no (.+?)(?: node)? to evaluate`)
+	notCovered     = regexp.MustCompile(`\b(?:impact dimension|recoverability) not evaluated by this (?:\w+ )?check`)
 	counted        = regexp.MustCompile(`\b\d+ \w+\(s\)`)
 	inBrackets     = regexp.MustCompile(` \((?:[a-z]+(?:_[a-z]+)+|(?:PC|ADR)-\d+[^)]*)\)`)
 )
 
-// plainReason says a sentence of the engine in the page's words: a journey is a traffic path there, and a code in
-// brackets is left out. A name in quotes stays as it is.
+// plainReason says a sentence of the engine in the page's words: a journey is a traffic path there, a component a service,
+// and a code in brackets is left out. A name in quotes stays as it is.
 func plainReason(text string) string {
 	plain := func(s string) string {
-		s = strings.NewReplacer("journey's path", "traffic path", "capacity_unknown: ", "", " — cost_unknown, never a default", "", " — cost_unknown", "", " -> ", " → ").Replace(s)
+		s = strings.NewReplacer("journey's path", "traffic path", "capacity_unknown: ", "", " — cost_unknown, never a default", "", " — cost_unknown", "", " -> ", " → ",
+			"rpo_seconds", "RPO", "rto_seconds", "RTO", "workload.yaml", "Workload",
+			"has no declared steady_rps", "is missing its requests per second on average", "has no declared avg_request_bytes", "is missing its request size",
+			"has no declared avg_response_bytes", "is missing its response size", " — usage-based cost requires it", ", which this cost needs").Replace(s)
+		s = notCovered.ReplaceAllString(s, "not part of this check")
+		s = nothingOfAKind.ReplaceAllStringFunc(s, func(n string) string {
+			return "the design has no " + strings.ReplaceAll(nothingOfAKind.FindStringSubmatch(n)[1], "_", " ") + " to check"
+		})
+		s = idOrQuoted.ReplaceAllStringFunc(s, func(word string) string {
+			if word == "component" || word == "components" {
+				return "service" + strings.TrimPrefix(word, "component")
+			}
+			return word
+		})
 		s = strings.ReplaceAll(journeyWord.ReplaceAllString(s, "traffic path"), "Journey", "Traffic path")
 		s = counted.ReplaceAllStringFunc(inBrackets.ReplaceAllString(s, ""), func(n string) string {
 			what := strings.TrimSuffix(n, "(s)")
@@ -87,6 +113,7 @@ func plainReason(text string) string {
 		})
 		return s
 	}
+	text = everyOfItsKind.ReplaceAllString(text, ". State it in the settings of the service, or in Workload for all of its kind")
 	var b strings.Builder
 	at := 0
 	for _, span := range quoted.FindAllStringIndex(text, -1) {
@@ -104,17 +131,18 @@ func (r Report) journeyName(id string) string {
 	return id
 }
 
-// findingName is the title of a finding of this version, or its id: the change table also has findings that are gone.
+// findingName is the title of a finding of this version, or of the one before: the change table also has findings that
+// are gone.
 func (r Report) findingName(id string) string {
-	for _, f := range r.FailureModes.Findings {
+	for _, f := range slices.Concat(r.FailureModes.Findings, r.earlier) {
 		if f.ID != id {
 			continue
 		}
 		// A rule that is checked for each component has one title for all of them.
 		if about := f.Dimensions.AffectedComponents; len(about) == 1 && !strings.Contains(f.Title, about[0]) {
-			return plainReason(f.Title) + ": " + about[0]
+			return r.named(plainReason(f.Title) + ": " + about[0])
 		}
-		return plainReason(f.Title)
+		return r.plain(f.Title)
 	}
 	return strings.ReplaceAll(strings.TrimPrefix(id, "finding."), "_", " ")
 }

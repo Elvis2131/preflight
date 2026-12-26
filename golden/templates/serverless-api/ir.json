@@ -1,7 +1,7 @@
 {
   "schema_version": "1.5.0",
   "version_number": 1,
-  "version_hash": "sha256:796e5951aab3d3fc25c175bf8be669d93797daf2a1e3946eba3d31108fecd1d4",
+  "version_hash": "sha256:6d6520f439d128de810096bb95b8d326a226e89a2ec35677b2ced1018f4fce4e",
   "nodes": [
     {
       "id": "aws_route53_record.api",
@@ -268,6 +268,11 @@
         }
       },
       "raw_attributes": {
+        "always_encrypted": {
+          "checked": "2026-12-25",
+          "quote": "Server-side encryption at rest is enabled on all DynamoDB table data and cannot be disabled.",
+          "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/encryption.usagenotes.html"
+        },
         "capability_level": "CONFIGURATION",
         "server_side_encryption": "true",
         "zone_spread": "regional"

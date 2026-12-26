@@ -444,7 +444,8 @@ func (d askedDesign) testedWhole(name string, doc core.CanvasDocument) int {
 		if len(got) == 0 {
 			switch {
 			case !carriesTraffic(e), a.Check.Verdict == core.ConnectionNotTraffic:
-			case nodes[a.To].RawAttributes["network_role"] == core.NetworkRoleNameResolution: // nothing is sent to a name
+			case nodes[a.To].RawAttributes["network_role"] == core.NetworkRoleNameResolution, // nothing is sent to a name
+				nodes[a.From].RawAttributes["network_role"] == core.NetworkRoleNameResolution && a.Check.Verdict == core.ConnectionPossible: // nor by one
 				if pairs[[2]string{a.From, a.To}] == 1 && !leftOut[arrow{e.ID, a.From, a.To, ""}] {
 					t.Errorf("%s, %s: the test of the design neither checks it nor says that it did not", name, a.ID)
 				}
@@ -581,7 +582,7 @@ func TestOneAnswer_DrawnArrows(t *testing.T) {
 		service("table", core.NodeTypeManagedDatabase, "aws_dynamodb_table", nil), service("table2", core.NodeTypeManagedDatabase, "aws_dynamodb_table", nil),
 		service("redis", core.NodeTypeCache, "aws_elasticache_replication_group", nil), service("queue", core.NodeTypeQueueStream, "aws_sqs_queue", nil),
 		service("topic", core.NodeTypeQueueStream, "aws_sns_topic", nil), service("bucket", core.NodeTypeObjectStore, "aws_s3_bucket", nil),
-		service("unread", core.NodeTypeExternalDependency, "aws_deadline_farm", nil), service("users", core.NodeTypeIdentity, "aws_cognito_user_pool", nil),
+		service("unread", core.NodeTypeExternalDependency, "aws_service:chime", nil), service("users", core.NodeTypeIdentity, "aws_cognito_user_pool", nil),
 		service("role", core.NodeTypeIdentity, "aws_iam_role", nil), service("name", core.NodeTypeDNS, "aws_route53_record", nil),
 		service("hub", core.NodeTypeNetworkBoundary, "aws_ec2_transit_gateway", nil), service("hub2", core.NodeTypeNetworkBoundary, "aws_ec2_transit_gateway", nil),
 		service("firewall", core.NodeTypeNetworkBoundary, "aws_wafv2_web_acl", nil), balancer("alb", "application"), balancer("nlb", "network"),

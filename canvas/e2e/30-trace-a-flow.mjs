@@ -108,7 +108,7 @@ check("the documented default port is filled in, called a default, with a link t
 await page.getByTestId("flow-check").click();
 await page.getByTestId("flow-verdict").waitFor();
 check("the answer repeats that nobody stated the port", /5432 .*was not stated/.test(await text("flow-assumption")), await page.getByTestId("flow-trace-panel").innerText());
-const protocol = page.getByRole("combobox", { name: "Flow protocol" });
+const protocol = page.getByRole("combobox", { name: "Protocol", exact: true });
 await protocol.selectOption("udp");
 check("the TCP default is not offered for UDP", (await defaultPort.inputValue()) === "" && (await defaultNote.count()) === 0 && await page.getByTestId("flow-check").isDisabled());
 await protocol.selectOption("tcp");

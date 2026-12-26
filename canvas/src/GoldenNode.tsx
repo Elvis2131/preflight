@@ -6,6 +6,7 @@ import { containerRank } from "./containment";
 import { AwsIcon } from "./AwsIcon";
 import { groupIcon, labelForService } from "./awsIcons";
 import { ServiceMark } from "./ServiceMark";
+import { AvailabilityLine } from "./ServiceAvailabilityNote";
 import { APP_LINK_STATE_LABELS, appLinkState, isLinkable } from "./appLink";
 
 // GoldenNode is the ONE custom node component every golden vocabulary type renders
@@ -29,9 +30,9 @@ function simStateStyle(simState: string | undefined, selected: boolean | undefin
     case "killed":
       return { border: "3px solid var(--danger-ink)", background: "var(--danger-soft)" };
     case "severed":
-      return { border: "2px dashed var(--muted)", background: "var(--line)", opacity: 0.7 };
+      return { border: "2px dashed var(--muted)", background: "var(--line)" };
     case "cascaded":
-      return { border: "1px dashed var(--subtle)", background: "var(--surface-soft)", opacity: 0.85 };
+      return { border: "1px dashed var(--subtle)", background: "var(--surface-soft)" };
     default:
       return { border: selected ? "2px solid var(--accent)" : "1px solid var(--line)", background: "var(--surface)" };
   }
@@ -49,7 +50,7 @@ function utilizationColor(utilization: number): string {
 }
 
 export function GoldenNode({ data, selected, isConnectable }: NodeProps<GoldenNodeType>) {
-  const { border, background, opacity } = simStateStyle(data.simState, selected);
+  const { border, background } = simStateStyle(data.simState, selected);
   // A VPC/subnet is drawn as a container (PC-105): a translucent dashed box that fills
   // the node's own width/height, so resources can be dropped inside it.
   const rank = containerRank(data.serviceID);
@@ -97,12 +98,9 @@ export function GoldenNode({ data, selected, isConnectable }: NodeProps<GoldenNo
   // loadNote (PC-127): a diagonal hatch, distinct from any simState color, for a
   // component core.ComponentLoad gave no utilisation for (no declared capacity, or not
   // all of its traffic could be counted) — never silently shown as 0% utilized.
-  const hatch = data.loadNote
-    ? {
-        backgroundImage:
-          "repeating-linear-gradient(45deg, var(--line), var(--line) 4px, var(--surface-soft) 4px, var(--surface-soft) 8px)",
-      }
-    : {};
+  const fill = data.loadNote && background === "var(--surface)"
+    ? "repeating-linear-gradient(45deg, var(--surface-soft), var(--surface-soft) 6px, var(--surface) 6px, var(--surface) 12px)" : background;
+  const service = data.serviceID ? labelForService(data.serviceID) : NODE_TYPE_LABELS[data.nodeType];
   return (
     <div
       data-service-id={data.serviceID}
@@ -112,50 +110,45 @@ export function GoldenNode({ data, selected, isConnectable }: NodeProps<GoldenNo
         padding: "0",
         borderRadius: 10,
         border,
-        background,
-        opacity: data.trafficDimmed && (!data.simState || data.simState === "normal") ? 0.4 : opacity,
+        background: fill,
+        opacity: data.trafficDimmed && (!data.simState || data.simState === "normal") ? 0.4 : undefined,
         width: 220,
         boxSizing: "border-box",
         fontSize: 13,
         boxShadow: baseShadow,
         position: "relative",
-        ...hatch,
       }}
     >
       <Handle type="target" position={Position.Top} isConnectable={isConnectable} />
       {data.trafficStep && <span className="traffic-node-step" aria-label={`Traffic hop ${data.trafficStep}`}>{data.trafficStep}</span>}
-      <div className="service-node-type">{NODE_TYPE_LABELS[data.nodeType]}</div>
+      {/* The state stands in the first line, so that a fault does not make the box taller and push it over an arrow. */}
+      <div className="service-node-type">
+        {NODE_TYPE_LABELS[data.nodeType]}
+        {data.simState && data.simState !== "normal" && <strong className="node-sim-state">{SIM_STATE_WORDS[data.simState]}</strong>}
+      </div>
       <div className="service-node-body" style={{ display: "flex", alignItems: "center", gap: 10 }}>
         {data.serviceID && <ServiceMark serviceID={data.serviceID} />}
         <div>
           <div style={{ fontWeight: 600, overflowWrap: "anywhere", lineHeight: 1.4 }}>{data.label}</div>
-          <div style={{ color: "var(--muted)", fontSize: 11, marginTop: 2 }}>{data.serviceID ? labelForService(data.serviceID) : NODE_TYPE_LABELS[data.nodeType]}</div>
+          {/* Said once when the box still has the name of its service. */}
+          {data.label !== service && <div style={{ color: "var(--muted)", fontSize: 11, marginTop: 2 }}>{service}</div>}
         </div>
       </div>
+      <AvailabilityLine availability={data.availability} className="on-node" />
       {!!data.configurationSummary?.length && (
         <div className="node-configuration-summary" title="Edit these settings in the service inspector">{data.configurationSummary.join(" · ")}</div>
       )}
-      {isLinkable(data.nodeType) && <AppLinkBadge data={data} />}
+      {/* "No app linked" is an offer, so it shows only where an app can be linked. */}
+      {isLinkable(data.nodeType) && (isConnectable || data.appLink) && <AppLinkBadge data={data} />}
       {data.localRun && <LocalStateChip run={data.localRun} />}
-      {data.simState && data.simState !== "normal" && (
-        <div className="node-sim-state">
-          {SIM_STATE_WORDS[data.simState]}
-        </div>
-      )}
       {typeof data.utilization === "number" && (
-        <div style={{ marginTop: 4, height: 4, borderRadius: 2, background: "var(--line)" }}>
-          <div
-            style={{
-              width: `${Math.min(data.utilization, 1) * 100}%`,
-              height: "100%",
-              borderRadius: 2,
-              background: utilizationColor(data.utilization),
-            }}
-          />
+        <div className="node-load">
+          <div><div style={{ width: `${Math.min(data.utilization, 1) * 100}%`, background: utilizationColor(data.utilization) }} /></div>
+          {Math.round(data.utilization * 100)}% of what it can handle
         </div>
       )}
       {data.loadNote && (
-        <div style={{ fontSize: 10, color: "var(--muted)", padding: "2px 12px 6px" }}>{data.loadNote}</div>
+        <div style={{ fontSize: 11, color: "var(--muted)", padding: "2px 12px 6px" }}>{data.loadNote}</div>
       )}
       <Handle type="source" position={Position.Bottom} isConnectable={isConnectable} />
       {data.trafficExternal && <Handle type="source" position={Position.Right} isConnectable={isConnectable} id="dns-query" />}
@@ -167,7 +160,7 @@ export function GoldenNode({ data, selected, isConnectable }: NodeProps<GoldenNo
 // SubnetBadge (PC-105) shows a subnet's public/private classification. It is a DERIVED badge:
 // the server decides it from the subnet's route table (a route to an internet gateway makes
 // it public — AWS's own definition) and sends the answer; nothing is authored or computed
-// here. "not assessable" means the subnet has no resolvable route table — never shown as
+// here. "public or private?" means the subnet has no resolvable route table — never shown as
 // private.
 function SubnetBadge({ fact }: { fact: NonNullable<CanvasNodeData["subnetFact"]> }) {
   const style =
@@ -183,9 +176,9 @@ function SubnetBadge({ fact }: { fact: NonNullable<CanvasNodeData["subnetFact"]>
       title={fact.reason}
       // Top-right of the subnet: the resources drawn inside sit under the header on the left,
       // and a badge in the flow of the text would be covered by them.
-      style={{ ...style, position: "absolute", top: 6, right: 8, padding: "0 6px", borderRadius: 8, fontSize: 10, fontWeight: 600 }}
+      style={{ ...style, position: "absolute", top: 6, right: 8, padding: "0 6px", borderRadius: 8, fontSize: 11, fontWeight: 600 }}
     >
-      {fact.visibility === "not_assessable" ? "not assessable" : fact.visibility}
+      {fact.visibility === "not_assessable" ? "public or private?" : fact.visibility}
     </span>
   );
 }
@@ -207,7 +200,7 @@ function AppLinkBadge({ data }: { data: CanvasNodeData }) {
   const color = state === "failed" ? "var(--danger-ink)" : state === "built" ? "var(--success-ink)" : state === "unlinked" ? "var(--subtle)" : "var(--muted)";
   return (
     <div data-testid="app-link-badge" data-state={state} title={data.appLink ? data.appLink.dockerfile : undefined}
-      style={{ fontSize: 10, margin: "2px 12px 6px", color, fontWeight: state === "failed" ? 600 : 400 }}>
+      style={{ fontSize: 11, margin: "2px 12px 6px", color, fontWeight: state === "failed" ? 600 : 400 }}>
       {state === "failed" ? "⚠ " : ""}{APP_LINK_STATE_LABELS[state]}
     </div>
   );
@@ -220,7 +213,7 @@ function LocalStateChip({ run }: { run: NonNullable<CanvasNodeData["localRun"]> 
   const color = run.state === "failed" ? "var(--danger-ink)" : run.state === "ready" ? "var(--success-ink)" : run.state === "building" ? "var(--accent)" : "var(--subtle)";
   return (
     <div data-testid="local-state-chip" data-state={run.state} title={run.message}
-      style={{ fontSize: 10, margin: "2px 12px 6px", color, fontWeight: run.state === "failed" ? 600 : 400 }}>
+      style={{ fontSize: 11, margin: "2px 12px 6px", color, fontWeight: run.state === "failed" ? 600 : 400 }}>
       {NODE_STATE_LABEL[run.state]}
     </div>
   );

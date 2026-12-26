@@ -204,3 +204,24 @@ Reopen if EC2/NAT Gateway pricing becomes a blocking product need — the "decod
 in process" strategy this ADR uses for RDS's 27MB file does not scale to EC2's 481MB
 and needs its own design (true streaming decode, or a targeted per-SKU strategy), not
 a one-line addition to `pricingfetch.Fetch`.
+
+## Amendment 2026-12-25: parts the provider does not charge for
+
+The price list holds what costs money, so a part that costs nothing (a VPC, a security group) is simply not in it. The
+engine could not tell that from a price it lacks, and one VPC was enough to leave a budget unanswered. `pricing/no_charge.yaml`
+now lists such parts. Each entry has the provider's own words, the page and the day it was read. They get the decision
+`no_charge`, are not counted as unpriced and cite the page.
+
+- **Only what a page says.** A part nobody says is free stays `cost_unknown`. Database and cache subnet groups are such parts
+  today: no AWS page was found that names them.
+- **Weakest entry.** Subnets and route tables rest on a post of the AWS News Blog from March 2011, the only AWS page found that
+  names them. The VPC guide of today says that using a VPC has no charge, and the price list for Amazon VPC (version
+  20261214171413) has no item for either.
+- **Not free, whatever the list says.** What a design uses as a NAT gateway is priced or unknown (`core.ComputeCost`), and a test
+  refuses entries for NAT gateways, public addresses, private endpoints and other parts that cost money.
+- **Only a part of the network or an identity.** The list cannot make a database, a load balancer or any other kind of part free.
+- **A met budget needs a whole design.** Once a VPC no longer kept a budget open, nothing else did for a design that was only
+  partly read. A resource or module the engine did not read, a part declared with `count` or `for_each` and a cache without a
+  number of nodes are now `cost_unknown`. The sentence of a met budget names what no price here includes: storage, public IPv4
+  addresses, data transfer and other charges by use.
+- **Upkeep.** `cmd/check-service-quotes` reads these pages too. An entry whose words are gone is marked and no longer counts.

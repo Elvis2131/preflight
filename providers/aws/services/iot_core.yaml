@@ -1,0 +1,154 @@
+# AWS IoT Core: the message broker for devices, and the rules that pass their messages on. No surveys: a rule can post
+# to any web address, and any program with permission can publish. The Timestream rule action is in timestream.yaml.
+id: aws_service:iot-core
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/iot/latest/developerguide/iot-rule-actions.html
+      quote: AWS IoT rule actions specify what to do when a rule is invoked.
+      checked: 2026-12-25
+
+accepts:
+  # Not "https": it takes messages for a topic from callers that sign in, not anything that can call a web address.
+  - traffic: data_api
+    conditions:
+      - The caller signs in with a certificate, with IAM or with an authorizer of yours, and its policy must allow the topic.
+      - Programs that use MQTT connect on port 443 or 8883. HTTPS can only publish.
+    sources:
+      - url: https://docs.aws.amazon.com/iot/latest/developerguide/protocols.html
+        quote: AWS IoT Core supports devices and clients that use the MQTT and the MQTT over WebSocket Secure (WSS) protocols to publish and subscribe to messages, devices and clients that use the HTTPS protocol to publish messages
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/iot/latest/developerguide/what-is-aws-iot.html
+        quote: These API actions allow you to programmatically create and manage thing objects, certificates, rules, and policies.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: topic_subscription
+    summary: A program that subscribes to a topic gets the messages published there.
+    to: [runs:customer_code]
+    covers_ends_because: The clients the sentence is about can be any program that speaks MQTT, wherever it runs.
+    purpose: [event, request]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - The program must keep an MQTT connection open, which suits a server or a container better than a function.
+    sources:
+      - url: https://docs.aws.amazon.com/iot/latest/developerguide/what-is-aws-iot.html
+        quote: The AWS IoT Core message broker supports devices and clients that use MQTT and MQTT over WSS protocols to publish and subscribe to messages.
+        checked: 2026-12-25
+
+  - mechanism: rule_action
+    summary: An IoT rule passes device messages on to the service.
+    to:
+      - aws_dynamodb_table
+      - aws_kinesis_firehose_delivery_stream
+      - aws_kinesis_stream
+      - {service: aws_lambda_function, when: any}
+      - {service: aws_opensearch_domain, when: {vpc_attached: ["false"]}}
+      - aws_s3_bucket
+      - aws_service:cloudwatch
+      - aws_service:iot-sitewise
+      - aws_service:location-service
+      - aws_sfn_state_machine
+      - aws_sns_topic
+      - aws_sqs_queue
+    covers_ends_because: The table below this sentence has a row for each of the services.
+    purpose: [request, event, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an IoT rule with an action for the service, in the same Region, and give AWS IoT permission to use it.
+    conditions_for:
+      - ends: [aws_opensearch_domain]
+        conditions:
+          - The domain must have a public endpoint. The action cannot deliver to one inside a VPC.
+    sources:
+      - url: https://docs.aws.amazon.com/iot/latest/developerguide/iot-rule-actions.html
+        quote: AWS IoT supports the following actions in AWS Regions where the action's service is available.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/iot/latest/developerguide/opensearch-rule-action.html
+        quote: The OpenSearch (openSearch) action cannot be used to deliver data to VPC Elasticsearch clusters.
+        checked: 2026-12-25
+
+  - mechanism: kafka_rule_action
+    summary: An IoT rule sends device messages to a topic of the Kafka cluster.
+    to: [{service: aws_msk_cluster, when: {client_authentication: [scram, tls]}}]
+    maybe_also: []
+    purpose: [event, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Create a VPC destination in the subnets of the cluster, and let its security group reach the brokers.
+      - The rule signs in with a password or a client certificate. It cannot use IAM, so MSK Serverless does not work.
+    sources:
+      - url: https://docs.aws.amazon.com/iot/latest/developerguide/apache-kafka-rule-action.html
+        quote: The Apache Kafka (Kafka) action sends messages directly to your Amazon Managed Streaming for Apache Kafka (Amazon MSK), Apache Kafka clusters managed by third-party providers such as Confluent Cloud
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/iot/latest/developerguide/apache-kafka-rule-action.html
+        quote: "Valid values: PLAIN, SCRAM-SHA-512, GSSAPI."
+        checked: 2026-12-25
+
+  - mechanism: rule_web_address
+    summary: An IoT rule posts device messages to a web address.
+    to:
+      - aws_apprunner_service
+      - aws_elastic_beanstalk_environment
+      - "group:load_balancer_targets"
+    # Any HTTPS address can be named, but something behind it has to confirm it first.
+    maybe_also: ["accepts:https", "runs:customer_code"]
+    covers_ends_because: A program on a server or in a container can answer at an HTTPS address and confirm it.
+    purpose: [request, event]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - The address must use HTTPS, and it has to confirm the destination before the rule can use it.
+    sources:
+      - url: https://docs.aws.amazon.com/iot/latest/developerguide/https-rule-action.html
+        quote: The HTTPS (http) action sends data from an MQTT message to an HTTPS endpoint, which can point to a web application or service.
+        checked: 2026-12-25
+
+  - mechanism: sign_in_function
+    summary: IoT Core asks a Lambda function whether a device may connect.
+    to: [{service: aws_lambda_function, when: any}]
+    signs_in: true
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create a custom authorizer with the function. It must answer within 5 seconds.
+    sources:
+      - url: https://docs.aws.amazon.com/iot/latest/developerguide/custom-authorizer.html
+        quote: Because a Lambda function handles authentication and authorization for your authorizer, the function is subject to Lambda pricing and service limits
+        checked: 2026-12-25
+
+  - mechanism: broker_logs
+    summary: IoT Core writes what happens to each message to CloudWatch Logs.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on logging in AWS IoT.
+    sources:
+      - url: https://docs.aws.amazon.com/iot/latest/developerguide/cloud-watch-logs.html
+        quote: When AWS IoT logging is enabled, AWS IoT sends progress events about each message as it passes from your devices through the message broker and rules engine.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/iot/latest/developerguide/cloud-watch-logs.html
+        quote: CloudWatch logs appear in a log group named AWSIotLogs.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls that administer IoT Core.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/iot/latest/developerguide/iot-using-cloudtrail.html
+        quote: AWS IoT is integrated with AWS CloudTrail, a service that provides a record of actions taken by a user, role, or an AWS service in AWS IoT.
+        checked: 2026-12-25

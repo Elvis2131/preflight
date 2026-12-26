@@ -105,7 +105,7 @@ func yamlFields(types ...reflect.Type) []string {
 
 // Each case is one mistake an author can make, and the words the loader answers with.
 func TestLoadServices_RefusesMistakes(t *testing.T) {
-	const db, dir, groups, fw, adr = "example_database.yaml", "_directory.yaml", "_groups.yaml", "example_firewall.yaml", "_addresses.yaml"
+	const db, dir, groups, fw, adr, worker = "example_database.yaml", "_directory.yaml", "_groups.yaml", "example_firewall.yaml", "_addresses.yaml", "example_worker.yaml"
 	cases := []struct {
 		name, file, old, new, says string
 	}{
@@ -118,6 +118,19 @@ func TestLoadServices_RefusesMistakes(t *testing.T) {
 		{"unknown member", groups, "example_cluster,", "example_clusters,", `"example_clusters" is not in _directory.yaml`},
 		{"listed twice", dir, "  - id: example_server\n", "  - id: example_store\n    name: Again\n  - id: example_server\n", "example_store is listed twice"},
 		{"unknown role", dir, "role: network_part", "role: network", `role "network" is not`},
+		{"ended and still to end", dir, "      ends_on: 2027-06-30 ", "      ended_on: 2025-06-30\n      ends_on: 2027-06-30 ", "says exactly one of"},
+		{"an end without a date or words", dir, "      takes_no_new_customers: true\n", "", "says exactly one of"},
+		{"an end on a day that does not exist", dir, "ends_on: 2027-06-30", "ends_on: 2027-06-31", "must be a day, as YYYY-MM-DD"},
+		{"an end that was still to come", dir, "ended_on: 2025-11-30", "ended_on: 2026-11-30", "had not come yet"},
+		{"an end that was over", dir, "ends_on: 2027-06-30", "ends_on: 2025-06-30", "was over"},
+		{"an end on another day than the page's", dir, "ends_on: 2027-06-30", "ends_on: 2027-07-30", "no quote says July 30, 2027"},
+		{"a day in the words that no page gives", dir, "another says October 7, 2027.", "another says October 8, 2027.", "no quote says October 8, 2027"},
+		{"an end nobody read about", dir, "      sources:\n        - {url: https://docs.example.test/cluster/overview, quote: Example Cluster is no longer open to new customers., checked: 2026-01-15}\n", "", "sources is required"},
+		{"the end of another service", dir, "Example Firewall ended on November 30, 2025", "Example Worker ended on November 30, 2025", "no quote says November 30, 2025 about Example Firewall"},
+		{"the name and the day in different quotes", dir, "- {url: https://docs.example.test/ended, quote: \"Example Firewall ended on November 30, 2025\", checked: 2026-01-15}",
+			"- {url: https://docs.example.test/ended, quote: \"Example Worker ended on November 30, 2025\", checked: 2026-01-15}\n        - {url: https://docs.example.test/ended, quote: \"Example Firewall inspects requests for your resources.\", checked: 2026-01-15}", "no quote says November 30, 2025 about Example Firewall"},
+		{"another service closed to new customers", dir, "quote: Example Cluster is no longer open", "quote: Example Worker is no longer open", "no quote names Example Cluster"},
+		{"words about an end that are no sentence", dir, "in the autumn of 2027.", "in the autumn of 2027", "full sentence"},
 		{"reviewed twice", fw, "id: example_firewall", "id: example_database", "is already reviewed in"},
 
 		{"no source", fw, "  sources:\n    - {url: https://docs.example.test/firewall/overview, quote: The firewall inspects requests for your resources., checked: 2026-01-15}\n", "", "sources is required"},
@@ -174,6 +187,12 @@ func TestLoadServices_RefusesMistakes(t *testing.T) {
 		{"named callers only, without the reason", db, "    because: The fast protocol needs a driver that has to be installed first.   # required here; shown to users\n", "", "because must be a full sentence"},
 		{"named callers only, in the list for everybody", db, "  - traffic: tcp ", "  - because: The protocol needs a driver that has to be installed first.\n    traffic: tcp ", "because belongs in accepts_from_named_callers"},
 		{"named callers only, for administration", db, "  - traffic: udp\n", "  - traffic: management_api\n", "this list is about application traffic"},
+		{"turned on by choice, without a port", worker, "    port: 443\n    when: any\n", "    when: any\n", "port 0 is not a port"},
+		{"turned on by choice, without the reason", worker, "    because: The worker takes HTTP/3 only when that is turned on, and the design does not say.   # shown to users\n", "", "because must be a full sentence"},
+		{"turned on by choice, for administration", worker, "  - traffic: udp\n", "  - traffic: management_api\n", "this list is about application traffic"},
+		{"turned on by choice, and taken anyway", worker, "  - traffic: udp\n", "  - traffic: data_api\n", "accepts already lists this for the same settings"},
+		{"only a lookup, but the caller opens it", worker, "    to: [example_server]\n    purpose: [request]\n    when: any\n    opened_by: service_side\n", "    to: [example_server]\n    purpose: [request]\n    when: any\n    opened_by: source\n", "only_a_lookup is about where a name"},
+		{"only a lookup, for logs", worker, "    to: [example_server]\n    purpose: [request]\n", "    to: [example_server]\n    purpose: [log_or_export]\n", "only_a_lookup is about where a name"},
 		{"a refusal of an unstated arrow without a sentence", db, "covers_unstated_because: Web calls are the only way a serverless database sends anything.", "covers_unstated_because: obvious", "covers_unstated_because must be a full sentence"},
 		{"a refusal without a fix", db, "    fix: Run the code on a server instead.                            # shown to users\n", "", "fix must be a full sentence"},
 
@@ -235,6 +254,40 @@ func TestLoadServices_RefusesMistakes(t *testing.T) {
 				t.Errorf("got %v\nwant %q", err, c.says)
 			}
 		})
+	}
+}
+
+// Code that runs only in jobs is customer code that no event starts by a general rule. Every other word is refused.
+func TestLoadServices_CustomerCodeInJobs(t *testing.T) {
+	load := func(answer string) (ServiceData, error) {
+		files := readmeExample(t)
+		files["example_function.yaml"] = &fstest.MapFile{Data: []byte(`
+id: example_function
+runs_customer_code:
+  answer: ` + answer + `
+  conditions: []
+  sources:
+    - {url: https://docs.example.test/function/overview, quote: Example Function runs the code you upload., checked: 2026-01-15}
+accepts: []
+administration_only: true
+`)}
+		return LoadServices(files)
+	}
+	for answer, onlyInJobs := range map[string]bool{"true": false, "jobs": true} {
+		data, err := load(answer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range data.Services {
+			if s.ID == "example_function" && (!s.Record.RunsCustomerCode.Yes || s.Record.RunsCustomerCode.OnlyInJobs != onlyInJobs) {
+				t.Errorf("%s: got %+v", answer, s.Record.RunsCustomerCode)
+			}
+		}
+	}
+	for _, answer := range []string{"sometimes", "yes", "", "null"} {
+		if _, err := load(answer); err == nil || !strings.Contains(err.Error(), "is required, with answer true, false or jobs") {
+			t.Errorf("%q: got %v", answer, err)
+		}
 	}
 }
 
@@ -381,5 +434,26 @@ func TestLoadServices_ReportsEveryProblem(t *testing.T) {
 	_, err := LoadServices(files)
 	if err == nil || !strings.Contains(err.Error(), `not "events"`) || !strings.Contains(err.Error(), "is not a port") {
 		t.Errorf("got %v", err)
+	}
+}
+
+// Looking for a part of each wording first is only a shortcut.
+func TestHasOpenWording(t *testing.T) {
+	for _, quote := range []string{"Services such as Amazon SQS.", "For example, a queue.", "It includes a queue.", "Including queues.", "Among other services.",
+		"A queue, among others.", "Queues and more.", "Queues and other targets.", "Queues and so on.", "Queues, etc.", "ETC and queues", "Targets, e.g. a queue."} {
+		if !hasOpenWording(quote) {
+			t.Errorf("%q is open wording", quote)
+		}
+	}
+	for _, folder := range []string{"aws/services", "azure/services"} {
+		data, err := LoadServices(os.DirFS(folder))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range data.Citations {
+			if got, want := hasOpenWording(c.Quote), openWording.MatchString(c.Quote); got != want {
+				t.Errorf("%q: got %v, want %v", c.Quote, got, want)
+			}
+		}
 	}
 }

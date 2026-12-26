@@ -1,0 +1,125 @@
+# Amazon Inspector: looks for weak software and open network paths in servers, container images and functions. The scan of
+# images and volumes is in the files of ECR and EBS.
+id: aws_service:inspector
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/inspector/latest/user/what-is-inspector.html
+      quote: Amazon Inspector is a vulnerability management service that automatically discovers workloads and continually scans them for software vulnerabilities and unintended network exposure.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - Only a list of software (an SBOM) can be sent for a check.
+    sources:
+      - url: https://docs.aws.amazon.com/inspector/v2/APIReference/API_scan_ScanSbom.html
+        quote: Scans a provided CycloneDX 1.5 SBOM and reports on any discovered vulnerabilities.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/inspector/latest/user/findings-managing-exporting-reports.html
+        quote: If you want to export a findings report programmatically after completing steps 1–3, use the CreateFindingsReport operation of the Amazon Inspector API.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: workload_scan
+    summary: Inspector scans servers and functions.
+    from:
+      - aws_instance
+      - {service: aws_lambda_function, when: any}
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    conditions_for:
+      - ends: [aws_instance]
+        conditions:
+          - The server must be managed by Systems Manager, or scanned through snapshots of its volumes.
+      - ends: [aws_lambda_function]
+        conditions:
+          - Functions encrypted with your own key are not scanned.
+    sources:
+      - url: https://docs.aws.amazon.com/inspector/latest/user/what-is-inspector.html
+        quote: Amazon Inspector discovers and scans Amazon EC2 instances, container images in Amazon ECR, and Lambda functions.
+        checked: 2026-12-25
+
+  - mechanism: findings_report
+    summary: Inspector writes reports to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Export a report, and let the service write to the bucket.
+      - The bucket and the KMS key must be in the same Region.
+    sources:
+      - url: https://docs.aws.amazon.com/inspector/latest/user/findings-managing-exporting-reports.html
+        quote: After Amazon Inspector encrypts your findings data, it stores your finding report in an Amazon S3 bucket that you specify.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: Inspector encrypts reports with a KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The key policy must allow Inspector to use the key.
+    sources:
+      - url: https://docs.aws.amazon.com/inspector/latest/user/findings-managing-exporting-reports.html
+        quote: When you export a findings report, Amazon Inspector encrypts your findings data with an AWS KMS key that you specify.
+        checked: 2026-12-25
+
+  - mechanism: findings_to_security_hub
+    summary: Inspector sends its findings to Security Hub.
+    to: [aws_service:security-hub]
+    purpose: [log_or_export, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn both services on.
+    sources:
+      - url: https://docs.aws.amazon.com/inspector/latest/user/securityhub-integration.html
+        quote: Amazon Inspector begins sending all of its findings to Security Hub CSPM using the AWS Security Finding Format (ASFF).
+        checked: 2026-12-25
+
+  - mechanism: finding_events
+    summary: Inspector sends an event for each new or changed finding.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-inspector2.html
+        quote: Amazon Inspector sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/inspector/latest/user/findings-managing-automating-responses.html
+        quote: Amazon Inspector emits events to the default event bus in the AWS Region where you are currently using Amazon Inspector.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about findings and scans to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about findings and scans.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-inspector2.html
+        quote: Amazon Inspector sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25

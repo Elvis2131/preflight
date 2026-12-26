@@ -336,7 +336,7 @@ const TYPE_WORDS: Record<NodeType, string> = {
   "queue/stream": "queue or stream",
   object_store: "object store",
   dns: "DNS service",
-  network_boundary: "network component",
+  network_boundary: "network part",
   identity: "identity service",
   external_dependency: "external service",
 };

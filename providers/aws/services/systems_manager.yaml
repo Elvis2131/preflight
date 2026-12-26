@@ -4,12 +4,15 @@
 id: aws_service:systems-manager
 
 runs_customer_code:
-  answer: true
+  answer: jobs
   conditions:
     - Only an Automation runbook with a script does this. Its role needs permission.
   sources:
     - url: https://docs.aws.amazon.com/systems-manager/latest/userguide/automation-action-executeScript.html
       quote: Runs the Python or PowerShell script provided using the specified runtime and handler.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/systems-manager/latest/userguide/running-automations-event-bridge.html
+      quote: You can start automations according to a schedule, or when a specific AWS system event occurs.
       checked: 2026-12-25
 
 accepts:

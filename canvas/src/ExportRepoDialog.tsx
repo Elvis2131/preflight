@@ -25,7 +25,11 @@ export function ExportRepoDialog({ sessionID, canvas, name, version, onClose }: 
   const [pushed, setPushed] = useState(false);
   const exportID = view?.id;
 
-  useEffect(() => { const el = dialog.current; if (!el) return; el.showModal(); return () => el.close(); }, []);
+  useEffect(() => {
+    const el = dialog.current!, before = document.activeElement;
+    el.showModal();
+    return () => { el.close(); (before as HTMLElement | null)?.focus({ preventScroll: true }); };
+  }, []);
 
   const begin = async (acknowledgeOmitted: boolean) => {
     setBusy(true); setError(null);
@@ -61,11 +65,11 @@ export function ExportRepoDialog({ sessionID, canvas, name, version, onClose }: 
 
   const next = view ? nextStep(view) : null;
   return (
-    <dialog ref={dialog} data-testid="export-dialog" aria-labelledby="export-heading" onCancel={(e) => { e.preventDefault(); onClose(); }} style={{ maxWidth: 640, width: "90vw", padding: 16 }}>
-      <h2 id="export-heading" style={{ fontSize: 16, margin: "0 0 6px" }}>Export as an infrastructure repository</h2>
-      <p style={{ fontSize: 12, margin: "0 0 8px" }}>
-        The code is exactly what Preflight applies to its local AWS, with only the provider settings changed for real AWS. Before it is handed over it is checked
-        under OpenTofu and Terraform and applied to a fresh local AWS. No credentials are written into it.
+    <dialog ref={dialog} data-testid="export-dialog" aria-labelledby="export-heading" className="template-confirmation export-dialog" onCancel={(e) => { e.preventDefault(); onClose(); }}>
+      <h2 id="export-heading">Export this design as code</h2>
+      <p>
+        You get a repository for OpenTofu or Terraform. Preflight first checks the code with both and builds it in a local AWS on
+        your machine. It holds no credentials.
       </p>
       {!view && (
         <button className="primary-action" data-testid="export-start" disabled={busy} onClick={() => void begin(false)}>{busy ? "Preparing…" : "Check and export"}</button>
@@ -124,7 +128,7 @@ export function ExportRepoDialog({ sessionID, canvas, name, version, onClose }: 
         </div>
       )}
       {error && <p role="alert" data-testid="export-error" className="toolbar-error">{error}</p>}
-      <div style={{ marginTop: 10 }}><button data-testid="export-close" onClick={onClose}>Close</button></div>
+      <div className="template-confirmation-actions"><button data-testid="export-close" onClick={onClose}>Close</button></div>
     </dialog>
   );
 }

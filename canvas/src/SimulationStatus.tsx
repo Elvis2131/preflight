@@ -1,7 +1,7 @@
 import type { AssessmentEnvelope, BaselineValidity, JourneyBaseline, SimulateResponse } from "./api";
 import { serverText } from "./designTest";
 import { Details } from "./Details";
-import { connectionLabel, groupDestinations, namesIn, plainWords, sentence, stopText, trafficLabel, type ResultLabel, type Tone } from "./simulationLabels";
+import { alreadyBlocked, connectionLabel, faultHeadline, groupDestinations, namesIn, plainNames, sentence, stopText, type ResultLabel, type Tone } from "./simulationLabels";
 
 interface Props {
   result: SimulateResponse;
@@ -17,13 +17,13 @@ interface Props {
 // from the server's own baseline answer; nothing here decides whether a journey flows.
 function baselineLine(j: JourneyBaseline, name: string, labelForNode: (id: string) => string): { text: string; tone: Tone } {
   switch (j.status) {
-    case "flows_before_and_after": return { text: `${name}: traffic flowed before the fault and still flows.`, tone: "ok" };
-    case "already_blocked": return { text: `${name}: never carried traffic, even before the fault. ${sentence(stopText(j.baseline_reason, j.baseline_blocked_at, false, labelForNode))}`, tone: "warn" };
-    case "broken_by_fault": return { text: `${name}: flowed before the fault, and the fault breaks it at ${labelForNode(j.after_fault_blocked_at ?? "")}.`, tone: "bad" };
-    case "degraded_by_fault": return { text: `${name}: flowed before the fault; now only its fallback path works${j.degraded_via ? ` (${namesIn(j.degraded_via, labelForNode)})` : ""}.`, tone: "warn" };
+    case "flows_before_and_after": return { text: `${name}: still gets through.`, tone: "ok" };
+    case "already_blocked": return { text: `${name}: did not get through even before the fault. ${sentence(stopText(j.baseline_reason, j.baseline_blocked_at, false, labelForNode))}`, tone: "warn" };
+    case "broken_by_fault": return { text: `${name}: broken by the fault, at ${labelForNode(j.after_fault_blocked_at ?? "")}.`, tone: "bad" };
+    case "degraded_by_fault": return { text: `${name}: now gets through only on its fallback path${j.degraded_via ? ` (${namesIn(j.degraded_via, labelForNode)})` : ""}.`, tone: "warn" };
     default: return {
       text: !j.baseline_reason && j.after_fault_reason
-        ? `${name}: flowed before the fault, but whether it still does could not be checked: ${stopText(j.after_fault_reason, j.after_fault_blocked_at, true, labelForNode)}`
+        ? `${name}: got through before the fault. Whether it still does could not be checked: ${stopText(j.after_fault_reason, j.after_fault_blocked_at, true, labelForNode)}`
         : `${name}: could not be checked before the fault. ${sentence(stopText(j.baseline_reason, j.baseline_blocked_at, true, labelForNode))}`,
       tone: "unknown",
     };
@@ -33,8 +33,8 @@ function baselineLine(j: JourneyBaseline, name: string, labelForNode: (id: strin
 // The same server answer when no fault was injected: there is no "before", only whether it flows.
 function noFaultLine(j: JourneyBaseline, name: string, labelForNode: (id: string) => string): { text: string; tone: Tone } {
   switch (j.status) {
-    case "flows_before_and_after": return { text: `${name}: traffic flows.`, tone: "ok" };
-    case "already_blocked": return { text: `${name}: traffic does not flow. ${sentence(stopText(j.baseline_reason, j.baseline_blocked_at, false, labelForNode))}`, tone: "warn" };
+    case "flows_before_and_after": return { text: `${name}: gets through.`, tone: "ok" };
+    case "already_blocked": return { text: `${name}: does not get through. ${sentence(stopText(j.baseline_reason, j.baseline_blocked_at, false, labelForNode))}`, tone: "warn" };
     default: return { text: `${name}: could not be checked. ${sentence(stopText(j.baseline_reason, j.baseline_blocked_at, true, labelForNode))}`, tone: "unknown" };
   }
 }
@@ -45,18 +45,18 @@ function shownBaselineReason(baseline: BaselineValidity | undefined): string | u
 }
 
 function baselineSummary(baseline: BaselineValidity | undefined, noFault: boolean): ResultLabel {
-  if (!baseline) return { text: "The server did not say whether traffic flows. See each traffic path's own result.", tone: "unknown" };
+  if (!baseline) return { text: "The server did not say whether traffic gets through. See each traffic path's own result.", tone: "unknown" };
   const { state, value } = baseline.summary;
   if (state === "not_assessable") {
     const reason = shownBaselineReason(baseline);
     const more = baseline.journeys.length > 0 ? ". Each traffic path is listed below." : reason ? `: ${reason}` : ".";
-    return { text: `${noFault ? "Whether traffic flows" : "Traffic flow before the fault"} was not fully checked${more}`, tone: "unknown" };
+    return { text: `${noFault ? "Traffic" : "Traffic before the fault"} was not fully checked${more}`, tone: "unknown" };
   }
   if (value === "all_declared_journeys_flow") {
-    return { text: `Every traffic path gets through${noFault ? "" : " before the fault"}.`, tone: "ok" };
+    return { text: noFault ? "Every traffic path gets through." : "Yes, on every traffic path.", tone: "ok" };
   }
   if (value === "some_declared_journeys_blocked") {
-    return { text: noFault ? "Some traffic paths do not get through." : "Some traffic paths never carried traffic, so a survival result would mean nothing for them.", tone: "warn" };
+    return { text: noFault ? "Some traffic paths do not get through." : "Some traffic paths did not get through even before the fault, so it cannot be judged for them.", tone: "warn" };
   }
   return { text: `Traffic result not recognised: ${String(value)}`, tone: "unknown" };
 }
@@ -68,7 +68,7 @@ export function CapacityNote({ capacity, noFault, labelForNode, onSetCapacity }:
     ? `${noFault ? "Application" : "Surviving application"} capacity: ${String(capacity.value)} requests/second.`
     : unknown !== null
       ? unknown.startsWith('"app_node_rps"') ? "Application capacity is not set. Add the requests per second it was tested to handle in Workload." : `Application capacity is not known: ${namesIn(unknown, labelForNode)}.`
-      : "Capacity could not be assessed. See Details for the reason."}
+      : "Capacity couldn't be checked. The reason is under Details."}
     {unknown !== null && <button onClick={onSetCapacity}>Set capacity</button>}
   </p>;
 }
@@ -78,16 +78,13 @@ export function SimulationStatus({ result, runKind, labelForNode, onSetCapacity,
   const noFault = runKind === "baseline";
   const baseline = result.baseline;
   const summary = baselineSummary(baseline, noFault);
-  const baselineBlocked = baseline?.summary.state === "assessed" && baseline.summary.value === "some_declared_journeys_blocked";
-  // The already-blocked journeys are listed with their reasons just above, so neither line repeats them.
+  const baselineBlocked = alreadyBlocked(result);
   const withheld = baselineBlocked && result.traffic?.state !== "assessed";
-  const traffic: ResultLabel = withheld
-    ? { text: "No survival verdict: the design was already broken before the fault", tone: "unknown" }
-    : trafficLabel(result.traffic);
+  const traffic = faultHeadline(result);
   const connections = connectionLabel(result.verdict);
   const baselineReason = shownBaselineReason(baseline);
-  const uncheckedAbove = result.traffic?.state === "not_assessable" && !!baseline?.journeys.some((j) => j.status === "not_assessable");
-  const trafficReason = uncheckedAbove ? "The traffic paths that could not be checked are listed above." : traffic.reason === baselineReason ? undefined : traffic.reason;
+  const uncheckedListed = result.traffic?.state === "not_assessable" && !!baseline?.journeys.some((j) => j.status === "not_assessable");
+  const trafficReason = uncheckedListed ? "The traffic paths that couldn't be checked are listed below." : traffic.reason === baselineReason ? undefined : traffic.reason;
   const connectionReason = withheld || connections.reason === traffic.reason || connections.reason === baselineReason ? undefined : connections.reason;
   const destinations = groupDestinations(result.journeys);
   const severed = [...new Set([...(result.severed_paths ?? []), ...destinations.lost])];
@@ -104,33 +101,35 @@ export function SimulationStatus({ result, runKind, labelForNode, onSetCapacity,
   const evidence = noFault
     ? { baseline: result.baseline, flow_detail: result.flow_detail, capacity: result.capacity }
     : { baseline: result.baseline, traffic: result.traffic, verdict: result.verdict, journeys: result.journeys, severed_paths: result.severed_paths, cascade: result.cascade, flow_detail: result.flow_detail, capacity: result.capacity };
-  return <section className="status-strip simulation-status" data-testid="simulation-status" aria-label="Simulation result">
+  const paths = !!baseline?.journeys.length && <ul className="simulation-paths">{baseline.journeys.map((j) => {
+    const line = (noFault ? noFaultLine : baselineLine)(j, journeyLabel(j.journey_id), labelForNode);
+    return <li key={j.journey_id} data-testid={`baseline-journey-${j.journey_id}`} data-status={j.status} data-tone={line.tone}>{line.text}</li>;
+  })}</ul>;
+  return <section className="simulation-status" data-testid="simulation-status" aria-label="Simulation result">
     {(baseline || noFault) && <div className="simulation-baseline" data-testid="baseline-summary" data-tone={summary.tone} data-state={baseline?.summary.state ?? "not_reported"}>
-      <div className="simulation-status-heading"><strong>{noFault ? "Does traffic flow?" : "Does traffic flow before the fault?"}</strong>{noFault && <span>With nothing broken</span>}</div>
-      <span>{plainWords(namesIn(summary.text, labelForNode))}</span>
-      {!!baseline?.journeys.length && <ul>{baseline.journeys.map((j) => {
-        const line = (noFault ? noFaultLine : baselineLine)(j, journeyLabel(j.journey_id), labelForNode);
-        return <li key={j.journey_id} data-testid={`baseline-journey-${j.journey_id}`} data-status={j.status} data-tone={line.tone}>{line.text}</li>;
-      })}</ul>}
+      <div className="simulation-status-heading"><strong>{noFault ? "Does traffic get through?" : "Did traffic get through before the fault?"}</strong>{noFault && <span>With nothing broken</span>}</div>
+      <span>{plainNames(summary.text, labelForNode)}</span>
+      {noFault && paths}
     </div>}
     {!noFault && <>
-      <div className="simulation-status-heading"><strong data-testid="traffic-result" data-tone={traffic.tone}>{traffic.text}</strong><span>Fault simulation</span></div>
+      <div className="simulation-status-heading"><span>With the fault</span><strong data-testid="traffic-result" data-tone={traffic.tone}>{traffic.text}</strong></div>
       {(broken.length > 0 || trafficReason) && <p className="simulation-reason">{broken.length > 0 && `The fault does break ${broken.join(", ")}. `}{trafficReason && serverText(trafficReason, labelForNode)}</p>}
+      {paths}
       <div className="simulation-impact" data-testid="connection-result" data-state={result.verdict.state}>
         <span>Connections only: {connections.text}{connectionReason ? ` ${serverText(connectionReason, labelForNode)}` : ""}</span>
         {destinations.connected.length > 0 && <span>Still connected: {names(destinations.connected)}</span>}
-        <span>Disconnected destinations: {known(severed, structureKnown && destinations.notChecked.length + notReported.length === 0)}</span>
-        <span>Failure cascade: {known(result.cascade, structureKnown)}</span>
+        <span>Cut off: {known(severed, structureKnown && destinations.notChecked.length + notReported.length === 0)}</span>
+        <span>Affected: {known(result.cascade, structureKnown)}</span>
       </div>
     </>}
     {(destinations.neverConnected.length > 0 || destinations.notChecked.length > 0 || notReported.length > 0) && <div className="simulation-impact" data-testid="unconfirmed-destinations">
-      {destinations.neverConnected.length > 0 && <span>Never connected in this design: {names(destinations.neverConnected)}</span>}
-      {destinations.notChecked.length > 0 && <span>Connection could not be checked: {names(destinations.notChecked)}</span>}
-      {notReported.length > 0 && <span>Connection state not reported: {names(notReported)}</span>}
+      {destinations.neverConnected.length > 0 && <span>No entry point leads to: {names(destinations.neverConnected)}</span>}
+      {destinations.notChecked.length > 0 && <span>Couldn't check: {names(destinations.notChecked)}</span>}
+      {notReported.length > 0 && <span>No answer from the server: {names(notReported)}</span>}
     </div>}
     <CapacityNote capacity={result.capacity} noFault={noFault} labelForNode={labelForNode} onSetCapacity={onSetCapacity} />
-    {!noFault && <p className="simulation-status-note">"Connections only" is about which services are still joined up. It says nothing about ports, security groups, network ACLs or routes. The traffic results cover those.</p>}
-    {animationStep && <span>Showing failure step {animationStep.index} of {animationStep.total}</span>}
+    {!noFault && <p className="simulation-status-note">"Connections only" says which services are still joined by arrows. It says nothing about ports, security groups, network ACLs or routes. The traffic answer covers those.</p>}
+    {animationStep && <span>Showing step {animationStep.index} of {animationStep.total}</span>}
     <Details value={evidence} />
   </section>;
 }

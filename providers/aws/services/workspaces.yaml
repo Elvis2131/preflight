@@ -1,0 +1,102 @@
+# Amazon WorkSpaces, Personal and Pools: a desktop in the cloud for each person. No surveys: the programs are your
+# own, so they can call anything that takes calls. FSx, Global Accelerator, Directory Service and IAM Identity Center
+# say in their own files how they connect with it.
+id: aws_workspaces_workspace
+
+runs_customer_code:
+  answer: true
+  conditions:
+    - The program runs only while the WorkSpace is on.
+    - The security groups and routes of the WorkSpace must let the call out. A call to AWS needs permission of its own.
+  sources:
+    - url: https://docs.aws.amazon.com/workspaces/latest/adminguide/amazon-workspaces.html
+      quote: you can bring your own licenses and applications or purchase them from the AWS Marketplace for Desktop Apps
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/workspaces/latest/adminguide/using-iam-roles-to-grant-permissions-to-applications-scripts-streaming-instances.html
+      quote: Applications and scripts that run on WorkSpaces Pool instances must include AWS credentials in their AWS API requests.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: tcp
+    conditions:
+      - Only for a Linux WorkSpace, over SSH. Its security group must let the caller in.
+    default_port:
+      number: 22
+      sources:
+        - url: https://docs.aws.amazon.com/workspaces/latest/adminguide/connect-to-linux-workspaces-with-ssh.html
+          quote: For Port Range, 22 is automatically specified when you choose SSH.
+          checked: 2026-12-25
+    sources:
+      - url: https://docs.aws.amazon.com/workspaces/latest/adminguide/connect-to-linux-workspaces-with-ssh.html
+        quote: If you or your users want to connect to your Linux WorkSpaces by using the command line, you can enable SSH connections.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions:
+      - AWS takes no new WorkSpaces Pools customers since 31 July 2026, and ends support for Pools on 31 December 2027. WorkSpaces Personal stays.
+    sources:
+      - url: https://docs.aws.amazon.com/workspaces/latest/api/API_CreateWorkspaces.html
+        quote: This operation is asynchronous and returns before the WorkSpaces are created.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/workspaces/latest/adminguide/wsp-pools-end-of-support.html
+        quote: we decided to end support for Amazon WorkSpaces Pools, effective December 31, 2027. Amazon WorkSpaces Pools will no longer accept new customers beginning July 31, 2026.
+        checked: 2026-12-25
+
+accepts_from_named_callers:
+  - traffic: https
+    because: Only the WorkSpaces client or the browser of a user can open the desktop.
+    conditions: []
+    default_port:
+      number: 443
+      sources:
+        - url: https://docs.aws.amazon.com/workspaces/latest/adminguide/workspaces-port-requirements.html
+          quote: Port 443 (UDP and TCP) This port is used for client application updates, registration, and authentication.
+          checked: 2026-12-25
+    sources:
+      - url: https://docs.aws.amazon.com/workspaces/latest/adminguide/workspaces-port-requirements.html
+        quote: Port 443 (UDP and TCP) This port is used for client application updates, registration, and authentication.
+        checked: 2026-12-25
+  - traffic: udp
+    because: Only the WorkSpaces client of a user can open the desktop.
+    conditions:
+      - Older PCoIP WorkSpaces use port 4172. AWS ends support for those on 31 October 2027.
+    default_port:
+      number: 4195
+      sources:
+        - url: https://docs.aws.amazon.com/workspaces/latest/adminguide/workspaces-port-requirements.html
+          quote: Port 4195 (UDP and TCP) This port is used for streaming the WorkSpace desktop and health checks for DCV WorkSpaces.
+          checked: 2026-12-25
+    sources:
+      - url: https://docs.aws.amazon.com/workspaces/latest/adminguide/workspaces-port-requirements.html
+        quote: WorkSpaces client applications first try to stream over UDP (QUIC) for the best performance.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/workspaces/latest/adminguide/workspaces-pcoip-end-of-support.html
+        quote: we decided to end support for PCoIP-based WorkSpaces Personal, effective October 31, 2027
+        checked: 2026-12-25
+
+connections:
+  - mechanism: desktop_opened
+    summary: WorkSpaces sends an event when somebody opens a desktop.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-workspaces.html
+        quote: WorkSpaces sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/workspaces/latest/adminguide/cloudwatch-events.html
+        quote: WorkSpaces client applications send WorkSpaces Access events when a user successfully logs in to a WorkSpace.
+        checked: 2026-12-25
+
+  - mechanism: service_metrics
+    summary: WorkSpaces sends metrics to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/workspaces/latest/adminguide/cloudwatch-metrics.html
+        quote: WorkSpaces and Amazon CloudWatch are integrated, so you can gather and analyze performance metrics.
+        checked: 2026-12-25

@@ -236,18 +236,20 @@ func TestNamesInAVPC(t *testing.T) {
 		}
 	}
 	for _, c := range []struct {
-		name     string
-		sizing   map[string]string
-		endpoint bool
-		want     map[string]any
+		name             string
+		sizing, settings map[string]string
+		endpoint         bool
+		want             map[string]any
 	}{
-		{"nothing stated and nothing to use it", nil, false, nil},
-		{"nothing stated", nil, true, both(core.NameLookupNotStated, core.NameLookupNotStated)},
-		{"both on", map[string]string{"enable_dns_support": "true", "enable_dns_hostnames": "true"}, true, nil},
-		{"one off", map[string]string{"enable_dns_support": "false", "enable_dns_hostnames": "true"}, false, both(core.NameLookupOff, "")},
-		{"something else", map[string]string{"enable_dns_support": "true", "enable_dns_hostnames": "maybe"}, true, both("", core.NameLookupUnread)},
+		{"nothing stated and nothing to use it", nil, nil, false, nil},
+		{"nothing stated", nil, nil, true, both(core.NameLookupNotStated, core.NameLookupNotStated)},
+		{"both on", map[string]string{"enable_dns_support": "true", "enable_dns_hostnames": "true"}, nil, true, nil},
+		{"one off", map[string]string{"enable_dns_support": "false", "enable_dns_hostnames": "true"}, nil, false, both(core.NameLookupOff, "")},
+		{"something else", map[string]string{"enable_dns_support": "true", "enable_dns_hostnames": "maybe"}, nil, true, both("", core.NameLookupUnread)},
+		{"the same in two places", map[string]string{"enable_dns_support": "false"}, map[string]string{"enable_dns_support": "False"}, false, both(core.NameLookupOff, "")},
+		{"on and off", map[string]string{"enable_dns_support": "false"}, map[string]string{"enable_dns_support": "true"}, false, both(core.NameLookupContradicted, "")},
 	} {
-		doc := core.CanvasDocument{Nodes: []core.CanvasNode{{ID: "vpc", Type: core.NodeTypeNetworkBoundary, Label: "vpc", ServiceID: "aws_vpc", Sizing: c.sizing}}}
+		doc := core.CanvasDocument{Nodes: []core.CanvasNode{{ID: "vpc", Type: core.NodeTypeNetworkBoundary, Label: "vpc", ServiceID: "aws_vpc", Sizing: c.sizing, ServiceSettings: c.settings}}}
 		if c.endpoint {
 			doc.Nodes = append(doc.Nodes, core.CanvasNode{ID: "e", Type: core.NodeTypeNetworkBoundary, Label: "e", ServiceID: "aws_vpc_endpoint"})
 		}

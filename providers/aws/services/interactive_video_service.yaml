@@ -1,0 +1,124 @@
+# Amazon Interactive Video Service (IVS): live video with a chat next to it. No surveys: nobody read every page of it.
+id: aws_service:interactive-video-service
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/ivs/latest/LowLatencyUserGuide/streaming-config.html
+      quote: Amazon IVS handles video processing (ingesting and transcoding), delivery, and playback to viewers
+      checked: 2026-12-25
+
+accepts:
+  - traffic: tcp
+    conditions:
+      - The sender needs the stream key. Video arrives over RTMPS on port 443, RTMP on 1935 or SRT on 9000.
+      - Plain RTMP must be allowed on the channel.
+    default_port:
+      number: 443
+      sources:
+        - url: https://docs.aws.amazon.com/ivs/latest/LowLatencyUserGuide/streaming-config.html
+          quote: Your video encoder must connect to Amazon IVS ingest over the RTMPS protocol associated with outbound port 443/TCP.
+          checked: 2026-12-25
+    sources:
+      - url: https://docs.aws.amazon.com/ivs/latest/LowLatencyUserGuide/getting-started-set-up-streaming.html
+        quote: You can use any streaming encoder that supports the RTMP, RTMPS, or SRT protocols.
+        checked: 2026-12-25
+  - traffic: data_api
+    conditions:
+      - The caller, usually your own backend, needs permission for the channel or the chat room.
+    sources:
+      - url: https://docs.aws.amazon.com/ivs/latest/LowLatencyAPIReference/API_PutMetadata.html
+        quote: Inserts metadata into the active stream of the specified channel.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/ivs/latest/ChatAPIReference/API_SendEvent.html
+        quote: Use this within your application’s business logic to send events to clients of a room
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/ivs/latest/LowLatencyAPIReference/API_CreateChannel.html
+        quote: Creates a new channel and an associated stream key to start streaming.
+        checked: 2026-12-25
+
+accepts_from_named_callers:
+  - traffic: udp
+    because: Only a browser or an application with the broadcast SDK of IVS sends video over WebRTC.
+    conditions:
+      - The network of the sender must allow UDP ports 32768 to 61000.
+    sources:
+      - url: https://docs.aws.amazon.com/ivs/latest/LowLatencyUserGuide/low-latency-network-requirements.html
+        quote: IVS low-latency streaming relies on RTMP(S), SRT, and WebRTC protocols for the transmission of media and data.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: stream_recording
+    summary: IVS records a live stream in a bucket.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on recording for the channel.
+    sources:
+      - url: https://docs.aws.amazon.com/ivs/latest/LowLatencyUserGuide/record-to-s3.html
+        quote: When recording starts, video segments and metadata files are written to the S3 bucket that is configured for the channel.
+        checked: 2026-12-25
+
+  - mechanism: chat_record
+    summary: IVS keeps a record of the chat in a bucket, a log or a stream.
+    to:
+      - aws_s3_bucket
+      - "aws_service:cloudwatch"
+      - aws_kinesis_firehose_delivery_stream
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Give the chat room a logging configuration.
+    sources:
+      - url: https://docs.aws.amazon.com/ivs/latest/ChatUserGuide/chat-logging.html
+        quote: 'The Chat Logging feature allows you to record all messages in a room to any of three standard locations: an Amazon S3 bucket, Amazon CloudWatch Logs, or Amazon Kinesis Data Firehose.'
+        checked: 2026-12-25
+
+  - mechanism: message_review
+    summary: IVS Chat asks a function whether a message may be shown.
+    to: [{service: aws_lambda_function, when: any}]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Name the function as the review handler of the room. It must be in the same account and Region, and let IVS Chat call it.
+    sources:
+      - url: https://docs.aws.amazon.com/ivs/latest/ChatUserGuide/chat-message-review-handler.html
+        quote: When a client sends a message, Amazon IVS Chat invokes the lambda function
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/ivs/latest/ChatUserGuide/chat-message-review-handler.html
+        quote: Content of the message returned from the Lambda function. It could be edited or original depending on the business logic.
+        checked: 2026-12-25
+
+  - mechanism: stream_events
+    summary: IVS sends an event when a stream or a recording starts or ends.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-ivs.html
+        quote: Amazon IVS sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/ivs/latest/LowLatencyUserGuide/eventbridge.html
+        quote: Amazon IVS sends change events about the status of your streams to Amazon EventBridge.
+        checked: 2026-12-25
+
+  - mechanism: service_metrics
+    summary: IVS sends metrics about streams to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/ivs/latest/LowLatencyUserGuide/stream-health.html
+        quote: CloudWatch collects and processes raw data from Amazon IVS into readable, near real-time metrics.
+        checked: 2026-12-25

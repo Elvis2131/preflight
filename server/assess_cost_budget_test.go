@@ -5,11 +5,14 @@ package server_test
 // finding when hard and exceeded, and a trade-off (never a finding) when preference.
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"preflight/core"
 	"preflight/pricing"
 	"preflight/server"
 )
@@ -210,5 +213,137 @@ func TestAssess_CostDeltaAcrossVersions(t *testing.T) {
 	}
 	if !foundIncrease {
 		t.Error("expected the RDS component to show a cost increase (aws-broken is Single-AZ, aws is Multi-AZ)")
+	}
+}
+
+// The network around a design costs nothing by itself, and AWS says so. It must not keep a budget from being met; one
+// part without a price must.
+func TestAssessCanvas_PartsAWSDoesNotChargeForDoNotLeaveTheBudgetOpen(t *testing.T) {
+	store, err := server.OpenStore(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	pricingStore, err := pricing.OpenStore(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pricingStore.Close()
+	if err := errors.Join(pricingStore.PutSnapshot(expensiveActiveSnapshot()), pricingStore.SetActive("expensive-snap")); err != nil {
+		t.Fatal(err)
+	}
+	store.AttachPricingStore(pricingStore)
+
+	node := func(id, service string, typ core.NodeType, sizing map[string]string) core.CanvasNode {
+		return core.CanvasNode{ID: id, Label: id, Type: typ, ServiceID: service, Sizing: sizing}
+	}
+	doc := core.CanvasDocument{
+		Nodes: []core.CanvasNode{
+			node("vpc", "aws_vpc", core.NodeTypeNetworkBoundary, nil),
+			node("a", "aws_subnet", core.NodeTypeNetworkBoundary, nil),
+			node("b", "aws_subnet", core.NodeTypeNetworkBoundary, nil),
+			node("routes", "aws_route_table", core.NodeTypeNetworkBoundary, nil),
+			node("firewall", "aws_security_group", core.NodeTypeNetworkBoundary, nil),
+			node("rules", "aws_network_acl", core.NodeTypeNetworkBoundary, nil),
+			node("internet", "aws_internet_gateway", core.NodeTypeNetworkBoundary, nil),
+			node("role", "aws_iam_role", core.NodeTypeIdentity, nil),
+			node("lb", "aws_lb", core.NodeTypeLoadBalancer, map[string]string{"load_balancer_type": "application"}),
+			node("db", "aws_db_instance", core.NodeTypeManagedDatabase, map[string]string{"instance_class": "db.r6g.xlarge"}),
+		},
+		Edges: []core.CanvasEdge{
+			{From: "a", To: "vpc", Type: core.EdgeTypeContainedIn}, {From: "b", To: "vpc", Type: core.EdgeTypeContainedIn},
+			{From: "lb", To: "a", Type: core.EdgeTypeContainedIn}, {From: "lb", To: "b", Type: core.EdgeTypeContainedIn},
+			{From: "lb", To: "db", Type: core.EdgeTypeRoutesTo},
+		},
+	}
+	doc.Nodes[1].AvailabilityZone, doc.Nodes[2].AvailabilityZone = "eu-west-1a", "eu-west-1b"
+	doc.Nodes[9].Capability = map[string]string{"multi_az": "true", "engine": "postgres"}
+	budget := func(session string, doc core.CanvasDocument) (core.Finding, *core.CostReport) {
+		t.Helper()
+		resp, err := server.AssessCanvas(store, server.AssessCanvasRequest{SessionID: session, Canvas: doc, WorkloadPath: writeWorkloadWithBudget(t, "hard", "5000")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range resp.Findings {
+			if f.ID == "finding.cost.budget-compliance" {
+				return f, resp.Cost
+			}
+		}
+		t.Fatal("no budget finding")
+		return core.Finding{}, nil
+	}
+
+	f, cost := budget("free-parts", doc)
+	if cost.UnpricedCount != 0 || f.Outcome.Value != "satisfied" {
+		t.Errorf("%d parts without a price, budget %+v, want none and met\n%+v", cost.UnpricedCount, f.Outcome, cost.Components)
+	}
+	doc.Nodes = append(doc.Nodes, node("nat", "aws_nat_gateway", core.NodeTypeNetworkBoundary, nil))
+	doc.Edges = append(doc.Edges, core.CanvasEdge{From: "nat", To: "a", Type: core.EdgeTypeContainedIn})
+	if f, cost = budget("with-nat", doc); cost.UnpricedCount != 1 || f.Outcome.State != core.AssessmentStateNotAssessable {
+		t.Errorf("with a NAT gateway nobody could price: %d parts without a price, budget %+v, want 1 and not assessable", cost.UnpricedCount, f.Outcome)
+	}
+}
+
+// Terraform holds more than the engine reads. Whatever is left out has a cost nobody looked at, so the budget stays open,
+// and the cost lists it. A load balancer's own settings are no part with a price.
+func TestAssess_ABudgetIsNotMetByADesignThatWasOnlyPartlyRead(t *testing.T) {
+	store := memoryStore(t)
+	pricingStore, err := pricing.OpenStore(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pricingStore.Close()
+	if err := errors.Join(pricingStore.PutSnapshot(expensiveActiveSnapshot()), pricingStore.SetActive("expensive-snap")); err != nil {
+		t.Fatal(err)
+	}
+	store.AttachPricingStore(pricingStore)
+	const src = `
+resource "aws_vpc" "v" { cidr_block = "10.0.0.0/16" }
+resource "aws_lb" "l" { load_balancer_type = "application" }
+resource "aws_db_instance" "d" {
+  instance_class = "db.r6g.xlarge"
+  engine         = "postgres"
+  multi_az       = true
+}
+`
+	for name, c := range map[string]struct{ extra, open string }{
+		"all read":                          {"", ""},
+		"a target group and a listener":     {`resource "aws_lb_target_group" "t" {}` + "\n" + `resource "aws_lb_listener" "l" {}`, ""},
+		"data about something else":         {`data "aws_ami" "a" {}`, ""},
+		"a file system":                     {`resource "aws_efs_file_system" "f" {}`, "aws_efs_file_system.f"},
+		"a module":                          {`module "app" { source = "./app" }`, "module.app"},
+		"nodes of a cluster kept elsewhere": {`resource "aws_eks_node_group" "n" { cluster_name = "main" }`, "aws_eks_node_group.n"},
+		"a transit gateway attachment":      {`resource "aws_ec2_transit_gateway_vpc_attachment" "t" { vpc_id = aws_vpc.v.id }`, "aws_ec2_transit_gateway_vpc_attachment.t"},
+		"an egress-only gateway, free":      {`resource "aws_egress_only_internet_gateway" "e" { vpc_id = aws_vpc.v.id }`, ""},
+		"copies of a load balancer":         {`resource "aws_lb" "many" {` + "\n" + `count = 10` + "\n" + `load_balancer_type = "application"` + "\n}", "aws_lb.many"},
+		"one per name":                      {`resource "aws_lb" "many" {` + "\n" + `for_each = var.names` + "\n" + `load_balancer_type = "application"` + "\n}", "aws_lb.many"},
+		"one with a setting made by a loop": {`resource "aws_lb" "one" {` + "\n" + `load_balancer_type = "application"` + "\n" + `dynamic "access_logs" {` + "\n" + `for_each = var.logs` + "\n" + `content { bucket = access_logs.value }` + "\n}\n}", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "main.tf"), []byte(src+c.extra), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			resp, err := server.Assess(store, server.AssessRequest{SessionID: t.Name(), BundleDir: dir, WorkloadPath: writeWorkloadWithBudget(t, "hard", "5000")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var open []string
+			for _, p := range resp.Cost.Components {
+				if p.Decision == core.CostUnknown {
+					open = append(open, p.NodeID)
+				}
+			}
+			var budget core.Finding
+			for _, f := range resp.Findings {
+				if f.ID == "finding.cost.budget-compliance" {
+					budget = f
+				}
+			}
+			met := budget.Outcome.Value == "satisfied"
+			if strings.Join(open, " ") != c.open || resp.Cost.UnpricedCount != len(open) || met != (c.open == "") {
+				t.Errorf("without a price: %v (%d), budget met: %v; want %q", open, resp.Cost.UnpricedCount, met, c.open)
+			}
+		})
 	}
 }

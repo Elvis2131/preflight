@@ -363,7 +363,7 @@ func TestTimeline_NothingHappenedYet_IsIdleAndAllWaiting_AndIsDeterministic(t *t
 			t.Errorf("empty step %+v", st)
 		}
 	}
-	labels := []string{"Checking your design", "Preparing infrastructure", "Starting local AWS", "Creating resources", "Building your app", "Connecting app to infrastructure", "Analysing code and infrastructure", "Ready to test"}
+	labels := []string{"Checking your design", "Preparing infrastructure", "Starting local AWS", "Creating resources", "Building your app", "Connecting app to infrastructure", "Analyzing code and infrastructure", "Ready to test"}
 	for i, l := range labels {
 		if tl.Steps[i].Label != l {
 			t.Errorf("step %d label = %q, want %q", i, tl.Steps[i].Label, l)

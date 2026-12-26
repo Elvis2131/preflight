@@ -170,6 +170,9 @@
         },
         "RegionSource": {
           "type": "string"
+        },
+        "SourceURL": {
+          "type": "string"
         }
       },
       "additionalProperties": false,
@@ -2090,5 +2093,5 @@
     "provenance"
   ],
   "x-changelog": "contracts/CHANGELOG.md",
-  "x-schema-version": "1.14.0"
+  "x-schema-version": "1.15.0"
 }

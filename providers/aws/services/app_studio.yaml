@@ -1,0 +1,121 @@
+# AWS App Studio builds business apps from a description. Its apps call other services through connectors an
+# administrator sets up. It has no survey: a connector can also be made for other AWS services and for any web API.
+id: aws_service:app-studio
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/appstudio/latest/userguide/welcome.html
+      quote: With App Studio, you can quickly build applications that are secure and fully managed by AWS, without the need for operational expertise.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/appstudio/latest/userguide/infrastructure-security.html
+        quote: You use AWS published API calls to access App Studio through the network.
+        checked: 2026-12-25
+
+accepts_from_named_callers:
+  - traffic: https
+    because: People open an App Studio app in a browser, after an administrator shares it with them.
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/appstudio/latest/userguide/supported-browsers.html
+        quote: For end users accessing published applications, App Studio highly recommends using Google Chrome or Mozilla Firefox.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/appstudio/latest/userguide/applications-publish.html
+        quote: When you publish an application, it is not available for users until it is shared.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: connector_call
+    summary: An App Studio app writes to the service, or calls it, through a connector.
+    to:
+      - aws_dynamodb_table
+      - {service: aws_lambda_function, when: any}
+      - {service: aws_rds_cluster, when: any}
+      - aws_redshift_cluster
+      - aws_s3_bucket
+      - aws_service:bedrock
+      - aws_service:simple-email-service
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - An administrator creates the connector, with a role that may use the service.
+    conditions_for:
+      - ends: [aws_rds_cluster]
+        conditions:
+          - Turn on the RDS Data API for the cluster.
+    sources:
+      - url: https://docs.aws.amazon.com/appstudio/latest/userguide/connectors-dynamodb.html
+        quote: 'To connect App Studio with DynamoDB to enable builders to access and use DynamoDB resources in applications, you must perform the following steps:'
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/appstudio/latest/userguide/connectors-lambda.html
+        quote: 'To connect App Studio with Lambda to enable builders to access and use Lambda resources in applications, you must perform the following steps:'
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/appstudio/latest/userguide/connectors-aurora.html
+        quote: 'To connect App Studio with Aurora to enable builders to access and use Aurora resources in applications, you must perform the following steps:'
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/appstudio/latest/userguide/connectors-aurora.html
+        quote: In Connectivity, select Enable the RDS Data API.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/appstudio/latest/userguide/connectors-redshift.html
+        quote: 'To connect App Studio with Amazon Redshift to enable builders to access and use Amazon Redshift resources in applications, you must perform the following steps:'
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/appstudio/latest/userguide/connectors-s3.html
+        quote: 'To connect App Studio with Amazon S3 to enable builders to access and use Amazon S3 resources in applications, perform the following steps:'
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/appstudio/latest/userguide/connectors-bedrock.html
+        quote: 'To connect App Studio with Amazon Bedrock so builders can access and use Amazon Bedrock in applications, you must perform the following steps:'
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/appstudio/latest/userguide/connectors-ses.html
+        quote: 'To connect App Studio with Amazon SES to enable builders to use it to send email notifications from their apps, you must perform the following steps:'
+        checked: 2026-12-25
+
+  - mechanism: connector_read
+    summary: An App Studio app reads data from the service through a connector.
+    from:
+      - aws_dynamodb_table
+      - {service: aws_rds_cluster, when: any}
+      - aws_redshift_cluster
+      - aws_s3_bucket
+    purpose: [request]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - An administrator creates the connector, with a role that may use the service.
+    conditions_for:
+      - ends: [aws_rds_cluster]
+        conditions:
+          - Turn on the RDS Data API for the cluster.
+    sources:
+      - url: https://docs.aws.amazon.com/appstudio/latest/userguide/connectors-dynamodb.html
+        quote: 'To connect App Studio with DynamoDB to enable builders to access and use DynamoDB resources in applications, you must perform the following steps:'
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/appstudio/latest/userguide/connectors-aurora.html
+        quote: 'To connect App Studio with Aurora to enable builders to access and use Aurora resources in applications, you must perform the following steps:'
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/appstudio/latest/userguide/connectors-aurora.html
+        quote: In Connectivity, select Enable the RDS Data API.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/appstudio/latest/userguide/connectors-redshift.html
+        quote: 'To connect App Studio with Amazon Redshift to enable builders to access and use Amazon Redshift resources in applications, you must perform the following steps:'
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/appstudio/latest/userguide/connectors-s3.html
+        quote: 'To connect App Studio with Amazon S3 to enable builders to access and use Amazon S3 resources in applications, perform the following steps:'
+        checked: 2026-12-25
+
+  - mechanism: app_log
+    summary: App Studio writes the logs of a published app to CloudWatch Logs.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/appstudio/latest/userguide/troubleshooting-cloudwatch.html
+        quote: Use the following procedure to access logs from your App Studio apps in CloudWatch Logs.
+        checked: 2026-12-25

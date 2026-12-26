@@ -12,6 +12,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"preflight/pricing"
 	"preflight/providers"
 )
 
@@ -39,6 +40,9 @@ func (r report) downgrade(root, day string) ([]string, error) {
 	for _, f := range r.gone {
 		cloud, name, _ := strings.Cut(f.File, "/")
 		path := filepath.Join(root, "providers", cloud, "services", name)
+		if f.File == pricingFacts {
+			path = filepath.Join(root, filepath.FromSlash(pricingFacts))
+		}
 		if before[path] == nil {
 			content, err := os.ReadFile(path)
 			if err != nil {
@@ -56,7 +60,9 @@ func (r report) downgrade(root, day string) ([]string, error) {
 	files := slices.Sorted(maps.Keys(after))
 	folders := map[string]bool{}
 	for _, path := range files {
-		folders[filepath.Dir(path)] = true
+		if path != filepath.Join(root, filepath.FromSlash(pricingFacts)) {
+			folders[filepath.Dir(path)] = true
+		}
 	}
 	write := func(contents map[string][]byte) (err error) {
 		for _, path := range files {
@@ -65,6 +71,9 @@ func (r report) downgrade(root, day string) ([]string, error) {
 		return err
 	}
 	err := write(after)
+	if facts, ok := after[filepath.Join(root, filepath.FromSlash(pricingFacts))]; ok && err == nil {
+		_, err = pricing.ParseNoCharge(facts)
+	}
 	for folder := range folders {
 		if err == nil {
 			_, err = providers.LoadServices(os.DirFS(folder))

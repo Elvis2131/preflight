@@ -27,9 +27,22 @@ check("search finds EC2 under Compute", await library.locator('[data-group="comp
 check("EC2 uses its own official service icon", (await library.locator('[data-service="aws_instance"] img').getAttribute("src")).endsWith("Arch_Amazon-EC2_48.svg"));
 await search.fill("Bedrock");
 check("search opens supporting categories to reveal matching services", await library.locator('[data-service="aws_service:bedrock"]').isVisible());
+await search.fill("DevOps Agent");
+check("a renamed service is found under its old name", (await library.locator('[data-service="aws_service:devops-agent"]').innerText()).includes("AWS Ops Agent"));
+await search.fill("App Mesh");
+const mesh = library.locator('[data-service="aws_appmesh_mesh"]');
+const meshNote = mesh.locator("xpath=following-sibling::*[1]");
+check("a service that AWS has ended is still found, and says so with the page", await mesh.isVisible() && (await meshNote.innerText()).startsWith("AWS ended this service on September 30, 2026.")
+  && (await meshNote.locator("a").getAttribute("href")).startsWith("https://docs.aws.amazon.com/"));
+check("a screen reader hears it with the service", await mesh.evaluate((el) => document.getElementById(el.getAttribute("aria-describedby"))?.textContent) === "AWS ended this service on September 30, 2026.");
 await search.fill("no-such-aws-service");
-check("search explains an empty result", await page.getByText("No matching components or AWS services.").isVisible());
+check("search explains an empty result", await page.getByText("No service matches.").isVisible());
 await search.fill("");
+
+check("what AWS has ended stands after the services that go on", await library.locator('[data-ended="true"]').evaluateAll((notes) => notes.length >= 6 && notes.every((n) => {
+  const after = [...n.parentElement.children].slice([...n.parentElement.children].indexOf(n) + 1).filter((el) => el.hasAttribute("data-service"));
+  return after.every((el) => el.nextElementSibling?.getAttribute("data-ended") === "true");
+})));
 
 const drop = async (nodeType, serviceID, offset) => {
   await page.locator(".canvas-stage").evaluate((stage, { nodeType, serviceID, offset }) => {
@@ -47,18 +60,25 @@ await page.locator('.react-flow__node-golden').first().waitFor();
 check("new AWS services can be placed on the canvas", await page.locator(".react-flow__node-golden").count() === 1);
 check("the service icon is carried onto the canvas", (await page.locator('.react-flow__node-golden img').first().getAttribute("src")).endsWith("Arch_Amazon-EC2_48.svg"));
 await page.locator('.react-flow__node-golden').first().dispatchEvent("click");
-const limits = page.getByText("Available for architecture design.", { exact: false });
+const limits = page.getByText("Preflight does not know yet how this service behaves when something fails.", { exact: false });
 check("EC2 traffic is checked, so it is not said to have no checks of its own", await limits.count() === 0);
 await drop("external_dependency", "aws_service:bedrock", 360);
 await page.locator('.react-flow__node-golden').nth(1).dispatchEvent("click");
 check("a service with no backend model explains its assessment limits", await limits.isVisible());
+await drop("external_dependency", "aws_service:workmail", 540);
+const mail = page.locator('.react-flow__node-golden').nth(2);
+check("a placed service says that AWS ends it", (await mail.getByTestId("service-availability").innerText()).startsWith("AWS ends this service on March 31, 2027."));
+await mail.dispatchEvent("click");
+const mailNote = page.getByTestId("service-availability-note");
+check("its settings say the rest, with the pages", (await mailNote.innerText()).includes("AWS ends this service on March 31, 2027. It takes no new customers.") && await mailNote.locator("a").first().isVisible());
+await page.screenshot({ path: "/tmp/preflight-ended-service.png" });
 await tool(page, "canvas-json-toggle");
 const document = JSON.parse(await page.locator("pre").innerText());
 check("real provider identities are preserved", document.nodes.some((n) => n.service_id === "aws_instance"));
 check("a service Preflight only names still says which service it is", document.nodes.some((n) => n.label === "Amazon Bedrock" && n.type === "external_dependency" && n.service_id === "aws_service:bedrock"));
 await tool(page, "canvas-json-toggle");
 
-check("connection type is chosen after drawing, without a global preset", await page.getByTestId("connection-type").count() === 0 && (await page.locator("#connection-guide").innerText()).includes("then choose a connection type"));
+check("connection type is chosen after drawing, without a global preset", await page.getByTestId("connection-type").count() === 0 && (await page.locator("#connection-guide").innerText()).includes("Drag from a dot on one service to another to draw an arrow."));
 const toolbar = page.getByRole("toolbar", { name: "Architecture tools" });
 check("the expanded Infrastructure view is removed", await page.getByTestId("infrastructure-toggle").count() === 0);
 if (await toolbar.getByRole("button", { name: "Workload", exact: true }).getAttribute("aria-pressed") === "false") await toolbar.getByRole("button", { name: "Workload", exact: true }).click();

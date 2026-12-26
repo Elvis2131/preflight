@@ -1,7 +1,7 @@
 {
   "schema_version": "1.5.0",
   "version_number": 1,
-  "version_hash": "sha256:f1c1e085eceb63d87315bad5900a6d018867abd3701a20317ea3b67f9e11fbc0",
+  "version_hash": "sha256:09bba21b29c9490f69912ef42a98766d7fc49d48a3f53f69924652837d2bbb63",
   "nodes": [
     {
       "id": "aws_vpc.main",
@@ -9,6 +9,24 @@
       "resolution": "known",
       "service": {
         "id": "aws_vpc",
+        "settings": [
+          {
+            "key": "enable_dns_hostnames",
+            "value": "true",
+            "provenance": {
+              "kind": "stated",
+              "source": "canvas"
+            }
+          },
+          {
+            "key": "enable_dns_support",
+            "value": "true",
+            "provenance": {
+              "kind": "stated",
+              "source": "canvas"
+            }
+          }
+        ],
         "provenance": {
           "kind": "stated",
           "source": "canvas"

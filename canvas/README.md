@@ -115,8 +115,9 @@ what's kept.
 
 ## Not there
 
-- **No persistence.** Refreshing the page loses the canvas. **View JSON** shows the
-  document, and the server keeps the versions of a session.
+- **No storage of its own.** Refreshing the page loses the canvas, and the page asks first. **More** has **Save design**
+  (a file with the design and the workload) and **Open a saved design**, which also reads files of earlier versions. The
+  server keeps the versions of a session. Clearing, deleting and replacing a design can be undone until the next edit.
 
 ## Backend wiring (PC-86)
 
@@ -208,7 +209,7 @@ Draw, using the declared internet origin without adding a resource to the backen
 The following traffic checks use the declared per-hop ports and stop at the current
 backend's modelling limits.
 Existing single-hop checks remain individually selectable.
-**Ports along this journey** in Workload preserves the template's per-hop ports and
+**Steps and ports** in Workload preserves the template's per-hop ports and
 lets you edit them, with a blank field using the journey's declared default port.
 
 **Check one path.** In Test, *Check one path* lets you pick where traffic starts (a service, or Internet
@@ -229,11 +230,11 @@ Internet can start a flow only through a DNS record or load balancer nothing els
 the path is a name lookup, not a hop, so it takes no port and no security group. A hop the
 provider delivers itself, or a call to a service's own API, needs no port either, and the panel says why.
 
-**Before the fault first (PC-161).** What a fault does opens with "Does traffic flow before the fault?", the
+**Before the fault first (PC-161).** What a fault does opens with "Did traffic get through before the fault?", the
 server's own answer for each described traffic path: it got through before and after, never carried traffic even
 before the fault (with the step and the reason), broken by the fault, running on a fallback, or could not
 be checked. A path that was already blocked is never reported as having survived, and the headline
-reads "No survival verdict: the design was already broken before the fault". With no path described the
+reads "No answer for this fault: some traffic did not get through even before it". With no path described the
 panel says traffic was not checked. In See what breaks and the report, a scenario lists such paths
 separately from the ones the fault broke. "Couldn't check" (an unreadable or unmodelled input) is
 different from "blocked" (a real deny); the canvas shows what the server says and decides neither.
@@ -310,8 +311,9 @@ Unit-tested and negative-controlled (`api.test.ts`).
 
 ## Kill-node simulation (PC-88)
 
-Clicking a node selects it; "Kill selected service" re-assesses the current canvas
-(`POST /sessions/{id}/canvas`) to get a fresh version, then calls `POST /simulate`
+Clicking a node selects it; "Kill selected service" sends the current canvas
+(`POST /sessions/{id}/canvas` with `reuse_unchanged`, so an unchanged design keeps the
+version it has), then calls `POST /simulate`
 with `{type: "node_loss", target: <clicked node's id>}` — a fault type added to
 `core.Simulate` specifically for this ticket (region_loss's whole-graph semantics
 couldn't answer "what if this ONE node dies"; see `core/simulate.go`'s own doc

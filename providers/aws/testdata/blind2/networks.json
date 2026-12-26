@@ -1,0 +1,3472 @@
+[
+ {
+  "id": "N01",
+  "design": "EC2 in a private subnet whose route table has only the local route -> DynamoDB",
+  "expect": [
+   "blocked"
+  ],
+  "url": "https://docs.aws.amazon.com/vpc/latest/privatelink/gateway-endpoints.html",
+  "quote": "without requiring an internet gateway or a NAT device for your VPC",
+  "path": [
+   "app",
+   "dst"
+  ],
+  "ports": {},
+  "canvas": {
+   "nodes": [
+    {
+     "id": "vpc",
+     "type": "network_boundary",
+     "label": "vpc",
+     "capability": {},
+     "service_id": "aws_vpc",
+     "service_settings": {
+      "enable_dns_hostnames": "true",
+      "enable_dns_support": "true"
+     },
+     "cidr_block": "10.0.0.0/16"
+    },
+    {
+     "id": "rtpriv",
+     "type": "network_boundary",
+     "label": "rtpriv",
+     "capability": {},
+     "service_id": "aws_route_table",
+     "routes": []
+    },
+    {
+     "id": "priv",
+     "type": "network_boundary",
+     "label": "priv",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.0.10.0/24",
+     "availability_zone": "eu-west-1a"
+    },
+    {
+     "id": "sga",
+     "type": "network_boundary",
+     "label": "sga",
+     "capability": {},
+     "service_id": "aws_security_group",
+     "security_group_rules": [
+      {
+       "direction": "egress",
+       "protocol": "-1",
+       "cidr_blocks": [
+        "0.0.0.0/0"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "app",
+     "type": "compute",
+     "label": "app",
+     "capability": {},
+     "service_id": "aws_instance"
+    },
+    {
+     "id": "dst",
+     "type": "managed_database",
+     "label": "dst",
+     "capability": {},
+     "service_id": "aws_dynamodb_table"
+    },
+    {
+     "id": "r",
+     "type": "dns",
+     "label": "r",
+     "capability": {},
+     "service_id": "aws_route53_record"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "contained_in",
+     "from": "rtpriv",
+     "to": "vpc"
+    },
+    {
+     "id": "e2",
+     "type": "contained_in",
+     "from": "priv",
+     "to": "vpc"
+    },
+    {
+     "id": "e3",
+     "type": "depends_on",
+     "from": "priv",
+     "to": "rtpriv"
+    },
+    {
+     "id": "e4",
+     "type": "contained_in",
+     "from": "sga",
+     "to": "vpc"
+    },
+    {
+     "id": "e5",
+     "type": "contained_in",
+     "from": "app",
+     "to": "priv"
+    },
+    {
+     "id": "e6",
+     "type": "depends_on",
+     "from": "app",
+     "to": "sga"
+    },
+    {
+     "id": "e7",
+     "type": "routes_to",
+     "from": "app",
+     "to": "dst"
+    }
+   ]
+  }
+ },
+ {
+  "id": "N02",
+  "design": "EC2 in a private subnet, S3 gateway endpoint on its route table, both VPC DNS settings on -> S3",
+  "expect": [
+   "open"
+  ],
+  "url": "https://docs.aws.amazon.com/vpc/latest/privatelink/vpc-endpoints-s3.html",
+  "quote": "With a gateway endpoint, you can access Amazon S3 from your VPC, without requiring an internet gateway or NAT device",
+  "path": [
+   "app",
+   "dst"
+  ],
+  "ports": {},
+  "canvas": {
+   "nodes": [
+    {
+     "id": "vpc",
+     "type": "network_boundary",
+     "label": "vpc",
+     "capability": {},
+     "service_id": "aws_vpc",
+     "service_settings": {
+      "enable_dns_hostnames": "true",
+      "enable_dns_support": "true"
+     },
+     "cidr_block": "10.0.0.0/16"
+    },
+    {
+     "id": "rtpriv",
+     "type": "network_boundary",
+     "label": "rtpriv",
+     "capability": {},
+     "service_id": "aws_route_table",
+     "routes": []
+    },
+    {
+     "id": "priv",
+     "type": "network_boundary",
+     "label": "priv",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.0.10.0/24",
+     "availability_zone": "eu-west-1a"
+    },
+    {
+     "id": "sga",
+     "type": "network_boundary",
+     "label": "sga",
+     "capability": {},
+     "service_id": "aws_security_group",
+     "security_group_rules": [
+      {
+       "direction": "egress",
+       "protocol": "-1",
+       "cidr_blocks": [
+        "0.0.0.0/0"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "gw",
+     "type": "network_boundary",
+     "label": "gw",
+     "capability": {},
+     "service_id": "aws_vpc_endpoint",
+     "service_settings": {
+      "service_name": "com.amazonaws.eu-west-1.s3",
+      "vpc_endpoint_type": "Gateway"
+     }
+    },
+    {
+     "id": "app",
+     "type": "compute",
+     "label": "app",
+     "capability": {},
+     "service_id": "aws_instance"
+    },
+    {
+     "id": "dst",
+     "type": "object_store",
+     "label": "dst",
+     "capability": {},
+     "service_id": "aws_s3_bucket"
+    },
+    {
+     "id": "r",
+     "type": "dns",
+     "label": "r",
+     "capability": {},
+     "service_id": "aws_route53_record"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "contained_in",
+     "from": "rtpriv",
+     "to": "vpc"
+    },
+    {
+     "id": "e2",
+     "type": "contained_in",
+     "from": "priv",
+     "to": "vpc"
+    },
+    {
+     "id": "e3",
+     "type": "depends_on",
+     "from": "priv",
+     "to": "rtpriv"
+    },
+    {
+     "id": "e4",
+     "type": "contained_in",
+     "from": "sga",
+     "to": "vpc"
+    },
+    {
+     "id": "e5",
+     "type": "contained_in",
+     "from": "gw",
+     "to": "vpc"
+    },
+    {
+     "id": "e6",
+     "type": "depends_on",
+     "from": "gw",
+     "to": "rtpriv"
+    },
+    {
+     "id": "e7",
+     "type": "contained_in",
+     "from": "app",
+     "to": "priv"
+    },
+    {
+     "id": "e8",
+     "type": "depends_on",
+     "from": "app",
+     "to": "sga"
+    },
+    {
+     "id": "e9",
+     "type": "routes_to",
+     "from": "app",
+     "to": "dst"
+    }
+   ]
+  }
+ },
+ {
+  "id": "N03",
+  "design": "same as n02 but the arrow goes to DynamoDB (the endpoint is for S3)",
+  "expect": [
+   "blocked"
+  ],
+  "url": "https://docs.aws.amazon.com/vpc/latest/privatelink/gateway-endpoints.html",
+  "quote": "Gateway VPC endpoints provide reliable connectivity to Amazon S3 and DynamoDB",
+  "path": [
+   "app",
+   "dst"
+  ],
+  "ports": {},
+  "canvas": {
+   "nodes": [
+    {
+     "id": "vpc",
+     "type": "network_boundary",
+     "label": "vpc",
+     "capability": {},
+     "service_id": "aws_vpc",
+     "service_settings": {
+      "enable_dns_hostnames": "true",
+      "enable_dns_support": "true"
+     },
+     "cidr_block": "10.0.0.0/16"
+    },
+    {
+     "id": "rtpriv",
+     "type": "network_boundary",
+     "label": "rtpriv",
+     "capability": {},
+     "service_id": "aws_route_table",
+     "routes": []
+    },
+    {
+     "id": "priv",
+     "type": "network_boundary",
+     "label": "priv",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.0.10.0/24",
+     "availability_zone": "eu-west-1a"
+    },
+    {
+     "id": "sga",
+     "type": "network_boundary",
+     "label": "sga",
+     "capability": {},
+     "service_id": "aws_security_group",
+     "security_group_rules": [
+      {
+       "direction": "egress",
+       "protocol": "-1",
+       "cidr_blocks": [
+        "0.0.0.0/0"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "gw",
+     "type": "network_boundary",
+     "label": "gw",
+     "capability": {},
+     "service_id": "aws_vpc_endpoint",
+     "service_settings": {
+      "service_name": "com.amazonaws.eu-west-1.s3",
+      "vpc_endpoint_type": "Gateway"
+     }
+    },
+    {
+     "id": "app",
+     "type": "compute",
+     "label": "app",
+     "capability": {},
+     "service_id": "aws_instance"
+    },
+    {
+     "id": "dst",
+     "type": "managed_database",
+     "label": "dst",
+     "capability": {},
+     "service_id": "aws_dynamodb_table"
+    },
+    {
+     "id": "r",
+     "type": "dns",
+     "label": "r",
+     "capability": {},
+     "service_id": "aws_route53_record"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "contained_in",
+     "from": "rtpriv",
+     "to": "vpc"
+    },
+    {
+     "id": "e2",
+     "type": "contained_in",
+     "from": "priv",
+     "to": "vpc"
+    },
+    {
+     "id": "e3",
+     "type": "depends_on",
+     "from": "priv",
+     "to": "rtpriv"
+    },
+    {
+     "id": "e4",
+     "type": "contained_in",
+     "from": "sga",
+     "to": "vpc"
+    },
+    {
+     "id": "e5",
+     "type": "contained_in",
+     "from": "gw",
+     "to": "vpc"
+    },
+    {
+     "id": "e6",
+     "type": "depends_on",
+     "from": "gw",
+     "to": "rtpriv"
+    },
+    {
+     "id": "e7",
+     "type": "contained_in",
+     "from": "app",
+     "to": "priv"
+    },
+    {
+     "id": "e8",
+     "type": "depends_on",
+     "from": "app",
+     "to": "sga"
+    },
+    {
+     "id": "e9",
+     "type": "routes_to",
+     "from": "app",
+     "to": "dst"
+    }
+   ]
+  }
+ },
+ {
+  "id": "N04",
+  "design": "same as n02 but the VPC does not state DNS hostnames",
+  "expect": [
+   "unchecked"
+  ],
+  "url": "https://docs.aws.amazon.com/vpc/latest/privatelink/vpc-endpoints-s3.html",
+  "quote": "If you're using the Amazon DNS servers, you must enable both [DNS hostnames and DNS resolution]",
+  "path": [
+   "app",
+   "dst"
+  ],
+  "ports": {},
+  "canvas": {
+   "nodes": [
+    {
+     "id": "vpc",
+     "type": "network_boundary",
+     "label": "vpc",
+     "capability": {},
+     "service_id": "aws_vpc",
+     "service_settings": {
+      "enable_dns_support": "true"
+     },
+     "cidr_block": "10.0.0.0/16"
+    },
+    {
+     "id": "rtpriv",
+     "type": "network_boundary",
+     "label": "rtpriv",
+     "capability": {},
+     "service_id": "aws_route_table",
+     "routes": []
+    },
+    {
+     "id": "priv",
+     "type": "network_boundary",
+     "label": "priv",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.0.10.0/24",
+     "availability_zone": "eu-west-1a"
+    },
+    {
+     "id": "sga",
+     "type": "network_boundary",
+     "label": "sga",
+     "capability": {},
+     "service_id": "aws_security_group",
+     "security_group_rules": [
+      {
+       "direction": "egress",
+       "protocol": "-1",
+       "cidr_blocks": [
+        "0.0.0.0/0"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "gw",
+     "type": "network_boundary",
+     "label": "gw",
+     "capability": {},
+     "service_id": "aws_vpc_endpoint",
+     "service_settings": {
+      "service_name": "com.amazonaws.eu-west-1.s3",
+      "vpc_endpoint_type": "Gateway"
+     }
+    },
+    {
+     "id": "app",
+     "type": "compute",
+     "label": "app",
+     "capability": {},
+     "service_id": "aws_instance"
+    },
+    {
+     "id": "dst",
+     "type": "object_store",
+     "label": "dst",
+     "capability": {},
+     "service_id": "aws_s3_bucket"
+    },
+    {
+     "id": "r",
+     "type": "dns",
+     "label": "r",
+     "capability": {},
+     "service_id": "aws_route53_record"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "contained_in",
+     "from": "rtpriv",
+     "to": "vpc"
+    },
+    {
+     "id": "e2",
+     "type": "contained_in",
+     "from": "priv",
+     "to": "vpc"
+    },
+    {
+     "id": "e3",
+     "type": "depends_on",
+     "from": "priv",
+     "to": "rtpriv"
+    },
+    {
+     "id": "e4",
+     "type": "contained_in",
+     "from": "sga",
+     "to": "vpc"
+    },
+    {
+     "id": "e5",
+     "type": "contained_in",
+     "from": "gw",
+     "to": "vpc"
+    },
+    {
+     "id": "e6",
+     "type": "depends_on",
+     "from": "gw",
+     "to": "rtpriv"
+    },
+    {
+     "id": "e7",
+     "type": "contained_in",
+     "from": "app",
+     "to": "priv"
+    },
+    {
+     "id": "e8",
+     "type": "depends_on",
+     "from": "app",
+     "to": "sga"
+    },
+    {
+     "id": "e9",
+     "type": "routes_to",
+     "from": "app",
+     "to": "dst"
+    }
+   ]
+  }
+ },
+ {
+  "id": "N05",
+  "design": "Lambda attached to a VPC in a PUBLIC subnet (route to the internet gateway) -> SQS",
+  "expect": [
+   "blocked"
+  ],
+  "url": "https://docs.aws.amazon.com/lambda/latest/dg/configuration-vpc.html",
+  "quote": "Connecting a function to a public subnet doesn't give it internet access or a public IP address",
+  "path": [
+   "app",
+   "dst"
+  ],
+  "ports": {},
+  "canvas": {
+   "nodes": [
+    {
+     "id": "vpc",
+     "type": "network_boundary",
+     "label": "vpc",
+     "capability": {},
+     "service_id": "aws_vpc",
+     "service_settings": {
+      "enable_dns_hostnames": "true",
+      "enable_dns_support": "true"
+     },
+     "cidr_block": "10.0.0.0/16"
+    },
+    {
+     "id": "igw",
+     "type": "network_boundary",
+     "label": "igw",
+     "capability": {},
+     "service_id": "aws_internet_gateway"
+    },
+    {
+     "id": "rtpub",
+     "type": "network_boundary",
+     "label": "rtpub",
+     "capability": {},
+     "service_id": "aws_route_table",
+     "routes": [
+      {
+       "destination_cidr": "0.0.0.0/0",
+       "target": "igw"
+      }
+     ]
+    },
+    {
+     "id": "pub",
+     "type": "network_boundary",
+     "label": "pub",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.0.0.0/24",
+     "availability_zone": "eu-west-1a"
+    },
+    {
+     "id": "sga",
+     "type": "network_boundary",
+     "label": "sga",
+     "capability": {},
+     "service_id": "aws_security_group",
+     "security_group_rules": [
+      {
+       "direction": "egress",
+       "protocol": "-1",
+       "cidr_blocks": [
+        "0.0.0.0/0"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "app",
+     "type": "compute",
+     "label": "app",
+     "capability": {},
+     "service_id": "aws_lambda_function",
+     "service_settings": {
+      "vpc_attached": "true"
+     }
+    },
+    {
+     "id": "dst",
+     "type": "queue/stream",
+     "label": "dst",
+     "capability": {},
+     "service_id": "aws_sqs_queue"
+    },
+    {
+     "id": "r",
+     "type": "dns",
+     "label": "r",
+     "capability": {},
+     "service_id": "aws_route53_record"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "contained_in",
+     "from": "igw",
+     "to": "vpc"
+    },
+    {
+     "id": "e2",
+     "type": "contained_in",
+     "from": "rtpub",
+     "to": "vpc"
+    },
+    {
+     "id": "e3",
+     "type": "contained_in",
+     "from": "pub",
+     "to": "vpc"
+    },
+    {
+     "id": "e4",
+     "type": "depends_on",
+     "from": "pub",
+     "to": "rtpub"
+    },
+    {
+     "id": "e5",
+     "type": "contained_in",
+     "from": "sga",
+     "to": "vpc"
+    },
+    {
+     "id": "e6",
+     "type": "contained_in",
+     "from": "app",
+     "to": "pub"
+    },
+    {
+     "id": "e7",
+     "type": "depends_on",
+     "from": "app",
+     "to": "sga"
+    },
+    {
+     "id": "e8",
+     "type": "routes_to",
+     "from": "app",
+     "to": "dst"
+    }
+   ]
+  }
+ },
+ {
+  "id": "N06",
+  "design": "Lambda attached to a VPC in a private subnet with a route to a NAT gateway that sits in a public subnet -> SQS",
+  "expect": [
+   "open"
+  ],
+  "url": "https://docs.aws.amazon.com/lambda/latest/dg/configuration-vpc-internet.html",
+  "quote": "The private subnets can access the internet through the NAT gateway",
+  "path": [
+   "app",
+   "dst"
+  ],
+  "ports": {},
+  "canvas": {
+   "nodes": [
+    {
+     "id": "vpc",
+     "type": "network_boundary",
+     "label": "vpc",
+     "capability": {},
+     "service_id": "aws_vpc",
+     "service_settings": {
+      "enable_dns_hostnames": "true",
+      "enable_dns_support": "true"
+     },
+     "cidr_block": "10.0.0.0/16"
+    },
+    {
+     "id": "igw",
+     "type": "network_boundary",
+     "label": "igw",
+     "capability": {},
+     "service_id": "aws_internet_gateway"
+    },
+    {
+     "id": "rtpub",
+     "type": "network_boundary",
+     "label": "rtpub",
+     "capability": {},
+     "service_id": "aws_route_table",
+     "routes": [
+      {
+       "destination_cidr": "0.0.0.0/0",
+       "target": "igw"
+      }
+     ]
+    },
+    {
+     "id": "pub",
+     "type": "network_boundary",
+     "label": "pub",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.0.0.0/24",
+     "availability_zone": "eu-west-1a"
+    },
+    {
+     "id": "nat",
+     "type": "network_boundary",
+     "label": "nat",
+     "capability": {},
+     "service_id": "aws_nat_gateway"
+    },
+    {
+     "id": "rtpriv",
+     "type": "network_boundary",
+     "label": "rtpriv",
+     "capability": {},
+     "service_id": "aws_route_table",
+     "routes": [
+      {
+       "destination_cidr": "0.0.0.0/0",
+       "target": "nat"
+      }
+     ]
+    },
+    {
+     "id": "priv",
+     "type": "network_boundary",
+     "label": "priv",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.0.10.0/24",
+     "availability_zone": "eu-west-1a"
+    },
+    {
+     "id": "sga",
+     "type": "network_boundary",
+     "label": "sga",
+     "capability": {},
+     "service_id": "aws_security_group",
+     "security_group_rules": [
+      {
+       "direction": "egress",
+       "protocol": "-1",
+       "cidr_blocks": [
+        "0.0.0.0/0"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "app",
+     "type": "compute",
+     "label": "app",
+     "capability": {},
+     "service_id": "aws_lambda_function",
+     "service_settings": {
+      "vpc_attached": "true"
+     }
+    },
+    {
+     "id": "dst",
+     "type": "queue/stream",
+     "label": "dst",
+     "capability": {},
+     "service_id": "aws_sqs_queue"
+    },
+    {
+     "id": "r",
+     "type": "dns",
+     "label": "r",
+     "capability": {},
+     "service_id": "aws_route53_record"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "contained_in",
+     "from": "igw",
+     "to": "vpc"
+    },
+    {
+     "id": "e2",
+     "type": "contained_in",
+     "from": "rtpub",
+     "to": "vpc"
+    },
+    {
+     "id": "e3",
+     "type": "contained_in",
+     "from": "pub",
+     "to": "vpc"
+    },
+    {
+     "id": "e4",
+     "type": "depends_on",
+     "from": "pub",
+     "to": "rtpub"
+    },
+    {
+     "id": "e5",
+     "type": "contained_in",
+     "from": "nat",
+     "to": "pub"
+    },
+    {
+     "id": "e6",
+     "type": "contained_in",
+     "from": "rtpriv",
+     "to": "vpc"
+    },
+    {
+     "id": "e7",
+     "type": "contained_in",
+     "from": "priv",
+     "to": "vpc"
+    },
+    {
+     "id": "e8",
+     "type": "depends_on",
+     "from": "priv",
+     "to": "rtpriv"
+    },
+    {
+     "id": "e9",
+     "type": "contained_in",
+     "from": "sga",
+     "to": "vpc"
+    },
+    {
+     "id": "e10",
+     "type": "contained_in",
+     "from": "app",
+     "to": "priv"
+    },
+    {
+     "id": "e11",
+     "type": "depends_on",
+     "from": "app",
+     "to": "sga"
+    },
+    {
+     "id": "e12",
+     "type": "routes_to",
+     "from": "app",
+     "to": "dst"
+    }
+   ]
+  }
+ },
+ {
+  "id": "N07",
+  "design": "EC2 in a private subnet routed to a NAT gateway that sits in a PRIVATE subnet (no internet gateway route) -> SQS",
+  "expect": [
+   "blocked"
+  ],
+  "url": "https://docs.aws.amazon.com/vpc/latest/userguide/nat-gateway-troubleshooting.html",
+  "quote": "The NAT gateway must be in a public subnet with a route table that routes internet traffic to an internet gateway",
+  "path": [
+   "app",
+   "dst"
+  ],
+  "ports": {},
+  "canvas": {
+   "nodes": [
+    {
+     "id": "vpc",
+     "type": "network_boundary",
+     "label": "vpc",
+     "capability": {},
+     "service_id": "aws_vpc",
+     "service_settings": {
+      "enable_dns_hostnames": "true",
+      "enable_dns_support": "true"
+     },
+     "cidr_block": "10.0.0.0/16"
+    },
+    {
+     "id": "igw",
+     "type": "network_boundary",
+     "label": "igw",
+     "capability": {},
+     "service_id": "aws_internet_gateway"
+    },
+    {
+     "id": "rtpub",
+     "type": "network_boundary",
+     "label": "rtpub",
+     "capability": {},
+     "service_id": "aws_route_table",
+     "routes": [
+      {
+       "destination_cidr": "0.0.0.0/0",
+       "target": "igw"
+      }
+     ]
+    },
+    {
+     "id": "pub",
+     "type": "network_boundary",
+     "label": "pub",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.0.0.0/24",
+     "availability_zone": "eu-west-1a"
+    },
+    {
+     "id": "rtn",
+     "type": "network_boundary",
+     "label": "rtn",
+     "capability": {},
+     "service_id": "aws_route_table",
+     "routes": []
+    },
+    {
+     "id": "natsub",
+     "type": "network_boundary",
+     "label": "natsub",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.0.20.0/24",
+     "availability_zone": "eu-west-1a"
+    },
+    {
+     "id": "nat",
+     "type": "network_boundary",
+     "label": "nat",
+     "capability": {},
+     "service_id": "aws_nat_gateway"
+    },
+    {
+     "id": "rtpriv",
+     "type": "network_boundary",
+     "label": "rtpriv",
+     "capability": {},
+     "service_id": "aws_route_table",
+     "routes": [
+      {
+       "destination_cidr": "0.0.0.0/0",
+       "target": "nat"
+      }
+     ]
+    },
+    {
+     "id": "priv",
+     "type": "network_boundary",
+     "label": "priv",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.0.10.0/24",
+     "availability_zone": "eu-west-1a"
+    },
+    {
+     "id": "sga",
+     "type": "network_boundary",
+     "label": "sga",
+     "capability": {},
+     "service_id": "aws_security_group",
+     "security_group_rules": [
+      {
+       "direction": "egress",
+       "protocol": "-1",
+       "cidr_blocks": [
+        "0.0.0.0/0"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "app",
+     "type": "compute",
+     "label": "app",
+     "capability": {},
+     "service_id": "aws_instance"
+    },
+    {
+     "id": "dst",
+     "type": "queue/stream",
+     "label": "dst",
+     "capability": {},
+     "service_id": "aws_sqs_queue"
+    },
+    {
+     "id": "r",
+     "type": "dns",
+     "label": "r",
+     "capability": {},
+     "service_id": "aws_route53_record"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "contained_in",
+     "from": "igw",
+     "to": "vpc"
+    },
+    {
+     "id": "e2",
+     "type": "contained_in",
+     "from": "rtpub",
+     "to": "vpc"
+    },
+    {
+     "id": "e3",
+     "type": "contained_in",
+     "from": "pub",
+     "to": "vpc"
+    },
+    {
+     "id": "e4",
+     "type": "depends_on",
+     "from": "pub",
+     "to": "rtpub"
+    },
+    {
+     "id": "e5",
+     "type": "contained_in",
+     "from": "rtn",
+     "to": "vpc"
+    },
+    {
+     "id": "e6",
+     "type": "contained_in",
+     "from": "natsub",
+     "to": "vpc"
+    },
+    {
+     "id": "e7",
+     "type": "depends_on",
+     "from": "natsub",
+     "to": "rtn"
+    },
+    {
+     "id": "e8",
+     "type": "contained_in",
+     "from": "nat",
+     "to": "natsub"
+    },
+    {
+     "id": "e9",
+     "type": "contained_in",
+     "from": "rtpriv",
+     "to": "vpc"
+    },
+    {
+     "id": "e10",
+     "type": "contained_in",
+     "from": "priv",
+     "to": "vpc"
+    },
+    {
+     "id": "e11",
+     "type": "depends_on",
+     "from": "priv",
+     "to": "rtpriv"
+    },
+    {
+     "id": "e12",
+     "type": "contained_in",
+     "from": "sga",
+     "to": "vpc"
+    },
+    {
+     "id": "e13",
+     "type": "contained_in",
+     "from": "app",
+     "to": "priv"
+    },
+    {
+     "id": "e14",
+     "type": "depends_on",
+     "from": "app",
+     "to": "sga"
+    },
+    {
+     "id": "e15",
+     "type": "routes_to",
+     "from": "app",
+     "to": "dst"
+    }
+   ]
+  }
+ },
+ {
+  "id": "N08",
+  "design": "EC2 in a private subnet, SQS interface endpoint in the same subnet, private DNS on, both DNS settings on, endpoint group allows 443 from the VPC -> SQS",
+  "expect": [
+   "open"
+  ],
+  "url": "https://docs.aws.amazon.com/vpc/latest/privatelink/create-interface-endpoint.html",
+  "quote": "the security group must allow inbound HTTPS traffic",
+  "path": [
+   "app",
+   "dst"
+  ],
+  "ports": {},
+  "canvas": {
+   "nodes": [
+    {
+     "id": "vpc",
+     "type": "network_boundary",
+     "label": "vpc",
+     "capability": {},
+     "service_id": "aws_vpc",
+     "service_settings": {
+      "enable_dns_hostnames": "true",
+      "enable_dns_support": "true"
+     },
+     "cidr_block": "10.0.0.0/16"
+    },
+    {
+     "id": "rtpriv",
+     "type": "network_boundary",
+     "label": "rtpriv",
+     "capability": {},
+     "service_id": "aws_route_table",
+     "routes": []
+    },
+    {
+     "id": "priv",
+     "type": "network_boundary",
+     "label": "priv",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.0.10.0/24",
+     "availability_zone": "eu-west-1a"
+    },
+    {
+     "id": "sga",
+     "type": "network_boundary",
+     "label": "sga",
+     "capability": {},
+     "service_id": "aws_security_group",
+     "security_group_rules": [
+      {
+       "direction": "egress",
+       "protocol": "-1",
+       "cidr_blocks": [
+        "0.0.0.0/0"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "sge",
+     "type": "network_boundary",
+     "label": "sge",
+     "capability": {},
+     "service_id": "aws_security_group",
+     "security_group_rules": [
+      {
+       "direction": "ingress",
+       "protocol": "tcp",
+       "from_port": 443,
+       "to_port": 443,
+       "cidr_blocks": [
+        "10.0.0.0/16"
+       ]
+      },
+      {
+       "direction": "egress",
+       "protocol": "-1",
+       "cidr_blocks": [
+        "0.0.0.0/0"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "ep",
+     "type": "network_boundary",
+     "label": "ep",
+     "capability": {},
+     "service_id": "aws_vpc_endpoint",
+     "service_settings": {
+      "service_name": "com.amazonaws.eu-west-1.sqs",
+      "vpc_endpoint_type": "Interface",
+      "private_dns_enabled": "true"
+     }
+    },
+    {
+     "id": "app",
+     "type": "compute",
+     "label": "app",
+     "capability": {},
+     "service_id": "aws_instance"
+    },
+    {
+     "id": "dst",
+     "type": "queue/stream",
+     "label": "dst",
+     "capability": {},
+     "service_id": "aws_sqs_queue"
+    },
+    {
+     "id": "r",
+     "type": "dns",
+     "label": "r",
+     "capability": {},
+     "service_id": "aws_route53_record"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "contained_in",
+     "from": "rtpriv",
+     "to": "vpc"
+    },
+    {
+     "id": "e2",
+     "type": "contained_in",
+     "from": "priv",
+     "to": "vpc"
+    },
+    {
+     "id": "e3",
+     "type": "depends_on",
+     "from": "priv",
+     "to": "rtpriv"
+    },
+    {
+     "id": "e4",
+     "type": "contained_in",
+     "from": "sga",
+     "to": "vpc"
+    },
+    {
+     "id": "e5",
+     "type": "contained_in",
+     "from": "sge",
+     "to": "vpc"
+    },
+    {
+     "id": "e6",
+     "type": "contained_in",
+     "from": "ep",
+     "to": "priv"
+    },
+    {
+     "id": "e7",
+     "type": "depends_on",
+     "from": "ep",
+     "to": "sge"
+    },
+    {
+     "id": "e8",
+     "type": "contained_in",
+     "from": "app",
+     "to": "priv"
+    },
+    {
+     "id": "e9",
+     "type": "depends_on",
+     "from": "app",
+     "to": "sga"
+    },
+    {
+     "id": "e10",
+     "type": "routes_to",
+     "from": "app",
+     "to": "dst"
+    }
+   ]
+  }
+ },
+ {
+  "id": "N09",
+  "design": "same as n08 but the endpoint's security group allows only port 80",
+  "expect": [
+   "blocked"
+  ],
+  "url": "https://docs.aws.amazon.com/vpc/latest/privatelink/create-interface-endpoint.html",
+  "quote": "the security group must allow inbound HTTPS traffic",
+  "path": [
+   "app",
+   "dst"
+  ],
+  "ports": {},
+  "canvas": {
+   "nodes": [
+    {
+     "id": "vpc",
+     "type": "network_boundary",
+     "label": "vpc",
+     "capability": {},
+     "service_id": "aws_vpc",
+     "service_settings": {
+      "enable_dns_hostnames": "true",
+      "enable_dns_support": "true"
+     },
+     "cidr_block": "10.0.0.0/16"
+    },
+    {
+     "id": "rtpriv",
+     "type": "network_boundary",
+     "label": "rtpriv",
+     "capability": {},
+     "service_id": "aws_route_table",
+     "routes": []
+    },
+    {
+     "id": "priv",
+     "type": "network_boundary",
+     "label": "priv",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.0.10.0/24",
+     "availability_zone": "eu-west-1a"
+    },
+    {
+     "id": "sga",
+     "type": "network_boundary",
+     "label": "sga",
+     "capability": {},
+     "service_id": "aws_security_group",
+     "security_group_rules": [
+      {
+       "direction": "egress",
+       "protocol": "-1",
+       "cidr_blocks": [
+        "0.0.0.0/0"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "sge",
+     "type": "network_boundary",
+     "label": "sge",
+     "capability": {},
+     "service_id": "aws_security_group",
+     "security_group_rules": [
+      {
+       "direction": "ingress",
+       "protocol": "tcp",
+       "from_port": 80,
+       "to_port": 80,
+       "cidr_blocks": [
+        "10.0.0.0/16"
+       ]
+      },
+      {
+       "direction": "egress",
+       "protocol": "-1",
+       "cidr_blocks": [
+        "0.0.0.0/0"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "ep",
+     "type": "network_boundary",
+     "label": "ep",
+     "capability": {},
+     "service_id": "aws_vpc_endpoint",
+     "service_settings": {
+      "service_name": "com.amazonaws.eu-west-1.sqs",
+      "vpc_endpoint_type": "Interface",
+      "private_dns_enabled": "true"
+     }
+    },
+    {
+     "id": "app",
+     "type": "compute",
+     "label": "app",
+     "capability": {},
+     "service_id": "aws_instance"
+    },
+    {
+     "id": "dst",
+     "type": "queue/stream",
+     "label": "dst",
+     "capability": {},
+     "service_id": "aws_sqs_queue"
+    },
+    {
+     "id": "r",
+     "type": "dns",
+     "label": "r",
+     "capability": {},
+     "service_id": "aws_route53_record"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "contained_in",
+     "from": "rtpriv",
+     "to": "vpc"
+    },
+    {
+     "id": "e2",
+     "type": "contained_in",
+     "from": "priv",
+     "to": "vpc"
+    },
+    {
+     "id": "e3",
+     "type": "depends_on",
+     "from": "priv",
+     "to": "rtpriv"
+    },
+    {
+     "id": "e4",
+     "type": "contained_in",
+     "from": "sga",
+     "to": "vpc"
+    },
+    {
+     "id": "e5",
+     "type": "contained_in",
+     "from": "sge",
+     "to": "vpc"
+    },
+    {
+     "id": "e6",
+     "type": "contained_in",
+     "from": "ep",
+     "to": "priv"
+    },
+    {
+     "id": "e7",
+     "type": "depends_on",
+     "from": "ep",
+     "to": "sge"
+    },
+    {
+     "id": "e8",
+     "type": "contained_in",
+     "from": "app",
+     "to": "priv"
+    },
+    {
+     "id": "e9",
+     "type": "depends_on",
+     "from": "app",
+     "to": "sga"
+    },
+    {
+     "id": "e10",
+     "type": "routes_to",
+     "from": "app",
+     "to": "dst"
+    }
+   ]
+  }
+ },
+ {
+  "id": "N10",
+  "design": "same as n08 but DNS resolution of the VPC is off",
+  "expect": [
+   "unchecked",
+   "blocked"
+  ],
+  "url": "https://docs.aws.amazon.com/vpc/latest/privatelink/create-interface-endpoint.html",
+  "quote": "To use private DNS, you must enable DNS hostnames and DNS resolution for your VPC",
+  "path": [
+   "app",
+   "dst"
+  ],
+  "ports": {},
+  "canvas": {
+   "nodes": [
+    {
+     "id": "vpc",
+     "type": "network_boundary",
+     "label": "vpc",
+     "capability": {},
+     "service_id": "aws_vpc",
+     "service_settings": {
+      "enable_dns_hostnames": "true",
+      "enable_dns_support": "false"
+     },
+     "cidr_block": "10.0.0.0/16"
+    },
+    {
+     "id": "rtpriv",
+     "type": "network_boundary",
+     "label": "rtpriv",
+     "capability": {},
+     "service_id": "aws_route_table",
+     "routes": []
+    },
+    {
+     "id": "priv",
+     "type": "network_boundary",
+     "label": "priv",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.0.10.0/24",
+     "availability_zone": "eu-west-1a"
+    },
+    {
+     "id": "sga",
+     "type": "network_boundary",
+     "label": "sga",
+     "capability": {},
+     "service_id": "aws_security_group",
+     "security_group_rules": [
+      {
+       "direction": "egress",
+       "protocol": "-1",
+       "cidr_blocks": [
+        "0.0.0.0/0"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "sge",
+     "type": "network_boundary",
+     "label": "sge",
+     "capability": {},
+     "service_id": "aws_security_group",
+     "security_group_rules": [
+      {
+       "direction": "ingress",
+       "protocol": "tcp",
+       "from_port": 443,
+       "to_port": 443,
+       "cidr_blocks": [
+        "10.0.0.0/16"
+       ]
+      },
+      {
+       "direction": "egress",
+       "protocol": "-1",
+       "cidr_blocks": [
+        "0.0.0.0/0"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "ep",
+     "type": "network_boundary",
+     "label": "ep",
+     "capability": {},
+     "service_id": "aws_vpc_endpoint",
+     "service_settings": {
+      "service_name": "com.amazonaws.eu-west-1.sqs",
+      "vpc_endpoint_type": "Interface",
+      "private_dns_enabled": "true"
+     }
+    },
+    {
+     "id": "app",
+     "type": "compute",
+     "label": "app",
+     "capability": {},
+     "service_id": "aws_instance"
+    },
+    {
+     "id": "dst",
+     "type": "queue/stream",
+     "label": "dst",
+     "capability": {},
+     "service_id": "aws_sqs_queue"
+    },
+    {
+     "id": "r",
+     "type": "dns",
+     "label": "r",
+     "capability": {},
+     "service_id": "aws_route53_record"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "contained_in",
+     "from": "rtpriv",
+     "to": "vpc"
+    },
+    {
+     "id": "e2",
+     "type": "contained_in",
+     "from": "priv",
+     "to": "vpc"
+    },
+    {
+     "id": "e3",
+     "type": "depends_on",
+     "from": "priv",
+     "to": "rtpriv"
+    },
+    {
+     "id": "e4",
+     "type": "contained_in",
+     "from": "sga",
+     "to": "vpc"
+    },
+    {
+     "id": "e5",
+     "type": "contained_in",
+     "from": "sge",
+     "to": "vpc"
+    },
+    {
+     "id": "e6",
+     "type": "contained_in",
+     "from": "ep",
+     "to": "priv"
+    },
+    {
+     "id": "e7",
+     "type": "depends_on",
+     "from": "ep",
+     "to": "sge"
+    },
+    {
+     "id": "e8",
+     "type": "contained_in",
+     "from": "app",
+     "to": "priv"
+    },
+    {
+     "id": "e9",
+     "type": "depends_on",
+     "from": "app",
+     "to": "sga"
+    },
+    {
+     "id": "e10",
+     "type": "routes_to",
+     "from": "app",
+     "to": "dst"
+    }
+   ]
+  }
+ },
+ {
+  "id": "N11",
+  "design": "EC2 private + NAT; the subnet's network ACL allows all out, but in only 443 (no ephemeral ports) -> SQS",
+  "expect": [
+   "blocked"
+  ],
+  "url": "https://docs.aws.amazon.com/vpc/latest/userguide/custom-network-acl.html",
+  "quote": "For every rule that you add, there must be an inbound or outbound rule that allows response traffic",
+  "path": [
+   "app",
+   "dst"
+  ],
+  "ports": {},
+  "canvas": {
+   "nodes": [
+    {
+     "id": "vpc",
+     "type": "network_boundary",
+     "label": "vpc",
+     "capability": {},
+     "service_id": "aws_vpc",
+     "service_settings": {
+      "enable_dns_hostnames": "true",
+      "enable_dns_support": "true"
+     },
+     "cidr_block": "10.0.0.0/16"
+    },
+    {
+     "id": "acl",
+     "type": "network_boundary",
+     "label": "acl",
+     "capability": {},
+     "service_id": "aws_network_acl",
+     "nacl_rules": [
+      {
+       "direction": "egress",
+       "number": 100,
+       "protocol": "-1",
+       "cidr_block": "0.0.0.0/0",
+       "action": "allow"
+      },
+      {
+       "direction": "ingress",
+       "number": 100,
+       "protocol": "tcp",
+       "from_port": 443,
+       "to_port": 443,
+       "cidr_block": "0.0.0.0/0",
+       "action": "allow"
+      }
+     ]
+    },
+    {
+     "id": "igw",
+     "type": "network_boundary",
+     "label": "igw",
+     "capability": {},
+     "service_id": "aws_internet_gateway"
+    },
+    {
+     "id": "rtpub",
+     "type": "network_boundary",
+     "label": "rtpub",
+     "capability": {},
+     "service_id": "aws_route_table",
+     "routes": [
+      {
+       "destination_cidr": "0.0.0.0/0",
+       "target": "igw"
+      }
+     ]
+    },
+    {
+     "id": "pub",
+     "type": "network_boundary",
+     "label": "pub",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.0.0.0/24",
+     "availability_zone": "eu-west-1a"
+    },
+    {
+     "id": "nat",
+     "type": "network_boundary",
+     "label": "nat",
+     "capability": {},
+     "service_id": "aws_nat_gateway"
+    },
+    {
+     "id": "rtpriv",
+     "type": "network_boundary",
+     "label": "rtpriv",
+     "capability": {},
+     "service_id": "aws_route_table",
+     "routes": [
+      {
+       "destination_cidr": "0.0.0.0/0",
+       "target": "nat"
+      }
+     ]
+    },
+    {
+     "id": "priv",
+     "type": "network_boundary",
+     "label": "priv",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.0.10.0/24",
+     "availability_zone": "eu-west-1a"
+    },
+    {
+     "id": "sga",
+     "type": "network_boundary",
+     "label": "sga",
+     "capability": {},
+     "service_id": "aws_security_group",
+     "security_group_rules": [
+      {
+       "direction": "egress",
+       "protocol": "-1",
+       "cidr_blocks": [
+        "0.0.0.0/0"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "app",
+     "type": "compute",
+     "label": "app",
+     "capability": {},
+     "service_id": "aws_instance"
+    },
+    {
+     "id": "dst",
+     "type": "queue/stream",
+     "label": "dst",
+     "capability": {},
+     "service_id": "aws_sqs_queue"
+    },
+    {
+     "id": "r",
+     "type": "dns",
+     "label": "r",
+     "capability": {},
+     "service_id": "aws_route53_record"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "contained_in",
+     "from": "acl",
+     "to": "vpc"
+    },
+    {
+     "id": "e2",
+     "type": "contained_in",
+     "from": "igw",
+     "to": "vpc"
+    },
+    {
+     "id": "e3",
+     "type": "contained_in",
+     "from": "rtpub",
+     "to": "vpc"
+    },
+    {
+     "id": "e4",
+     "type": "contained_in",
+     "from": "pub",
+     "to": "vpc"
+    },
+    {
+     "id": "e5",
+     "type": "depends_on",
+     "from": "pub",
+     "to": "rtpub"
+    },
+    {
+     "id": "e6",
+     "type": "contained_in",
+     "from": "nat",
+     "to": "pub"
+    },
+    {
+     "id": "e7",
+     "type": "contained_in",
+     "from": "rtpriv",
+     "to": "vpc"
+    },
+    {
+     "id": "e8",
+     "type": "contained_in",
+     "from": "priv",
+     "to": "vpc"
+    },
+    {
+     "id": "e9",
+     "type": "depends_on",
+     "from": "priv",
+     "to": "rtpriv"
+    },
+    {
+     "id": "e10",
+     "type": "depends_on",
+     "from": "priv",
+     "to": "acl"
+    },
+    {
+     "id": "e11",
+     "type": "contained_in",
+     "from": "sga",
+     "to": "vpc"
+    },
+    {
+     "id": "e12",
+     "type": "contained_in",
+     "from": "app",
+     "to": "priv"
+    },
+    {
+     "id": "e13",
+     "type": "depends_on",
+     "from": "app",
+     "to": "sga"
+    },
+    {
+     "id": "e14",
+     "type": "routes_to",
+     "from": "app",
+     "to": "dst"
+    }
+   ]
+  }
+ },
+ {
+  "id": "N12",
+  "design": "EC2 -> RDS MySQL on 3306 in one VPC; database group allows only 5432 from the app group",
+  "expect": [
+   "blocked"
+  ],
+  "url": "https://docs.aws.amazon.com/vpc/latest/userguide/security-group-rules.html",
+  "quote": "When you first create a security group, it has no inbound rules. Therefore, no inbound traffic is allowed until you add inbound rules",
+  "path": [
+   "app",
+   "dst"
+  ],
+  "ports": {
+   "dst": 3306
+  },
+  "canvas": {
+   "nodes": [
+    {
+     "id": "vpc",
+     "type": "network_boundary",
+     "label": "vpc",
+     "capability": {},
+     "service_id": "aws_vpc",
+     "service_settings": {
+      "enable_dns_hostnames": "true",
+      "enable_dns_support": "true"
+     },
+     "cidr_block": "10.0.0.0/16"
+    },
+    {
+     "id": "rtpriv",
+     "type": "network_boundary",
+     "label": "rtpriv",
+     "capability": {},
+     "service_id": "aws_route_table",
+     "routes": []
+    },
+    {
+     "id": "priv",
+     "type": "network_boundary",
+     "label": "priv",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.0.10.0/24",
+     "availability_zone": "eu-west-1a"
+    },
+    {
+     "id": "dba",
+     "type": "network_boundary",
+     "label": "dba",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.0.20.0/24",
+     "availability_zone": "eu-west-1a"
+    },
+    {
+     "id": "dbb",
+     "type": "network_boundary",
+     "label": "dbb",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.0.21.0/24",
+     "availability_zone": "eu-west-1b"
+    },
+    {
+     "id": "sga",
+     "type": "network_boundary",
+     "label": "sga",
+     "capability": {},
+     "service_id": "aws_security_group",
+     "security_group_rules": [
+      {
+       "direction": "egress",
+       "protocol": "-1",
+       "cidr_blocks": [
+        "0.0.0.0/0"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "sgd",
+     "type": "network_boundary",
+     "label": "sgd",
+     "capability": {},
+     "service_id": "aws_security_group",
+     "security_group_rules": [
+      {
+       "direction": "ingress",
+       "protocol": "tcp",
+       "from_port": 5432,
+       "to_port": 5432,
+       "source_security_group": "sga"
+      },
+      {
+       "direction": "egress",
+       "protocol": "-1",
+       "cidr_blocks": [
+        "0.0.0.0/0"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "dsg",
+     "type": "network_boundary",
+     "label": "dsg",
+     "capability": {},
+     "service_id": "aws_db_subnet_group"
+    },
+    {
+     "id": "app",
+     "type": "compute",
+     "label": "app",
+     "capability": {},
+     "service_id": "aws_instance"
+    },
+    {
+     "id": "dst",
+     "type": "managed_database",
+     "label": "dst",
+     "capability": {},
+     "service_id": "aws_db_instance",
+     "service_settings": {
+      "engine": "mysql"
+     }
+    },
+    {
+     "id": "r",
+     "type": "dns",
+     "label": "r",
+     "capability": {},
+     "service_id": "aws_route53_record"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "contained_in",
+     "from": "rtpriv",
+     "to": "vpc"
+    },
+    {
+     "id": "e2",
+     "type": "contained_in",
+     "from": "priv",
+     "to": "vpc"
+    },
+    {
+     "id": "e3",
+     "type": "depends_on",
+     "from": "priv",
+     "to": "rtpriv"
+    },
+    {
+     "id": "e4",
+     "type": "contained_in",
+     "from": "dba",
+     "to": "vpc"
+    },
+    {
+     "id": "e5",
+     "type": "depends_on",
+     "from": "dba",
+     "to": "rtpriv"
+    },
+    {
+     "id": "e6",
+     "type": "contained_in",
+     "from": "dbb",
+     "to": "vpc"
+    },
+    {
+     "id": "e7",
+     "type": "depends_on",
+     "from": "dbb",
+     "to": "rtpriv"
+    },
+    {
+     "id": "e8",
+     "type": "contained_in",
+     "from": "sga",
+     "to": "vpc"
+    },
+    {
+     "id": "e9",
+     "type": "contained_in",
+     "from": "sgd",
+     "to": "vpc"
+    },
+    {
+     "id": "e10",
+     "type": "contained_in",
+     "from": "dsg",
+     "to": "dba"
+    },
+    {
+     "id": "e11",
+     "type": "contained_in",
+     "from": "dsg",
+     "to": "dbb"
+    },
+    {
+     "id": "e12",
+     "type": "contained_in",
+     "from": "app",
+     "to": "priv"
+    },
+    {
+     "id": "e13",
+     "type": "depends_on",
+     "from": "app",
+     "to": "sga"
+    },
+    {
+     "id": "e14",
+     "type": "contained_in",
+     "from": "dst",
+     "to": "dsg"
+    },
+    {
+     "id": "e15",
+     "type": "depends_on",
+     "from": "dst",
+     "to": "sgd"
+    },
+    {
+     "id": "e16",
+     "type": "routes_to",
+     "from": "app",
+     "to": "dst"
+    }
+   ]
+  }
+ },
+ {
+  "id": "N13",
+  "design": "same as n12 but the group allows 3306 from the app group",
+  "expect": [
+   "open"
+  ],
+  "url": "https://docs.aws.amazon.com/vpc/latest/userguide/security-group-rules.html",
+  "quote": "The rules of a security group control the inbound traffic that's allowed to reach the resources",
+  "path": [
+   "app",
+   "dst"
+  ],
+  "ports": {
+   "dst": 3306
+  },
+  "canvas": {
+   "nodes": [
+    {
+     "id": "vpc",
+     "type": "network_boundary",
+     "label": "vpc",
+     "capability": {},
+     "service_id": "aws_vpc",
+     "service_settings": {
+      "enable_dns_hostnames": "true",
+      "enable_dns_support": "true"
+     },
+     "cidr_block": "10.0.0.0/16"
+    },
+    {
+     "id": "rtpriv",
+     "type": "network_boundary",
+     "label": "rtpriv",
+     "capability": {},
+     "service_id": "aws_route_table",
+     "routes": []
+    },
+    {
+     "id": "priv",
+     "type": "network_boundary",
+     "label": "priv",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.0.10.0/24",
+     "availability_zone": "eu-west-1a"
+    },
+    {
+     "id": "dba",
+     "type": "network_boundary",
+     "label": "dba",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.0.20.0/24",
+     "availability_zone": "eu-west-1a"
+    },
+    {
+     "id": "dbb",
+     "type": "network_boundary",
+     "label": "dbb",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.0.21.0/24",
+     "availability_zone": "eu-west-1b"
+    },
+    {
+     "id": "sga",
+     "type": "network_boundary",
+     "label": "sga",
+     "capability": {},
+     "service_id": "aws_security_group",
+     "security_group_rules": [
+      {
+       "direction": "egress",
+       "protocol": "-1",
+       "cidr_blocks": [
+        "0.0.0.0/0"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "sgd",
+     "type": "network_boundary",
+     "label": "sgd",
+     "capability": {},
+     "service_id": "aws_security_group",
+     "security_group_rules": [
+      {
+       "direction": "ingress",
+       "protocol": "tcp",
+       "from_port": 3306,
+       "to_port": 3306,
+       "source_security_group": "sga"
+      },
+      {
+       "direction": "egress",
+       "protocol": "-1",
+       "cidr_blocks": [
+        "0.0.0.0/0"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "dsg",
+     "type": "network_boundary",
+     "label": "dsg",
+     "capability": {},
+     "service_id": "aws_db_subnet_group"
+    },
+    {
+     "id": "app",
+     "type": "compute",
+     "label": "app",
+     "capability": {},
+     "service_id": "aws_instance"
+    },
+    {
+     "id": "dst",
+     "type": "managed_database",
+     "label": "dst",
+     "capability": {},
+     "service_id": "aws_db_instance",
+     "service_settings": {
+      "engine": "mysql"
+     }
+    },
+    {
+     "id": "r",
+     "type": "dns",
+     "label": "r",
+     "capability": {},
+     "service_id": "aws_route53_record"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "contained_in",
+     "from": "rtpriv",
+     "to": "vpc"
+    },
+    {
+     "id": "e2",
+     "type": "contained_in",
+     "from": "priv",
+     "to": "vpc"
+    },
+    {
+     "id": "e3",
+     "type": "depends_on",
+     "from": "priv",
+     "to": "rtpriv"
+    },
+    {
+     "id": "e4",
+     "type": "contained_in",
+     "from": "dba",
+     "to": "vpc"
+    },
+    {
+     "id": "e5",
+     "type": "depends_on",
+     "from": "dba",
+     "to": "rtpriv"
+    },
+    {
+     "id": "e6",
+     "type": "contained_in",
+     "from": "dbb",
+     "to": "vpc"
+    },
+    {
+     "id": "e7",
+     "type": "depends_on",
+     "from": "dbb",
+     "to": "rtpriv"
+    },
+    {
+     "id": "e8",
+     "type": "contained_in",
+     "from": "sga",
+     "to": "vpc"
+    },
+    {
+     "id": "e9",
+     "type": "contained_in",
+     "from": "sgd",
+     "to": "vpc"
+    },
+    {
+     "id": "e10",
+     "type": "contained_in",
+     "from": "dsg",
+     "to": "dba"
+    },
+    {
+     "id": "e11",
+     "type": "contained_in",
+     "from": "dsg",
+     "to": "dbb"
+    },
+    {
+     "id": "e12",
+     "type": "contained_in",
+     "from": "app",
+     "to": "priv"
+    },
+    {
+     "id": "e13",
+     "type": "depends_on",
+     "from": "app",
+     "to": "sga"
+    },
+    {
+     "id": "e14",
+     "type": "contained_in",
+     "from": "dst",
+     "to": "dsg"
+    },
+    {
+     "id": "e15",
+     "type": "depends_on",
+     "from": "dst",
+     "to": "sgd"
+    },
+    {
+     "id": "e16",
+     "type": "routes_to",
+     "from": "app",
+     "to": "dst"
+    }
+   ]
+  }
+ },
+ {
+  "id": "N14",
+  "design": "EC2 in VPC A -> RDS in VPC B, no peering drawn",
+  "expect": [
+   "blocked"
+  ],
+  "url": "https://docs.aws.amazon.com/vpc/latest/peering/vpc-peering-basics.html",
+  "quote": "You do not have any peering relationship with VPCs that your VPC is not directly peered with",
+  "path": [
+   "app",
+   "dst"
+  ],
+  "ports": {
+   "dst": 3306
+  },
+  "canvas": {
+   "nodes": [
+    {
+     "id": "vpc",
+     "type": "network_boundary",
+     "label": "vpc",
+     "capability": {},
+     "service_id": "aws_vpc",
+     "service_settings": {
+      "enable_dns_hostnames": "true",
+      "enable_dns_support": "true"
+     },
+     "cidr_block": "10.0.0.0/16"
+    },
+    {
+     "id": "rtpriv",
+     "type": "network_boundary",
+     "label": "rtpriv",
+     "capability": {},
+     "service_id": "aws_route_table",
+     "routes": []
+    },
+    {
+     "id": "priv",
+     "type": "network_boundary",
+     "label": "priv",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.0.10.0/24",
+     "availability_zone": "eu-west-1a"
+    },
+    {
+     "id": "vpcb",
+     "type": "network_boundary",
+     "label": "vpcb",
+     "capability": {},
+     "service_id": "aws_vpc",
+     "service_settings": {
+      "enable_dns_hostnames": "true",
+      "enable_dns_support": "true"
+     },
+     "cidr_block": "10.1.0.0/16"
+    },
+    {
+     "id": "rtb",
+     "type": "network_boundary",
+     "label": "rtb",
+     "capability": {},
+     "service_id": "aws_route_table",
+     "routes": []
+    },
+    {
+     "id": "dba",
+     "type": "network_boundary",
+     "label": "dba",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.1.1.0/24",
+     "availability_zone": "eu-west-1a"
+    },
+    {
+     "id": "dbb",
+     "type": "network_boundary",
+     "label": "dbb",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.1.2.0/24",
+     "availability_zone": "eu-west-1b"
+    },
+    {
+     "id": "sga",
+     "type": "network_boundary",
+     "label": "sga",
+     "capability": {},
+     "service_id": "aws_security_group",
+     "security_group_rules": [
+      {
+       "direction": "egress",
+       "protocol": "-1",
+       "cidr_blocks": [
+        "0.0.0.0/0"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "sgd",
+     "type": "network_boundary",
+     "label": "sgd",
+     "capability": {},
+     "service_id": "aws_security_group",
+     "security_group_rules": [
+      {
+       "direction": "ingress",
+       "protocol": "tcp",
+       "from_port": 3306,
+       "to_port": 3306,
+       "cidr_blocks": [
+        "10.0.0.0/8"
+       ]
+      },
+      {
+       "direction": "egress",
+       "protocol": "-1",
+       "cidr_blocks": [
+        "0.0.0.0/0"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "dsg",
+     "type": "network_boundary",
+     "label": "dsg",
+     "capability": {},
+     "service_id": "aws_db_subnet_group"
+    },
+    {
+     "id": "app",
+     "type": "compute",
+     "label": "app",
+     "capability": {},
+     "service_id": "aws_instance"
+    },
+    {
+     "id": "dst",
+     "type": "managed_database",
+     "label": "dst",
+     "capability": {},
+     "service_id": "aws_db_instance",
+     "service_settings": {
+      "engine": "mysql"
+     }
+    },
+    {
+     "id": "r",
+     "type": "dns",
+     "label": "r",
+     "capability": {},
+     "service_id": "aws_route53_record"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "contained_in",
+     "from": "rtpriv",
+     "to": "vpc"
+    },
+    {
+     "id": "e2",
+     "type": "contained_in",
+     "from": "priv",
+     "to": "vpc"
+    },
+    {
+     "id": "e3",
+     "type": "depends_on",
+     "from": "priv",
+     "to": "rtpriv"
+    },
+    {
+     "id": "e4",
+     "type": "contained_in",
+     "from": "rtb",
+     "to": "vpcb"
+    },
+    {
+     "id": "e5",
+     "type": "contained_in",
+     "from": "dba",
+     "to": "vpcb"
+    },
+    {
+     "id": "e6",
+     "type": "depends_on",
+     "from": "dba",
+     "to": "rtb"
+    },
+    {
+     "id": "e7",
+     "type": "contained_in",
+     "from": "dbb",
+     "to": "vpcb"
+    },
+    {
+     "id": "e8",
+     "type": "depends_on",
+     "from": "dbb",
+     "to": "rtb"
+    },
+    {
+     "id": "e9",
+     "type": "contained_in",
+     "from": "sga",
+     "to": "vpc"
+    },
+    {
+     "id": "e10",
+     "type": "contained_in",
+     "from": "sgd",
+     "to": "vpcb"
+    },
+    {
+     "id": "e11",
+     "type": "contained_in",
+     "from": "dsg",
+     "to": "dba"
+    },
+    {
+     "id": "e12",
+     "type": "contained_in",
+     "from": "dsg",
+     "to": "dbb"
+    },
+    {
+     "id": "e13",
+     "type": "contained_in",
+     "from": "app",
+     "to": "priv"
+    },
+    {
+     "id": "e14",
+     "type": "depends_on",
+     "from": "app",
+     "to": "sga"
+    },
+    {
+     "id": "e15",
+     "type": "contained_in",
+     "from": "dst",
+     "to": "dsg"
+    },
+    {
+     "id": "e16",
+     "type": "depends_on",
+     "from": "dst",
+     "to": "sgd"
+    },
+    {
+     "id": "e17",
+     "type": "routes_to",
+     "from": "app",
+     "to": "dst"
+    }
+   ]
+  }
+ },
+ {
+  "id": "N15",
+  "design": "Lambda NOT attached to a VPC -> RDS in private subnets",
+  "expect": [
+   "blocked",
+   "unchecked"
+  ],
+  "url": "https://docs.aws.amazon.com/lambda/latest/dg/configuration-vpc.html",
+  "quote": "You can give your Lambda function access to resources hosted in an Amazon VPC by attaching your function to the VPC",
+  "path": [
+   "app",
+   "dst"
+  ],
+  "ports": {
+   "dst": 3306
+  },
+  "canvas": {
+   "nodes": [
+    {
+     "id": "vpc",
+     "type": "network_boundary",
+     "label": "vpc",
+     "capability": {},
+     "service_id": "aws_vpc",
+     "service_settings": {
+      "enable_dns_hostnames": "true",
+      "enable_dns_support": "true"
+     },
+     "cidr_block": "10.0.0.0/16"
+    },
+    {
+     "id": "rtpriv",
+     "type": "network_boundary",
+     "label": "rtpriv",
+     "capability": {},
+     "service_id": "aws_route_table",
+     "routes": []
+    },
+    {
+     "id": "priv",
+     "type": "network_boundary",
+     "label": "priv",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.0.10.0/24",
+     "availability_zone": "eu-west-1a"
+    },
+    {
+     "id": "dbb",
+     "type": "network_boundary",
+     "label": "dbb",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.0.21.0/24",
+     "availability_zone": "eu-west-1b"
+    },
+    {
+     "id": "sgd",
+     "type": "network_boundary",
+     "label": "sgd",
+     "capability": {},
+     "service_id": "aws_security_group",
+     "security_group_rules": [
+      {
+       "direction": "ingress",
+       "protocol": "tcp",
+       "from_port": 3306,
+       "to_port": 3306,
+       "cidr_blocks": [
+        "0.0.0.0/0"
+       ]
+      },
+      {
+       "direction": "egress",
+       "protocol": "-1",
+       "cidr_blocks": [
+        "0.0.0.0/0"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "dsg",
+     "type": "network_boundary",
+     "label": "dsg",
+     "capability": {},
+     "service_id": "aws_db_subnet_group"
+    },
+    {
+     "id": "app",
+     "type": "compute",
+     "label": "app",
+     "capability": {},
+     "service_id": "aws_lambda_function",
+     "service_settings": {
+      "vpc_attached": "false"
+     }
+    },
+    {
+     "id": "dst",
+     "type": "managed_database",
+     "label": "dst",
+     "capability": {},
+     "service_id": "aws_db_instance",
+     "service_settings": {
+      "engine": "mysql"
+     }
+    },
+    {
+     "id": "r",
+     "type": "dns",
+     "label": "r",
+     "capability": {},
+     "service_id": "aws_route53_record"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "contained_in",
+     "from": "rtpriv",
+     "to": "vpc"
+    },
+    {
+     "id": "e2",
+     "type": "contained_in",
+     "from": "priv",
+     "to": "vpc"
+    },
+    {
+     "id": "e3",
+     "type": "depends_on",
+     "from": "priv",
+     "to": "rtpriv"
+    },
+    {
+     "id": "e4",
+     "type": "contained_in",
+     "from": "dbb",
+     "to": "vpc"
+    },
+    {
+     "id": "e5",
+     "type": "depends_on",
+     "from": "dbb",
+     "to": "rtpriv"
+    },
+    {
+     "id": "e6",
+     "type": "contained_in",
+     "from": "sgd",
+     "to": "vpc"
+    },
+    {
+     "id": "e7",
+     "type": "contained_in",
+     "from": "dsg",
+     "to": "priv"
+    },
+    {
+     "id": "e8",
+     "type": "contained_in",
+     "from": "dsg",
+     "to": "dbb"
+    },
+    {
+     "id": "e9",
+     "type": "contained_in",
+     "from": "dst",
+     "to": "dsg"
+    },
+    {
+     "id": "e10",
+     "type": "depends_on",
+     "from": "dst",
+     "to": "sgd"
+    },
+    {
+     "id": "e11",
+     "type": "routes_to",
+     "from": "app",
+     "to": "dst"
+    }
+   ]
+  }
+ },
+ {
+  "id": "N16",
+  "design": "ACL rule 90 denies 3306 in, rule 100 allows all; groups open; EC2 in another subnet -> RDS 3306",
+  "expect": [
+   "blocked"
+  ],
+  "url": "https://docs.aws.amazon.com/vpc/latest/userguide/nacl-rules.html",
+  "quote": "Rules are evaluated starting with the lowest numbered rule. As soon as a rule matches traffic, it's applied regardless of any higher-numbered rule that might contradict it.",
+  "path": [
+   "app",
+   "dst"
+  ],
+  "ports": {
+   "dst": 3306
+  },
+  "canvas": {
+   "nodes": [
+    {
+     "id": "vpc",
+     "type": "network_boundary",
+     "label": "vpc",
+     "capability": {},
+     "service_id": "aws_vpc",
+     "service_settings": {
+      "enable_dns_hostnames": "true",
+      "enable_dns_support": "true"
+     },
+     "cidr_block": "10.0.0.0/16"
+    },
+    {
+     "id": "acl",
+     "type": "network_boundary",
+     "label": "acl",
+     "capability": {},
+     "service_id": "aws_network_acl",
+     "nacl_rules": [
+      {
+       "direction": "egress",
+       "number": 100,
+       "protocol": "-1",
+       "cidr_block": "0.0.0.0/0",
+       "action": "allow"
+      },
+      {
+       "direction": "ingress",
+       "number": 90,
+       "protocol": "tcp",
+       "from_port": 3306,
+       "to_port": 3306,
+       "cidr_block": "0.0.0.0/0",
+       "action": "deny"
+      },
+      {
+       "direction": "ingress",
+       "number": 100,
+       "protocol": "-1",
+       "cidr_block": "0.0.0.0/0",
+       "action": "allow"
+      }
+     ]
+    },
+    {
+     "id": "rtpriv",
+     "type": "network_boundary",
+     "label": "rtpriv",
+     "capability": {},
+     "service_id": "aws_route_table",
+     "routes": []
+    },
+    {
+     "id": "priv",
+     "type": "network_boundary",
+     "label": "priv",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.0.10.0/24",
+     "availability_zone": "eu-west-1a"
+    },
+    {
+     "id": "dba",
+     "type": "network_boundary",
+     "label": "dba",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.0.20.0/24",
+     "availability_zone": "eu-west-1a"
+    },
+    {
+     "id": "dbb",
+     "type": "network_boundary",
+     "label": "dbb",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.0.21.0/24",
+     "availability_zone": "eu-west-1b"
+    },
+    {
+     "id": "sga",
+     "type": "network_boundary",
+     "label": "sga",
+     "capability": {},
+     "service_id": "aws_security_group",
+     "security_group_rules": [
+      {
+       "direction": "egress",
+       "protocol": "-1",
+       "cidr_blocks": [
+        "0.0.0.0/0"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "sgd",
+     "type": "network_boundary",
+     "label": "sgd",
+     "capability": {},
+     "service_id": "aws_security_group",
+     "security_group_rules": [
+      {
+       "direction": "ingress",
+       "protocol": "tcp",
+       "from_port": 3306,
+       "to_port": 3306,
+       "source_security_group": "sga"
+      },
+      {
+       "direction": "egress",
+       "protocol": "-1",
+       "cidr_blocks": [
+        "0.0.0.0/0"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "dsg",
+     "type": "network_boundary",
+     "label": "dsg",
+     "capability": {},
+     "service_id": "aws_db_subnet_group"
+    },
+    {
+     "id": "app",
+     "type": "compute",
+     "label": "app",
+     "capability": {},
+     "service_id": "aws_instance"
+    },
+    {
+     "id": "dst",
+     "type": "managed_database",
+     "label": "dst",
+     "capability": {},
+     "service_id": "aws_db_instance",
+     "service_settings": {
+      "engine": "mysql"
+     }
+    },
+    {
+     "id": "r",
+     "type": "dns",
+     "label": "r",
+     "capability": {},
+     "service_id": "aws_route53_record"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "contained_in",
+     "from": "acl",
+     "to": "vpc"
+    },
+    {
+     "id": "e2",
+     "type": "contained_in",
+     "from": "rtpriv",
+     "to": "vpc"
+    },
+    {
+     "id": "e3",
+     "type": "contained_in",
+     "from": "priv",
+     "to": "vpc"
+    },
+    {
+     "id": "e4",
+     "type": "depends_on",
+     "from": "priv",
+     "to": "rtpriv"
+    },
+    {
+     "id": "e5",
+     "type": "contained_in",
+     "from": "dba",
+     "to": "vpc"
+    },
+    {
+     "id": "e6",
+     "type": "depends_on",
+     "from": "dba",
+     "to": "rtpriv"
+    },
+    {
+     "id": "e7",
+     "type": "depends_on",
+     "from": "dba",
+     "to": "acl"
+    },
+    {
+     "id": "e8",
+     "type": "contained_in",
+     "from": "dbb",
+     "to": "vpc"
+    },
+    {
+     "id": "e9",
+     "type": "depends_on",
+     "from": "dbb",
+     "to": "rtpriv"
+    },
+    {
+     "id": "e10",
+     "type": "depends_on",
+     "from": "dbb",
+     "to": "acl"
+    },
+    {
+     "id": "e11",
+     "type": "contained_in",
+     "from": "sga",
+     "to": "vpc"
+    },
+    {
+     "id": "e12",
+     "type": "contained_in",
+     "from": "sgd",
+     "to": "vpc"
+    },
+    {
+     "id": "e13",
+     "type": "contained_in",
+     "from": "dsg",
+     "to": "dba"
+    },
+    {
+     "id": "e14",
+     "type": "contained_in",
+     "from": "dsg",
+     "to": "dbb"
+    },
+    {
+     "id": "e15",
+     "type": "contained_in",
+     "from": "app",
+     "to": "priv"
+    },
+    {
+     "id": "e16",
+     "type": "depends_on",
+     "from": "app",
+     "to": "sga"
+    },
+    {
+     "id": "e17",
+     "type": "contained_in",
+     "from": "dst",
+     "to": "dsg"
+    },
+    {
+     "id": "e18",
+     "type": "depends_on",
+     "from": "dst",
+     "to": "sgd"
+    },
+    {
+     "id": "e19",
+     "type": "routes_to",
+     "from": "app",
+     "to": "dst"
+    }
+   ]
+  }
+ },
+ {
+  "id": "N17",
+  "design": "internet -> ALB in a subnet with no route to an internet gateway",
+  "expect": [
+   "blocked"
+  ],
+  "url": "https://docs.aws.amazon.com/vpc/latest/userguide/VPC_Internet_Gateway.html",
+  "quote": "If a subnet is associated with a route table that does not have a route to an internet gateway, it's known as a *private subnet*",
+  "path": [
+   "internet",
+   "dst"
+  ],
+  "ports": {
+   "dst": 443
+  },
+  "canvas": {
+   "nodes": [
+    {
+     "id": "vpc",
+     "type": "network_boundary",
+     "label": "vpc",
+     "capability": {},
+     "service_id": "aws_vpc",
+     "service_settings": {
+      "enable_dns_hostnames": "true",
+      "enable_dns_support": "true"
+     },
+     "cidr_block": "10.0.0.0/16"
+    },
+    {
+     "id": "rtpriv",
+     "type": "network_boundary",
+     "label": "rtpriv",
+     "capability": {},
+     "service_id": "aws_route_table",
+     "routes": []
+    },
+    {
+     "id": "priv",
+     "type": "network_boundary",
+     "label": "priv",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.0.10.0/24",
+     "availability_zone": "eu-west-1a"
+    },
+    {
+     "id": "privb",
+     "type": "network_boundary",
+     "label": "privb",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.0.21.0/24",
+     "availability_zone": "eu-west-1b"
+    },
+    {
+     "id": "igw",
+     "type": "network_boundary",
+     "label": "igw",
+     "capability": {},
+     "service_id": "aws_internet_gateway"
+    },
+    {
+     "id": "sgl",
+     "type": "network_boundary",
+     "label": "sgl",
+     "capability": {},
+     "service_id": "aws_security_group",
+     "security_group_rules": [
+      {
+       "direction": "ingress",
+       "protocol": "tcp",
+       "from_port": 443,
+       "to_port": 443,
+       "cidr_blocks": [
+        "0.0.0.0/0"
+       ]
+      },
+      {
+       "direction": "egress",
+       "protocol": "-1",
+       "cidr_blocks": [
+        "0.0.0.0/0"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "dst",
+     "type": "load_balancer",
+     "label": "dst",
+     "capability": {},
+     "service_id": "aws_lb",
+     "sizing": {
+      "load_balancer_type": "application"
+     }
+    },
+    {
+     "id": "t",
+     "type": "managed_database",
+     "label": "t",
+     "capability": {},
+     "service_id": "aws_dynamodb_table"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "contained_in",
+     "from": "rtpriv",
+     "to": "vpc"
+    },
+    {
+     "id": "e2",
+     "type": "contained_in",
+     "from": "priv",
+     "to": "vpc"
+    },
+    {
+     "id": "e3",
+     "type": "depends_on",
+     "from": "priv",
+     "to": "rtpriv"
+    },
+    {
+     "id": "e4",
+     "type": "contained_in",
+     "from": "privb",
+     "to": "vpc"
+    },
+    {
+     "id": "e5",
+     "type": "depends_on",
+     "from": "privb",
+     "to": "rtpriv"
+    },
+    {
+     "id": "e6",
+     "type": "contained_in",
+     "from": "igw",
+     "to": "vpc"
+    },
+    {
+     "id": "e7",
+     "type": "contained_in",
+     "from": "sgl",
+     "to": "vpc"
+    },
+    {
+     "id": "e8",
+     "type": "contained_in",
+     "from": "dst",
+     "to": "priv"
+    },
+    {
+     "id": "e9",
+     "type": "contained_in",
+     "from": "dst",
+     "to": "privb"
+    },
+    {
+     "id": "e10",
+     "type": "depends_on",
+     "from": "dst",
+     "to": "sgl"
+    }
+   ]
+  }
+ },
+ {
+  "id": "N18",
+  "design": "EC2 in a public subnet, nothing says whether it has a public address -> SQS",
+  "expect": [
+   "unchecked"
+  ],
+  "url": "https://docs.aws.amazon.com/vpc/latest/userguide/VPC_Internet_Gateway.html",
+  "quote": "The instances in the public subnet must have public IP addresses or Elastic IP addresses to enable communication with the internet",
+  "path": [
+   "app",
+   "dst"
+  ],
+  "ports": {},
+  "canvas": {
+   "nodes": [
+    {
+     "id": "vpc",
+     "type": "network_boundary",
+     "label": "vpc",
+     "capability": {},
+     "service_id": "aws_vpc",
+     "service_settings": {
+      "enable_dns_hostnames": "true",
+      "enable_dns_support": "true"
+     },
+     "cidr_block": "10.0.0.0/16"
+    },
+    {
+     "id": "igw",
+     "type": "network_boundary",
+     "label": "igw",
+     "capability": {},
+     "service_id": "aws_internet_gateway"
+    },
+    {
+     "id": "rtpub",
+     "type": "network_boundary",
+     "label": "rtpub",
+     "capability": {},
+     "service_id": "aws_route_table",
+     "routes": [
+      {
+       "destination_cidr": "0.0.0.0/0",
+       "target": "igw"
+      }
+     ]
+    },
+    {
+     "id": "pub",
+     "type": "network_boundary",
+     "label": "pub",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.0.0.0/24",
+     "availability_zone": "eu-west-1a"
+    },
+    {
+     "id": "sga",
+     "type": "network_boundary",
+     "label": "sga",
+     "capability": {},
+     "service_id": "aws_security_group",
+     "security_group_rules": [
+      {
+       "direction": "egress",
+       "protocol": "-1",
+       "cidr_blocks": [
+        "0.0.0.0/0"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "app",
+     "type": "compute",
+     "label": "app",
+     "capability": {},
+     "service_id": "aws_instance"
+    },
+    {
+     "id": "dst",
+     "type": "queue/stream",
+     "label": "dst",
+     "capability": {},
+     "service_id": "aws_sqs_queue"
+    },
+    {
+     "id": "r",
+     "type": "dns",
+     "label": "r",
+     "capability": {},
+     "service_id": "aws_route53_record"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "contained_in",
+     "from": "igw",
+     "to": "vpc"
+    },
+    {
+     "id": "e2",
+     "type": "contained_in",
+     "from": "rtpub",
+     "to": "vpc"
+    },
+    {
+     "id": "e3",
+     "type": "contained_in",
+     "from": "pub",
+     "to": "vpc"
+    },
+    {
+     "id": "e4",
+     "type": "depends_on",
+     "from": "pub",
+     "to": "rtpub"
+    },
+    {
+     "id": "e5",
+     "type": "contained_in",
+     "from": "sga",
+     "to": "vpc"
+    },
+    {
+     "id": "e6",
+     "type": "contained_in",
+     "from": "app",
+     "to": "pub"
+    },
+    {
+     "id": "e7",
+     "type": "depends_on",
+     "from": "app",
+     "to": "sga"
+    },
+    {
+     "id": "e8",
+     "type": "routes_to",
+     "from": "app",
+     "to": "dst"
+    }
+   ]
+  }
+ }
+]

@@ -1,0 +1,89 @@
+# Amazon CloudSearch: a search index that programs fill and ask over HTTP or HTTPS. AWS closed it to new customers. Every
+# domain has two addresses of its own, one for documents and one for searches, and takes only requests in its own form.
+# That is why it takes "calls to its API" here, not any web request. There are no surveys. CloudTrail's own file says what
+# it records of it.
+id: aws_cloudsearch_domain
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/cloudsearch/latest/developerguide/what-is-cloudsearch.html
+      quote: Amazon CloudSearch is a fully managed service in the cloud that makes it easy to set up, manage, and scale a search solution for your website or application.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - Only for accounts that already used it. AWS closed CloudSearch to new customers.
+      - The domain's access policy must let the caller in.
+    sources:
+      - url: https://docs.aws.amazon.com/cloudsearch/latest/developerguide/what-is-cloudsearch.html
+        quote: You send a search request to your domain's search endpoint as an HTTP/HTTPS GET request.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/cloudsearch/latest/developerguide/submitting-doc-requests.html
+        quote: restrict access to your domain to specific IAM roles, groups, or users and submit signed requests
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/cloudsearch/latest/developerguide/what-is-cloudsearch.html
+        quote: Amazon CloudSearch is no longer available to new customers. Existing customers of Amazon CloudSearch can continue to use the service as usual.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions:
+      - Only for accounts that already used it. AWS closed CloudSearch to new customers.
+    sources:
+      - url: https://docs.aws.amazon.com/cloudsearch/latest/developerguide/what-is-cloudsearch.html
+        quote: You use the configuration service to create and manage your search domains.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/cloudsearch/latest/developerguide/what-is-cloudsearch.html
+        quote: Amazon CloudSearch is no longer available to new customers. Existing customers of Amazon CloudSearch can continue to use the service as usual.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: console_upload
+    summary: Somebody uploads files or table items to the domain with the CloudSearch console.
+    from: [aws_dynamodb_table, aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - This happens once, when somebody does it. Later changes are not copied by themselves.
+      - The person who does it needs permission to read the source.
+    conditions_for:
+      - ends: [aws_dynamodb_table]
+        conditions:
+          - The table can have 200 attributes at most.
+    sources:
+      - url: https://docs.aws.amazon.com/cloudsearch/latest/developerguide/uploading-data.html
+        quote: In the Amazon CloudSearch console, you can upload data from your local file system or Amazon S3 to your domain from the domain dashboard.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/cloudsearch/latest/developerguide/searching-dynamodb-data.html
+        quote: You can upload DynamoDB data to a search domain through the Amazon CloudSearch console or with the Amazon CloudSearch command line tools.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/cloudsearch/latest/developerguide/searching-dynamodb-data.html
+        quote: To keep your search domain in sync with changes to the table, you can send updates to both your table and your search domain, or you can periodically load the entire table into a new search domain.
+        checked: 2026-12-25
+
+  - mechanism: api_gateway_search
+    summary: An API in API Gateway passes search requests on to the domain.
+    from: [aws_api_gateway_rest_api]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Use a REST API with an integration of type AWS Service.
+      - The domain's access policy must allow the role that API Gateway uses.
+    sources:
+      - url: https://docs.aws.amazon.com/cloudsearch/latest/developerguide/api-gateway.html
+        quote: This role delegates permissions to API Gateway and allows it to make requests to Amazon CloudSearch.
+        checked: 2026-12-25
+
+  - mechanism: domain_metrics
+    summary: CloudSearch sends metrics about the domain to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/cloudsearch/latest/developerguide/cloudwatch-monitoring.html
+        quote: Amazon CloudSearch automatically sends metrics to Amazon CloudWatch so that you can gather and analyze performance statistics.
+        checked: 2026-12-25

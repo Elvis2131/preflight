@@ -11,6 +11,79 @@ stamped by `cmd/gen-contracts` — check that field against this file, not the o
 around, since a schema file is regenerated output, not hand-edited.
 
 
+## No schema change — 2026-12-25 (where a name leads is not traffic; a rule about your own code stays in its cloud)
+
+**Results change.** An arrow from a DNS name to what it leads to (a load balancer, a distribution, a bucket) used to be `open`,
+as if the provider delivered traffic there. Whoever looks the name up connects there itself, so the arrow is now:
+
+- in a trace, and in a journey that ends there: `could_not_check` at step `name_lookup`;
+- in a journey that goes on: a hop with `Allowed` true and `Network` `not_reached`, whose `NetworkReason` says where the name
+  leads. The hops after it are answered as before;
+- in the test of a design: in `not_checked_as_traffic`, and not among the connections.
+
+Other answers changed too. A documented rule about your own code, or about any web address, no longer reaches a
+service of another cloud: `possible` became `not_assessable`. AWS Batch, Glue, EMR, Athena and Systems Manager run code only as
+jobs, so an event starts one only where a page says so. A request over UDP 443 to CloudFront is `could_not_check` and not
+refused, because HTTP/3 has to be turned on and a design cannot say so. A VPC or a subnet to S3, CloudWatch Logs or Firehose is
+`possible` for the purpose `log_or_export` (flow logs); it was `not_traffic`.
+
+The answer of `GET /catalog/services` is not one of the frozen schemas. A service there may now carry `also_called` (its other
+names) and `availability` (that the provider has ended it, will end it or has closed it to new customers, with the pages).
+
+**Migration**: a reader that takes `Network` `not_reached` for a stopped hop should read `Allowed` first.
+
+## No schema change — 2026-12-25 (the printed report has the names of the drawing)
+
+The HTML and PDF report of a drawn design call each part by its `CanvasNode.label`, in the text and in the drawing. Parts that
+share a name have their id behind it, and the appendix lists every name with its id. The JSON keeps the ids; the picture in its
+`graph` has the names. A design from Terraform keeps its addresses.
+
+A version now also stores the labels, apart from the design: `version_hash` and the answers do not depend on them. Renaming a
+part is not a new version; the latest version takes the new names when it is reused. Versions stored before have no names and are shown by id.
+
+**Migration**: none.
+
+## No schema change — 2026-12-25 (a subnet whose range is outside its VPC's)
+
+**Results change.** A request that got through is now `could_not_check`, at step `route_selection`, when a subnet on its way
+states a range that is not inside the range its VPC states. The subnet of a NAT gateway on the way counts too. The reason names
+both. The VPC may have a second range, which one drawn field cannot say, so this is never a refusal; a request refused for
+another reason stays refused. Where Terraform adds a range to the VPC (`aws_vpc_ipv4_cidr_block_association`), or gives the VPC
+to a module that may, nothing is remarked.
+
+**Migration**: none.
+
+## No schema change — 2026-12-25 (a service that always encrypts what it stores)
+
+**Results change.** The storage encryption answers of a DynamoDB table are `satisfied` also when the design says nothing about
+encryption, or `enabled = false`: AWS encrypts every table and nobody can turn that off, so the setting only chooses the key.
+The evidence carries AWS's page and its words. The fact is data in the capability mapping (`always_encrypted`), and the node in
+the stored design carries it. Which key is used is another question, and this does not answer it.
+
+**Migration**: none.
+
+## report.schema.json 1.15.0 — 2026-12-25 (parts the provider does not charge for)
+
+**Additive change to `report.schema.json` only.** `ComponentCost.Decision` has a third value, `no_charge`: the provider's own
+page says that the part costs nothing by itself (a VPC, a security group, an internet gateway). `ComponentCost.SourceURL` is
+that page, and `Reason` has its words. The list is data with a citation for each entry, `pricing/no_charge.yaml`.
+
+**Results change.** Those parts were `cost_unknown` and counted in `UnpricedCount`. They no longer are, so a design whose
+other parts all have a price can now meet a budget. A part nobody can price still leaves the budget open. In `cost_delta`,
+no charge counts as a price of zero, so a part that moves to it from `cost_unknown` reads `became_priced`.
+
+Three kinds of parts were counted as less than they are, or not at all, and are now `cost_unknown`:
+
+- A part of the Terraform that was not read (a resource type outside the vocabulary, a module) is in `Components` under its
+  Terraform address and in `UnpricedCount`. Such a design does not meet a budget. A part that AWS bills as part of another
+  one, such as a listener, is left out.
+- A part declared with `count` or `for_each` has no price: how many there are is not known. It was priced as one.
+- A cache whose number of nodes is not stated has no price. It was priced as one node.
+
+The disclaimer and the sentence of a met budget now say that public IPv4 addresses are not included.
+
+**Migration**: a reader that treats every `Decision` other than `priced` as unknown should add `no_charge`.
+
 ## No schema change — 2026-12-25 (a reason starts with what its status says)
 
 `Reason`, `BlockedReason`, `baseline_reason` and `after_fault_reason` started with `Blocked at X: ` for every request that

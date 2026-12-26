@@ -12,9 +12,9 @@ export function citationText(c: { path: string; startLine: number; endLine: numb
 }
 
 export const APP_STATUS_COPY: Record<CodeAnalysisApp["status"], string> = {
-  analysed: "Analysed",
+  analysed: "Analyzed",
   refused: "Nothing was sent",
-  no_snippets: "Nothing to analyse",
+  no_snippets: "Nothing to analyze",
   source_error: "Source could not be read",
 };
 

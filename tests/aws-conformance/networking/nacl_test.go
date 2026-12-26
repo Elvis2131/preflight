@@ -136,7 +136,7 @@ func TestNACL_RuleNumberRange_001(t *testing.T) {
 			t.Errorf("%s: violation must cite %s, got %s", spec.ID, spec.Source, v.Source)
 		}
 		for _, n := range numbers {
-			if strings.Contains(v.Message, fmt.Sprintf("has rule number %d;", n)) {
+			if strings.Contains(v.Message, fmt.Sprintf("has the number %d,", n)) {
 				flagged = append(flagged, n)
 			}
 		}

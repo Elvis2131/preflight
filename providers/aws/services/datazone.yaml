@@ -1,0 +1,92 @@
+# Amazon DataZone: a catalogue where people in a company find data and ask to use it. The data itself stays where it is.
+# There are no surveys. Athena's own file says how people query the data from here.
+id: aws_service:datazone
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/datazone/latest/APIReference/Welcome.html
+      quote: Amazon DataZone is a data management service that enables you to catalog, discover, govern, share, and analyze your data.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/datazone/latest/userguide/quickstart-apis.html
+        quote: programmatically by using the Amazon DataZone HTTPS API, which lets you issue HTTPS requests directly to the service
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/datazone/latest/userguide/logging-using-cloudtrail.html
+        quote: The calls captured include calls from the Amazon DataZone console and code calls to the Amazon DataZone API operations.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: metadata_import
+    summary: DataZone reads descriptions of tables into its catalogue.
+    from: [aws_glue_job, aws_redshift_cluster]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Create a data source for it in DataZone. Only the descriptions are copied, not the rows.
+    sources:
+      - url: https://docs.aws.amazon.com/datazone/latest/userguide/create-glue-data-source.html
+        quote: you can create an AWS Glue Data Catalog data source in order to import technical metadata of database tables from AWS Glue
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/datazone/latest/userguide/create-redshift-data-source.html
+        quote: you can create an Amazon Redshift data source in order to import technical metadata of database tables and views from the Amazon Redshift data warehouse
+        checked: 2026-12-25
+
+  - mechanism: access_grants
+    summary: When a request for a table is approved, DataZone gives the access through Lake Formation.
+    to: [aws_service:lake-formation]
+    purpose: [administration]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Lake Formation must manage the table.
+    sources:
+      - url: https://docs.aws.amazon.com/datazone/latest/userguide/grant-access-to-glue-asset.html
+        quote: Amazon DataZone then grants and manages access to the approved AWS Glue Data Catalog tables on your behalf through AWS Lake Formation.
+        checked: 2026-12-25
+
+  - mechanism: domain_events
+    summary: DataZone sends an event when somebody publishes data or asks to use it.
+    to: [aws_cloudwatch_event_bus]
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the catalogue, not the data. They go to the default bus of the account that owns the domain.
+    sources:
+      - url: https://docs.aws.amazon.com/datazone/latest/userguide/working-with-events-and-notifications.html
+        quote: DataZone also sends these messages to your Amazon EventBridge default event bus in the same AWS account where your Amazon DataZone root domain is hosted.
+        checked: 2026-12-25
+
+  - mechanism: domain_key
+    summary: DataZone encrypts what it stores with a key of yours.
+    to: [aws_kms_key]
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Only if you choose a key of your own when you create the domain.
+    sources:
+      - url: https://docs.aws.amazon.com/datazone/latest/userguide/encryption-rest-datazone.html
+        quote: When you create a Amazon DataZone domain encrypted with a customer managed key, Amazon DataZone creates grants on your behalf by sending CreateGrant requests to AWS KMS.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to DataZone.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/datazone/latest/userguide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for Amazon DataZone as events.
+        checked: 2026-12-25

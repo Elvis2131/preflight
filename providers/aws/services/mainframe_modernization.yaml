@@ -1,0 +1,138 @@
+# AWS Mainframe Modernization: runs programs that came from a mainframe in an environment AWS manages. AWS no longer takes new
+# customers for it.
+id: aws_service:mainframe-modernization
+
+runs_customer_code:
+  answer: true
+  conditions:
+    - The security group of the environment must let the program reach the other end.
+    - AWS takes no new customers for Mainframe Modernization. Existing customers can go on using it.
+  sources:
+    - url: https://docs.aws.amazon.com/m2/latest/userguide/applications-m2.html
+      quote: An application in AWS Mainframe Modernization contains a migrated mainframe workload.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/m2/latest/userguide/environments-m2.html
+      quote: AWS Mainframe Modernization Service (Managed Runtime Environment experience) is no longer open to new customers.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: http
+    conditions:
+      - The security group of the environment must let the caller in on the port of the listener you set.
+      - A caller outside the VPC needs an environment that is publicly accessible.
+      - AWS takes no new customers for Mainframe Modernization. Existing customers can go on using it.
+    sources:
+      - url: https://docs.aws.amazon.com/m2/latest/userguide/applications-m2-definition.html
+        quote: Specify the port you will use to access the application through the AWS Mainframe Modernization-created Elastic Load Balancing.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/m2/latest/userguide/applications-m2-definition.html
+        quote: (Required) Currently, only http is supported.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/m2/latest/userguide/create-environments-m2.html
+        quote: If you want the applications to be publicly accessible, choose Allow applications deployed to this environment to be publicly accessible.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/m2/latest/userguide/environments-m2.html
+        quote: AWS Mainframe Modernization Service (Managed Runtime Environment experience) is no longer open to new customers.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions:
+      - The caller needs permission to manage applications and batch jobs.
+      - AWS takes no new customers for Mainframe Modernization. Existing customers can go on using it.
+    sources:
+      - url: https://docs.aws.amazon.com/m2/latest/APIReference/API_StartBatchJob.html
+        quote: Starts a batch job and returns the unique identifier of this execution of the batch job.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/m2/latest/userguide/environments-m2.html
+        quote: AWS Mainframe Modernization Service (Managed Runtime Environment experience) is no longer open to new customers.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: data_set_import
+    summary: Data sets are loaded into an application from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [log_or_export, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Name the bucket in the import task.
+      - AWS takes no new customers for Mainframe Modernization. Existing customers can go on using it.
+    sources:
+      - url: https://docs.aws.amazon.com/m2/latest/userguide/applications-m2-dataset.html
+        quote: Enter the name, data set organization (VSAM, GDG, PO, PS), location, and external Amazon S3 location, and parameter settings for each data set configuration value.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/m2/latest/userguide/environments-m2.html
+        quote: AWS Mainframe Modernization Service (Managed Runtime Environment experience) is no longer open to new customers.
+        checked: 2026-12-25
+
+  - mechanism: data_set_export
+    summary: Data sets of an application are written to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Name the bucket in the export task.
+      - AWS takes no new customers for Mainframe Modernization. Existing customers can go on using it.
+    sources:
+      - url: https://docs.aws.amazon.com/m2/latest/userguide/applications-m2-dataset.export.html
+        quote: Enter the dataset name, external Amazon S3 location, and parameter settings for each data set
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/m2/latest/userguide/environments-m2.html
+        quote: AWS Mainframe Modernization Service (Managed Runtime Environment experience) is no longer open to new customers.
+        checked: 2026-12-25
+
+  - mechanism: mounted_files_read
+    summary: Applications read files from a file system attached to the environment.
+    from: [aws_service:elastic-file-system, aws_service:fsx]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Attach the file system when you create the environment.
+      - The security groups must let the environment reach the file system.
+      - AWS takes no new customers for Mainframe Modernization. Existing customers can go on using it.
+    conditions_for:
+      - ends: [aws_service:elastic-file-system]
+        conditions:
+          - Allow NFS, port 2049.
+    sources:
+      - url: https://docs.aws.amazon.com/m2/latest/userguide/create-environments-m2.html
+        quote: (Optional) On the Attach storage page, choose one or more Amazon EFS or Amazon FSx file systems.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/m2/latest/userguide/environments-m2.html
+        quote: AWS Mainframe Modernization Service (Managed Runtime Environment experience) is no longer open to new customers.
+        checked: 2026-12-25
+
+  - mechanism: mounted_files_written
+    summary: Applications write files to a file system attached to the environment.
+    to: [aws_service:elastic-file-system, aws_service:fsx]
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - Attach the file system when you create the environment.
+      - The security groups must let the environment reach the file system.
+      - AWS takes no new customers for Mainframe Modernization. Existing customers can go on using it.
+    conditions_for:
+      - ends: [aws_service:elastic-file-system]
+        conditions:
+          - Allow NFS, port 2049.
+    sources:
+      - url: https://docs.aws.amazon.com/m2/latest/userguide/create-environments-m2.html
+        quote: (Optional) On the Attach storage page, choose one or more Amazon EFS or Amazon FSx file systems.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/m2/latest/userguide/environments-m2.html
+        quote: AWS Mainframe Modernization Service (Managed Runtime Environment experience) is no longer open to new customers.
+        checked: 2026-12-25
+
+  - mechanism: environment_metrics
+    summary: Mainframe Modernization sends its metrics to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/m2/latest/userguide/monitoring-cloudwatch.html
+        quote: You can monitor AWS Mainframe Modernization using CloudWatch, which collects raw data and processes it into readable, near real-time metrics.
+        checked: 2026-12-25

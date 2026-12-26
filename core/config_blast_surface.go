@@ -96,9 +96,8 @@ func ComputeConfigurationBlastSurface(ir *IR, cat ServiceCatalogue, j DeclaredJo
 				if !ok {
 					continue
 				}
-				raw := rawRuleMaps(node.RawAttributes["security_group_rules"])
-				for _, r := range raw {
-					rule := toSGRule(r)
+				rules, _ := readSGRules(node.RawAttributes["security_group_rules"])
+				for _, rule := range rules {
 					c := configRuleCandidate{sgNodeID: sgID, sgRule: &rule}
 					if !seen[c.key()] {
 						seen[c.key()] = true

@@ -28,6 +28,7 @@ const (
 type frontDoor struct {
 	settings connectionWorld
 	takes    []AcceptedTraffic
+	may      []OptionalTraffic
 }
 
 // frontDoors lists what n takes, once for each combination of the settings the design leaves open.
@@ -45,6 +46,11 @@ func (r hopRun) frontDoors(n Node) (service CatalogueService, choices []settingC
 		for _, a := range service.Record.Accepts {
 			if a.When.holds(e.settings(w, "target")) {
 				door.takes = append(door.takes, a)
+			}
+		}
+		for _, o := range service.Record.MayAccept {
+			if o.When.holds(e.settings(w, "target")) {
+				door.may = append(door.may, o)
 			}
 		}
 		doors = append(doors, door)
@@ -96,6 +102,9 @@ func (r hopRun) protocol(callee Node) TraceStep {
 	case len(byAnswer[protocolRefused]) == len(doors):
 		return add(TraceDeny, fmt.Sprintf("%s takes %s, not %s", service.Name, kindsWords(kinds), want), firstURL(sortedEvidence(evidence)))
 	case len(byAnswer[protocolUnknown]) == len(doors) && !unreadable:
+		if o, ok := r.mayTake(doors[0]); ok {
+			return add(TraceNotAssessable, strings.TrimSuffix(o.Because, "."), firstURL(o.Evidence))
+		}
 		if service.Record.RunsCustomerCode.Yes {
 			return add(TraceNotAssessable, "whether "+callee.ID+" takes "+want+" depends on the code you run in it", "")
 		}
@@ -121,7 +130,21 @@ func (r hopRun) takes(service CatalogueService, d frontDoor) (protocolAnswer, []
 	case !application, service.Record.RunsCustomerCode.Yes, slices.Contains(d.settings, unknownSetting):
 		return protocolUnknown, nil
 	}
+	if _, ok := r.mayTake(d); ok {
+		return protocolUnknown, nil
+	}
 	return protocolRefused, nil
+}
+
+// mayTake finds the traffic this request could be if somebody turned it on. A port nobody stated could be its port.
+func (r hopRun) mayTake(d frontDoor) (OptionalTraffic, bool) {
+	i := slices.IndexFunc(d.may, func(o OptionalTraffic) bool {
+		return takesProtocol[o.Kind] == r.hop.Protocol && (o.Port == r.hop.Port || r.hop.Port < 1)
+	})
+	if i < 0 {
+		return OptionalTraffic{}, false
+	}
+	return d.may[i], true
 }
 
 // settingsDecide names the settings of callee that decide whether it takes the protocol.
@@ -147,7 +170,7 @@ func (r hopRun) settingsDecide(callee Node, service CatalogueService, choices []
 			why = append(why, fmt.Sprintf("The %s is set, but could not be read: %s", c.setting.Label, reason))
 		}
 	}
-	text := fmt.Sprintf("whether %s takes %s depends on %s of %s, which the design does not state", service.Name, want, joinWith(labels, "and"), callee.ID)
+	text := fmt.Sprintf("the design does not state %s of %s, and whether it takes %s depends on that", joinWith(labels, "and"), callee.ID, want)
 	return strings.Join(append([]string{text}, why...), ". ")
 }
 

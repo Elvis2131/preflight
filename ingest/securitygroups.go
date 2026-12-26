@@ -21,32 +21,79 @@ const (
 	sgAttrCIDRBlocks = "cidr_blocks"
 	sgAttrSourceSGs  = "security_groups"          // inline block's own list-of-refs attribute
 	sgAttrSourceSG1  = "source_security_group_id" // aws_security_group_rule's own single-ref attribute
+	sgAttrSelf       = "self"                     // the group itself is a source
+
+	// aws_vpc_security_group_ingress_rule and aws_vpc_security_group_egress_rule
+	sgAttrIPProtocol   = "ip_protocol"
+	sgAttrCIDRIPv4     = "cidr_ipv4"
+	sgAttrReferencedSG = "referenced_security_group_id"
 )
 
-// normalizeSGRule builds one real rule map from a set of literal attributes plus any
-// resolved resource references found alongside them (both shapes' own real attribute
-// names, above) — shared by both the inline-block and standalone-resource paths so
-// there is exactly one place that decides what a "rule" looks like.
-func normalizeSGRule(direction string, attrs map[string]any, refs map[string]ResourceRef) map[string]any {
-	rule := map[string]any{"direction": direction}
-	if v, ok := attrs[sgAttrProtocol]; ok {
-		rule["protocol"] = v
+// sgRuleResources are the resources that hold one rule of a security group each, with the direction of the rule, or ""
+// when an attribute of the resource states it. "Using aws_vpc_security_group_egress_rule and
+// aws_vpc_security_group_ingress_rule resources is the current best practice" (AWS provider documentation,
+// vpc_security_group_ingress_rule, fetched 2026-12-25).
+var sgRuleResources = map[string]string{
+	"aws_security_group_rule":             "",
+	"aws_vpc_security_group_ingress_rule": "ingress",
+	"aws_vpc_security_group_egress_rule":  "egress",
+}
+
+// normalizeSGRules builds the rule maps of one written rule, whichever of the shapes it has, so there is exactly one place
+// that decides what a "rule" looks like. A written rule that names several sources becomes one rule for each,
+// because any of them is enough. owner is the group the
+// rule belongs to, which "self" stands for.
+func normalizeSGRules(direction, owner string, attrs map[string]any, info map[string]AttrInfo) []map[string]any {
+	rule := func(source string, value any) map[string]any {
+		out := map[string]any{"direction": direction}
+		for _, name := range []string{sgAttrProtocol, sgAttrIPProtocol} {
+			if v, ok := attrs[name]; ok {
+				out["protocol"] = v
+			}
+		}
+		if v, ok := attrs[sgAttrFromPort]; ok {
+			out["from_port"] = v
+		}
+		if v, ok := attrs[sgAttrToPort]; ok {
+			out["to_port"] = v
+		}
+		if source != "" {
+			out[source] = value
+		}
+		return out
 	}
-	if v, ok := attrs[sgAttrFromPort]; ok {
-		rule["from_port"] = v
+	var out []map[string]any
+	if v, ok := attrs[sgAttrCIDRBlocks]; ok && !saysNothing(v) {
+		out = append(out, rule("cidr_blocks", v))
 	}
-	if v, ok := attrs[sgAttrToPort]; ok {
-		rule["to_port"] = v
+	if v, ok := attrs[sgAttrCIDRIPv4]; ok {
+		out = append(out, rule("cidr_blocks", []any{v}))
 	}
-	if v, ok := attrs[sgAttrCIDRBlocks]; ok {
-		rule["cidr_blocks"] = v
+	for _, name := range []string{sgAttrSourceSGs, sgAttrSourceSG1, sgAttrReferencedSG} {
+		for _, ref := range info[name].Refs {
+			out = append(out, rule("source_security_group", ref.Key()))
+		}
 	}
-	if ref, ok := refs[sgAttrSourceSGs]; ok {
-		rule["source_security_group"] = ref.Key()
-	} else if ref, ok := refs[sgAttrSourceSG1]; ok {
-		rule["source_security_group"] = ref.Key()
+	if self, _ := attrs[sgAttrSelf].(bool); self {
+		out = append(out, rule("source_security_group", owner))
 	}
-	return rule
+	if len(out) == 0 {
+		return []map[string]any{rule("", nil)}
+	}
+	return out
+}
+
+// saysNothing reports a value that states no source at all: false, an empty list, or null.
+func saysNothing(v any) bool {
+	switch v := v.(type) {
+	case nil:
+		return true
+	case bool:
+		return !v
+	case []any:
+		return len(v) == 0
+	}
+	return false
 }
 
 // mergeSecurityGroupRules walks every parsed resource and attaches real SG rule data
@@ -61,27 +108,23 @@ func mergeSecurityGroupRules(nodes []core.Node, parsed []ParsedResource) {
 		if r.Type == "aws_security_group" {
 			for _, direction := range []string{"ingress", "egress"} {
 				for _, nb := range r.NestedBlocks[direction] {
-					rulesBySG[r.Key()] = append(rulesBySG[r.Key()], normalizeSGRule(direction, nb.Attributes, nb.References))
+					rulesBySG[r.Key()] = append(rulesBySG[r.Key()], normalizeSGRules(direction, r.Key(), nb.Attributes, nb.Info)...)
 				}
 			}
 			continue
 		}
-		if r.Type == "aws_security_group_rule" {
+		if direction, ok := sgRuleResources[r.Type]; ok {
 			owner, ok := r.AttributeReferences["security_group_id"]
 			if !ok || len(owner) == 0 {
 				continue // no resolvable owner — nothing to attach this rule to
 			}
-			direction, _ := r.Attributes["type"].(string) // real attribute: "ingress" | "egress"
+			if direction == "" {
+				direction, _ = r.Attributes["type"].(string) // real attribute: "ingress" | "egress"
+			}
 			if direction == "" {
 				continue
 			}
-			refs := map[string]ResourceRef{}
-			for name, rs := range r.AttributeReferences {
-				if len(rs) > 0 {
-					refs[name] = rs[0]
-				}
-			}
-			rulesBySG[owner[0].Key()] = append(rulesBySG[owner[0].Key()], normalizeSGRule(direction, r.Attributes, refs))
+			rulesBySG[owner[0].Key()] = append(rulesBySG[owner[0].Key()], normalizeSGRules(direction, owner[0].Key(), r.Attributes, r.AttrInfo)...)
 		}
 	}
 

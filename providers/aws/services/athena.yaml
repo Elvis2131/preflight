@@ -3,12 +3,15 @@
 id: aws_service:athena
 
 runs_customer_code:
-  answer: true
+  answer: jobs
   conditions:
     - Only in a workgroup for Apache Spark. A SQL workgroup runs queries, not programs.
   sources:
     - url: https://docs.aws.amazon.com/athena/latest/ug/notebooks-spark.html
       quote: Running Apache Spark applications on Athena means submitting Spark code for processing and receiving the results directly without the need for additional configuration.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/athena/latest/ug/notebooks-spark-getting-started.html
+      quote: When you open a notebook in Athena, a new session is started for it automatically and you can work with it directly in the Athena notebook editor.
       checked: 2026-12-25
 
 accepts:

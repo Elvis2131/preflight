@@ -32,7 +32,7 @@ var drawnServices = map[string]core.CanvasNode{
 	"nlb":      {Type: core.NodeTypeLoadBalancer, ServiceID: "aws_lb", Sizing: map[string]string{"load_balancer_type": "network"}},
 	"sg":       {Type: core.NodeTypeNetworkBoundary, ServiceID: "aws_security_group"},
 	"role":     {Type: core.NodeTypeIdentity, ServiceID: "aws_iam_role"},
-	"unread":   {Type: core.NodeTypeExternalDependency, ServiceID: "aws_deadline_farm"},
+	"unread":   {Type: core.NodeTypeExternalDependency, ServiceID: "aws_service:chime"},
 	"nameless": {Type: core.NodeTypeCompute},
 }
 
@@ -345,7 +345,7 @@ func TestDeriveCanvas_SaysPlainlyWhenNothingIsDocumented(t *testing.T) {
 	for _, c := range []struct{ from, to, says string }{
 		{"db", "table", "We found no documented way for Amazon RDS to send its data to Amazon DynamoDB"},
 		{"nlb", "fn", "Only an Application Load Balancer can call a Lambda function."},
-		{"fn", "unread", "Preflight has not reviewed what AWS Deadline Cloud can connect to."},
+		{"fn", "unread", "Preflight has not reviewed what Amazon Chime can connect to."},
 		{"fn", "sg", "Security group is part of the network."},
 		{"nameless", "table", "names no service"},
 	} {

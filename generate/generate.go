@@ -141,6 +141,7 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 		design map[string]string
 		// settings states the service settings: as the argument that says so, or as an annotation when none does.
 		settings, annotatedSettings map[string]string
+		contradicts                 []string
 		emitter                     emitter
 	}
 	var plan []planned
@@ -175,7 +176,7 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 		addr := n.ServiceID + "." + name
 		b.Addresses[n.ID] = addr
 		plan = append(plan, planned{node: n, addr: addr, name: name, args: p.args, design: p.design,
-			settings: p.settings, annotatedSettings: p.annotatedSettings, emitter: emitters[n.ServiceID]})
+			settings: p.settings, annotatedSettings: p.annotatedSettings, contradicts: p.contradicts, emitter: emitters[n.ServiceID]})
 	}
 
 	edges := append([]core.CanvasEdge(nil), doc.Edges...)
@@ -253,6 +254,9 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 		}
 		if p.emitter.structure != nil {
 			p.emitter.structure(sc, p.node, p.name, res)
+		}
+		for _, c := range p.contradicts {
+			b.Incomplete = append(b.Incomplete, Unsupported{NodeID: p.node.ID, ServiceID: p.node.ServiceID, Reason: c, Incomplete: true})
 		}
 		if p.emitter.lacks != nil {
 			if missing := p.emitter.lacks(sc, p.node); missing != "" {
@@ -380,6 +384,8 @@ type nodePlan struct {
 	// settings are the stated service settings a plain argument carries, by argument name; annotatedSettings are
 	// the rest, by setting key.
 	settings, annotatedSettings map[string]string
+	// contradicts says which settings the design states twice, differently. They are not written.
+	contradicts []string
 }
 
 const notWritten = "Preflight cannot write Terraform for this service yet"
@@ -418,12 +424,23 @@ func planNode(n core.CanvasNode, registry providers.Registry, byID map[string]co
 	for _, s := range mapping.ServiceSettings {
 		argOf[s.Key] = s.Argument()
 	}
+	named := map[string]bool{}
 	if m := mapping.NameLookup; m != nil {
 		for _, s := range m.Settings() {
-			argOf[s.Attribute] = s.Attribute
+			named[s.Attribute] = true
+			switch stated := ingest.StatedNameSetting(n, s.Attribute); len(stated) {
+			case 0:
+			case 1:
+				p.settings[s.Attribute] = stated[0]
+			default:
+				p.contradicts = append(p.contradicts, "one answer to whether "+s.Label+" should be on: the design states both "+strings.Join(stated, " and ")+", so "+s.Attribute+" is left out")
+			}
 		}
 	}
 	for k, v := range ingest.CanvasServiceSettings(n, mapping) {
+		if named[k] {
+			continue
+		}
 		if arg := argOf[k]; arg != "" {
 			p.settings[arg] = v
 		} else {
@@ -434,6 +451,9 @@ func planNode(n core.CanvasNode, registry providers.Registry, byID map[string]co
 		v := n.Capability[k]
 		if strings.HasPrefix(k, "design_") {
 			p.design[k] = v
+			continue
+		}
+		if named[k] {
 			continue
 		}
 		if contains(em.rawArgs, k) {

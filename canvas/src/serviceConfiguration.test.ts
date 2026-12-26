@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arrangeServiceView, attachedResources, changeCanvasView, configurationSpecs, configurationSummary, replaceAttachment, visibleServiceNodes, type ServiceNode, type ServiceEdge } from "./serviceConfiguration";
+import { arrangeServiceView, attachedResources, changeCanvasView, configurationSpecs, configurationSummary, replaceAttachment, settableSpecs, visibleServiceNodes, type ServiceNode, type ServiceEdge } from "./serviceConfiguration";
 import { serialize } from "./serialize";
 
 const node = (id: string, serviceID: string, nodeType: ServiceNode["data"]["nodeType"]): ServiceNode => ({ id, type: "golden", position: { x: 500, y: 500 }, data: { label: id, serviceID, nodeType, capability: {} } });
@@ -68,6 +68,13 @@ describe("service attributes backed by graph relationships", () => {
     const spec = configurationSpecs(endpoint("Gateway")).find((s) => s.id === "route_tables")!;
     const next = replaceAttachment("endpoint", spec, [table.id], [endpoint("Gateway"), table], []);
     expect(serialize([endpoint("Gateway"), table], next).edges).toEqual([{ id: "setting:route_tables:endpoint:table", from: "endpoint", to: "table", type: "depends_on" }]);
+  });
+
+  it("asks for no subnet and no security group where a service has none, and still shows one the design gives", () => {
+    const table = node("table", "aws_dynamodb_table", "managed_database");
+    expect(settableSpecs(table, [table, sg], [])).toEqual([]);
+    expect(settableSpecs(table, [table, sg], [edge("table", "sg", "depends_on")]).map((s) => s.id)).toEqual(["security_groups"]);
+    expect(settableSpecs(db, nodes, [])).toEqual(configurationSpecs(db));
   });
 
   it("retains the entire backend document while switching between clean and infrastructure views", () => {

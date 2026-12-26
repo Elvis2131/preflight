@@ -99,7 +99,7 @@ func (r ConnectionReview) summary() Finding {
 		}
 	}
 
-	f := connectionFinding(ConnectionSummaryFindingID, "Whether the declared connections between services are documented", prov)
+	f := connectionFinding(ConnectionSummaryFindingID, "Every connection between services is documented", prov)
 	f.Dimensions.Trigger = "the design declares a connection the provider does not document"
 	f.Evidence = []EvidenceRef{{Description: r.counts(count)}}
 	// With arrows on the page that are not drawn as traffic, there is something to check, and it says so below.
@@ -116,6 +116,14 @@ func (r ConnectionReview) summary() Finding {
 	}
 	for _, c := range r.NotCheckedAsTraffic {
 		f.Evidence = append(f.Evidence, c.evidence(c.pair()+" is not checked as traffic. "+c.Check.Reason+" If data flows along it, change its type."))
+	}
+	if n := len(r.PartOfNetwork); n > 0 {
+		pairs := make([]string, n)
+		for i, c := range r.PartOfNetwork {
+			pairs[i] = c.pair()
+		}
+		f.Evidence = append(f.Evidence, EvidenceRef{Description: fmt.Sprintf("%s to or from a part of the network, or an identity, and not in this answer: %s.",
+			plural(n, "arrow is", "arrows are"), strings.Join(pairs, ", "))})
 	}
 	for _, fact := range r.Facts {
 		ref := EvidenceRef{Description: fact.Text}

@@ -1,0 +1,112 @@
+# AWS Verified Access: lets people reach your applications without a VPN, if your policies allow them. The certificate,
+# the web ACL and the sign-in with IAM Identity Center are in the files of those services.
+id: aws_verifiedaccess_instance
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/verified-access/latest/ug/what-is-verified-access.html
+      quote: Verified Access evaluates each application request and helps ensure that users can access each application only when they meet the specified security requirements.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/verified-access/latest/ug/logging-using-cloudtrail.html
+        quote: CloudTrail captures API calls for Verified Access as events.
+        checked: 2026-12-25
+
+accepts_from_named_callers:
+  - traffic: https
+    because: It is a way in for people, who have to sign in or use a device that you trust.
+    conditions:
+      - Every request is refused until your access policies allow it. They check who the user is, and can check the device.
+    sources:
+      - url: https://docs.aws.amazon.com/verified-access/latest/ug/create-load-balancer-endpoint.html
+        quote: This is the public DNS name your users will use to access your application. You will also need to provide a public SSL certificate with a CN that matches this domain name.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/verified-access/latest/ug/how-it-works.html
+        quote: All application requests are denied by default, until a policy is defined.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/verified-access/latest/ug/how-it-works.html
+        quote: You can specify a combination of factors, including user identity and device security state.
+        checked: 2026-12-25
+  - traffic: tcp
+    because: It is a way in for people, who need the Connectivity Client of Verified Access on their device.
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/verified-access/latest/ug/connectivity-client.html
+        quote: AWS Verified Access provides the Connectivity Client so that you can enable connectivity between user devices and non-HTTP applications.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: application_access
+    summary: Verified Access passes each allowed request to your application.
+    to:
+      - {service: aws_db_instance, when: any}
+      - aws_instance
+      - {service: aws_lb, when: {load_balancer_type: [application, network]}}
+      - {service: aws_rds_cluster, when: any}
+    maybe_also: []
+    covers_ends_because: The RDS cluster is named in the second quote and the kinds of load balancer in the third.
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Create an endpoint for the application in its VPC.
+      - The security groups of the application must let the endpoint in.
+    conditions_for:
+      - ends: [aws_lb]
+        conditions:
+          - The load balancer must be internal.
+      - ends: [aws_db_instance, aws_rds_cluster]
+        conditions:
+          - TCP only. The user needs the Connectivity Client.
+      - ends: [aws_instance]
+        conditions:
+          - Through a network interface or a range of addresses.
+    sources:
+      - url: https://docs.aws.amazon.com/verified-access/latest/ug/verified-access-endpoints.html
+        quote: Application requests are sent to a load balancer to distribute to your application.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/verified-access/latest/ug/verified-access-endpoints.html
+        quote: Application requests are sent to an RDS instance, RDS cluster, or RDS DB proxy.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/verified-access/latest/ug/create-load-balancer-endpoint.html
+        quote: The load balancer must be either an Application Load Balancer or a Network Load Balancer, and it must be an internal load balancer.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/verified-access/latest/ug/create-network-cidr-endpoint.html
+        quote: For example, you can use a network CIDR endpoint to enable access to EC2 instances in a specific subnet over port 22 (SSH).
+        checked: 2026-12-25
+
+  - mechanism: access_logs
+    summary: Verified Access writes a log of every request.
+    to:
+      - aws_kinesis_firehose_delivery_stream
+      - aws_s3_bucket
+      - aws_service:cloudwatch
+    covers_ends_because: The page lists these three destinations directly under the quoted words.
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on access logs for the instance.
+    sources:
+      - url: https://docs.aws.amazon.com/verified-access/latest/ug/access-logs.html
+        quote: When you enable logging, you need to configure a destination for the logs to be sent.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: Verified Access encrypts its data with a KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    covers_ends_because: A customer managed key is a KMS key.
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/verified-access/latest/ug/encryption-at-rest.html
+        quote: you can add a second layer of encryption over the existing AWS owned encryption keys by choosing a customer managed key when you create your Verified Access resources
+        checked: 2026-12-25

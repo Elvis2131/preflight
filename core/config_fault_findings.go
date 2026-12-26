@@ -53,18 +53,21 @@ func configurationBlastSurfaceFinding(ir *IR, cat ServiceCatalogue, j DeclaredJo
 		if baseline.NotAssessable {
 			today = "whether journey \"" + j.ID + "\" flows today is not known"
 		}
-		evidence = []EvidenceRef{{Description: today + " (" + baseline.BlockedReason + "). Which single rule changes would break it can only be worked out for a journey that flows"}}
+		evidence = []EvidenceRef{{Description: today + " (" + baseline.BlockedReason + "). Which rules it depends on can only be worked out for a journey that flows"}}
 	} else {
 		surface := ComputeConfigurationBlastSurface(ir, cat, j, nil)
 		capNote := ""
 		if surface.Capped {
-			capNote = " (search capped at " + strconv.Itoa(ConfigBlastSurfaceCap) + " candidate rules — more may exist)"
+			capNote = " (only the first " + strconv.Itoa(ConfigBlastSurfaceCap) + " rules were tried, so there may be more)"
 		}
 		if len(surface.BreakingChanges) > 0 {
-			value = strconv.Itoa(surface.breaksWhole()) + " of " + strconv.Itoa(surface.RulesConsidered) + " rules on the security groups and NACLs along this journey's path (every rule on those groups, not only the ones this journey uses) would break it if changed alone" + surface.partNote() + capNote
+			value = surface.breaking(" of the ") + " would break it if changed alone" + surface.partNote() + capNote
 			evidence = journeyBlastSurfaceEvidence(surface)
 		} else {
-			value = "no single rule change among the " + strconv.Itoa(surface.RulesConsidered) + " rules on the security groups and NACLs along this journey's path breaks it" + capNote
+			value = "none of the " + strconv.Itoa(surface.RulesConsidered) + " security group and network ACL rules on this journey's path breaks it if changed alone" + capNote
+			if surface.RulesConsidered == 1 {
+				value = "the only security group or network ACL rule on this journey's path does not break it if changed alone"
+			}
 			evidence = []EvidenceRef{{Description: value}}
 		}
 	}
@@ -80,7 +83,7 @@ func configurationBlastSurfaceFinding(ir *IR, cat ServiceCatalogue, j DeclaredJo
 
 	return Finding{
 		ID:    "finding.resilience.configuration-blast-surface." + j.ID,
-		Title: "Journey \"" + j.Name + "\": configuration blast surface (single rule changes that would break it)",
+		Title: "Journey \"" + j.Name + "\": rules it depends on",
 		Dimensions: FailureMode{
 			Trigger:            "a single security-group or NACL rule is tightened, removed, or misconfigured — infrastructure intact, a rule changed",
 			AffectedComponents: j.Path,
@@ -104,9 +107,9 @@ func configurationBlastSurfaceFinding(ir *IR, cat ServiceCatalogue, j DeclaredJo
 // one), plus a summary EvidenceRef naming the total/cap. Finding.Evidence requires at
 // least one entry; this always produces at least the summary.
 func journeyBlastSurfaceEvidence(surface ConfigBlastSurfaceResult) []EvidenceRef {
-	summary := strconv.Itoa(surface.breaksWhole()) + " of " + strconv.Itoa(surface.RulesConsidered) + " rules on the security groups and NACLs along this journey's path (every rule on those groups), if removed alone, would break it" + surface.partNote()
+	summary := surface.breaking(" of ") + " (every rule on those groups, not only the ones it uses) would break it if removed alone" + surface.partNote()
 	if surface.Capped {
-		summary += " (search capped at " + strconv.Itoa(ConfigBlastSurfaceCap) + " candidate rules — more may exist)"
+		summary += " (only the first " + strconv.Itoa(ConfigBlastSurfaceCap) + " rules were tried, so there may be more)"
 	}
 	evidence := []EvidenceRef{{Description: summary}}
 
@@ -143,6 +146,14 @@ func (r ConfigBlastSurfaceResult) breaksWhole() int {
 		}
 	}
 	return n
+}
+
+// breaking says how many of the rules on the path stop the journey when changed alone, as the start of a sentence.
+func (r ConfigBlastSurfaceResult) breaking(of string) string {
+	if r.RulesConsidered == 1 && r.breaksWhole() == 1 {
+		return "the only security group or network ACL rule on this journey's path"
+	}
+	return strconv.Itoa(r.breaksWhole()) + of + strconv.Itoa(r.RulesConsidered) + " security group and network ACL rules on this journey's path"
 }
 
 // partNote mentions the changes that may stop only part of the journey, if there are any.

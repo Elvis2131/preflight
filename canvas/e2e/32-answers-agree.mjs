@@ -52,7 +52,7 @@ let sim = await answered(() => lab.getByTestId("run-scenario").click());
 const pairs = sim.journeys.filter((j) => j.target === table);
 check("the server says the unconnected table was never connected, not that it survives", pairs.length > 0 && pairs.every((j) => j.status === "never_connected" && !j.survives), JSON.stringify(pairs));
 const stores = await status.innerText();
-check("the page lists it as never connected", /Never connected in this design: .*DynamoDB/.test(stores), stores);
+check("the page lists it as never connected", /No entry point leads to: .*DynamoDB/.test(stores), stores);
 check("and not among the stores still connected", !/Still connected: .*DynamoDB/.test(stores), stores);
 
 // ---- a network ACL that denies everything ---------------------------------------------------------
@@ -62,7 +62,7 @@ const rule = (direction) => ({ type: "nacl_rule_change", target: "aws_network_ac
 const saved = await wire(`/sessions/${SESSION}/scenarios/deny-all`, "PUT", { faults: [rule("ingress"), rule("egress")] });
 check("the deny-all scenario is saved", saved.status < 300, saved.body);
 await mode(page, "failure_lab");
-sim = await answered(() => lab.getByTestId("saved-scenarios").getByRole("button", { name: "run", exact: true }).click());
+sim = await answered(() => lab.getByTestId("saved-scenarios").getByRole("button", { name: "Run deny-all", exact: true }).click());
 check("the drawn connections are all still there", sim.verdict.value === "unaffected", JSON.stringify(sim.verdict));
 check("but the headline is that traffic is broken", (await text("traffic-result")) === "The fault breaks every traffic path." && (await page.getByTestId("traffic-result").getAttribute("data-tone")) === "bad", await text("traffic-result"));
 for (const id of ["web", "api", "data"]) check(`journey ${id} is broken by the fault`, (await page.getByTestId(`baseline-journey-${id}`).getAttribute("data-status")) === "broken_by_fault");
@@ -79,7 +79,7 @@ await lab.getByTestId("add-fault").click();
 check("the scenario says which zone is lost", (await text("scenario-faults")).startsWith("lose availability zone eu-west-1a"));
 sim = await answered(() => lab.getByTestId("run-scenario").click());
 check("the zone takes its subnets and NAT gateway with it", ["aws_subnet.private_a", "aws_nat_gateway.nat_a"].every((id) => sim.cascade.includes(id)) && !sim.cascade.includes("aws_subnet.private_b"), JSON.stringify(sim.cascade));
-check("traffic goes through the other zone", (await text("traffic-result")) === "Traffic still flows on every traffic path.", await status.innerText());
+check("traffic goes through the other zone", (await text("traffic-result")) === "Every traffic path still gets through.", await status.innerText());
 check("how much capacity is left is not claimed", sim.capacity.state === "not_assessable" && !/capacity: \d/.test(await status.innerText()), JSON.stringify(sim.capacity));
 await lab.getByTestId("fault-target").selectOption("eu-west-1b");
 await lab.getByTestId("add-fault").click();
@@ -131,7 +131,7 @@ sim = await tested();
 const db = (load) => load.find((l) => l.NodeID === "aws_db_instance.db");
 check("800 requests per second against 100 is 800%", db(sim.load).Utilization === 8, JSON.stringify(db(sim.load)));
 check("the panel shows the server's figure", (await text("load-aws_db_instance.db")).includes("800%"), await text("load-aws_db_instance.db"));
-check("a component with no declared capacity is listed with what arrives", /req\/s arriving, capacity unknown/.test(await text("load-aws_eks_cluster.app")), await text("load-aws_eks_cluster.app"));
+check("a component with no declared capacity is listed with what arrives", /req\/s arriving, capacity not known/.test(await text("load-aws_eks_cluster.app")), await text("load-aws_eks_cluster.app"));
 const overload = (await latestFindings()).find((f) => f.id === "finding.load.bottleneck.aws_db_instance.db");
 check("and the assessment has a failing finding for it", overload?.outcome.value === "unsatisfied", JSON.stringify(overload?.outcome));
 

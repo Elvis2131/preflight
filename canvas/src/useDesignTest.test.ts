@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { APIError, type DesignTestResponse, type SimulateResponse } from "./api";
+import { APIError, listVersions, type DesignTestResponse, type SimulateResponse } from "./api";
 import { failure, runDesignTest, type DesignTest } from "./useDesignTest";
 import { emptyWorkload, type Workload } from "./workloadTypes";
 
@@ -13,6 +13,16 @@ const go = async (workload: Workload, version: number, { simulate = async () => 
   const last = await runDesignTest(calls, "s", canvas, workload, "key", wanted, (t) => reports.push(t));
   return { reports, last, calls };
 };
+
+describe("a server that is away", () => {
+  it("says in words that the server is away, and keeps what the browser said for Details", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+    const err = await listVersions("s", "http://x").catch((e: unknown) => e);
+    vi.unstubAllGlobals();
+    expect(err).toHaveProperty("message", "The server did not answer. See that it is running, then try again.");
+    expect(failure("key", err)).toEqual({ inputKey: "key", message: "The server did not answer. See that it is running, then try again.", details: "Failed to fetch" });
+  });
+});
 
 describe("running a test", () => {
   it("shows the connections first, and then the load of the same version", async () => {
@@ -56,9 +66,16 @@ describe("a test that did not run", () => {
     const why = failure("key", new APIError(422, "invalid_workload", 'load workload: inline workload does not satisfy the frozen workload schema: capacity "managed_database_rps" must be a number greater than 0 (got 0)'));
     expect(why).toEqual({ inputKey: "key", refused: "workload", field: "capacity", message: 'Capacity "managed_database_rps" must be a number greater than 0 (got 0).' });
   });
+  it("says each thing that is wrong with the drawing, with the service to change", () => {
+    const refused = new APIError(422, "invalid_placement", "server: invalid placement (1 violation(s)): [PLACE-SUBNET-ONE-VPC] config-6: a subnet belongs to one VPC, and this one is in none");
+    const f = failure("key", refused, { inWords: (message) => message, names: (id) => id === "config-6" ? "private-a" : id });
+    expect(f).toMatchObject({ refused: "drawing", problems: [{ id: "config-6", text: "private-a: a subnet belongs to one VPC, and this one is in none." }] });
+    expect(f.message).not.toMatch(/violation|config-6|\[/);
+    expect(f.details).toContain("PLACE-SUBNET-ONE-VPC");
+  });
   it("names the field of the form that was refused, and where to open the form", () => {
     const inWords = (message: string) => message.replace(/^.*capacity "managed_database_rps"/, "What you entered for every database");
     const refused = new APIError(422, "invalid_workload", 'load workload: inline workload does not satisfy the frozen workload schema: capacity "managed_database_rps" must be a number greater than 0 (got 0)');
-    expect(failure("key", refused, inWords)).toMatchObject({ refused: "workload", field: "capacity", message: "What you entered for every database must be a number greater than 0 (got 0)." });
+    expect(failure("key", refused, { inWords, names: (id) => id })).toMatchObject({ refused: "workload", field: "capacity", message: "What you entered for every database must be a number greater than 0 (got 0)." });
   });
 });

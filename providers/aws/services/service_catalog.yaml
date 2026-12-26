@@ -1,0 +1,105 @@
+# AWS Service Catalog offers approved products that people in a company can launch themselves. Launching a product creates
+# resources, which is not a connection to them. No survey: only what its pages say it reads, calls or reports is here.
+id: aws_service:service-catalog
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/servicecatalog/latest/adminguide/introduction.html
+      quote: Service Catalog enables organizations to create and manage catalogs of IT services that are approved for AWS.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/servicecatalog/latest/adminguide/service-catalog-api-overview.html
+        quote: The AWS Service Catalog API provides programmatic control over all end-user actions as an alternative to using the AWS Management Console.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: product_template
+    summary: Service Catalog reads the template of a product from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Whoever adds or launches the product must be allowed to read the file.
+    sources:
+      - url: https://docs.aws.amazon.com/servicecatalog/latest/adminguide/productmgmt-cloudresource.html
+        quote: Specify a URL that points to an CloudFormation template or a Terraform tar.gz configuration file stored in Amazon S3.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/servicecatalog/latest/adminguide/productmgmt-cloudresource.html
+        quote: You must have permission to retrieve objects from Amazon S3 buckets.
+        checked: 2026-12-25
+
+  - mechanism: product_stack
+    summary: Launching a product creates a CloudFormation stack.
+    to: [aws_service:cloudformation]
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The product must be a CloudFormation product.
+    sources:
+      - url: https://docs.aws.amazon.com/servicecatalog/latest/adminguide/what-is_concepts.html
+        quote: When a user launches a product that has an IAM role assigned to it, Service Catalog uses the role to launch the product's cloud resources using CloudFormation.
+        checked: 2026-12-25
+
+  - mechanism: product_engine
+    summary: Service Catalog hands a product to an engine of yours, through a function and a queue.
+    to:
+      - {service: aws_lambda_function, when: any}
+      - aws_sqs_queue
+    purpose: [request, administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only products of the EXTERNAL type work this way, such as those for Terraform. The engine runs in your account.
+    sources:
+      - url: https://docs.aws.amazon.com/servicecatalog/latest/adminguide/external-engine.html
+        quote: Service Catalog invokes an AWS Lambda function in the engine.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/servicecatalog/latest/adminguide/external-engine.html
+        quote: Service Catalog first performs some actions internally, then send a message to an Amazon SQS queue in the engine.
+        checked: 2026-12-25
+
+  - mechanism: product_metrics
+    summary: Service Catalog sends its metrics to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/servicecatalog/latest/adminguide/cloudwatch-metrics.html
+        quote: AWS Service Catalog metric data is automatically sent to CloudWatch in 1-minute periods.
+        checked: 2026-12-25
+
+  - mechanism: product_notice
+    summary: An SNS topic gets the events of the stacks that products create.
+    to: [aws_sns_topic]
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are notices about creating and changing resources. Add a notification constraint with the topic.
+    sources:
+      - url: https://docs.aws.amazon.com/servicecatalog/latest/adminguide/constraints-notification.html
+        quote: A notification constraint specifies an Amazon SNS topic to receive notifications about stack events.
+        checked: 2026-12-25
+
+  - mechanism: catalog_api_events
+    summary: EventBridge learns from CloudTrail that somebody called Service Catalog.
+    to: [aws_cloudwatch_event_bus]
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about calls to its API, not events of your application. CloudTrail must record them.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-servicecatalog.html
+        quote: Service Catalog sends service events to EventBridge via AWS CloudTrail.
+        checked: 2026-12-25

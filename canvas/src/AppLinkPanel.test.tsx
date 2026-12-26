@@ -26,7 +26,7 @@ describe("app link panel states (PC-168)", () => {
   it("treats an unlinked box as neutral: not an error and not a failure", () => {
     const html = render(undefined);
     expect(html).toContain('data-state="unlinked"');
-    expect(html).toContain("No app attached");
+    expect(html).toContain("No app linked");
     expect(html).toContain("This is fine as it is");
     expect(html).not.toContain("failed");
   });

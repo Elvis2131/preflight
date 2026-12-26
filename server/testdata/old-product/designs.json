@@ -1,0 +1,680 @@
+{
+ "dns1": {
+  "canvas": {
+   "nodes": [
+    {
+     "id": "vpc",
+     "type": "network_boundary",
+     "label": "Main VPC",
+     "capability": {
+      "enable_dns_support": "true",
+      "enable_dns_hostnames": "true"
+     },
+     "service_id": "aws_vpc",
+     "cidr_block": "10.0.0.0/16"
+    },
+    {
+     "id": "subnet",
+     "type": "network_boundary",
+     "label": "subnet",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.0.1.0/24",
+     "availability_zone": "eu-west-1a"
+    },
+    {
+     "id": "web",
+     "type": "dns",
+     "label": "web",
+     "capability": {},
+     "service_id": "aws_route53_record"
+    },
+    {
+     "id": "fn",
+     "type": "compute",
+     "label": "fn",
+     "capability": {
+      "note": "keeps orders <b>safe</b>"
+     },
+     "service_id": "aws_lambda_function",
+     "sizing": {
+      "memory": "512"
+     }
+    },
+    {
+     "id": "ep",
+     "type": "network_boundary",
+     "label": "ep",
+     "capability": {},
+     "service_id": "aws_vpc_endpoint"
+    },
+    {
+     "id": "t",
+     "type": "managed_database",
+     "label": "t",
+     "capability": {},
+     "service_id": "aws_dynamodb_table"
+    },
+    {
+     "id": "db",
+     "type": "managed_database",
+     "label": "db",
+     "capability": {
+      "multi_az": "true",
+      "engine": "postgres",
+      "backup_retention_period": "7"
+     },
+     "service_id": "aws_db_instance",
+     "sizing": {
+      "instance_class": "db.t3.micro",
+      "allocated_storage_gb": "20"
+     }
+    }
+   ],
+   "edges": [
+    {
+     "id": "c1",
+     "type": "contained_in",
+     "from": "subnet",
+     "to": "vpc"
+    },
+    {
+     "id": "c2",
+     "type": "contained_in",
+     "from": "fn",
+     "to": "subnet"
+    },
+    {
+     "id": "c3",
+     "type": "contained_in",
+     "from": "db",
+     "to": "subnet"
+    },
+    {
+     "id": "c4",
+     "type": "contained_in",
+     "from": "ep",
+     "to": "vpc"
+    },
+    {
+     "id": "r1",
+     "type": "routes_to",
+     "from": "web",
+     "to": "fn"
+    },
+    {
+     "id": "w1",
+     "type": "reads/writes",
+     "from": "fn",
+     "to": "t"
+    },
+    {
+     "id": "w2",
+     "type": "reads/writes",
+     "from": "fn",
+     "to": "db"
+    }
+   ]
+  },
+  "workload": {
+   "schema_version": "1.0.0",
+   "name": "pay",
+   "criticality": "tier1",
+   "data_classification": "PCI",
+   "regions": [
+    "eu-west-1"
+   ],
+   "compliance_profiles": [
+    "PCI"
+   ],
+   "requirements": []
+  }
+ },
+ "w-capzero": {
+  "canvas": {
+   "nodes": [
+    {
+     "id": "vpc",
+     "type": "network_boundary",
+     "label": "Main VPC",
+     "capability": {
+      "enable_dns_support": "true",
+      "enable_dns_hostnames": "true"
+     },
+     "service_id": "aws_vpc",
+     "cidr_block": "10.0.0.0/16"
+    },
+    {
+     "id": "subnet",
+     "type": "network_boundary",
+     "label": "subnet",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.0.1.0/24",
+     "availability_zone": "eu-west-1a"
+    },
+    {
+     "id": "web",
+     "type": "dns",
+     "label": "web",
+     "capability": {},
+     "service_id": "aws_route53_record"
+    },
+    {
+     "id": "fn",
+     "type": "compute",
+     "label": "fn",
+     "capability": {
+      "note": "keeps orders <b>safe</b>"
+     },
+     "service_id": "aws_lambda_function",
+     "sizing": {
+      "memory": "512"
+     }
+    },
+    {
+     "id": "ep",
+     "type": "network_boundary",
+     "label": "ep",
+     "capability": {},
+     "service_id": "aws_vpc_endpoint"
+    },
+    {
+     "id": "t",
+     "type": "managed_database",
+     "label": "t",
+     "capability": {},
+     "service_id": "aws_dynamodb_table"
+    },
+    {
+     "id": "db",
+     "type": "managed_database",
+     "label": "db",
+     "capability": {
+      "multi_az": "true",
+      "engine": "postgres",
+      "backup_retention_period": "7"
+     },
+     "service_id": "aws_db_instance",
+     "sizing": {
+      "instance_class": "db.t3.micro",
+      "allocated_storage_gb": "20"
+     }
+    }
+   ],
+   "edges": [
+    {
+     "id": "c1",
+     "type": "contained_in",
+     "from": "subnet",
+     "to": "vpc"
+    },
+    {
+     "id": "c2",
+     "type": "contained_in",
+     "from": "fn",
+     "to": "subnet"
+    },
+    {
+     "id": "c3",
+     "type": "contained_in",
+     "from": "db",
+     "to": "subnet"
+    },
+    {
+     "id": "c4",
+     "type": "contained_in",
+     "from": "ep",
+     "to": "vpc"
+    },
+    {
+     "id": "r1",
+     "type": "routes_to",
+     "from": "web",
+     "to": "fn"
+    },
+    {
+     "id": "w1",
+     "type": "reads/writes",
+     "from": "fn",
+     "to": "t"
+    },
+    {
+     "id": "w2",
+     "type": "reads/writes",
+     "from": "fn",
+     "to": "db"
+    }
+   ]
+  },
+  "workload": {
+   "schema_version": "1.0.0",
+   "name": "pay",
+   "criticality": "tier1",
+   "data_classification": "PCI",
+   "regions": [
+    "eu-west-1"
+   ],
+   "compliance_profiles": [
+    "PCI"
+   ],
+   "requirements": [],
+   "capacity": {
+    "managed_database_rps": 0,
+    "app_node_rps": 100
+   }
+  }
+ },
+ "w-reqodd": {
+  "canvas": {
+   "nodes": [
+    {
+     "id": "vpc",
+     "type": "network_boundary",
+     "label": "Main VPC",
+     "capability": {
+      "enable_dns_support": "true",
+      "enable_dns_hostnames": "true"
+     },
+     "service_id": "aws_vpc",
+     "cidr_block": "10.0.0.0/16"
+    },
+    {
+     "id": "subnet",
+     "type": "network_boundary",
+     "label": "subnet",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.0.1.0/24",
+     "availability_zone": "eu-west-1a"
+    },
+    {
+     "id": "web",
+     "type": "dns",
+     "label": "web",
+     "capability": {},
+     "service_id": "aws_route53_record"
+    },
+    {
+     "id": "fn",
+     "type": "compute",
+     "label": "fn",
+     "capability": {
+      "note": "keeps orders <b>safe</b>"
+     },
+     "service_id": "aws_lambda_function",
+     "sizing": {
+      "memory": "512"
+     }
+    },
+    {
+     "id": "ep",
+     "type": "network_boundary",
+     "label": "ep",
+     "capability": {},
+     "service_id": "aws_vpc_endpoint"
+    },
+    {
+     "id": "t",
+     "type": "managed_database",
+     "label": "t",
+     "capability": {},
+     "service_id": "aws_dynamodb_table"
+    },
+    {
+     "id": "db",
+     "type": "managed_database",
+     "label": "db",
+     "capability": {
+      "multi_az": "true",
+      "engine": "postgres",
+      "backup_retention_period": "7"
+     },
+     "service_id": "aws_db_instance",
+     "sizing": {
+      "instance_class": "db.t3.micro",
+      "allocated_storage_gb": "20"
+     }
+    }
+   ],
+   "edges": [
+    {
+     "id": "c1",
+     "type": "contained_in",
+     "from": "subnet",
+     "to": "vpc"
+    },
+    {
+     "id": "c2",
+     "type": "contained_in",
+     "from": "fn",
+     "to": "subnet"
+    },
+    {
+     "id": "c3",
+     "type": "contained_in",
+     "from": "db",
+     "to": "subnet"
+    },
+    {
+     "id": "c4",
+     "type": "contained_in",
+     "from": "ep",
+     "to": "vpc"
+    },
+    {
+     "id": "r1",
+     "type": "routes_to",
+     "from": "web",
+     "to": "fn"
+    },
+    {
+     "id": "w1",
+     "type": "reads/writes",
+     "from": "fn",
+     "to": "t"
+    },
+    {
+     "id": "w2",
+     "type": "reads/writes",
+     "from": "fn",
+     "to": "db"
+    }
+   ]
+  },
+  "workload": {
+   "schema_version": "1.0.0",
+   "name": "pay",
+   "criticality": "tier1",
+   "data_classification": "PCI",
+   "regions": [
+    "eu-west-1"
+   ],
+   "compliance_profiles": [
+    "PCI"
+   ],
+   "requirements": [
+    {
+     "id": "my.own",
+     "value": {
+      "a": [
+       1,
+       2
+      ]
+     },
+     "priority": "hard"
+    },
+    {
+     "id": "my.own",
+     "value": true,
+     "priority": "preference",
+     "rank": 2
+    },
+    {
+     "id": "rto_seconds",
+     "value": 60,
+     "priority": "preference",
+     "rank": 1
+    }
+   ]
+  }
+ },
+ "w-journeys": {
+  "canvas": {
+   "nodes": [
+    {
+     "id": "vpc",
+     "type": "network_boundary",
+     "label": "Main VPC",
+     "capability": {
+      "enable_dns_support": "true",
+      "enable_dns_hostnames": "true"
+     },
+     "service_id": "aws_vpc",
+     "cidr_block": "10.0.0.0/16"
+    },
+    {
+     "id": "subnet",
+     "type": "network_boundary",
+     "label": "subnet",
+     "capability": {},
+     "service_id": "aws_subnet",
+     "cidr_block": "10.0.1.0/24",
+     "availability_zone": "eu-west-1a"
+    },
+    {
+     "id": "web",
+     "type": "dns",
+     "label": "web",
+     "capability": {},
+     "service_id": "aws_route53_record"
+    },
+    {
+     "id": "fn",
+     "type": "compute",
+     "label": "fn",
+     "capability": {
+      "note": "keeps orders <b>safe</b>"
+     },
+     "service_id": "aws_lambda_function",
+     "sizing": {
+      "memory": "512"
+     }
+    },
+    {
+     "id": "ep",
+     "type": "network_boundary",
+     "label": "ep",
+     "capability": {},
+     "service_id": "aws_vpc_endpoint"
+    },
+    {
+     "id": "t",
+     "type": "managed_database",
+     "label": "t",
+     "capability": {},
+     "service_id": "aws_dynamodb_table"
+    },
+    {
+     "id": "db",
+     "type": "managed_database",
+     "label": "db",
+     "capability": {
+      "multi_az": "true",
+      "engine": "postgres",
+      "backup_retention_period": "7"
+     },
+     "service_id": "aws_db_instance",
+     "sizing": {
+      "instance_class": "db.t3.micro",
+      "allocated_storage_gb": "20"
+     }
+    }
+   ],
+   "edges": [
+    {
+     "id": "c1",
+     "type": "contained_in",
+     "from": "subnet",
+     "to": "vpc"
+    },
+    {
+     "id": "c2",
+     "type": "contained_in",
+     "from": "fn",
+     "to": "subnet"
+    },
+    {
+     "id": "c3",
+     "type": "contained_in",
+     "from": "db",
+     "to": "subnet"
+    },
+    {
+     "id": "c4",
+     "type": "contained_in",
+     "from": "ep",
+     "to": "vpc"
+    },
+    {
+     "id": "r1",
+     "type": "routes_to",
+     "from": "web",
+     "to": "fn"
+    },
+    {
+     "id": "w1",
+     "type": "reads/writes",
+     "from": "fn",
+     "to": "t"
+    },
+    {
+     "id": "w2",
+     "type": "reads/writes",
+     "from": "fn",
+     "to": "db"
+    }
+   ]
+  },
+  "workload": {
+   "schema_version": "1.0.0",
+   "name": "pay",
+   "criticality": "tier1",
+   "data_classification": "PCI",
+   "regions": [
+    "eu-west-1"
+   ],
+   "compliance_profiles": [
+    "PCI"
+   ],
+   "requirements": [],
+   "journeys": [
+    {
+     "id": "j",
+     "name": "Buy <i>now</i>",
+     "path": [
+      "web",
+      "fn",
+      "db"
+     ],
+     "protocol": "tcp",
+     "port": 5432,
+     "criticality": "tier1",
+     "peak_rps": 50,
+     "steady_rps": 0
+    },
+    {
+     "id": "k",
+     "name": "Buy <i>now</i>",
+     "path": [
+      "internet",
+      "web",
+      "fn",
+      "t"
+     ],
+     "protocol": "tcp",
+     "port": 443,
+     "criticality": "tier1",
+     "hop_ports": {
+      "t": 8000
+     }
+    }
+   ],
+   "service_time_ms": {
+    "db": 5,
+    "fn": 0
+   },
+   "service_time_scv": {
+    "db": 0
+   }
+  }
+ },
+ "tpl-event-driven": {
+  "canvas": {
+   "nodes": [
+    {
+     "id": "aws_route53_record.ingest",
+     "type": "dns",
+     "label": "DNS",
+     "capability": {},
+     "service_id": "aws_route53_record"
+    },
+    {
+     "id": "aws_lambda_function.producer",
+     "type": "compute",
+     "label": "Producer (Lambda)",
+     "capability": {},
+     "service_id": "aws_lambda_function"
+    },
+    {
+     "id": "aws_sqs_queue.jobs",
+     "type": "queue/stream",
+     "label": "Jobs queue (SQS)",
+     "capability": {
+      "server_side_encryption": "true"
+     },
+     "service_id": "aws_sqs_queue"
+    },
+    {
+     "id": "aws_lambda_function.consumer",
+     "type": "compute",
+     "label": "Consumer (Lambda)",
+     "capability": {},
+     "service_id": "aws_lambda_function"
+    },
+    {
+     "id": "aws_dynamodb_table.results",
+     "type": "managed_database",
+     "label": "Results table (DynamoDB)",
+     "capability": {
+      "server_side_encryption": "true"
+     },
+     "service_id": "aws_dynamodb_table"
+    }
+   ],
+   "edges": [
+    {
+     "id": "r1",
+     "type": "routes_to",
+     "from": "aws_route53_record.ingest",
+     "to": "aws_lambda_function.producer"
+    },
+    {
+     "id": "r2",
+     "type": "reads/writes",
+     "from": "aws_lambda_function.producer",
+     "to": "aws_sqs_queue.jobs"
+    },
+    {
+     "id": "r3",
+     "type": "reads/writes",
+     "from": "aws_lambda_function.consumer",
+     "to": "aws_sqs_queue.jobs"
+    },
+    {
+     "id": "r4",
+     "type": "reads/writes",
+     "from": "aws_lambda_function.consumer",
+     "to": "aws_dynamodb_table.results"
+    }
+   ]
+  },
+  "workload": {
+   "schema_version": "1.0.0",
+   "name": "event-driven",
+   "criticality": "tier2",
+   "data_classification": "internal",
+   "regions": [
+    "eu-west-1"
+   ],
+   "compliance_profiles": null,
+   "requirements": [
+    {
+     "id": "availability.target",
+     "value": 99.9,
+     "priority": "hard"
+    }
+   ]
+  }
+ }
+}

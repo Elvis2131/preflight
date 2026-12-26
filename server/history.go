@@ -10,7 +10,9 @@ package server
 
 import (
 	"net/http"
+	"runtime"
 	"strconv"
+	"sync"
 	"time"
 
 	"preflight/core"
@@ -69,8 +71,8 @@ func GetStoredVersion(store *Store, sessionID string, versionNumber int) (Assess
 	// Graph (PC-81): regenerated from the stored IR, not persisted separately — since
 	// core.RenderDOT + render.SVG are proven deterministic (render/render_golden_test.go),
 	// re-rendering here is guaranteed to reproduce byte-identical output to what the
-	// original /assess call returned, at the cost of one cheap Graphviz invocation
-	// per read-back rather than a second stored copy to keep in sync.
+	// original /assess call returned, without a second stored copy to keep in sync
+	// (drawings.go remembers the pictures already made).
 	graph := graphOrFailureMessage(stored.IR)
 	return AssessResponse{
 		SessionID:      sessionID,
@@ -121,13 +123,23 @@ func ListVersions(store *Store, sessionID string) ([]AssessResponse, error) {
 		return []AssessResponse{}, nil
 	}
 
-	out := make([]AssessResponse, 0, latest.VersionNumber)
-	for n := 1; n <= latest.VersionNumber; n++ {
-		resp, err := GetStoredVersion(store, sessionID, n)
+	// Side by side, because drawing one big design takes seconds.
+	out := make([]AssessResponse, latest.VersionNumber)
+	errs := make([]error, latest.VersionNumber)
+	free := make(chan struct{}, max(1, runtime.NumCPU()/2))
+	var all sync.WaitGroup
+	for i := range out {
+		free <- struct{}{}
+		all.Go(func() {
+			defer func() { <-free }()
+			out[i], errs[i] = GetStoredVersion(store, sessionID, i+1)
+		})
+	}
+	all.Wait()
+	for _, err := range errs {
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, resp)
 	}
 	return out, nil
 }

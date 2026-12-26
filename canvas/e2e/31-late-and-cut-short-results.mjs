@@ -30,7 +30,7 @@ const hold = async (path) => {
 };
 const untouched = async (what) => {
   check(`${what}: no result and no "out of date" notice on the new design`, (await page.getByTestId("simulation-status").count()) === 0 && (await page.getByTestId("results-stale").count()) === 0 && (await page.getByTestId("test-headline").count()) === 0);
-  check(`${what}: the new design is not said to be assessed`, (await sessionLabel(page)).includes("design not assessed yet"), await sessionLabel(page));
+  check(`${what}: the new design is not said to be assessed`, (await sessionLabel(page)).includes("No version yet"), await sessionLabel(page));
 };
 
 // A test of the design asks two questions, one after the other. Either answer can be the late one.

@@ -23,6 +23,18 @@ type directoryIdentity struct {
 	Name       string   `yaml:"name"`
 	AlsoCalled []string `yaml:"also_called"`
 	Role       string   `yaml:"role"`
+	// Availability is there when the provider has ended the service, will end it or has closed it to new customers.
+	Availability *availabilityFact `yaml:"availability"`
+}
+
+// availabilityFact says one of the first four. See listings.go for the words each of them becomes.
+type availabilityFact struct {
+	EndedOn             string   `yaml:"ended_on"`
+	EndsOn              string   `yaml:"ends_on"`
+	TakesNoNewCustomers bool     `yaml:"takes_no_new_customers"`
+	Summary             string   `yaml:"summary"`
+	Note                string   `yaml:"note"`
+	Sources             []source `yaml:"sources"`
 }
 
 type groupsFile struct {
@@ -124,6 +136,7 @@ type serviceFile struct {
 	Settings           []settingRecord  `yaml:"settings"`
 	Accepts            []acceptRecord   `yaml:"accepts"`
 	AcceptsFromNamed   []acceptRecord   `yaml:"accepts_from_named_callers"`
+	AcceptsIfTurnedOn  []optionalRecord `yaml:"accepts_if_turned_on"`
 	AdministrationOnly bool             `yaml:"administration_only"`
 	Connections        []connectionFact `yaml:"connections"`
 	NotSupported       []unsupported    `yaml:"not_supported"`
@@ -149,10 +162,14 @@ type alsoIdentity struct {
 }
 
 type customerCode struct {
-	Answer     *bool    `yaml:"answer"`
+	Answer     string   `yaml:"answer"` // true, false, or jobs: only in jobs or sessions that something has to start
 	Conditions []string `yaml:"conditions"`
 	Sources    []source `yaml:"sources"`
 }
+
+const codeInJobs = "jobs"
+
+func (c *customerCode) yes() bool { return c != nil && (c.Answer == "true" || c.Answer == codeInJobs) }
 
 type settingRecord struct {
 	Key                string         `yaml:"key"`
@@ -178,6 +195,14 @@ type acceptRecord struct {
 	Sources     []source     `yaml:"sources"`
 }
 
+type optionalRecord struct {
+	Traffic string   `yaml:"traffic"`
+	Port    int      `yaml:"port"`
+	When    *when    `yaml:"when"`
+	Because string   `yaml:"because"`
+	Sources []source `yaml:"sources"`
+}
+
 type defaultPort struct {
 	Number  int      `yaml:"number"`
 	Sources []source `yaml:"sources"`
@@ -195,6 +220,7 @@ type connectionFact struct {
 	OpenedBy   string     `yaml:"opened_by"`
 	SentBy     string     `yaml:"sent_by"`
 	SignsIn    bool       `yaml:"signs_in"`
+	OnlyLookup bool       `yaml:"only_a_lookup"`
 	When       *when      `yaml:"when"`
 	Conditions []string   `yaml:"conditions"`
 	// ConditionsFor are more conditions, for some of the other ends only.

@@ -2,10 +2,10 @@
 
 An architecture assurance control loop for AI-authored infrastructure.
 
-A server that engineers — or their AI agents — call during architecture authoring. Each
-call takes the current IaC state plus a declared workload (NFRs) and returns a versioned
-assessment: compliance with evidence, a rendered architecture graph, and failure-mode
-analysis with simulation.
+An architect draws a design on a canvas, or an engineer or an AI agent sends the server the
+Terraform they are writing. Each call takes the design as it is plus a declared workload
+(NFRs) and returns a versioned assessment: compliance with evidence, a rendered
+architecture graph, and failure-mode analysis with simulation.
 
 > **Thesis:** don't just generate infrastructure — prove what happens when it fails.
 
@@ -92,11 +92,38 @@ was done, unless the row says otherwise.
 
 ```
 preflight/
-├── CLAUDE.md       full specification
-├── docs/adr/       decision log — see below before proposing an architectural change
-└── golden/         golden reference architecture (Terraform) + declared workload
-    ├── aws/        clean baseline
-    └── aws-broken/ deliberately-imperfect variant (8 seeded defects)
+├── CLAUDE.md        what the product is, its rules, and how to work on it
+├── docs/            product brief, technical design, IR note, predicted vs. observed; docs/adr/ has the decisions
+├── contracts/       the seven frozen JSON schemas (generated) and their changelog
+├── contracts_test/  checks the schemas against sample documents
+│
+├── core/            the engine: every verdict comes from here. No I/O, no provider names
+├── ingest/          turns Terraform files or a canvas drawing into the model core reads
+├── providers/       what AWS and Azure services do, as data with a citation: mappings, service records, connections
+├── pricing/         stored AWS price snapshots, and what AWS says is free. No network code
+├── render/          draws the graph (Graphviz) and prints the PDF (headless Chromium)
+├── server/          HTTP API, MCP tools and the SQLite store
+├── cmd/             the three programs (assessd, reasond, runnerd), the generators and the checking tools
+│
+├── canvas/          the main screen: draw a design, test it, see what breaks (React)
+├── viewer/          a small read-only page for the versions of a session (React)
+├── ui/              a doc.go only
+│
+├── reason/          language-model explanations, added after an assessment and never part of it
+├── llmendpoint/     which language-model address and key name a person may set
+├── codeanalysis/    suspected risks in the user's own app code, by a language model; a local test decides
+├── codeprivacy/     consent, removal of secrets and the log of what was sent, before any code leaves
+│
+├── generate/        turns a canvas design into an OpenTofu bundle
+├── applyerr/        ties an error of an OpenTofu apply to the box on the canvas it is about
+├── exporters/       chaos experiments (FIS, Litmus), a CALM document, and a repository to download
+├── validate/        real runs: local stand-ins (rung 1), the local AWS emulator Floci (rung 2), a real account (rung 3)
+├── samples/         small order apps that local runs, load tests and code analysis are tried on
+│
+├── golden/          the reference architecture, clean and deliberately broken, for both clouds; templates; expected results
+├── demo/            recorded agent runs and the exported region-loss experiment
+├── tests/           AWS conformance tests, the value-mutation sweep and helpers for other tests
+└── reasond          a compiled copy of cmd/reasond; nothing in the repository uses it
 ```
 
 ## Decisions
@@ -190,7 +217,7 @@ go test ./ingest/...   # includes a real round-trip test against golden/aws
 maps resources through `providers/aws`'s registry, runs the Minimum Viable Graph check,
 and returns either a real `core.IR` or a structured `InsufficientModel`. A relationship
 expressed via a separate "association" resource (e.g. `aws_wafv2_web_acl_association`)
-is handled by `providers/aws.EdgeMapping` — declared as data, not a parser special case
+is handled by `providers.EdgeMapping` — declared as data, not a parser special case
 — and consumed by `buildMappedEdge` in `ingest/build.go`.
 
 ## Working on Layer 1 structural analysis
@@ -244,9 +271,10 @@ then say, for each component, whether it stops, keeps running in another zone, o
 **Remaining, still-honest gap**: entry-to-critical-node SPOF (dns/lb → database/cache/
 queue) still correctly reports "no path" — Terraform doesn't encode application-level
 connectivity (which security group rules allow) as a resource reference, and SG-to-SG
-permission edges are an explicit, recorded scope exclusion of PC-78's own mapping (that
-belongs to the Network Engine's SG/NACL evaluation, a separate future engine — see
-`providers/aws/security_group.yaml`'s own scope-decision comment). See
+permission edges are an explicit, recorded scope exclusion of PC-78's own mapping (see
+`providers/aws/security_group.yaml`'s own scope-decision comment). Security groups and
+network ACLs are evaluated for each request instead (`core/trace.go`), along the traffic
+paths a workload declares. See
 `core/spof_golden_test.go`'s doc comment for the full account.
 
 ## Working on the four-dimension failure-mode model
@@ -269,7 +297,10 @@ beats fabricated"), not a gap to fill in later. `Recoverability` reuses PC-14's
 go test ./core/... -run TestComplianceCheck   # end-to-end against both real golden bundles
 ```
 
-One control, narrow and correct per this ticket's own recommendation:
+The rules of PCI DSS 4 and SOC 2 are listed in `core/compliance_pci_dss.go` and
+`core/compliance_soc2.go`, each with whether a drawing can show it at all; two checks are
+filed under CIS AWS without a CIS number (`core/compliance_cis_aws.go`). The first check,
+and the pattern for the others, is
 `core.RDSStorageEncryptionCheck` (`storage_encrypted`), verified against both golden
 bundles (satisfied on `golden/aws`, unsatisfied on `golden/aws-broken`'s defect 2).
 Never a bare pass/fail — `core.ComplianceStatus` is a 5-value enum

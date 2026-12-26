@@ -1,0 +1,112 @@
+# AWS CodeArtifact keeps software packages for package managers such as npm, Maven and pip. No survey: whatever installs
+# packages can fetch from it.
+id: aws_service:codeartifact
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/codeartifact/latest/ug/welcome.html
+      quote: AWS CodeArtifact is a secure, highly scalable, managed artifact repository service that helps organizations to store and share software packages for application development.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller first asks for a token, which lasts at most 12 hours, and needs permission for the repository.
+    sources:
+      - url: https://docs.aws.amazon.com/codeartifact/latest/ug/tokens-authentication.html
+        quote: CodeArtifact requires users to authenticate with the service in order to publish or consume package versions.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/codeartifact/latest/ug/tokens-authentication.html
+        quote: Tokens can be configured with a lifetime between 15 minutes and 12 hours.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/codeartifact/latest/ug/welcome.html
+        quote: You can then use the package manager to publish packages to the repository.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/codeartifact/latest/ug/codeartifact-information-in-cloudtrail.html
+        quote: CloudTrail captures all API calls for CodeArtifact as events, including calls from package manager clients.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: packages_fetched
+    summary: A package manager in your build or program fetches packages.
+    to: [aws_service:codebuild, "runs:customer_code"]
+    maybe_also: []
+    covers_ends_because: The second quote is about package managers, which run wherever the customer's code is built or runs.
+    purpose: [request]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Point the package manager at the repository and sign in with a token.
+    sources:
+      - url: https://docs.aws.amazon.com/codeartifact/latest/ug/codebuild.html
+        quote: These topics describe how to use packages in a CodeArtifact repository in an AWS CodeBuild build project.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/codeartifact/latest/ug/welcome.html
+        quote: You can use CodeArtifact with popular build tools and package managers such as the NuGet CLI, Maven, Gradle, npm, yarn, pip, and twine.
+        checked: 2026-12-25
+
+  - mechanism: package_event_rule
+    summary: An EventBridge rule tells the other service about a change in a repository.
+    to:
+      - aws_cloudwatch_event_bus
+      - {service: aws_lambda_function, when: any}
+      - aws_service:codepipeline
+      - aws_sfn_state_machine
+      - aws_sns_topic
+      - aws_sqs_queue
+    maybe_also: []
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about packages, such as a new version, not the packages themselves.
+    conditions_for:
+      - ends: [aws_lambda_function, aws_service:codepipeline, aws_sfn_state_machine, aws_sns_topic, aws_sqs_queue]
+        conditions:
+          - Create an EventBridge rule for these events, with the other service as its target.
+    sources:
+      - url: https://docs.aws.amazon.com/codeartifact/latest/ug/monitoring-events.html
+        quote: CodeArtifact is integrated with Amazon EventBridge, a service that automates and responds to events, including changes in a CodeArtifact repository.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/codeartifact/latest/ug/monitoring-events.html
+        quote: Invoking an AWS Lambda function.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/codeartifact/latest/ug/monitoring-events.html
+        quote: Activating an AWS Step Functions state machine.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/codeartifact/latest/ug/monitoring-events.html
+        quote: Notifying an Amazon SNS topic or an Amazon SQS queue.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/codeartifact/latest/ug/monitoring-events.html
+        quote: Starting a pipeline in AWS CodePipeline.
+        checked: 2026-12-25
+
+  - mechanism: usage_metrics
+    summary: CloudWatch counts the requests made to CodeArtifact.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/codeartifact/latest/ug/working-with-service-events.html
+        quote: You can use Amazon CloudWatch metrics to view CodeArtifact usage by operation.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: CodeArtifact encrypts the packages of a domain with a KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the key when you create the domain.
+    sources:
+      - url: https://docs.aws.amazon.com/codeartifact/latest/ug/domain-overview.html
+        quote: All of the assets and metadata in a domain are encrypted with a single AWS KMS key (KMS key).
+        checked: 2026-12-25

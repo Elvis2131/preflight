@@ -1,0 +1,95 @@
+# AWS Firewall Manager: puts the same firewall rules on many accounts and resources. AWS Network Security Manager is
+# replacing it. What it needs from AWS Config is in config.yaml.
+id: aws_fms_policy
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/waf/latest/developerguide/fms-chapter.html
+      quote: AWS Firewall Manager simplifies your administration and maintenance tasks across multiple accounts and resources for a variety of protections, including AWS WAF, AWS Shield Advanced, Amazon VPC security groups and network ACLs, AWS Network Firewall, and Amazon Route 53 Resolver DNS Firewall.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions:
+      - AWS Network Security Manager is replacing Firewall Manager. Existing policies keep working.
+    sources:
+      - url: https://docs.aws.amazon.com/fms/2018-01-01/APIReference/Welcome.html
+        quote: This guide is for developers who need detailed information about the AWS Firewall Manager API actions, data types, and errors.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/network-security-manager/latest/devguide/firewall-manager.html
+        quote: AWS Network Security Manager is the service that is replacing AWS Firewall Manager.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/network-security-manager/latest/devguide/firewall-manager.html
+        quote: At some point, AWS Firewall Manager will stop being sold and then stop operating.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: policy_applied
+    summary: Firewall Manager creates or changes the protection in each account the policy covers.
+    to:
+      - aws_network_acl
+      - aws_networkfirewall_firewall
+      - aws_route53_resolver_endpoint
+      - aws_security_group
+      - aws_shield_protection
+      - aws_wafv2_web_acl
+    maybe_also: []
+    covers_ends_because: The sentence names each kind of protection. A Resolver endpoint is the part of Route 53 Resolver that a design can show.
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The accounts must be in one organization, with AWS Config turned on.
+    conditions_for:
+      - ends: [aws_route53_resolver_endpoint]
+        conditions:
+          - The policy covers DNS Firewall rules only.
+      - ends: [aws_networkfirewall_firewall, aws_route53_resolver_endpoint]
+        conditions:
+          - Turn on resource sharing for the organization in AWS Resource Access Manager.
+    sources:
+      - url: https://docs.aws.amazon.com/waf/latest/developerguide/fms-chapter.html
+        quote: AWS Firewall Manager simplifies your administration and maintenance tasks across multiple accounts and resources for a variety of protections, including AWS WAF, AWS Shield Advanced, Amazon VPC security groups and network ACLs, AWS Network Firewall, and Amazon Route 53 Resolver DNS Firewall.
+        checked: 2026-12-25
+
+  - mechanism: policy_findings
+    summary: Firewall Manager sends what breaks a policy, and attacks, to Security Hub.
+    to: [aws_service:security-hub]
+    purpose: [log_or_export, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn Security Hub on.
+    sources:
+      - url: https://docs.aws.amazon.com/waf/latest/developerguide/fms-findings.html
+        quote: AWS Firewall Manager creates findings for resources that are out of compliance and for attacks that it detects, and it sends them to AWS Security Hub CSPM.
+        checked: 2026-12-25
+
+  - mechanism: attack_notification
+    summary: Firewall Manager tells a topic about possible attacks.
+    to: [aws_sns_topic]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create one topic in each Region. The messages can be late.
+    sources:
+      - url: https://docs.aws.amazon.com/waf/latest/developerguide/set-fms-alarms.html
+        quote: However, you can configure Amazon SNS notifications to alert you to potential attacks.
+        checked: 2026-12-25
+
+  - mechanism: organization_accounts
+    summary: Firewall Manager covers the accounts of your organization.
+    to: [aws_service:organizations]
+    from: [aws_service:organizations]
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on all features of the organization.
+    sources:
+      - url: https://docs.aws.amazon.com/waf/latest/developerguide/join-aws-orgs.html
+        quote: To use Firewall Manager, your account must be a member of the organization in the AWS Organizations service where you want to use your Firewall Manager policies.
+        checked: 2026-12-25

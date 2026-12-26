@@ -3,7 +3,7 @@ import { APP_LINK_STATE_LABELS, appLinkState, emptyLink, hasErrors, validateAppL
 
 const labelStyle: React.CSSProperties = { display: "block", fontSize: 11, fontWeight: 600, marginTop: 10, marginBottom: 2 };
 const inputStyle: React.CSSProperties = { width: "100%", fontSize: 12, padding: "4px 6px", boxSizing: "border-box" };
-const errorStyle: React.CSSProperties = { fontSize: 10, color: "var(--danger-ink)", margin: "2px 0 0" };
+const errorStyle: React.CSSProperties = { fontSize: 11, color: "var(--danger-ink)", margin: "2px 0 0" };
 
 // AppLinkPanel (PC-168) links a compute/container box to the Dockerfile that builds the
 // service running there. Editing is a draft until "Link app" validates it, so a half-typed
@@ -63,7 +63,7 @@ export function AppLinkPanel({
       {build?.status === "failed" && !editing && (
         <div data-testid="app-build-log">
           <label style={labelStyle} htmlFor="app-build-log-text">Build log</label>
-          <pre id="app-build-log-text" tabIndex={0} style={{ fontSize: 10, maxHeight: 160, overflow: "auto", whiteSpace: "pre-wrap", background: "var(--danger-soft)", border: "1px solid var(--danger-line)", padding: 6, margin: 0 }}>{build.log}</pre>
+          <pre id="app-build-log-text" tabIndex={0} style={{ fontSize: 11, maxHeight: 160, overflow: "auto", whiteSpace: "pre-wrap", background: "var(--danger-soft)", border: "1px solid var(--danger-line)", padding: 6, margin: 0 }}>{build.log}</pre>
         </div>
       )}
 
@@ -104,7 +104,7 @@ export function AppLinkPanel({
               <label style={labelStyle} htmlFor="app-link-token-env">Token variable for private repos (optional)</label>
               <input id="app-link-token-env" style={inputStyle} placeholder="GITHUB_TOKEN" autoComplete="off" spellCheck={false} value={draft.source.tokenEnv ?? ""} aria-invalid={showErrors && !!errors.tokenEnv} aria-describedby="app-link-token-note"
                 onChange={(e) => draft.source.kind === "github" && patch({ source: { ...draft.source, tokenEnv: e.target.value.trim() || undefined } })} />
-              <p id="app-link-token-note" style={{ fontSize: 10, color: showErrors && errors.tokenEnv ? "var(--danger-ink)" : "var(--subtle)", margin: "2px 0 0" }}>
+              <p id="app-link-token-note" style={{ fontSize: 11, color: showErrors && errors.tokenEnv ? "var(--danger-ink)" : "var(--subtle)", margin: "2px 0 0" }}>
                 {showErrors && errors.tokenEnv ? errors.tokenEnv : "Enter the variable's name. Preflight reads the token from your environment and never asks for or stores it."}
               </p>
             </>
@@ -126,7 +126,7 @@ export function AppLinkPanel({
         </form>
       )}
 
-      {!editable && <p style={{ fontSize: 10, color: "var(--subtle)" }}>Switch to Design to change the link.</p>}
+      {!editable && <p style={{ fontSize: 11, color: "var(--subtle)" }}>Switch to Design to change the link.</p>}
     </section>
   );
 }

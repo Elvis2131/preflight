@@ -208,3 +208,19 @@ func TestCheckConnection_NeverWarnsAboutRealConnections(t *testing.T) {
 		{"aws_acm_certificate", "aws_lb"},
 	})
 }
+
+// AWS lists the ports of these over TCP and over UDP. With one of the two missing, a traffic path that says the other
+// one is refused at the protocol, which is a warning about something that works.
+func TestServices_TakeTCPAndUDPWhereAWSSaysBoth(t *testing.T) {
+	cat := core.NewServiceCatalogue(loadServices(t).Services)
+	for _, id := range []string{"aws_route53_record", "aws_route53_zone", "aws_route53_resolver_endpoint", "aws_directory_service_directory", "aws_service:fsx"} {
+		s, _ := cat.Service(id)
+		taken := map[core.TrafficKind]bool{}
+		for _, a := range s.Record.Accepts {
+			taken[a.Kind] = true
+		}
+		if !taken[core.TrafficTCP] || !taken[core.TrafficUDP] {
+			t.Errorf("%s: takes TCP %v, UDP %v", id, taken[core.TrafficTCP], taken[core.TrafficUDP])
+		}
+	}
+}

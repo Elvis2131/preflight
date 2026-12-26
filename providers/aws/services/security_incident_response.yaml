@@ -1,0 +1,107 @@
+# AWS Security Incident Response: AWS staff and software sort findings and help with an attack.
+id: aws_service:security-incident-response
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/security-ir/latest/userguide/what-is.html
+      quote: AWS Security Incident Response is a managed security service that monitors your AWS environment for threats, triages security findings on your behalf, and engages you only when action is required.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/security-ir/latest/userguide/logging-using-cloudtrail.html
+        quote: The calls captured include calls from the Security Incident Response console and code calls to the Security Incident Response API operations.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: findings_triage
+    summary: Security Incident Response reads and sorts findings.
+    from:
+      - aws_service:guardduty
+      - aws_service:security-hub
+    purpose: [log_or_export, event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    conditions_for:
+      - ends: [aws_service:security-hub]
+        conditions:
+          - Only findings that other companies send to Security Hub.
+    sources:
+      - url: https://docs.aws.amazon.com/security-ir/latest/userguide/integrate-existing-tools.html
+        quote: AWS Security Incident Response automatically ingests, triages, and responds to GuardDuty findings and Security Hub CSPM findings from third-party integrations.
+        checked: 2026-12-25
+
+  - mechanism: containment
+    summary: Security Incident Response can cut off a server, a bucket or a role during an attack.
+    to:
+      - aws_iam_role
+      - aws_instance
+      - aws_s3_bucket
+    covers_ends_because: The last quote is about IAM users and roles.
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Containment is off by default. Create the roles for it and choose what the service may do.
+    sources:
+      - url: https://docs.aws.amazon.com/security-ir/latest/userguide/contain.html
+        quote: Amazon EC2 containment (AWSSupport-ContainEC2Instance) performs a reversible network containment of an Amazon Elastic Compute Cloud (Amazon EC2) instance.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/security-ir/latest/userguide/contain.html
+        quote: Amazon S3 containment (AWSSupport-ContainS3Resource) performs a reversible containment of an Amazon Simple Storage Service (Amazon S3) bucket.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/security-ir/latest/userguide/contain.html
+        quote: IAM containment (AWSSupport-ContainIAMPrincipal) performs a reversible containment of an AWS Identity and Access Management (IAM) user or role.
+        checked: 2026-12-25
+
+  - mechanism: case_events
+    summary: Security Incident Response sends an event when a case changes.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-security-ir.html
+        quote: Security Incident Response sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about cases to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The second page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about a case, not the finding behind it.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-security-ir.html
+        quote: Security Incident Response sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: organization_accounts
+    summary: Security Incident Response covers the accounts of an organization.
+    to: [aws_service:organizations]
+    from: [aws_service:organizations]
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/security-ir/latest/userguide/proactive-response-alert-triaging.html
+        quote: To facilitate this functionality, AWS Security Incident Response automatically creates a service-linked role in all covered member accounts within your AWS Organizations.
+        checked: 2026-12-25

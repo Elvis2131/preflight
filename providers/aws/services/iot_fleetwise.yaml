@@ -1,0 +1,95 @@
+# AWS IoT FleetWise: collects data from vehicles. AWS no longer takes new customers for it. Vehicles send their data to a
+# reserved topic of AWS IoT Core, so its own API is only for administering it.
+id: aws_service:iot-fleetwise
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/iot-fleetwise/latest/developerguide/what-is-iotfleetwise.html
+      quote: AWS IoT FleetWise is a managed service that you can use to collect vehicle data and organize it in the cloud.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions:
+      - AWS takes no new customers for FleetWise. Existing customers can go on using it.
+    sources:
+      - url: https://docs.aws.amazon.com/iot-fleetwise/latest/APIReference/API_CreateCampaign.html
+        quote: You create campaigns in the cloud.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/iot-fleetwise/latest/developerguide/iotfleetwise-availability-change.html
+        quote: AWS IoT FleetWise is no longer open to new customers.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: vehicle_data_in
+    summary: Vehicles send their data to FleetWise through a topic of IoT Core.
+    from: [aws_service:iot-core]
+    purpose: [request, event, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Run the Edge Agent in the vehicle, and set the vehicle up in AWS IoT Core first.
+      - AWS takes no new customers for FleetWise. Existing customers can go on using it.
+    sources:
+      - url: https://docs.aws.amazon.com/iot-fleetwise/latest/developerguide/data-ingestion.html
+        quote: To send the data to AWS IoT FleetWise for campaigns, it uses the reserved topic $aws/iotfleetwise/vehicles/vehicleName/signals.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/iot-fleetwise/latest/developerguide/data-ingestion.html
+        quote: You must use AWS IoT Core to provision your vehicle before you can ingest data to the cloud.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/iot-fleetwise/latest/developerguide/iotfleetwise-availability-change.html
+        quote: AWS IoT FleetWise is no longer open to new customers.
+        checked: 2026-12-25
+
+  - mechanism: campaign_destination
+    summary: A campaign stores the vehicle data it collects, or publishes it to a topic.
+    to: [aws_s3_bucket, aws_service:iot-core, aws_timestreamwrite_table]
+    covers_ends_because: MQTT topics are part of AWS IoT Core, the message broker.
+    purpose: [log_or_export, event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Name the destination in the campaign, and give FleetWise permission to use it.
+      - AWS takes no new customers for FleetWise. Existing customers can go on using it.
+    conditions_for:
+      - ends: [aws_timestreamwrite_table]
+        conditions:
+          - The table is one of Timestream for LiveAnalytics.
+    sources:
+      - url: https://docs.aws.amazon.com/iot-fleetwise/latest/developerguide/process-visualize-data.html
+        quote: The Edge Agent for AWS IoT FleetWise software sends selected vehicle data to an MQTT topic, or transfers it to Amazon Timestream or Amazon Simple Storage Service (Amazon S3).
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/iot-fleetwise/latest/developerguide/iotfleetwise-availability-change.html
+        quote: AWS IoT FleetWise is no longer open to new customers.
+        checked: 2026-12-25
+
+  - mechanism: service_logs
+    summary: FleetWise writes a log to CloudWatch Logs.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on logging for FleetWise.
+      - AWS takes no new customers for FleetWise. Existing customers can go on using it.
+    sources:
+      - url: https://docs.aws.amazon.com/iot-fleetwise/latest/developerguide/monitoring-cloudwatch-logs.html
+        quote: Monitor AWS IoT FleetWise with Amazon CloudWatch Logs
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/iot-fleetwise/latest/developerguide/iotfleetwise-availability-change.html
+        quote: AWS IoT FleetWise is no longer open to new customers.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the calls made to FleetWise.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/iot-fleetwise/latest/developerguide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for AWS IoT FleetWise as events.
+        checked: 2026-12-25

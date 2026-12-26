@@ -23,7 +23,8 @@ const (
 	NetworkOpen          NetworkAnswer = "open"
 	NetworkBlocked       NetworkAnswer = "blocked"
 	NetworkCouldNotCheck NetworkAnswer = "could_not_check"
-	// NetworkNotReached: an earlier step stopped the request, so the network was never asked.
+	// NetworkNotReached: the network was never asked, because an earlier step stopped the request, or because nothing is
+	// sent here: a journey passes a DNS name on to what the name leads to.
 	NetworkNotReached NetworkAnswer = "not_reached"
 )
 
@@ -33,7 +34,7 @@ const (
 	stepProtocol   = "protocol_accepted"
 	// stepDelivery is the one network step of a delivery the provider makes itself.
 	stepDelivery = "provider_delivery"
-	// stepNameLookup is the one network step of a hop to a DNS record.
+	// stepNameLookup is the one network step of a hop to a DNS record, and of one from a record to what it leads to.
 	stepNameLookup = "name_lookup"
 	// stepPort: the answer depends on the port, and the design does not state one.
 	stepPort = "port"
@@ -183,7 +184,11 @@ func CheckHop(ir *IR, cat ServiceCatalogue, hop Hop) Trace {
 		var documented []ConnectionWay
 		documented, note = waysToCheck(trace.Connection.Ways, run.pair.hop)
 		run.ways = documented
-		if chosen, documented = run.leavingOutDeliveries(documented); len(documented) > 0 {
+		if onlyALookup(documented) {
+			if note = ""; !resolvesNamesOnly(dest) { // a name that leads to a name is only looked up once more, as chosen says
+				chosen = run.nameLeads()
+			}
+		} else if chosen, documented = run.leavingOutDeliveries(documented); len(documented) > 0 {
 			chosen = run.agree(documented)
 		}
 	}
@@ -307,7 +312,7 @@ func waysToCheck(ways []ConnectionWay, hop Hop) (picked []ConnectionWay, note st
 	}
 	used := openersOf(picked)
 	if slices.ContainsFunc(asideOpeners, func(o ConnectionOpener) bool { return !slices.Contains(used, o) }) {
-		note = "; this is taken as application traffic, because the design does not say what it is for. It is also documented for " + usesWords(asideUses, "and") + ", which is opened differently"
+		note = "; this is taken as application traffic. If it is for " + usesWords(asideUses, "or") + ", say so on the arrow, because that is opened differently"
 	}
 	return picked, note
 }
@@ -431,6 +436,38 @@ func (r hopRun) way(opener ConnectionOpener) hopWay {
 		r.network(&l, opener, caller, callee)
 	}
 	return hopWay{opener, l.steps}
+}
+
+// onlyALookup reports whether what joins the two ends is that a DNS name leads there. The logs of a name, or the key it
+// signs with, are a delivery like any other.
+func onlyALookup(ways []ConnectionWay) bool {
+	return slices.ContainsFunc(ways, func(w ConnectionWay) bool { return w.onlyLookup })
+}
+
+// nameLeadsTo is all there is to say about the way from a DNS name to a component.
+func nameLeadsTo(n Node) string {
+	if n.Type == NodeTypeDNS {
+		return "the name leads to another name, " + n.ID + ", and no traffic is sent to a name"
+	}
+	return "the name leads to " + n.ID + ". Whoever looks it up connects there itself, so the name sends no traffic that could be checked"
+}
+
+func (r hopRun) nameLeads() hopWay {
+	l := stepList{prov: r.prov}
+	l.add(stepNameLookup, r.hop.To, "find where the name leads", TraceNotAssessable, nameLeadsTo(r.pair.to), r.deliveryRule())
+	return hopWay{OpenerServiceSide, l.steps}
+}
+
+// passesOn turns the answer of a DNS name into a step that a journey goes on from: the name leads there, and nothing was
+// checked on the way. Any other trace stays as it is.
+func (t Trace) passesOn() Trace {
+	if t.opener != OpenerServiceSide || t.NetworkStep != stepNameLookup {
+		return t
+	}
+	t.Steps = slices.Clone(t.Steps)
+	t.Steps[len(t.Steps)-1].Decision = TraceAllow
+	t.Allowed, t.Concise, t.Network, t.NetworkStep = true, t.NetworkReason, NetworkNotReached, ""
+	return t
 }
 
 // refused reports whether the last step is a denial.

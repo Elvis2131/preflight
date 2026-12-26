@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"fmt"
 	"sort"
 	"strings"
@@ -27,7 +28,11 @@ import (
 // resource renders under the identical DOT/SVG node ID in every version that contains
 // it, which is what makes a version-to-version diff comparable at all (PC-91's own
 // eventual job, not reimplemented here).
-func RenderDOT(ir *IR) string {
+func RenderDOT(ir *IR) string { return RenderDrawing(ir, nil) }
+
+// RenderDrawing is RenderDOT with the names of the parts (NamesOfParts) in place of their ids. A part keeps its id as the
+// identifier in the DOT source, and one without a name is labelled with it.
+func RenderDrawing(ir *IR, names map[string]string) string {
 	nodes := make([]Node, len(ir.Nodes))
 	copy(nodes, ir.Nodes)
 	sort.Slice(nodes, func(i, j int) bool { return nodes[i].ID < nodes[j].ID })
@@ -51,7 +56,8 @@ func RenderDOT(ir *IR) string {
 	b.WriteString("  edge [fontname=\"Helvetica\", fontsize=9];\n")
 
 	for _, n := range nodes {
-		label := dotEscape(n.ID) + "\\n" + dotEscape(string(n.Type))
+		// Graphviz reads "&amp;" in a label as "&". A person who typed it meant what it says.
+		label := dotEscape(strings.ReplaceAll(cmp.Or(names[n.ID], n.ID), "&", "&amp;")) + "\\n" + dotEscape(string(n.Type))
 		style := ""
 		if n.Resolution == ResolutionUnresolved {
 			style = ", style=dashed, color=\"#b91c1c\""

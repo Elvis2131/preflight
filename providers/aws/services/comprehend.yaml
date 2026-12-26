@@ -1,0 +1,94 @@
+# Amazon Comprehend finds names, topics and feelings in text. Any program with permission can ask it, so there are no
+# surveys here.
+id: aws_service:comprehend
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/comprehend/latest/dg/what-is.html
+      quote: Amazon Comprehend uses natural language processing (NLP) to extract insights about the content of documents.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to call the API.
+    sources:
+      - url: https://docs.aws.amazon.com/comprehend/latest/dg/using-the-api.html
+        quote: The Amazon Comprehend API supports operations to perform real-time (synchronous) analysis and operations to start and manage asynchronous analysis jobs.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/comprehend/latest/dg/logging-using-cloudtrail.html
+        quote: CloudTrail captures API calls for Amazon Comprehend as events.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: job_input
+    summary: Comprehend reads the documents of an analysis job from a bucket.
+    from: [aws_s3_bucket]
+    maybe_also: []
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Start an analysis job, and give Comprehend a role that may read the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/comprehend/latest/dg/analysis-jobs.html
+        quote: Your job analyzes documents stored in Amazon S3 to find entities such as events, phrases, primary language, sentiment, or personally identifiable information (PII).
+        checked: 2026-12-25
+
+  - mechanism: job_output
+    summary: Comprehend writes the results of an analysis job to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Start an analysis job, and give Comprehend a role that may write to the bucket.
+    sources:
+      - url: https://docs.aws.amazon.com/comprehend/latest/dg/analysis-jobs.html
+        quote: When the job is completed, Amazon Comprehend stores the analysis results in the output Amazon S3 location that you specified for the job.
+        checked: 2026-12-25
+
+  - mechanism: text_from_scans
+    summary: Comprehend asks Textract for the text in images and scanned files.
+    to: [aws_service:textract]
+    from: [aws_service:textract]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for custom classification and custom entity recognition.
+    sources:
+      - url: https://docs.aws.amazon.com/comprehend/latest/dg/idp-inputs-async.html
+        quote: By default, Amazon Comprehend uses the Amazon Textract DetectDocumentText API operation to extract the text from image files and scanned PDF files.
+        checked: 2026-12-25
+
+  - mechanism: encryption_key
+    summary: Comprehend encrypts job results and its working storage with your KMS key.
+    to: [aws_kms_key]
+    from: [aws_kms_key]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose the key when you start the job or create the model.
+    sources:
+      - url: https://docs.aws.amazon.com/comprehend/latest/dg/kms-in-comprehend.html
+        quote: Integration with AWS KMS enables you to encrypt the data in the storage volume for Start* and Create* jobs, and it encrypts the output results of Start* jobs using your own KMS key.
+        checked: 2026-12-25
+
+  - mechanism: endpoint_metrics
+    summary: Comprehend sends metrics about your endpoints to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for endpoints of custom models.
+    sources:
+      - url: https://docs.aws.amazon.com/comprehend/latest/dg/manage-endpoints-monitor.html
+        quote: You can determine how to best adjust your endpoint's throughput by monitoring its usage with the Amazon CloudWatch console.
+        checked: 2026-12-25

@@ -1,0 +1,71 @@
+# AWS End User Messaging SMS, which used to be a part of Amazon Pinpoint: it sends and receives text and voice
+# messages. No surveys: nobody read every page of it. Cognito and SNS say in their own files how they send through it.
+id: aws_service:end-user-messaging-sms
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/sms-voice/latest/userguide/what-is-sms-mms.html
+      quote: AWS End User Messaging SMS supports sending text messages via RCS with automatic SMS fallback when RCS is unavailable.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to send messages.
+    sources:
+      - url: https://docs.aws.amazon.com/pinpoint/latest/apireference_smsvoicev2/API_SendTextMessage.html
+        quote: Creates a new text message and sends it to a recipient's phone number.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/pinpoint/latest/apireference_smsvoicev2/API_CreateConfigurationSet.html
+        quote: After you create the configuration set, you can add one or more event destinations to it.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: message_received
+    summary: A text message from a customer goes to a topic or to the contact centre.
+    to: [aws_sns_topic, "aws_service:connect-customer"]
+    purpose: [event, request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on two-way messages for the phone number, and allow it to send to the destination.
+    sources:
+      - url: https://docs.aws.amazon.com/sms-voice/latest/userguide/two-way-sms.html
+        quote: When one of your customers sends a message to your phone number, the message body is sent to an Amazon SNS topic or Connect Customer for processing.
+        checked: 2026-12-25
+
+  - mechanism: delivery_events
+    summary: The service says what happened to each message.
+    to:
+      - "aws_service:cloudwatch"
+      - aws_kinesis_firehose_delivery_stream
+      - aws_sns_topic
+    maybe_also: []
+    purpose: [event, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Create an event destination in a configuration set, and send the messages with that set.
+    sources:
+      - url: https://docs.aws.amazon.com/sms-voice/latest/userguide/configuration-sets-event-destinations.html
+        quote: An event destination is a location (such as a CloudWatch Group, a Amazon Data Firehose stream, or an Amazon SNS topic) that SMS and voice events are sent to.
+        checked: 2026-12-25
+
+  - mechanism: message_events
+    summary: The service sends events about messages and registrations to EventBridge.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-sms-voice.html
+        quote: AWS End User Messaging SMS-Voice sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/sms-voice/latest/userguide/monitor-event-bridge.html
+        quote: AWS End User Messaging SMS sends events to EventBridge for Registration, SMS, MMS, and voice events.
+        checked: 2026-12-25

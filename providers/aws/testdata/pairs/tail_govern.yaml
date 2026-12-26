@@ -1,0 +1,906 @@
+# Security, governance and operations. Written from the AWS page in each row before its record.
+
+# private certificate authority
+- from: aws_lambda_function
+  to: aws_acmpca_certificate_authority
+  want: possible
+  url: https://docs.aws.amazon.com/privateca/latest/APIReference/API_IssueCertificate.html
+  why: Code can ask the authority for a certificate.
+- from: aws_acmpca_certificate_authority
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/privateca/latest/userguide/crl-planning.html
+  why: The list of revoked certificates is written to a bucket.
+- from: aws_acmpca_certificate_authority
+  to: aws_eks_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/privateca/latest/userguide/PcaKubernetes.html
+  why: An add-on in the cluster gets its certificates from the authority.
+- from: aws_acmpca_certificate_authority
+  to: aws_lambda_function
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/privateca/latest/userguide/CloudWatchEvents.html
+  why: A rule passes events about certificates to a function.
+- from: aws_acmpca_certificate_authority
+  to: aws_dynamodb_table
+  purpose: replication
+  want: not_assessable
+  url: https://docs.aws.amazon.com/privateca/latest/userguide/PcaWelcome.html
+  why: No page says that it writes to a table.
+
+# cloudhsm
+- from: aws_lambda_function
+  to: aws_cloudhsm_v2_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/cloudhsm/latest/userguide/sdk8-serverless.html
+  why: The client library works in a function.
+- from: aws_instance
+  to: aws_cloudhsm_v2_cluster
+  want: possible
+  url: https://docs.aws.amazon.com/cloudhsm/latest/userguide/cluster-architecture.html
+  why: The client is usually installed on a server in the same VPC.
+- from: aws_cloudhsm_v2_cluster
+  to: aws_service:cloudwatch
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/cloudhsm/latest/userguide/get-audit-logs-from-cloudwatch.html
+  why: Audit logs always go to CloudWatch Logs.
+- from: aws_cloudhsm_v2_cluster
+  to: aws_s3_bucket
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/cloudhsm/latest/userguide/backups.html
+  why: Backups are in a bucket of AWS, not one of yours. Nobody has looked for every way, so this is not a warning.
+
+# firewall manager
+- from: aws_lambda_function
+  to: aws_fms_policy
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/fms/2018-01-01/APIReference/Welcome.html
+  why: Code with permission can change policies.
+- from: aws_fms_policy
+  to: aws_wafv2_web_acl
+  want: possible
+  url: https://docs.aws.amazon.com/waf/latest/developerguide/fms-chapter.html
+  why: It creates and manages web ACLs.
+- from: aws_fms_policy
+  to: aws_service:security-hub
+  want: possible
+  url: https://docs.aws.amazon.com/waf/latest/developerguide/fms-findings.html
+  why: It sends its findings to Security Hub.
+- from: aws_fms_policy
+  to: aws_sns_topic
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/waf/latest/developerguide/getting-started-fms-shield.html
+  why: It tells a topic about possible attacks.
+- from: aws_fms_policy
+  to: aws_sqs_queue
+  purpose: request
+  want: not_assessable
+  url: https://docs.aws.amazon.com/waf/latest/developerguide/set-fms-alarms.html
+  why: No page says that it sends anything to a queue.
+
+# resource access manager
+- from: aws_lambda_function
+  to: aws_ram_resource_share
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/ram/latest/APIReference/Welcome.html
+  why: Code with permission can share resources.
+- from: aws_ram_resource_share
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/ram/latest/userguide/using-eventbridge.html
+  why: It sends an event when a share changes.
+- from: aws_ram_resource_share
+  to: aws_sns_topic
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/ram/latest/userguide/using-eventbridge.html
+  why: The page shows a rule that tells a topic about a failed share.
+- from: aws_ram_resource_share
+  to: aws_subnet
+  purpose: administration
+  never: [no_documented_path, not_supported]
+  url: https://docs.aws.amazon.com/ram/latest/userguide/shareable.html
+  why: Subnets are on the list of what can be shared.
+- from: aws_ram_resource_share
+  to: aws_sqs_queue
+  purpose: administration
+  want: not_assessable
+  url: https://docs.aws.amazon.com/ram/latest/userguide/shareable.html
+  why: Queues are not on the page, but AWS adds to it. Nobody has looked for every way.
+
+# shield
+- from: aws_lambda_function
+  to: aws_shield_protection
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/waf/latest/DDOSAPIReference/Welcome.html
+  why: Code with permission can change protections.
+- from: aws_shield_protection
+  to: aws_cloudfront_distribution
+  want: possible
+  url: https://docs.aws.amazon.com/waf/latest/developerguide/ddos-advanced-summary-protected-resources.html
+  why: Distributions are on the list of protected resources.
+- from: aws_shield_protection
+  to: aws_lb
+  to_with: {load_balancer_type: application}
+  want: possible
+  url: https://docs.aws.amazon.com/waf/latest/developerguide/ddos-advanced-summary-protected-resources.html
+  why: Application Load Balancers are on the list of protected resources.
+- from: aws_shield_protection
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/waf/latest/developerguide/ddos-flow-logs.html
+  why: Attack flow logs can go to a bucket.
+- from: aws_shield_protection
+  to: aws_lambda_function
+  purpose: request
+  want: not_assessable
+  url: https://docs.aws.amazon.com/waf/latest/developerguide/ddos-advanced-summary-protected-resources.html
+  why: Functions are not on the list of protected resources, and nobody has looked for every other way.
+
+# network security manager
+- from: aws_lambda_function
+  to: aws_service:network-security-manager
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/network-security-manager/latest/APIReference/Welcome.html
+  why: Code with permission can change policies.
+- from: aws_service:network-security-manager
+  to: aws_wafv2_web_acl
+  want: possible
+  url: https://docs.aws.amazon.com/network-security-manager/latest/devguide/managing-waf.html
+  why: It deploys web ACLs.
+- from: aws_service:network-security-manager
+  to: aws_shield_protection
+  want: possible
+  url: https://docs.aws.amazon.com/network-security-manager/latest/devguide/managing-shield.html
+  why: It deploys Shield Advanced protections.
+- from: aws_service:network-security-manager
+  to: aws_sns_topic
+  purpose: event
+  want: not_assessable
+  url: https://docs.aws.amazon.com/network-security-manager/latest/devguide/monitoring-overview.html
+  why: The monitoring page names no topic.
+
+# account management
+- from: aws_lambda_function
+  to: aws_service:account-management
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/accounts/latest/reference/api-reference.html
+  why: Code with permission can change the contacts and Regions of an account.
+- from: aws_service:account-management
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/accounts/latest/reference/monitoring-eventbridge.html
+  why: It sends an event when a Region is turned on or off.
+- from: aws_service:account-management
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: not_assessable
+  url: https://docs.aws.amazon.com/accounts/latest/reference/accounts-welcome.html
+  why: No page says that it writes to a bucket.
+
+# artifact
+- from: aws_lambda_function
+  to: aws_service:artifact
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/artifact/latest/APIReference/API_GetReport.html
+  why: Code with permission can fetch a report.
+- from: aws_service:artifact
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-artifact.html
+  why: It sends an event when a report changes.
+- from: aws_service:artifact
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: not_assessable
+  url: https://docs.aws.amazon.com/artifact/latest/ug/downloading-documents.html
+  why: You download reports yourself. No page says that it writes to a bucket.
+
+# audit manager
+- from: aws_lambda_function
+  to: aws_service:audit-manager
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/audit-manager/latest/APIReference/Welcome.html
+  why: Code with permission can create assessments.
+- from: aws_service:audit-manager
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/audit-manager/latest/userguide/settings-destination.html
+  why: Reports go to a bucket.
+- from: aws_s3_bucket
+  to: aws_service:audit-manager
+  want: possible
+  url: https://docs.aws.amazon.com/audit-manager/latest/userguide/import-from-s3.html
+  why: Evidence files are imported from a bucket.
+- from: aws_service:security-hub
+  to: aws_service:audit-manager
+  want: possible
+  url: https://docs.aws.amazon.com/audit-manager/latest/userguide/control-data-sources-ash.html
+  why: Findings are collected as evidence.
+- from: aws_service:audit-manager
+  to: aws_sns_topic
+  want: possible
+  url: https://docs.aws.amazon.com/audit-manager/latest/userguide/settings-notifications.html
+  why: It sends notifications to a topic.
+- from: aws_service:audit-manager
+  to: aws_dynamodb_table
+  purpose: log_or_export
+  want: not_assessable
+  url: https://docs.aws.amazon.com/audit-manager/latest/userguide/what-is.html
+  why: No page says that it writes to a table.
+
+# organizations
+- from: aws_lambda_function
+  to: aws_service:organizations
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/organizations/latest/APIReference/Welcome.html
+  why: Code with permission can create accounts.
+- from: aws_service:organizations
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/organizations/latest/userguide/orgs_cloudwatch-integration.html
+  why: A new account raises an event.
+- from: aws_service:organizations
+  to: aws_sns_topic
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/organizations/latest/userguide/orgs_cloudwatch-integration.html
+  why: The page names a topic as a target of the rule.
+- from: aws_service:organizations
+  to: aws_service:guardduty
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies.html
+  why: A policy turns GuardDuty on in the accounts.
+- from: aws_service:organizations
+  to: aws_sqs_queue
+  purpose: request
+  want: not_assessable
+  url: https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies.html
+  why: No page says that it sends requests to a queue.
+
+# billing and cost management
+- from: aws_lambda_function
+  to: aws_service:billing-and-cost-management
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/cost-management/latest/userguide/ce-api.html
+  why: Code can query costs with the Cost Explorer API.
+- from: aws_service:billing-and-cost-management
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/cur/latest/userguide/dataexports-s3-bucket.html
+  why: Cost and usage exports go to a bucket.
+- from: aws_service:billing-and-cost-management
+  to: aws_sns_topic
+  want: possible
+  url: https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-sns-policy.html
+  why: A budget alerts a topic.
+- from: aws_service:billing-and-cost-management
+  to: aws_instance
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-controls.html
+  why: A budget action can target servers.
+- from: aws_service:billing-and-cost-management
+  to: aws_dynamodb_table
+  purpose: log_or_export
+  want: not_assessable
+  url: https://docs.aws.amazon.com/cur/latest/userguide/what-is-data-exports.html
+  why: No page says that it writes to a table.
+
+# compute optimizer
+- from: aws_lambda_function
+  to: aws_service:compute-optimizer
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/compute-optimizer/latest/APIReference/Welcome.html
+  why: Code with permission can read recommendations.
+- from: aws_service:compute-optimizer
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/compute-optimizer/latest/ug/exporting-recommendations.html
+  why: Recommendations are exported to a bucket.
+- from: aws_service:cloudwatch
+  to: aws_service:compute-optimizer
+  want: possible
+  url: https://docs.aws.amazon.com/compute-optimizer/latest/ug/metrics.html
+  why: It analyzes CloudWatch metrics.
+- from: aws_instance
+  to: aws_service:compute-optimizer
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/compute-optimizer/latest/ug/supported-resources.html
+  why: It makes recommendations for servers.
+- from: aws_service:compute-optimizer
+  to: aws_sns_topic
+  purpose: event
+  want: not_assessable
+  url: https://docs.aws.amazon.com/compute-optimizer/latest/ug/monitoring-overview.html
+  why: The monitoring page names no topic.
+
+# control tower
+- from: aws_lambda_function
+  to: aws_service:control-tower
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/controltower/latest/APIReference/Welcome.html
+  why: Code with permission can turn controls on.
+- from: aws_service:control-tower
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/controltower/latest/userguide/lifecycle-events.html
+  why: Lifecycle events are delivered to EventBridge.
+- from: aws_service:control-tower
+  to: aws_service:organizations
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/controltower/latest/userguide/organizations.html
+  why: It creates and groups accounts in the organization.
+- from: aws_service:control-tower
+  to: aws_sns_topic
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/controltower/latest/userguide/sns.html
+  why: Alerts about drift go to a topic.
+- from: aws_service:control-tower
+  to: aws_sqs_queue
+  purpose: request
+  want: not_assessable
+  url: https://docs.aws.amazon.com/controltower/latest/userguide/integrated-services.html
+  why: A queue is not among the integrated services.
+
+# detective
+- from: aws_lambda_function
+  to: aws_service:detective
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/detective/latest/APIReference/Welcome.html
+  why: Code with permission can create and manage behavior graphs.
+- from: aws_service:security-hub
+  to: aws_service:detective
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/detective/latest/userguide/source-data-types-asff.html
+  why: Detective uses the findings that Security Hub gathers.
+- from: aws_eks_cluster
+  to: aws_service:detective
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/detective/latest/userguide/detective-source-data-about.html
+  why: Detective ingests the audit logs of clusters.
+- from: aws_service:security-lake
+  to: aws_service:detective
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/detective/latest/userguide/securitylake-integration.html
+  why: Detective can query the raw logs in Security Lake.
+- from: aws_service:detective
+  to: aws_sqs_queue
+  purpose: event
+  want: not_assessable
+  url: https://docs.aws.amazon.com/detective/latest/userguide/what-is-detective.html
+  why: No page says that it sends messages to a queue.
+
+# health
+- from: aws_lambda_function
+  to: aws_service:health
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/health/latest/ug/health-api.html
+  why: Application code can make requests to the Health API.
+- from: aws_service:health
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/health/latest/ug/cloudwatch-events-health.html
+  why: Health delivers events to EventBridge.
+- from: aws_service:health
+  to: aws_lambda_function
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/health/latest/ug/cloudwatch-events-health.html
+  why: The page names functions as a target of the rule.
+- from: aws_service:health
+  to: aws_service:user-notifications
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/health/latest/ug/manage-user-notifications.html
+  why: Health events come through User Notifications.
+- from: aws_service:health
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: not_assessable
+  url: https://docs.aws.amazon.com/health/latest/ug/what-is-aws-health.html
+  why: No page says that it writes to a bucket.
+
+# inspector
+- from: aws_lambda_function
+  to: aws_service:inspector
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/inspector/v2/APIReference/API_scan_ScanSbom.html
+  why: Code can send a list of software to be checked.
+- from: aws_instance
+  to: aws_service:inspector
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/inspector/latest/user/scanning-ec2.html
+  why: Inspector reads the software list of servers.
+- from: aws_service:inspector
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/inspector/latest/user/findings-managing-exporting-reports.html
+  why: Reports go to a bucket.
+- from: aws_service:inspector
+  to: aws_service:security-hub
+  want: possible
+  url: https://docs.aws.amazon.com/inspector/latest/user/securityhub-integration.html
+  why: It sends all findings to Security Hub.
+- from: aws_service:inspector
+  to: aws_sns_topic
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/inspector/latest/user/findings-managing-automating-responses.html
+  why: A rule passes findings to a topic.
+- from: aws_service:inspector
+  to: aws_dynamodb_table
+  purpose: log_or_export
+  want: not_assessable
+  url: https://docs.aws.amazon.com/inspector/latest/user/what-is-inspector.html
+  why: No page says that it writes to a table.
+
+# license manager
+- from: aws_lambda_function
+  to: aws_service:license-manager
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/license-manager/latest/APIReference/API_CheckoutLicense.html
+  why: An application checks a license out.
+- from: aws_service:license-manager
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/license-manager/latest/userguide/report-storage-location.html
+  why: Usage reports go to a bucket.
+- from: aws_service:license-manager
+  to: aws_sns_topic
+  want: possible
+  url: https://docs.aws.amazon.com/license-manager/latest/userguide/settings-managed-licenses.html
+  why: It sends alerts to a topic.
+- from: aws_service:license-manager
+  to: aws_instance
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/license-manager/latest/userguide/license-rules.html
+  why: It can stop a server from starting.
+- from: aws_service:license-manager
+  to: aws_sqs_queue
+  purpose: request
+  want: not_assessable
+  url: https://docs.aws.amazon.com/license-manager/latest/userguide/license-manager.html
+  why: No page says that it writes to a queue.
+
+# macie
+- from: aws_lambda_function
+  to: aws_service:macie
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/macie/latest/APIReference/welcome.html
+  why: Code with permission can create jobs.
+- from: aws_s3_bucket
+  to: aws_service:macie
+  want: possible
+  url: https://docs.aws.amazon.com/macie/latest/user/discovery-jobs.html
+  why: Macie reads objects in buckets.
+- from: aws_service:macie
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/macie/latest/user/discovery-results-repository-s3.html
+  why: Results go to a bucket.
+- from: aws_service:macie
+  to: aws_service:security-hub
+  want: possible
+  url: https://docs.aws.amazon.com/macie/latest/user/securityhub-integration.html
+  why: It publishes findings to Security Hub.
+- from: aws_service:macie
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/macie/latest/user/findings-monitor-events-eventbridge.html
+  why: It publishes findings as events.
+- from: aws_dynamodb_table
+  to: aws_service:macie
+  purpose: log_or_export
+  want: not_assessable
+  url: https://docs.aws.amazon.com/macie/latest/user/discovery-supported-storage.html
+  why: A table must be exported to a bucket first.
+
+# payment cryptography
+- from: aws_lambda_function
+  to: aws_service:payment-cryptography
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/payment-cryptography/latest/DataAPIReference/Welcome.html
+  why: Code sends card and PIN data to be encrypted or checked.
+- from: aws_instance
+  to: aws_service:payment-cryptography
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/payment-cryptography/latest/userguide/vpc-endpoint.html
+  why: Servers in a VPC can call it.
+- from: aws_service:payment-cryptography
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: not_assessable
+  url: https://docs.aws.amazon.com/payment-cryptography/latest/userguide/what-is.html
+  why: No page says that it writes to a bucket.
+
+# resource explorer
+- from: aws_lambda_function
+  to: aws_service:resource-explorer
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/resource-explorer/latest/apireference/Welcome.html
+  why: Code with permission can search for resources.
+- from: aws_service:resource-explorer
+  to: aws_service:organizations
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/resource-explorer/latest/userguide/manage-service-multi-account.html
+  why: It can search the accounts of an organization.
+- from: aws_service:resource-explorer
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: not_assessable
+  url: https://docs.aws.amazon.com/resource-explorer/latest/userguide/welcome.html
+  why: No page says that it writes to a bucket.
+
+# resource groups
+- from: aws_lambda_function
+  to: aws_service:resource-groups
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/ARG/latest/APIReference/Welcome.html
+  why: Code with permission can read and change groups.
+- from: aws_service:resource-groups
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/ARG/latest/userguide/monitor-groups.html
+  why: It sends events about changes to a group.
+- from: aws_service:resource-groups
+  to: aws_sqs_queue
+  purpose: request
+  want: not_assessable
+  url: https://docs.aws.amazon.com/ARG/latest/userguide/resource-groups.html
+  why: No page says that it sends requests to a queue.
+
+# tag editor
+- from: aws_lambda_function
+  to: aws_service:tag-editor
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/tag-editor/latest/userguide/logging-monitoring.html
+  why: Code can use the tagging API behind the console.
+- from: aws_service:tag-editor
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/tag-editor/latest/userguide/tag-monitor.html
+  why: A changed tag raises an event.
+- from: aws_service:tag-editor
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: not_assessable
+  url: https://docs.aws.amazon.com/tag-editor/latest/userguide/tagging.html
+  why: No page says that it writes files to a bucket.
+
+# security agent
+- from: aws_lambda_function
+  to: aws_service:security-agent
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/securityagent/latest/APIReference/Welcome.html
+  why: Code with permission can start a test.
+- from: aws_service:security-agent
+  to: aws_lb
+  to_with: {load_balancer_type: application}
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/securityagent/latest/userguide/perform-penetration-test.html
+  why: It attacks a web address of yours to test it.
+- from: aws_s3_bucket
+  to: aws_service:security-agent
+  want: possible
+  url: https://docs.aws.amazon.com/securityagent/latest/userguide/enable-s3-bucket.html
+  why: It reads source code and documents from a bucket.
+- from: aws_service:security-agent
+  to: aws_secretsmanager_secret
+  want: possible
+  url: https://docs.aws.amazon.com/securityagent/latest/userguide/provide-testing-credentials.html
+  why: It reads the test sign-in from a secret.
+- from: aws_service:security-agent
+  to: aws_lambda_function
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/securityagent/latest/userguide/provide-testing-credentials.html
+  why: It calls a function for the test sign-in.
+- from: aws_service:security-agent
+  to: aws_dynamodb_table
+  purpose: log_or_export
+  want: not_assessable
+  url: https://docs.aws.amazon.com/securityagent/latest/userguide/what-is.html
+  why: No page says that it writes to a table of yours.
+
+# security incident response
+- from: aws_lambda_function
+  to: aws_service:security-incident-response
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/security-ir/latest/APIReference/Welcome.html
+  why: Code with permission can open a case.
+- from: aws_service:guardduty
+  to: aws_service:security-incident-response
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/security-ir/latest/userguide/proactive-response-alert-triaging.html
+  why: It reads GuardDuty findings.
+- from: aws_service:security-hub
+  to: aws_service:security-incident-response
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/security-ir/latest/userguide/integrate-existing-tools.html
+  why: It reads findings from Security Hub.
+- from: aws_service:security-incident-response
+  to: aws_instance
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/security-ir/latest/userguide/contain.html
+  why: It can isolate a server.
+- from: aws_service:security-incident-response
+  to: aws_sns_topic
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/security-ir/latest/userguide/integrate-existing-tools.html
+  why: A rule passes case events to a topic.
+- from: aws_service:security-incident-response
+  to: aws_dynamodb_table
+  purpose: log_or_export
+  want: not_assessable
+  url: https://docs.aws.amazon.com/security-ir/latest/userguide/what-is.html
+  why: No page says that it writes to a table.
+
+# service quotas
+- from: aws_lambda_function
+  to: aws_service:service-quotas
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/servicequotas/2019-06-24/apireference/Welcome.html
+  why: Code with permission can ask for a higher quota.
+- from: aws_service:service-quotas
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/servicequotas/latest/userguide/eventbridge-integration.html
+  why: It sends events to the default event bus.
+- from: aws_service:service-quotas
+  to: aws_service:health
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/servicequotas/latest/userguide/automatic-management.html
+  why: Notices about quotas appear in the Health dashboard.
+- from: aws_service:service-quotas
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: not_assessable
+  url: https://docs.aws.amazon.com/servicequotas/latest/userguide/intro.html
+  why: No page says that it writes to a bucket.
+
+# sustainability
+- from: aws_lambda_function
+  to: aws_service:sustainability
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/sustainability/latest/APIReference/Welcome.html
+  why: Code with permission can fetch the figures.
+- from: aws_service:sustainability
+  to: aws_service:cloudwatch
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/sustainability/latest/userguide/monitoring-cloudwatch.html
+  why: It sends the number of API calls to CloudWatch.
+- from: aws_service:sustainability
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: not_assessable
+  url: https://docs.aws.amazon.com/sustainability/latest/userguide/bulk-data.html
+  why: Exports to a bucket come from Data Exports in Billing and Cost Management.
+
+# security hub
+- from: aws_lambda_function
+  to: aws_service:security-hub
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/securityhub/latest/userguide/securityhub-custom-providers.html
+  why: Code can send its own findings with BatchImportFindings.
+- from: aws_service:health
+  to: aws_service:security-hub
+  want: possible
+  url: https://docs.aws.amazon.com/securityhub/latest/userguide/securityhub-internal-providers.html
+  why: Health sends findings to Security Hub.
+- from: aws_service:security-hub
+  to: aws_service:security-lake
+  want: possible
+  url: https://docs.aws.amazon.com/securityhub/latest/userguide/securityhub-internal-providers.html
+  why: It sends findings to Security Lake.
+- from: aws_service:security-hub
+  to: aws_lambda_function
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/securityhub/latest/userguide/securityhub-cloudwatch-events.html
+  why: A rule passes findings to a function.
+- from: aws_service:security-hub
+  to: aws_s3_bucket
+  want: possible
+  url: https://docs.aws.amazon.com/securityhub/latest/userguide/securityhub-v2-findings-export.html
+  why: An export writes findings to a bucket.
+- from: aws_service:security-hub
+  to: aws_dynamodb_table
+  purpose: log_or_export
+  want: not_assessable
+  url: https://docs.aws.amazon.com/securityhub/latest/userguide/what-is-securityhub.html
+  why: No page says that it writes to a table.
+
+# incident manager
+- from: aws_lambda_function
+  to: aws_service:systems-manager-incident-manager
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/incident-manager/latest/APIReference/API_StartIncident.html
+  why: Code can start an incident.
+- from: aws_service:cloudwatch
+  to: aws_service:systems-manager-incident-manager
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/incident-manager/latest/userguide/incident-creation.html
+  why: An alarm starts an incident.
+- from: aws_service:systems-manager-incident-manager
+  to: aws_sns_topic
+  want: possible
+  url: https://docs.aws.amazon.com/incident-manager/latest/userguide/chat.html
+  why: It sends updates to a topic.
+- from: aws_service:systems-manager-incident-manager
+  to: aws_service:systems-manager
+  want: possible
+  url: https://docs.aws.amazon.com/incident-manager/latest/userguide/runbooks.html
+  why: It starts a runbook.
+- from: aws_service:systems-manager-incident-manager
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: not_assessable
+  url: https://docs.aws.amazon.com/incident-manager/latest/userguide/what-is-incident-manager.html
+  why: No page says that it writes to a bucket.
+
+# trusted advisor
+- from: aws_lambda_function
+  to: aws_service:trusted-advisor
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/awssupport/latest/user/get-started-with-aws-trusted-advisor-api.html
+  why: Code with permission can list checks.
+- from: aws_service:trusted-advisor
+  to: aws_cloudwatch_event_bus
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/awssupport/latest/user/cloudwatch-events-ta.html
+  why: It sends an event when a check changes.
+- from: aws_service:security-hub
+  to: aws_service:trusted-advisor
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/awssupport/latest/user/security-hub-controls-with-trusted-advisor.html
+  why: Security Hub controls show in Trusted Advisor.
+- from: aws_service:trusted-advisor
+  to: aws_sqs_queue
+  purpose: request
+  want: not_assessable
+  url: https://docs.aws.amazon.com/awssupport/latest/user/trusted-advisor.html
+  why: No page says that it sends requests to a queue.
+
+# user notifications
+- from: aws_lambda_function
+  to: aws_service:user-notifications
+  purpose: administration
+  want: possible
+  url: https://docs.aws.amazon.com/notifications/latest/APIReference/Welcome.html
+  why: Code with permission can create a configuration.
+- from: aws_service:cloudwatch
+  to: aws_service:user-notifications
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/notifications/latest/userguide/uc-notifications.html
+  why: It tells people about alarms.
+- from: aws_cloudwatch_event_bus
+  to: aws_service:user-notifications
+  purpose: event
+  want: possible
+  url: https://docs.aws.amazon.com/notifications/latest/userguide/ev-managed-rules.html
+  why: Managed rules on the bus pass events to it.
+- from: aws_service:user-notifications
+  to: aws_sns_topic
+  purpose: event
+  want: not_assessable
+  url: https://docs.aws.amazon.com/notifications/latest/userguide/managing-delivery-channels.html
+  why: Channels are email, chat and phones. A topic is not named.
+
+# verified access
+- from: aws_lambda_function
+  to: aws_verifiedaccess_instance
+  purpose: request
+  want: not_assessable
+  url: https://docs.aws.amazon.com/verified-access/latest/ug/how-it-works.html
+  why: Every request is checked against a signed-in user or a trusted device. No page shows a program that calls it.
+- from: aws_verifiedaccess_instance
+  to: aws_lb
+  to_with: {load_balancer_type: application}
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/verified-access/latest/ug/verified-access-endpoints.html
+  why: A load balancer endpoint passes requests to it.
+- from: aws_verifiedaccess_instance
+  to: aws_db_instance
+  to_with: {engine: postgres}
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/verified-access/latest/ug/verified-access-endpoints.html
+  why: An RDS endpoint passes connections to it.
+- from: aws_verifiedaccess_instance
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: possible
+  url: https://docs.aws.amazon.com/verified-access/latest/ug/access-logs.html
+  why: Access logs can go to a bucket.
+- from: aws_verifiedaccess_instance
+  to: aws_dynamodb_table
+  purpose: request
+  want: not_assessable
+  url: https://docs.aws.amazon.com/verified-access/latest/ug/verified-access-endpoints.html
+  why: A table is not one of the endpoint types.
+
+# verified permissions
+- from: aws_lambda_function
+  to: aws_verifiedpermissions_policy_store
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/verifiedpermissions/latest/apireference/API_IsAuthorized.html
+  why: Code asks whether a request is allowed.
+- from: aws_ecs_service
+  to: aws_verifiedpermissions_policy_store
+  purpose: request
+  want: possible
+  url: https://docs.aws.amazon.com/verifiedpermissions/latest/userguide/what-is-avp.html
+  why: An application in a container asks the same way.
+- from: aws_verifiedpermissions_policy_store
+  to: aws_s3_bucket
+  purpose: log_or_export
+  want: not_assessable
+  url: https://docs.aws.amazon.com/verifiedpermissions/latest/userguide/what-is-avp.html
+  why: No page says that it writes to a bucket.

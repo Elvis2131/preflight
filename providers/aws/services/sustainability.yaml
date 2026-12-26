@@ -1,0 +1,57 @@
+# AWS Sustainability: shows the carbon and water that your use of AWS costs. It carries no traffic. An export to a bucket
+# is a feature of Billing and Cost Management.
+id: aws_service:sustainability
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/sustainability/latest/userguide/what-is-sustainability.html
+      quote: The AWS Sustainability service provides a suite of features to help you understand your environmental impact from using AWS services.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/sustainability/latest/APIReference/Welcome.html
+        quote: The AWS Sustainability service provides programmatic access to estimated environmental impact data for your AWS usage.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: call_metrics
+    summary: Sustainability sends the number of API calls to CloudWatch.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/sustainability/latest/userguide/monitoring-cloudwatch.html
+        quote: You can monitor AWS Sustainability using CloudWatch, which collects raw data and processes it into readable, near real-time metrics.
+        checked: 2026-12-25
+
+  - mechanism: api_call_audit
+    summary: CloudTrail records the API calls to Sustainability.
+    to: [aws_service:cloudtrail]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/sustainability/latest/userguide/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for AWS Sustainability as events.
+        checked: 2026-12-25
+
+  - mechanism: organization_accounts
+    summary: The management account sees the figures of every account in the organization.
+    to: [aws_service:organizations]
+    from: [aws_service:organizations]
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/sustainability/latest/userguide/what-is-sustainability.html
+        quote: If you're signed in as a management account of AWS Organizations, the AWS Sustainability service will report the consolidated environmental impact of all the member accounts within that management account
+        checked: 2026-12-25

@@ -26,6 +26,7 @@ import (
 type ServiceData struct {
 	Services  []core.CatalogueService
 	Citations []Citation
+	Listings  map[string]Listing // by service id
 	// AsWritten is Services before anything marked unconfirmed was taken back, for tests that compare the records with
 	// the pages as somebody read them. Answers come from Services.
 	AsWritten []core.CatalogueService
@@ -125,6 +126,7 @@ func decodeStrict(data []byte, into any) error {
 type serviceBuilder struct {
 	docsHost  string
 	directory map[string]directoryIdentity
+	available map[string]*Availability
 	groups    map[string]serviceGroup
 	owner     map[string]*serviceFile // identity -> the file that reviews it
 	usedValue map[string]bool         // file, setting and value named by some when
@@ -151,7 +153,7 @@ func (b *serviceBuilder) problem(format string, args ...any) {
 
 // prepare reads what every record is checked against: the directory, the groups, and who reviews what.
 func (raw rawServices) prepare() *serviceBuilder {
-	b := &serviceBuilder{docsHost: raw.directory.DocsHost, directory: map[string]directoryIdentity{}, groups: map[string]serviceGroup{},
+	b := &serviceBuilder{docsHost: raw.directory.DocsHost, directory: map[string]directoryIdentity{}, available: map[string]*Availability{}, groups: map[string]serviceGroup{},
 		owner: map[string]*serviceFile{}, usedValue: map[string]bool{}, usedGroup: map[string]bool{}, lost: map[core.ConnectionEvidence]bool{}}
 	b.readDirectory(raw.directory)
 	b.readGroups(raw.groups)
@@ -167,13 +169,18 @@ func (raw rawServices) build() (ServiceData, error) {
 	for i := range raw.files {
 		records[i] = b.record(&raw.files[i])
 	}
+	return b.finish(raw, records)
+}
+
+// finish checks the records against each other and puts them in the order of the directory.
+func (b *serviceBuilder) finish(raw rawServices, records []*core.ServiceRecord) (ServiceData, error) {
 	b.addresses(raw, records)
 	b.checkUnused(raw)
 	if len(b.problems) > 0 {
 		return ServiceData{}, errors.Join(b.problems...)
 	}
 
-	out := ServiceData{Citations: b.citations}
+	out := ServiceData{Citations: b.citations, Listings: b.listings()}
 	for _, d := range raw.directory.Identities {
 		s := core.CatalogueService{ID: d.ID, Name: d.Name, Provider: raw.directory.Provider, ProviderName: cmp.Or(raw.directory.ProviderName, raw.directory.Provider), Role: core.ServiceRole(d.Role)}
 		for i := range raw.files {
@@ -213,7 +220,7 @@ func (b *serviceBuilder) readDirectory(d directoryFile) {
 		case i.Role != "" && i.Role != string(core.RoleNetworkPart) && i.Role != string(core.RoleIdentity):
 			b.problem("%s: role %q is not network_part or identity", i.ID, i.Role)
 		}
-		b.directory[i.ID] = i
+		b.directory[i.ID], b.available[i.ID] = i, b.availability(d, i)
 	}
 }
 
@@ -277,14 +284,14 @@ func (b *serviceBuilder) record(f *serviceFile) *core.ServiceRecord {
 	r := &core.ServiceRecord{ID: f.ID}
 
 	b.fact = "runs_customer_code"
-	if c := f.RunsCustomerCode; c == nil || c.Answer == nil {
-		b.problem("is required, with answer true or false")
+	if c := f.RunsCustomerCode; c == nil || !slices.Contains([]string{"true", "false", codeInJobs}, c.Answer) {
+		b.problem("is required, with answer true, false or jobs")
 	} else {
-		r.RunsCustomerCode = core.CitedAnswer{Yes: *c.Answer, Conditions: c.Conditions, Evidence: b.sources(c.Sources)}
-		if *c.Answer && c.Conditions == nil {
+		r.RunsCustomerCode = core.CitedAnswer{Yes: c.yes(), OnlyInJobs: c.Answer == codeInJobs, Conditions: c.Conditions, Evidence: b.sources(c.Sources)}
+		if c.yes() && c.Conditions == nil {
 			b.problem("conditions is required; write [] if there are none")
 		}
-		if !*c.Answer && len(c.Conditions) > 0 {
+		if !c.yes() && len(c.Conditions) > 0 {
 			b.problem("conditions only make sense when the answer is true")
 		}
 	}
@@ -301,6 +308,7 @@ func (b *serviceBuilder) record(f *serviceFile) *core.ServiceRecord {
 	}
 
 	r.Accepts = b.accepts(f)
+	r.MayAccept = b.acceptsIfTurnedOn(f, r.Accepts)
 	sends, receives := map[string]bool{}, map[string]bool{}
 	taken := map[string]bool{}
 	for i := range f.Connections {
@@ -442,12 +450,43 @@ func (b *serviceBuilder) accepts(f *serviceFile) []core.AcceptedTraffic {
 	return out
 }
 
+func (b *serviceBuilder) acceptsIfTurnedOn(f *serviceFile, accepts []core.AcceptedTraffic) []core.OptionalTraffic {
+	var out []core.OptionalTraffic
+	for _, o := range f.AcceptsIfTurnedOn {
+		b.fact = "accepts_if_turned_on " + o.Traffic
+		entry := core.OptionalTraffic{Kind: core.TrafficKind(o.Traffic), When: b.when(f, o.When), Port: o.Port, Because: o.Because, Evidence: b.sources(o.Sources)}
+		if !slices.Contains(core.TrafficKinds, entry.Kind) {
+			b.problem("traffic must be one of %v", core.TrafficKinds)
+		}
+		if entry.Kind == core.TrafficManagementAPI {
+			b.problem("this list is about application traffic. Anybody with permission can administer a service")
+		}
+		if o.Port < 1 || o.Port > 65535 {
+			b.problem("port %d is not a port", o.Port)
+		}
+		b.sentence("because", o.Because)
+		if slices.ContainsFunc(accepts, func(a core.AcceptedTraffic) bool { return a.Kind == entry.Kind && overlaps(a.When, entry.When) }) {
+			b.problem("accepts already lists this for the same settings")
+		}
+		out = append(out, entry)
+	}
+	return out
+}
+
 func containsNumber(quote string, n int) bool {
 	return regexp.MustCompile(`(^|\D)` + strconv.Itoa(n) + `(\D|$)`).MatchString(quote)
 }
 
 // openWording marks a list the page does not claim is complete.
 var openWording = regexp.MustCompile(`(?i)\b(such as|for example|includ(e|es|ing)|among others?|and more|and other|and so on|etc)\b|\be\.g\.`)
+
+// openParts has a part of each wording above. Looking for these first is much faster, and nearly every quote is asked.
+var openParts = []string{"such as", "for example", "includ", "among other", "and more", "and other", "and so on", "etc", "e.g."}
+
+func hasOpenWording(quote string) bool {
+	low := strings.ToLower(quote)
+	return slices.ContainsFunc(openParts, func(p string) bool { return strings.Contains(low, p) }) && openWording.MatchString(quote)
+}
 
 var refusalWording = regexp.MustCompile(`(?i)\b(not|cannot|only|never|unsupported|no longer|without)\b|n['’]t\b`)
 
@@ -478,7 +517,7 @@ func (b *serviceBuilder) connection(f *serviceFile, c connectionFact) core.Docum
 		b.problem("has both purpose and only_when_stated. Write two entries")
 	}
 	b.purposes(c.purposes())
-	if c.MaybeAlso == nil && slices.ContainsFunc(c.Sources, func(s source) bool { return openWording.MatchString(s.Quote) }) {
+	if c.MaybeAlso == nil && slices.ContainsFunc(c.Sources, func(s source) bool { return hasOpenWording(s.Quote) }) {
 		b.problem("a quote has open wording (such as, for example, including). Say in maybe_also what else it could cover, or write maybe_also: []")
 	}
 	if slices.ContainsFunc(c.From, func(e otherEnd) bool { kind, _ := e.selector(); return kind == "runs" }) {
@@ -490,10 +529,13 @@ func (b *serviceBuilder) connection(f *serviceFile, c connectionFact) core.Docum
 		b.problem("uses same, so a condition has to tell the reader what must match")
 	}
 	b.noRepeats("except", c.Except)
+	if c.OnlyLookup && (len(c.To) == 0 || len(c.From) > 0 || c.OpenedBy != string(core.OpenerServiceSide) || !slices.Equal(c.purposes(), []string{string(core.PurposeRequest)})) {
+		b.problem("only_a_lookup is about where a name of this service leads: it needs to without from, opened_by service_side and purpose request")
+	}
 	b.quoteCovers(append(slices.Clone(c.To), c.From...), c.CoversEnds, c.Sources)
 	return core.DocumentedConnection{Mechanism: c.Mechanism, Summary: c.Summary, To: b.ends(c.To), From: b.ends(c.From), MaybeAlso: b.ends(c.MaybeAlso),
 		Purposes: c.purposes(), OnlyWhenStated: len(c.OnlyStated) > 0, Opener: core.ConnectionOpener(c.OpenedBy), Sender: core.ConnectionSender(c.SentBy), When: b.when(f, c.When),
-		Conditions: c.Conditions, OnlyFor: b.conditionsFor(c), Except: c.Except, SignsIn: c.SignsIn, Evidence: b.sources(c.Sources)}
+		Conditions: c.Conditions, OnlyFor: b.conditionsFor(c), Except: c.Except, SignsIn: c.SignsIn, OnlyLookup: c.OnlyLookup, Evidence: b.sources(c.Sources)}
 }
 
 // conditionsFor reads what only some of the other ends need. A condition that names one of several ends says nothing
@@ -550,7 +592,7 @@ func (b *serviceBuilder) oneOf(ends []otherEnd, id string) bool {
 		case owner == nil:
 			return false
 		case kind == "runs":
-			return owner.RunsCustomerCode != nil && owner.RunsCustomerCode.Answer != nil && *owner.RunsCustomerCode.Answer
+			return owner.RunsCustomerCode.yes()
 		case kind == "accepts":
 			return slices.ContainsFunc(owner.Accepts, func(a acceptRecord) bool { return a.Traffic == value })
 		}
@@ -641,7 +683,7 @@ func (b *serviceBuilder) closedList(f *serviceFile, l closedList) core.ClosedLis
 	if l.Count != len(l.Items) || l.Count == 0 {
 		b.problem("count is %d but there are %d items. Count the items on the page", l.Count, len(l.Items))
 	}
-	if slices.ContainsFunc(l.Sources, func(s source) bool { return openWording.MatchString(s.Quote) }) {
+	if slices.ContainsFunc(l.Sources, func(s source) bool { return hasOpenWording(s.Quote) }) {
 		b.problem("the quote has open wording, so the page does not claim the list is complete")
 	}
 	var listed []otherEnd
@@ -1057,7 +1099,7 @@ func (b *serviceBuilder) sources(sources []source) []core.ConnectionEvidence {
 	if len(sources) == 0 {
 		b.problem("sources is required: a url, a quote and the day it was checked")
 	}
-	var out []core.ConnectionEvidence
+	out := make([]core.ConnectionEvidence, 0, len(sources))
 	for _, s := range sources {
 		u, err := url.Parse(s.URL)
 		if err != nil || u.Scheme != "https" || u.Host != b.docsHost || u.RawQuery != "" || len(u.Path) < 2 {

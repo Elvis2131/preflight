@@ -337,8 +337,571 @@ services:
         endpoints: [address]
         checked: 2026-12-25
     other_names: [acm-fips]
+  - id: aws_service:comprehend
+    names:
+      - name: comprehend
+        public_address: comprehend.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/comprehend.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [comprehend-fips]
+  - id: aws_service:comprehend-medical
+    names:
+      - name: comprehendmedical
+        public_address: comprehendmedical.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/comprehend-med_region.html
+        endpoints: [address]
+        checked: 2026-12-25
+  - id: aws_service:translate
+    names:
+      - name: translate
+        public_address: translate.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/translate-service.html
+        endpoints: [address]
+        checked: 2026-12-25
+  - id: aws_service:textract
+    names:
+      - name: textract
+        public_address: textract.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/textract.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [textract-fips]
+  - id: aws_service:transcribe
+    names:
+      - name: transcribe
+        public_address: transcribe.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/transcribe.html
+        endpoints: [address]
+        checked: 2026-12-25
+      - name: transcribestreaming
+        public_address: transcribestreaming.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/transcribe.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [transcribe-fips, transcribestreaming-fips]
+  - id: aws_service:polly
+    names:
+      - name: polly
+        public_address: polly.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/pol.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [polly-fips]
+  - id: aws_service:rekognition
+    names:
+      - name: rekognition
+        public_address: rekognition.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/rekognition.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [rekognition-fips, streaming-rekognition, streaming-rekognition-fips]
+  - id: aws_service:a2i
+    names:
+      # The page that lists private endpoint names has none for A2I.
+      - name: a2i-runtime.sagemaker
+        public_address: a2i-runtime.sagemaker.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/a2i.html
+        checked: 2026-12-25
+  - id: aws_service:kendra
+    names:
+      - name: kendra
+        public_address: kendra.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/kendra.html
+        endpoints: [address]
+        checked: 2026-12-25
+  - id: aws_service:lex
+    names:
+      - name: runtime-v2-lex
+        public_address: runtime-v2-lex.us-east-1.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/lex.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [models-v2-lex]
+  - id: aws_service:personalize
+    names:
+      - name: personalize-runtime
+        public_address: personalize-runtime.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/personalize.html
+        endpoints: [address]
+        checked: 2026-12-25
+      - name: personalize-events
+        public_address: personalize-events.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/personalize.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [personalize]
+  - id: aws_service:forecast
+    names:
+      - name: forecastquery
+        public_address: forecastquery.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/forecast.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [forecast, forecast-fips, forecastquery-fips]
+  - id: aws_service:fraud-detector
+    names:
+      - name: frauddetector
+        public_address: frauddetector.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/fraud-detector.html
+        endpoints: [address]
+        checked: 2026-12-25
+  - id: aws_service:entity-resolution
+    names:
+      - name: entityresolution
+        public_address: entityresolution.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/entity-resolution.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [entityresolution-fips]
+  - id: aws_service:healthimaging
+    names:
+      - name: medical-imaging
+        public_address: medical-imaging.us-east-1.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/healthimaging.html
+        endpoints: [address]
+        checked: 2026-12-25
+      - name: runtime-medical-imaging
+        public_address: runtime-medical-imaging.region.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/healthimaging.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [dicom-medical-imaging]
+  - id: aws_service:healthlake
+    names:
+      - name: healthlake
+        public_address: healthlake.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/Amazon-HealthLake.html
+        endpoints: [address]
+        checked: 2026-12-25
+  - id: aws_service:healthomics
+    names:
+      - name: workflows-omics
+        public_address: workflows-omics.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/healthomics-quotas.html
+        endpoints: [address]
+        checked: 2026-12-25
+      - name: storage-omics
+        public_address: storage-omics.us-east-1.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/healthomics-quotas.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [analytics-omics, analytics-omics-fips, control-storage-omics, control-storage-omics-fips, tags-omics, tags-omics-fips, workflows-omics-fips]
+  - id: aws_service:braket
+    names:
+      - name: braket
+        public_address: braket.us-east-1.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/braket.html
+        endpoints: [address]
+        checked: 2026-12-25
+  - id: aws_service:devops-guru
+    names:
+      - name: devops-guru
+        public_address: devops-guru.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/devops-guru.html
+        endpoints: [address]
+        checked: 2026-12-25
+  - id: aws_service:codeguru
+    names:
+      - name: codeguru-profiler
+        public_address: codeguru-profiler.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/codeguru-profiler.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [codeguru-reviewer]
+  - id: aws_service:bedrock-agentcore
+    names:
+      - name: bedrock-agentcore
+        public_address: bedrock-agentcore.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/bedrock_agentcore.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [bedrock-agentcore-control]
+    other_names_on:
+      - {page: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/vpc-interface-endpoints.html, names: [bedrock-agentcore.gateway], checked: 2026-12-25}
+  - id: aws_service:claude-platform-on-aws
+    names:
+      # The page that lists private endpoint names has none for it.
+      - name: aws-external-anthropic
+        public_address: aws-external-anthropic.us-west-2.api.aws
+        page: https://docs.aws.amazon.com/claude-platform/latest/userguide/making-requests.html
+        checked: 2026-12-25
+  - id: aws_service:quick
+    names:
+      # The page that lists private endpoint names has one for the website only.
+      - name: quicksight
+        public_address: quicksight.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/quicksight.html
+        checked: 2026-12-25
+    other_names: [quicksight-website]
+  # Media, messaging, contact centre and end-user computing.
+  - id: aws_appstream_fleet
+    names:
+      - name: appstream.api
+        public_address: appstream2.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/aas2.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [appstream.streaming]
+  - id: aws_deadline_farm
+    names:
+      - name: deadline.management
+        public_address: management.deadline.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/deadlinecloud.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [deadline.scheduling]
+  - id: aws_service:gamelift-streams
+    names:
+      - name: gameliftstreams
+        public_address: gameliftstreams.us-east-2.api.aws
+        page: https://docs.aws.amazon.com/general/latest/gr/gameliftstreams.html
+        endpoints: [address]
+        checked: 2026-12-25
+  - id: aws_service:chime-sdk
+    names:
+      - name: meetings-chime
+        public_address: meetings-chime.us-east-1.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/chime-sdk.html
+        endpoints: [address]
+        checked: 2026-12-25
+      - name: messaging-chime
+        public_address: messaging-chime.us-east-1.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/chime-sdk.html
+        endpoints: [address]
+        checked: 2026-12-25
+      - name: identity-chime
+        public_address: identity-chime.us-east-1.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/chime-sdk.html
+        endpoints: [address]
+        checked: 2026-12-25
+      - name: media-pipelines-chime
+        public_address: media-pipelines-chime.us-east-1.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/chime-sdk.html
+        endpoints: [address]
+        checked: 2026-12-25
+      - name: chime-sdk-voice
+        public_address: voice-chime.us-east-1.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/chime-sdk.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [messaging-chime-fips, identity-chime-fips, media-pipelines-chime-fips]
+  - id: aws_service:connect-customer
+    names:
+      - name: connect
+        public_address: connect.us-east-1.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/connect_region.html
+        endpoints: [address]
+        checked: 2026-12-25
+      - name: participant.connect
+        public_address: participant.connect.us-east-1.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/connect_region.html
+        checked: 2026-12-25
+    other_names: [app-integrations, cases, connect-fips, connect-campaigns, profile, voiceid, wisdom]
+  - id: aws_service:connect-health
+    names:
+      - name: health-agent
+        public_address: health-agent.us-east-1.api.aws
+        page: https://docs.aws.amazon.com/general/latest/gr/connecthealth.html
+        checked: 2026-12-25
+      - name: runtime.health-agent
+        public_address: runtime.health-agent.us-east-1.api.aws
+        page: https://docs.aws.amazon.com/general/latest/gr/connecthealth.html
+        checked: 2026-12-25
+      - name: streaming.health-agent
+        public_address: streaming.health-agent.us-east-1.api.aws
+        page: https://docs.aws.amazon.com/general/latest/gr/connecthealth.html
+        checked: 2026-12-25
+  - id: aws_service:end-user-messaging-push
+    names:
+      - name: pinpoint
+        public_address: pinpoint.us-east-1.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/pinpoint.html
+        endpoints: [address]
+        checked: 2026-12-25
+  - id: aws_service:end-user-messaging-sms
+    names:
+      - name: pinpoint-sms-voice-v2
+        public_address: sms-voice.us-east-1.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/end-user-messaging.html
+        endpoints: [address]
+        checked: 2026-12-25
+  - id: aws_service:end-user-messaging-social
+    names:
+      - name: social-messaging
+        public_address: social-messaging.us-east-1.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/end-user-messaging.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [social-messaging-fips]
+  - id: aws_service:elemental-mediaconvert
+    names:
+      - name: mediaconvert
+        public_address: mediaconvert.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/mediaconvert.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [mediaconvert-fips]
+  - id: aws_service:appconfig
+    names:
+      # Programs read their configuration here. Creating and deploying one goes to the appconfig name.
+      - name: appconfigdata
+        public_address: appconfigdata.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/appconfig.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [appconfig, appconfig-fips, appconfigdata-fips]
+  - id: aws_service:events-api
+    names:
+      - name: awsevents
+        public_address: api.awsevents.com
+        page: https://docs.aws.amazon.com/events/latest/devguide/rest-api.html
+        checked: 2026-12-25
+  - id: aws_service:codeartifact
+    names:
+      # Asking for a token goes to the first name, fetching and publishing packages to the second.
+      - name: codeartifact.api
+        public_address: codeartifact.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/codeartifact.html
+        endpoints: [address]
+        checked: 2026-12-25
+      - name: codeartifact.repositories
+        public_address: my_domain-111122223333.d.codeartifact.us-west-2.amazonaws.com
+        page: https://docs.aws.amazon.com/codeartifact/latest/ug/npm-auth.html
+        endpoints: [address]
+        not_enough:
+          because: most kinds of package are downloaded from object storage, which needs a way of its own
+          sources:
+            - url: https://docs.aws.amazon.com/codeartifact/latest/ug/create-s3-gateway-endpoint.html
+              quote: To pull packages from CodeArtifact, you must create a gateway endpoint for Amazon S3.
+              checked: 2026-12-25
+        checked: 2026-12-25
+  - id: aws_service:codebuild
+    names:
+      - name: codebuild
+        public_address: codebuild.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/codebuild.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [codebuild-fips]
+  - id: aws_service:codedeploy
+    names:
+      # Code calls the first name. The agent on a server calls the second.
+      - name: codedeploy
+        public_address: codedeploy.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/codedeploy.html
+        endpoints: [address]
+        checked: 2026-12-25
+      - name: codedeploy-commands-secure
+        public_address: codedeploy-commands-secure.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/codedeploy.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [codedeploy-fips]
+  - id: aws_service:codepipeline
+    names:
+      - name: codepipeline
+        public_address: codepipeline.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/codepipeline.html
+        endpoints: [address]
+        checked: 2026-12-25
+  - id: aws_service:device-farm
+    names:
+      - name: devicefarm
+        public_address: devicefarm.us-west-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/devicefarm.html
+        checked: 2026-12-25
+  - id: aws_service:ec2-image-builder
+    names:
+      - name: imagebuilder
+        public_address: imagebuilder.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/imagebuilder.html
+        endpoints: [address]
+        checked: 2026-12-25
+  - id: aws_service:fault-injection-service
+    names:
+      - name: fis
+        public_address: fis.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/fis.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [fis-fips]
+  - id: aws_service:signer
+    names:
+      # Signing jobs go to the first name, signing a payload directly to the second.
+      - name: signer
+        public_address: signer.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/signer.html
+        checked: 2026-12-25
+      - name: data-signer
+        public_address: data-signer.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/signer.html
+        checked: 2026-12-25
+  - id: aws_acmpca_certificate_authority
+    names:
+      - name: acm-pca
+        public_address: acm-pca.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/pca.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [acm-pca-fips, pca-connector-ad, pca-connector-scep]
+  - id: aws_service:payment-cryptography
+    names:
+      - name: payment-cryptography.dataplane
+        public_address: dataplane.payment-cryptography.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/payment-cryptography.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [payment-cryptography.controlplane]
+  - id: aws_service:license-manager
+    names:
+      - name: license-manager
+        public_address: license-manager.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/licensemanager.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [license-manager-fips, license-manager-linux-subscriptions, license-manager-linux-subscriptions-fips, license-manager-user-subscriptions, license-manager-user-subscriptions-fips]
+  - id: aws_service:inspector
+    names:
+      - name: inspector-scan
+        public_address: inspector-scan.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/inspector2.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [inspector-scan-fips, inspector2, inspector2-fips]
+  - id: aws_service:security-hub
+    names:
+      - name: securityhub
+        public_address: securityhub.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/sechub.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [securityhub-fips]
+  - id: aws_service:systems-manager-incident-manager
+    names:
+      - name: ssm-incidents
+        public_address: ssm-incidents.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/incident-manager.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [ssm-incidents-fips, ssm-contacts]
+  - id: aws_verifiedpermissions_policy_store
+    names:
+      - name: verifiedpermissions
+        public_address: verifiedpermissions.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/verifiedpermissions.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [verifiedpermissions-fips]
+  - id: aws_service:iot-core
+    names:
+      - name: iot.data
+        public_address: data-ats.iot.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/iot-core.html
+        endpoints: [address]
+        own_name_only:
+          - url: https://docs.aws.amazon.com/iot/latest/developerguide/IoTCore-VPC.html
+            quote: Neither AWS IoT Core data plane nor AWS IoT Core credential provider supports private DNS names yet.
+            checked: 2026-12-25
+        checked: 2026-12-25
+    other_names: [iot.api, iot-fips.api, iot.credentials, deviceadvisor.iot]
+  - id: aws_service:iot-sitewise
+    names:
+      - name: iotsitewise.data
+        public_address: data.iotsitewise.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/iot-sitewise.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [iotsitewise.api]
+  - id: aws_service:iot-twinmaker
+    names:
+      - name: iottwinmaker.data
+        public_address: data.iottwinmaker.us-east-1.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/iot-twinmaker.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [iottwinmaker.api]
+  - id: aws_service:iot-wireless
+    names:
+      - name: iotwireless.api
+        public_address: api.iotwireless.us-east-1.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/iot-lorawan.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [lorawan.cups, lorawan.lns]
+  - id: aws_cloud_directory_directory
+    names:
+      - name: clouddirectory
+        public_address: clouddirectory.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/clouddirectory.html
+        endpoints: [address]
+        checked: 2026-12-25
+  # A vault has no private endpoint of its own.
+  - id: aws_glacier_vault
+    names:
+      - name: glacier
+        public_address: glacier.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/s3glacier.html
+        checked: 2026-12-25
+  - id: aws_service:appfabric
+    names:
+      - name: appfabric
+        public_address: appfabric.us-east-1.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/appfabric.html
+        checked: 2026-12-25
+  - id: aws_service:b2b-data-interchange
+    names:
+      - name: b2bi
+        public_address: b2bi.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/b2bi-service.html
+        endpoints: [address]
+        checked: 2026-12-25
+  # Its models for lookalike audiences answer to a name of their own.
+  - id: aws_service:clean-rooms
+    names:
+      - name: cleanrooms
+        public_address: cleanrooms.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/clean-rooms.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [cleanrooms-fips, cleanrooms-ml]
+  # The page that lists private endpoint names has none for it.
+  - id: aws_service:data-pipeline
+    names:
+      - name: datapipeline
+        public_address: datapipeline.us-east-1.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/datapipeline.html
+        checked: 2026-12-25
+  - id: aws_service:datazone
+    names:
+      - name: datazone
+        public_address: datazone.us-east-2.api.aws
+        page: https://docs.aws.amazon.com/general/latest/gr/datazone.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [datazone-fips]
+  - id: aws_service:lake-formation
+    names:
+      - name: lakeformation
+        public_address: lakeformation.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/lake-formation.html
+        endpoints: [address]
+        checked: 2026-12-25
+  # Metrics go to and come from this name. The other one is for managing workspaces.
+  - id: aws_service:managed-service-for-prometheus
+    names:
+      - name: aps-workspaces
+        public_address: aps-workspaces.us-east-2.amazonaws.com
+        page: https://docs.aws.amazon.com/general/latest/gr/prometheus-service.html
+        endpoints: [address]
+        checked: 2026-12-25
+    other_names: [aps]
 
 not_reviewed:
+  - id: aws_service:nova-act
+    because: Its page of public addresses was not found on the day this was written.
+  - id: aws_service:sagemaker
+    because: The page about its APIs names the APIs of other services, and which address its own calls use was not worked out.
   - id: aws_cognito_user_pool
     because: The page that lists private endpoint names has none for it, and its sign-in pages have addresses of their own.
   - id: aws_service:simple-workflow-service
@@ -347,6 +910,39 @@ not_reviewed:
     because: It answers to several names, and which of them a call uses was not worked out.
   - id: aws_timestreamwrite_table
     because: Each account is given its own address inside the service, which was not worked out.
+  # More media, messaging, contact centre and end-user computing.
+  - id: aws_gamelift_fleet
+    because: Its API and the game servers it runs have different addresses, and a design does not say which of them an arrow means.
+  - id: aws_service:pinpoint
+    because: The private endpoint called pinpoint is listed under AWS End User Messaging Push, which has these calls now.
+  - id: aws_service:interactive-video-service
+    because: Video goes to one address and calls to its API to others, and a design does not say which of them an arrow means.
+  - id: aws_service:elemental-inference
+    because: Each feed is given its own address, which was not worked out.
+  - id: aws_service:workmail
+    because: Mail is read at one address and calls to its API go to others, and a design does not say which of them an arrow means.
+  - id: aws_service:devops-agent
+    because: It answers to several names, and which of them a call uses depends on what the caller wants from it.
+  - id: aws_service:iot-device-management
+    because: Its jobs, its tunnels and its administration each have an address of their own, and which of them a call uses was not worked out.
+  - id: aws_cloudsearch_domain
+    because: Each domain is given two addresses of its own, one for documents and one for searches, which were not worked out.
+  - id: aws_service:application-recovery-controller-arc
+    because: Each cluster of routing controls is given addresses of its own in five Regions, which were not worked out.
+  - id: aws_service:data-exchange
+    because: Calls to an API that you bought go to an address of their own, which the pages found do not name.
+  - id: aws_service:location-service
+    because: Maps, places, routes, areas and trackers each have an address of their own, and which of them a call uses was not worked out.
+  - id: aws_service:managed-blockchain
+    because: Each node and each private network is given addresses of its own, which were not worked out.
+  - id: aws_service:managed-grafana
+    because: Each workspace is given an address of its own, which was not worked out.
+  - id: aws_service_discovery_service
+    because: Its page of public addresses does not list the usual address for the calls that find a resource.
+  - id: aws_service:rtb-fabric
+    because: Each gateway is given an address of its own that works only inside a VPC, which was not worked out.
+  - id: aws_service:supply-chain
+    because: Its page of public addresses was not found on the day this was written.
 
 # Where a function's code calls from. AWS decides it by one setting, not by where the function is drawn.
 calls_from:

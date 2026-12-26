@@ -1,0 +1,996 @@
+[
+ {
+  "id": "Q01",
+  "from": "aws_cloudfront_distribution",
+  "to": "aws_lambda_function",
+  "purpose": "request",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistS3AndCustomOrigins.html",
+  "quote": "or an AWS Lambda function URL"
+ },
+ {
+  "id": "Q02",
+  "from": "aws_cloudfront_distribution",
+  "to": "aws_instance",
+  "purpose": "request",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-vpc-origins.html",
+  "quote": "You can use Application Load Balancers (ALBs), Network Load Balancers (NLBs), and EC2 instances in private subnets as VPC origins."
+ },
+ {
+  "id": "Q03",
+  "from": "aws_api_gateway_rest_api",
+  "to": "aws_sfn_state_machine",
+  "purpose": "request",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-integrations-aws-services-reference.html",
+  "quote": "StepFunctions-StartExecution 1.0"
+ },
+ {
+  "id": "Q04",
+  "from": "aws_api_gateway_rest_api",
+  "to": "aws_kinesis_stream",
+  "purpose": "request",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-integrations-aws-services-reference.html",
+  "quote": "Kinesis-PutRecord 1.0"
+ },
+ {
+  "id": "Q05",
+  "from": "aws_api_gateway_rest_api",
+  "to": "aws_service_discovery_service",
+  "purpose": "request",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-integrations-private.html",
+  "quote": "set up private integrations that connect to an Application Load Balancer, Network Load Balancer, or resources registered with an AWS Cloud Map service"
+ },
+ {
+  "id": "Q06",
+  "from": "aws_service:appsync",
+  "to": "aws_opensearch_domain",
+  "purpose": "request",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/appsync/latest/devguide/attaching-a-data-source.html",
+  "quote": "AWS AppSync supports a multitude of data sources like AWS Lambda, Amazon DynamoDB, relational databases (Amazon Aurora Serverless), Amazon OpenSearch Service, and HTTP endpoints"
+ },
+ {
+  "id": "Q07",
+  "from": "aws_service:appsync",
+  "to": "aws_rds_cluster",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/appsync/latest/devguide/tutorial-rds-resolvers.html",
+  "quote": "Before adding an Amazon RDS data source to AWS AppSync, you must first enable a Data API on an Aurora Serverless v2 cluster"
+ },
+ {
+  "id": "Q08",
+  "from": "aws_sfn_state_machine",
+  "to": "aws_service:athena",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/step-functions/latest/dg/integrate-optimized.html",
+  "quote": "[Amazon Athena](connect-athena.md)"
+ },
+ {
+  "id": "Q09",
+  "from": "aws_sfn_state_machine",
+  "to": "aws_batch_job_definition",
+  "purpose": "request",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/step-functions/latest/dg/integrate-optimized.html",
+  "quote": "[AWS Batch](connect-batch.md)"
+ },
+ {
+  "id": "Q10",
+  "from": "aws_sfn_state_machine",
+  "to": "aws_emr_cluster",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/step-functions/latest/dg/integrate-optimized.html",
+  "quote": "[Amazon EMR](connect-emr.md)"
+ },
+ {
+  "id": "Q11",
+  "from": "aws_cognito_user_pool",
+  "to": "aws_lambda_function",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-identity-pools-working-with-aws-lambda-triggers.html",
+  "quote": "Amazon Cognito works with AWS Lambda functions to modify the authentication behavior of your user pool"
+ },
+ {
+  "id": "Q12",
+  "from": "aws_globalaccelerator_accelerator",
+  "to": "aws_instance",
+  "purpose": "request",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/global-accelerator/latest/dg/about-endpoints.html",
+  "quote": "can be Network Load Balancers, Application Load Balancers, Amazon EC2 instances, or Elastic IP addresses"
+ },
+ {
+  "id": "Q13",
+  "from": "aws_lambda_function",
+  "to": "aws_service:elastic-file-system",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/lambda/latest/dg/configuration-filesystem.html",
+  "quote": "You can configure a Lambda function to mount a file system to a local directory"
+ },
+ {
+  "id": "Q14",
+  "from": "aws_vpclattice_service",
+  "to": "aws_lambda_function",
+  "purpose": "request",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/lambda/latest/dg/lambda-services.html",
+  "quote": "[Amazon VPC Lattice](https://docs.aws.amazon.com/vpc-lattice/latest/ug/lambda-functions.html)"
+ },
+ {
+  "id": "Q15",
+  "from": "aws_service:config",
+  "to": "aws_lambda_function",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/lambda/latest/dg/lambda-services.html",
+  "quote": "[AWS Config](governance-config.md)"
+ },
+ {
+  "id": "Q16",
+  "from": "aws_kinesis_firehose_delivery_stream",
+  "to": "aws_lambda_function",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/lambda/latest/dg/lambda-services.html",
+  "quote": "[Amazon Data Firehose](https://docs.aws.amazon.com/firehose/latest/dev/data-transformation.html)"
+ },
+ {
+  "id": "Q17",
+  "from": "aws_redshift_cluster",
+  "to": "aws_s3_bucket",
+  "purpose": "request",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/redshift/latest/dg/c-using-spectrum.html",
+  "quote": "you can efficiently query and retrieve structured and semi-structured data from files in Amazon S3"
+ },
+ {
+  "id": "Q18",
+  "from": "aws_redshift_cluster",
+  "to": "aws_lambda_function",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/redshift/latest/dg/udf-creating-a-lambda-sql-udf.html",
+  "quote": "Amazon Redshift can use custom functions defined in AWS Lambda as part of SQL queries"
+ },
+ {
+  "id": "Q19",
+  "from": "aws_dynamodb_table",
+  "to": "aws_redshift_cluster",
+  "purpose": "replication",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/RedshiftforDynamoDB-zero-etl.html",
+  "quote": "This fully-managed feature automatically replicates DynamoDB tables into an Amazon Redshift database"
+ },
+ {
+  "id": "Q20",
+  "from": "aws_msk_cluster",
+  "to": "aws_redshift_cluster",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/redshift/latest/dg/materialized-view-streaming-ingestion.html",
+  "quote": "high-speed data ingestion from [Amazon Kinesis Data Streams](https://aws.amazon.com//kinesis/data-streams/) or [Amazon Managed Streaming for Apache Kafka](https://aws.amazon.com//msk/) to an Amazon Redshift provisioned"
+ },
+ {
+  "id": "Q21",
+  "from": "aws_service:bedrock",
+  "to": "aws_lambda_function",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/bedrock/latest/userguide/agents-lambda.html",
+  "quote": "You can define a Lambda function to program the business logic for an action group"
+ },
+ {
+  "id": "Q22",
+  "from": "aws_service:bedrock",
+  "to": "aws_opensearch_domain",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-setup.html",
+  "quote": "OpenSearch Serverless and Amazon OpenSearch Managed clusters are the only vector stores that support storing binary vectors"
+ },
+ {
+  "id": "Q23",
+  "from": "aws_service:database-migration-service",
+  "to": "aws_neptune_cluster",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Target.html",
+  "quote": "Using Amazon Neptune as a target for AWS Database Migration Service"
+ },
+ {
+  "id": "Q24",
+  "from": "aws_service:database-migration-service",
+  "to": "aws_kinesis_stream",
+  "purpose": "replication",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Target.html",
+  "quote": "Using Amazon Kinesis Data Streams as a target for AWS Database Migration Service"
+ },
+ {
+  "id": "Q25",
+  "from": "aws_service:datasync",
+  "to": "aws_service:elastic-file-system",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/datasync/latest/userguide/working-with-locations.html",
+  "quote": "DataSync supports transfers between the following storage resources"
+ },
+ {
+  "id": "Q26",
+  "from": "aws_msk_cluster",
+  "to": "aws_kinesis_firehose_delivery_stream",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/firehose/latest/dev/create-name.html",
+  "quote": "Choose this option to configure a Firehose stream that uses Amazon MSK as a data source"
+ },
+ {
+  "id": "Q27",
+  "from": "aws_dynamodb_table",
+  "to": "aws_kinesis_stream",
+  "purpose": "event",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/kds.html",
+  "quote": "You can use Amazon Kinesis Data Streams to capture changes to Amazon DynamoDB"
+ },
+ {
+  "id": "Q28",
+  "from": "aws_dynamodb_table",
+  "to": "aws_s3_bucket",
+  "purpose": "log_or_export",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/S3DataExport.HowItWorks.html",
+  "quote": "DynamoDB export to S3 is a fully managed solution for exporting your DynamoDB data to an Amazon S3 bucket at scale"
+ },
+ {
+  "id": "Q29",
+  "from": "aws_s3_bucket",
+  "to": "aws_dynamodb_table",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/S3DataImport.HowItWorks.html",
+  "quote": "To import data into DynamoDB, your data must be in an Amazon S3 bucket"
+ },
+ {
+  "id": "Q30",
+  "from": "aws_rds_cluster",
+  "to": "aws_redshift_cluster",
+  "purpose": "replication",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/zero-etl.html",
+  "quote": "A zero-ETL integration makes the data in your Aurora DB cluster available in Amazon Redshift"
+ },
+ {
+  "id": "Q31",
+  "from": "aws_rds_cluster",
+  "to": "aws_lambda_function",
+  "purpose": null,
+  "from_settings": {
+   "engine": "aurora-mysql"
+  },
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraMySQL.Integrating.Lambda.html",
+  "quote": "You can invoke an AWS Lambda function from an Amazon Aurora MySQL-Compatible Edition DB cluster with the native function"
+ },
+ {
+  "id": "Q32",
+  "from": "aws_rds_cluster",
+  "to": "aws_service:bedrock",
+  "purpose": null,
+  "from_settings": {
+   "engine": "aurora-postgresql"
+  },
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/postgresql-ml.html",
+  "quote": "you can use Amazon Comprehend or Amazon SageMaker AI or Amazon Bedrock, depending on your needs"
+ },
+ {
+  "id": "Q33",
+  "from": "aws_db_instance",
+  "to": "aws_sns_topic",
+  "purpose": "event",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_Events.html",
+  "quote": "Amazon RDS uses the Amazon Simple Notification Service (Amazon SNS) to provide notification when an Amazon RDS event occurs"
+ },
+ {
+  "id": "Q34",
+  "from": "aws_db_instance",
+  "to": "aws_cloudwatch_event_bus",
+  "purpose": "event",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-cloud-watch-events.html",
+  "quote": "Creating rules to send Amazon RDS events to Amazon EventBridge"
+ },
+ {
+  "id": "Q35",
+  "from": "aws_s3_bucket",
+  "to": "aws_db_instance",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {
+   "engine": "postgres"
+  },
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_PostgreSQL.S3Import.html",
+  "quote": "You can import data that's been stored using Amazon Simple Storage Service into a table on an RDS for PostgreSQL DB instance"
+ },
+ {
+  "id": "Q36",
+  "from": "aws_db_instance",
+  "to": "aws_s3_bucket",
+  "purpose": "log_or_export",
+  "from_settings": {
+   "engine": "sqlserver-se"
+  },
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/SQLServer.Procedural.Importing.html",
+  "quote": "You can also make backups from RDS, store them on S3"
+ },
+ {
+  "id": "Q37",
+  "from": "aws_db_instance",
+  "to": "aws_db_instance",
+  "purpose": "replication",
+  "from_settings": {
+   "engine": "mysql"
+  },
+  "to_settings": {
+   "engine": "mysql"
+  },
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_ReadRepl.html",
+  "quote": "To create a read replica from a source DB instance, Amazon RDS uses the built-in replication features of the DB engine"
+ },
+ {
+  "id": "Q38",
+  "from": "aws_s3_bucket",
+  "to": "aws_service:cloudwatch",
+  "purpose": "log_or_export",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/ServerLogs.html",
+  "quote": "You can deliver logs to Amazon CloudWatch Logs or to an Amazon S3 general purpose bucket"
+ },
+ {
+  "id": "Q39",
+  "from": "aws_sns_topic",
+  "to": "aws_kinesis_firehose_delivery_stream",
+  "purpose": "event",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/sns/latest/dg/sns-firehose-as-subscriber.html",
+  "quote": "Messages published to an Amazon SNS topic are sent to the subscribed Firehose delivery stream"
+ },
+ {
+  "id": "Q40",
+  "from": "aws_cloudwatch_event_bus",
+  "to": "aws_api_gateway_rest_api",
+  "purpose": "event",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html",
+  "quote": "[API Gateway](eb-api-gateway-target.md)"
+ },
+ {
+  "id": "Q41",
+  "from": "aws_cloudwatch_event_bus",
+  "to": "aws_redshift_cluster",
+  "purpose": "event",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html",
+  "quote": "[Amazon Redshift cluster data API queries]"
+ },
+ {
+  "id": "Q42",
+  "from": "aws_service:cloudwatch",
+  "to": "aws_opensearch_domain",
+  "purpose": "log_or_export",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/SubscriptionFilters.html",
+  "quote": "You can use a subscription filter with Amazon Kinesis Data Streams, AWS Lambda, Amazon Data Firehose, Amazon OpenSearch Service"
+ },
+ {
+  "id": "Q43",
+  "from": "aws_service:cloudwatch",
+  "to": "aws_s3_bucket",
+  "purpose": "log_or_export",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/S3Export.html",
+  "quote": "so you can export log data from your log groups to an Amazon S3 bucket"
+ },
+ {
+  "id": "Q44",
+  "from": "aws_vpc",
+  "to": "aws_kinesis_firehose_delivery_stream",
+  "purpose": "log_or_export",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs.html",
+  "quote": "Flow log data can be published to the following locations: Amazon CloudWatch Logs, Amazon S3, or Amazon Data Firehose"
+ },
+ {
+  "id": "Q45",
+  "from": "aws_service:cloudtrail",
+  "to": "aws_sns_topic",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/configure-sns-notifications-for-cloudtrail.html",
+  "quote": "you configure CloudTrail to send update information to an Amazon SNS topic whenever a new log file has been sent"
+ },
+ {
+  "id": "Q46",
+  "from": "aws_lb",
+  "to": "aws_lb",
+  "purpose": "request",
+  "from_settings": {
+   "load_balancer_type": "network"
+  },
+  "to_settings": {
+   "load_balancer_type": "application"
+  },
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-target-groups.html",
+  "quote": "When the target type is `alb`, you can register a single Application Load Balancer as a target"
+ },
+ {
+  "id": "Q47",
+  "from": "aws_lb",
+  "to": "aws_s3_bucket",
+  "purpose": "log_or_export",
+  "from_settings": {
+   "load_balancer_type": "network"
+  },
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-access-logs.html",
+  "quote": "captures the logs as compressed files and stores them in the Amazon S3 bucket that you specify"
+ },
+ {
+  "id": "Q48",
+  "from": "aws_service:guardduty",
+  "to": "aws_cloudwatch_event_bus",
+  "purpose": "event",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/guardduty/latest/ug/guardduty_findings_eventbridge.html",
+  "quote": "GuardDuty automatically publishes (sends) findings as events to Amazon EventBridge"
+ },
+ {
+  "id": "Q49",
+  "from": "aws_dynamodb_table",
+  "to": "aws_service:backup",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html",
+  "quote": "Amazon DynamoDB tables"
+ },
+ {
+  "id": "Q50",
+  "from": "aws_msk_cluster",
+  "to": "aws_msk_cluster",
+  "purpose": "replication",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/msk/latest/developerguide/msk-replicator.html",
+  "quote": "enables you to reliably replicate data across Amazon MSK clusters in different or the same AWS Region"
+ },
+ {
+  "id": "Q51",
+  "from": "aws_elasticache_replication_group",
+  "to": "aws_kinesis_firehose_delivery_stream",
+  "purpose": "log_or_export",
+  "from_settings": {
+   "engine": "redis"
+  },
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Log_Delivery.html",
+  "quote": "Slow Log is supported for Valkey 7.x and above, and Redis OSS clusters and replication groups using engine version 6.0 onward"
+ },
+ {
+  "id": "Q52",
+  "from": "aws_elasticache_serverless_cache",
+  "to": "aws_kinesis_firehose_delivery_stream",
+  "purpose": "log_or_export",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "not_supported",
+  "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Log_Delivery.html",
+  "quote": "Log delivery is not supported for serverless caches"
+ },
+ {
+  "id": "Q53",
+  "from": "aws_service:iot-core",
+  "to": "aws_timestreamwrite_table",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/iot/latest/developerguide/iot-rule-actions.html",
+  "quote": "Sends a message to an Amazon Timestream database table"
+ },
+ {
+  "id": "Q54",
+  "from": "aws_service:simple-email-service",
+  "to": "aws_s3_bucket",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/ses/latest/dg/receiving-email-action.html",
+  "quote": "[Deliver to S3 bucket action](receiving-email-action-s3.md)"
+ },
+ {
+  "id": "Q55",
+  "from": "aws_service:lex",
+  "to": "aws_lambda_function",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/lambda/latest/dg/lambda-services.html",
+  "quote": "[Amazon Lex](https://docs.aws.amazon.com/lexv2/latest/dg/lambda.html)"
+ },
+ {
+  "id": "Q56",
+  "from": "aws_service:textract",
+  "to": "aws_sns_topic",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/textract/latest/dg/api-async.html",
+  "quote": "The completion status of the request is published to an Amazon SNS topic"
+ },
+ {
+  "id": "Q57",
+  "from": "aws_service:transfer-family",
+  "to": "aws_service:elastic-file-system",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/transfer/latest/userguide/what-is-aws-transfer-family.html",
+  "quote": "transfer files into and out of Amazon Simple Storage Service (Amazon S3) storage or Amazon Elastic File System (Amazon EFS) file systems"
+ },
+ {
+  "id": "Q58",
+  "from": "aws_secretsmanager_secret",
+  "to": "aws_lambda_function",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/secretsmanager/latest/userguide/rotating-secrets.html",
+  "quote": "Secrets Manager rotation uses a Lambda function to update the secret and the database or service"
+ },
+ {
+  "id": "Q59",
+  "from": "aws_route53_record",
+  "to": "aws_api_gateway_rest_api",
+  "purpose": "request",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resource-record-sets-choosing-alias-non-alias.html",
+  "quote": "An Amazon API Gateway custom regional API or edge-optimized API"
+ },
+ {
+  "id": "Q60",
+  "from": "aws_mq_broker",
+  "to": "aws_lambda_function",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/lambda/latest/dg/with-mq.html",
+  "quote": "You can use a Lambda Event Function to process records from your Amazon MQ message broker"
+ },
+ {
+  "id": "Q61",
+  "from": "aws_sqs_queue",
+  "to": "aws_sqs_queue",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-dead-letter-queues.html",
+  "quote": "Amazon SQS supports dead-letter queues (DLQs), which source queues can target for messages that are not processed successfully"
+ },
+ {
+  "id": "Q62",
+  "from": "aws_dynamodb_table",
+  "to": "aws_dynamodb_table",
+  "purpose": "replication",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/GlobalTables.html",
+  "quote": "Global tables automatically replicate your DynamoDB table data across AWS Regions"
+ },
+ {
+  "id": "Q63",
+  "from": "aws_lb",
+  "to": "aws_cognito_user_pool",
+  "purpose": null,
+  "from_settings": {
+   "load_balancer_type": "application"
+  },
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/listener-authenticate-users.html",
+  "quote": "through the user pools supported by Amazon Cognito"
+ },
+ {
+  "id": "Q64",
+  "from": "aws_service:fsx",
+  "to": "aws_s3_bucket",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "possible",
+  "url": "https://docs.aws.amazon.com/fsx/latest/LustreGuide/create-dra-linked-data-repo.html",
+  "quote": "You can link your Amazon FSx for Lustre file system to data repositories in Amazon S3"
+ },
+ {
+  "id": "Q65",
+  "from": "aws_lb",
+  "to": "aws_lambda_function",
+  "purpose": "request",
+  "from_settings": {
+   "load_balancer_type": "gateway"
+  },
+  "to_settings": {},
+  "label": "not_supported",
+  "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-target-groups.html",
+  "quote": "Application Load Balancers are the only load balancers that support the `lambda` target type"
+ },
+ {
+  "id": "Q66",
+  "from": "aws_sns_topic",
+  "to": "aws_dynamodb_table",
+  "purpose": "event",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "no_way_found",
+  "url": "https://docs.aws.amazon.com/sns/latest/dg/sns-event-destinations.html",
+  "quote": "The following table describes how Amazon SNS can deliver events to various application-to-application (A2A) destinations"
+ },
+ {
+  "id": "Q67",
+  "from": "aws_sns_topic",
+  "to": "aws_sfn_state_machine",
+  "purpose": "event",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "no_way_found",
+  "url": "https://docs.aws.amazon.com/sns/latest/dg/sns-event-destinations.html",
+  "quote": "The following table describes how Amazon SNS can deliver events to various application-to-application (A2A) destinations"
+ },
+ {
+  "id": "Q68",
+  "from": "aws_s3_bucket",
+  "to": "aws_kinesis_stream",
+  "purpose": "event",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "no_way_found",
+  "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/notification-how-to-event-types-and-destinations.html",
+  "quote": "Amazon S3 can send event notification messages to the following destinations"
+ },
+ {
+  "id": "Q69",
+  "from": "aws_cloudwatch_event_bus",
+  "to": "aws_dynamodb_table",
+  "purpose": "event",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "no_way_found",
+  "url": "https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html",
+  "quote": "A *target* is a resource or endpoint that EventBridge sends an [event](eb-events.md) to"
+ },
+ {
+  "id": "Q70",
+  "from": "aws_cloudwatch_event_bus",
+  "to": "aws_db_instance",
+  "purpose": "event",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "no_way_found",
+  "url": "https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html",
+  "quote": "A *target* is a resource or endpoint that EventBridge sends an [event](eb-events.md) to"
+ },
+ {
+  "id": "Q71",
+  "from": "aws_kinesis_firehose_delivery_stream",
+  "to": "aws_dynamodb_table",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "no_way_found",
+  "url": "https://docs.aws.amazon.com/firehose/latest/dev/create-destination.html",
+  "quote": "This section describes the settings that you must configure for your Firehose stream based on the destination you select"
+ },
+ {
+  "id": "Q72",
+  "from": "aws_kinesis_firehose_delivery_stream",
+  "to": "aws_sqs_queue",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "no_way_found",
+  "url": "https://docs.aws.amazon.com/firehose/latest/dev/create-destination.html",
+  "quote": "This section describes the settings that you must configure for your Firehose stream based on the destination you select"
+ },
+ {
+  "id": "Q73",
+  "from": "aws_globalaccelerator_accelerator",
+  "to": "aws_s3_bucket",
+  "purpose": "request",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "no_way_found",
+  "url": "https://docs.aws.amazon.com/global-accelerator/latest/dg/about-endpoints.html",
+  "quote": "can be Network Load Balancers, Application Load Balancers, Amazon EC2 instances, or Elastic IP addresses"
+ },
+ {
+  "id": "Q74",
+  "from": "aws_globalaccelerator_accelerator",
+  "to": "aws_lambda_function",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "no_way_found",
+  "url": "https://docs.aws.amazon.com/global-accelerator/latest/dg/about-endpoints.html",
+  "quote": "can be Network Load Balancers, Application Load Balancers, Amazon EC2 instances, or Elastic IP addresses"
+ },
+ {
+  "id": "Q75",
+  "from": "aws_wafv2_web_acl",
+  "to": "aws_instance",
+  "purpose": "request",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "no_way_found",
+  "url": "https://docs.aws.amazon.com/waf/latest/developerguide/how-aws-waf-works-resources.html",
+  "quote": "The relationship between protection pack (web ACL) and AWS resources is one-to-many"
+ },
+ {
+  "id": "Q76",
+  "from": "aws_wafv2_web_acl",
+  "to": "aws_sqs_queue",
+  "purpose": "log_or_export",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "no_way_found",
+  "url": "https://docs.aws.amazon.com/waf/latest/developerguide/logging-destinations.html",
+  "quote": "[Firehose](logging-kinesis.md)"
+ },
+ {
+  "id": "Q77",
+  "from": "aws_vpc",
+  "to": "aws_lambda_function",
+  "purpose": "log_or_export",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "no_way_found",
+  "url": "https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs.html",
+  "quote": "Flow log data can be published to the following locations: Amazon CloudWatch Logs, Amazon S3, or Amazon Data Firehose"
+ },
+ {
+  "id": "Q78",
+  "from": "aws_service:simple-email-service",
+  "to": "aws_dynamodb_table",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "no_way_found",
+  "url": "https://docs.aws.amazon.com/ses/latest/dg/receiving-email-action.html",
+  "quote": "[Deliver to S3 bucket action](receiving-email-action-s3.md)"
+ },
+ {
+  "id": "Q79",
+  "from": "aws_service:iot-core",
+  "to": "aws_db_instance",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "no_way_found",
+  "url": "https://docs.aws.amazon.com/iot/latest/developerguide/iot-rule-actions.html",
+  "quote": "AWS IoT supports the following actions in AWS Regions where the action's service is available"
+ },
+ {
+  "id": "Q80",
+  "from": "aws_dynamodb_table",
+  "to": "aws_sqs_queue",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "no_way_found",
+  "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Streams.Lambda.html",
+  "quote": "DynamoDB"
+ },
+ {
+  "id": "Q81",
+  "from": "aws_sqs_queue",
+  "to": "aws_dynamodb_table",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "no_way_found",
+  "url": "https://docs.aws.amazon.com/lambda/latest/dg/with-sqs.html",
+  "quote": "Amazon SQS"
+ },
+ {
+  "id": "Q82",
+  "from": "aws_kinesis_stream",
+  "to": "aws_sns_topic",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "no_way_found",
+  "url": "https://docs.aws.amazon.com/streams/latest/dev/building-consumers.html",
+  "quote": "Kinesis Data Streams supports integrations with other AWS services"
+ },
+ {
+  "id": "Q83",
+  "from": "aws_elasticache_replication_group",
+  "to": "aws_lambda_function",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "no_way_found",
+  "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/ECEvents.SNS.html",
+  "quote": "You can configure ElastiCache to send notifications for important cluster events using Amazon Simple Notification Service"
+ },
+ {
+  "id": "Q84",
+  "from": "aws_route53_record",
+  "to": "aws_sqs_queue",
+  "purpose": "request",
+  "from_settings": {},
+  "to_settings": {},
+  "label": "no_way_found",
+  "url": "https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resource-record-sets-choosing-alias-non-alias.html",
+  "quote": "Alias records let you route traffic to selected AWS resources"
+ },
+ {
+  "id": "Q85",
+  "from": "aws_cloudfront_distribution",
+  "to": "aws_dynamodb_table",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "no_way_found",
+  "url": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistS3AndCustomOrigins.html",
+  "quote": "You can use several different kinds of origins with CloudFront"
+ },
+ {
+  "id": "Q86",
+  "from": "aws_msk_cluster",
+  "to": "aws_sqs_queue",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "no_way_found",
+  "url": "https://docs.aws.amazon.com/msk/latest/developerguide/msk-logging.html",
+  "quote": "You can deliver these logs to one or more of the following destination types: Amazon CloudWatch Logs, Amazon S3, Amazon Data Firehose"
+ },
+ {
+  "id": "Q87",
+  "from": "aws_cognito_user_pool",
+  "to": "aws_sqs_queue",
+  "purpose": null,
+  "from_settings": {},
+  "to_settings": {},
+  "label": "no_way_found",
+  "url": "https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-identity-pools-working-with-aws-lambda-triggers.html",
+  "quote": "Lambda triggers can customize the response that Amazon Cognito delivers to your user"
+ },
+ {
+  "id": "Q88",
+  "from": "aws_db_instance",
+  "to": "aws_sqs_queue",
+  "purpose": "event",
+  "from_settings": {
+   "engine": "mysql"
+  },
+  "to_settings": {},
+  "label": "no_way_found",
+  "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_Events.html",
+  "quote": "These notifications can be in any notification form supported by Amazon SNS"
+ }
+]

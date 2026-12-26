@@ -1,0 +1,32 @@
+# AWS Well-Architected Tool holds reviews of an architecture. No survey: its page on events is the only connection here.
+id: aws_service:well-architected-tool
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/wellarchitected/latest/userguide/well-architected.html
+      quote: A service that provides a consistent process for reviewing and measuring your architecture using the AWS Well-Architected Framework.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/wellarchitected/latest/userguide/logging-using-cloudtrail.html
+        quote: The calls captured include calls from the AWS Well-Architected console and code calls to the AWS Well-Architected API operations.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: review_events
+    summary: The tool sends events about reviews to EventBridge.
+    to: [aws_cloudwatch_event_bus]
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about reviews, not events of your application.
+    sources:
+      - url: https://docs.aws.amazon.com/wellarchitected/latest/userguide/eventbridge.html
+        quote: AWS Well-Architected Tool sends events to Amazon EventBridge when actions are taken on Well-Architected resources.
+        checked: 2026-12-25

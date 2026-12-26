@@ -1,0 +1,144 @@
+# AWS Elemental MediaLive: it encodes live video. No surveys: nobody read every page of it. RTMP is listed here as
+# TCP, and RTP and SRT as UDP: the pages name the protocol and the port, not the transport. MediaConnect says in its
+# own file how a flow reaches a channel.
+id: aws_service:elemental-medialive
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/medialive/latest/ug/what-is.html
+      quote: AWS Elemental MediaLive is a real-time video service that lets you create live outputs for broadcast and streaming delivery.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: tcp
+    conditions:
+      - Only for RTMP. The input security group must have the address of the sender.
+    default_port:
+      number: 1935
+      sources:
+        - url: https://docs.aws.amazon.com/medialive/latest/ug/setup-input-rtmp-push.html
+          quote: The endpoints include the application name, the application instance, and the port 1935.
+          checked: 2026-12-25
+    sources:
+      - url: https://docs.aws.amazon.com/mediaconnect/latest/ug/source-ports.html
+        quote: All MediaConnect protocols use UDP ports, except RTMP Push and NDI, which use TCP.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/medialive/latest/ug/setup-input-rtmp-push.html
+        quote: The endpoints include the application name, the application instance, and the port 1935.
+        checked: 2026-12-25
+  - traffic: udp
+    conditions:
+      - Send the video over RTP on port 5000, or over SRT on port 5050. Plain video over UDP is not accepted.
+      - The input security group must have the address of the sender.
+    default_port:
+      number: 5000
+      sources:
+        - url: https://docs.aws.amazon.com/medialive/latest/ug/setup-input-rtp-push.html
+          quote: MediaLive creates the input and automatically creates two endpoints on that input. These endpoints include the port 5000.
+          checked: 2026-12-25
+    sources:
+      - url: https://docs.aws.amazon.com/mediaconnect/latest/ug/source-ports.html
+        quote: All MediaConnect protocols use UDP ports, except RTMP Push and NDI, which use TCP.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/medialive/latest/ug/setup-input-rtp-push.html
+        quote: MediaLive creates the input and automatically creates two endpoints on that input. These endpoints include the port 5000.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/medialive/latest/ug/setup-uss-rtp-push.html
+        quote: Send over RTP, not UDP. The UDP protocol is not supported for an input into MediaLive.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/medialive/latest/ug/logging-using-cloudtrail.html
+        quote: CloudTrail captures all API calls for MediaLive as events.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: channel_output
+    summary: A channel delivers its video to a bucket, to MediaPackage or to MediaConnect.
+    to:
+      - aws_s3_bucket
+      - "aws_service:elemental-mediapackage"
+      - "aws_service:elemental-mediaconnect"
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Add an output group for it to the channel. The role of the channel must be allowed to write there.
+    sources:
+      - url: https://docs.aws.amazon.com/medialive/latest/ug/archive-op-origin-server-s3.html
+        quote: The destination for an Archive output group is always in an Amazon S3 bucket.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/medialive/latest/ug/identify-downstream-system.html
+        quote: One HLS output group with AWS Elemental MediaPackage as the downstream system.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/mediaconnect/latest/ug/receiving_srt_output_from_medialive.html
+        quote: You can set up AWS Elemental MediaConnect to receive content from an AWS Elemental MediaLive channel using the SRT protocol.
+        checked: 2026-12-25
+
+  - mechanism: files_from_bucket
+    summary: A channel reads video from a bucket.
+    from: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - The role of the channel must be allowed to read it.
+    sources:
+      - url: https://docs.aws.amazon.com/medialive/latest/ug/inputs-supported-formats.html
+        quote: Pull an HLS stream or VOD asset from an Amazon S3 bucket, using a secure connection.
+        checked: 2026-12-25
+
+  - mechanism: channel_to_server
+    summary: A channel sends its video to a server of yours.
+    to: [aws_instance]
+    maybe_also: ["accepts:udp"]
+    covers_ends_because: The page lists any server that takes UDP, and an instance is a server.
+    purpose: [request]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Add a UDP output group with the address of the server. A server in a VPC needs a channel that delivers into that VPC.
+    sources:
+      - url: https://docs.aws.amazon.com/medialive/latest/ug/outputs-supported-containers-downstream-systems.html
+        quote: Send a transport stream (TS) to a server that supports UDP.
+        checked: 2026-12-25
+
+  - mechanism: video_analysis
+    summary: A channel lets Elemental Inference look at the video.
+    to: ["aws_service:elemental-inference"]
+    purpose: [request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Choose a feed of Elemental Inference for the channel.
+    sources:
+      - url: https://docs.aws.amazon.com/medialive/latest/ug/elemental-inference.html
+        quote: To use Elemental Inference features with a MediaLive channel, select an existing feed.
+        checked: 2026-12-25
+
+  - mechanism: logs_and_metrics
+    summary: A channel sends its log and its metrics to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - For the log, choose a log level in the channel.
+    sources:
+      - url: https://docs.aws.amazon.com/medialive/latest/ug/requirements-for-console-logging.html
+        quote: MediaLive produces channel logs that it sends to CloudWatch Logs, where users can view them.
+        checked: 2026-12-25
+
+  - mechanism: service_events
+    summary: MediaLive says when a channel starts, stops or has a problem.
+    to: [aws_cloudwatch_event_bus]
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-medialive.html
+        quote: MediaLive sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25

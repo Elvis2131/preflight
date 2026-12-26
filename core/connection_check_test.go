@@ -547,6 +547,134 @@ func TestCheckConnection_OnlyNamedCallersCanUseIt(t *testing.T) {
 	}
 }
 
+// A general rule such as "calls any HTTPS address" says nothing about a disk that only named callers can mount.
+func TestCheckConnection_AGeneralRuleDoesNotOpenWhatOnlyNamedCallersCanUse(t *testing.T) {
+	const because = "It works only from its own app."
+	https := func(id, named string) CatalogueService {
+		return CatalogueService{ID: id, Name: "The " + id, Provider: "cloud", Record: &ServiceRecord{ID: id, Inbound: fullSurvey("what it brings in"), Outbound: fullSurvey("what it sends"),
+			Accepts: []AcceptedTraffic{{Kind: TrafficHTTPS, NamedCallersOnly: named, Evidence: cite("speaks https")}}}}
+	}
+	rule := func(mechanism string, use string) DocumentedConnection {
+		return DocumentedConnection{Mechanism: mechanism, Summary: "The caller calls any web address.", Purposes: []string{use}, Opener: OpenerSource, Sender: SenderService, Evidence: cite("any web address")}
+	}
+	calls, checks := rule("calls", useRequest), rule("checks", useLogOrExport)
+	calls.To, checks.From, checks.Opener = []ServiceRef{{Accepts: TrafficHTTPS}}, []ServiceRef{{Accepts: TrafficHTTPS}}, OpenerTarget
+	both := https("both", because)
+	both.Record.Accepts = append(both.Record.Accepts, AcceptedTraffic{Kind: TrafficHTTPS, Evidence: cite("and a public address")})
+	cat := NewServiceCatalogue([]CatalogueService{https("site", ""), https("chat", because), both,
+		{ID: "caller", Name: "The caller", Provider: "cloud", Record: &ServiceRecord{ID: "caller", Connections: []DocumentedConnection{calls, checks},
+			Outbound: fullSurvey("what it sends"), Inbound: fullSurvey("what it brings in")}}})
+	for _, c := range []struct {
+		q       ConnectionQuestion
+		verdict ConnectionVerdict
+	}{
+		{ask("caller", "site"), ConnectionPossible},
+		{ask("caller", "both"), ConnectionPossible},
+		{ask("site", "caller").purpose(useLogOrExport), ConnectionPossible},
+		{ask("caller", "chat"), ConnectionNotAssessable},
+		{ask("caller", "chat").purpose(useRequest), ConnectionNotAssessable},
+		{ask("chat", "caller").purpose(useLogOrExport), ConnectionNotAssessable},
+	} {
+		got := CheckConnection(cat, c.q)
+		if got.Verdict != c.verdict {
+			t.Errorf("%+v: got %s: %s", c.q, got.Verdict, got.Reason)
+		}
+		if want := because + " Preflight has no record that The caller can."; c.verdict == ConnectionNotAssessable && !strings.Contains(got.Reason, want) {
+			t.Errorf("%+v: the reason should say %q, got %q", c.q, want, got.Reason)
+		}
+	}
+}
+
+// "Your own code" and "any web address" on one provider's page are about that provider's services. Nobody has reviewed
+// what reaches the services of another one, so the answer is neither possible nor a refusal.
+func TestCheckConnection_ARuleStaysInItsOwnCloud(t *testing.T) {
+	to := func(mechanism string, ref ServiceRef, signsIn bool) DocumentedConnection {
+		return DocumentedConnection{Mechanism: mechanism, Summary: "Your code reads it.", To: []ServiceRef{ref}, Purposes: []string{useRequest}, SignsIn: signsIn,
+			Opener: OpenerTarget, Sender: SenderCustomerCode, Evidence: cite("your code reads " + mechanism)}
+	}
+	code := func(id, provider string, jobs bool) CatalogueService {
+		return CatalogueService{ID: id, Name: "The " + id, Provider: provider, Record: &ServiceRecord{ID: id, Inbound: fullSurvey("what it brings in"),
+			RunsCustomerCode: CitedAnswer{Yes: true, OnlyInJobs: jobs, Evidence: cite("runs your code")}, Accepts: []AcceptedTraffic{{Kind: TrafficHTTPS, Evidence: cite("web address")}}}}
+	}
+	sender := func(id string, r ServiceRecord) CatalogueService {
+		r.ID, r.Outbound = id, fullSurvey("what it sends")
+		return CatalogueService{ID: id, Name: "The " + id, Provider: "cloud", Record: &r}
+	}
+	open := to("list", ServiceRef{ID: "near"}, false)
+	open.MaybeAlso = []ServiceRef{{RunsCustomerCode: true}}
+	mayGo := to("events", ServiceRef{RunsCustomerCode: true}, false)
+	mayGo.Purposes = []string{useEvent}
+	cat := NewServiceCatalogue([]CatalogueService{code("near", "cloud", false), code("far", "other cloud", false), code("farjob", "other cloud", true),
+		sender("queue", ServiceRecord{Connections: []DocumentedConnection{to("code", ServiceRef{RunsCustomerCode: true}, false), mayGo}}),
+		sender("hook", ServiceRecord{Connections: []DocumentedConnection{to("web", ServiceRef{Accepts: TrafficHTTPS}, false)}}),
+		sender("users", ServiceRecord{Connections: []DocumentedConnection{to("token", ServiceRef{RunsCustomerCode: true}, true)}}),
+		sender("open", ServiceRecord{Connections: []DocumentedConnection{open}}),
+		sender("shut", ServiceRecord{NotSupported: []UnsupportedConnection{{Mechanism: "no_code", Statement: "It cannot reach your code.", To: []ServiceRef{{RunsCustomerCode: true}},
+			Purposes: connectionUses, Fix: "Use a queue.", Evidence: cite("your code is not supported")}}})})
+	const apart = " belong to different clouds. Preflight has not reviewed connections between clouds."
+	for from, near := range map[string]ConnectionVerdict{"queue": ConnectionPossible, "hook": ConnectionPossible, "users": ConnectionPossible, "open": ConnectionPossible, "shut": ConnectionNotSupported} {
+		if got := CheckConnection(cat, ask(from, "near")); got.Verdict != near {
+			t.Errorf("%s to near: got %s: %s", from, got.Verdict, got.Reason)
+		}
+		for _, far := range []string{"far", "farjob"} {
+			for _, purpose := range append([]string{""}, connectionUses...) {
+				got := CheckConnection(cat, ask(from, far).purpose(purpose))
+				if want := "The " + from + " and The " + far + apart; got.Verdict != ConnectionNotAssessable || got.Reason != want || got.Hint != "" {
+					t.Errorf("%s to %s for %q: got %s: %s %s", from, far, purpose, got.Verdict, got.Reason, got.Hint)
+				}
+			}
+		}
+	}
+	if got := CheckConnection(cat, ask("far", "queue")); got.Verdict != ConnectionNotAssessable || got.Hint != "" {
+		t.Errorf("the other way round: got %s: %s %s", got.Verdict, got.Reason, got.Hint)
+	}
+	// A sign-in arrow says so too when the page is about your code, and is about permissions when no page says anything.
+	for from, want := range map[string]ConnectionVerdict{"users": ConnectionNotAssessable, "queue": ConnectionNotTraffic} {
+		got := CheckConnection(cat, ask(from, "far").edge(EdgeTypeAuthenticatesVia))
+		if got.Verdict != want || strings.Contains(got.Reason, "different clouds") != (want == ConnectionNotAssessable) {
+			t.Errorf("signing in with %s: got %s: %s", from, got.Verdict, got.Reason)
+		}
+	}
+}
+
+// Code in a build job runs only after something started the job. A general rule about code that reads a queue or a
+// change stream does not mean that an event starts it.
+func TestCheckConnection_AnEventDoesNotStartAJob(t *testing.T) {
+	code := func(id string, jobs bool) CatalogueService {
+		return CatalogueService{ID: id, Name: "The " + id, Provider: "cloud", Record: &ServiceRecord{ID: id, RunsCustomerCode: CitedAnswer{Yes: true, OnlyInJobs: jobs, Evidence: cite("runs your code")}}}
+	}
+	reads := func(mechanism string, uses ...string) DocumentedConnection {
+		return DocumentedConnection{Mechanism: mechanism, Summary: "Your code reads it.", To: []ServiceRef{{RunsCustomerCode: true}}, Purposes: uses, Opener: OpenerTarget, Sender: SenderCustomerCode, Evidence: cite("your code reads")}
+	}
+	starts := reads("starts", useEvent)
+	starts.To, starts.Summary = []ServiceRef{{ID: "job"}}, "The clock starts the job."
+	sends := func(id string, connections ...DocumentedConnection) CatalogueService {
+		return CatalogueService{ID: id, Name: "The " + id, Provider: "cloud", Record: &ServiceRecord{ID: id, Connections: connections, Outbound: fullSurvey("what it sends")}}
+	}
+	cat := NewServiceCatalogue([]CatalogueService{code("server", false), code("job", true),
+		sends("table", reads("changes", useEvent)), sends("queue", reads("messages", useEvent, useRequest)), sends("clock", starts)})
+	const why = "The job runs your code only after something starts it. Preflight has no record that The "
+	for _, c := range []struct {
+		q       ConnectionQuestion
+		verdict ConnectionVerdict
+		reason  string
+	}{
+		{ask("table", "server").purpose(useEvent), ConnectionPossible, "Your code reads it."},
+		{ask("table", "job").purpose(useEvent), ConnectionNotAssessable, why + "table can."},
+		{ask("table", "job"), ConnectionNotAssessable, why + "table can."},
+		{ask("queue", "job").purpose(useEvent), ConnectionNotAssessable, why + "queue can."},
+		{ask("queue", "job").purpose(useRequest), ConnectionPossible, "Your code reads it."},
+		{ask("clock", "job").purpose(useEvent), ConnectionPossible, "The clock starts the job."},
+	} {
+		if got := CheckConnection(cat, c.q); got.Verdict != c.verdict || !strings.Contains(got.Reason, c.reason) {
+			t.Errorf("%+v: got %s: %s", c.q, got.Verdict, got.Reason)
+		}
+	}
+	if got := CheckConnection(cat, ask("queue", "job")); got.Verdict != ConnectionPossible || !reflect.DeepEqual(got.Purposes, []string{useRequest}) {
+		t.Errorf("without a purpose the answer must not offer events, got %s for %v", got.Verdict, got.Purposes)
+	}
+}
+
 // Some services never call out: the cloud passes their news on. The warning must not say that they call by themselves.
 func TestCheckConnection_AMismatchIsOnlyAboutTheSendersOwnCalls(t *testing.T) {
 	for opener, want := range map[ConnectionOpener]bool{OpenerSource: true, OpenerServiceSide: false} {

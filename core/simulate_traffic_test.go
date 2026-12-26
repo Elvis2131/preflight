@@ -379,7 +379,7 @@ func TestTraffic_ManyPlacementsAreStillDecided(t *testing.T) {
 	for i := range 10 {
 		w.Journeys = append(w.Journeys, core.DeclaredJourney{ID: fmt.Sprint("j", i), Path: path, Protocol: "tcp", Port: 443})
 	}
-	rule := core.SGRule{Direction: "ingress", Protocol: "tcp", FromPort: 1, ToPort: 2}
+	rule := core.SGRule{Direction: "ingress", Protocol: "tcp", FromPort: 1, ToPort: 2, CIDRs: []string{"0.0.0.0/0"}}
 	r := openservices.Simulate(ir, w, []core.Fault{{Type: "sg_rule_change", Target: "open", SGRuleAdd: &rule}}, simProv)
 	if b := baselineOf(t, r, "j0"); b.Status != core.BaselineFlowsBeforeAndAfter {
 		t.Errorf("j0 = %+v, want it to flow: every subnet lets it through", b)

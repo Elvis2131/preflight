@@ -1,0 +1,105 @@
+# AWS Trusted Advisor: checks your account and gives advice. What it takes from AWS Config is in config.yaml.
+id: aws_service:trusted-advisor
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/awssupport/latest/user/trusted-advisor.html
+      quote: Trusted Advisor inspects your AWS environment, and then makes recommendations when opportunities exist to save money, improve system availability and performance, or help close security gaps.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions:
+      - 'Needs a paid AWS Support plan: Business Support+, Enterprise or Unified Operations.'
+    sources:
+      - url: https://docs.aws.amazon.com/awssupport/latest/user/get-started-with-aws-trusted-advisor-api.html
+        quote: You can use the AWS Trusted Advisor API to get a list of checks and their descriptions, recommendations, and resources for recommendations.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/awssupport/latest/user/get-started-with-aws-trusted-advisor-api.html
+        quote: You must have an AWS Business Support+, AWS Enterprise Support, or AWS Unified Operations plan to use the Trusted Advisor API.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: advice_received
+    summary: Trusted Advisor shows the advice of Compute Optimizer.
+    from: [aws_service:compute-optimizer]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Opt in to Compute Optimizer.
+    sources:
+      - url: https://docs.aws.amazon.com/awssupport/latest/user/compute-optimizer-with-trusted-advisor.html
+        quote: With Compute Optimizer, you view the same recommendations in your Trusted Advisor checks
+        checked: 2026-12-25
+
+  - mechanism: check_events
+    summary: Trusted Advisor sends an event when a check changes.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - 'Needs a paid AWS Support plan: Business Support+, Enterprise or Unified Operations.'
+      - The events arrive in US East (N. Virginia).
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-trustedadvisor.html
+        quote: Trusted Advisor sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/awssupport/latest/user/cloudwatch-events-ta.html
+        quote: You must have an AWS Business Support+, AWS Enterprise Support, or AWS Unified Operations plan to create a rule for Trusted Advisor checks.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about checks to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The last page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about a check that changed.
+      - 'Needs a paid AWS Support plan: Business Support+, Enterprise or Unified Operations.'
+      - Create an EventBridge rule in US East (N. Virginia), with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/awssupport/latest/user/cloudwatch-events-ta.html
+        quote: You can use EventBridge to detect when your checks for Trusted Advisor change status.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/awssupport/latest/user/cloudwatch-events-ta.html
+        quote: You must have an AWS Business Support+, AWS Enterprise Support, or AWS Unified Operations plan to create a rule for Trusted Advisor checks.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25
+
+  - mechanism: check_metrics
+    summary: Trusted Advisor sends metrics about its checks.
+    to: [aws_service:cloudwatch]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/awssupport/latest/user/cloudwatch-metrics-ta.html
+        quote: When AWS Trusted Advisor refreshes your checks, Trusted Advisor publishes metrics about your check results to CloudWatch.
+        checked: 2026-12-25
+
+  - mechanism: organization_accounts
+    summary: Trusted Advisor can show the checks of every account in the organization.
+    to: [aws_service:organizations]
+    from: [aws_service:organizations]
+    purpose: [administration]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Turn on the organizational view.
+    sources:
+      - url: https://docs.aws.amazon.com/awssupport/latest/user/organizational-view.html
+        quote: Organizational view lets you view Trusted Advisor checks for all accounts in your AWS Organizations.
+        checked: 2026-12-25

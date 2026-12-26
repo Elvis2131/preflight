@@ -1,0 +1,115 @@
+# Amazon WorkMail: company email and calendars. AWS ends support for it on 31 March 2027. No surveys: nobody read
+# every page of it. Route 53, SES, Directory Service and IAM Identity Center say in their own files how they connect
+# with it.
+id: aws_service:workmail
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/workmail/latest/adminguide/lambda.html
+      quote: Use the Run Lambda action in inbound and outbound email flow rules to pass email messages that match the rules to an AWS Lambda function for processing.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: tcp
+    conditions:
+      - AWS takes no new WorkMail customers since 30 April 2026, and ends support on 31 March 2027.
+      - The caller reads mail over IMAP, with the address and password of a mailbox.
+    default_port:
+      number: 993
+      sources:
+        - url: https://docs.aws.amazon.com/workmail/latest/userguide/using_IMAP.html
+          quote: Type of account IMAP Protocol IMAPS Port 993 Secure connection Select Required and SSL
+          checked: 2026-12-25
+    sources:
+      - url: https://docs.aws.amazon.com/workmail/latest/userguide/using_IMAP.html
+        quote: You can connect any IMAP-compatible software to Amazon WorkMail by providing the following information.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/workmail/latest/adminguide/workmail-end-of-support.html
+        quote: Amazon WorkMail will no longer accept new customers beginning April 30, 2026.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/workmail/latest/adminguide/workmail-end-of-support.html
+        quote: 'End of support notice: On March 31, 2027, AWS will end support for Amazon WorkMail.'
+        checked: 2026-12-25
+  - traffic: data_api
+    conditions:
+      - AWS takes no new WorkMail customers since 30 April 2026, and ends support on 31 March 2027.
+      - The caller needs permission to read the message.
+    sources:
+      - url: https://docs.aws.amazon.com/workmail/latest/APIReference/API_messageflow_GetRawMessageContent.html
+        quote: Retrieves the raw content of an in-transit email message, in MIME format.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/workmail/latest/adminguide/workmail-end-of-support.html
+        quote: Amazon WorkMail will no longer accept new customers beginning April 30, 2026.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/workmail/latest/adminguide/workmail-end-of-support.html
+        quote: 'End of support notice: On March 31, 2027, AWS will end support for Amazon WorkMail.'
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions:
+      - AWS takes no new WorkMail customers since 30 April 2026, and ends support on 31 March 2027.
+    sources:
+      - url: https://docs.aws.amazon.com/workmail/latest/APIReference/API_CreateUser.html
+        quote: Creates a user who can be used in WorkMail by calling the
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/workmail/latest/adminguide/workmail-end-of-support.html
+        quote: Amazon WorkMail will no longer accept new customers beginning April 30, 2026.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/workmail/latest/adminguide/workmail-end-of-support.html
+        quote: 'End of support notice: On March 31, 2027, AWS will end support for Amazon WorkMail.'
+        checked: 2026-12-25
+
+connections:
+  - mechanism: mail_rule_function
+    summary: A mail rule hands the message to a function.
+    to: [{service: aws_lambda_function, when: any}]
+    purpose: [request, event]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - AWS takes no new WorkMail customers since 30 April 2026, and ends support on 31 March 2027.
+      - Add a Run Lambda rule. The function must be in the same account and Region, and let WorkMail call it.
+    sources:
+      - url: https://docs.aws.amazon.com/workmail/latest/adminguide/lambda.html
+        quote: Use the Run Lambda action in inbound and outbound email flow rules to pass email messages that match the rules to an AWS Lambda function for processing.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/workmail/latest/adminguide/workmail-end-of-support.html
+        quote: Amazon WorkMail will no longer accept new customers beginning April 30, 2026.
+        checked: 2026-12-25
+
+  - mechanism: mailbox_export
+    summary: WorkMail writes all the mail of a mailbox to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [log_or_export, request]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - AWS takes no new WorkMail customers since 30 April 2026, and ends support on 31 March 2027.
+      - Start an export job. It needs a role and a KMS key.
+    sources:
+      - url: https://docs.aws.amazon.com/workmail/latest/adminguide/mail-export.html
+        quote: This action exports all email messages and calendar items from the specified mailbox to a .zip file in the Amazon S3 bucket, in MIME format.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/workmail/latest/adminguide/workmail-end-of-support.html
+        quote: Amazon WorkMail will no longer accept new customers beginning April 30, 2026.
+        checked: 2026-12-25
+
+  - mechanism: audit_logs
+    summary: WorkMail writes who signed in and what they opened.
+    to:
+      - "aws_service:cloudwatch"
+      - aws_s3_bucket
+      - aws_kinesis_firehose_delivery_stream
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - AWS takes no new WorkMail customers since 30 April 2026, and ends support on 31 March 2027.
+      - Turn on audit logging.
+    sources:
+      - url: https://docs.aws.amazon.com/workmail/latest/adminguide/audit-logging.html
+        quote: 'Amazon WorkMail supports three delivery destinations for audit logs: CloudWatch Logs, Amazon S3, and Amazon Data Firehose.'
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/workmail/latest/adminguide/workmail-end-of-support.html
+        quote: Amazon WorkMail will no longer accept new customers beginning April 30, 2026.
+        checked: 2026-12-25

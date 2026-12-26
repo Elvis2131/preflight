@@ -1,0 +1,61 @@
+# Red Hat OpenShift Service on AWS (ROSA): runs your containers with Red Hat OpenShift. The containers can call anything
+# that accepts calls. AWS says there is no programmatic access to its service endpoints through the AWS CLI
+# (general/latest/gr/rosa.html), and Red Hat's own tools manage a cluster, so no management API is recorded.
+id: aws_service:rosa
+
+runs_customer_code:
+  answer: true
+  conditions:
+    - The routes and security groups of the cluster must let the connection out.
+  sources:
+    - url: https://docs.aws.amazon.com/rosa/latest/userguide/what-is-rosa.html
+      quote: Red Hat OpenShift Service on AWS (ROSA) is a managed service that you can use to build, scale, and deploy containerized applications with the Red Hat OpenShift enterprise Kubernetes platform on AWS.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: http
+    conditions:
+      - The application needs a route, which gives it a web address.
+      - If the routes of the cluster are private, the caller must come through the VPC.
+    sources:
+      - url: https://docs.aws.amazon.com/rosa/latest/userguide/infrastructure-security.html
+        quote: When you create a new cluster, ROSA provides the option of creating a public Kubernetes API server endpoint and application routes or a private Kubernetes API endpoint and application routes.
+        checked: 2026-12-25
+  - traffic: https
+    conditions:
+      - The application needs a route, which gives it a web address.
+      - If the routes of the cluster are private, the caller must come through the VPC.
+    sources:
+      - url: https://docs.aws.amazon.com/rosa/latest/userguide/infrastructure-security.html
+        quote: ROSA allows you to create secured application routes using several types of TLS termination to serve certificates to the client.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/rosa/latest/userguide/infrastructure-security.html
+        quote: When you create a new cluster, ROSA provides the option of creating a public Kubernetes API server endpoint and application routes or a private Kubernetes API endpoint and application routes.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: mounted_files_read
+    summary: Containers read files from a mounted file system.
+    from: [aws_service:elastic-file-system]
+    purpose: [request, log_or_export]
+    opened_by: target
+    sent_by: customer_code
+    conditions:
+      - Install the Amazon EFS CSI Driver Operator first. The security group of the file system must let the cluster in.
+    sources:
+      - url: https://docs.aws.amazon.com/rosa/latest/userguide/storage-efs.html
+        quote: With Amazon Elastic File System (Amazon EFS), you can mount a shared, elastic, POSIX-compliant file system across many pods at the same time.
+        checked: 2026-12-25
+
+  - mechanism: mounted_files_written
+    summary: Containers write files to a mounted file system.
+    to: [aws_service:elastic-file-system]
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: customer_code
+    conditions:
+      - Install the Amazon EFS CSI Driver Operator first. The security group of the file system must let the cluster in.
+    sources:
+      - url: https://docs.aws.amazon.com/rosa/latest/userguide/storage-efs.html
+        quote: With Amazon Elastic File System (Amazon EFS), you can mount a shared, elastic, POSIX-compliant file system across many pods at the same time.
+        checked: 2026-12-25

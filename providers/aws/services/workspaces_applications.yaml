@@ -1,0 +1,133 @@
+# Amazon WorkSpaces Applications, which used to be AppStream 2.0. It runs desktop programs on servers in the cloud and
+# streams the picture to people. No surveys: the programs are your own, so they can call anything that takes calls.
+id: aws_appstream_fleet
+
+runs_customer_code:
+  answer: jobs
+  conditions:
+    - The program runs only while a session is open.
+    - The role of the fleet must allow calls to AWS. The subnets and security groups of the fleet must let the call out.
+  sources:
+    - url: https://docs.aws.amazon.com/appstream2/latest/developerguide/what-is-features.html
+      quote: Applications can run inside your own virtual private cloud (VPC), and you can use Amazon VPC security features to control access.
+      checked: 2026-12-25
+    - url: https://docs.aws.amazon.com/appstream2/latest/developerguide/using-iam-roles-to-grant-permissions-to-applications-scripts-streaming-instances.html
+      quote: Your application or scripts use these credentials to perform API actions and management tasks on the streaming instance.
+      checked: 2026-12-25
+
+accepts:
+  - traffic: data_api
+    conditions:
+      - The caller needs permission to ask for a streaming address for a user.
+    sources:
+      - url: https://docs.aws.amazon.com/appstream2/latest/APIReference/API_CreateStreamingURL.html
+        quote: Creates a temporary URL to start an WorkSpaces Applications streaming session for the specified user.
+        checked: 2026-12-25
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/appstream2/latest/APIReference/API_CreateFleet.html
+        quote: A fleet consists of streaming instances that your users access for their applications and desktops.
+        checked: 2026-12-25
+
+accepts_from_named_callers:
+  - traffic: https
+    because: Only the browser or the client of a user can open a session.
+    conditions: []
+    default_port:
+      number: 443
+      sources:
+        - url: https://docs.aws.amazon.com/appstream2/latest/developerguide/client-application-ports.html
+          quote: Port 443 is used for HTTPS communication between WorkSpaces Applications users' devices and streaming instances when using the internet endpoints.
+          checked: 2026-12-25
+    sources:
+      - url: https://docs.aws.amazon.com/appstream2/latest/developerguide/client-application-ports.html
+        quote: WorkSpaces Applications users' devices require outbound access on port 443 (TCP) and port 8433 (UDP) when using the internet endpoints
+        checked: 2026-12-25
+  - traffic: udp
+    because: Only the Windows client of a user can open a session over UDP.
+    conditions:
+      - Streaming through a VPC endpoint does not work over UDP.
+    default_port:
+      number: 8433
+      sources:
+        - url: https://docs.aws.amazon.com/appstream2/latest/developerguide/client-application-ports.html
+          quote: Port 8433 is used for UDP HTTPS communication between WorkSpaces Applications users' devices and streaming instances when using the internet endpoints.
+          checked: 2026-12-25
+    sources:
+      - url: https://docs.aws.amazon.com/appstream2/latest/developerguide/client-application-ports.html
+        quote: This is currently only supported in the Windows native client. UDP is not supported if you are using VPC endpoints.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: home_folder_saved
+    summary: The files a user saves in the home folder go to a bucket.
+    to: [aws_s3_bucket]
+    purpose: [request, log_or_export]
+    opened_by: source
+    sent_by: service
+    conditions:
+      - Turn on home folders. The service creates the bucket itself.
+      - The VPC of the fleet must give a way to S3.
+    sources:
+      - url: https://docs.aws.amazon.com/appstream2/latest/developerguide/home-folders-s3.html
+        quote: WorkSpaces Applications manages user content stored in home folders by using Amazon S3 buckets created in your account.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/appstream2/latest/developerguide/managing-network-vpce-iam-policy.html
+        quote: WorkSpaces Applications uses the VPC you specify for your fleet to provide access to Amazon Simple Storage Service (Amazon S3) buckets.
+        checked: 2026-12-25
+
+  - mechanism: application_files
+    summary: An Elastic fleet downloads the application from a bucket when a session starts.
+    from: [aws_s3_bucket]
+    purpose: [request]
+    opened_by: target
+    sent_by: service
+    conditions:
+      - Only for Elastic fleets. The VPC of the fleet must give a way to S3.
+      - The bucket must be in the same Region, and not use a key you manage.
+    sources:
+      - url: https://docs.aws.amazon.com/appstream2/latest/developerguide/store-s3-bucket.html
+        quote: WorkSpaces Applications Elastic fleets download the application icon, setup script, and VHD from the S3 bucket when your user starts their streaming session.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/appstream2/latest/developerguide/store-s3-bucket.html
+        quote: WorkSpaces Applications uses your VPC to access the S3 bucket you select.
+        checked: 2026-12-25
+
+  - mechanism: usage_reports
+    summary: The service writes a daily report about its users to a bucket.
+    to: [aws_s3_bucket]
+    only_when_stated: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are reports about who used the service, not the files of your users. Subscribe to usage reports.
+    sources:
+      - url: https://docs.aws.amazon.com/appstream2/latest/developerguide/configure-usage-reports.html
+        quote: Two .csv files are exported to an Amazon Simple Storage Service (Amazon S3) bucket in your account every day.
+        checked: 2026-12-25
+
+  - mechanism: service_metrics
+    summary: The service sends metrics about fleets and sessions to CloudWatch.
+    to: ["aws_service:cloudwatch"]
+    purpose: [log_or_export]
+    opened_by: service_side
+    sent_by: service
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/appstream2/latest/developerguide/monitoring-with-cloudwatch.html
+        quote: Amazon WorkSpaces Applications sends the following metrics and dimension information to Amazon CloudWatch.
+        checked: 2026-12-25
+
+  - mechanism: service_events
+    summary: The service sends events about itself to EventBridge.
+    to: [aws_cloudwatch_event_bus]
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about the service itself, not data of your programs.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-appstream.html
+        quote: Amazon AppStream sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25

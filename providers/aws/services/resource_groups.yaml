@@ -1,0 +1,64 @@
+# AWS Resource Groups: puts resources with the same tags in a group. It carries no traffic.
+id: aws_service:resource-groups
+
+runs_customer_code:
+  answer: false
+  sources:
+    - url: https://docs.aws.amazon.com/ARG/latest/userguide/resource-groups.html
+      quote: You can use resource groups to organize your AWS resources.
+      checked: 2026-12-25
+
+administration_only: true
+accepts:
+  - traffic: management_api
+    conditions: []
+    sources:
+      - url: https://docs.aws.amazon.com/ARG/latest/userguide/resource-groups.html
+        quote: By using the Resource Groups API, in AWS CLI commands or AWS SDK programming languages.
+        checked: 2026-12-25
+
+connections:
+  - mechanism: group_events
+    summary: Resource Groups sends an event when a group changes.
+    to: [aws_cloudwatch_event_bus]
+    purpose: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - Only for accounts that already use group lifecycle events. AWS closed them to new customers.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-resource-groups.html
+        quote: Resource Groups sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/ARG/latest/userguide/monitor-groups.html
+        quote: By turning on group lifecycle events for your resource groups, you allow events about changes to your groups to be captured by Amazon EventBridge
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/ARG/latest/userguide/resource-groups-gle-availability-change.html
+        quote: AWS Group Lifecycle Events (GLE) feature of AWS Resource Groups is no longer open to new customers.
+        checked: 2026-12-25
+
+  - mechanism: event_rule
+    summary: An EventBridge rule passes events about groups to the target.
+    to: [{service: "group:event_rule_targets", when: any}]
+    covers_ends_because: The last page lists every one of these targets directly under the quoted words.
+    only_when_stated: [event]
+    opened_by: service_side
+    sent_by: service
+    conditions:
+      - These are events about a group that changed.
+      - Only for accounts that already use group lifecycle events. AWS closed them to new customers.
+      - Create an EventBridge rule for these events, with the other service as its target.
+    conditions_for:
+      - ends: [aws_ecs_service, aws_ecs_task_definition]
+        conditions:
+          - The event starts a separate task. It does not reach a service that is already running.
+    sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/ref/events-ref-resource-groups.html
+        quote: Resource Groups sends service events directly to EventBridge, as well as via AWS CloudTrail.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/ARG/latest/userguide/resource-groups-gle-availability-change.html
+        quote: AWS Group Lifecycle Events (GLE) feature of AWS Resource Groups is no longer open to new customers.
+        checked: 2026-12-25
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
+        quote: You can have EventBridge send events to a number of AWS service resources.
+        checked: 2026-12-25

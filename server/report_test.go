@@ -379,6 +379,8 @@ func TestGetReportHandler_FormatHTML_NamesInADesignAreText(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Setenv("PATH", dir)
+		// One part more: the picture of the design above is remembered.
+		canvas.Nodes = append(canvas.Nodes, core.CanvasNode{ID: "one more", Type: core.NodeTypeCompute, Label: "one more", Capability: map[string]string{}, ServiceID: "aws_instance"})
 		if drawing := check(t, page(t)); strings.Contains(drawing, "<svg") || !strings.Contains(drawing, "graph rendering failed") || !strings.Contains(drawing, escaped) {
 			t.Errorf("the reason there is no drawing: %.500s", drawing)
 		}
