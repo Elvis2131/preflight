@@ -52,7 +52,11 @@ connections:
     sent_by: service
     conditions:
       - Events for every change of position are off until you turn them on for the tracker.
+      - The events go to the default bus. Add a rule there to pass them on to another one.
     sources:
+      - url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-events.html
+        quote: When an AWS service in your account sends an event to EventBridge, it goes to your account’s default event bus.
+        checked: 2026-12-26
       - url: https://docs.aws.amazon.com/location/latest/developerguide/location-events.html
         quote: Only geofence events (ENTER and EXIT events, as devices enter or leave the geofenced areas) are sent to EventBridge by default.
         checked: 2026-12-25

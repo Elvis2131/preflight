@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { arrange, arrangedWith, arrangeServices, openView, switchView } from "./arrange";
-import { boxesUnder, CONTAINER_SIZE, overlaps, rectOf } from "./containment";
+import { boxesUnder, containerRank, CONTAINER_SIZE, overlaps, rectOf } from "./containment";
 import { summaryOf } from "./placement";
+import type { PartPlace } from "./projects";
 import { serialize } from "./serialize";
 import { templateToCanvasState } from "./templateLoader";
 import type { ServiceEdge, ServiceNode } from "./serviceConfiguration";
@@ -119,5 +120,35 @@ describe("a drawing that got something new", () => {
 
   it("is left as it is without a VPC or a subnet on it", () => {
     expect(arrangedWith({ nodes, edges }, { nodes: nodes.slice(1), edges: [] }, never)).toBeNull();
+  });
+});
+
+describe("a template that says where everything stands with the network", () => {
+  const layouts = import.meta.glob<Record<string, PartPlace>>("../../golden/templates/*/layout.json", { eager: true, import: "default" });
+  const own = Object.keys(files).filter((path) => Object.values(layouts[path.replace("canvas", "layout")]).some((p) => p.network_x !== undefined));
+  it("is there", () => expect(own.map((path) => path.split("/").at(-2))).toEqual(["fleet-tracking"]));
+
+  it.each(own)("%s is drawn like that, whichever view it opens in", (path) => {
+    const layout = layouts[path.replace("canvas", "layout")], { nodes: loaded, edges: links } = templateToCanvasState({ canvas: files[path], layout });
+    const direct = openView(loaded, links, true, never).nodes, later = switchView(openView(loaded, links, false, never).nodes, links, true, never);
+    for (const list of [direct, later]) {
+      const drawn = visibleServiceNodes(list, true, links);
+      for (const n of drawn) {
+        expect(n.position, n.id).toEqual({ x: layout[n.id].network_x, y: layout[n.id].network_y });
+        if (containerRank(n.data.serviceID) > 0) continue;
+        const inside = links.filter((e) => e.source === n.id && e.data?.edgeType === "contained_in" && e.target.startsWith("aws_subnet.")).map((e) => e.target).sort();
+        expect(boxesUnder(n, list).subnets.sort(), `${n.data.label} lies over the subnets it is in`).toEqual(inside);
+      }
+      const cards = drawn.filter((n) => containerRank(n.data.serviceID) === 0);
+      for (const a of cards) for (const b of cards) if (a.id < b.id) expect(overlaps(rectOf(a), rectOf(b)), `${a.id} on ${b.id}`).toBe(false);
+    }
+    expect(switchView(direct, links, false, never).filter((n) => layout[n.id].service_x !== undefined).map((n) => n.position)).toEqual(loaded.filter((n) => layout[n.id].service_x !== undefined).map((n) => ({ x: layout[n.id].service_x, y: layout[n.id].service_y })));
+  });
+
+  it("is laid out by Arrange when one part has no place", () => {
+    const [path] = own, layout = { ...layouts[path.replace("canvas", "layout")] };
+    layout["aws_lb.app"] = { x: 0, y: 0 };
+    const { nodes: loaded, edges: links } = templateToCanvasState({ canvas: files[path], layout });
+    expect(at(openView(loaded, links, true, never).nodes)).toEqual(at(openView(templateToCanvasState({ canvas: files[path], layout: Object.fromEntries(Object.entries(layout).map(([id, { x, y, width, height }]) => [id, { x, y, width, height }])) }).nodes, links, true, never).nodes));
   });
 });

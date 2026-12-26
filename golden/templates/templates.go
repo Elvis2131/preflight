@@ -44,6 +44,10 @@ type Layout map[string]struct {
 	// and this service layout are presentation only, never assessment inputs.
 	ServiceX *float64 `json:"service_x,omitempty"`
 	ServiceY *float64 `json:"service_y,omitempty"`
+	// Optional positions for the view with the network. Without them the workspace lays that view out itself. A template
+	// gives them for every part that view shows, or for none.
+	NetworkX *float64 `json:"network_x,omitempty"`
+	NetworkY *float64 `json:"network_y,omitempty"`
 }
 
 // Template is one loadable template: what the workspace needs to put it on the canvas.

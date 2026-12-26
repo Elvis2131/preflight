@@ -42,6 +42,8 @@ const (
 	stepOpener = "connection_opener"
 	// stepWays: the same, but stating a purpose would not settle it, because the ways that differ share one.
 	stepWays = "connection_ways"
+	// stepCapability: whether Preflight knows enough about a service to follow its traffic. Nothing in the design changes it.
+	stepCapability = "capability_check"
 )
 
 const notCheckedBecause = "not checked, because "

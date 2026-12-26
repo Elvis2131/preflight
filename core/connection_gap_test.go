@@ -44,6 +44,7 @@ func TestCheckDesign_SaysWhatIsMissingForAnAnswer(t *testing.T) {
 		{"both ends in no subnet", newDrawing().part("app", "fn").part("db", "db", "engine", "alpha").unplaced("app").unplaced("db").arrow("app>db"), "app", "db", GapPlace,
 			[]string{"app", "db"}, "app and db are in no subnet"},
 		{"traffic nobody modelled", unmodelled, "app", "db", GapPreflight, []string{"db"}, "Preflight can't follow traffic to or from db yet"},
+		{"a service at an address nobody reviewed", newDrawing().part("app", "fn").part("table", "store").arrow("app>table"), "app", "table", GapPreflight, []string{"table"}, "Preflight can't follow traffic to or from table yet"},
 		{"a service nobody reviewed", newDrawing().part("new", "bare").part("page", "site").arrow("new>page"), "new", "page", GapPreflight, []string{"new", "page"}, "has not reviewed what Bare"},
 		{"a range outside its VPC", outside, "app", "db", GapDesign, []string{"net_app"}, "is outside the range of vpc"},
 		{"a part of the network", throughGateway, "app", "hub", GapPreflight, []string{"hub"}, "gateways and other parts of the network"},

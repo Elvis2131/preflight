@@ -675,7 +675,7 @@ export interface Template {
   canvas: CanvasDocument;
   workload: Workload;
   // UI-only node placement — never part of the frozen canvas contract.
-  layout: Record<string, { x: number; y: number; width?: number; height?: number; service_x?: number; service_y?: number }>;
+  layout: Record<string, { x: number; y: number; width?: number; height?: number; service_x?: number; service_y?: number; network_x?: number; network_y?: number }>;
 }
 
 export async function listTemplates(): Promise<TemplateMeta[]> {

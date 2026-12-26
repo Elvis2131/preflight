@@ -25,6 +25,7 @@ var failureTargets = map[string]string{
 	"local-orders-api":       "aws_lambda_function.api",
 	"simple-aws-network":     "aws_instance.simple",
 	"enterprise-aws-network": "aws_eks_cluster.production",
+	"fleet-tracking":         "aws_db_instance.fleet",
 }
 
 // Derived is everything generated from a template's inputs by the real pipeline.

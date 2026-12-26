@@ -64,6 +64,40 @@ func (d PolicyDocument) Validate() error {
 	return validate.Struct(d)
 }
 
+// permissionHolder is what the permission engine can say about a component. The type of a component does not settle it: a
+// drawing gives the type identity to a secret, a key or a directory of people as well as to a role.
+type permissionHolder int
+
+const (
+	// holdsNone is a component that is no role, so there is nothing to check.
+	holdsNone permissionHolder = iota
+	// holdsUnread may have permissions, and the engine has not read them: they are not policy documents, or nothing says
+	// what the component is. No answer about them is a pass or a refusal.
+	holdsUnread
+	// holdsPolicies has its permissions in policy documents.
+	holdsPolicies
+)
+
+// permissionsOf asks the catalogue what a component is. A component it cannot place, because the design names no service or
+// one the catalogue does not list, is a role only when the design shows a policy of its own.
+func (c ServiceCatalogue) permissionsOf(n Node) permissionHolder {
+	if n.Type != NodeTypeIdentity {
+		return holdsNone
+	}
+	service, listed := c.serviceOf(n)
+	switch {
+	case listed && service.Role != RoleIdentity:
+		return holdsNone
+	case service.PolicyDocuments, !listed && showsPolicies(n):
+		return holdsPolicies
+	}
+	return holdsUnread
+}
+
+func showsPolicies(n Node) bool {
+	return n.IAMTrustPolicy != nil || len(n.IAMIdentityPolicies) > 0 || len(stringList(n.RawAttributes["unresolved_identity_policies"])) > 0
+}
+
 // SymbolicResourcePrefix marks a policy Resource element that stands for a resource declared in the bundle
 // whose concrete ARN is only known after apply (PC-159): "preflight-ref:aws_s3_bucket.data", optionally followed
 // by "/*" for the objects within it. It is a specific, non-wildcard target.

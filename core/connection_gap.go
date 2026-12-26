@@ -66,7 +66,7 @@ func (d designRun) gap(hop Hop, c CheckedConnection) *ConnectionGap {
 		case !d.settingUnread(source) && !d.settingUnread(dest):
 			out.Kind = GapPreflight
 		}
-	case c.Network.Step == "capability_check":
+	case c.Network.Step == stepCapability:
 		out.Kind, out.Reason = GapPreflight, "Preflight can't follow traffic to or from "+joinWith(out.About, "and")+" yet"
 	case c.Network.Step == stepOpener:
 		out.Kind, out.About = GapPurpose, ends

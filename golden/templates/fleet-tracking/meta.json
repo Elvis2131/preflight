@@ -1,0 +1,5 @@
+{
+  "id": "fleet-tracking",
+  "name": "Fleet tracking platform",
+  "description": "Vehicles send their positions to IoT Core and on to one stream. Independent consumers write the latest position, find trips and harsh driving, move the live map and keep the history. Areas, driving and job events meet on one event bus and become alerts. Dispatchers plan jobs in a web app across two zones, and commands go back to the vehicles through a queue. What Preflight cannot check yet: the mobile network, and the network side of Flink, Firehose, Athena, Location and the sign-in."
+}

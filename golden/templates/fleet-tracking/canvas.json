@@ -1,0 +1,1125 @@
+{
+  "nodes": [
+    {
+      "id": "aws_vpc.fleet",
+      "type": "network_boundary",
+      "label": "Fleet VPC",
+      "capability": {},
+      "service_id": "aws_vpc",
+      "service_settings": {
+        "enable_dns_support": "true",
+        "enable_dns_hostnames": "true"
+      },
+      "cidr_block": "10.70.0.0/16"
+    },
+    {
+      "id": "aws_subnet.public_a",
+      "type": "network_boundary",
+      "label": "Public subnet A",
+      "capability": {
+        "map_public_ip_on_launch": "false"
+      },
+      "service_id": "aws_subnet",
+      "availability_zone": "eu-west-1a",
+      "cidr_block": "10.70.0.0/24"
+    },
+    {
+      "id": "aws_subnet.public_b",
+      "type": "network_boundary",
+      "label": "Public subnet B",
+      "capability": {
+        "map_public_ip_on_launch": "false"
+      },
+      "service_id": "aws_subnet",
+      "availability_zone": "eu-west-1b",
+      "cidr_block": "10.70.1.0/24"
+    },
+    {
+      "id": "aws_subnet.app_a",
+      "type": "network_boundary",
+      "label": "App subnet A",
+      "capability": {
+        "map_public_ip_on_launch": "false"
+      },
+      "service_id": "aws_subnet",
+      "availability_zone": "eu-west-1a",
+      "cidr_block": "10.70.32.0/20"
+    },
+    {
+      "id": "aws_subnet.app_b",
+      "type": "network_boundary",
+      "label": "App subnet B",
+      "capability": {
+        "map_public_ip_on_launch": "false"
+      },
+      "service_id": "aws_subnet",
+      "availability_zone": "eu-west-1b",
+      "cidr_block": "10.70.48.0/20"
+    },
+    {
+      "id": "aws_subnet.data_a",
+      "type": "network_boundary",
+      "label": "Data subnet A",
+      "capability": {
+        "map_public_ip_on_launch": "false"
+      },
+      "service_id": "aws_subnet",
+      "availability_zone": "eu-west-1a",
+      "cidr_block": "10.70.20.0/24"
+    },
+    {
+      "id": "aws_subnet.data_b",
+      "type": "network_boundary",
+      "label": "Data subnet B",
+      "capability": {
+        "map_public_ip_on_launch": "false"
+      },
+      "service_id": "aws_subnet",
+      "availability_zone": "eu-west-1b",
+      "cidr_block": "10.70.21.0/24"
+    },
+    {
+      "id": "aws_internet_gateway.fleet",
+      "type": "network_boundary",
+      "label": "Internet gateway",
+      "capability": {},
+      "service_id": "aws_internet_gateway"
+    },
+    {
+      "id": "aws_nat_gateway.a",
+      "type": "network_boundary",
+      "label": "NAT gateway A",
+      "capability": {
+        "connectivity_type": "public"
+      },
+      "service_id": "aws_nat_gateway"
+    },
+    {
+      "id": "aws_nat_gateway.b",
+      "type": "network_boundary",
+      "label": "NAT gateway B",
+      "capability": {
+        "connectivity_type": "public"
+      },
+      "service_id": "aws_nat_gateway"
+    },
+    {
+      "id": "aws_route_table.public",
+      "type": "network_boundary",
+      "label": "Public route table",
+      "capability": {},
+      "service_id": "aws_route_table",
+      "routes": [
+        {
+          "destination_cidr": "0.0.0.0/0",
+          "target": "aws_internet_gateway.fleet"
+        }
+      ]
+    },
+    {
+      "id": "aws_route_table.app_a",
+      "type": "network_boundary",
+      "label": "App route table A",
+      "capability": {},
+      "service_id": "aws_route_table",
+      "routes": [
+        {
+          "destination_cidr": "0.0.0.0/0",
+          "target": "aws_nat_gateway.a"
+        }
+      ]
+    },
+    {
+      "id": "aws_route_table.app_b",
+      "type": "network_boundary",
+      "label": "App route table B",
+      "capability": {},
+      "service_id": "aws_route_table",
+      "routes": [
+        {
+          "destination_cidr": "0.0.0.0/0",
+          "target": "aws_nat_gateway.b"
+        }
+      ]
+    },
+    {
+      "id": "aws_route_table.data",
+      "type": "network_boundary",
+      "label": "Data route table (no way out)",
+      "capability": {},
+      "service_id": "aws_route_table"
+    },
+    {
+      "id": "aws_security_group.lb",
+      "type": "network_boundary",
+      "label": "Load balancer security group",
+      "capability": {},
+      "service_id": "aws_security_group",
+      "security_group_rules": [
+        {
+          "direction": "ingress",
+          "protocol": "tcp",
+          "from_port": 443,
+          "to_port": 443,
+          "cidr_blocks": [
+            "0.0.0.0/0"
+          ]
+        },
+        {
+          "direction": "egress",
+          "protocol": "tcp",
+          "from_port": 8080,
+          "to_port": 8080,
+          "source_security_group": "aws_security_group.services"
+        },
+        {
+          "direction": "egress",
+          "protocol": "tcp",
+          "from_port": 443,
+          "to_port": 443,
+          "cidr_blocks": [
+            "0.0.0.0/0"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "aws_security_group.services",
+      "type": "network_boundary",
+      "label": "Fleet services security group",
+      "capability": {},
+      "service_id": "aws_security_group",
+      "security_group_rules": [
+        {
+          "direction": "ingress",
+          "protocol": "tcp",
+          "from_port": 8080,
+          "to_port": 8080,
+          "source_security_group": "aws_security_group.lb"
+        },
+        {
+          "direction": "egress",
+          "protocol": "tcp",
+          "from_port": 5432,
+          "to_port": 5432,
+          "source_security_group": "aws_security_group.db"
+        },
+        {
+          "direction": "egress",
+          "protocol": "tcp",
+          "from_port": 6379,
+          "to_port": 6379,
+          "source_security_group": "aws_security_group.cache"
+        },
+        {
+          "direction": "egress",
+          "protocol": "tcp",
+          "from_port": 443,
+          "to_port": 443,
+          "cidr_blocks": [
+            "0.0.0.0/0"
+          ]
+        },
+        {
+          "direction": "ingress",
+          "protocol": "tcp",
+          "from_port": 53,
+          "to_port": 53,
+          "source_security_group": "aws_security_group.services"
+        },
+        {
+          "direction": "ingress",
+          "protocol": "udp",
+          "from_port": 53,
+          "to_port": 53,
+          "source_security_group": "aws_security_group.services"
+        },
+        {
+          "direction": "egress",
+          "protocol": "tcp",
+          "from_port": 53,
+          "to_port": 53,
+          "source_security_group": "aws_security_group.services"
+        },
+        {
+          "direction": "egress",
+          "protocol": "udp",
+          "from_port": 53,
+          "to_port": 53,
+          "source_security_group": "aws_security_group.services"
+        }
+      ]
+    },
+    {
+      "id": "aws_security_group.db",
+      "type": "network_boundary",
+      "label": "Database security group",
+      "capability": {},
+      "service_id": "aws_security_group",
+      "security_group_rules": [
+        {
+          "direction": "ingress",
+          "protocol": "tcp",
+          "from_port": 5432,
+          "to_port": 5432,
+          "source_security_group": "aws_security_group.services"
+        }
+      ]
+    },
+    {
+      "id": "aws_security_group.cache",
+      "type": "network_boundary",
+      "label": "Cache security group",
+      "capability": {},
+      "service_id": "aws_security_group",
+      "security_group_rules": [
+        {
+          "direction": "ingress",
+          "protocol": "tcp",
+          "from_port": 6379,
+          "to_port": 6379,
+          "source_security_group": "aws_security_group.services"
+        }
+      ]
+    },
+    {
+      "id": "aws_security_group.endpoint",
+      "type": "network_boundary",
+      "label": "Endpoint security group",
+      "capability": {},
+      "service_id": "aws_security_group",
+      "security_group_rules": [
+        {
+          "direction": "ingress",
+          "protocol": "tcp",
+          "from_port": 443,
+          "to_port": 443,
+          "source_security_group": "aws_security_group.services"
+        }
+      ]
+    },
+    {
+      "id": "aws_service:iot-core.gateway",
+      "type": "external_dependency",
+      "label": "Vehicle gateway (IoT Core)",
+      "capability": {
+        "design_identity": "Every vehicle has its own certificate and may only use its own topics."
+      },
+      "service_id": "aws_service:iot-core"
+    },
+    {
+      "id": "aws_service:iot-greengrass.vehicles",
+      "type": "external_dependency",
+      "label": "Vehicles (Greengrass)",
+      "capability": {
+        "design_no_signal": "Without a signal the unit keeps its positions on disk (the disk spooler, QoS 1), with room for the longest time without one, and sends them afterwards."
+      },
+      "service_id": "aws_service:iot-greengrass"
+    },
+    {
+      "id": "aws_kinesis_stream.telemetry",
+      "type": "queue/stream",
+      "label": "Telemetry stream (Kinesis)",
+      "capability": {
+        "design_partition_key": "The vehicle, so that one reader sees all positions of a vehicle. Order them by the vehicle's own time, because IoT Core does not promise the order.",
+        "design_retention": "Long enough to read the stream again after a fault in a reader.",
+        "design_readers": "The position writer, Flink and the live map each have their own read speed (enhanced fan-out), so one that catches up does not slow the others. The lake delivery uses the shared one.",
+        "server_side_encryption": "true"
+      },
+      "service_id": "aws_kinesis_stream"
+    },
+    {
+      "id": "aws_service:location-service.geofences",
+      "type": "external_dependency",
+      "label": "Trackers and geofences (Location)",
+      "capability": {
+        "design_rate": "An account starts with 50 position calls a second. Ask for more before about 500 vehicles report every 10 seconds.",
+        "design_time": "The rule passes on the time at which the vehicle measured its position, not the time at which the message arrived."
+      },
+      "service_id": "aws_service:location-service"
+    },
+    {
+      "id": "aws_sqs_queue.unread_telemetry",
+      "type": "queue/stream",
+      "label": "Telemetry that failed (SQS)",
+      "capability": {
+        "design_contents": "From IoT Core: the message itself. From the position writer: where the records stand in the stream, so read them while the stream still has them.",
+        "server_side_encryption": "true"
+      },
+      "service_id": "aws_sqs_queue"
+    },
+    {
+      "id": "aws_lambda_function.position_writer",
+      "type": "compute",
+      "label": "Position writer (Lambda)",
+      "capability": {
+        "design_retry": "A few retries, a maximum age for records, and a failing batch is split in two, so one bad record does not hold up the other vehicles."
+      },
+      "service_id": "aws_lambda_function",
+      "service_settings": {
+        "vpc_attached": "false"
+      }
+    },
+    {
+      "id": "aws_dynamodb_table.positions",
+      "type": "managed_database",
+      "label": "Positions and trips (DynamoDB)",
+      "capability": {
+        "design_write_rule": "Keep a position only if it is newer than the one stored, because a stream can deliver a record twice or late.",
+        "server_side_encryption": "true",
+        "point_in_time_recovery": "true"
+      },
+      "service_id": "aws_dynamodb_table"
+    },
+    {
+      "id": "aws_kinesisanalyticsv2_application.trips",
+      "type": "compute",
+      "label": "Trips and driving analysis (Flink)",
+      "capability": {
+        "design_output": "It writes only trips to the table, never the current position. Events go to the bus through a sink the team writes."
+      },
+      "service_id": "aws_kinesisanalyticsv2_application"
+    },
+    {
+      "id": "aws_kinesis_firehose_delivery_stream.lake",
+      "type": "queue/stream",
+      "label": "Lake delivery (Firehose)",
+      "capability": {},
+      "service_id": "aws_kinesis_firehose_delivery_stream"
+    },
+    {
+      "id": "aws_s3_bucket.lake",
+      "type": "object_store",
+      "label": "Telemetry lake (S3)",
+      "capability": {
+        "design_public_access_block": "Block all public access",
+        "design_lifecycle": "Where people drove is personal data: delete it when it is no longer needed.",
+        "server_side_encryption": "true"
+      },
+      "service_id": "aws_s3_bucket"
+    },
+    {
+      "id": "aws_service:athena.reports",
+      "type": "external_dependency",
+      "label": "Fleet reports (Athena)",
+      "capability": {},
+      "service_id": "aws_service:athena"
+    },
+    {
+      "id": "aws_cloudwatch_event_bus.fleet",
+      "type": "queue/stream",
+      "label": "Fleet events (EventBridge)",
+      "capability": {
+        "design_default_bus": "Location can only send to the default bus of the account. A rule there passes its events on to this bus.",
+        "design_events": "Vehicle entered or left an area, harsh driving, trip ended, job changed."
+      },
+      "service_id": "aws_cloudwatch_event_bus"
+    },
+    {
+      "id": "aws_sqs_queue.alerts",
+      "type": "queue/stream",
+      "label": "Alerts queue (SQS)",
+      "capability": {
+        "design_key": "AWS asks for a KMS key of your own, which EventBridge may use, on an encrypted queue that EventBridge sends to.",
+        "server_side_encryption": "true"
+      },
+      "service_id": "aws_sqs_queue"
+    },
+    {
+      "id": "aws_sqs_queue.alerts_failed",
+      "type": "queue/stream",
+      "label": "Alerts that failed (SQS)",
+      "capability": {
+        "server_side_encryption": "true"
+      },
+      "service_id": "aws_sqs_queue"
+    },
+    {
+      "id": "aws_lambda_function.alert_handler",
+      "type": "compute",
+      "label": "Alert handler (Lambda)",
+      "capability": {},
+      "service_id": "aws_lambda_function",
+      "service_settings": {
+        "vpc_attached": "false"
+      }
+    },
+    {
+      "id": "aws_dynamodb_table.alerts",
+      "type": "managed_database",
+      "label": "Alert history (DynamoDB)",
+      "capability": {
+        "server_side_encryption": "true",
+        "point_in_time_recovery": "true"
+      },
+      "service_id": "aws_dynamodb_table"
+    },
+    {
+      "id": "aws_sns_topic.alerts",
+      "type": "queue/stream",
+      "label": "Alerts to people (SNS)",
+      "capability": {},
+      "service_id": "aws_sns_topic"
+    },
+    {
+      "id": "aws_route53_record.app",
+      "type": "dns",
+      "label": "Fleet app address (Route 53)",
+      "capability": {
+        "design_dns_client": "internet",
+        "design_alias": "aws_lb.app"
+      },
+      "service_id": "aws_route53_record"
+    },
+    {
+      "id": "aws_wafv2_web_acl.app",
+      "type": "network_boundary",
+      "label": "Web firewall (WAF)",
+      "capability": {
+        "scope": "REGIONAL"
+      },
+      "service_id": "aws_wafv2_web_acl"
+    },
+    {
+      "id": "aws_lb.app",
+      "type": "load_balancer",
+      "label": "Load balancer",
+      "capability": {
+        "internal": "false",
+        "design_listener": "HTTPS 443 with a certificate. Sign-in needs a Cognito app client with a secret and a user pool domain, and the services check the signature of the header that the load balancer adds.",
+        "design_websocket": "The live map sends something at least every 30 seconds, because a quiet connection is closed after 60."
+      },
+      "service_id": "aws_lb",
+      "sizing": {
+        "load_balancer_type": "application",
+        "region": "eu-west-1"
+      }
+    },
+    {
+      "id": "aws_cognito_user_pool.staff",
+      "type": "identity",
+      "label": "Staff sign-in (Cognito)",
+      "capability": {},
+      "service_id": "aws_cognito_user_pool"
+    },
+    {
+      "id": "aws_eks_cluster.services",
+      "type": "container_workload",
+      "label": "Fleet services (EKS)",
+      "capability": {
+        "control_plane_public_access": "false",
+        "control_plane_private_access": "true",
+        "design_runs": "The fleet API, the live map and the planning of jobs, each as its own deployment in both zones.",
+        "design_security_group": "The group is on the pods or on the nodes, not only on the cluster."
+      },
+      "service_id": "aws_eks_cluster",
+      "sizing": {
+        "region": "eu-west-1"
+      }
+    },
+    {
+      "id": "aws_db_instance.fleet",
+      "type": "managed_database",
+      "label": "Fleet database (PostgreSQL)",
+      "capability": {
+        "storage_encrypted": "true",
+        "publicly_accessible": "false",
+        "deletion_protection": "true",
+        "backup_retention_period_days": "35",
+        "design_holds": "Vehicles, drivers, jobs and areas. Positions are not written here, so a busy fleet does not slow down planning.",
+        "multi_az": "true"
+      },
+      "service_id": "aws_db_instance",
+      "service_settings": {
+        "engine": "postgres"
+      },
+      "sizing": {
+        "region": "eu-west-1"
+      }
+    },
+    {
+      "id": "aws_elasticache_replication_group.live",
+      "type": "cache",
+      "label": "Live map cache (ElastiCache)",
+      "capability": {
+        "automatic_failover_enabled": "true",
+        "multi_az_enabled": "true",
+        "transit_encryption_enabled": "true",
+        "at_rest_encryption_enabled": "true"
+      },
+      "service_id": "aws_elasticache_replication_group",
+      "sizing": {
+        "region": "eu-west-1"
+      }
+    },
+    {
+      "id": "aws_secretsmanager_secret.db",
+      "type": "identity",
+      "label": "Database password (Secrets Manager)",
+      "capability": {},
+      "service_id": "aws_secretsmanager_secret"
+    },
+    {
+      "id": "aws_sqs_queue.commands",
+      "type": "queue/stream",
+      "label": "Vehicle commands queue (SQS)",
+      "capability": {
+        "server_side_encryption": "true"
+      },
+      "service_id": "aws_sqs_queue"
+    },
+    {
+      "id": "aws_lambda_function.command_sender",
+      "type": "compute",
+      "label": "Command sender (Lambda)",
+      "capability": {
+        "design_delivery": "Sent with QoS 1 and a time at which the command expires. It counts as done only after the vehicle has answered with its number."
+      },
+      "service_id": "aws_lambda_function",
+      "service_settings": {
+        "vpc_attached": "false"
+      }
+    },
+    {
+      "id": "aws_sqs_queue.commands_failed",
+      "type": "queue/stream",
+      "label": "Commands that failed (SQS)",
+      "capability": {
+        "server_side_encryption": "true"
+      },
+      "service_id": "aws_sqs_queue"
+    },
+    {
+      "id": "aws_db_subnet_group.fleet",
+      "type": "network_boundary",
+      "label": "Database subnet group",
+      "capability": {},
+      "service_id": "aws_db_subnet_group"
+    },
+    {
+      "id": "aws_vpc_endpoint.dynamodb",
+      "type": "network_boundary",
+      "label": "Private way to DynamoDB",
+      "capability": {},
+      "service_id": "aws_vpc_endpoint",
+      "service_settings": {
+        "service_name": "com.amazonaws.eu-west-1.dynamodb",
+        "vpc_endpoint_type": "Gateway"
+      }
+    },
+    {
+      "id": "aws_vpc_endpoint.kinesis",
+      "type": "network_boundary",
+      "label": "Private way to Kinesis",
+      "capability": {},
+      "service_id": "aws_vpc_endpoint",
+      "service_settings": {
+        "service_name": "com.amazonaws.eu-west-1.kinesis-streams",
+        "vpc_endpoint_type": "Interface",
+        "private_dns_enabled": "true"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "c-public-a",
+      "type": "contained_in",
+      "from": "aws_subnet.public_a",
+      "to": "aws_vpc.fleet"
+    },
+    {
+      "id": "c-public-b",
+      "type": "contained_in",
+      "from": "aws_subnet.public_b",
+      "to": "aws_vpc.fleet"
+    },
+    {
+      "id": "c-app-a",
+      "type": "contained_in",
+      "from": "aws_subnet.app_a",
+      "to": "aws_vpc.fleet"
+    },
+    {
+      "id": "c-app-b",
+      "type": "contained_in",
+      "from": "aws_subnet.app_b",
+      "to": "aws_vpc.fleet"
+    },
+    {
+      "id": "c-data-a",
+      "type": "contained_in",
+      "from": "aws_subnet.data_a",
+      "to": "aws_vpc.fleet"
+    },
+    {
+      "id": "c-data-b",
+      "type": "contained_in",
+      "from": "aws_subnet.data_b",
+      "to": "aws_vpc.fleet"
+    },
+    {
+      "id": "c-igw",
+      "type": "contained_in",
+      "from": "aws_internet_gateway.fleet",
+      "to": "aws_vpc.fleet"
+    },
+    {
+      "id": "c-nat-a",
+      "type": "contained_in",
+      "from": "aws_nat_gateway.a",
+      "to": "aws_subnet.public_a"
+    },
+    {
+      "id": "c-nat-b",
+      "type": "contained_in",
+      "from": "aws_nat_gateway.b",
+      "to": "aws_subnet.public_b"
+    },
+    {
+      "id": "c-rt-public",
+      "type": "contained_in",
+      "from": "aws_route_table.public",
+      "to": "aws_vpc.fleet"
+    },
+    {
+      "id": "a-rt-public-0",
+      "type": "depends_on",
+      "from": "aws_subnet.public_a",
+      "to": "aws_route_table.public"
+    },
+    {
+      "id": "a-rt-public-1",
+      "type": "depends_on",
+      "from": "aws_subnet.public_b",
+      "to": "aws_route_table.public"
+    },
+    {
+      "id": "c-rt-app_a",
+      "type": "contained_in",
+      "from": "aws_route_table.app_a",
+      "to": "aws_vpc.fleet"
+    },
+    {
+      "id": "a-rt-app_a-0",
+      "type": "depends_on",
+      "from": "aws_subnet.app_a",
+      "to": "aws_route_table.app_a"
+    },
+    {
+      "id": "c-rt-app_b",
+      "type": "contained_in",
+      "from": "aws_route_table.app_b",
+      "to": "aws_vpc.fleet"
+    },
+    {
+      "id": "a-rt-app_b-0",
+      "type": "depends_on",
+      "from": "aws_subnet.app_b",
+      "to": "aws_route_table.app_b"
+    },
+    {
+      "id": "c-rt-data",
+      "type": "contained_in",
+      "from": "aws_route_table.data",
+      "to": "aws_vpc.fleet"
+    },
+    {
+      "id": "a-rt-data-0",
+      "type": "depends_on",
+      "from": "aws_subnet.data_a",
+      "to": "aws_route_table.data"
+    },
+    {
+      "id": "a-rt-data-1",
+      "type": "depends_on",
+      "from": "aws_subnet.data_b",
+      "to": "aws_route_table.data"
+    },
+    {
+      "id": "c-sg-lb",
+      "type": "contained_in",
+      "from": "aws_security_group.lb",
+      "to": "aws_vpc.fleet"
+    },
+    {
+      "id": "c-sg-services",
+      "type": "contained_in",
+      "from": "aws_security_group.services",
+      "to": "aws_vpc.fleet"
+    },
+    {
+      "id": "c-sg-db",
+      "type": "contained_in",
+      "from": "aws_security_group.db",
+      "to": "aws_vpc.fleet"
+    },
+    {
+      "id": "c-sg-cache",
+      "type": "contained_in",
+      "from": "aws_security_group.cache",
+      "to": "aws_vpc.fleet"
+    },
+    {
+      "id": "c-sg-endpoint",
+      "type": "contained_in",
+      "from": "aws_security_group.endpoint",
+      "to": "aws_vpc.fleet"
+    },
+    {
+      "id": "v1",
+      "type": "reads/writes",
+      "from": "aws_service:iot-greengrass.vehicles",
+      "to": "aws_service:iot-core.gateway"
+    },
+    {
+      "id": "v2",
+      "type": "reads/writes",
+      "from": "aws_service:iot-core.gateway",
+      "to": "aws_service:iot-greengrass.vehicles"
+    },
+    {
+      "id": "t1",
+      "type": "reads/writes",
+      "from": "aws_service:iot-core.gateway",
+      "to": "aws_kinesis_stream.telemetry"
+    },
+    {
+      "id": "t2",
+      "type": "reads/writes",
+      "from": "aws_service:iot-core.gateway",
+      "to": "aws_service:location-service.geofences"
+    },
+    {
+      "id": "t3",
+      "type": "reads/writes",
+      "from": "aws_service:iot-core.gateway",
+      "to": "aws_sqs_queue.unread_telemetry"
+    },
+    {
+      "id": "t4",
+      "type": "reads/writes",
+      "from": "aws_kinesis_stream.telemetry",
+      "to": "aws_lambda_function.position_writer"
+    },
+    {
+      "id": "t5",
+      "type": "reads/writes",
+      "from": "aws_lambda_function.position_writer",
+      "to": "aws_dynamodb_table.positions",
+      "purpose": "request"
+    },
+    {
+      "id": "t6",
+      "type": "reads/writes",
+      "from": "aws_kinesis_stream.telemetry",
+      "to": "aws_kinesisanalyticsv2_application.trips"
+    },
+    {
+      "id": "t11",
+      "type": "reads/writes",
+      "from": "aws_kinesisanalyticsv2_application.trips",
+      "to": "aws_dynamodb_table.positions",
+      "purpose": "request"
+    },
+    {
+      "id": "t7",
+      "type": "reads/writes",
+      "from": "aws_kinesis_stream.telemetry",
+      "to": "aws_kinesis_firehose_delivery_stream.lake"
+    },
+    {
+      "id": "t8",
+      "type": "reads/writes",
+      "from": "aws_kinesis_firehose_delivery_stream.lake",
+      "to": "aws_s3_bucket.lake"
+    },
+    {
+      "id": "t9",
+      "type": "reads/writes",
+      "from": "aws_s3_bucket.lake",
+      "to": "aws_service:athena.reports",
+      "purpose": "request"
+    },
+    {
+      "id": "t10",
+      "type": "reads/writes",
+      "from": "aws_lambda_function.position_writer",
+      "to": "aws_sqs_queue.unread_telemetry"
+    },
+    {
+      "id": "e1",
+      "type": "reads/writes",
+      "from": "aws_service:location-service.geofences",
+      "to": "aws_cloudwatch_event_bus.fleet"
+    },
+    {
+      "id": "e2",
+      "type": "reads/writes",
+      "from": "aws_kinesisanalyticsv2_application.trips",
+      "to": "aws_cloudwatch_event_bus.fleet"
+    },
+    {
+      "id": "e3",
+      "type": "reads/writes",
+      "from": "aws_cloudwatch_event_bus.fleet",
+      "to": "aws_sqs_queue.alerts"
+    },
+    {
+      "id": "e4",
+      "type": "reads/writes",
+      "from": "aws_sqs_queue.alerts",
+      "to": "aws_lambda_function.alert_handler"
+    },
+    {
+      "id": "e5",
+      "type": "reads/writes",
+      "from": "aws_sqs_queue.alerts",
+      "to": "aws_sqs_queue.alerts_failed"
+    },
+    {
+      "id": "e6",
+      "type": "reads/writes",
+      "from": "aws_lambda_function.alert_handler",
+      "to": "aws_dynamodb_table.alerts",
+      "purpose": "request"
+    },
+    {
+      "id": "e7",
+      "type": "reads/writes",
+      "from": "aws_lambda_function.alert_handler",
+      "to": "aws_sns_topic.alerts"
+    },
+    {
+      "id": "c-aws_lb-a",
+      "type": "contained_in",
+      "from": "aws_lb.app",
+      "to": "aws_subnet.public_a"
+    },
+    {
+      "id": "c-aws_lb-b",
+      "type": "contained_in",
+      "from": "aws_lb.app",
+      "to": "aws_subnet.public_b"
+    },
+    {
+      "id": "c-aws_eks_cluster-a",
+      "type": "contained_in",
+      "from": "aws_eks_cluster.services",
+      "to": "aws_subnet.app_a"
+    },
+    {
+      "id": "c-aws_eks_cluster-b",
+      "type": "contained_in",
+      "from": "aws_eks_cluster.services",
+      "to": "aws_subnet.app_b"
+    },
+    {
+      "id": "c-aws_db_instance-a",
+      "type": "contained_in",
+      "from": "aws_db_instance.fleet",
+      "to": "aws_subnet.data_a"
+    },
+    {
+      "id": "c-aws_db_instance-b",
+      "type": "contained_in",
+      "from": "aws_db_instance.fleet",
+      "to": "aws_subnet.data_b"
+    },
+    {
+      "id": "c-aws_elasticache_replication_group-a",
+      "type": "contained_in",
+      "from": "aws_elasticache_replication_group.live",
+      "to": "aws_subnet.data_a"
+    },
+    {
+      "id": "c-aws_elasticache_replication_group-b",
+      "type": "contained_in",
+      "from": "aws_elasticache_replication_group.live",
+      "to": "aws_subnet.data_b"
+    },
+    {
+      "id": "c-aws_db_subnet_group-a",
+      "type": "contained_in",
+      "from": "aws_db_subnet_group.fleet",
+      "to": "aws_subnet.data_a"
+    },
+    {
+      "id": "c-aws_db_subnet_group-b",
+      "type": "contained_in",
+      "from": "aws_db_subnet_group.fleet",
+      "to": "aws_subnet.data_b"
+    },
+    {
+      "id": "sg-lb",
+      "type": "depends_on",
+      "from": "aws_lb.app",
+      "to": "aws_security_group.lb"
+    },
+    {
+      "id": "waf-lb",
+      "type": "depends_on",
+      "from": "aws_lb.app",
+      "to": "aws_wafv2_web_acl.app"
+    },
+    {
+      "id": "sg-services",
+      "type": "depends_on",
+      "from": "aws_eks_cluster.services",
+      "to": "aws_security_group.services"
+    },
+    {
+      "id": "sg-db",
+      "type": "depends_on",
+      "from": "aws_db_instance.fleet",
+      "to": "aws_security_group.db"
+    },
+    {
+      "id": "sg-cache",
+      "type": "depends_on",
+      "from": "aws_elasticache_replication_group.live",
+      "to": "aws_security_group.cache"
+    },
+    {
+      "id": "db-group",
+      "type": "depends_on",
+      "from": "aws_db_instance.fleet",
+      "to": "aws_db_subnet_group.fleet"
+    },
+    {
+      "id": "w1",
+      "type": "routes_to",
+      "from": "aws_route53_record.app",
+      "to": "aws_lb.app"
+    },
+    {
+      "id": "w2",
+      "type": "routes_to",
+      "from": "aws_lb.app",
+      "to": "aws_eks_cluster.services",
+      "purpose": "request"
+    },
+    {
+      "id": "w3",
+      "type": "reads/writes",
+      "from": "aws_lb.app",
+      "to": "aws_cognito_user_pool.staff",
+      "purpose": "request"
+    },
+    {
+      "id": "w4",
+      "type": "reads/writes",
+      "from": "aws_eks_cluster.services",
+      "to": "aws_db_instance.fleet",
+      "purpose": "request"
+    },
+    {
+      "id": "w5",
+      "type": "reads/writes",
+      "from": "aws_eks_cluster.services",
+      "to": "aws_elasticache_replication_group.live",
+      "purpose": "request"
+    },
+    {
+      "id": "w6",
+      "type": "reads/writes",
+      "from": "aws_eks_cluster.services",
+      "to": "aws_dynamodb_table.positions",
+      "purpose": "request"
+    },
+    {
+      "id": "w7",
+      "type": "reads/writes",
+      "from": "aws_kinesis_stream.telemetry",
+      "to": "aws_eks_cluster.services",
+      "purpose": "event"
+    },
+    {
+      "id": "w8",
+      "type": "reads/writes",
+      "from": "aws_eks_cluster.services",
+      "to": "aws_secretsmanager_secret.db",
+      "purpose": "request"
+    },
+    {
+      "id": "w9",
+      "type": "reads/writes",
+      "from": "aws_eks_cluster.services",
+      "to": "aws_sqs_queue.commands"
+    },
+    {
+      "id": "w10",
+      "type": "reads/writes",
+      "from": "aws_sqs_queue.commands",
+      "to": "aws_lambda_function.command_sender"
+    },
+    {
+      "id": "w11",
+      "type": "reads/writes",
+      "from": "aws_lambda_function.command_sender",
+      "to": "aws_service:iot-core.gateway",
+      "purpose": "request"
+    },
+    {
+      "id": "w14",
+      "type": "reads/writes",
+      "from": "aws_eks_cluster.services",
+      "to": "aws_dynamodb_table.alerts",
+      "purpose": "request"
+    },
+    {
+      "id": "w15",
+      "type": "reads/writes",
+      "from": "aws_eks_cluster.services",
+      "to": "aws_service:location-service.geofences",
+      "purpose": "request"
+    },
+    {
+      "id": "w12",
+      "type": "reads/writes",
+      "from": "aws_sqs_queue.commands",
+      "to": "aws_sqs_queue.commands_failed"
+    },
+    {
+      "id": "w13",
+      "type": "reads/writes",
+      "from": "aws_eks_cluster.services",
+      "to": "aws_cloudwatch_event_bus.fleet"
+    },
+    {
+      "id": "c-gw",
+      "type": "contained_in",
+      "from": "aws_vpc_endpoint.dynamodb",
+      "to": "aws_vpc.fleet"
+    },
+    {
+      "id": "gw-rt-0",
+      "type": "depends_on",
+      "from": "aws_vpc_endpoint.dynamodb",
+      "to": "aws_route_table.app_a"
+    },
+    {
+      "id": "gw-rt-1",
+      "type": "depends_on",
+      "from": "aws_vpc_endpoint.dynamodb",
+      "to": "aws_route_table.app_b"
+    },
+    {
+      "id": "c-ke-a",
+      "type": "contained_in",
+      "from": "aws_vpc_endpoint.kinesis",
+      "to": "aws_subnet.app_a"
+    },
+    {
+      "id": "c-ke-b",
+      "type": "contained_in",
+      "from": "aws_vpc_endpoint.kinesis",
+      "to": "aws_subnet.app_b"
+    },
+    {
+      "id": "sg-ke",
+      "type": "depends_on",
+      "from": "aws_vpc_endpoint.kinesis",
+      "to": "aws_security_group.endpoint"
+    }
+  ]
+}

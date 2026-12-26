@@ -268,8 +268,8 @@ func BuildReport(sessionID string, versionNumber int, graphSVG string, ir *IR, c
 
 	nfr := buildNFRConformance(workload.Requirements, findings)
 
-	pciResults := BuildPCIDSS4Catalog(ir, workload)
-	soc2Results := BuildSOC2Catalog(ir, workload)
+	pciResults := BuildPCIDSS4Catalog(ir, cat, workload)
+	soc2Results := BuildSOC2Catalog(ir, cat, workload)
 	cisResults := BuildCISAWSCatalog(ir, workload)
 	compliance := []ReportComplianceFrameworkSection{
 		{Framework: FrameworkPCIDSS4, CatalogCounts: SummarizeComplianceCatalogCounts(pciResults), ResultCounts: SummarizeComplianceResults(pciResults), Controls: pciResults},

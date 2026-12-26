@@ -10,6 +10,22 @@ Each generated `contracts/*.schema.json` carries its own version in `x-schema-ve
 stamped by `cmd/gen-contracts` — check that field against this file, not the other way
 around, since a schema file is regenerated output, not hand-edited.
 
+## No schema change — 2026-12-26 (a limit of Preflight is not something to fix; roles without policy documents)
+
+**The test of a design** gives three answers the `gap` kind `preflight` that had `design`: a service whose traffic Preflight does
+not follow, a call to a service whose address nobody has reviewed, and a call the provider makes from a place nobody recorded.
+Nothing in the design would change them, so a caller that lists what to fix no longer lists them. `about` names the service that
+cannot be followed, which for the first and the last is the one that makes the call.
+
+**`report.schema.json` stays 1.14.0**: the `Step` of such a hop is `capability_check`, which was `provider_api`, and `Component` is
+that service. **No verdict changes** there: it was, and is, `could_not_check`.
+
+**Results change for roles.** The least-privilege check of an identity whose permissions Preflight cannot read, such as an Azure
+role assignment, was `satisfied` without anything having been read. It is `not_assessable`. An identity that is no role at all, such
+as a secret, no longer has such a finding.
+
+**Migration**: none for a document. A caller that looks for `provider_api` to find what could not be checked reads `gap.kind`.
+
 ## No schema change — 2026-12-26 (the export says what it holds; a local build says what this computer lacks)
 
 None of the frozen schemas has these answers in it. Every field below is new beside the old ones, unless it says otherwise.

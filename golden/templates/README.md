@@ -1,6 +1,6 @@
 # Reference-architecture templates (PC-108)
 
-Six starting points the workspace can load in one action. A template is **data**: a
+Seven starting points the workspace can load in one action. A template is **data**: a
 checked-in canvas document, an inline workload, and a UI-only layout. Loading one puts it
 in the same canvas state a hand-drawn design lives in; assessing it goes through the
 ordinary `POST /sessions/{id}/canvas` path. There is no "assess template" endpoint and no
@@ -15,6 +15,10 @@ the ordinary path returns the checked-in findings byte for byte).
 | `local-orders-api` | DNS → ALB → orders API (Lambda) → SQS queue and DynamoDB table. Two declared journeys. Made to be tried in the local environment with `samples/orders-api`. | Locally the queue and the table really run. The DNS record, the VPC, the load balancer and the Lambda shell are accepted by the local AWS and carry no traffic, so a local journey calls the app directly. |
 | `simple-aws-network` | One VPC with two-AZ public/app/data subnets, private EC2, HTTPS ALB, Single-AZ private RDS, one NAT, explicit routing/SG/NACL configuration and an EC2 trust role. | App/NAT/database failure points are intentional. EC2 request simulation and local-only database routing remain unmodelled. |
 | `enterprise-aws-network` | Production, non-production and shared-services VPCs; segmented TGW policy; two hybrid VPNs; hybrid Resolver DNS; private workloads; isolated Multi-AZ RDS; four AZ-local NATs; log-archive intent. | TGW/VPN/Resolver enforcement, TLS handshakes, IAM permissions and logging delivery are not assessed. Local-only data routing remains unknown. |
+| `fleet-tracking` | A distributed system: vehicles over IoT Core into one Kinesis stream with four independent readers, an event bus with alerts, commands back to the vehicles through a queue, and a web app on EKS across two zones. 28 services, eight declared journeys. | Five journeys flow. Three cannot be followed to the end, because the network side of Flink, Firehose, Athena and Location is not modelled. One Region. Monitoring, keys and IAM roles are not drawn. |
+
+See [FLEET-TRACKING.md](FLEET-TRACKING.md) for how the fleet tracking platform is put together, what stops when a part of it
+fails, and its AWS sources.
 
 See [NETWORK-DESIGNS.md](NETWORK-DESIGNS.md) for the complete network designs, CIDR and
 routing tables, traffic permissions, deployment choices, failure cases and AWS sources.
@@ -25,7 +29,8 @@ The new network templates preserve unmodelled design intent as explicitly named
 
 `starter_designs_test.go` tests every template the way **Test design** does. None may have a connection that is
 blocked, has no documented way, or is not supported, and none may hide one behind an arrow that carries no traffic.
-What could not be checked has to name a limit of Preflight, not a fact the template forgot to state. `GET /templates`
+What could not be checked has to name a limit of Preflight, not a fact the template forgot to state, and the test may not
+list it as something to fix. `GET /templates`
 labels such a design "partly checkable", worked out from the same test, not from a list.
 
 No template states a request rate: that is for the person who starts from it.
@@ -72,10 +77,11 @@ against the template before regenerating — the files are checked-in output, no
   subnets has a single one, `finding.zone-kill.unknown-zone`, which reads `not_assessable`.
 - A zone-loss finding counts a node placed in several zones (the ALB) as affected by the loss of
   any one. Its evidence says which components stop and which keep running in another zone.
-- No `rpo_seconds` requirement is declared, so RPO feasibility is `not_assessable`.
+- Only `fleet-tracking` declares `rpo_seconds`. Without it, RPO feasibility is `not_assessable`.
 
 ## Layout
 
 `layout.json` is UI placement only (id → x, y, optional width/height for containers). It is
 not part of `canvas.schema.json` and never an input to any verdict.
-Optional `service_x` / `service_y` values provide a separate clean service-view layout.
+Optional `service_x` / `service_y` values provide a separate clean service-view layout, and `network_x` / `network_y` one with
+the network shown. The canvas uses the second only when every part it draws has one, and arranges the network view itself otherwise.

@@ -34,7 +34,7 @@ func TestEvaluateIAMRequest_ImplicitDeny(t *testing.T) {
 	))
 	ir := &core.IR{Nodes: []core.Node{role}}
 
-	result := core.EvaluateIAMRequest(ir, core.IAMRequest{
+	result := core.EvaluateIAMRequest(ir, core.ServiceCatalogue{}, core.IAMRequest{
 		PrincipalID: "role",
 		Action:      "s3:GetObject",
 		ResourceARN: "arn:aws:s3:::my-bucket/key",
@@ -57,7 +57,7 @@ func TestEvaluateIAMRequest_IdentityAllow(t *testing.T) {
 	))
 	ir := &core.IR{Nodes: []core.Node{role}}
 
-	result := core.EvaluateIAMRequest(ir, core.IAMRequest{
+	result := core.EvaluateIAMRequest(ir, core.ServiceCatalogue{}, core.IAMRequest{
 		PrincipalID: "role",
 		Action:      "s3:GetObject",
 		ResourceARN: "arn:aws:s3:::my-bucket/key",
@@ -82,7 +82,7 @@ func TestEvaluateIAMRequest_ExplicitDenyOverridesAllow(t *testing.T) {
 	))
 	ir := &core.IR{Nodes: []core.Node{role}}
 
-	result := core.EvaluateIAMRequest(ir, core.IAMRequest{
+	result := core.EvaluateIAMRequest(ir, core.ServiceCatalogue{}, core.IAMRequest{
 		PrincipalID: "role",
 		Action:      "s3:GetObject",
 		ResourceARN: "arn:aws:s3:::my-bucket/key",
@@ -115,7 +115,7 @@ func TestEvaluateIAMRequest_ResourcePolicyAllow(t *testing.T) {
 	}
 	ir := &core.IR{Nodes: []core.Node{role, bucket}}
 
-	result := core.EvaluateIAMRequest(ir, core.IAMRequest{
+	result := core.EvaluateIAMRequest(ir, core.ServiceCatalogue{}, core.IAMRequest{
 		PrincipalID:         "role",
 		Action:              "s3:GetObject",
 		ResourceARN:         "arn:aws:s3:::my-bucket/key",
@@ -147,7 +147,7 @@ func TestEvaluateIAMRequest_ResourcePolicy_PrincipalMismatchNeverAllows(t *testi
 	}
 	ir := &core.IR{Nodes: []core.Node{role, bucket}}
 
-	result := core.EvaluateIAMRequest(ir, core.IAMRequest{
+	result := core.EvaluateIAMRequest(ir, core.ServiceCatalogue{}, core.IAMRequest{
 		PrincipalID: "role",
 		Action:      "s3:GetObject",
 		ResourceARN: "arn:aws:s3:::my-bucket/key",
@@ -248,7 +248,7 @@ func TestEvaluateIAMRequest_WildcardActionAndResource(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			role := identityNode("role", identityPolicy("policy", tc.statements...))
 			ir := &core.IR{Nodes: []core.Node{role}}
-			result := core.EvaluateIAMRequest(ir, core.IAMRequest{PrincipalID: "role", Action: tc.action, ResourceARN: tc.resource}, syntheticProv())
+			result := core.EvaluateIAMRequest(ir, core.ServiceCatalogue{}, core.IAMRequest{PrincipalID: "role", Action: tc.action, ResourceARN: tc.resource}, syntheticProv())
 			gotAllow := result.Decision == core.IAMDecisionAllow
 			if gotAllow != tc.wantAllow {
 				t.Errorf("Decision = %q, want allow=%v", result.Decision, tc.wantAllow)
@@ -271,7 +271,7 @@ func TestEvaluateIAMRequest_UnsupportedCondition_NeverYieldsAllow(t *testing.T) 
 	))
 	ir := &core.IR{Nodes: []core.Node{role}}
 
-	result := core.EvaluateIAMRequest(ir, core.IAMRequest{
+	result := core.EvaluateIAMRequest(ir, core.ServiceCatalogue{}, core.IAMRequest{
 		PrincipalID: "role", Action: "s3:GetObject", ResourceARN: "arn:aws:s3:::my-bucket/key",
 		Context: map[string]string{"aws:MultiFactorAuthPresent": "true"}, // even supplied and "true" — still not silently trusted
 	}, syntheticProv())
@@ -301,7 +301,7 @@ func TestEvaluateIAMRequest_UnsupportedConditionOnDeny_NeverSilentlyAllows(t *te
 	))
 	ir := &core.IR{Nodes: []core.Node{role}}
 
-	result := core.EvaluateIAMRequest(ir, core.IAMRequest{PrincipalID: "role", Action: "s3:GetObject", ResourceARN: "arn:aws:s3:::my-bucket/key"}, syntheticProv())
+	result := core.EvaluateIAMRequest(ir, core.ServiceCatalogue{}, core.IAMRequest{PrincipalID: "role", Action: "s3:GetObject", ResourceARN: "arn:aws:s3:::my-bucket/key"}, syntheticProv())
 
 	if result.Decision != core.IAMDecisionNotAssessable {
 		t.Fatalf("Decision = %q, want not_assessable (the conditional deny might apply)", result.Decision)
@@ -320,7 +320,7 @@ func TestEvaluateIAMRequest_SupportedConditionNarrowsAllow(t *testing.T) {
 	))
 	ir := &core.IR{Nodes: []core.Node{role}}
 
-	allowed := core.EvaluateIAMRequest(ir, core.IAMRequest{
+	allowed := core.EvaluateIAMRequest(ir, core.ServiceCatalogue{}, core.IAMRequest{
 		PrincipalID: "role", Action: "s3:GetObject", ResourceARN: "arn:aws:s3:::my-bucket/key",
 		Context: map[string]string{"aws:PrincipalTag/team": "payments"},
 	}, syntheticProv())
@@ -328,7 +328,7 @@ func TestEvaluateIAMRequest_SupportedConditionNarrowsAllow(t *testing.T) {
 		t.Fatalf("matching StringEquals: Decision = %q, want allow", allowed.Decision)
 	}
 
-	denied := core.EvaluateIAMRequest(ir, core.IAMRequest{
+	denied := core.EvaluateIAMRequest(ir, core.ServiceCatalogue{}, core.IAMRequest{
 		PrincipalID: "role", Action: "s3:GetObject", ResourceARN: "arn:aws:s3:::my-bucket/key",
 		Context: map[string]string{"aws:PrincipalTag/team": "other-team"},
 	}, syntheticProv())
@@ -343,7 +343,7 @@ func TestEvaluateIAMRequest_SupportedConditionNarrowsAllow(t *testing.T) {
 // — never a silent Deny standing in for "this query doesn't even make sense."
 func TestEvaluateIAMRequest_NonexistentPrincipal_NotAssessable(t *testing.T) {
 	ir := &core.IR{}
-	result := core.EvaluateIAMRequest(ir, core.IAMRequest{PrincipalID: "ghost", Action: "s3:GetObject"}, syntheticProv())
+	result := core.EvaluateIAMRequest(ir, core.ServiceCatalogue{}, core.IAMRequest{PrincipalID: "ghost", Action: "s3:GetObject"}, syntheticProv())
 	if result.Decision != core.IAMDecisionNotAssessable {
 		t.Fatalf("Decision = %q, want not_assessable", result.Decision)
 	}
@@ -351,7 +351,7 @@ func TestEvaluateIAMRequest_NonexistentPrincipal_NotAssessable(t *testing.T) {
 
 func TestEvaluateIAMRequest_NonIdentityPrincipal_NotAssessable(t *testing.T) {
 	ir := &core.IR{Nodes: []core.Node{rt("bucket", core.NodeTypeObjectStore)}}
-	result := core.EvaluateIAMRequest(ir, core.IAMRequest{PrincipalID: "bucket", Action: "s3:GetObject"}, syntheticProv())
+	result := core.EvaluateIAMRequest(ir, core.ServiceCatalogue{}, core.IAMRequest{PrincipalID: "bucket", Action: "s3:GetObject"}, syntheticProv())
 	if result.Decision != core.IAMDecisionNotAssessable {
 		t.Fatalf("Decision = %q, want not_assessable — %q is not an identity node", result.Decision, "bucket")
 	}
@@ -362,7 +362,7 @@ func TestEvaluateIAMRequest_NonIdentityPrincipal_NotAssessable(t *testing.T) {
 func TestEvaluateIAMRequest_Validate(t *testing.T) {
 	role := identityNode("role", identityPolicy("policy", core.PolicyStatement{Effect: "Allow", Action: []string{"s3:GetObject"}}))
 	ir := &core.IR{Nodes: []core.Node{role}}
-	result := core.EvaluateIAMRequest(ir, core.IAMRequest{PrincipalID: "role", Action: "s3:GetObject"}, syntheticProv())
+	result := core.EvaluateIAMRequest(ir, core.ServiceCatalogue{}, core.IAMRequest{PrincipalID: "role", Action: "s3:GetObject"}, syntheticProv())
 	if err := result.Validate(); err != nil {
 		t.Fatalf("Validate() = %v, want nil", err)
 	}

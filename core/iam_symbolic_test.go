@@ -31,7 +31,7 @@ resource "aws_iam_role_policy" "p" {
 }
 
 func probe(ir *core.IR, action, arn, resourceID string) core.IAMEvaluationResult {
-	return core.EvaluateIAMRequest(ir, core.IAMRequest{PrincipalID: "aws_iam_role.app", Action: action, ResourceARN: arn, ResourceID: resourceID},
+	return core.EvaluateIAMRequest(ir, core.ServiceCatalogue{}, core.IAMRequest{PrincipalID: "aws_iam_role.app", Action: action, ResourceARN: arn, ResourceID: resourceID},
 		core.NewProvenance(core.KindDerived, "test"))
 }
 

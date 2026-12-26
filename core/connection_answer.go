@@ -70,11 +70,16 @@ func isService(n Node) bool {
 
 // roleOf is what the catalogue says about a component that its type does not: a part of the network, or an identity.
 func (c ServiceCatalogue) roleOf(n Node) ServiceRole {
-	if n.Service == nil {
-		return ""
-	}
-	s, _ := c.Service(n.Service.ID)
+	s, _ := c.serviceOf(n)
 	return s.Role
+}
+
+// serviceOf looks up the service a component names. ok is false when it names none, or one the catalogue does not list.
+func (c ServiceCatalogue) serviceOf(n Node) (s CatalogueService, ok bool) {
+	if n.Service == nil {
+		return CatalogueService{}, false
+	}
+	return c.Service(n.Service.ID)
 }
 
 // passesOn reports whether a component is a part of the network, or an identity: traffic drawn to it is on its way to

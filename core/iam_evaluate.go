@@ -538,7 +538,10 @@ func statementLabel(stmt PolicyStatement) string {
 // identity node" modelling) and, if ResourceID names a node with an IAMResourcePolicy,
 // that resource-based policy too — AWS's own documented "union of identity-based and
 // resource-based, explicit deny in either overrides" rule, same-account only.
-func EvaluateIAMRequest(ir *IR, req IAMRequest, prov Provenance) IAMEvaluationResult {
+//
+// cat says what the principal is. One that it lists as no role, or as a role whose permissions are not read, is
+// not_assessable: that no statement allows the request would say nothing about it.
+func EvaluateIAMRequest(ir *IR, cat ServiceCatalogue, req IAMRequest, prov Provenance) IAMEvaluationResult {
 	byID := make(map[string]Node, len(ir.Nodes))
 	for _, n := range ir.Nodes {
 		byID[n.ID] = n
@@ -550,6 +553,14 @@ func EvaluateIAMRequest(ir *IR, req IAMRequest, prov Provenance) IAMEvaluationRe
 	}
 	if principal.Type != NodeTypeIdentity {
 		return notAssessableResult(fmt.Sprintf("%q is not an identity, such as an IAM role, so it holds no permissions to check", req.PrincipalID), prov)
+	}
+	if service, listed := cat.serviceOf(principal); listed {
+		switch cat.permissionsOf(principal) {
+		case holdsNone:
+			return notAssessableResult(fmt.Sprintf("%q is %s, which is not a role, so it holds no permissions to check", req.PrincipalID, service.Name), prov)
+		case holdsUnread:
+			return notAssessableResult(fmt.Sprintf("Preflight does not read the permissions of %q (%s), so what it may do is not known", req.PrincipalID, service.Name), prov)
+		}
 	}
 
 	// PC-157: an identity policy ingest could not read (not a static value, malformed, or defined outside

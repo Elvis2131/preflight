@@ -134,6 +134,10 @@ identities:
       ends_on: 2027-06-30               # it was still to come
       sources:
         - {url: https://docs.example.test/worker/ending, quote: "Example Worker will no longer be available after June 30, 2027.", checked: 2026-01-15}
+  - id: example_role
+    name: Example Role
+    role: identity                      # something that holds permissions. A secret or a key store is a service, not this
+    permissions: policy_documents       # they are in policy documents, which the permission checks read; leave it out if not
   - id: example_subnet
     name: Example Subnet
     role: network_part                  # network_part or identity: judged by the routing and permission checks instead

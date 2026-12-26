@@ -26,6 +26,7 @@ identities:
     also_called: [WAF]
   - id: azurerm_role_assignment
     name: Azure role assignment
+    # No permissions: policy_documents. What it grants is in the role definition it names, which Preflight does not read.
     role: identity
 
   - id: azurerm_servicebus_topic

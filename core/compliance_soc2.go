@@ -16,7 +16,7 @@ package core
 const soc2Framework = FrameworkSOC2
 
 // BuildSOC2Catalog runs every SOC 2 control this catalog declares against ir.
-func BuildSOC2Catalog(ir *IR, workload Workload) []ComplianceControlResult {
+func BuildSOC2Catalog(ir *IR, cat ServiceCatalogue, workload Workload) []ComplianceControlResult {
 	prov := NewProvenance(KindDerived, "core/compliance_soc2")
 	na := func(id, title string) ComplianceControlResult {
 		return notAssessableFromArchitectureResult("soc2:"+id, soc2Framework, id, title, prov)
@@ -48,7 +48,7 @@ func BuildSOC2Catalog(ir *IR, workload Workload) []ComplianceControlResult {
 	out = append(out, checkStoredDataProtection(ir, c("CC6.1", "Logical access security architecture protects information assets, including encryption"), prov,
 		"SOC 2 CC6.1 leaves the use of encryption to the entity's own risk strategy")...)
 	out = append(out, na("CC6.2", "Users registered and authorized before credentials are issued"))
-	out = append(out, checkLeastPrivilege(ir, c("CC6.3", "Access is role-based and follows least privilege"), prov)...)
+	out = append(out, checkLeastPrivilege(ir, cat, c("CC6.3", "Access is role-based and follows least privilege"), prov)...)
 	out = append(out,
 		na("CC6.4", "Physical access to facilities and assets restricted"),
 		na("CC6.5", "Assets and data securely disposed of"),

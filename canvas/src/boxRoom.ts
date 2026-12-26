@@ -324,10 +324,12 @@ class Drawing {
       if (r) this.put(id, r);
       return;
     }
-    if (sitsOnEdge(this.part(id))) {
-      this.seatOnEdge(id, vpc, drop);
-      return;
-    }
+    if (sitsOnEdge(this.part(id))) this.seatOnEdge(id, vpc, drop);
+    else this.seatInside(id, vpc, card, drop);
+  }
+
+  // seatInside puts a part that is in the VPC and in no subnet beside what is there, or below it: the VPC grows then.
+  private seatInside(id: string, vpc: string, card: Rect, drop: boolean) {
     const box = this.at.get(vpc)!, area = { x: box.x + PAD, y: box.y + TITLE, w: box.w - 2 * PAD, h: box.h - TITLE - PAD };
     const fine = (at: Rect) => this.free(id, at) && this.clear(id, at, [], vpc);
     const r = (drop ? this.nearest(card, around(card, NEAR), (at) => this.under(id, at).vpc === vpc && fine(at)) : null)
@@ -339,12 +341,13 @@ class Drawing {
   }
 
   // seatOnEdge puts a gateway endpoint on the upper edge of its VPC, from the right corner on. Half of it is in the VPC, so
-  // the box does not grow for it. Where somebody drops it in the VPC, it stays.
+  // the box does not grow for it. Where somebody drops it in the VPC, it stays. When the edge is full, it goes inside.
   private seatOnEdge(id: string, vpc: string, drop: boolean) {
     const card = this.at.get(id)!, box = this.at.get(vpc)!, fine = (at: Rect) => this.free(id, at) && this.clear(id, at, [], vpc) && this.under(id, at).vpc === vpc;
     const first = { ...card, x: right(box) - PAD - card.w, y: Math.round(box.y - card.h / 2) };
-    const to = (drop ? this.nearest(card, around(card, NEAR), fine) : null) ?? this.nearest(first, { ...first, x: box.x + PAD, w: box.w - 2 * PAD, h: card.h }, fine) ?? first;
-    this.put(id, to);
+    const to = (drop ? this.nearest(card, around(card, NEAR), fine) : null) ?? this.nearest(first, { ...first, x: box.x + PAD, w: box.w - 2 * PAD, h: card.h }, fine);
+    if (to) this.put(id, to);
+    else this.seatInside(id, vpc, card, drop);
   }
 
   // keepOnEdge moves the ones that sat on an edge before along with it.
