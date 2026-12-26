@@ -222,10 +222,6 @@ func TestThreeTier_JourneysFlow_AndEachNetworkControlIsLoadBearing(t *testing.T)
 			mutate("aws_network_acl.default", func(n *core.CanvasNode) {
 				n.NACLRules[0].Action = "deny"
 			}), "web", "nacl"},
-		{"remove the private route table's only route (route table)",
-			mutate("aws_route_table.private", func(n *core.CanvasNode) {
-				n.Routes = nil
-			}), "api", "route_selection"},
 	}
 	for _, c := range cases {
 		got := flows(c.tpl)[c.journey]
@@ -236,6 +232,15 @@ func TestThreeTier_JourneysFlow_AndEachNetworkControlIsLoadBearing(t *testing.T)
 		if !strings.Contains(got.BlockedReason, c.step) {
 			t.Errorf("%s: journey %q blocked, but not at %q — %s", c.name, c.journey, c.step, got.BlockedReason)
 		}
+	}
+	// A route table's routes are NOT load-bearing for a hop inside one VPC: AWS gives every route table a
+	// local route covering the VPC (VPC User Guide, "Route table concepts"), so removing the private
+	// table's only declared route (its NAT route) does not stop the load balancer reaching the cluster.
+	// The engine keeps flowing and says the local route is an assumption (it can be replaced outside
+	// the design). This used to be not_assessable; see core/route_local_only_test.go.
+	noRoutes := mutate("aws_route_table.private", func(n *core.CanvasNode) { n.Routes = nil })
+	if got := flows(noRoutes)["api"]; !got.Flows {
+		t.Errorf("a table with only the local route still carries intra-VPC traffic, but api is blocked: %s", got.BlockedReason)
 	}
 }
 
@@ -286,8 +291,12 @@ func TestThreeTier_MissingNetworkControlsAreNotAssessable_AndReturnPathIsEvaluat
 			}
 		}
 	})
-	if s, ok := step(noRoute, "route_selection"); !ok || s.Decision != core.TraceNotAssessable || !strings.Contains(s.Reason, "route table") {
-		t.Errorf("no route table: route_selection must be not_assessable naming the missing route table, got %+v (present=%v)", s, ok)
+	// The table declares no route now, so only its local route applies: inside the one VPC that decides
+	// the hop, tagged assumed (the local route can be replaced outside the design) and never claimed as
+	// the main route table.
+	if s, ok := step(noRoute, "route_selection"); !ok || s.Decision != core.TraceAllow || s.Provenance.Kind != core.KindAssumed ||
+		!strings.HasSuffix(s.Provenance.Source, ":local-route") || !strings.Contains(s.Reason, "local route") {
+		t.Errorf("table with no declared route: route_selection must allow as an assumed local route, got %+v (present=%v)", s, ok)
 	}
 
 	// No NACL associated with the destination's subnets (PC-149): AWS associates such a

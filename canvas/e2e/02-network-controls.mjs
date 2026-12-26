@@ -19,7 +19,10 @@ await page.locator('[data-testid="routes-editor"] button:has-text("×")').first(
 await mode(page, "simulate");
 await baseline(page);
 const noRoute = await flowOf(page, "api");
-check("removing the private route blocks api at route_selection", /route_selection/.test(noRoute), noRoute);
+// The private table kept only AWS's local route, which still covers the whole VPC (VPC User Guide, "Route
+// table concepts"), so the load balancer still reaches the cluster. The engine says that route is an
+// assumption. The NACL step below is what stops traffic.
+check("removing the private route does not stop traffic inside the VPC (the local route remains)", noRoute === "Flows end-to-end", noRoute);
 
 await mode(page, "design");
 await select(page, "aws_eks_cluster.app");

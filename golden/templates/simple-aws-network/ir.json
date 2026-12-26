@@ -1,7 +1,7 @@
 {
   "schema_version": "1.4.0",
   "version_number": 1,
-  "version_hash": "sha256:284ff091ce658b24bc60c88a7908171a33e772e1420c962c998dc1f0b1b5186c",
+  "version_hash": "sha256:ba60f8fe31ea5cee610c49b287e7c2765f8286a1f6f056e3f6b4f5877dc9fe5a",
   "nodes": [
     {
       "id": "aws_vpc.simple",
@@ -204,6 +204,7 @@
         "design_alias": "aws_lb.simple",
         "design_dns_client": "internet",
         "name": "app.example.com",
+        "network_role": "name_resolution",
         "type": "A"
       },
       "provenance": {

@@ -1,14 +1,15 @@
 {
   "schema_version": "1.4.0",
   "version_number": 1,
-  "version_hash": "sha256:fe11e7d4b15a3e5586819b6b7a7a7a2ad8517e8edd94267986a39c74a317f7f4",
+  "version_hash": "sha256:399f19967eba7ae29708dff579cb8b4e51c06059c2f18aa2727ae0f37f3d9743",
   "nodes": [
     {
       "id": "aws_route53_record.orders",
       "type": "dns",
       "resolution": "known",
       "raw_attributes": {
-        "capability_level": "REQUEST_SIMULATION"
+        "capability_level": "REQUEST_SIMULATION",
+        "network_role": "name_resolution"
       },
       "provenance": {
         "kind": "stated",

@@ -684,3 +684,21 @@ summary:focus-visible {
 .settings-inline-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
 .endpoint-field input:disabled { opacity: .6; }
 .settings-dialog section + section { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 10px; }
+
+/* Trace a flow: pick a start and an end, no declared journey. */
+.flow-trace { border-bottom: 1px solid var(--line); padding: 10px 22px; background: var(--surface); display: grid; gap: 8px; }
+.flow-trace-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.flow-trace label { display: flex; align-items: center; gap: 7px; font-size: 11px; color: var(--muted); }
+.flow-trace select, .flow-trace input[type="text"], .flow-trace input:not([type]) { padding: 7px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface-soft); color: var(--ink); font: inherit; }
+.flow-trace select { width: 215px; }
+.flow-trace-hops { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; }
+.flow-trace-route { margin: 0; flex-basis: 100%; font-size: 12px; font-weight: 600; color: var(--ink); }
+.flow-trace-port input { width: 70px; }
+.flow-trace-hint, .flow-trace-lookup { font-size: 11px; color: var(--muted); }
+.flow-trace-paths { border: 1px solid var(--line); border-radius: 7px; padding: 6px 10px; display: grid; gap: 4px; }
+.flow-trace-paths legend { font-size: 11px; color: var(--muted); padding: 0 4px; }
+.flow-trace-error { margin: 0; font-size: 12px; color: var(--danger-ink); }
+.flow-trace-none { margin: 0; font-size: 12px; color: var(--muted); }
+.flow-trace-verdict { margin: 0; font-size: 12px; font-weight: 600; }
+.flow-trace-verdict.flows { color: var(--success-ink); }
+.flow-trace-verdict.blocked { color: var(--danger-ink); }

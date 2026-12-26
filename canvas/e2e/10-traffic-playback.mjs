@@ -108,6 +108,10 @@ check("the enterprise template opens on the complete application journey", await
 await page.getByRole("button", { name: "Show hop 3" }).click();
 check("the declared TLS application hop is replayable after DNS", (await page.getByTestId("traffic-progress").innerText()).includes("Hop 3 of 4") && await page.getByTestId("traffic-packet").count() === 1);
 await page.getByRole("button", { name: "Show hop 4" }).click();
-check("the complete request retains the unmodelled isolated database hop", (await page.getByTestId("traffic-progress").innerText()).includes("Stopped at hop 4 of 4") && (await page.getByTestId("traffic-player").innerText()).includes("route_selection") && await page.getByTestId("traffic-packet").count() === 0);
+// The isolated database subnets use a route table with only AWS's local route. Inside the production VPC
+// that decides the hop (an assumption the engine states), so the replay plays it like any other allowed hop.
+const hop4 = await page.getByTestId("traffic-progress").innerText();
+const player4 = await page.getByTestId("traffic-player").innerText();
+check("the complete request reaches the isolated database hop and replays it", hop4.includes("Hop 4 of 4") && !hop4.includes("Stopped") && !player4.includes("route_selection") && await page.getByTestId("traffic-packet").count() === 1);
 await close();
 done("10-traffic-playback");

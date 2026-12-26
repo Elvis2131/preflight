@@ -72,6 +72,8 @@ func main() {
 	mux.HandleFunc("DELETE /sessions/{id}/scenarios/{name}", server.DeleteScenarioHandler(store))
 	mux.HandleFunc("GET /sessions/{id}/versions/{n}/scenarios", server.EvaluateScenariosHandler(store))
 	mux.HandleFunc("POST /sessions/{id}/trace", server.TraceHandler(store))
+	mux.HandleFunc("POST /sessions/{id}/flow/paths", server.FlowPathsHandler(store))
+	mux.HandleFunc("POST /sessions/{id}/flow/check", server.FlowCheckHandler(store))
 	mux.HandleFunc("GET /pricing/snapshots", server.ListPricingSnapshotsHandler(pricingStore))
 	mux.HandleFunc("GET /pricing/snapshots/{id}", server.GetPricingSnapshotHandler(pricingStore))
 	mux.HandleFunc("POST /pricing/snapshots/{id}/activate", server.ActivatePricingSnapshotHandler(pricingStore))

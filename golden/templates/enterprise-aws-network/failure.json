@@ -302,7 +302,7 @@
   "baseline": {
     "summary": {
       "state": "not_assessable",
-      "reason": "the baseline of 4 declared journey(s) could not be decided: [production_request (Blocked at aws_db_instance.production (route_selection): destination has no resolvable effective route table) production_data (Blocked at aws_db_instance.production (route_selection): destination has no resolvable effective route table) hybrid_dns (Blocked at aws_vpn_connection.hybrid_a (capability_check): service aws_vpn_connection.hybrid_a (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION) nonproduction_shared (Blocked at aws_ec2_transit_gateway.hub (capability_check): service aws_ec2_transit_gateway.hub (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION)]",
+      "reason": "the baseline of 2 declared journey(s) could not be decided: [hybrid_dns (Blocked at aws_vpn_connection.hybrid_a (capability_check): service aws_vpn_connection.hybrid_a (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION) nonproduction_shared (Blocked at aws_ec2_transit_gateway.hub (capability_check): service aws_ec2_transit_gateway.hub (capability_level \u003cnil\u003e) does not reach REQUEST_SIMULATION)]",
       "provenance": {
         "kind": "derived",
         "source": "template-fixture"
@@ -311,9 +311,9 @@
     "journeys": [
       {
         "journey_id": "production_request",
-        "status": "not_assessable",
-        "baseline_blocked_at": "aws_db_instance.production",
-        "baseline_reason": "Blocked at aws_db_instance.production (route_selection): destination has no resolvable effective route table"
+        "status": "broken_by_fault",
+        "after_fault_blocked_at": "aws_eks_cluster.production",
+        "after_fault_reason": "component aws_eks_cluster.production is unreachable under the declared fault"
       },
       {
         "journey_id": "production_web",
@@ -327,9 +327,9 @@
       },
       {
         "journey_id": "production_data",
-        "status": "not_assessable",
-        "baseline_blocked_at": "aws_db_instance.production",
-        "baseline_reason": "Blocked at aws_db_instance.production (route_selection): destination has no resolvable effective route table"
+        "status": "broken_by_fault",
+        "after_fault_blocked_at": "aws_eks_cluster.production",
+        "after_fault_reason": "component aws_eks_cluster.production is unreachable under the declared fault"
       },
       {
         "journey_id": "hybrid_dns",

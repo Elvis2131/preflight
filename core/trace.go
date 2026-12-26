@@ -87,7 +87,7 @@ func resolveSubnetID(ir *IR, resourceID string) (string, bool) {
 		}
 		visited[id] = true
 		if id != resourceID {
-			if _, ok := EffectiveRouteTableID(ir.Edges, id); ok {
+			if _, ok := explicitRouteTable(ir, id); ok {
 				return id, true
 			}
 			// PC-151: a subnet that relies on the VPC's implicit main route table has no
@@ -219,16 +219,42 @@ func BuildTrace(ir *IR, sourceID, destID, sourceCIDR, protocol string, port int)
 				// and every route table has a local route for the whole VPC. That is the
 				// ONLY routing fact AWS guarantees here, so only intra-VPC reachability is
 				// decided; anything needing another route stays out of this step.
+				// The same holds for a subnet explicitly associated with a table that declares
+				// no route of its own (a local-only table, e.g. an isolated database subnet).
 				srcVPC, srcOK := containingVPC(ir, sourceSubnetID)
 				dstVPC, dstOK := containingVPC(ir, destSubnetID)
 				if !srcOK || !dstOK || srcVPC != dstVPC {
 					step("route_selection", sourceSubnetID, "select a route from source to destination subnet", TraceNotAssessable,
-						"at least one subnet relies on its VPC's implicit main route table and the two subnets cannot be shown to be in the same VPC, so the local route does not establish a path", "")
+						"at least one subnet relies on its VPC's implicit main route table or on a route table with only the local route, and the two subnets cannot be shown to be in the same VPC, so the local route does not establish a path", "")
 					return finalize(trace)
 				}
-				stepProv = NewProvenance(KindAssumed, "core/trace:"+sourceSubnetID+"->"+destSubnetID+":main-route-table").WithReason(ImplicitMainRouteTableReason)
+				// A side counts as local-only when it is explicitly associated with a table but not one that
+				// declares a route (the srcExplicit/dstExplicit check above is the routes-bearing kind).
+				localOnly := func(subnetID string, routed bool) bool {
+					_, assoc := explicitRouteTable(ir, subnetID)
+					return assoc && !routed
+				}
+				// PC-158: a route (or association) ingest could not read means this table's routes are
+				// unknown, so "it declares no other route" is not a fact. No verdict is drawn from it.
+				for _, sub := range []string{sourceSubnetID, destSubnetID} {
+					if sn, ok := findNode(ir, sub); ok && len(UnresolvedInputs(sn, AffectsRouting)) > 0 {
+						step("route_selection", sub, "select a route from source to destination subnet", TraceNotAssessable, "a route table association for "+sub+" could not be read, so its routes are unknown", "")
+						return finalize(trace)
+					}
+					if id, ok := explicitRouteTable(ir, sub); ok {
+						if tn, found := findNode(ir, id); found && len(UnresolvedInputs(tn, AffectsRoutes)) > 0 {
+							step("route_selection", id, "select a route from source to destination subnet", TraceNotAssessable, "a route in "+id+" could not be read, so the table's routes are unknown", "")
+							return finalize(trace)
+						}
+					}
+				}
+				reason, why, via := ImplicitMainRouteTableReason, "at least one has no explicit route table association, so it uses the VPC's main route table, whose local route covers the whole VPC; ", "main-route-table"
+				if localOnly(sourceSubnetID, srcExplicit) || localOnly(destSubnetID, dstExplicit) {
+					reason, why, via = LocalOnlyRouteTableReason, "at least one is associated with a route table that declares no route of its own, so only its local route (covering the whole VPC) applies; ", "local-route"
+				}
+				stepProv = NewProvenance(KindAssumed, "core/trace:"+sourceSubnetID+"->"+destSubnetID+":"+via).WithReason(reason)
 				step("route_selection", sourceSubnetID, "select a route from source to destination subnet", TraceAllow,
-					"both subnets are in "+srcVPC+" and at least one has no explicit route table association, so it uses the VPC's main route table, whose local route covers the whole VPC; "+ImplicitMainRouteTableReason, "")
+					"both subnets are in "+srcVPC+" and "+why+reason, "")
 				stepProv = prov
 			}
 		} else {

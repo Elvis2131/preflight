@@ -101,8 +101,14 @@ func TestImplicitMainRouteTable_ExplicitOrUnresolvedAssociation_DoesNotFire(t *t
 	rtNode.RawAttributes = map[string]any{"network_role": "route_table"} // a table with no routes
 	empty.Nodes = append(empty.Nodes, rtNode)
 	empty.Edges = append(empty.Edges, core.Edge{ID: "x", Type: core.EdgeTypeDependsOn, From: "subnetB", To: "rtB", Resolution: core.ResolutionKnown, Provenance: syntheticProv()})
-	if s, _ := routeStep(core.BuildTrace(empty, "app", "db", "", "tcp", 5432)); s.Decision != core.TraceNotAssessable {
-		t.Errorf("explicit association to an empty route table must keep its old not_assessable behaviour: %+v", s)
+	// An explicit association to a table with no declared route is not "no association", so the
+	// implicit MAIN-route-table rule still does not fire. What does apply is AWS's own guarantee that
+	// every route table has a local route: inside one VPC (this fixture's) that decides the hop, as an
+	// assumption of its own (core.LocalOnlyRouteTableReason, source ":local-route"), not as the main
+	// table. See core/route_local_only_test.go for the different-VPC, unknown-VPC and unreadable-route cases.
+	s, _ := routeStep(core.BuildTrace(empty, "app", "db", "", "tcp", 5432))
+	if s.Decision != core.TraceAllow || s.Provenance.Kind != core.KindAssumed || !strings.HasSuffix(s.Provenance.Source, ":local-route") || strings.Contains(s.Reason, "main route table") {
+		t.Errorf("explicit association to a local-only table: want an assumed local-route allow that does not claim the main route table: %+v", s)
 	}
 
 	dangling := implicitIR()

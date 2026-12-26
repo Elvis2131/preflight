@@ -198,8 +198,22 @@ func TestNetworkTemplates_ModelledFlowsAndHonestLimits(t *testing.T) {
 				if !flows["production_api"].Flows {
 					t.Errorf("production TLS app hop blocked: %s", flows["production_api"].BlockedReason)
 				}
-				if flows["production_data"].Flows || !strings.Contains(flows["production_data"].BlockedReason, "route_selection") {
-					t.Errorf("local-only data route must remain unknown until modelled, not be faked with a NAT route: %+v", flows["production_data"])
+				// The isolated database subnets use a route table with only AWS's local route. That decides
+				// the hop inside the production VPC, as an assumption (the local route can be replaced
+				// outside the design). It must not be dressed up as a NAT or internet route, and nothing
+				// beyond the VPC is decided from it.
+				if !flows["production_data"].Flows {
+					t.Errorf("the local route carries the app-to-database hop inside the VPC: %+v", flows["production_data"])
+				}
+				dataTrace := core.BuildTrace(res.IR, "aws_eks_cluster.production", "aws_db_instance.production", "", "tcp", 5432)
+				var routeStep core.TraceStep
+				for _, st := range dataTrace.Steps {
+					if st.Step == "route_selection" {
+						routeStep = st
+					}
+				}
+				if routeStep.Provenance.Kind != core.KindAssumed || !strings.HasSuffix(routeStep.Provenance.Source, ":local-route") || strings.Contains(strings.ToLower(routeStep.Reason), "nat") {
+					t.Errorf("the data hop must rest on the assumed local route only: %+v", routeStep)
 				}
 				trace := core.BuildTrace(res.IR, "aws_eks_cluster.nonproduction", "aws_ec2_transit_gateway.hub", "", "tcp", 443)
 				if trace.Allowed || trace.Steps[len(trace.Steps)-1].Decision != core.TraceNotAssessable {

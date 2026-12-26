@@ -1,6 +1,6 @@
 // PC-161: the result says whether traffic flowed BEFORE the fault, separately from what the fault did.
 // A working design: journeys flow before and one is broken by the fault. Then the design is made to never
-// carry one journey (its private route removed): the result names it as already blocked, withholds the
+// carry one journey (a hop port its security group does not admit): the result names it as already blocked, withholds the
 // survival verdict, and the Failure Lab does not list it as failed by the scenario.
 import { open, check, done, mode, select, loadTemplate } from "./lib.mjs";
 
@@ -55,17 +55,16 @@ const results = await lab.locator('[data-testid="scenario-results"]').innerText(
 check("the Failure Lab lists api as already blocked", (await lab.locator('[data-testid="scenario-already-blocked"]').innerText()).includes("api"));
 check("and does not list api as broken by the fault", !/broken by the fault:[^\n]*\bapi\b/.test(results), results.slice(0, 300));
 
-// A hop the engine cannot DECIDE is "could not be checked", never "already blocked": remove the private route
-// table's only route (the subnet is left with no resolvable effective route table).
+// A hop the engine cannot DECIDE is "could not be checked", never "already blocked": unassign every security
+// group from the cluster, so its own inbound posture is unknown (never assumed).
 await setApiHopPort("");
 await mode(page, "design");
 await select(page, "aws_eks_cluster.app");
-await page.getByTestId("configuration-subnets").getByRole("button", { name: "Edit Private A", exact: true }).click();
-await page.getByTestId("configuration-route_table").getByRole("button", { name: "Edit Private route table", exact: true }).click();
-await page.locator('[data-testid="routes-editor"] button:has-text("×")').first().click();
+const clusterGroups = page.getByTestId("configuration-security_groups");
+while (await clusterGroups.getByRole("button", { name: /^Unassign/ }).count()) await clusterGroups.getByRole("button", { name: /^Unassign/ }).first().click();
 await mode(page, "failure_lab");
 await rerun();
-check("an undecidable route is 'could not be checked', not 'already blocked'", (await status("api")) === "not_assessable");
+check("an undecidable hop is 'could not be checked', not 'already blocked'", (await status("api")) === "not_assessable");
 check("and the summary says the baseline was not fully checked", (await summary.getAttribute("data-state")) === "not_assessable" && (await summary.innerText()).includes("not fully checked"));
 
 await close();

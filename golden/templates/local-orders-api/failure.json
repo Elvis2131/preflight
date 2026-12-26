@@ -43,22 +43,23 @@
       "Hops": [
         {
           "From": "internet",
-          "To": "aws_route53_record.orders",
+          "To": "aws_lambda_function.api",
           "Allowed": false,
-          "Reason": "Blocked at aws_route53_record.orders (sg_dest_ingress): no security group is attached to aws_route53_record.orders — its own inbound/outbound posture is unknown, never assumed",
-          "GroupIndex": 1,
-          "NotAssessable": true
+          "Reason": "component aws_lambda_function.api is unreachable under the declared fault",
+          "GroupIndex": 2
         }
       ],
       "ReachedByGroup": [
         [
           "internet"
         ],
+        [
+          "aws_route53_record.orders"
+        ],
         []
       ],
-      "BlockedAt": "aws_route53_record.orders",
-      "BlockedReason": "Blocked at aws_route53_record.orders (sg_dest_ingress): no security group is attached to aws_route53_record.orders — its own inbound/outbound posture is unknown, never assumed",
-      "NotAssessable": true
+      "BlockedAt": "aws_lambda_function.api",
+      "BlockedReason": "component aws_lambda_function.api is unreachable under the declared fault"
     },
     {
       "JourneyID": "order_record",
@@ -66,22 +67,23 @@
       "Hops": [
         {
           "From": "internet",
-          "To": "aws_route53_record.orders",
+          "To": "aws_lambda_function.api",
           "Allowed": false,
-          "Reason": "Blocked at aws_route53_record.orders (sg_dest_ingress): no security group is attached to aws_route53_record.orders — its own inbound/outbound posture is unknown, never assumed",
-          "GroupIndex": 1,
-          "NotAssessable": true
+          "Reason": "component aws_lambda_function.api is unreachable under the declared fault",
+          "GroupIndex": 2
         }
       ],
       "ReachedByGroup": [
         [
           "internet"
         ],
+        [
+          "aws_route53_record.orders"
+        ],
         []
       ],
-      "BlockedAt": "aws_route53_record.orders",
-      "BlockedReason": "Blocked at aws_route53_record.orders (sg_dest_ingress): no security group is attached to aws_route53_record.orders — its own inbound/outbound posture is unknown, never assumed",
-      "NotAssessable": true
+      "BlockedAt": "aws_lambda_function.api",
+      "BlockedReason": "component aws_lambda_function.api is unreachable under the declared fault"
     }
   ],
   "load": null,
@@ -112,7 +114,7 @@
   "baseline": {
     "summary": {
       "state": "not_assessable",
-      "reason": "the baseline of 2 declared journey(s) could not be decided: [checkout (Blocked at aws_route53_record.orders (sg_dest_ingress): no security group is attached to aws_route53_record.orders — its own inbound/outbound posture is unknown, never assumed) order_record (Blocked at aws_route53_record.orders (sg_dest_ingress): no security group is attached to aws_route53_record.orders — its own inbound/outbound posture is unknown, never assumed)]",
+      "reason": "the baseline of 2 declared journey(s) could not be decided: [checkout (Blocked at aws_lambda_function.api (capability_check): service aws_lambda_function.api (capability_level CONFIGURATION) does not reach REQUEST_SIMULATION) order_record (Blocked at aws_lambda_function.api (capability_check): service aws_lambda_function.api (capability_level CONFIGURATION) does not reach REQUEST_SIMULATION)]",
       "provenance": {
         "kind": "derived",
         "source": "template-fixture"
@@ -122,14 +124,14 @@
       {
         "journey_id": "checkout",
         "status": "not_assessable",
-        "baseline_blocked_at": "aws_route53_record.orders",
-        "baseline_reason": "Blocked at aws_route53_record.orders (sg_dest_ingress): no security group is attached to aws_route53_record.orders — its own inbound/outbound posture is unknown, never assumed"
+        "baseline_blocked_at": "aws_lambda_function.api",
+        "baseline_reason": "Blocked at aws_lambda_function.api (capability_check): service aws_lambda_function.api (capability_level CONFIGURATION) does not reach REQUEST_SIMULATION"
       },
       {
         "journey_id": "order_record",
         "status": "not_assessable",
-        "baseline_blocked_at": "aws_route53_record.orders",
-        "baseline_reason": "Blocked at aws_route53_record.orders (sg_dest_ingress): no security group is attached to aws_route53_record.orders — its own inbound/outbound posture is unknown, never assumed"
+        "baseline_blocked_at": "aws_lambda_function.api",
+        "baseline_reason": "Blocked at aws_lambda_function.api (capability_check): service aws_lambda_function.api (capability_level CONFIGURATION) does not reach REQUEST_SIMULATION"
       }
     ]
   }

@@ -170,6 +170,18 @@ Existing single-hop checks remain individually selectable.
 **Ports along this journey** in Workload preserves the template's per-hop ports and
 lets you edit them, with a blank field using the journey's declared default port.
 
+**Trace a flow.** The toolbar's *Trace a flow* lets you pick where traffic starts (a service, or Internet
+clients) and where it should end, with no journey declared first. The server finds the connections the
+design draws between the two (`POST /sessions/{id}/flow/paths`: `routes_to` and `reads/writes` between
+services, in their direction, never subnets, security groups, identity or replication) and, for the path
+you choose, gives the same per-hop verdict a declared journey gets (`POST /sessions/{id}/flow/check`,
+`core.ComputeJourneyFlow`), which then plays in the traffic replay. Nothing is saved to the workload.
+Rules: the browser never searches or decides; a path the design does not draw is refused; with no
+connection it says so instead of inventing one; **ports are never assumed** — you type them, and a port a
+declared journey already uses for that destination is pre-filled and labelled with its source; the
+Internet can start a flow only through a DNS record or load balancer nothing else routes to. A DNS record on
+the path is a name lookup, not a hop, so it takes no port and no security group.
+
 **Baseline first (PC-161).** A simulation result opens with "Does traffic flow before the fault?", the
 server's own answer for each declared journey: flowed before and after, never carried traffic even
 before the fault (with the hop and the reason), broken by the fault, running on a fallback, or could not

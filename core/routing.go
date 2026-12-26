@@ -89,6 +89,31 @@ func EffectiveRouteTableID(edges []Edge, subnetID string) (string, bool) {
 	return "", false
 }
 
+// LocalOnlyRouteTableReason states the one real assumption behind treating a subnet that is
+// explicitly associated with a route table holding no declared route as reaching its whole VPC.
+const LocalOnlyRouteTableReason = "every route table has a local route covering the VPC (VPC User Guide, \"Route table concepts\"), and this table declares no other route; ASSUMED unmodified — the local route's target can be replaced outside the design, and only the intra-VPC path is decided from it"
+
+// explicitRouteTable returns the route table a subnet is explicitly associated with. It first asks
+// EffectiveRouteTableID (a table that declares at least one route), and otherwise accepts a known
+// association to a node whose provider mapping gave it the route_table role even though it declares
+// no route: AWS gives every route table a local route, so a table with only that route (an isolated
+// database subnet) is real, and it has no routes_to edge to be recognised by. An association that is
+// unresolved or points at a node that is not a route table is not accepted (I4).
+func explicitRouteTable(ir *IR, subnetID string) (string, bool) {
+	if id, ok := EffectiveRouteTableID(ir.Edges, subnetID); ok {
+		return id, true
+	}
+	for _, e := range ir.Edges {
+		if e.Type != EdgeTypeDependsOn || e.From != subnetID || e.Resolution != ResolutionKnown {
+			continue
+		}
+		if n, ok := findNode(ir, e.To); ok && n.RawAttributes["network_role"] == "route_table" {
+			return e.To, true
+		}
+	}
+	return "", false
+}
+
 // UnsupportedRouteInfo is the plain-data mirror of ingest.UnsupportedRoute — core
 // cannot import ingest (I1: core is the pure engine everything else depends ON, never
 // the reverse), so the caller (server.Assess, cmd/gen-golden-fixtures) converts
@@ -227,6 +252,10 @@ func ResolveSubnetRouteTable(ir *IR, subnetID string) (tableID string, source Ro
 }
 
 func resolveSubnetRouteTable(ir *IR, subnetID string) (tableID string, source RouteTableSource, ok bool) {
+	// Deliberately EffectiveRouteTableID, not explicitRouteTable: this answers for public/private and
+	// egress, where a table with no declared route is indistinguishable from one whose routes were
+	// removed or not modelled, so it must stay unresolved (never "private"). Only the intra-VPC hop
+	// decision (trace route_selection) may rely on the local route of a table with no declared route.
 	if id, found := EffectiveRouteTableID(ir.Edges, subnetID); found {
 		return id, RouteTableExplicit, true
 	}

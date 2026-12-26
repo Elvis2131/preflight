@@ -395,12 +395,12 @@
     },
     "evidence": [
       {
-        "description": "journey \"checkout\" does not structurally flow today (Blocked at aws_route53_record.orders (sg_dest_ingress): no security group is attached to aws_route53_record.orders — its own inbound/outbound posture is unknown, never assumed) — a configuration blast surface is not meaningful without a working baseline"
+        "description": "journey \"checkout\" does not structurally flow today (Blocked at aws_lambda_function.api (capability_check): service aws_lambda_function.api (capability_level CONFIGURATION) does not reach REQUEST_SIMULATION) — a configuration blast surface is not meaningful without a working baseline"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "journey \"checkout\" does not structurally flow today (Blocked at aws_route53_record.orders (sg_dest_ingress): no security group is attached to aws_route53_record.orders — its own inbound/outbound posture is unknown, never assumed) — a configuration blast surface is not meaningful without a working baseline",
+      "reason": "journey \"checkout\" does not structurally flow today (Blocked at aws_lambda_function.api (capability_check): service aws_lambda_function.api (capability_level CONFIGURATION) does not reach REQUEST_SIMULATION) — a configuration blast surface is not meaningful without a working baseline",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:checkout"
@@ -464,12 +464,12 @@
     },
     "evidence": [
       {
-        "description": "journey \"order_record\" does not structurally flow today (Blocked at aws_route53_record.orders (sg_dest_ingress): no security group is attached to aws_route53_record.orders — its own inbound/outbound posture is unknown, never assumed) — a configuration blast surface is not meaningful without a working baseline"
+        "description": "journey \"order_record\" does not structurally flow today (Blocked at aws_lambda_function.api (capability_check): service aws_lambda_function.api (capability_level CONFIGURATION) does not reach REQUEST_SIMULATION) — a configuration blast surface is not meaningful without a working baseline"
       }
     ],
     "outcome": {
       "state": "not_assessable",
-      "reason": "journey \"order_record\" does not structurally flow today (Blocked at aws_route53_record.orders (sg_dest_ingress): no security group is attached to aws_route53_record.orders — its own inbound/outbound posture is unknown, never assumed) — a configuration blast surface is not meaningful without a working baseline",
+      "reason": "journey \"order_record\" does not structurally flow today (Blocked at aws_lambda_function.api (capability_check): service aws_lambda_function.api (capability_level CONFIGURATION) does not reach REQUEST_SIMULATION) — a configuration blast surface is not meaningful without a working baseline",
       "provenance": {
         "kind": "derived",
         "source": "core/config_blast_surface:order_record"

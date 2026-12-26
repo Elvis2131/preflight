@@ -183,7 +183,7 @@ type ResourceMapping struct {
 	IngestOnly bool `yaml:"ingest_only,omitempty"`
 
 	// NetworkRole names a structural role core needs to recognise without knowing a
-	// provider's resource names (PC-151): "subnet", "vpc", "route_table", "elastic_ip" or "web_acl". Ingest stamps it on the node
+	// provider's resource names (PC-151): "subnet", "vpc", "route_table", "elastic_ip", "web_acl" or "name_resolution" (a DNS record). Ingest stamps it on the node
 	// as RawAttributes["network_role"]. Before this, core could only identify a subnet by
 	// its having an explicit route table association, so a subnet relying on the VPC's
 	// implicit main route table was not recognised as a subnet at all.
@@ -280,8 +280,8 @@ func (m ResourceMapping) validate() error {
 	if !m.LocalCoverage.Valid() {
 		return fmt.Errorf("mapping %s: local_coverage %q must be not_emulated, api_only or real_backend", m.ResourceType, m.LocalCoverage)
 	}
-	if m.NetworkRole != "" && m.NetworkRole != "subnet" && m.NetworkRole != "vpc" && m.NetworkRole != "route_table" && m.NetworkRole != "elastic_ip" && m.NetworkRole != "web_acl" {
-		return fmt.Errorf("mapping %s: network_role %q must be \"subnet\", \"vpc\", \"route_table\", \"elastic_ip\" or \"web_acl\"", m.ResourceType, m.NetworkRole)
+	if m.NetworkRole != "" && m.NetworkRole != "subnet" && m.NetworkRole != "vpc" && m.NetworkRole != "route_table" && m.NetworkRole != "elastic_ip" && m.NetworkRole != "web_acl" && m.NetworkRole != core.NetworkRoleNameResolution {
+		return fmt.Errorf("mapping %s: network_role %q must be \"subnet\", \"vpc\", \"route_table\", \"elastic_ip\", \"web_acl\" or %q", m.ResourceType, m.NetworkRole, core.NetworkRoleNameResolution)
 	}
 	for _, um := range m.UnresolvedMatters {
 		if um.Attribute == "" || !validAffects(um.Affects) {

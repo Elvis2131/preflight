@@ -163,6 +163,25 @@ func ComputeJourneyFlow(ir *IR, j DeclaredJourney, killed map[string]bool) Journ
 	return result
 }
 
+// NetworkRoleNameResolution marks a node that is DNS data only (a record): it is looked up, never sent
+// traffic, and has no network interface. It is stamped from the provider mapping's network_role, so
+// core never needs a provider name. A DNS node without it (a resolver endpoint) is a real endpoint.
+const NetworkRoleNameResolution = "name_resolution"
+
+// allNameResolution reports whether every member of a hop group is a live name-resolution node.
+func allNameResolution(ir *IR, members []string, killed map[string]bool) bool {
+	if len(members) == 0 {
+		return false
+	}
+	for _, m := range members {
+		n, ok := findNode(ir, m)
+		if !ok || killed[m] || n.RawAttributes["network_role"] != NetworkRoleNameResolution {
+			return false
+		}
+	}
+	return true
+}
+
 // computeJourneyPathFlow is ComputeJourneyFlow's own original body: one declared Path,
 // no fallback logic.
 func computeJourneyPathFlow(ir *IR, j DeclaredJourney, killed map[string]bool) JourneyFlowResult {
@@ -198,6 +217,15 @@ func computeJourneyPathFlow(ir *IR, j DeclaredJourney, killed map[string]bool) J
 		var nextReached []string
 		reasonFor := map[string]string{}
 		naFor := map[string]bool{}
+
+		// A group made only of name-resolution nodes (a DNS record) is a lookup, not a network hop:
+		// the request goes from the previous group straight to the next one, so no trace is run into
+		// the record and the sources for the next hop stay what they were. A killed record still
+		// stops the journey (the name cannot be resolved), through the normal path below.
+		if allNameResolution(ir, groups[i+1], killed) {
+			result.ReachedByGroup = append(result.ReachedByGroup, sortedStrings(groups[i+1]))
+			continue
+		}
 
 		hopPort := j.PortForHop(j.Path[i+1])
 		for _, d := range sortedStrings(groups[i+1]) {

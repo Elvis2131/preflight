@@ -1164,3 +1164,54 @@ export const checkK6Image = (baseURL: string = ASSESSD_BASE_URL) => postCheck<K6
 export const getLLMSettings = (baseURL: string = ASSESSD_BASE_URL): Promise<LLMSettingsView> => getJSON(`${baseURL}/settings/llm`);
 export const putLLMSettings = (s: LLMSettings, baseURL: string = ASSESSD_BASE_URL) => putSettings<LLMSettingsView>("/settings/llm", s, baseURL);
 export const checkLLMEndpoint = (baseURL: string = ASSESSD_BASE_URL) => postCheck<LLMCheck>("/settings/llm/check", baseURL);
+
+// Check a flow you pick yourself (no declared journey). The server finds which connections the design
+// draws between a start and an end, and gives the same per-hop verdict a declared journey gets. The browser
+// never searches or decides anything: it names two components and shows what comes back.
+export interface FlowHop {
+  from: string;
+  to: string;
+  // False for a hop into a DNS record: a name lookup, not traffic, so it takes no port.
+  needs_port: boolean;
+  // A port a declared journey already uses for this destination, and which journey. Never a guess.
+  suggested_port?: number;
+  suggested_from?: string;
+}
+
+export interface FlowPath {
+  nodes: string[];
+  hops: FlowHop[];
+}
+
+export interface FlowPathsResponse {
+  paths: FlowPath[];
+  reason?: string;
+}
+
+export interface FlowCheckResponse {
+  path: string[];
+  protocol: string;
+  ports: Record<string, number>;
+  flow: JourneyFlowResult;
+}
+
+export function findFlowPaths(
+  sessionID: string,
+  versionNumber: number,
+  start: string,
+  end: string,
+  baseURL: string = ASSESSD_BASE_URL,
+): Promise<FlowPathsResponse> {
+  return postJSON(`${baseURL}/sessions/${encodeURIComponent(sessionID)}/flow/paths`, { version_number: versionNumber, start, end });
+}
+
+export function checkFlow(
+  sessionID: string,
+  versionNumber: number,
+  path: string[],
+  protocol: string,
+  ports: Record<string, number>,
+  baseURL: string = ASSESSD_BASE_URL,
+): Promise<FlowCheckResponse> {
+  return postJSON(`${baseURL}/sessions/${encodeURIComponent(sessionID)}/flow/check`, { version_number: versionNumber, path, protocol, ports });
+}

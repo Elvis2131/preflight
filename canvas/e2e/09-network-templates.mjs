@@ -43,7 +43,9 @@ await baseline(page);
 check("enterprise ingress and internal application hops are assessed", await flowOf(page, "production_web") === "Flows end-to-end" && await flowOf(page, "production_api") === "Flows end-to-end");
 const data = await flowOf(page, "production_data");
 const hybrid = await flowOf(page, "hybrid_dns");
-check("database isolation is retained despite the current route model limit", /route_selection/.test(data), data);
+// The isolated database subnets use a route table with only AWS's local route; inside the production VPC that
+// carries the app-to-database hop (an assumption the engine states), and nothing beyond the VPC is decided.
+check("the isolated database hop is decided from the local route inside the VPC", data === "Flows end-to-end", data);
 check("hybrid VPN behavior remains unknown rather than falsely passing", /capability_check/.test(hybrid), hybrid);
 await close();
 done("09-network-templates");

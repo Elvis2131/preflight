@@ -1,7 +1,7 @@
 {
   "schema_version": "1.4.0",
   "version_number": 1,
-  "version_hash": "sha256:3ba2de56e2871c4e8300534a8bae9307a62dde4eb1df23e2891e202e684adefd",
+  "version_hash": "sha256:bde34650c3ebdbd76ba7e425c7a98fe6e7595c3dc605c11953149210f79aebd0",
   "nodes": [
     {
       "id": "aws_vpc.main",
@@ -112,7 +112,8 @@
       "type": "dns",
       "resolution": "known",
       "raw_attributes": {
-        "capability_level": "REQUEST_SIMULATION"
+        "capability_level": "REQUEST_SIMULATION",
+        "network_role": "name_resolution"
       },
       "provenance": {
         "kind": "stated",

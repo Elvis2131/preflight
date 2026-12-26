@@ -54,12 +54,15 @@ import { ServiceMark } from "./ServiceMark";
 import { LocalCoverageBadge } from "./LocalCoverageBadge";
 import { awsOnlyCatalog, loadServiceCatalog, type AWSServiceCatalogEntry } from "./awsCatalog";
 import { killedTargets } from "./faultBuilder";
-import { assessCanvas, simulateNodeLoss, simulateBaseline, describeSimError, type SimulateResponse } from "./api";
+import { assessCanvas, simulateNodeLoss, simulateBaseline, describeSimError, findFlowPaths, checkFlow, type FlowPath, type JourneyFlowResult, type SimulateResponse } from "./api";
 import { ReportView } from "./ReportView";
 import { WorkloadForm, buildWorkload, emptyWorkloadFormValue, workloadToFormValue, type WorkloadFormValue } from "./WorkloadForm";
 import { JourneyPanel } from "./JourneyPanel";
 import { TrafficEdge } from "./TrafficEdge";
 import { TrafficPlayer } from "./TrafficPlayer";
+import { FlowTracePanel } from "./FlowTracePanel";
+import type { DeclaredJourney } from "./workloadTypes";
+import { FLOW_CHECK_JOURNEY_ID, flowNodeOptions, replayPath } from "./flowTrace";
 import { SimulationStatus } from "./SimulationStatus";
 import { useTrafficPlayback } from "./useTrafficPlayback";
 import { dnsLookupForJourney, trafficHopKey } from "./trafficPlayback";
@@ -261,6 +264,11 @@ function CanvasInner() {
   const [simInputKey, setSimInputKey] = useState<string | null>(null);
   const [simRunKind, setSimRunKind] = useState<"baseline" | "fault">("baseline");
   const [trafficEnabled, setTrafficEnabled] = useState(false);
+  // "Trace a flow": a path the user picked on the spot. UI state only; the path and the verdict come from the
+  // server, and nothing here is saved to the workload. inputKey ties it to the design it was checked against.
+  const [flowOpen, setFlowOpen] = useState(false);
+  const [flowCheck, setFlowCheck] = useState<{ inputKey: string; journey: DeclaredJourney; flow: JourneyFlowResult } | null>(null);
+  const flowVersionRef = useRef<{ key: string; version: number } | null>(null);
   // selectedJourneyID (PC-127): which declared journey the JourneyPanel/canvas
   // highlight currently reflects — independent of selectedNodeID (killing a node and
   // inspecting a journey's flow are separate concerns).
@@ -268,15 +276,16 @@ function CanvasInner() {
   const [showJourneyPanel, setShowJourneyPanel] = useState(true);
   const simulationInputKey = JSON.stringify([serialize(nodes, edges), buildWorkload(workloadForm)]);
   const fitCanvas = useCallback(() => {
-    const hops = trafficEnabled && caps.showsJourneyPanel && simInputKey === simulationInputKey
-      ? simSummary?.flow_detail.find((f) => f.JourneyID === selectedJourneyID)?.Hops : undefined;
+    const checked = selectedJourneyID === FLOW_CHECK_JOURNEY_ID && flowCheck?.inputKey === simulationInputKey ? flowCheck.flow : null;
+    const hops = trafficEnabled && caps.showsJourneyPanel && (checked || simInputKey === simulationInputKey)
+      ? (checked ?? simSummary?.flow_detail.find((f) => f.JourneyID === selectedJourneyID))?.Hops : undefined;
     const [canvas, workload] = JSON.parse(simulationInputKey);
-    const dns = dnsLookupForJourney(canvas.nodes, workload.journeys?.find((j: { id: string }) => j.id === selectedJourneyID));
+    const dns = dnsLookupForJourney(canvas.nodes, selectedJourneyID === FLOW_CHECK_JOURNEY_ID ? flowCheck?.journey : workload.journeys?.find((j: { id: string }) => j.id === selectedJourneyID));
     const focusNodes = hops?.length ? [...new Set([...hops.flatMap((h) => [h.From, h.To]), ...(dns ? [dns.To] : [])])]
       .filter(Boolean).map((id) => ({ id: id === "internet" ? "traffic-display:internet" : id })) : undefined;
     return fitView({ nodes: focusNodes, padding: 0.18, maxZoom: 1,
       duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 250 });
-  }, [fitView, trafficEnabled, caps.showsJourneyPanel, simSummary, simInputKey, simulationInputKey, selectedJourneyID]);
+  }, [fitView, trafficEnabled, caps.showsJourneyPanel, simSummary, simInputKey, simulationInputKey, selectedJourneyID, flowCheck]);
 
   // Fit after measuring a changed layout or opening a side panel. Selecting a
   // different service or editing a field does not disturb the current viewport.
@@ -840,7 +849,7 @@ function CanvasInner() {
   // yet — a convenience only; it never invents a selection when the architect has
   // declared no journeys at all.
   useEffect(() => {
-    if (!journeys.some((j) => j.id === selectedJourneyID)) {
+    if (selectedJourneyID !== FLOW_CHECK_JOURNEY_ID && !journeys.some((j) => j.id === selectedJourneyID)) {
       setSelectedJourneyID(journeys[0]?.id ?? null);
     }
   }, [journeys, selectedJourneyID]);
@@ -850,9 +859,11 @@ function CanvasInner() {
   // current canvas: which node IDs and which from/to edge pairs to highlight. Purely
   // a lookup against server-returned hop pairs, not a flow computation of its own.
   const currentSimulation = simInputKey === simulationInputKey ? simSummary : null;
-  const selectedFlow = currentSimulation?.flow_detail.find((f) => f.JourneyID === selectedJourneyID) ?? null;
+  const checkedFlow = selectedJourneyID === FLOW_CHECK_JOURNEY_ID && flowCheck?.inputKey === simulationInputKey ? flowCheck : null;
+  const playerJourneys = useMemo(() => flowCheck ? [...journeys, flowCheck.journey] : journeys, [journeys, flowCheck]);
+  const selectedFlow = checkedFlow?.flow ?? currentSimulation?.flow_detail.find((f) => f.JourneyID === selectedJourneyID) ?? null;
   const trafficVisible = trafficEnabled && caps.showsJourneyPanel;
-  const declaredDns = dnsLookupForJourney(doc.nodes, journeys.find((j) => j.id === selectedJourneyID));
+  const declaredDns = dnsLookupForJourney(doc.nodes, playerJourneys.find((j) => j.id === selectedJourneyID));
   const dnsNodeID = declaredDns?.To;
   const dnsAliasID = declaredDns?.ResolvesTo;
   const dnsLookup = useMemo(() => dnsNodeID && dnsAliasID ? { From: "internet" as const, To: dnsNodeID, ResolvesTo: dnsAliasID } : null, [dnsNodeID, dnsAliasID]);
@@ -871,6 +882,35 @@ function CanvasInner() {
       : selectedFlow;
     traffic.start(flow, true);
     setLayoutVersion((v) => v + 1);
+  };
+  // Trace a flow: the design must be assessed once so the server has a version to answer from. An unchanged
+  // design reuses the version it already made.
+  const assessForFlow = async () => {
+    if (flowVersionRef.current?.key === simulationInputKey) return flowVersionRef.current.version;
+    const assessed = await assessCanvas(sessionIDRef.current, serialize(nodes, edges), buildWorkload(workloadForm));
+    setLatestVersion(assessed.version_number);
+    flowVersionRef.current = { key: simulationInputKey, version: assessed.version_number };
+    return assessed.version_number;
+  };
+  const findPathsForFlow = async (start: string, end: string) => {
+    setSimBusy(true);
+    try { return await findFlowPaths(sessionIDRef.current, await assessForFlow(), start, end); } finally { setSimBusy(false); }
+  };
+  const checkChosenFlow = async (path: FlowPath, protocol: string, ports: Record<string, number>) => {
+    setSimBusy(true);
+    let res;
+    try { res = await checkFlow(sessionIDRef.current, await assessForFlow(), path.nodes, protocol, ports); } finally { setSimBusy(false); }
+    const ends = `${labelForNode(path.nodes[0])} → ${labelForNode(path.nodes[path.nodes.length - 1])}`;
+    const journey: DeclaredJourney = { id: FLOW_CHECK_JOURNEY_ID, name: `Checked flow: ${ends}`, protocol, port: Object.values(ports)[0] ?? 0, criticality: "",
+      path: replayPath(path.nodes, path.hops), hop_ports: ports };
+    setFlowCheck({ inputKey: simulationInputKey, journey, flow: res.flow });
+    setMode("simulate");
+    setTrafficEnabled(true);
+    setShowJourneyPanel(false);
+    setSelectedJourneyID(FLOW_CHECK_JOURNEY_ID);
+    traffic.start(res.flow, true);
+    setLayoutVersion((v) => v + 1);
+    return res;
   };
   const journeyNodeIDs = useMemo(() => {
     const ids = new Set<string>();
@@ -1176,6 +1216,7 @@ function CanvasInner() {
               Journey panel
             </button>
           )}
+          <button onClick={() => setFlowOpen((v) => !v)} disabled={nodes.length === 0} aria-pressed={flowOpen} data-testid="open-flow-trace" title="Pick where traffic starts and where it should end, then check whether it flows. No journey needed.">Trace a flow</button>
           <button onClick={() => void followTraffic()} disabled={simBusy || journeys.length === 0} data-testid="follow-traffic" title={journeys.length ? "Follow a journey hop by hop using the simulation results" : "Add a journey in Workload to follow traffic"}>Follow traffic <span aria-hidden>→</span></button>
           {caps.canEditDesign && <button onClick={() => setShowExport(true)} disabled={nodes.length === 0} data-testid="open-export" title="Export this design as an infrastructure repository with tests">Export repo</button>}
           {caps.canEditDesign && <button onClick={() => { setLocalOpen(true); }} data-testid="open-local-run" aria-pressed={localOpen} title="Build this design on a local AWS and watch it come up">Local environment</button>}
@@ -1191,7 +1232,8 @@ function CanvasInner() {
           </div>
         )}
       </div>
-      {trafficVisible && <TrafficPlayer journeys={journeys} selectedJourneyID={selectedJourneyID} onSelectJourney={selectTrafficJourney}
+      {flowOpen && <FlowTracePanel options={flowNodeOptions(doc.nodes)} busy={simBusy} onFindPaths={findPathsForFlow} onCheck={checkChosenFlow} onClose={() => setFlowOpen(false)} />}
+      {trafficVisible && <TrafficPlayer journeys={playerJourneys} selectedJourneyID={selectedJourneyID} onSelectJourney={selectTrafficJourney}
         flow={selectedFlow} playback={traffic} labelForNode={labelForNode} busy={simBusy}
         onFocus={() => void fitCanvas()}
         onClose={() => { traffic.pause(); setTrafficEnabled(false); }} />}
