@@ -5,12 +5,14 @@
 //   npm run e2e                      # from canvas/ — needs Go, Node and a Playwright Chromium
 //   E2E_ONLY=02 npm run e2e          # just specs whose filename starts with 02
 //   E2E_ONLY=09-narr,20 npm run e2e  # several, comma-separated (run in filename order)
+//   E2E_SHARD=2/6 npm run e2e        # the second of six parts of about the same length (shard.mjs)
 //   UI_URL=... API_URL=... npm run e2e   # use servers you already started (nothing is spawned)
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { shard } from "./shard.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");
@@ -107,7 +109,9 @@ try {
   }
 
   const only = process.env.E2E_ONLY;
-  const specs = readdirSync(here).filter((f) => /^\d\d-.*\.mjs$/.test(f) && (!only || only.split(",").some((p) => f.startsWith(p)))).sort();
+  const chosen = readdirSync(here).filter((f) => /^\d\d-.*\.mjs$/.test(f) && (!only || only.split(",").some((p) => f.startsWith(p)))).sort();
+  const specs = process.env.E2E_SHARD ? shard(chosen, process.env.E2E_SHARD) : chosen;
+  if (specs.length < chosen.length) console.log(`Part ${process.env.E2E_SHARD}: ${specs.length} of ${chosen.length} specs`);
   let failed = 0;
   for (const spec of specs) {
     console.log(`\n=== ${spec}`);
