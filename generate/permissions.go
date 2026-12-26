@@ -41,7 +41,7 @@ func (c *structCtx) workOf(user core.CanvasNode) work {
 		}
 	}
 	for _, p := range needs.Policies {
-		if p.Service == user.ServiceID && p.InNetwork && user.ServiceSettings["vpc_attached"] == "true" {
+		if p.Service == user.ServiceID && p.InNetwork && c.inNetwork(user) {
 			policy("stands in a network", p.Policy)
 		}
 	}

@@ -147,6 +147,9 @@ func annotateSettings(nodes []core.Node, mappings []providers.ResourceMapping, a
 		var kept []core.NodeServiceSetting
 		fromResource := map[string]bool{}
 		for _, s := range nodes[i].Service.Settings {
+			if s.Value != "" && ann.Derived[s.Key] == s.Value {
+				continue // Preflight read it off the drawing, and the design does not state it
+			}
 			said := stated[s.Key]
 			// Whether the annotation says the argument is there. A list is only ever written for "true": any other
 			// value leaves no trace in the resource, so the resource cannot contradict it.

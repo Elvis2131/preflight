@@ -363,3 +363,49 @@ func TestGenerate_ANameThatIsNoAliasFollowsNoHealth(t *testing.T) {
 		}
 	}
 }
+
+// A function drawn in subnets and with a security group stands in the network, whether or not the question about it was answered.
+func TestGenerate_AFunctionDrawnInSubnetsStandsInThem(t *testing.T) {
+	design := func(attached string, subnets, group bool) core.CanvasDocument {
+		fn := part("fn", "aws_lambda_function", "Worker")
+		if attached != "" {
+			fn.ServiceSettings = map[string]string{"vpc_attached": attached}
+		}
+		doc := newWebDoc(fn, part("role", "aws_iam_role", "Worker role"), webPart("lb", "aws_lb", core.NodeTypeLoadBalancer, nil), tablePart("orders", "Orders"), rules("back", open(443, "10.0.0.0/16"))).
+			join(core.EdgeTypeAuthenticatesVia, "fn", "role").join(core.EdgeTypeRoutesTo, "lb", "fn").join(core.EdgeTypeContainedIn, "lb", "pub-a", "pub-b")
+		if subnets {
+			doc.join(core.EdgeTypeContainedIn, "fn", "priv-a", "priv-b")
+		}
+		if group {
+			doc.join(core.EdgeTypeDependsOn, "fn", "back")
+		}
+		return doc.CanvasDocument
+	}
+	for _, c := range []struct {
+		name, attached string
+		subnets, group bool
+		written        bool
+		says           string
+	}{
+		{"as drawn", "", true, true, true, ""},
+		{"as drawn and as stated", "true", true, true, true, ""},
+		{"nothing drawn", "", false, false, false, ""},
+		{"no security group", "", true, false, false, "a security group. The drawing puts it in "},
+		{"no subnet", "", false, true, false, "subnets. The drawing gives it "},
+		{"stated the other way", "false", true, true, false, "one answer to where it stands"},
+	} {
+		doc := design(c.attached, c.subnets, c.group)
+		b := bundleFor(t, doc)
+		got, needs := resource(b, "aws_lambda_function.fn"), reasons(b.Incomplete)
+		if want := "vpc_config { subnet_ids = [aws_subnet.priv_a.id, aws_subnet.priv_b.id] security_group_ids = [aws_security_group.back.id] }"; strings.Contains(got, want) != c.written || !c.written && strings.Contains(got, "vpc_config") {
+			t.Errorf("%s: %s", c.name, got)
+		}
+		if c.says == "" && needs["fn"] != "" || !strings.Contains(needs["fn"], c.says) {
+			t.Errorf("%s: still needs %q, want %q", c.name, needs["fn"], c.says)
+		}
+		if strings.Contains(needs["role"], "AWSLambdaVPCAccessExecutionRole") != c.written {
+			t.Errorf("%s: the role still needs %q", c.name, needs["role"])
+		}
+		sameAnswers(t, doc, awsRegistry(t))
+	}
+}
