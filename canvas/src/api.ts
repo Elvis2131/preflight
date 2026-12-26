@@ -1476,8 +1476,9 @@ export interface ExportView {
   id?: string;
   status: ExportStatus;
   included: { node_id: string; service_id: string }[];
-  // incomplete: the component is in the repository, and reason lists what it still needs.
-  omitted: { node_id: string; service_id?: string; reason: string; dropped_edges?: string[]; incomplete?: boolean }[];
+  // incomplete: the component is in the repository, and reason lists what it still needs. With not_in_code it needs nothing,
+  // and reason is a sentence about a value of the drawing that its code does not have.
+  omitted: { node_id: string; service_id?: string; reason: string; dropped_edges?: string[]; incomplete?: boolean; not_in_code?: boolean }[];
   // The values the person fills in before the code can be used, each with the sentence that says what to put there.
   openValues: { name: string; what: string }[];
   steps: ExportStep[];

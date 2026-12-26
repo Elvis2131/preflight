@@ -3,7 +3,7 @@ import { acknowledgeExport, exportDownloadURL, getExport, pushExport, startExpor
 import { ServiceMark } from "./ServiceMark";
 import { StatusIcon } from "./StatusMark";
 import type { CanvasDocument } from "./types";
-import { branchHint, failures, inRepository, leftOut, nextStep, notChecked, openValuesLine, repoHint, statusLine, STEP_STATUS_COPY, stillNeeds } from "./exportRepo";
+import { branchHint, failures, inRepository, leftOut, nextStep, notChecked, notInCode, openValuesLine, repoHint, statusLine, STEP_STATUS_COPY, stillNeeds } from "./exportRepo";
 
 const STEP_SHAPE: Record<ExportStep["status"], "ok" | "bad" | "unknown" | "neutral"> = { running: "neutral", passed: "ok", failed: "bad", not_verified: "unknown" };
 
@@ -13,7 +13,7 @@ function Section({ title, testID, children }: { title: string; testID?: string; 
 
 // What the repository holds, what it does not, and what the person fills in.
 function Plan({ view, canvas }: { view: ExportView; canvas: CanvasDocument }) {
-  const held = inRepository(view, canvas.nodes), missing = leftOut(view, canvas.nodes), unfinished = stillNeeds(view, canvas.nodes), values = openValuesLine(view);
+  const held = inRepository(view, canvas.nodes), missing = leftOut(view, canvas.nodes), unfinished = stillNeeds(view, canvas.nodes), unsaid = notInCode(view, canvas.nodes), values = openValuesLine(view);
   return <>
     <Section title="In the repository" testID="export-included">
       {held.length > 0 ? <ul className="export-parts">{held.map((s) => <li key={s.service_id}><ServiceMark serviceID={s.service_id} size={18} /><span>{s.service}{s.names && <> <span className="export-names">{s.names}</span></>}</span></li>)}</ul>
@@ -25,6 +25,9 @@ function Plan({ view, canvas }: { view: ExportView; canvas: CanvasDocument }) {
     </Section>}
     {unfinished.length > 0 && <Section title="In the repository, and still needs something" testID="export-unfinished">
       <ul>{unfinished.map((o) => <li key={o.name + o.needs.join()}><strong>{o.name}</strong> needs {o.needs.join(" It also needs ")}</li>)}</ul>
+    </Section>}
+    {unsaid.length > 0 && <Section title="In the drawing, and not in the code" testID="export-not-in-code">
+      <ul>{unsaid.map((o) => <li key={o.name + o.says.join()}><strong>{o.name}</strong><br />{o.says.join(" ")}</li>)}</ul>
     </Section>}
     {values && <Section title="For you to fill in" testID="export-values">
       <p>{values}</p>

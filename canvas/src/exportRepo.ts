@@ -61,7 +61,14 @@ export function leftOut(v: ExportView, nodes: CanvasNode[]): { names: string; wh
 
 // What is in the code and does not work before something is added.
 export function stillNeeds(v: ExportView, nodes: CanvasNode[]): { name: string; needs: string[] }[] {
-  return [...groupBy(v.omitted.filter((o) => o.incomplete), (o) => o.node_id).values()].map((all) => ({ name: nameOf(all[0], nodes).name, needs: all.map((o) => sentence(o.reason)) }));
+  return byPart(v, nodes, (o) => !!o.incomplete && !o.not_in_code).map(({ name, says }) => ({ name, needs: says }));
+}
+
+// What the drawing says about a part and its code does not. The part needs nothing for it.
+export const notInCode = (v: ExportView, nodes: CanvasNode[]) => byPart(v, nodes, (o) => !!o.not_in_code);
+
+function byPart(v: ExportView, nodes: CanvasNode[], which: (o: ExportView["omitted"][number]) => boolean): { name: string; says: string[] }[] {
+  return [...groupBy(v.omitted.filter(which), (o) => o.node_id).values()].map((all) => ({ name: nameOf(all[0], nodes).name, says: all.map((o) => sentence(o.reason)) }));
 }
 
 export function openValuesLine(v: ExportView): string {

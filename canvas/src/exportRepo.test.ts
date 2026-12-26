@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ExportStep, ExportView } from "./api";
-import { branchHint, failures, inRepository, leftOut, nextStep, notChecked, openValuesLine, repoHint, statusLine, stillNeeds } from "./exportRepo";
+import { branchHint, failures, inRepository, leftOut, nextStep, notChecked, notInCode, openValuesLine, repoHint, statusLine, stillNeeds } from "./exportRepo";
 import type { CanvasNode } from "./types";
 
 const view = (status: ExportView["status"], more: Partial<ExportView> = {}): ExportView =>
@@ -65,6 +65,13 @@ describe("what the repository holds and lacks", () => {
   it("tells a part that is in the code and needs more, with everything it needs", () => {
     const omitted = [{ ...of("lb"), reason: "its listener. Add it", incomplete: true }, { ...of("lb"), reason: "one VPC", incomplete: true }, { ...of("db"), reason: "x" }];
     expect(stillNeeds(view("planned", { omitted }), nodes)).toEqual([{ name: "Front", needs: ["its listener. Add it.", "one VPC."] }]);
+  });
+  it("tells what the drawing says and the code does not, apart from what a part needs", () => {
+    const why = "Its allocated storage (GB), 100, is not in the code. AWS takes no size for it";
+    const v = view("planned", { omitted: [{ ...of("db"), reason: why, incomplete: true, not_in_code: true }, { ...of("lb"), reason: "one VPC", incomplete: true }] });
+    expect(notInCode(v, nodes)).toEqual([{ name: "Amazon Aurora", says: [`${why}.`] }]);
+    expect(stillNeeds(v, nodes)).toEqual([{ name: "Front", needs: ["one VPC."] }]);
+    expect(leftOut(v, nodes)).toEqual([]);
   });
   it("says how many values are left to fill in, and nothing when there are none", () => {
     const value = { name: "region", what: "The AWS region." };
