@@ -74,16 +74,18 @@ func TestGenerate_WebTiers(t *testing.T) {
 	if len(b.Unsupported) != 0 {
 		t.Fatalf("left out: %+v", b.Unsupported)
 	}
-	// The one thing the drawing says and the code cannot: a size Aurora does not take.
-	if len(b.Incomplete) != 1 || b.Incomplete[0].NodeID != "managed_database-19" || !strings.Contains(b.Incomplete[0].Reason, "no allocated storage (GB), so the 100 in the drawing is not in the code") {
+	// The one thing the drawing says and the code cannot: a size Aurora does not take. The cluster needs nothing for it.
+	if want := []generate.Unsupported{{NodeID: "managed_database-19", ServiceID: "aws_rds_cluster", Incomplete: true, NotInCode: true,
+		Reason: "Its allocated storage (GB), 100, is not in the code. The storage of Aurora grows with the data in it, and AWS takes no size for it"}}; !reflect.DeepEqual(b.Incomplete, want) {
 		t.Errorf("incomplete: %+v, want the storage of the cluster and nothing else", b.Incomplete)
 	}
 	for address, want := range map[string]string{
 		"aws_instance.compute_15":                                    `ami = var.aws_instance_compute_15_ami instance_type = var.aws_instance_compute_15_instance_type subnet_id = aws_subnet.network_boundary_7.id vpc_security_group_ids = [aws_security_group.network_boundary_16.id] iam_instance_profile = aws_iam_instance_profile.identity_17.name`,
 		"aws_instance.compute_18":                                    `ami = var.aws_instance_compute_18_ami instance_type = var.aws_instance_compute_18_instance_type subnet_id = aws_subnet.network_boundary_11.id vpc_security_group_ids = [aws_security_group.network_boundary_16.id] iam_instance_profile = aws_iam_instance_profile.identity_17.name`,
 		"aws_iam_instance_profile.identity_17":                       `role = aws_iam_role.identity_17.name`,
-		"aws_lb_listener.load_balancer_13":                           `load_balancer_arn = aws_lb.load_balancer_13.arn port = 443 protocol = "HTTPS" certificate_arn = var.aws_lb_load_balancer_13_certificate_arn default_action { type = "forward" target_group_arn = aws_lb_target_group.load_balancer_13.arn }`,
-		"aws_lb_target_group.load_balancer_13":                       `target_type = "instance" port = var.aws_lb_load_balancer_13_target_port protocol = var.aws_lb_load_balancer_13_target_protocol vpc_id = aws_vpc.network_boundary_1.id`,
+		"aws_lb.load_balancer_13":                                    `load_balancer_type = "application" subnets = [aws_subnet.network_boundary_2.id, aws_subnet.network_boundary_6.id] security_groups = [aws_security_group.network_boundary_14.id] depends_on = [aws_internet_gateway.network_boundary_4]`,
+		"aws_lb_listener.load_balancer_13":                           `load_balancer_arn = aws_lb.load_balancer_13.arn port = 443 protocol = "HTTPS" ssl_policy = var.aws_lb_load_balancer_13_ssl_policy certificate_arn = var.aws_lb_load_balancer_13_certificate_arn default_action { type = "forward" target_group_arn = aws_lb_target_group.load_balancer_13.arn }`,
+		"aws_lb_target_group.load_balancer_13":                       `target_type = "instance" port = var.aws_lb_load_balancer_13_target_port protocol = var.aws_lb_load_balancer_13_target_protocol vpc_id = aws_vpc.network_boundary_1.id # A new one is made before the old one goes: AWS deletes none that the listener still uses. lifecycle { create_before_destroy = true }`,
 		"aws_rds_cluster.managed_database_19":                        `master_username = var.aws_rds_cluster_managed_database_19_master_username master_password = var.aws_rds_cluster_managed_database_19_master_password engine = "aurora-postgresql" db_subnet_group_name = aws_db_subnet_group.managed_database_19_subnets.name vpc_security_group_ids = [aws_security_group.network_boundary_20.id]`,
 		"aws_db_subnet_group.managed_database_19_subnets":            `subnet_ids = [aws_subnet.network_boundary_7.id, aws_subnet.network_boundary_11.id]`,
 		"aws_lb_target_group_attachment.load_balancer_13_compute_15": `target_group_arn = aws_lb_target_group.load_balancer_13.arn target_id = aws_instance.compute_15.id`,
@@ -156,13 +158,20 @@ func TestGenerate_WebTiersPassesTerraformValidate(t *testing.T) {
 		t.Skip("terraform not on PATH")
 	}
 	plugins := pluginDir(t)
-	dir := t.TempDir()
-	if err := bundleFor(t, webTiers(t)).WriteDir(dir); err != nil {
-		t.Fatal(err)
+	open8080 := newWebDoc(webPart("lb", "aws_lb", core.NodeTypeLoadBalancer, nil), server("vm", nil), rules("front", open(8080, "0.0.0.0/0"))).
+		join(core.EdgeTypeContainedIn, "lb", "pub-a", "pub-b").join(core.EdgeTypeContainedIn, "vm", "priv-a").
+		join(core.EdgeTypeRoutesTo, "lb", "vm").join(core.EdgeTypeDependsOn, "lb", "front")
+	for name, doc := range map[string]core.CanvasDocument{"as drawn": webTiers(t), "a listener whose protocol is an input": open8080.CanvasDocument} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := bundleFor(t, doc).WriteDir(dir); err != nil {
+				t.Fatal(err)
+			}
+			terraform(t, dir, "fmt", "-check")
+			terraform(t, dir, "init", "-backend=false", "-input=false", "-plugin-dir="+plugins)
+			terraform(t, dir, "validate", "-no-color")
+		})
 	}
-	terraform(t, dir, "fmt", "-check")
-	terraform(t, dir, "init", "-backend=false", "-input=false", "-plugin-dir="+plugins)
-	terraform(t, dir, "validate", "-no-color")
 }
 
 // webDoc is a small network for the cases below: a VPC with two public and two private subnets.
@@ -236,7 +245,7 @@ func TestGenerate_AnInstanceIsWrittenAsDrawn(t *testing.T) {
 		{"in two subnets", newWebDoc(server("vm", nil)).join(core.EdgeTypeContainedIn, "vm", "priv-a", "priv-b"), "subnet_id = var.aws_instance_vm_subnet_id", []string{"one subnet", "Subnet priv-a and Subnet priv-b"}},
 		{"with two roles", newWebDoc(server("vm", nil), role("reader"), role("writer")).join(core.EdgeTypeContainedIn, "vm", "priv-a").join(core.EdgeTypeAuthenticatesVia, "vm", "reader", "writer"),
 			"iam_instance_profile = var.aws_instance_vm_iam_instance_profile", []string{"one role", "Reader and Writer"}},
-		{"three of it", newWebDoc(server("vm", map[string]string{"count": "3"})).join(core.EdgeTypeContainedIn, "vm", "priv-a"), "subnet_id = aws_subnet.priv_a.id", []string{"another number of instances than 3"}},
+		{"three of it", newWebDoc(server("vm", map[string]string{"count": "3"})).join(core.EdgeTypeContainedIn, "vm", "priv-a"), "subnet_id = aws_subnet.priv_a.id", []string{"Its number of instances, 3, is not in the code. The code has one instance for each one"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := bundleFor(t, tc.doc.CanvasDocument)
@@ -296,7 +305,7 @@ func TestGenerate_HowManyInstancesAClusterHas(t *testing.T) {
 		t.Errorf("the storage type Aurora takes is not written, or is reported: %+v", b.Incomplete)
 	}
 	b = bundleFor(t, newWebDoc(db(map[string]string{"storage_type": "gp3"})).join(core.EdgeTypeContainedIn, "db", "priv-a").CanvasDocument)
-	if strings.Contains(resource(b, "aws_rds_cluster.db"), "storage_type") || !strings.Contains(reasons(b.Incomplete)["db"], "another storage type than gp3") {
+	if strings.Contains(resource(b, "aws_rds_cluster.db"), "storage_type") || !strings.Contains(reasons(b.Incomplete)["db"], "Its storage type, gp3, is not in the code") {
 		t.Errorf("a storage type Aurora does not have is written, or not reported: %+v", b.Incomplete)
 	}
 }
@@ -324,9 +333,9 @@ func TestGenerate_PortsComeFromTheSecurityGroups(t *testing.T) {
 		asks           []string
 	}{
 		{"one port each", design("", front(open(80, "0.0.0.0/0")), back(open(80, "front"))), `port = 80 protocol = "HTTP" default_action`, `port = 80 protocol = "HTTP"`, nil},
-		{"the same port twice", design("application", front(open(443, "0.0.0.0/0"), open(443, "10.0.0.0/8")), back(open(443, "front"))), `port = 443 protocol = "HTTPS" certificate_arn = var.aws_lb_lb_certificate_arn`, `port = 443 protocol = "HTTPS"`, []string{"certificate_arn"}},
+		{"the same port twice", design("application", front(open(443, "0.0.0.0/0"), open(443, "10.0.0.0/8")), back(open(443, "front"))), `port = 443 protocol = "HTTPS" ssl_policy = var.aws_lb_lb_ssl_policy certificate_arn = var.aws_lb_lb_certificate_arn`, `port = 443 protocol = "HTTPS"`, []string{"certificate_arn"}},
 		// The port is known. Whether HTTP or HTTPS is spoken on it is not.
-		{"a port of their own", design("", front(open(8080, "0.0.0.0/0")), back(open(3000, "front"))), "port = 8080 protocol = var.aws_lb_lb_listener_protocol certificate_arn = var.aws_lb_lb_certificate_arn", "port = 3000 protocol = var.aws_lb_lb_target_protocol", []string{"listener_protocol", "target_protocol"}},
+		{"a port of their own", design("", front(open(8080, "0.0.0.0/0")), back(open(3000, "front"))), `port = 8080 protocol = var.aws_lb_lb_listener_protocol ssl_policy = contains(["HTTPS", "TLS"], var.aws_lb_lb_listener_protocol) ? var.aws_lb_lb_ssl_policy : null certificate_arn = var.aws_lb_lb_certificate_arn`, "port = 3000 protocol = var.aws_lb_lb_target_protocol", []string{"listener_protocol", "target_protocol"}},
 		{"two answers", design("", front(open(80, "0.0.0.0/0"), open(443, "0.0.0.0/0")), back(open(80, "front"), open(8080, "front"))), "port = var.aws_lb_lb_listener_port", "port = var.aws_lb_lb_target_port", []string{"listener_port", "listener_protocol", "target_port", "target_protocol"}},
 		{"a range", design("", front(core.CanvasSecurityGroupRule{Protocol: "tcp", FromPort: 80, ToPort: 443, CIDRBlocks: []string{"0.0.0.0/0"}}), back(core.CanvasSecurityGroupRule{Protocol: "-1", SourceSecurityGroup: "front"})), "port = var.aws_lb_lb_listener_port", "port = var.aws_lb_lb_target_port", []string{"listener_port", "target_port"}},
 		{"no security group", design(""), "port = var.aws_lb_lb_listener_port", "port = var.aws_lb_lb_target_port", []string{"listener_port", "target_port"}},
@@ -394,5 +403,77 @@ func TestGenerate_WhatALoadBalancerCannotBeGiven(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// "If you do not specify a security policy when you create the listener", code gets the one of 2016, which still takes TLS 1.0
+// (Elastic Load Balancing, describe-ssl-policies.html). The design does not state a policy, so the one that AWS recommends is
+// the default of a variable, which says so.
+func TestGenerate_AListenerDoesNotFallBackToAnOldTLSPolicy(t *testing.T) {
+	recommended := awsRegistry(t)["aws_lb"].LoadBalancing.SecurityPolicy
+	if recommended == "" {
+		t.Fatal("the provider data names no recommended policy")
+	}
+	vars := strings.Join(strings.Fields(string(bundleFor(t, webTiers(t)).Files["variables.tf"])), " ")
+	want := `variable "aws_lb_load_balancer_13_ssl_policy" { type = string description = "Front: the TLS versions and ciphers its listener accepts, by the name AWS has for them. The design does not say, and this is the policy AWS recommends." default = "` + recommended + `" }`
+	if !strings.Contains(vars, want) {
+		t.Errorf("variables.tf has no\n%s:\n%s", want, vars)
+	}
+	plain := newWebDoc(webPart("lb", "aws_lb", core.NodeTypeLoadBalancer, nil), server("vm", nil), rules("front", open(80, "0.0.0.0/0"))).
+		join(core.EdgeTypeContainedIn, "lb", "pub-a", "pub-b").join(core.EdgeTypeContainedIn, "vm", "priv-a").
+		join(core.EdgeTypeRoutesTo, "lb", "vm").join(core.EdgeTypeDependsOn, "lb", "front")
+	b := bundleFor(t, plain.CanvasDocument)
+	if got := resource(b, "aws_lb_listener.lb"); strings.Contains(got, "ssl_policy") || strings.Contains(string(b.Files["variables.tf"]), "ssl_policy") {
+		t.Errorf("a listener that speaks HTTP has a TLS policy: %s", got)
+	}
+}
+
+// An internet-facing load balancer needs the internet gateway of its VPC, and the gateway cannot go before it. Nothing else in
+// the code says so.
+func TestGenerate_ALoadBalancerOnTheInternetWaitsForTheGateway(t *testing.T) {
+	for _, tc := range []struct {
+		name, internal string
+		gateways       []string
+		want           string
+	}{
+		{"on the internet", "", []string{"igw"}, "depends_on = [aws_internet_gateway.igw]"},
+		{"internal", "true", []string{"igw"}, ""},
+		{"no gateway drawn", "", nil, ""},
+		{"two gateways drawn", "", []string{"igw", "igw-2"}, ""},
+	} {
+		lb := webPart("lb", "aws_lb", core.NodeTypeLoadBalancer, nil)
+		if tc.internal != "" {
+			lb.Capability["internal"] = tc.internal
+		}
+		doc := newWebDoc(lb).join(core.EdgeTypeContainedIn, "lb", "pub-a", "pub-b")
+		for _, id := range tc.gateways {
+			doc.Nodes = append(doc.Nodes, webPart(id, "aws_internet_gateway", core.NodeTypeNetworkBoundary, nil))
+			doc.join(core.EdgeTypeContainedIn, id, "vpc")
+		}
+		got := resource(bundleFor(t, doc.CanvasDocument), "aws_lb.lb")
+		if got == "" || (tc.want == "") == strings.Contains(got, "depends_on") || !strings.Contains(got, tc.want) {
+			t.Errorf("%s: %q, want %q in it", tc.name, got, tc.want)
+		}
+	}
+}
+
+// Every resource says above it what the person called the part, because its own name is an ID. A label is one line, and never
+// passes for the line that names the part.
+func TestGenerate_EachPartIsCalledByItsLabel(t *testing.T) {
+	main := func(label string) string {
+		n := server("vm", nil)
+		n.Label = label
+		return string(bundleFor(t, newWebDoc(n).join(core.EdgeTypeContainedIn, "vm", "priv-a").CanvasDocument).Files["main.tf"])
+	}
+	const id, res = "# preflight:node vm\n", "resource \"aws_instance\" \"vm\" {"
+	for label, want := range map[string]string{
+		"Shop server":                          id + "# Shop server\n" + res,
+		" Shop \n resource  \"x\" \"y\" {}\r ": id + "# Shop resource \"x\" \"y\" {}\n" + res,
+		"preflight:node vpc":                   id + res,
+		"":                                     id + res,
+	} {
+		if got := main(label); !strings.Contains(got, want) {
+			t.Errorf("label %q: the code has no\n%s\n%s", label, want, got)
+		}
 	}
 }

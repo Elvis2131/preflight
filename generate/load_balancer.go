@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/hashicorp/hcl/v2"
+	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/hashicorp/hcl/v2/hclwrite"
 	"github.com/zclconf/go-cty/cty"
 
@@ -25,6 +26,12 @@ func loadBalancer(c *structCtx, n core.CanvasNode, _ string, res *hclwrite.Body)
 	owner := c.addrs[n.ID]
 	c.refList(res, owner, "subnets", c.outgoing(n, core.EdgeTypeContainedIn, "aws_subnet"), true)
 	c.refList(res, owner, "security_groups", c.outgoing(n, core.EdgeTypeDependsOn, "aws_security_group"), false)
+	if n.Capability["internal"] != "true" {
+		// "With an internet-facing load balancer, only VPCs with an internet gateway are available for selection."
+		// (Elastic Load Balancing, create-application-load-balancer.html) "You can't detach an internet gateway if the VPC has
+		// resources with associated public IP addresses" (vpc/latest/userguide/delete-igw.html). Both fetched 2026-12-26.
+		c.waitForInternetGateway(n, res)
+	}
 
 	to := c.passesOn(n)
 	if len(to.targets) == 0 {
@@ -46,6 +53,11 @@ func loadBalancer(c *structCtx, n core.CanvasNode, _ string, res *hclwrite.Body)
 	} else {
 		c.input(g, owner, "vpc_id", "string")
 	}
+	// "You can delete a target group if it is not referenced by any actions." (Elastic Load Balancing API Reference,
+	// DeleteTargetGroup, fetched 2026-12-26) Its port and protocol are "Forces new resource" (Terraform AWS provider,
+	// aws_lb_target_group), so a change of either would end in an error halfway.
+	comment(g, "A new one is made before the old one goes: AWS deletes none that the listener still uses.")
+	g.AppendNewBlock("lifecycle", nil).Body().SetAttributeValue("create_before_destroy", cty.True)
 	for _, t := range to.targets {
 		addr, _ := c.companionFor("aws_lb_target_group_attachment", n.ID, t)
 		a := c.companionAt(addr)
@@ -66,6 +78,7 @@ func (c *structCtx) listener(n core.CanvasNode, to passing, group string) {
 	l := c.companionAt(addr)
 	l.SetAttributeTraversal("load_balancer_arn", attrRef(owner, "arn"))
 	protocol := c.portAndProtocol(l, owner, "listener_port", "listener_protocol", c.listenerPort(n), to.typ, "it listens on", "its clients speak")
+	c.securityPolicy(l, n, protocol)
 	arg := varName(owner, "certificate_arn")
 	switch {
 	case protocol == "":
@@ -79,6 +92,32 @@ func (c *structCtx) listener(n core.CanvasNode, to passing, group string) {
 	action := l.AppendNewBlock("default_action", nil).Body()
 	action.SetAttributeValue("type", cty.StringVal("forward"))
 	action.SetAttributeTraversal("target_group_arn", attrRef(group, "arn"))
+}
+
+// securityPolicy writes which versions of TLS the listener accepts. The design does not state it, and left out it is not left
+// open: "The default security policy is ELBSecurityPolicy-2016-08" for a listener made by code (Elastic Load Balancing,
+// describe-ssl-policies.html), which takes TLS 1.0. So it is a variable with the policy AWS recommends as its default.
+func (c *structCtx) securityPolicy(l *hclwrite.Body, n core.CanvasNode, protocol string) {
+	lb, owner := c.lb(n), c.addrs[n.ID]
+	if protocol != "" && !slices.Contains(lb.NeedCertificate, protocol) {
+		return
+	}
+	policy := varName(owner, "ssl_policy")
+	c.declare(policy, "string", owner+": the TLS versions and ciphers its listener accepts, by the name AWS has for them. The design does not say, and this is the policy AWS recommends.").
+		SetAttributeValue("default", cty.StringVal(lb.SecurityPolicy))
+	if protocol != "" {
+		l.SetAttributeTraversal("ssl_policy", varRef(policy))
+		return
+	}
+	secure := make([]cty.Value, len(lb.NeedCertificate))
+	for i, p := range lb.NeedCertificate {
+		secure[i] = cty.StringVal(p)
+	}
+	tokens := hclwrite.TokensForFunctionCall("contains", hclwrite.TokensForValue(cty.TupleVal(secure)), hclwrite.TokensForTraversal(varRef(varName(owner, "listener_protocol"))))
+	tokens = append(tokens, &hclwrite.Token{Type: hclsyntax.TokenQuestion, Bytes: []byte("?")})
+	tokens = append(tokens, hclwrite.TokensForTraversal(varRef(policy))...)
+	tokens = append(tokens, &hclwrite.Token{Type: hclsyntax.TokenColon, Bytes: []byte(":")})
+	l.SetAttributeRaw("ssl_policy", append(tokens, hclwrite.TokensForIdentifier("null")...))
 }
 
 // functionTarget registers a Lambda function, and lets the load balancer call it: "you must use the add-permission command

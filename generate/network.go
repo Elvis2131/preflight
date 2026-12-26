@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/hashicorp/hcl/v2"
+	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/hashicorp/hcl/v2/hclwrite"
 	"github.com/zclconf/go-cty/cty"
 
@@ -147,6 +148,12 @@ func (c *structCtx) incoming(n core.CanvasNode, t core.EdgeType, service string)
 func (c *structCtx) companion(typ, name string) *hclwrite.Body {
 	c.main.AppendNewline()
 	return c.main.AppendNewBlock("resource", []string{typ, name}).Body()
+}
+
+// comment appends an empty line and one of comment, for the reader of the code.
+func comment(res *hclwrite.Body, text string) {
+	res.AppendNewline()
+	res.AppendUnstructuredTokens(hclwrite.Tokens{{Type: hclsyntax.TokenComment, Bytes: []byte("# " + text + "\n")}})
 }
 
 var networkStructure = map[string]structure{

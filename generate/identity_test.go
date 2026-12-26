@@ -279,7 +279,7 @@ func TestReingest_AnEditedResourceBeatsTheOldAnnotation(t *testing.T) {
 		}
 	}
 	inside := "  vpc_config {\n    subnet_ids         = [aws_subnet.subnet.id]\n    security_group_ids = [aws_security_group.group.id]\n  }\n"
-	outside := "# preflight:node outside\nresource \"aws_lambda_function\" \"outside\" {\n"
+	outside := "resource \"aws_lambda_function\" \"outside\" {\n"
 	for _, c := range []struct {
 		name, node, want string
 		kind             core.Kind

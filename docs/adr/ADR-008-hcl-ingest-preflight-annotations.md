@@ -63,7 +63,7 @@ already reads. `terraform validate` / `tofu validate` accept it, and apply ignor
 
 ### 3. Every resource carries its canvas node ID
 
-Each generated resource is preceded by a `# preflight:node <id>` comment, for a human
+Each generated resource is preceded by a `# preflight:node <id>` comment and a line with its label, for a human
 reading the bundle, and is keyed by address in `local.preflight.nodes`, which is
 machine-readable. Apply errors name resource addresses, so that map is how PC-166 turns
 an error back into a canvas node. No tag is added: it would only exist on taggable
@@ -226,6 +226,16 @@ drawing.
   inputs. The certificate of a listener that speaks HTTPS is an input too. When the protocol itself is an input, the
   certificate may stay empty, because only some protocols need one. A health check is never written, because AWS has a default
   for each part of it.
+- **A default of AWS that is known to be a bad one is not taken silently.** A listener that code makes without a TLS policy gets
+  `ELBSecurityPolicy-2016-08`, which still accepts TLS 1.0 (Elastic Load Balancing, describe-ssl-policies.html). So the policy is
+  a variable, its default is the one AWS recommends, and its description says that the design does not state it. The name is
+  cited data (`load_balancing.security_policy` in `providers/aws/alb.yaml`). This is the only such value. A new one needs the
+  same two things: AWS's own words for the recommendation, and a variable that shows it.
+- **An order that no argument says is written.** A load balancer on the internet and a public NAT gateway wait for the internet
+  gateway of their VPC, and a new target group is made before the old one goes. Without that, an apply, the next change or a
+  destroy can fail halfway on the order.
+- **What the code of a part does not have is said, and is no task.** A size the service does not take is listed with
+  `not_in_code`, apart from what a part still needs.
 - **What one target group cannot hold is said, by name.** Targets of two kinds, or in another VPC, are not split over groups
   the drawing does not have.
 

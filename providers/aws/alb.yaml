@@ -96,6 +96,8 @@ service_settings:
 load_balancing:
   type_setting: load_balancer_type
   need_certificate: [HTTPS, TLS]
+  # The default of a variable, because a listener that code makes without one gets ELBSecurityPolicy-2016-08.
+  security_policy: ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09
   types:
     application:
       protocols: [HTTP, HTTPS]
@@ -126,6 +128,18 @@ load_balancing:
       quote: >-
         For Application Load Balancers, valid values are `HTTP` and `HTTPS`, with a default of `HTTP`. For Network Load
         Balancers, valid values are `TCP`, `TLS`, `UDP`, and `TCP_UDP`.
+      checked: "2026-12-26"
+    - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/APIReference/API_CreateListener.html
+      quote: >-
+        [HTTPS and TLS listeners] The security policy that defines which protocols and ciphers are supported. We recommend
+        ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09, which supports TLS 1.3 and TLS 1.2 and offers hybrid post-quantum key
+        exchange.
+      checked: "2026-12-26"
+    - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/describe-ssl-policies.html
+      quote: >-
+        If you do not specify a security policy when you create the listener, we use the default security policy. [...] Other
+        methods (for example, the AWS CLI, AWS CloudFormation, and the AWS CDK) – The default security policy is
+        ELBSecurityPolicy-2016-08.
       checked: "2026-12-26"
     - url: https://docs.aws.amazon.com/elasticloadbalancing/latest/APIReference/API_CreateTargetGroup.html
       quote: >-

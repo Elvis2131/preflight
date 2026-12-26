@@ -11,8 +11,10 @@ type LoadBalancingMapping struct {
 	// TypeSetting is the service setting that states the type.
 	TypeSetting string `yaml:"type_setting"`
 	// NeedCertificate are the protocols for which the listener needs a server certificate.
-	NeedCertificate []string                    `yaml:"need_certificate"`
-	Types           map[string]LoadBalancerType `yaml:"types"`
+	NeedCertificate []string `yaml:"need_certificate"`
+	// SecurityPolicy is the TLS policy the provider recommends for a listener with one of those protocols.
+	SecurityPolicy string                      `yaml:"security_policy"`
+	Types          map[string]LoadBalancerType `yaml:"types"`
 	// Sources are required: the documentation pages and their words.
 	Sources []LoadBalancingSource `yaml:"sources"`
 }
@@ -41,6 +43,9 @@ func (m ResourceMapping) validateLoadBalancing() error {
 	}
 	if !slices.ContainsFunc(m.ServiceSettings, func(s ServiceSettingSource) bool { return s.Key == lb.TypeSetting }) {
 		return fmt.Errorf("mapping %s: load_balancing.type_setting %q must be one of its service_settings", m.ResourceType, lb.TypeSetting)
+	}
+	if len(lb.NeedCertificate) > 0 && lb.SecurityPolicy == "" {
+		return fmt.Errorf("mapping %s: load_balancing.security_policy is required with need_certificate", m.ResourceType)
 	}
 	if len(lb.Types) == 0 || len(lb.Sources) == 0 {
 		return fmt.Errorf("mapping %s: load_balancing requires types and sources", m.ResourceType)

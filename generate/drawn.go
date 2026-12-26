@@ -195,6 +195,12 @@ func natGateway(c *structCtx, n core.CanvasNode, name string, res *hclwrite.Body
 	c.companion("aws_eip", name).SetAttributeValue("domain", cty.StringVal("vpc"))
 	// "To ensure proper ordering, it is recommended to add an explicit dependency on the Internet Gateway for the VPC."
 	// (Terraform AWS provider, aws_nat_gateway)
+	c.waitForInternetGateway(n, res)
+}
+
+// waitForInternetGateway writes the order in which a part on the internet and the internet gateway of its VPC are made, when
+// the drawing has one. No other argument says it.
+func (c *structCtx) waitForInternetGateway(n core.CanvasNode, res *hclwrite.Body) {
 	if gateway := c.internetGatewayOf(n); gateway != "" {
 		res.SetAttributeRaw("depends_on", hclwrite.TokensForTuple([]hclwrite.Tokens{hclwrite.TokensForTraversal(attrRef(gateway, "id")[:2])}))
 	}
