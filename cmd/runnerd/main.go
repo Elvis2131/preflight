@@ -49,7 +49,7 @@ func runFetchPricing(dbPath, region string) {
 	// amendment, 2026-10-02): the ~441-481MB offer is streamed and everything else is dropped as
 	// it is read — pricingfetch.productFamilyFilters. Every other EC2 row stays out of scope.
 
-	client := &http.Client{Timeout: 5 * time.Minute}
+	client := pricingfetch.Client{Silence: time.Minute}
 	snapshotID := time.Now().UTC().Format("20060102T150405Z")
 	snap, err := pricingfetch.FetchSnapshot(client, snapshotID, services, region)
 	if err != nil {
