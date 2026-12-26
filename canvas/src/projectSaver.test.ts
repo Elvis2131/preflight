@@ -379,6 +379,95 @@ describe("two windows", () => {
   });
 });
 
+// A page can put something right when it opens a project, such as a card that stood outside its subnets. Every page does
+// the same with the same project.
+describe("what the page put right by itself", () => {
+  const neat = named("start", { layout: { a: { x: 1, y: 1 } } });
+  const opened = () => {
+    const states: SaveState[] = [];
+    let now = neat;
+    const saver = new ProjectSaver({ id: "p", revision: server.project.revision, saved: structuredClone(server.project.content), neat, send: server.send, storage: browser, onState: (s) => states.push(s) });
+    saver.change(() => now);
+    return { saver, states, edit(name: string) { now = named(name, { layout: neat.layout }); saver.change(() => now); }, back() { now = neat; saver.change(() => now); }, get says() { return saver.state.is; } };
+  };
+
+  it("is saved like any other change, on the revision it was made from", async () => {
+    const p = opened();
+    await pass(2000);
+    expect([server.project.revision, server.project.content, p.says]).toEqual([2, neat, "saved"]);
+    p.edit("one");
+    await pass(2000);
+    expect([server.project.revision, server.name, p.says]).toEqual([3, "one", "saved"]);
+  });
+
+  it("in two windows at once is one change, and both can go on", async () => {
+    const first = opened(), second = opened();
+    await pass(300);
+    second.saver.heard(2);
+    await pass(2000);
+    expect([server.project.revision, first.says, second.says]).toEqual([2, "saved", "saved"]);
+    second.edit("two");
+    await pass(2000);
+    expect([server.project.revision, server.name, second.says]).toEqual([3, "two", "saved"]);
+  });
+
+  it("in two windows does not stand in the way of the one where somebody drew at once", async () => {
+    const first = opened(), second = opened();
+    first.edit("drawn at once");
+    await second.saver.leave();
+    expect(server.project.revision).toBe(2);
+    first.saver.heard(2);
+    await pass(3000);
+    expect([server.name, server.project.revision, first.says]).toEqual(["drawn at once", 3, "saved"]);
+  });
+
+  it("gives way to what another window saved, which nobody is asked about as if it were work", async () => {
+    const p = opened(), other = page();
+    server.mode = "away";
+    await pass(1500);
+    expect([p.saver.unsaved, p.saver.unsafe, browser.kept.size]).toEqual([false, false, 0]);
+    server.mode = "up";
+    other.edit("other");
+    await other.saver.leave();
+    await pass(20_000);
+    expect([server.name, server.project.revision, p.says, p.saver.unsaved, browser.kept.size]).toEqual(["other", 2, "elsewhere", false, 0]);
+    // The page looks at its drawing again when a card is measured. That is no change either.
+    p.back();
+    await pass(2000);
+    expect([p.saver.unsaved, browser.kept.size]).toEqual([false, 0]);
+  });
+
+  it("is work from the moment somebody goes on from it, also when that is undone", async () => {
+    const p = opened();
+    await pass(100);
+    p.edit("one");
+    await pass(1000);
+    server.mode = "away";
+    p.back();
+    await pass(1000);
+    expect([server.name, p.saver.unsaved, browser.kept.size]).toEqual(["one", true, 1]);
+    server.mode = "up";
+    await pass(20_000);
+    expect([server.project.content, p.says, browser.kept.size]).toEqual([neat, "saved", 0]);
+  });
+
+  it("is dropped without a word when the server does not take it", async () => {
+    server.send = async () => { throw Object.assign(new Error("Give the project a name."), { status: 422 }); };
+    const p = opened();
+    await pass(5000);
+    expect(p.saver.state).toEqual({ is: "saved" });
+  });
+
+  it("comes again with the version of another window", async () => {
+    const p = page();
+    server.project = { ...server.project, revision: 7 };
+    p.saver.take(7, server.project.content, neat);
+    p.saver.change(() => neat);
+    await pass(2000);
+    expect([server.project.revision, server.project.content, p.says]).toEqual([8, neat, "saved"]);
+  });
+});
+
 it("a copy that cannot be read is no reason not to open a project", () => {
   browser.kept.set("preflight-unsaved:p:x", "{ half a co");
   browser.kept.set("preflight-unsaved:p:y", '{"revision":1}');

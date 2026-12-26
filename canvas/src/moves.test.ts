@@ -3,7 +3,7 @@ import { arrange, openView, switchView } from "./arrange";
 import { takenAlong } from "./boxRoom";
 import { boxesUnder, containerRank, CONTAINER_SIZE, holds, overlaps, rectOf } from "./containment";
 import { afterDrop, afterSetting, underNew, type View } from "./moves";
-import { dropHints, dropsInWords, placeIsShown, placeOf, summaryOf, takes, type Design, type Drop } from "./placement";
+import { dropHints, dropsInWords, heightsOf, placeIsShown, placeOf, summaryOf, takes, type Design, type Drop } from "./placement";
 import { serialize } from "./serialize";
 import { configurationSpecs, replaceAttachment, settableSpecs, SPECS, visibleServiceNodes, attachedResources, type ServiceEdge, type ServiceNode } from "./serviceConfiguration";
 import { everyDesign } from "./testDesigns";
@@ -32,8 +32,9 @@ function disagreements(d: Design): string[] {
     if (subnets.length && under.vpc && under.vpc !== vpc) out.push(`${n.id} is drawn in ${under.vpc}, the design says ${vpc}`);
     if (takes(n) === "vpc") continue;
     const says = summaryOf(n, d, drawn, true, outside)?.all ?? "";
-    const at = rectOf(n), name = boxesUnder(n, drawn, { ...at, h: Math.min(at.h, 60) }); // the part with the name is what one reads
-    if (!placeIsShown(n, d, drawn) && !placeIsShown(n, d, drawn, name) && !(subnets.length ? subnets : vpc ? [vpc] : []).every((s) => says.includes(get(d, s).data.label))) out.push(`${n.id} is in ${subnets}, which is neither drawn nor said: ${says}`);
+    // The part with the name is what one reads, and over the border between two subnets the card without the words about its place.
+    const at = rectOf(n), reads = [60, at.h, heightsOf(n, d)[1]].some((h) => placeIsShown(n, d, drawn, boxesUnder(n, drawn, { ...at, h: Math.min(at.h, h) })));
+    if (!reads && !(subnets.length ? subnets : vpc ? [vpc] : []).every((s) => says.includes(get(d, s).data.label))) out.push(`${n.id} is in ${subnets}, which is neither drawn nor said: ${says}`);
     if (!subnets.length && !vpc && under.vpc && !outside(n) && !says.includes("Not in a subnet yet")) out.push(`${n.id} looks as if it were in ${under.vpc}`);
   }
   return out;

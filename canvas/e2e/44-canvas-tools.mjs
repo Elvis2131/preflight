@@ -13,14 +13,18 @@ const shown = page.getByTestId("show-network");
 if (await shown.getAttribute("aria-pressed") === "false") { await shown.click(); await page.waitForTimeout(600); }
 const heights = () => page.locator(".react-flow__node").evaluateAll((all) => all.map((e) => `${e.dataset.id} ${e.offsetHeight}`).join("\n"));
 const sizes = new Set(), subnets = await page.locator('.network-box[data-container="aws_subnet"]').evaluateAll((all) => all.map((e) => e.closest(".react-flow__node").dataset.id));
+// Near its edges the canvas scrolls on for as long as a drag takes, and that is another time on every computer. So the mouse
+// stays inside, and every drag begins with the whole drawing in sight.
+const pane = await page.locator(".react-flow").boundingBox(), inPane = (v, from, size) => Math.max(from + 60, Math.min(v, from + size - 60));
 for (const id of subnets) {
+  await fit(page);
   const at = await box(id);
   sizes.clear();
   sizes.add(await heights());
   await page.mouse.move(at.x + 14, at.y + 8);
   await page.mouse.down();
   for (const [dx, dy] of [[200, 100], [-100, -100], [60, 40]]) for (let i = 1; i <= 8; i++) {
-    await page.mouse.move(at.x + dx * i / 8, at.y + dy * i / 8);
+    await page.mouse.move(inPane(at.x + dx * i / 8, pane.x, pane.width), inPane(at.y + dy * i / 8, pane.y, pane.height));
     if (i % 2) sizes.add(await heights());
   }
   check(`dragging ${id} changes the size of nothing`, sizes.size === 1, `${sizes.size} different pictures`);

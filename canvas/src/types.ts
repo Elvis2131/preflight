@@ -164,6 +164,7 @@ export interface CanvasNodeData extends Record<string, unknown> {
   summary?: { place?: string; parts?: string; all: string };
   boxParts?: string[];
   boxAround?: string; // the name of the VPC a subnet is drawn in
+  nameBelow?: number; // how far down the name of a subnet stands, below the cards over its upper border
   dropHint?: string;
   // In its box on the drawing a card is shorter: the name of the service says what kind it is.
   compact?: boolean;

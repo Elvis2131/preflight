@@ -84,7 +84,7 @@ export function GoldenNode({ data, selected, isConnectable, width }: NodeProps<G
           borderRadius: 8,
           border: state ? border : `${rank === 1 ? 2 : 1}px ${rank === 1 ? "solid" : "dashed"} ${selected ? "var(--accent)" : rank === 1 ? "#0f766e" : "var(--muted)"}`,
           background: rank === 1 ? "rgba(20,184,166,0.04)" : "rgba(100,116,139,0.08)",
-          padding: "5px 10px",
+          padding: `${5 + (data.nameBelow ?? 0)}px 10px 5px`,
           fontSize: 12,
           position: "relative",
         }}

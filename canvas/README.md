@@ -114,12 +114,26 @@ Where a service lies is where it runs. Drop it on a subnet and it is in that sub
 across two and it is in both, drag it out and it is in none. A subnet dropped on a VPC
 belongs to it. During the drag the box that will take the service says so ("Into App
 zone A"); afterwards one line says what happened, with Undo, and Cmd or Ctrl and Z does
-the same. A drop that changes no place says nothing. A service is in a box when at least a
-third of its card lies on it. The arrow keys move a selected service by 1, with Shift by 10,
-and **Subnets** and **VPC** in its settings say the same as the drawing and move the card.
+the same. A drop that changes no place says nothing. The arrow keys move a selected service
+by 1, with Shift by 10, and **Subnets** and **VPC** in its settings say the same as the
+drawing and move the card.
 
+- A service is in a box when at least a third of its card lies on it. Two subnets of one VPC
+  can stand further apart than that allows: a card that bridges the space between them, with
+  about the same on each, is in both. Between two VPCs it never is.
+- A service in two subnets is one card over both, whether it was dropped there, chosen in the
+  settings or moved with them. It lies in the space between two that stand side by side, and
+  over the border between two that stand one above the other, where the name of the lower one
+  stands below the card. That goes up to 196 pixels apart. In subnets that are further apart or
+  not next to each other, and in three or more, the card stands beside them in the VPC and
+  names them.
+- A saved design with a card outside its subnets opens with that card over them, when there is
+  room for it, and saves that once. Every box and every other card stays where it was.
+- Undo takes back what its line says, and what was moved by hand since stays where it was put.
+  Cmd or Ctrl with Shift and Z does it again, until something else is changed, moved or resized.
 - A box takes along what is in it, grows around what is dropped near its edge, moves its
   neighbours aside when it needs the room, and cannot be made smaller than its contents.
+  Rows of subnets stay rows: what stands below goes down together.
   A card that sticks out only a little comes in instead, and the box keeps its size.
   Deleting one leaves its contents; Undo brings back all of it. Two subnets that are
   dragged together also take along what lies across both.
@@ -127,9 +141,8 @@ and **Subnets** and **VPC** in its settings say the same as the drawing and move
   when it is dropped on a subnet, and the line says why. Which services those are is in the
   server's catalogue (`outside_network`, from `providers/aws/services/_addresses.yaml`).
   The canvas has no list of its own and claims nothing about any other service.
-- Being inside something is never a line, here or in the report. A card whose subnets do not
-  lie side by side lies beside them in the VPC and names them. A service that is dropped on a VPC
-  and on none of its subnets lies whole in the VPC and says "Not in a subnet yet".
+- Being inside something is never a line, here or in the report. A service that is dropped on
+  a VPC and on none of its subnets lies whole in the VPC and says "Not in a subnet yet".
 - Security groups, IAM roles, route tables, subnet groups and gateways are named on the card
   or on the box. One that was put on the drawing by hand is a small card, and a thin dashed
   line leads to it while one of the two is selected or has the focus.

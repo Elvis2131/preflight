@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { Node } from "@xyflow/react";
 import type { CanvasNodeData } from "./types";
-import { boxesAt, boxesUnder } from "./containment";
+import { boxesAt, boxesUnder, nameLines } from "./containment";
 import { serialize } from "./serialize";
 
 function node(id: string, x: number, y: number, serviceID?: string, w?: number, h?: number): Node<CanvasNodeData> {
@@ -55,6 +55,13 @@ describe("which boxes a part lies in", () => {
     expect(under(card(500, 250), [next, vpc]).vpc).toBe("next");
   });
 
+  it("a card that bridges the space between two subnets is in both when they are in one VPC, and in neither between two VPCs", () => {
+    const far = node("sub2", 380, 40, "aws_subnet", 260, 190), wide = node("vpc", 0, 0, "aws_vpc", 660, 400); // 100 px between the two
+    expect(under(card(220, 80), [wide, subnet, far]).subnets.toSorted()).toEqual(["sub", "sub2"]);
+    const [left, right] = [node("left", 0, 0, "aws_vpc", 300, 400), node("right", 360, 0, "aws_vpc", 300, 400)];
+    expect(under(card(220, 80), [left, right, subnet, far]).subnets).toEqual([]);
+  });
+
   it("a box is never in itself, and only what is drawn takes anything in", () => {
     expect(boxesUnder(subnet, [vpc, subnet])).toEqual({ subnets: [], vpc: "vpc" });
     expect(boxesUnder(vpc, [vpc])).toEqual({ subnets: [], vpc: null });
@@ -71,6 +78,15 @@ describe("which boxes a part lies in", () => {
     const stale = { ...vpc, measured: { width: 150, height: 60 } };
     expect(boxesUnder(otherSubnet, [stale]).vpc).toBe("vpc");
   });
+});
+
+// As the browser draws them, on a card. Most of these are near the end of a line.
+it.each<[number, string[]]>([
+  [1, ["Database", "Elastic Load Balancing", "illicit little list item", "Payment rail (external)", "Web server in zone A", "Queue for e-mail"]],
+  [2, ["Customer Orders Database", "Amazon EC2 Auto Scaling", "Payments ledger database", "Web servers in zone A and B", "Orders database (replica)", "MMMMMMMM WWWWWWWW", "Averyveryverylongnamewithoutanyspaceatall"]],
+  [3, ["Order history and invoice archive for all customers in EU", "Customer-orders-database-primary-eu-west-1"]],
+])("a name that takes %i lines on a card is known to do so before it is drawn", (lines, names) => {
+  expect(names.map(nameLines)).toEqual(names.map(() => lines));
 });
 
 describe("serialize: placement fields (PC-105)", () => {

@@ -30,7 +30,7 @@ import { flushSync } from "react-dom";
 import { TemplateConfirmation } from "./TemplateConfirmation";
 import { OpenDesignDialog } from "./OpenDesignDialog";
 import { readSavedDesign, savedDesignText } from "./savedDesign";
-import { contentOf, openContent, withParts, type OpenDesign } from "./projectContent";
+import { contentOf, openContent, storedOf, withParts, type OpenDesign } from "./projectContent";
 import { ProjectBar } from "./ProjectBar";
 import { ProjectDetails, type ProjectField } from "./ProjectDetails";
 import { detailsOf, projectFormOf } from "./projectForm";
@@ -69,11 +69,12 @@ import { GoldenNode } from "./GoldenNode";
 import { Inspector } from "./Inspector";
 import { boundsOf, boxesAt, CARD_WIDTH, CONTAINER_SIZE, containerRank, NAME_LINE, overlaps, rectOf } from "./containment";
 import { arrange, saveNetworkChoice, savedNetworkChoice, switchView } from "./arrange";
-import { arrowWords, boxParts, dropsInWords, isRelation, placeInto, placeOf, relationShown, summaryOf, takes, type Design } from "./placement";
+import { arrowWords, boxParts, chosenWords, dropsInWords, isRelation, nameBelow, placeInto, placeOf, relationShown, summaryOf, takes, type Design } from "./placement";
 import { RelationEdge } from "./RelationEdge";
 import { PAD, TITLE } from "./boxRoom";
 import { usePlacing } from "./usePlacing";
-import { coveredBelow, KEY, useParts, type More } from "./useParts";
+import { coveredBelow, KEY, typing, useParts, type More } from "./useParts";
+import { keepingMoves } from "./moves";
 import { PartsBar } from "./PartsBar";
 import { PartsMenu } from "./PartsMenu";
 import { SnapLines } from "./SnapLines";
@@ -155,7 +156,8 @@ const notTried = (err: unknown, inputKey: string) => ({ message: describeSimErro
 // Where everything lies, for an offer that is about the drawing only.
 const layOf = (nodes: Node<CanvasNodeData>[]) => JSON.stringify(nodes.map((n) => [n.id, n.position]));
 
-const inTextField = (target: EventTarget | null) => target instanceof Element && !!target.closest("input, select, textarea, [contenteditable]");
+// Where the keys for undo are not for the drawing: text has an undo of its own, and a dialog lies over the drawing.
+const notForDrawing = (target: EventTarget | null) => typing(target) || target instanceof Element && !!target.closest("dialog");
 
 const SMALL_WINDOW = window.matchMedia("(max-width: 900px)");
 const onWindowSize = (changed: () => void) => { SMALL_WINDOW.addEventListener("change", changed); return () => SMALL_WINDOW.removeEventListener("change", changed); };
@@ -399,6 +401,8 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
   // again. Without a design before, there is only something to say. inView: what was undone is on the screen already.
   // repair: it was put right from the results of a test, so it can be undone there, and is tested again.
   const [removed, setRemoved] = useState<{ what: string; key: string; before: { nodes: typeof nodes; edges: typeof edges; workload: WorkloadFormValue; template: TemplateMeta | null; network: boolean } | null; inView?: boolean; repair?: boolean; offer?: More["offer"]; lay?: string } | null>(null);
+  // What the last Undo took back, until something else is done. key is the design it went back to.
+  const [undone, setUndone] = useState<{ offer: NonNullable<typeof removed>; after: NonNullable<NonNullable<typeof removed>["before"]>; key: string } | null>(null);
   const undoOffer = removed && (caps.canEditDesign || removed.repair && mode === "simulate") && removed.key === JSON.stringify([drawnNow, workloadNow]) && (!removed.lay || removed.lay === layOf(nodes)) ? removed : null;
   // A result belongs to the design it was made on. For any other design it is out of date and is not shown.
   const currentTest = test?.inputKey === simulationInputKey ? test : null;
@@ -632,11 +636,17 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
   };
   const drawnNodes = visibleServiceNodes(nodes, network, edges), drawing = caps.canEditDesign && pickingPath === null;
   const rulers = useRulers(network, designCount), rulersShown = rulers.shown && caps.canEditDesign;
+  // The drawing before somebody moved something by hand, for the line that can be undone.
+  const movedSince = useRef<{ offer: typeof removed; nodes: typeof nodes } | null>(null);
+  const onHand = (before: typeof nodes) => {
+    if (removed && movedSince.current?.offer !== removed) movedSince.current = { offer: removed, nodes: before };
+    setUndone(null);
+  };
   const parts = useParts({ nodes, edges, drawn: drawnNodes, network, enabled: drawing, outside, setNodes, setEdges, selectedNodeID, newID: freshID, designCount, say: sayPlaced, saying: undoOffer?.what, stage: wrapperRef,
     openSettings: (id) => { setSelectedNodeID(id); if (id) setShowWorkloadForm(false); },
     place: (next, ids, shown, neat) => { setNetwork(shown); return placing.set(next, { ids, neat, shown }); },
     fillCopies: (...copies) => fillCopies(...copies), move: (changes) => placing.onNodesChange(changes), onDelete: (ids) => deleteServices(ids), showAll: () => void fitCanvas() });
-  const placing = usePlacing({ nodes, edges, setNodes, setEdges, network, outside, onPlaced: sayPlaced, copy: parts.copy, onCopied: parts.copied, near: () => {
+  const placing = usePlacing({ nodes, edges, setNodes, setEdges, network, outside, onPlaced: sayPlaced, onHand, copy: parts.copy, onCopied: parts.copied, near: () => {
     const { x, y, zoom } = getViewport(), view = wrapperRef.current!.querySelector(".react-flow")!;
     return { within: SNAP / zoom, area: { x: -x / zoom, y: -y / zoom, w: view.clientWidth / zoom, h: view.clientHeight / zoom }, lines: rulersShown ? rulers.lines : [] };
   } });
@@ -717,7 +727,7 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
   const loadNewer = async () => {
     const project = saver.current?.newer ?? await getProject(opened.id);
     const next = showContent(project.content, "The version of the other window is open.");
-    saver.current?.take(project.revision, contentOf(next));
+    saver.current?.take(project.revision, storedOf(next), next.stored && contentOf(next));
     setLatestVersion(project.latest_version || null);
   };
   // The copy they come from stays until they are kept as the work of now, a moment later.
@@ -751,34 +761,50 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
     replaceWorkload(form);
   };
 
-  const undoRemoval = () => {
-    if (!undoOffer?.before) return;
-    const { before, inView, repair } = undoOffer;
+  // Undo and Redo put another design on the screen. inView: only the drawing is another one.
+  const putBack = (to: NonNullable<NonNullable<typeof removed>["before"]>, inView?: boolean) => {
     cancelDrag();
-    setRemoved(null);
-    setNodes(before.nodes);
-    setEdges(before.edges);
-    setNetwork(before.network);
-    setSelectedNodeID((id) => before.nodes.some((n) => n.id === id) ? id : null);
+    setNodes(to.nodes);
+    setEdges(to.edges);
+    setNetwork(to.network);
+    setSelectedNodeID((id) => to.nodes.some((n) => n.id === id) ? id : null);
     if (!inView) {
-      setLoadedTemplate(before.template);
-      replaceWorkload(before.workload);
+      setLoadedTemplate(to.template);
+      replaceWorkload(to.workload);
       setDesignCount((designRef.current += 1));
       setLayoutVersion((v) => v + 1);
     }
+    requestAnimationFrame(() => wrapperRef.current?.focus());
+  };
+  const undoRemoval = () => {
+    if (!undoOffer?.before) return;
+    const { before: from, inView, repair } = undoOffer, since = movedSince.current;
+    // Only what the line says goes back. What was moved by hand after it stays where it was put.
+    const before = inView && since?.offer === undoOffer && from.network === network ? { ...from, ...keepingMoves(from, { nodes, edges }, since.nodes, { network, outside }) } : from;
+    setRemoved(null);
+    setUndone(repair ? null : { offer: undoOffer, after: { nodes, edges, workload: typedWorkload, template: loadedTemplate, network }, key: designKey(before.nodes, before.edges, inView ? typedWorkload : before.workload) });
+    putBack(before, inView);
     if (repair) {
       setWorkloadForm(before.workload);
       if (mode === "simulate") void testNow(before.workload, before);
     }
-    requestAnimationFrame(() => wrapperRef.current?.focus());
   };
+  const canRedo = !!undone && caps.canEditDesign && undone.key === JSON.stringify([drawnNow, workloadNow]);
+  const redo = () => {
+    if (!canRedo) return;
+    putBack(undone.after, undone.offer.inView);
+    setRemoved(undone.offer);
+  };
+  // Something else was done since: what Undo took back is not offered on top of it. Moving and resizing are in onHand.
+  useEffect(() => { if (removed) setUndone(null); }, [removed]);
 
-  // The usual keys for undo. In a text field they belong to the field.
+  // The usual keys for undo and redo.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!undoOffer?.before || e.key.toLowerCase() !== "z" || !(e.metaKey || e.ctrlKey) || e.shiftKey || inTextField(e.target)) return;
+      const key = e.key.toLowerCase(), again = key === "z" && e.shiftKey || key === "y" && !e.shiftKey && !e.metaKey;
+      if (key !== "z" && !again || !(e.metaKey || e.ctrlKey) || e.altKey || notForDrawing(e.target) || !(again ? canRedo : undoOffer?.before)) return;
       e.preventDefault();
-      undoRemoval();
+      if (again) redo(); else undoRemoval();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -1050,8 +1076,14 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
     setNodes((nds) => nds.map((n) => n.id === nodeID ? { ...n, data: { ...n.data, label } } : n));
   }, [setNodes]);
 
-  const attachResources = (nodeID: string, spec: ConfigurationSpec, resourceIDs: string[]) =>
-    placing.set({ nodes, edges: replaceAttachment(nodeID, spec, resourceIDs, nodes, edges) });
+  const attachResources = (nodeID: string, spec: ConfigurationSpec, resourceIDs: string[]) => {
+    const before = { nodes, edges }, after = placing.set({ nodes, edges: replaceAttachment(nodeID, spec, resourceIDs, nodes, edges) });
+    const what = chosenWords(nodes.find((n) => n.id === nodeID)!, before, after, (id) => nodes.find((n) => n.id === id)?.data.label || "this service");
+    if (!what) return;
+    // The card went to its new place, as after a drop.
+    sayPlaced(what, after, before);
+    showParts(after.nodes.filter((n) => n.id === nodeID), after);
+  };
 
   const createResource = (nodeID: string, spec: ConfigurationSpec, label: string): string => {
     const owner = nodes.find((n) => n.id === nodeID);
@@ -1079,16 +1111,18 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
     fillIn(placing.set(next), { nodes, edges }, { ids: [id] });
   };
 
-  const arrangeCanvas = useCallback(() => {
+  const arrangeCanvas = () => {
     cancelDrag();
+    onHand(nodes);
     setNodes((nds) => arrange(nds, edges, network, outside));
     setLayoutVersion((v) => v + 1);
-  }, [cancelDrag, edges, setNodes, network, outside]);
+  };
 
   const showNetwork = (shown: boolean) => {
     cancelDrag();
     saveNetworkChoice(shown);
     setNetwork(shown);
+    setUndone(null);
     setNodes((nds) => switchView(nds, edges, shown, outside));
     setLayoutVersion((v) => v + 1);
   };
@@ -1610,6 +1644,7 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
           summary: summaryOf(layAt.get(own) ?? n, { nodes, edges }, lies, network, outside),
           boxParts: boxParts(layAt.get(own) ?? n, { nodes, edges }, authoredVisibleNodes),
           boxAround: containerRank(n.data.serviceID) === 2 ? nodes.find((v) => v.id === placeOf(own, { nodes, edges }).vpc)?.data.label : undefined,
+          nameBelow: nameBelow(layAt.get(own) ?? n, { nodes, edges }, lies) || undefined,
           dropHint: placing.hints.get(n.id),
           compact: boxesDrawn,
           availability: catalogEntries.find((e) => e.resource_type === n.data.serviceID)?.availability,
@@ -1907,7 +1942,7 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
           )}
         {/* Always in the page, so that a screen reader hears the offer. */}
         <div className="undo-offer" role="status" data-testid="undo-offer" data-shown={!!undoOffer}>
-          {undoOffer && <><span>{undoOffer.what}</span>{undoOffer.offer && <button onClick={takeOffer}>{undoOffer.offer.label}</button>}{undoOffer.before && <button onClick={undoRemoval}>Undo</button>}<button className="icon-action quiet-action" aria-label="Dismiss" onClick={() => setRemoved(null)}>×</button></>}
+          {undoOffer && <><span>{undoOffer.what}</span>{undoOffer.offer && <button onClick={takeOffer}>{undoOffer.offer.label}</button>}{undoOffer.before && <button onClick={undoRemoval} title={`Undo with ${KEY.undo}, and redo with ${KEY.redo}`}>Undo</button>}<button className="icon-action quiet-action" aria-label="Dismiss" onClick={() => setRemoved(null)}>×</button></>}
         </div>
         <div className="toolbar-context-row">
           {caps.canEditDesign ? (
