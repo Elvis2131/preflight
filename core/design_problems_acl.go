@@ -31,10 +31,17 @@ func (s search) aclStops(d *sketch, needs []crossing) found {
 		return cmp.Or(cmp.Compare(b.direction, a.direction), cmp.Compare(a.stop.Rule.Number, b.stop.Rule.Number))
 	})
 	p.Why = d.whyACLStops(inOrder)
+	if len(d.node(id).NACLRules) == 0 {
+		p.Title = fmt.Sprintf("The network ACL %q has no rules yet", d.name(id))
+		p.Why = s.Facts.Provider + " denies everything that no rule allows, so it stops " + plural(len(p.Arrows), "connection", "connections") + "."
+		if r, ok := s.Facts.Rules["acl_no_match"]; ok {
+			p.Source = &r
+		}
+	}
 	label := "Let this traffic through"
 	if !slices.ContainsFunc(needs, func(n crossing) bool { return !n.answers }) {
 		label = "Let the replies through"
-		if r, ok := s.Facts.Rules["acl_answers"]; ok {
+		if r, ok := s.Facts.Rules["acl_answers"]; ok && len(d.node(id).NACLRules) > 0 {
 			p.Source = &r
 		}
 	}
@@ -49,7 +56,8 @@ func (s search) aclStops(d *sketch, needs []crossing) found {
 // whyACLStops names the rules that stop the traffic, and what each of them lacks. What no one rule can be named for is
 // said without.
 func (d *sketch) whyACLStops(needs []crossing) string {
-	var short, requests, replies []string
+	var short, requests, replies, gaps, gapWays []string
+	some := false // of the ports of the replies, only some are stopped
 	type reason struct{ before, after string }
 	var reasons []reason
 	peers := map[reason][]string{}
@@ -57,6 +65,9 @@ func (d *sketch) whyACLStops(needs []crossing) string {
 		where := "the internet"
 		if n.peer != "" {
 			where = d.name(n.peer)
+		}
+		if n.stop.Addresses != "" {
+			where = n.stop.Addresses + " in " + where
 		}
 		where = map[string]string{"ingress": "from ", "egress": "to "}[n.direction] + where
 		r := reason{before: upperFirst(aclRuleName(n.stop.Rule)) + " ", after: map[bool]string{true: " are dropped", false: " is dropped"}[n.answers]}
@@ -70,6 +81,11 @@ func (d *sketch) whyACLStops(needs []crossing) string {
 			}
 			continue
 		case analyse.NACLLacksPorts:
+			if n.answers && n.stop.Ports != "" {
+				gaps = append(gaps, n.stop.Ports)
+				gapWays = append(gapWays, directionName(n.direction))
+				continue
+			}
 			if n.answers {
 				short = append(short, aclRuleName(n.stop.Rule)+" "+n.stop.Rule.Short(n.from, n.to))
 				continue
@@ -81,9 +97,9 @@ func (d *sketch) whyACLStops(needs []crossing) string {
 			r.before += "is only for " + n.stop.Rule.CIDR + ", so " + what
 		case analyse.NACLLacksAction:
 			r.before, r.after = r.before+"denies "+what, ""
-		}
-		if n.stop.Partly {
-			r.after += " in part"
+			if n.answers && n.stop.Ports != "" {
+				r.after, some = " on ports "+portWords(n.stop.Ports), true
+			}
 		}
 		if peers[r] == nil {
 			reasons = append(reasons, r)
@@ -98,7 +114,13 @@ func (d *sketch) whyACLStops(needs []crossing) string {
 		why = append(why, r.before+joinWith(once(peers[r]), "and")+r.after+".")
 	}
 	if len(short) > 0 {
-		why = append(why, upperFirst(joinWith(once(short), "and"))+". Replies use ports 1024 to 65535, so some of them are dropped.")
+		why = append(why, upperFirst(joinWith(once(short), "and"))+".")
+	}
+	if len(gaps) > 0 {
+		why = append(why, fmt.Sprintf("No %s rule lets replies through on ports %s.", joinWith(once(gapWays), "or"), portWords(joinWith(once(gaps), "and"))))
+	}
+	if some || len(short)+len(gaps) > 0 {
+		why = append(why, "Replies use ports 1024 to 65535, so some of them are dropped.")
 	}
 	if len(replies) > 0 {
 		why = append(why, "It doesn't let the replies through "+joinWith(once(replies), "and")+": they come back on ports 1024 to 65535, and a network ACL needs a rule for them too.")
@@ -106,9 +128,16 @@ func (d *sketch) whyACLStops(needs []crossing) string {
 	return strings.Join(why, " ")
 }
 
+// portWords writes the ranges of ports of a reason as a sentence does: "5001 to 49151".
+func portWords(ports string) string { return strings.ReplaceAll(ports, "-", " to ") }
+
 // aclRuleName is what a sentence calls a rule. The two directions are numbered apart from each other.
 func aclRuleName(r NACLRule) string {
-	return fmt.Sprintf("rule %d of the %s rules", r.Number, map[string]string{"ingress": "inbound", "egress": "outbound"}[r.Direction])
+	return fmt.Sprintf("rule %d of the %s rules", r.Number, directionName(r.Direction))
+}
+
+func directionName(direction string) string {
+	return map[string]string{"ingress": "inbound", "egress": "outbound"}[direction]
 }
 
 // extension is a rule with the ports it lacks.
@@ -205,10 +234,36 @@ func (d *sketch) extendACLRule(id string, n crossing) bool {
 	return true
 }
 
-// addedACLRules says how many rules a network ACL has got.
+// addedACLRules says how many rules a network ACL has got, and which rules that deny some of that traffic they come before:
+// those have no effect on it any more.
 func addedACLRules(before, after *sketch, id string) string {
 	had, has := before.node(id).NACLRules, after.node(id).NACLRules
 	text := "Adds " + plural(len(has)-len(had), "rule", "rules") + " to " + quote(after.name(id)) + " for these subnets and ports only."
+	var undone []NACLRule
+	for _, added := range has[len(had):] {
+		added, _ := readNACLRule(rawACLRule(added))
+		for i, r := range has[:len(had)] {
+			r, _ := readNACLRule(rawACLRule(r))
+			if !r.Allow && added.Overrules(r) {
+				r.Number = had[i].Number // the one the person knows
+				if !slices.Contains(undone, r) {
+					undone = append(undone, r)
+				}
+			}
+		}
+	}
+	slices.SortStableFunc(undone, func(a, b NACLRule) int {
+		return cmp.Or(cmp.Compare(b.Direction, a.Direction), cmp.Compare(a.Number, b.Number))
+	})
+	var names []string
+	for _, r := range undone {
+		names = append(names, aclRuleName(r))
+	}
+	if names = once(names); len(names) == 1 {
+		text += " It comes before " + names[0] + ", which denies this traffic now, so that rule no longer stops it."
+	} else if len(names) > 1 {
+		text += " They come before " + joinWith(names, "and") + ", which deny this traffic now, so those rules no longer stop it."
+	}
 	for i := range had {
 		if had[i].Number != has[i].Number {
 			return text + " The other rules get new numbers and keep their order."

@@ -36,7 +36,7 @@ func TestRuleHints_ALastPortCloseTo65535(t *testing.T) {
 			typed := aclRule("ingress", 100, c.protocol, c.from, c.to, vpc, action)
 			first := aclRule("egress", 10, "-1", 0, 0, "0.0.0.0/0", "allow")
 			s, hints := hintsFor(t, first, typed)
-			if !c.hint {
+			if !c.hint || action == "deny" { // to deny up to 65535 would stop more, which nobody asked for
 				if len(hints) > 0 {
 					t.Errorf("%s %d-%d: %+v, want nothing", c.protocol, c.from, c.to, hints)
 				}
@@ -63,6 +63,17 @@ func TestRuleHints_ALastPortCloseTo65535(t *testing.T) {
 				t.Errorf("it changes more than the rule: %+v", ch)
 			}
 		}
+	}
+}
+
+// A second rule that starts where the first one ends shows that the end was meant.
+func TestRuleHints_TheRestIsInAnotherRule(t *testing.T) {
+	first := aclRule("egress", 100, "tcp", 0, 65000, "0.0.0.0/0", "allow")
+	if _, hints := hintsFor(t, first, aclRule("egress", 110, "tcp", 65001, 65535, "0.0.0.0/0", "allow")); len(hints) > 0 {
+		t.Errorf("%+v, want nothing", hints)
+	}
+	if _, hints := hintsFor(t, first, aclRule("ingress", 110, "tcp", 65001, 65535, "0.0.0.0/0", "allow")); len(hints) != 1 {
+		t.Errorf("%+v, want the question: the other rule is for the other direction", hints)
 	}
 }
 

@@ -3,7 +3,6 @@ package core
 import (
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 
 	"preflight/core/internal/analyse"
@@ -156,34 +155,37 @@ func (t trafficCheck) throughACLs(from, to string, ports []int) []crossing {
 	return needs
 }
 
-// aclRule is the rule a subnet's network ACL is missing for these ports. With all of them refused counts only when the
-// port is not known: then a rule for some port may be the right one.
+// aclRule is the rule a subnet's network ACL is missing for these ports, or for the answers. With all, only all of the ports
+// refused counts, because the port is not known: then a rule for some port may be the right one.
 func (t trafficCheck) aclRule(subnet, direction, cidr string, ports []int, low, high int, answers, all bool) (crossing, bool) {
 	acl, ok := ResolveSubnetNACL(t.ir.Nodes, t.ir.Edges, subnet)
-	if !ok || t.d.part(acl.Profile.NACLID) != PartNetworkACL {
+	if own := t.d.joined(subnet, EdgeTypeDependsOn, PartNetworkACL); !ok && len(own) == 1 && len(t.d.node(own[0]).NACLRules) == 0 {
+		acl.Profile.NACLID = own[0] // nobody has written rules for it yet, and as it is drawn it denies everything
+	} else if !ok || t.d.part(acl.Profile.NACLID) != PartNetworkACL {
 		return crossing{}, false
 	}
-	refused, before := 0, 0
+	n := crossing{at: acl.Profile.NACLID, direction: direction, protocol: t.protocol, from: low, to: high, cidr: cidr, answers: answers, arrow: t.arrow}
+	if answers {
+		stop, missing := analyse.WhatStopsReplies(acl.Profile, direction, cidr, t.protocol, low, high)
+		n.stop, n.before = stop, stop.Before
+		return n, missing
+	}
+	refused := 0
 	for _, port := range ports {
-		decision := EvaluateNACLDirectional(acl.Profile, direction, cidr, t.protocol, port)
-		if decision.Allowed {
+		stop, missing := analyse.WhatStopsRequest(acl.Profile, direction, cidr, t.protocol, port)
+		if !missing {
 			continue
 		}
-		refused++
-		if n, err := strconv.Atoi(decision.MatchedRuleNumber); err == nil && (before == 0 || n < before) {
-			before = n
+		if stop.Before > 0 && (n.before == 0 || stop.Before < n.before) {
+			n.before = stop.Before
+		}
+		if refused++; refused == 1 {
+			n.stop = stop
+		} else if stop != n.stop { // no one rule stops all of them
+			n.stop = analyse.NACLStop{}
 		}
 	}
-	if refused == 0 || (all && refused < len(ports)) {
-		return crossing{}, false
-	}
-	n := crossing{at: acl.Profile.NACLID, direction: direction, protocol: t.protocol, from: low, to: high, cidr: cidr, before: before, answers: answers, arrow: t.arrow}
-	if answers {
-		n.stop = analyse.WhatStopsReplies(acl.Profile, direction, cidr, t.protocol, low, high)
-	} else {
-		n.stop = analyse.WhatStopsRequest(acl.Profile, direction, cidr, t.protocol, ports)
-	}
-	return n, true
+	return n, refused > 0 && (!all || refused == len(ports))
 }
 
 // throughGroup lists what the security groups of one end are missing for the other end, which uses these subnets.

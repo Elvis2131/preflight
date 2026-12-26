@@ -67,7 +67,7 @@ type EndpointWrong struct {
 var NetworkRules = []string{"network_size", "network_refused", "network_boundary", "networks_overlap", "networks_overlap_hub",
 	"subnet_network", "subnet_size", "subnet_outside", "subnet_overlap", "subnet_boundary", "subnet_zone", "zone_region",
 	"gateway_place", "no_way_out", "route_target",
-	"acl_number", "acl_default", "acl_answers", "acl_address", "acl_order", "group_needed", "group_in", "group_out", "group_out_none"}
+	"acl_number", "acl_default", "acl_answers", "acl_address", "acl_order", "acl_no_match", "acl_number_used", "group_needed", "group_in", "group_out", "group_out_none"}
 
 // repair is one way to put a problem right. It is tried before it is offered.
 type repair struct {

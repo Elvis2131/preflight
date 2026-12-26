@@ -27,6 +27,10 @@ func TestWhatStopsReplies(t *testing.T) {
 		"the ports of known services":    {[]NACLRule{rule(100, "tcp", 0, 1024, all, true)}, 0, NACLLacksNothing, false, ""},
 		"a few ports in between":         {[]NACLRule{rule(100, "tcp", 9000, 9100, all, true)}, 0, NACLLacksNothing, false, ""},
 		"no rule":                        {nil, 0, NACLLacksNothing, false, ""},
+		"a deny for everything in front": {[]NACLRule{rule(100, "-1", 0, 0, all, false), rule(110, "tcp", 0, 65535, all, true)}, 100, NACLLacksAction, false, ""},
+		"the same, and too few ports":    {[]NACLRule{rule(100, "-1", 0, 0, all, false), rule(110, "tcp", 1024, 5000, all, true)}, 100, NACLLacksAction, false, ""},
+		"most of the ports denied":       {[]NACLRule{rule(90, "tcp", 32768, 60999, all, false), rule(100, "-1", 0, 0, all, true)}, 90, NACLLacksAction, false, ""},
+		"a few denied and a few missing": {[]NACLRule{rule(50, "tcp", 65400, 65535, vpc, false), rule(100, "tcp", 0, 65353, vpc, true)}, 100, NACLLacksPorts, true, "stops at port 65353"},
 		"a deny in front of it":          {[]NACLRule{rule(50, "tcp", 65000, 65535, all, false), rule(100, "tcp", 0, 64999, vpc, true)}, 50, NACLLacksAction, false, ""},
 		"a deny for the rest behind it":  {[]NACLRule{rule(100, "tcp", 0, 64999, vpc, true), rule(200, "tcp", 65000, 65535, vpc, false)}, 200, NACLLacksAction, false, ""},
 		"a deny inside the rest":         {[]NACLRule{rule(100, "tcp", 0, 64999, vpc, true), rule(200, "-1", 0, 0, server, false)}, 200, NACLLacksAction, false, ""},
@@ -43,8 +47,8 @@ func TestWhatStopsReplies(t *testing.T) {
 		"two things at once":             {[]NACLRule{rule(100, "udp", 0, 65535, other, true)}, 0, NACLLacksNothing, false, ""},
 		"two rules, each for another":    {[]NACLRule{rule(100, "tcp", 0, 65535, other, true), rule(110, "udp", 0, 65535, vpc, true)}, 0, NACLLacksNothing, false, ""},
 	} {
-		got := WhatStopsReplies(NACLProfile{NACLID: "acl", Rules: c.rules}, "ingress", server, "tcp", 1024, 65535)
-		if got.Lacks != c.lacks || got.Rule.Number != c.number || got.Extends != c.extends {
+		got, stopped := WhatStopsReplies(NACLProfile{NACLID: "acl", Rules: c.rules}, "ingress", server, "tcp", 1024, 65535)
+		if !stopped || got.Lacks != c.lacks || got.Rule.Number != c.number || got.Extends != c.extends {
 			t.Errorf("%s: %+v, want rule %d, which lacks %q, extends: %v", name, got, c.number, c.lacks, c.extends)
 		}
 		if c.lacks == NACLLacksPorts && got.Rule.Short(1024, 65535) != c.short {

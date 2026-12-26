@@ -31,6 +31,8 @@ type structCtx struct {
 	writing core.CanvasNode
 	// needs lists what the resource being written lacks because the drawing does not say it, or says it twice.
 	needs []Unsupported
+	// severalVPCs names, by node ID, the VPCs of a part that can be in only one and is drawn in more.
+	severalVPCs map[string]string
 	// derived holds, by node ID, the arguments whose value was worked out from the drawing and reads like a statement.
 	derived map[string]map[string]string
 	// companions are the addresses of the resources written beside the nodes (companionFor), and taken every address in use.

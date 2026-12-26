@@ -27,6 +27,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -207,6 +208,12 @@ func GateLocalDesign(doc core.CanvasDocument) ([]CheckProblem, generate.Bundle, 
 	bundle, err := generate.Generate(doc, registry)
 	if err != nil {
 		return []CheckProblem{{Text: "the design cannot be turned into infrastructure: " + strings.TrimPrefix(err.Error(), "generate: ")}}, generate.Bundle{}, nil
+	}
+	for _, id := range slices.Sorted(maps.Keys(bundle.SeveralVPCs)) {
+		out = append(out, CheckProblem{NodeID: id, Text: "It is used in more than one VPC: " + bundle.SeveralVPCs[id] + ". It can belong to only one. Draw another one like it for the other VPC, and choose that one for everything there"})
+	}
+	if len(out) > 0 {
+		return out, generate.Bundle{}, nil
 	}
 	if len(bundle.Addresses) == 0 {
 		return []CheckProblem{{Text: "Preflight cannot build any of these services locally yet. Add one that it can, for example an SQS queue or a DynamoDB table"}}, generate.Bundle{}, nil

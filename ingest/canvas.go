@@ -108,6 +108,7 @@ func buildCanvasNodesAndEdges(doc core.CanvasDocument, registry providers.Regist
 
 	edges = append(edges, canvasRouteEdges(doc, nodeExists, prov)...)
 	stampCanvasServiceEndpoints(nodes, edges, doc, registry)
+	stampCanvasNACLsWithoutRules(nodes, doc)
 
 	return nodes, edges
 }
@@ -328,7 +329,7 @@ func resolveCanvasCapabilityLevel(raw map[string]any, registry providers.Registr
 // normalizeNACLRule produces for Terraform (direction, number, protocol, from_port,
 // to_port, cidr, allow bool) — core.NACLProfileForSubnet reads it back identically from
 // either producer. No rule at all leaves the key unset: "not authored" is never an
-// implied allow-all or deny-all (I4).
+// implied allow-all or deny-all (I4); stampCanvasNACLsWithoutRules records that.
 func withCanvasNACLRules(raw map[string]any, rules []core.CanvasNACLRule) map[string]any {
 	if len(rules) == 0 {
 		return raw

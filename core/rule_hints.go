@@ -61,7 +61,7 @@ func (f NetworkFacts) RuleHints(doc CanvasDocument) []RuleHint {
 				set(&acl.NACLRules[i])
 				return &DesignFix{Label: "Use " + value, Says: "In " + quote(after.name(id)) + ", " + name + " " + does + ".", Change: changeTo(doc, after.CanvasDocument)}
 			}
-			if stopsJustBeforeTheLastPort(r) {
+			if stopsJustBeforeTheLastPort(r) && !hasTheRest(drawn.node(id).NACLRules, r) {
 				hint(FieldToPort, strconv.Itoa(r.ToPort), fmt.Sprintf("Did you mean %d?", lastPort), "acl_answers",
 					use(strconv.Itoa(lastPort), fmt.Sprintf("goes to port %d instead of %d", lastPort, r.ToPort), func(r *CanvasNACLRule) { r.ToPort = lastPort }))
 			}
@@ -78,11 +78,18 @@ func (f NetworkFacts) RuleHints(doc CanvasDocument) []RuleHint {
 	return hints
 }
 
-// stopsJustBeforeTheLastPort: a rule from the very first port, or from the first one replies use, is for all that follow. A
-// range that starts anywhere else ends where somebody wants it to.
+// hasTheRest: another rule in the same direction starts where this one ends, so somebody split the ports on purpose.
+func hasTheRest(rules []CanvasNACLRule, r CanvasNACLRule) bool {
+	return slices.ContainsFunc(rules, func(o CanvasNACLRule) bool {
+		return o.Direction == r.Direction && o.FromPort == r.ToPort+1
+	})
+}
+
+// stopsJustBeforeTheLastPort: an allow rule from the very first port, or from the first one replies use, is for all that follow. A
+// range that starts anywhere else ends where somebody wants it to, and so does one that denies.
 func stopsJustBeforeTheLastPort(r CanvasNACLRule) bool {
 	protocol, _ := readProtocol(r.Protocol)
-	return (protocol == "tcp" || protocol == "udp") && (r.FromPort == 0 || r.FromPort == firstForReply) && r.ToPort >= closeToLast && r.ToPort < lastPort
+	return r.Action == "allow" && (protocol == "tcp" || protocol == "udp") && (r.FromPort == 0 || r.FromPort == firstForReply) && r.ToPort >= closeToLast && r.ToPort < lastPort
 }
 
 var countWords = []string{"none", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"}

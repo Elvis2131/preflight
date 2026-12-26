@@ -58,6 +58,8 @@ type Bundle struct {
 	Incomplete []Unsupported
 	// Addresses maps canvas node ID -> generated resource address.
 	Addresses map[string]string
+	// SeveralVPCs names, by node ID, the VPCs of a part that can belong to only one and is used in more.
+	SeveralVPCs map[string]string
 }
 
 // requiredInput is an argument the provider requires but the design does not state
@@ -181,7 +183,8 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 	edges := append([]core.CanvasEdge(nil), doc.Edges...)
 	sort.Slice(edges, func(i, j int) bool { return edges[i].ID < edges[j].ID })
 	main, vars := hclwrite.NewEmptyFile(), hclwrite.NewEmptyFile()
-	sc := &structCtx{registry: registry, addrs: b.Addresses, nodes: byID, edges: edges, main: main.Body(), vars: vars.Body(), declared: map[string]string{}, derived: map[string]map[string]string{}}
+	sc := &structCtx{registry: registry, addrs: b.Addresses, nodes: byID, edges: edges, main: main.Body(), vars: vars.Body(), declared: map[string]string{}, derived: map[string]map[string]string{}, severalVPCs: map[string]string{}}
+	b.SeveralVPCs = sc.severalVPCs
 	for _, n := range nodes {
 		p, reason := planNode(n, registry, byID)
 		if leaveOut := emitters[n.ServiceID].leaveOut; reason == "" && leaveOut != nil {

@@ -78,12 +78,60 @@ func (s search) unreadableACLRules(d *sketch, id string) []found {
 		}
 		kept = append(kept, fixed)
 	}
+	kept = u.numbersUsedTwice(kept)
 	return s.unreadableProblem(d, id, "network ACL", u, func(n *CanvasNode) { n.NACLRules = slices.Clone(kept) }, func(n *CanvasNode) (added []string) {
 		for _, r := range n.NACLRules[min(len(kept), len(n.NACLRules)):] {
 			added = append(added, ruleWords(r.Direction, r.Protocol, r.FromPort, r.ToPort, r.CIDRBlock))
 		}
 		return added
 	})
+}
+
+// numbersUsedTwice gives rules that share a number one of their own. They are read in the order they stand in, so that is the
+// order they keep.
+func (u *badRules) numbersUsedTwice(rules []CanvasNACLRule) []CanvasNACLRule {
+	out := slices.Clone(rules)
+	for _, direction := range []string{"ingress", "egress"} {
+		var places []int
+		for i, r := range rules {
+			if r.Direction == direction {
+				places = append(places, i)
+			}
+		}
+		slices.SortStableFunc(places, func(a, b int) int { return cmp.Compare(rules[a].Number, rules[b].Number) })
+		same, last := []string{}, 0
+		for k, i := range places {
+			number := rules[i].Number
+			if k > 0 && number == rules[places[k-1]].Number {
+				same = append(same, fmt.Sprintf("two %s rules have the number %d", directionName(direction), number))
+				if before := rules[places[k-1]]; before.Action != rules[i].Action {
+					u.byHand = true // which of the two comes first is for a person to say
+				}
+			}
+			out[i].Number = max(number, last+1)
+			last = out[i].Number
+		}
+		if len(same) == 0 {
+			continue
+		}
+		if last > NACLRuleNumberMax {
+			for k, i := range places {
+				out[i].Number = (k + 1) * (NACLRuleNumberMax / (len(places) + 1))
+			}
+		}
+		u.wrong = append(u.wrong, once(same)...)
+		for _, i := range places {
+			if out[i].Number != rules[i].Number {
+				u.said = append(u.said, fmt.Sprintf("Rule %d (%s) gets the number %d.", rules[i].Number, aclRuleDoes(rules[i]), out[i].Number))
+			}
+		}
+	}
+	return out
+}
+
+// aclRuleDoes is what a rule does in a few words: "deny TCP 1024-65535 out to 0.0.0.0/0".
+func aclRuleDoes(r CanvasNACLRule) string {
+	return r.Action + " " + ruleWords(r.Direction, r.Protocol, r.FromPort, r.ToPort, r.CIDRBlock)
 }
 
 func (s search) unreadableGroupRules(d *sketch, id string) []found {
@@ -136,6 +184,9 @@ func (s search) unreadableProblem(d *sketch, id, kind string, u badRules, clean 
 	}
 	p := s.problem(ProblemMustFix, "rule_unreadable", id, "", id)
 	if r, ok := s.Facts.Rules["acl_number"]; ok && slices.ContainsFunc(u.wrong, func(w string) bool { return strings.HasPrefix(w, "the number") }) {
+		p.Source = &r
+	}
+	if r, ok := s.Facts.Rules["acl_number_used"]; ok && slices.ContainsFunc(u.wrong, func(w string) bool { return strings.HasPrefix(w, "two ") }) {
 		p.Source = &r
 	}
 	p.Title = fmt.Sprintf("The %s %q has a rule %s would not take", kind, d.name(id), s.Facts.Provider)

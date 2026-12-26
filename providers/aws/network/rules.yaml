@@ -81,6 +81,14 @@ rules:
     url: https://docs.aws.amazon.com/vpc/latest/userguide/nacl-rules.html
     quote: As soon as a rule matches traffic, it's applied regardless of any higher-numbered rule that might contradict it.
     checked: 2026-12-26
+  acl_no_match:
+    url: https://docs.aws.amazon.com/vpc/latest/userguide/custom-network-acl.html
+    quote: These rules ensure that if a packet doesn't match any of the other rules, it's denied.
+    checked: 2026-12-26
+  acl_number_used:
+    url: https://docs.aws.amazon.com/vpc/latest/userguide/create-network-acl.html
+    quote: Enter a rule number that is not already in use
+    checked: 2026-12-26
   group_needed:
     url: https://docs.aws.amazon.com/vpc/latest/userguide/vpc-security-groups.html
     quote: A security group controls the traffic that is allowed to reach and leave the resources that it is associated with.
