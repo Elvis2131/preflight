@@ -283,7 +283,7 @@ func TestLive_ExportsPassTheirOwnStepsUnderBothTools(t *testing.T) {
 	}
 	cache := filepath.Join(os.TempDir(), "preflight-export-plugin-cache")
 	_ = os.MkdirAll(cache, 0o755)
-	for _, b := range buildAll(t) {
+	for _, b := range append(buildAll(t), buildOpen(t)...) {
 		dir := t.TempDir()
 		for name, data := range b.repo.Files {
 			p := filepath.Join(dir, filepath.FromSlash(name))

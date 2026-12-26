@@ -26,6 +26,8 @@ type structCtx struct {
 
 	declared map[string]string // variable name -> what it was declared for
 	err      error             // first variable declared twice
+	// writing is the part whose resource is being written.
+	writing core.CanvasNode
 	// needs lists what the resource being written lacks because the drawing does not say it, or says it twice.
 	needs []Unsupported
 	// derived holds, by node ID, the arguments whose value was worked out from the drawing and reads like a statement.
@@ -79,7 +81,7 @@ func (c *structCtx) refList(res *hclwrite.Body, owner, arg string, targets []str
 func (c *structCtx) input(res *hclwrite.Body, owner, arg, typ string) *hclwrite.Body {
 	v := varName(owner, arg)
 	res.SetAttributeTraversal(arg, varRef(v))
-	return c.declare(v, typ, fmt.Sprintf("%s: %s (not stated by the design — supplied at deploy time)", owner, arg))
+	return c.declare(v, typ, fmt.Sprintf("%s: %s"+notStated, owner, arg))
 }
 
 // varName qualifies a variable by its owner's full address, type included: resource
@@ -89,7 +91,7 @@ func varName(owner, arg string) string {
 	return strings.ReplaceAll(owner, ".", "_") + "_" + arg
 }
 
-// declare appends a variable, recording the first name declared twice: Terraform
+// declare appends a variable with its sentence (describe), recording the first name declared twice: Terraform
 // rejects the duplicate, so Generate fails rather than write a bundle that cannot
 // validate.
 func (c *structCtx) declare(name, typ, description string) *hclwrite.Body {
@@ -97,7 +99,7 @@ func (c *structCtx) declare(name, typ, description string) *hclwrite.Body {
 		c.err = fmt.Errorf("generate: variable %q would be declared twice (%q and %q)", name, prev, description)
 	}
 	c.declared[name] = description
-	return appendVariable(c.vars, name, typ, description)
+	return appendVariable(c.vars, name, typ, c.describe(name, description))
 }
 
 // sole returns the one target of n's outgoing edge of type t whose service is in

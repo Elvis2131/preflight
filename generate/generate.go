@@ -219,7 +219,7 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 	// main.tf — one resource per generated node, preceded by its node-ID comment.
 	services := map[string]bool{}
 	for i, p := range plan {
-		services[p.node.ServiceID] = true
+		services[p.node.ServiceID], sc.writing = true, p.node
 		if i > 0 {
 			main.Body().AppendNewline()
 		}
@@ -247,7 +247,7 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 				}
 				v := varName(p.addr, blk+"_"+in.Arg)
 				nb.SetAttributeTraversal(in.Arg, varRef(v))
-				sc.declare(v, in.Type, fmt.Sprintf("%s: %s.%s (not stated by the design — supplied at deploy time)", p.addr, blk, in.Arg))
+				sc.declare(v, in.Type, fmt.Sprintf("%s: %s.%s"+notStated, p.addr, blk, in.Arg))
 			}
 		}
 		emitArguments(res, p.args)
@@ -319,7 +319,8 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 		"schema": cty.StringVal(ingest.BundleSchema), "nodes": nodesVal, "edges": edgesVal,
 	}))
 
-	sc.declare("region", "string", "AWS region to deploy into.")
+	sc.writing = core.CanvasNode{}
+	sc.declare("region", "string", "The AWS region to deploy to, such as us-east-1.")
 	if sc.err != nil {
 		return Bundle{}, sc.err
 	}
