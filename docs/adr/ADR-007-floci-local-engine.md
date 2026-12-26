@@ -319,3 +319,27 @@ cost a person the whole local environment, for a reason that is not in their des
    step does not block. When a type works, its answer is recorded in `coverage.json` and its entry goes away.
 
 **Revisit trigger:** the list is empty, or a new Floci is pinned.
+
+## Amendment 2026-12-26: a local build does not repeat what it already has
+
+**Status:** Accepted. Extends §4. Every change is still a full rebuild from empty.
+
+**Why:** `tofu init` in a fresh folder fetched and unpacked the AWS provider (650 MB) for every build, and once more when the design
+needs stand-ins. That was 10 to 35 s of each build on a laptop, and none of it was about the design.
+
+**Decision:**
+
+1. The provider comes from a plugin folder that Preflight keeps in the user's cache directory (`validate/plugincache`). The lock file
+   of an earlier successful init goes into the new folder first, so OpenTofu checks the package against its known checksum. The
+   setting that skips that check is not used. The export check does the same, for each of its two tools.
+2. The cache may only cost time. An init that fails with it is done once more without it, and a cache that was the reason is emptied.
+3. The child's environment is still built from scratch. `TF_PLUGIN_CACHE_DIR` is set by Preflight, for `init` only, never inherited.
+4. The images of linked apps are built while the infrastructure is being created. That starts only after the guard has passed, and is
+   shown in its place in the steps, after the resources.
+5. A rebuild is ready when the new environment has taken over. The old one is removed after that, not before.
+6. The first build starts at once. Only a change to a running environment waits until the person pauses.
+
+**Consequence:** a newer provider that the constraint also allows is picked up when OpenTofu or the constraint changes, or when the
+folder is deleted.
+
+**Revisit trigger:** a local result that differs from the export's because of the version of the provider.
