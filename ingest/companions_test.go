@@ -188,3 +188,35 @@ locals {
 		}
 	}
 }
+
+// Who may call a function is read by nothing. Only the permission that a load balancer needs for its own target says no more
+// than the target does.
+func TestIngest_APermissionToCallAFunctionIsNotChecked(t *testing.T) {
+	const rest = `
+resource "aws_lambda_function" "admin" {
+  function_name = "admin"
+}
+resource "aws_lb_target_group" "admin" {
+  target_type = "lambda"
+}
+resource "aws_lambda_permission" "it" {
+  function_name = aws_lambda_function.admin.function_name
+`
+	for _, c := range []struct {
+		name, says string
+		checked    bool
+	}{
+		{"everybody", `principal = "*"`, false},
+		{"another service", `principal = "events.amazonaws.com"`, false},
+		{"every load balancer", `principal = "elasticloadbalancing.amazonaws.com"`, false},
+		{"a target group of another bundle", "principal = \"elasticloadbalancing.amazonaws.com\"\nsource_arn = \"arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/x/1\"", false},
+		{"everybody, by way of a target group", "principal = \"*\"\nsource_arn = aws_lb_target_group.admin.arn", false},
+		{"its own target group", "principal = \"elasticloadbalancing.amazonaws.com\"\nsource_arn = aws_lb_target_group.admin.arn", true},
+	} {
+		res := readCode(t, map[string]string{"main.tf": webCode + rest + c.says + "\n}\n"})
+		got := res.NotChecked()
+		if c.checked && len(got) != 0 || !c.checked && !slices.Equal(got, []core.ResourceNotChecked{{Kind: "aws_lambda_permission", Name: "it"}}) {
+			t.Errorf("%s: not checked: %+v", c.name, got)
+		}
+	}
+}

@@ -28,6 +28,8 @@ type OutOfVocabularyResource struct {
 	ResourceName string
 	SourceFile   string
 	SourceLine   int
+	// OnlyForATarget is set for a permission that lets a load balancer call a function it has as a target, and nobody else.
+	OnlyForATarget bool
 }
 
 // EdgeOnlyResource records a resource that was mapped, but produces an edge or a stated connection rather
@@ -175,7 +177,7 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 		if !ok {
 			oov = append(oov, OutOfVocabularyResource{
 				ResourceType: r.Type, ResourceName: r.Name,
-				SourceFile: r.SourceFile, SourceLine: r.SourceLine,
+				SourceFile: r.SourceFile, SourceLine: r.SourceLine, OnlyForATarget: onlyForATarget(r, byKey),
 			})
 			continue
 		}

@@ -3,14 +3,23 @@ package ingest
 import "preflight/core"
 
 // readForAnother are resource types with no mapping of their own because ingest reads them for what they say about
-// another resource, or that only let one through that is read from another: the targets of a load balancer, who may call a function, the size of a cluster, the role of an instance, what joins a VPC to
+// another resource: the targets of a load balancer, the size of a cluster, the role of an instance, what joins a VPC to
 // another network.
 var readForAnother = map[string]bool{
 	"aws_lb_target_group": true, "aws_lb_target_group_attachment": true, "aws_lb_listener": true, "aws_lb_listener_rule": true,
 	"aws_eks_node_group": true, "aws_eks_fargate_profile": true,
 	"aws_rds_cluster_instance": true, "aws_iam_instance_profile": true,
-	"aws_lambda_alias": true, "aws_kinesis_stream_consumer": true, "aws_lambda_permission": true,
+	"aws_lambda_alias": true, "aws_kinesis_stream_consumer": true,
 	"aws_vpn_gateway_route_propagation": true,
+}
+
+// onlyForATarget reports whether r lets a load balancer call a function through one target group of this bundle. The connection
+// is read from the target group. Who else may call a function is read by nothing, so every other permission is not checked.
+func onlyForATarget(r ParsedResource, byKey map[string]ParsedResource) bool {
+	source, ok := soleReference(r, "source_arn")
+	_, read := byKey[source.Key()]
+	return r.Type == "aws_lambda_permission" && r.Attributes["principal"] == "elasticloadbalancing.amazonaws.com" &&
+		ok && read && source.ResourceType == "aws_lb_target_group"
 }
 
 // NotChecked lists every resource and module call of the bundle that no check reads. They have to be said: a design is
@@ -18,7 +27,7 @@ var readForAnother = map[string]bool{
 func (r Result) NotChecked() []core.ResourceNotChecked {
 	var out []core.ResourceNotChecked
 	for _, o := range r.OutOfVocabulary {
-		if _, joinsVPCs := vpcLinkResources[o.ResourceType]; joinsVPCs || readForAnother[o.ResourceType] {
+		if _, joinsVPCs := vpcLinkResources[o.ResourceType]; joinsVPCs || readForAnother[o.ResourceType] || o.OnlyForATarget {
 			continue
 		}
 		out = append(out, core.ResourceNotChecked{Kind: o.ResourceType, Name: o.ResourceName})
