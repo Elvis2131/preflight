@@ -363,7 +363,7 @@ func (s *Store) SubmitLocal(ctx context.Context, sessionID string, in LocalSubmi
 		if e.Error == "" {
 			e.Error = "the runner did not accept the design"
 		}
-		return newAPIError(http.StatusUnprocessableEntity, "invalid_local_design", "%s", e.Error)
+		return newAPIError(http.StatusUnprocessableEntity, "local_build_refused", "%s", e.Error)
 	}
 	ls.mu.Lock()
 	ls.doc, ls.bundle = in.Canvas, bundle

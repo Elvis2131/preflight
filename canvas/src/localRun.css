@@ -1,0 +1,52 @@
+/* The local environment, in the place beside the drawing (LocalRunPanel.tsx) */
+.local-run-panel { width: 380px; flex: 0 0 380px; box-sizing: border-box; overflow-y: auto; padding: 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); font-size: 12px; line-height: 1.5; }
+.local-run-panel[hidden] { display: none; }
+.local-run-panel > header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.local-run-panel :is(h2, p) { margin: 0; overflow-wrap: anywhere; }
+.local-run-panel h2 { font-size: 16px; font-weight: 500; letter-spacing: -.025em; }
+.local-run-panel > * + p, .local-needs section > * + * { margin-top: 8px; }
+.local-run-panel > .button-row { margin-top: 14px; }
+.local-run-panel > .button-row + p { margin-top: 12px; }
+.local-run-status { font-size: 15px; font-weight: 600; line-height: 1.35; }
+.local-run-note { color: var(--ink-secondary); }
+.local-run-panel > .local-run-error { padding: 9px 10px; border-left: 3px solid var(--danger-ink); border-radius: 0 7px 7px 0; background: var(--danger-soft); }
+.local-needs { display: grid; gap: 14px; }
+.local-run-fold { margin-top: 12px; }
+/* What can be done with it once it runs */
+.live-journeys { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.local-run-panel > [data-testid="local-faults"] { margin-top: 14px; }
+.local-run-panel > [data-testid="local-loads"] { margin-top: 8px; }
+
+.local-run-steps { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+details > .local-run-steps { margin-top: 0; }
+.local-run-steps :is(ol, ul) { margin: 0; padding: 0; list-style: none; }
+.local-run-steps > details { margin-top: 10px; }
+.local-step-line { display: flex; align-items: center; gap: 8px; min-height: 26px; }
+.local-step-label { flex: 1; min-width: 0; }
+.local-step-mark { display: inline-grid; place-items: center; flex: none; width: 14px; }
+.local-step-time { flex: none; color: var(--muted); font-size: 11px; }
+.local-step:is([data-status="waiting"], [data-status="skipped"]) :is(.local-step-label, .local-step-mark) { color: var(--muted); }
+.local-step[data-status="done"] .local-step-mark { color: var(--success-ink); }
+.local-step[data-status="failed"] .local-step-mark { color: var(--danger-ink); }
+.local-step[data-status="running"] .local-step-mark { color: var(--accent); }
+.local-step:is([data-status="running"], [data-status="failed"]) .local-step-label { font-weight: 600; }
+.local-run-steps h3 { margin: 10px 0 2px; font-size: 11px; font-weight: 600; }
+.local-step-log { color: var(--ink-secondary); font-size: 11px; overflow-wrap: anywhere; }
+.local-step-log li + li { margin-top: 3px; }
+.local-step-log li[data-kind="error"] { color: var(--danger-ink); }
+.local-step-log li[data-kind="log"] { font-family: ui-monospace, monospace; }
+
+.local-run-steps .local-failures { padding: 2px 0 10px 22px; }
+.local-failure { display: grid; gap: 3px; overflow-wrap: anywhere; }
+.local-failure + .local-failure { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.local-failure > strong { font-weight: 600; }
+.local-failure > p:not(:first-child) { color: var(--ink-secondary); }
+.local-failure > .button-row { margin-top: 6px; }
+:is(.local-run-panel, .part-problems) pre { max-height: 220px; margin: 0; padding: 9px 10px; overflow: auto; border-radius: 8px; background: var(--surface-soft); white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.5 ui-monospace, monospace; }
+.local-failure-ai { border-left: 3px solid var(--purple-ink); padding-left: 8px; margin: 6px 0; }
+
+@media (max-width: 1200px) { .local-run-panel { width: 340px; flex-basis: 340px; } }
+@media (max-width: 760px) { .local-run-panel { position: absolute; right: 12px; top: 12px; bottom: 12px; z-index: 20; max-width: calc(100% - 24px); box-shadow: -5px 0 25px #30374812; } }
+
+/* Between the buttons of the toolbar, so that it lies on none of them. */
+.local-toast { position: fixed; top: 78px; left: 50%; transform: translateX(-50%); z-index: 40; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 8px 8px 14px; display: flex; align-items: center; gap: 10px; font-size: 12px; }

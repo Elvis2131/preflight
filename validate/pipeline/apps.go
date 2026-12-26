@@ -95,7 +95,7 @@ func (a *AppsStage) Run(ctx context.Context, env locallab.StageEnv, emit func(lo
 		}
 	}
 	if len(specs) == 0 {
-		emit(locallab.Event{Phase: locallab.PhaseAppBuilding, Step: locallab.StepBuild, StepStatus: locallab.StepSkipped, Message: "No app is linked to a box, so there is nothing to build"})
+		emit(locallab.Event{Phase: locallab.PhaseAppBuilding, Step: locallab.StepBuild, StepStatus: locallab.StepSkipped, Message: "No app is linked to a service, so there is nothing to build"})
 		emit(locallab.Event{Phase: locallab.PhaseAppBuilding, Step: locallab.StepConnect, StepStatus: locallab.StepSkipped, Message: "No app to connect"})
 		a.live(env, "", "", map[string]string{})
 		return nil, nil

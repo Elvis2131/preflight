@@ -1159,15 +1159,21 @@ export interface AIExplanation {
   applied: false;
 }
 
+// What helps next, by the server: build again, change the service, or change the Floci server in Settings.
+export type NextStep = "retry" | "design" | "settings";
+export interface HelpLink { label: string; url: string }
+
 export interface StepFailure {
   nodeId?: string;
   address?: string;
   code: string;
   explanation?: string;
   fix?: string;
+  next?: NextStep;
+  link?: HelpLink;
   ai?: AIExplanation;
   aiPending?: boolean;
-  raw: string;
+  raw: string; // the tool's own text, or empty
   logTail?: string[];
 }
 
@@ -1198,18 +1204,29 @@ export interface Timeline {
   nodes: Record<string, NodeRunState>;
   notices: string[];
   hasEnvironment: boolean;
+  notBuilt?: string[]; // services of the design that are not part of the local environment
 }
 
 export interface LocalView { runnerAvailable: boolean; active: boolean; timeline: Timeline }
 
+// One thing a local build needs from this computer and does not find.
+export interface LocalNeed { code: string; what: string; todo: string; next: "retry" | "settings"; link?: HelpLink; details?: string }
+
+// A build that was not started, because this computer lacks something. The design was not looked at.
+export class NotReadyError extends APIError {
+  needs: LocalNeed[];
+  constructor(status: number, code: string, message: string, needs: LocalNeed[]) {
+    super(status, code, message);
+    this.needs = needs;
+  }
+}
+
 async function localError(res: Response): Promise<Error> {
   const text = await res.text();
-  let message = `${res.status} ${res.statusText}`;
-  try {
-    const parsed = JSON.parse(text) as { message?: string };
-    if (parsed.message) message = parsed.message;
-  } catch { /* keep the status line */ }
-  return new Error(message);
+  let said: { error_code?: string; message?: string; needs?: LocalNeed[] } = {};
+  try { said = JSON.parse(text) as typeof said; } catch { /* keep the status line */ }
+  const message = said.message ?? `${res.status} ${res.statusText}`, code = said.error_code ?? "";
+  return said.needs ? new NotReadyError(res.status, code, message, said.needs) : new APIError(res.status, code, message);
 }
 
 export async function submitLocalDesign(sessionID: string, canvas: CanvasDocument, region?: string, baseURL: string = ASSESSD_BASE_URL): Promise<void> {
@@ -1217,6 +1234,13 @@ export async function submitLocalDesign(sessionID: string, canvas: CanvasDocumen
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ canvas, ...(region ? { region } : {}) }),
   });
   if (!res.ok) throw await localError(res);
+}
+
+// checkLocalNeeds asks what this computer lacks for a build of the design. It starts nothing.
+export async function checkLocalNeeds(sessionID: string, canvas: CanvasDocument, baseURL: string = ASSESSD_BASE_URL): Promise<LocalNeed[]> {
+  const res = await request(`${baseURL}/sessions/${sessionID}/local/check`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ canvas }) });
+  if (!res.ok) throw await localError(res);
+  return ((await res.json()) as { needs: LocalNeed[] }).needs;
 }
 
 async function postLocal(path: string, sessionID: string, baseURL: string): Promise<void> {

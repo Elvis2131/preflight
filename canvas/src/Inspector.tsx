@@ -494,12 +494,14 @@ export function Inspector({
   canEdit = true,
   capacity,
   endpoints,
+  lead,
 }: ConfigurationEditorProps & {
   // Drawing a connection without a mouse: the services it could go to.
   onConnectTo?: (targetID: string) => void;
   connectable?: { id: string; label: string }[];
   capacity?: React.ReactNode; // what this service can handle, from the workload
   endpoints?: EndpointActions;
+  lead?: React.ReactNode; // what the local environment says about it
   onAppLinkChange?: (nodeID: string, link: CanvasNodeData["appLink"]) => void;
   canEdit?: boolean;
   node: Node<CanvasNodeData>;
@@ -561,6 +563,7 @@ export function Inspector({
         {node.data.label} <span style={{ color: "var(--subtle)" }}>({NODE_TYPE_LABELS[node.data.nodeType]})</span>
       </p>
 
+      {lead}
       <PartProblems id={node.id} at="top" />
       <label className="setting-label">Name<input value={node.data.label} onChange={(e) => onRename(node.id, e.target.value)} /></label>
 

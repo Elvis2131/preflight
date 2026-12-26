@@ -437,9 +437,10 @@ func applyLab(t *Timeline, e *LabEvent, at time.Time,
 				finish(&t.Steps[i], StepDone, at)
 			}
 		case "skipped":
-			if i := stepIndex(e.Step); i >= 0 && (t.Steps[i].Status == StepWaiting) {
+			if i := stepIndex(e.Step); i >= 0 && t.Steps[i].Status == StepWaiting {
 				t.Steps[i].Status = StepSkipped
 				line(e.Step, at, "", e.Message, "info")
+				return // and it is said once
 			}
 		}
 	}
@@ -457,6 +458,9 @@ func applyLab(t *Timeline, e *LabEvent, at time.Time,
 			} else {
 				setNode(e.NodeID, "ready", "Created")
 				text := e.Message
+				if e.NodeID != "" {
+					text = "Created" // the service has a name; what Preflight adds next to it has only an address
+				}
 				if e.ElapsedMs > 0 {
 					text += fmt.Sprintf(" (%.1fs)", float64(e.ElapsedMs)/1000)
 				}

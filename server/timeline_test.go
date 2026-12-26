@@ -106,12 +106,12 @@ func TestTimeline_AFinishedRun_EveryStepHasItsStatusAndRealDurations(t *testing.
 			t.Errorf("box n-%s = %+v, want ready", id, n)
 		}
 	}
-	// Per-resource lines are in the step's detail, with the time each took.
+	// Per-resource lines are in the step's detail, with the service each is about and the time it took.
 	var lines []string
 	for _, l := range step(tl, "create_resources").Detail {
-		lines = append(lines, l.Text)
+		lines = append(lines, l.NodeID+": "+l.Text)
 	}
-	if !strings.Contains(strings.Join(lines, "\n"), "Created aws_x.b (1.0s)") {
+	if !strings.Contains(strings.Join(lines, "\n"), "n-b: Created (1.0s)") {
 		t.Errorf("detail = %v; want per-resource lines with their times", lines)
 	}
 }
