@@ -325,13 +325,20 @@ cost a person the whole local environment, for a reason that is not in their des
    one of its parts, is named with the label the person gave it. It never shows as running.
 3. A refusal of any other type, or an error in the code itself, ends the build as before. This is not a way to hide a defect.
 4. The export check counts such a build as not verified, never as passed.
-5. CI asks the pinned Floci for each listed type, builds a web design in it, and puts the answers on the page of the run. That
-   job does not block. When a type works, its answer is recorded in `coverage.json` and its entry goes away.
+5. CI asks the pinned Floci for every type with a recorded answer, builds two designs in it, and puts what was created on the page
+   of the run. That job does not block. When a build has created a type, its answer is recorded in `coverage.json` and its entry
+   goes away.
 
 6. The trigger of a function is on the list too. In the local copy it is always off (`enabled = false`): the function there is a
    stand-in that answers and does nothing, and it would take the messages that the person's own app is to read.
 
-**Revisit trigger:** the list is empty, or a new Floci is pinned.
+**First answers (2026-12-26, GitHub run 51993316718, Floci 2.2.0):** the web design was built with nothing refused: two instances
+with a shared role, an Aurora cluster with its instance, and a load balancer with an HTTPS listener, its target group and both
+targets. The next run (51996359343) built the event-driven template, with the trigger of a function and the permission a load
+balancer needs to call one. So the list is empty, and any refusal ends the build again (3). The list stays for the next type the
+generator learns to write.
+
+**Revisit trigger:** the generator writes a new type, or a new Floci is pinned.
 
 ## Amendment 2026-12-26: a local build does not repeat what it already has
 
