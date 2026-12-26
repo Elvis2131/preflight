@@ -496,13 +496,13 @@
     "evidence": [
       {
         "node_id": "aws_iam_role.simple_app",
-        "description": "the design does not show a trust policy for the role \"aws_iam_role.simple_app\"",
+        "description": "this role's trust policy does not allow an unrestricted (\"*\") principal to assume it",
         "attribute": "iam_trust_policy"
       }
     ],
     "outcome": {
-      "state": "not_assessable",
-      "reason": "the design does not show a trust policy for the role \"aws_iam_role.simple_app\"",
+      "state": "assessed",
+      "value": "satisfied",
       "provenance": {
         "kind": "derived",
         "source": "core/iam_evaluate:least-privilege-assumable-by-any-principal:aws_iam_role.simple_app"
