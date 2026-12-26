@@ -10,6 +10,29 @@ Each generated `contracts/*.schema.json` carries its own version in `x-schema-ve
 stamped by `cmd/gen-contracts` — check that field against this file, not the other way
 around, since a schema file is regenerated output, not hand-edited.
 
+## No schema change — 2026-12-26 (network ACL rules: which one falls short, and what was meant)
+
+None of the frozen schemas has these answers in it.
+
+**`POST /canvas/derive` has `rule_hints`**, always, empty when there is nothing to ask. Each is a question about one field of one
+network ACL rule: `node_id`, `rule` (its place in `nacl_rules`, from 0), `field` (`to_port` or `cidr_block`), `typed` (what the
+field said when it was asked), `says`, `fix` (a change like those of `problems`, or null), `source` and `provenance`. It is asked
+when a TCP or UDP rule from port 0 or 1024 ends between 60000 and 65534, and when an address range cannot be read. A hint is no
+problem: it is in no count, and no answer rests on it.
+
+**The `network_acl` problem says something else.** It names the rule that falls short and in what: its last or first port, its
+addresses, its protocol, or that it denies. When one allow rule for the same addresses and protocol lacks only ports for the
+replies, the repair extends that rule (`Extend rule 100 to port 65535`). It added rules before, and still does when there is no
+such rule. No repair widens the addresses of a rule or changes one that denies. The same rule is not added twice when two
+connections need it, and rules keep their numbers unless one has to go in front of another and no number is free there.
+
+**The `rule_unreadable` problem** of a network ACL completes an address that lacks its last numbers (`0.0.0/0` becomes
+`0.0.0.0/0`). It took the rule out before.
+
+The reason of a reply that gets through on only a part of its ports names the rule too. **No verdict changes.**
+
+**Migration**: none. A caller that looks for a repair by its label has to read the labels it is sent.
+
 ## No schema change — 2026-12-26 (what the problems of a network say)
 
 `problems` in the answers of `POST /canvas/derive` and `POST /sessions/{id}/test` is not one of the frozen schemas. There is one

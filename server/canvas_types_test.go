@@ -30,7 +30,7 @@ func TestCanvasTypes_MirrorTheDeriveAndCatalogueAnswers(t *testing.T) {
 		"ServiceSettingValue": server.ServiceSettingValue{}, "CloudCoverage": server.CloudCoverage{}, "ServiceAvailability": server.ServiceAvailability{},
 		"CheckedConnection": core.CheckedConnection{}, "CheckedPort": core.CheckedPort{}, "ConnectionGap": core.ConnectionGap{},
 		"ConnectionUnderFault": core.ConnectionUnderFault{},
-		"DesignProblem":        core.DesignProblem{}, "DesignFix": core.DesignFix{}, "CanvasChange": core.CanvasChange{},
+		"DesignProblem":        core.DesignProblem{}, "DesignFix": core.DesignFix{}, "RuleHint": core.RuleHint{}, "CanvasChange": core.CanvasChange{},
 		"Region": core.Region{}, "RangeWords": core.RangeWords{}, "DesignChange": server.Change{},
 		"EndpointService": server.EndpointService{}, "EndpointKindOption": server.EndpointKindOption{}, "PrivateWay": server.PrivateWay{}, "DrawnEndpoint": server.DrawnEndpoint{},
 		"EndpointPlanRequest": server.EndpointPlanRequest{}, "EndpointPlan": server.EndpointPlan{},

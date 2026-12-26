@@ -1,22 +1,23 @@
 import { useEffect, useState } from "react";
-import type { DesignFix, DesignProblem } from "./api";
+import type { DesignFix } from "./api";
 
 export interface AskedFix { problem: string; label: string }
+type WithFixes = { id: string; fixes: DesignFix[] };
 
 // asked names a repair, so that it can be found again in a later answer.
-export const asked = (problems: DesignProblem[], fix: DesignFix): AskedFix | undefined => {
+export const asked = (problems: WithFixes[], fix: DesignFix): AskedFix | undefined => {
   const of = problems.find((p) => p.fixes.includes(fix));
   return of && { problem: of.id, label: fix.label };
 };
 
 // sameFix is that repair in a newer answer, or nothing when there is no need for it any more.
-export const sameFix = (problems: DesignProblem[], { problem, label }: AskedFix): DesignFix | undefined =>
+export const sameFix = (problems: WithFixes[], { problem, label }: AskedFix): DesignFix | undefined =>
   problems.find((p) => p.id === problem)?.fixes.find((f) => f.label === label);
 
 // useFreshFix applies a repair to the drawing it was worked out for. When the drawing has changed since, the press waits
 // for the answer about the drawing of now and takes its repair: the old one would put back what was just typed. state is
 // ready when problems belong to the drawing of now.
-export function useFreshFix(problems: DesignProblem[], state: string, apply: (fix: DesignFix) => void): (fix: DesignFix) => void {
+export function useFreshFix(problems: WithFixes[], state: string, apply: (fix: DesignFix) => void): (fix: DesignFix) => void {
   const [waiting, setWaiting] = useState<AskedFix>();
   useEffect(() => {
     if (!waiting || state === "checking") return;

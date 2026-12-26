@@ -1,5 +1,5 @@
 import { createContext } from "react";
-import type { DesignFix, DesignProblem } from "./api";
+import type { DesignFix, DesignProblem, RuleHint } from "./api";
 import { placeOf, type Design } from "./placement";
 import type { ServiceNode } from "./serviceConfiguration";
 
@@ -10,7 +10,9 @@ export interface NetworkHelp {
   problems: DesignProblem[];
   ranges: Map<string, string>; // how many addresses a VPC or subnet has, by id
   regions: string[]; // of the project
+  hints?: RuleHint[]; // questions about fields of rules
   onFix: (fix: DesignFix) => void;
+  onHint?: (fix: DesignFix) => void;
   onAddSubnet: (vpcID: string) => void;
   onAddZone: (vpcID: string) => void;
 }
@@ -38,6 +40,13 @@ export function partProblems(problems: DesignProblem[], id: string, at?: Place):
     return problem.about[0] === id || problem.code === "networks_overlap" && problem.about.includes(id) ? [{ problem, says: problem.title }] : [];
   });
 }
+
+// hintAt is the question about one field of a rule. One about something that is not in the field any more is out of date.
+export const hintAt = (hints: RuleHint[], id: string, rule: number, field: RuleHint["field"], value: string | number | undefined): RuleHint | undefined =>
+  hints.find((h) => h.node_id === id && h.rule === rule && h.field === field && h.typed === String(value ?? "").trim());
+
+// hintFixes are the repairs of the questions, each under a name of its own.
+export const hintFixes = (hints: RuleHint[]) => hints.map((h) => ({ id: `${h.node_id} ${h.rule} ${h.field}`, fixes: h.fix ? [h.fix] : [] }));
 
 // fixesAt are the repairs as the settings of one part offer them: the ones that change this part come first.
 export function fixesAt(id: string, fixes: DesignFix[]): DesignFix[] {

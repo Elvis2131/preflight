@@ -830,6 +830,8 @@ export interface DeriveResult {
   // What is wrong with the design, the worst first, and one change that puts all of it right.
   problems: DesignProblem[];
   fix_all: DesignFix | null;
+  // Fields of network ACL rules that look like a slip. They are no problems.
+  rule_hints: RuleHint[];
   options?: ConnectionOption[];
   // Set when none of the options is documented: the server's own sentence about it.
   options_note?: string;
@@ -873,6 +875,18 @@ export interface DesignProblem {
   fixes: DesignFix[];
   // Nothing in the design says which of the fixes is meant, so each is offered like the others.
   choose?: boolean;
+  provenance: Provenance;
+}
+
+// Mirrors core.RuleHint: a question about one field of a network ACL rule. typed is what the field said when it was asked.
+export interface RuleHint {
+  node_id: string;
+  rule: number; // its place in the list, the first is 0
+  field: "to_port" | "cidr_block";
+  typed: string;
+  says: string;
+  fix: DesignFix | null;
+  source: ConnectionEvidence | null;
   provenance: Provenance;
 }
 

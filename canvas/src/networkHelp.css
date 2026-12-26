@@ -12,6 +12,17 @@
 .part-problems p { margin: 3px 0 0; color: var(--ink-secondary); font-size: 11px; }
 .part-problems .button-row { margin-top: 8px; }
 
+/* Number, direction and action of an ACL rule. No word and no number may be cut off: a slip nobody can see stays. */
+.acl-rule-line { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.acl-rule-line :is(input, select) { box-sizing: border-box; min-width: 0; font-size: 12px; }
+.acl-rule-line > input { flex: 0 0 56px; }
+.acl-rule-line > input[aria-invalid="true"] { border-color: var(--danger-ink); }
+.acl-rule-line > select { flex: 1 1 auto; padding-inline: 5px 0 !important; }
+
+/* A question about a field of a rule. It is no fault, so it has no colour of one. */
+.rule-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 6px var(--button-space); margin: 6px 0 8px; padding: 7px 9px; border-left: 3px solid var(--subtle); border-radius: 0 7px 7px 0; background: var(--surface-soft); color: var(--ink-secondary); font-size: 11px; line-height: 1.5; }
+.rule-hint > span { flex: 1 1 100%; overflow-wrap: anywhere; }
+
 .part-mark { position: absolute; top: -9px; right: -9px; z-index: 1; display: grid; place-items: center; width: 18px; height: 18px; border: 2px solid var(--surface); border-radius: 50%; background: var(--danger-ink); color: var(--surface); font-size: 11px; font-weight: 700; line-height: 1; }
 /* A box that is selected has a handle in its corner. */
 .selected .part-mark { pointer-events: none; }
