@@ -15,6 +15,7 @@ import (
 type ExportGateRequest struct {
 	Files            map[string]string `json:"files"`
 	Addresses        map[string]string `json:"addresses"`
+	Labels           map[string]string `json:"labels,omitempty"` // node ID -> the name the person gave it
 	ExternalEndpoint string            `json:"externalEndpoint,omitempty"`
 }
 
@@ -65,7 +66,7 @@ func (s *Service) StartExportGate(ctx context.Context, req ExportGateRequest) (s
 		return "", err
 	}
 	o := s.ExportOptions
-	o.Addresses, o.ExternalEndpoint = req.Addresses, req.ExternalEndpoint
+	o.Addresses, o.Labels, o.ExternalEndpoint = req.Addresses, req.Labels, req.ExternalEndpoint
 	if o.PluginCache == "" {
 		o.PluginCache = pluginCache()
 	}

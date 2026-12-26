@@ -170,3 +170,39 @@ Reading them back:
   such as `vpc_attached = "True"`: it comes back as it was written, never as `false`.
 - An unknown purpose is an error that names the connection, and a setting with no name is one that names the
   resource. Neither is dropped or guessed.
+
+## Amendment 2026-12-26: what the drawing already answers is written
+
+**Status:** Accepted. Extends §2, §4 and §5. `schema` stays `"preflight-bundle/1"`: the new key is optional, and an older
+Preflight that ignores it reads the role's policy as one the design states.
+
+**Why:** §5 left out every value nobody had typed, including those the drawing shows. A security group in no box asked for
+a VPC although every service that uses it stood in one, and a role asked for its policy although an arrow said which service
+uses it. The export of an ordinary three-tier network then failed its own test on a policy with no value. A value that
+follows from the drawing is `derived`, not guessed, so leaving it out was the less honest answer.
+
+**Decision:** the generator writes a value when the drawing gives exactly one answer.
+
+- **The VPC** of a subnet, a gateway or an endpoint is the box it stands in. A security group, a network ACL, a route table,
+  an internet gateway and an endpoint also get it from what uses them, and if that says nothing, from the groups and routes
+  they are tied to. Each of them belongs to one VPC: "You can assign a security group to resources created in the same VPC as
+  the security group" (docs.aws.amazon.com/vpc/latest/userguide/vpc-security-groups.html, 2026-12-26).
+- **The address of a public NAT gateway** is an `aws_eip` written beside it: "You create a public NAT gateway in a public
+  subnet and must associate an Elastic IP address with the NAT gateway at creation" (vpc-nat-gateway.html, 2026-12-26). A
+  private one gets none.
+- **Who may use a role** are the services drawn as using it, by the name AWS has for each in a trust policy. Those names are
+  cited data (`trusted_by` in `providers/aws/iam.yaml`). They stand in the role's own file, not in each service's, because
+  several services that use roles have no mapping file.
+- **A function's role** is the one role it is drawn with.
+- **The region** is the default of its variable when every zone and region in the drawing names the same one: "The code for an
+  Availability Zone is its Region code followed by a letter identifier" (docs.aws.amazon.com/AWSEC2/latest/UserGuide/
+  using-regions-availability-zones.html, 2026-12-26). It stays a variable, because a build may still set another.
+
+**Two answers are no answer.** A group used in two VPCs is written with an input variable, and the export names both. It never
+picks one. With no answer at all the export says so. A role that nothing uses, with no policy stated, is left out with a
+sentence: a role has to name who may use it, and there is no one to name.
+
+**Reading it back.** A reference such as `aws_vpc.main.id` states nothing a drawing does not. A role's policy does: read as an
+argument it would be `stated`, and the exported design would pass a check the drawing leaves `not_assessable`. So the node's
+annotation gets `derived`, a map from argument to the value the generator wrote. While the argument still has that value, ingest
+treats it as absent. Once someone changes it, the argument is theirs and is read like any other.

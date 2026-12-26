@@ -39,21 +39,32 @@ if (tool === "floci") {
     const say = (line) => console.log(JSON.stringify(line));
     const written = (block) => readdirSync(".").filter((f) => f.endsWith(".tf")).sort().flatMap((f) => [...readFileSync(f, "utf8").matchAll(block)]);
     // An override file writes a resource a second time.
-    const resources = [...new Set(written(/^resource "([^"]+)" "([^"]+)"/gm).map(([, type, name]) => `${type}.${name}`))].map((addr) => ({ addr, resource_type: addr.split(".")[0] }));
+    const blocks = new Map();
+    for (const [, type, name, body] of written(/^resource "([^"]+)" "([^"]+)"([^]*?)^}/gm)) blocks.set(`${type}.${name}`, `${blocks.get(`${type}.${name}`) ?? ""}${body}`);
+    const resources = [...blocks.keys()].map((addr) => ({ addr, resource_type: addr.split(".")[0] }));
+    // What needs one of these, itself or through others, is left out with it.
+    const without = (gone) => { const more = [...blocks].filter(([addr, body]) => !gone.includes(addr) && gone.some((g) => new RegExp(`\\b${g.replace(".", "\\.")}\\b`).test(body))).map(([addr]) => addr); return more.length ? without([...gone, ...more]) : gone; };
     if (args[0] === "version") say({ terraform_version: "1.10.0" });
     if (args[0] === "output") say(Object.fromEntries(written(/^output "([^"]+)"/gm).map(([, name]) => [name, { value: `standin-${name}` }])));
     if (args[0] === "apply" && args.includes("-json")) {
-      // "refuses <type>", and what the local AWS answers when that matters.
-      const [, type, answer = "InvalidParameterValue: the value is not valid"] = /^refuses (\S+) ?(.+)?$/.exec(mode) ?? [];
-      const refused = resources.find((r) => r.resource_type === type);
-      for (const resource of resources) say({ type: "planned_change", change: { action: "create", resource } });
-      for (const resource of resources) {
+      // "refuses <type>[,<type>]", and what the local AWS answers when that matters.
+      const [, types = "", answer = "InvalidParameterValue: the value is not valid"] = /^refuses (\S+) ?(.+)?$/.exec(mode) ?? [];
+      const excluded = without(args.filter((a) => a.startsWith("-exclude=")).map((a) => a.slice(9)));
+      const made = existsSync("made.json") ? JSON.parse(readFileSync("made.json", "utf8")) : [];
+      const refused = resources.filter((r) => types.split(",").includes(r.resource_type) && !excluded.includes(r.addr)).map((r) => r.addr);
+      const needRefused = without(refused);
+      const planned = resources.filter((r) => !excluded.includes(r.addr) && !made.includes(r.addr));
+      for (const resource of planned) say({ type: "planned_change", change: { action: "create", resource } });
+      for (const resource of planned.filter((r) => refused.includes(r.addr) || !needRefused.includes(r.addr))) {
         say({ type: "apply_start", hook: { resource } });
         await wait(mode === "slow" ? 1500 : 60);
-        if (resource === refused) say({ type: "diagnostic", diagnostic: { severity: "error", summary: `creating ${resource.addr}: api error ${answer}`, detail: "", address: resource.addr } });
-        else say({ type: "apply_complete", hook: { resource, elapsed_seconds: 0.1 } });
+        if (refused.includes(resource.addr)) {
+          say({ type: "apply_errored", hook: { resource } });
+          say({ type: "diagnostic", diagnostic: { severity: "error", summary: `creating ${resource.addr}: api error ${answer}`, detail: "", address: resource.addr } });
+        } else { made.push(resource.addr); say({ type: "apply_complete", hook: { resource, elapsed_seconds: 0.1 } }); }
       }
-      if (refused) fail("apply failed");
+      writeFileSync("made.json", JSON.stringify(made));
+      if (refused.length) fail("apply failed");
     }
   }
 }

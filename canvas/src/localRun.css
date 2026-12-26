@@ -12,6 +12,10 @@
 .local-run-panel > .local-run-error { padding: 9px 10px; border-left: 3px solid var(--danger-ink); border-radius: 0 7px 7px 0; background: var(--danger-soft); }
 .local-needs { display: grid; gap: 14px; }
 .local-run-fold { margin-top: 12px; }
+.local-left-out { margin: 8px 0 0; padding: 0; list-style: none; }
+.local-left-out li { display: flex; align-items: center; gap: 8px; min-height: 32px; border-top: 1px solid var(--line); }
+.local-left-out span { flex: 1; min-width: 0; padding: 6px 0; overflow-wrap: anywhere; }
+.local-left-out button { flex: none; }
 /* What can be done with it once it runs */
 .live-journeys { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
 .local-run-panel > [data-testid="local-faults"] { margin-top: 14px; }

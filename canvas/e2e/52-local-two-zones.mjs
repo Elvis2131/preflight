@@ -2,8 +2,8 @@ import { open, openAsProject, check, done, tool } from "./lib.mjs";
 
 // The design people draw first, against the REAL stack (assessd, the runner, OpenTofu, a real Floci in Docker): a load
 // balancer, two instances and an Aurora database in two zones, with route tables, network ACLs, security groups and a
-// role. "Build locally" needs no value from the person. A service that Preflight or the local AWS cannot make yet is said
-// to be that, in a sentence, and is never a failure of the design. Needs Docker; the first run pulls Floci.
+// role. "Build locally" needs no value from the person. What Preflight or the local AWS cannot make yet is said to be that,
+// in a sentence, and is never a failure of the design. Needs Docker; the first run pulls Floci.
 const box = (id, type, label, service_id, extra = {}) => ({ id, type, label, capability: {}, service_id, ...extra });
 const net = (id, label, service_id, extra) => box(id, "network_boundary", label, service_id, extra);
 const arrow = (type, from, to) => ({ id: `${type}:${from}:${to}`, type, from, to });
@@ -55,11 +55,11 @@ check("no value was asked for", !failures.some((f) => f.code === "inputs_missing
 check("it runs, or the page says which service the local AWS cannot create yet", end === "ready" || end === "failed" && failures.length > 0 && failures.every((f) => f.name && f.why === NOT_YET), JSON.stringify(failures));
 check("no address, variable or raw error stands on the page", !/aws_|raw error/i.test(said), said);
 
-// What stands on the drawing is running, or named as not built.
+// What stands on the drawing is running, or named as what is not there.
 const states = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll(".react-flow__node")].map((n) => [n.dataset.id, n.querySelector('[data-testid="local-state-chip"]')?.dataset.state])));
-const left = await page.getByTestId("local-not-built").allTextContents();
+const left = (await page.locator('[data-testid="local-not-built"], [data-testid="local-left-out"]').allTextContents()).join(" ");
 if (end === "ready") for (const [id, label] of [["lb", "Front door"], ["app-a", "App A"], ["app-b", "App B"], ["db", "Orders database"]]) {
-  check(`${label} runs locally, or is named as a service that is not built yet`, states[id] === "ready" || left.join().includes(label), `${states[id]} ${left}`);
+  check(`${label} runs locally, or the page says that it is missing or not complete`, states[id] === "ready" || left.includes(label), `${states[id]} ${left}`);
 }
 
 if (await page.getByTestId("local-run-stop").count()) {

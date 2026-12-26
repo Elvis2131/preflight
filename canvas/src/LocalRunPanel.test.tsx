@@ -55,6 +55,18 @@ describe("LocalRunPanel", () => {
   it("says which services are not part of it", () => {
     expect(panel(timeline({ status: "ready", hasEnvironment: true, notBuilt: ["aws_s3_bucket.a", "aws_s3_bucket.b"] }))).toContain("Preflight cannot build Files and Photos locally yet. The rest is built without them.");
   });
+  it("says of what the local AWS did not create what is missing, once, with Show", () => {
+    const parts = { "aws_s3_bucket.a": { state: "left_out" as const, message: "Files is not in the local environment. The local AWS did not create it." }, "aws_s3_bucket.b": { state: "ready" as const, message: "Created" } };
+    const html = panel(timeline({ status: "ready", hasEnvironment: true, notices: ["The local AWS did not create everything."], nodes: parts }));
+    expect(html.split(parts["aws_s3_bucket.a"].message)).toHaveLength(2);
+    expect(html).toContain('aria-label="Show Files"');
+    expect(html).not.toContain("Photos");
+    expect(buttons(html).some((b) => b.main)).toBe(false);
+  });
+  it("folds a long list of them", () => {
+    const nodes = Object.fromEntries(["a", "b", "c", "d"].map((id) => [id, { state: "left_out" as const, message: `${id} is not there.` }]));
+    expect(panel(timeline({ status: "ready", hasEnvironment: true, nodes }))).toContain("<summary>4 services are missing or not complete</summary>");
+  });
   it("says the same in the settings of the service, with the way back", () => {
     const at = (changed: boolean) => renderToStaticMarkup(<LocalProblem failure={failure({ explanation: "No VPC.", fix: "Choose one.", raw: "x" })} changed={changed} text={(s) => s} onBuild={nothing} onBack={nothing} />);
     expect(at(false)).toContain("No VPC. Choose one.");

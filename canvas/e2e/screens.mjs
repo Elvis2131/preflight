@@ -35,7 +35,9 @@ const stream = (view) => (route) => route.fulfill({ status: 200, contentType: "t
 const LIVE = { journeys: [{ journeyId: "web", name: "Open the shop", mismatches: 1, requestSent: true, timingLabel: "on this machine", evidenceTier: "local", startedAt: "2026-01-01T00:00:00Z",
   hops: [{ from: "aws_lb.web", to: "aws_eks_cluster.app", static: { evaluated: true, allowed: true }, live: { from: "", to: "", status: "failed", reason: "Connection refused" }, verdict: "mismatch", explanation: "The design allows it." }] }] };
 
-const EXPORT = { id: "e1", omitted: [], steps: [{ id: "fmt", label: "Format", status: "passed" }], unverified: [], checks: ["Every subnet has a route table"], files: ["main.tf", "ci.yml"] };
+const EXPORT = { id: "e1", included: [{ node_id: "aws_vpc.main", service_id: "aws_vpc" }], openValues: [{ name: "region", what: "The AWS region to deploy to, such as us-east-1." }], unverified: [], checks: ["Every subnet has a route table"], files: ["main.tf", "ci.yml"],
+  omitted: [{ node_id: "aws_eks_cluster.app", service_id: "aws_eks_cluster", reason: "Preflight cannot write Terraform for this service yet" }, { node_id: "aws_lb.web", service_id: "aws_lb", reason: "a subnet. The drawing puts it in none", incomplete: true }],
+  steps: [{ id: "tofu-fmt", label: "OpenTofu: layout of the files", status: "passed" }, { id: "tflint", label: "Common mistakes (tflint)", status: "not_verified", detail: "tflint is not installed on this computer. The repository has a GitHub workflow that runs this check." }] };
 const HYPOTHESIS = { id: "h1", nodeId: "aws_eks_cluster.app", pattern: "no_timeout", title: "A call without a time limit", explanation: "It can wait for ever.", citations: [{ path: "app/db.go", startLine: 3, endLine: 5 }], checkKind: "fault:latency", checkDetail: "Slow the database down.", status: "not_yet_confirmed", label: "", runId: "r1" };
 const FAULTS = { faults: [{ kind: "latency", name: "Slow answers", description: "Every answer comes late.", params: ["latencyMs"] }], unsupported: [], scope: "Only this machine." };
 const LOAD = { runId: "l1", nodeId: "aws_eks_cluster.app", status: "done", plan: { shape: "ramp", concurrency: 10, seconds: 30, request: { method: "GET", path: "/", port: 8080 } }, samples: [],
@@ -580,17 +582,19 @@ async function connectAndLook(page, from, to, look) {
 async function exports(page, look) {
   const dialog = page.getByRole("dialog");
   await tool(page, "open-export");
-  await look("the export");
+  await dialog.locator('[data-status="planned"]').waitFor();
+  await openAll(dialog);
+  await look("what the export will hold");
+  const failed = { id: "tofu-test", label: "OpenTofu: the tests of the code", status: "failed", detail: "The code for Web did not pass its own tests in OpenTofu.", todo: "Open the settings of Web and look at what is filled in.", output: "Error: Invalid value" };
   const answers = [
-    ["parts are missing from the export", { status: "needs_acknowledgement", id: undefined, steps: [], checks: [], omitted: [{ node_id: "aws_lb.web", service_id: "aws_lb", reason: "It has no subnet." }] }, "export-start"],
-    ["a check could not run", { status: "needs_unverified_acknowledgement", unverified: ["tflint"] }, "export-continue"],
+    ["a check of the export failed", { status: "failed", files: [], steps: [...EXPORT.steps, failed] }, "export-start"],
+    ["a check could not run", { status: "needs_unverified_acknowledgement", unverified: ["Common mistakes (tflint)"] }, "export-again"],
     ["the export is ready", { status: "ready" }, "export-unlock"],
   ];
   for (const [name, view, button] of answers) {
     await during(page, { "**/export/repo": json({ ...EXPORT, ...view }), "**/export/repo/e1": json({ ...EXPORT, ...view }), "**/acknowledge": json({}) }, async () => {
-      if (button !== "export-start") await dialog.getByRole("checkbox").last().check();
       await dialog.getByTestId(button).click();
-      await dialog.locator(`[data-status="${view.status}"]`).waitFor();
+      await dialog.locator(`[data-testid="export-state"][data-status="${view.status}"]`).waitFor();
       await openAll(dialog);
       await look(name);
     });

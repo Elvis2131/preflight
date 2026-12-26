@@ -214,9 +214,19 @@ type TimelineStep struct {
 	Failures   []StepFailure  `json:"failures,omitempty"`
 }
 
+// The states of a box that the local AWS did not create, or not all of. The build went on without it.
+const (
+	NodeLeftOut = "left_out"
+	NodePartly  = "partly"
+)
+
+// leftOutMeans is what a person has to know about it: nobody has created such a part in the local AWS before
+// (untried_locally in the provider data), so the refusal is no verdict on the design. The parts stand under it (Nodes).
+const leftOutMeans = "The local AWS did not create everything. The rest of the design is built. Preflight had not tried these parts there before, so this does not mean that something is wrong with your design. The export as code still has them."
+
 // NodeState is what to show on one canvas box.
 type NodeState struct {
-	State   string       `json:"state"` // "waiting", "building", "ready", "failed"
+	State   string       `json:"state"` // "waiting", "building", "ready", "failed", NodeLeftOut, NodePartly
 	Message string       `json:"message,omitempty"`
 	Failure *StepFailure `json:"failure,omitempty"`
 }
@@ -478,9 +488,25 @@ func applyLab(t *Timeline, e *LabEvent, at time.Time,
 				st.Progress = &p
 			}
 		}
+	case "left_out": // the local AWS cannot create it yet, and the build goes on without it
+		state := NodeLeftOut
+		if e.Error != nil && e.Error.Code == NodePartly {
+			state = NodePartly
+		}
+		setNode(e.NodeID, state, e.Message)
+		line("create_resources", at, e.NodeID, e.Message, "warn")
+		if e.Error != nil && e.Error.Detail != "" {
+			line("create_resources", at, e.NodeID, e.Error.Detail, "log")
+		}
 	case "applied":
 		if st := &t.Steps[stepIndex("create_resources")]; st.Progress != nil {
 			st.Progress.Done = st.Progress.Total
+		}
+		for _, n := range t.Nodes {
+			if n.State == NodeLeftOut || n.State == NodePartly {
+				t.Notices = append(t.Notices, leftOutMeans)
+				break
+			}
 		}
 	case "app_building":
 		setNode(e.NodeID, "building", e.Message)

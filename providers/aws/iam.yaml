@@ -28,3 +28,30 @@ zone_spread:
     distributed across at least three Availability Zones, and has sufficient capacity to tolerate the loss of
     an Availability Zone without any customer impairment."
     docs.aws.amazon.com/IAM/latest/UserGuide/disaster-recovery-resiliency.html (fetched 2026-12-25).
+
+# The services that can use a role, and the name each has in the policy that says who may use it. "Do not try to guess the
+# service principal, because it is case-sensitive and the format can vary across AWS services."
+# (docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_create_for-service.html, fetched 2026-12-26) So a service that is not
+# here is one Preflight does not know the name of, and it says so. For a service that uses several roles, this is the role
+# it does its own work with: the task role of ECS, the instance role of App Runner.
+trusted_by:
+  - {service: aws_instance, principal: ec2.amazonaws.com, url: https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_switch-role-ec2.html, quote: '"Service": "ec2.amazonaws.com"', checked: 2026-12-26}
+  - {service: aws_eks_node_group, principal: ec2.amazonaws.com, url: https://docs.aws.amazon.com/eks/latest/userguide/create-node-role.html, quote: '"Service": [ "ec2.amazonaws.com"', checked: 2026-12-26}
+  - {service: aws_lambda_function, principal: lambda.amazonaws.com, url: https://docs.aws.amazon.com/lambda/latest/dg/lambda-intro-execution-role.html, quote: '"Service": "lambda.amazonaws.com"', checked: 2026-12-26}
+  - {service: aws_eks_cluster, principal: eks.amazonaws.com, url: https://docs.aws.amazon.com/eks/latest/userguide/cluster-iam-role.html, quote: '"Service": "eks.amazonaws.com"', checked: 2026-12-26}
+  - {service: aws_ecs_service, principal: ecs-tasks.amazonaws.com, url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-iam-roles.html, quote: '"Service":[ "ecs-tasks.amazonaws.com"', checked: 2026-12-26}
+  - {service: aws_ecs_task_definition, principal: ecs-tasks.amazonaws.com, url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-iam-roles.html, quote: '"Service":[ "ecs-tasks.amazonaws.com"', checked: 2026-12-26}
+  - {service: "aws_service:fargate", principal: ecs-tasks.amazonaws.com, url: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-iam-roles.html, quote: '"Service":[ "ecs-tasks.amazonaws.com"', checked: 2026-12-26}
+  - {service: aws_apprunner_service, principal: tasks.apprunner.amazonaws.com, url: https://docs.aws.amazon.com/apprunner/latest/dg/security_iam_service-with-iam.html, quote: '"Service": "tasks.apprunner.amazonaws.com"', checked: 2026-12-26}
+  - {service: aws_emr_cluster, principal: elasticmapreduce.amazonaws.com, url: https://docs.aws.amazon.com/emr/latest/ManagementGuide/emr-iam-role.html, quote: '"Service": "elasticmapreduce.amazonaws.com"', checked: 2026-12-26}
+  - {service: aws_gamelift_fleet, principal: gamelift.amazonaws.com, url: https://docs.aws.amazon.com/gameliftservers/latest/developerguide/setting-up-role.html, quote: '"Service": "gamelift.amazonaws.com"', checked: 2026-12-26}
+  - {service: aws_kinesisanalyticsv2_application, principal: kinesisanalytics.amazonaws.com, url: https://docs.aws.amazon.com/managed-flink/latest/java/iam-cross-service-confused-deputy-prevention.html, quote: '"Service":"kinesisanalytics.amazonaws.com"', checked: 2026-12-26}
+  - {service: aws_db_instance, principal: rds.amazonaws.com, url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_PostgreSQL.S3Import.AccessPermission.html, quote: '"Service": "rds.amazonaws.com"', checked: 2026-12-26}
+  - {service: aws_rds_cluster, principal: rds.amazonaws.com, url: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/USER_PostgreSQL.S3Import.AccessPermission.html, quote: '"Service": "rds.amazonaws.com"', checked: 2026-12-26}
+  - {service: aws_neptune_cluster, principal: rds.amazonaws.com, url: https://docs.aws.amazon.com/neptune/latest/userguide/bulk-load-tutorial-IAM-CreateRole.html, quote: '"Service": [ "rds.amazonaws.com"', checked: 2026-12-26}
+  - {service: aws_redshift_cluster, principal: redshift.amazonaws.com, url: https://docs.aws.amazon.com/redshift/latest/mgmt/redshift-iam-authentication-access-control.html, quote: '"Service": "redshift.amazonaws.com"', checked: 2026-12-26}
+  - {service: aws_kinesis_firehose_delivery_stream, principal: firehose.amazonaws.com, url: https://docs.aws.amazon.com/firehose/latest/dev/controlling-access.html, quote: '"Service": [ "firehose.amazonaws.com"', checked: 2026-12-26}
+  - {service: aws_sfn_state_machine, principal: states.amazonaws.com, url: https://docs.aws.amazon.com/step-functions/latest/dg/procedure-create-iam-role.html, quote: '"Service":[ "states.amazonaws.com"', checked: 2026-12-26}
+  - {service: "aws_service:codebuild", principal: codebuild.amazonaws.com, url: https://docs.aws.amazon.com/codebuild/latest/userguide/setting-up-service-role.html, quote: '"Service": "codebuild.amazonaws.com"', checked: 2026-12-26}
+  - {service: "aws_service:codepipeline", principal: codepipeline.amazonaws.com, url: https://docs.aws.amazon.com/codepipeline/latest/userguide/pipelines-create-service-role-cli.html, quote: '"Service": "codepipeline.amazonaws.com"', checked: 2026-12-26}
+  - {service: "aws_service:sagemaker-ai", principal: sagemaker.amazonaws.com, url: https://docs.aws.amazon.com/sagemaker/latest/dg/sagemaker-roles.html, quote: '"Service": "sagemaker.amazonaws.com"', checked: 2026-12-26}

@@ -103,6 +103,31 @@ await page.getByTestId("local-run-stop").click();
 await is("stopped");
 check("after Stop there is nothing to stop", (await page.getByTestId("local-run-stop").count()) === 0 && (await page.getByTestId("local-state-chip").count()) === 0);
 
+// ---- a part nobody has tried in the local AWS: the build goes on without it (untried_locally) --------
+const first = page.url();
+await page.goto(`${UI}/#/project/${await project({ canvas: { nodes: [box("jobs", "Jobs", "aws_sqs_queue", "queue/stream"), box("db", "Orders database", "aws_rds_cluster", "managed_database", { service_settings: { engine: "aurora-postgresql" } })], edges: [] } })}`);
+await page.locator('.react-flow__node[data-id="db"]').waitFor();
+tools.set("refuses aws_rds_cluster InvalidAction: CreateDBCluster is not supported");
+await tool(page, "open-local-run");
+await is("idle");
+await build.click();
+await is("ready");
+await page.getByTestId("local-left-out").waitFor();
+const without = await panel.innerText(), chip = (id) => page.locator(`.react-flow__node[data-id="${id}"] [data-testid="local-state-chip"]`).getAttribute("data-state");
+check("the rest runs, and the part that is not there is named once, by its label", (await status.innerText()) === "Your environment is running." && without.split("Orders database is not in the local environment.").length === 2, without);
+check("it is not a failure, and says that the design may be right", (await page.getByTestId("local-failure").count()) === 0 && without.includes("does not mean that something is wrong with your design") && !/aws_|InvalidAction/.test(without), without);
+check("the drawing says which one runs and which is not there", (await chip("jobs")) === "ready" && (await chip("db")) === "left_out");
+await page.getByRole("button", { name: "Show Orders database" }).click();
+check("Show opens its settings", (await page.getByLabel("Name", { exact: true }).inputValue()) === "Orders database");
+await tool(page, "open-local-run");
+await page.getByTestId("local-run-stop").click();
+await is("stopped");
+tools.set("ok");
+await page.goto(first);
+await page.locator('.react-flow__node[data-id="orders"]').waitFor();
+await tool(page, "open-local-run");
+await build.waitFor();
+
 // ---- a Floci server of the person's own: Docker is only needed for the apps (ADR-007) ----------
 const floci = await tools.floci();
 const set = await fetch(`${tools.api}/settings/floci`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: "external", endpoint: floci.url }) });

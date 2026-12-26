@@ -35,6 +35,7 @@ func attrInt(attrs map[string]any, key string) *int {
 // never defaulted.
 func buildSizing(attrs map[string]any) *core.Sizing {
 	s := core.Sizing{
+		InstanceType:       attrString(attrs, "instance_type"),
 		InstanceClass:      attrString(attrs, "instance_class"),
 		AllocatedStorageGB: attrInt(attrs, "allocated_storage"),
 		StorageType:        attrString(attrs, "storage_type"),

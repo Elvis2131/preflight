@@ -152,7 +152,7 @@ func TestTheTestFile_MocksTheProvider_FillsEveryOpenVariable_AndAssertsWhatTheDe
 	sawAssert := false
 	for _, b := range buildAll(t) {
 		tf := string(b.repo.Files["tests/design.tftest.hcl"])
-		if !strings.Contains(tf, `mock_provider "aws" {}`) || !strings.Contains(tf, `command = plan`) {
+		if !strings.Contains(tf, `mock_provider "aws" {`) || !strings.Contains(tf, `command = plan`) {
 			t.Errorf("%s: tests are not mocked plan-mode runs:\n%s", b.id, tf)
 		}
 		f, _ := hclsyntax.ParseConfig(b.repo.Files["variables.tf"], "variables.tf", hcl.InitialPos)
@@ -228,37 +228,76 @@ func TestREADME_SaysWhatItIs_WhereItCameFrom_AndWhatIsMissing(t *testing.T) {
 	}
 }
 
-// A load balancer is written without a listener, a target group and what is attached to it. The export has to say so:
-// what is handed over applies, and passes no request on.
-func TestREADME_SaysWhatALoadBalancerStillNeeds(t *testing.T) {
-	found := 0
-	for _, b := range buildAll(t) {
+// A load balancer with an arrow to a function or an instance is exported with everything it needs to pass a request on, next to
+// it in the same file. One without an arrow, or with an arrow to something Preflight cannot attach, passes none on, and the
+// export has to say so.
+func TestExport_ALoadBalancerIsComplete_OrTheREADMESaysWhatItNeeds(t *testing.T) {
+	complete, lacking := 0, 0
+	for _, b := range append(buildAll(t), withoutTargets(t, "local-orders-api")) {
 		for node, addr := range b.bundle.Addresses {
-			if !strings.HasPrefix(addr, "aws_lb.") {
+			name, isLB := strings.CutPrefix(addr, "aws_lb.")
+			if !isLB {
 				continue
 			}
-			found++
+			compute, r := string(b.repo.Files["compute.tf"]), string(b.repo.Files["README.md"])
+			if !strings.Contains(r, "| `aws_lb` |") {
+				t.Errorf("%s: the load balancer itself is exported, and the README's list of the architecture leaves it out", b.id)
+			}
 			i := slices.IndexFunc(b.repo.Omitted, func(o generate.Unsupported) bool { return o.NodeID == node })
 			if i < 0 {
-				t.Errorf("%s: %s is exported without a listener, and the list of what is missing leaves it out: %+v", b.id, node, b.repo.Omitted)
+				complete++
+				for _, part := range []string{`"aws_lb_listener" "` + name, `"aws_lb_target_group" "` + name, `"aws_lb_target_group_attachment" "` + name} {
+					if !strings.Contains(compute, "resource "+part) {
+						t.Errorf("%s: %s is said to be complete, and compute.tf has no %s", b.id, node, part)
+					}
+				}
 				continue
 			}
+			lacking++
 			o := b.repo.Omitted[i]
 			if !o.Incomplete || !strings.Contains(o.Reason, "listener") || !strings.Contains(o.Reason, "target group") {
 				t.Errorf("%s: %s is listed as %+v", b.id, node, o)
 			}
-			r := string(b.repo.Files["README.md"])
-			if !strings.Contains(r, "`"+node+"`): "+o.Reason) || !strings.Contains(r, "## Not included") {
-				t.Errorf("%s: the README does not say what %s still needs", b.id, node)
+			if strings.Contains(compute, `"aws_lb_listener" "`+name) {
+				t.Errorf("%s: %s has a listener, and is listed without one", b.id, node)
 			}
-			if !strings.Contains(r, "| `aws_lb` |") {
-				t.Errorf("%s: the load balancer itself is exported, and the README's list of the architecture leaves it out", b.id)
+			if !strings.Contains(r, o.Reason) || !strings.Contains(r, "## Not included") {
+				t.Errorf("%s: the README does not say what %s still needs", b.id, node)
 			}
 		}
 	}
-	if found < 3 {
-		t.Fatalf("only %d load balancers in the templates", found)
+	if complete < 4 || lacking < 3 {
+		t.Fatalf("only %d complete and %d incomplete load balancers in the templates", complete, lacking)
 	}
+}
+
+// withoutTargets is a template whose load balancers have lost their arrows.
+func withoutTargets(t *testing.T, id string) built {
+	t.Helper()
+	tpl, err := templates.Load(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := map[string]string{}
+	for _, n := range tpl.Canvas.Nodes {
+		service[n.ID] = n.ServiceID
+	}
+	tpl.Canvas.Edges = slices.DeleteFunc(tpl.Canvas.Edges, func(e core.CanvasEdge) bool {
+		return service[e.From] == "aws_lb" && e.Type == core.EdgeTypeRoutesTo
+	})
+	reg, err := awsprovider.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := generate.Generate(tpl.Canvas, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := repo.Build(tpl.Canvas, b, repo.Meta{Name: tpl.Meta.Name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return built{id + " without targets", b, r}
 }
 
 func TestBuildIsDeterministic_AndRefusesAnEmptyDesign(t *testing.T) {
@@ -283,7 +322,7 @@ func TestLive_ExportsPassTheirOwnStepsUnderBothTools(t *testing.T) {
 	}
 	cache := filepath.Join(os.TempDir(), "preflight-export-plugin-cache")
 	_ = os.MkdirAll(cache, 0o755)
-	for _, b := range buildAll(t) {
+	for _, b := range append(buildAll(t), buildOpen(t)...) {
 		dir := t.TempDir()
 		for name, data := range b.repo.Files {
 			p := filepath.Join(dir, filepath.FromSlash(name))

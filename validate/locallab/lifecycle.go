@@ -38,6 +38,7 @@ import (
 
 	"preflight/applyerr"
 	"preflight/generate"
+	"preflight/providers"
 	"preflight/validate"
 )
 
@@ -180,6 +181,8 @@ type Result struct {
 	// Inputs are the placeholder values the lab supplied for variables the design does not
 	// state (ADR-008 section 5), each tagged assumed. Sensitive values are hidden.
 	Inputs []FilledInput
+	// LeftOut are the parts of the design that the local AWS did not create, of types nobody has created there yet.
+	LeftOut []LeftOut
 }
 
 // Runner runs one external command. Tests replace it; production uses ExecRunner.
@@ -236,6 +239,8 @@ type Lab struct {
 	// container started or a tofu command run. Floci and apply errors are the second gate.
 	StaticCheck func(ctx context.Context) error
 	Now         func() time.Time
+	// Untried are the resource types whose refusal does not end the run (left_out.go); nil means the provider's list.
+	Untried map[string]providers.UntriedLocally
 
 	mu        sync.Mutex
 	seq       int
@@ -278,6 +283,9 @@ func (l *Lab) defaults() {
 	}
 	if l.Now == nil {
 		l.Now = time.Now
+	}
+	if l.Untried == nil {
+		l.Untried = untriedTypes()
 	}
 }
 
@@ -485,6 +493,11 @@ func (l *Lab) Up(ctx context.Context, b generate.Bundle) (*Result, error) {
 		}
 		filled = append(filled, entries...)
 	}
+	if ov := patienceOverrides(b.Files); ov != nil {
+		if err := os.WriteFile(filepath.Join(dir, patienceOverrideFileName), ov, 0o600); err != nil {
+			return nil, l.fail(CodeInternal, "", "could not write how long to wait for the local AWS", err)
+		}
+	}
 
 	// 4. OpenTofu: record the version, init, apply.
 	res := &Result{Endpoint: endpoint, FlociVersion: l.FlociVersion, Inputs: filled}
@@ -510,17 +523,25 @@ func (l *Lab) Up(ctx context.Context, b generate.Bundle) (*Result, error) {
 		nodeByAddr[addr] = node
 	}
 	var log bytes.Buffer
-	pr, pw := io.Pipe()
-	streamed := make(chan struct{})
-	go func() {
-		defer close(streamed)
-		l.streamApply(io.TeeReader(pr, &log), nodeByAddr)
-	}()
-	applyErr := l.Runner.Run(ctx, dir, env, pw, l.TofuBin, append([]string{"apply", "-json", "-auto-approve", "-input=false"}, targetVars(endpoint, declared)...)...)
-	pw.Close()
-	<-streamed
+	leftOut, applyErr := l.applyWithout(b, &log, func(done int, without []string) error {
+		pr, pw := io.Pipe()
+		streamed := make(chan struct{})
+		go func() {
+			defer close(streamed)
+			l.streamApply(io.TeeReader(pr, &log), nodeByAddr, done)
+		}()
+		args := append([]string{"apply", "-json", "-auto-approve", "-input=false"}, targetVars(endpoint, declared)...)
+		for _, addr := range without {
+			args = append(args, "-exclude="+addr)
+		}
+		err := l.Runner.Run(ctx, dir, env, pw, l.TofuBin, args...)
+		pw.Close()
+		<-streamed
+		return err
+	})
 	if applyErr != nil {
 		boxes, _ := applyerr.Map(bytes.NewReader(log.Bytes()), b.Addresses, nil)
+		nameOwners(b, boxes, nodeByAddr)
 		resource, detail, output := "", "OpenTofu apply failed", ""
 		if len(boxes) > 0 {
 			resource, detail = boxes[0].Address, boxes[0].Raw
@@ -530,6 +551,11 @@ func (l *Lab) Up(ctx context.Context, b generate.Bundle) (*Result, error) {
 		l.emit(Event{Phase: PhaseFailed, Resource: resource, NodeID: nodeByAddr[resource], Message: "Apply failed",
 			Error: &EventError{Code: CodeApplyFailed, Resource: resource, Detail: detail, Output: output}, BoxErrors: boxes})
 		return nil, applyErr
+	}
+	res.LeftOut = leftOut
+	for _, p := range leftOut {
+		l.emit(Event{Phase: PhaseLeftOut, NodeID: p.NodeID, Resource: p.Address, Message: p.Message,
+			Error: &EventError{Code: p.Code, Resource: p.Address, Detail: p.Detail}})
 	}
 
 	// 5. Outputs, values only.
@@ -550,11 +576,12 @@ func (l *Lab) Up(ctx context.Context, b generate.Bundle) (*Result, error) {
 }
 
 // streamApply turns `tofu apply -json` hook lines into applying events, one when a
-// resource starts and one when it completes. Everything else is left to applyerr.
-func (l *Lab) streamApply(r io.Reader, nodeByAddr map[string]string) {
+// resource starts and one when it completes. Everything else is left to applyerr. done is how many an
+// earlier apply of the same run created.
+func (l *Lab) streamApply(r io.Reader, nodeByAddr map[string]string, done int) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64<<10), 4<<20)
-	total, done := 0, 0
+	total := done
 	for sc.Scan() {
 		var line struct {
 			Type   string `json:"type"`

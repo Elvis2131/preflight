@@ -5,7 +5,8 @@ package server
 // it is handed over: under OpenTofu and Terraform, with a linter, and applied to a fresh local AWS.
 // A failed check withholds the repository entirely. A check that could not run at all is reported
 // as "not verified" and needs the person's explicit acknowledgement; a part of the design the
-// generator could not emit is listed as omitted and needs it too.
+// generator could not emit is listed as omitted and needs it too. What the repository would hold
+// can be asked for beforehand (planOnly), so that a person knows it before anything runs.
 //
 // Nothing here holds a credential. Pushing to a git remote is done by the runner with the person's
 // own git setup, and the address is refused if it carries a username or password.
@@ -15,6 +16,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -35,6 +37,8 @@ type ExportRequest struct {
 	Version int                 `json:"version_number,omitempty"`
 	// AcknowledgeOmitted: the person has seen the parts of the design the generator could not emit.
 	AcknowledgeOmitted bool `json:"acknowledgeOmitted,omitempty"`
+	// PlanOnly asks what the repository would hold and lack. Nothing is checked and nothing is kept.
+	PlanOnly bool `json:"planOnly,omitempty"`
 }
 
 // ExportStep mirrors exportgate.Step (P1 may not import validate/).
@@ -44,6 +48,8 @@ type ExportStep struct {
 	Tool       string `json:"tool,omitempty"`
 	Status     string `json:"status"` // running | passed | failed | not_verified
 	Detail     string `json:"detail,omitempty"`
+	Todo       string `json:"todo,omitempty"`
+	Output     string `json:"output,omitempty"`
 	DurationMs int64  `json:"durationMs,omitempty"`
 }
 
@@ -56,6 +62,7 @@ type exportGate struct {
 
 // Export statuses.
 const (
+	ExportPlanned            = "planned"                          // the answer to planOnly
 	ExportNeedsOmittedAck    = "needs_acknowledgement"            // parts of the design are not in the repository
 	ExportChecking           = "checking"                         // the gate is running
 	ExportFailed             = "failed"                           // a check failed; nothing can be exported
@@ -65,21 +72,30 @@ const (
 
 // ExportView is what the canvas shows.
 type ExportView struct {
-	ID         string                 `json:"id,omitempty"`
-	Status     string                 `json:"status"`
-	Omitted    []generate.Unsupported `json:"omitted"`
-	Steps      []ExportStep           `json:"steps"`
-	Unverified []string               `json:"unverified"`
-	Checks     []string               `json:"checks"`
-	Files      []string               `json:"files"`
+	ID     string `json:"id,omitempty"`
+	Status string `json:"status"`
+	// Included are the parts of the design the repository holds.
+	Included []ExportPart           `json:"included"`
+	Omitted  []generate.Unsupported `json:"omitted"`
+	// OpenValues are the values the person fills in before the code can be used.
+	OpenValues []repo.OpenValue `json:"openValues"`
+	Steps      []ExportStep     `json:"steps"`
+	Unverified []string         `json:"unverified"`
+	Checks     []string         `json:"checks"`
+	Files      []string         `json:"files"`
+}
+
+// ExportPart is one part of the design.
+type ExportPart struct {
+	NodeID    string `json:"node_id"`
+	ServiceID string `json:"service_id"`
 }
 
 type exportRecord struct {
 	id, gateID string
 	session    string
 	files      map[string][]byte
-	omitted    []generate.Unsupported
-	checks     []string
+	plan       ExportView // what is in the repository and what is not
 	ackUnverif bool
 	final      *exportGate
 }
@@ -117,13 +133,30 @@ func (s *Store) StartExport(ctx context.Context, sessionID string, in ExportRequ
 	}
 	bundle, err := generate.Generate(in.Canvas, reg)
 	if err != nil {
-		return ExportView{}, newAPIError(http.StatusUnprocessableEntity, "cannot_generate", "server: the design cannot be turned into code: %s", err.Error())
+		return ExportView{}, newAPIError(http.StatusUnprocessableEntity, "cannot_generate", "Preflight could not turn this design into code: %s", err.Error())
 	}
 	r, err := repo.Build(in.Canvas, bundle, repo.Meta{Name: in.Name, SessionID: sessionID, Version: in.Version})
-	if err != nil {
-		return ExportView{}, newAPIError(http.StatusUnprocessableEntity, "nothing_to_export", "server: %s", err.Error())
+	switch {
+	case errors.Is(err, repo.ErrNothingToExport) && in.PlanOnly:
+		r.Omitted = bundle.Unsupported // an answer too: this is why there is nothing to export
+	case errors.Is(err, repo.ErrNothingToExport):
+		return ExportView{}, newAPIError(http.StatusUnprocessableEntity, "nothing_to_export", "Preflight cannot write any part of this design as code yet, so there is nothing to export.")
+	case err != nil:
+		return ExportView{}, newAPIError(http.StatusUnprocessableEntity, "cannot_generate", "Preflight could not turn this design into code: %s", err.Error())
 	}
-	view := ExportView{Status: ExportChecking, Omitted: nonNilUnsupported(r.Omitted), Steps: []ExportStep{}, Unverified: []string{}, Checks: nonNil(r.Checks), Files: fileNames(r.Files)}
+	view := ExportView{Status: ExportChecking, Included: []ExportPart{}, Omitted: nonNilUnsupported(r.Omitted), OpenValues: append([]repo.OpenValue{}, r.Open...), Steps: []ExportStep{}, Unverified: []string{}, Checks: nonNil(r.Checks), Files: fileNames(r.Files)}
+	labels := map[string]string{}
+	for _, n := range in.Canvas.Nodes {
+		if _, ok := bundle.Addresses[n.ID]; ok {
+			view.Included = append(view.Included, ExportPart{NodeID: n.ID, ServiceID: n.ServiceID})
+			labels[n.ID] = n.Label
+		}
+	}
+	sort.Slice(view.Included, func(i, j int) bool { return view.Included[i].NodeID < view.Included[j].NodeID })
+	if in.PlanOnly {
+		view.Status = ExportPlanned
+		return view, nil
+	}
 	if len(r.Omitted) > 0 && !in.AcknowledgeOmitted {
 		view.Status = ExportNeedsOmittedAck
 		return view, nil
@@ -137,7 +170,7 @@ func (s *Store) StartExport(ctx context.Context, sessionID string, in ExportRequ
 	for k, v := range r.Files {
 		text[k] = string(v)
 	}
-	resp, err := s.runnerReq(ctx, http.MethodPost, "/v1/local/export/gates", map[string]any{"files": text, "addresses": bundle.Addresses, "externalEndpoint": external})
+	resp, err := s.runnerReq(ctx, http.MethodPost, "/v1/local/export/gates", map[string]any{"files": text, "addresses": bundle.Addresses, "labels": labels, "externalEndpoint": external})
 	if err != nil {
 		return ExportView{}, err
 	}
@@ -149,15 +182,15 @@ func (s *Store) StartExport(ctx context.Context, sessionID string, in ExportRequ
 	_ = json.NewDecoder(resp.Body).Decode(&out)
 	if resp.StatusCode != http.StatusAccepted || out.GateID == "" {
 		if out.Error == "" {
-			out.Error = "the runner could not start checking the export"
+			out.Error = "Preflight could not start to check the code."
 		}
-		return ExportView{}, newAPIError(http.StatusUnprocessableEntity, "export_check_not_started", "server: %s", out.Error)
+		return ExportView{}, newAPIError(http.StatusUnprocessableEntity, "export_check_not_started", "%s", out.Error)
 	}
 	st := s.exportsState()
 	st.mu.Lock()
 	st.n++
 	id := "ex" + strconv.Itoa(st.n)
-	st.recs[id] = &exportRecord{id: id, gateID: out.GateID, session: sessionID, files: r.Files, omitted: r.Omitted, checks: r.Checks}
+	st.recs[id] = &exportRecord{id: id, gateID: out.GateID, session: sessionID, files: r.Files, plan: view}
 	st.ord = append(st.ord, id)
 	for len(st.ord) > 8 {
 		delete(st.recs, st.ord[0])
@@ -188,7 +221,7 @@ func (s *Store) exportRec(sessionID, id string) (*exportRecord, error) {
 	defer st.mu.Unlock()
 	rec := st.recs[id]
 	if rec == nil || rec.session != sessionID {
-		return nil, newAPIError(http.StatusNotFound, "export_not_found", "server: no such export")
+		return nil, newAPIError(http.StatusNotFound, "export_not_found", "This export is no longer there. Export the design again.")
 	}
 	return rec, nil
 }
@@ -226,7 +259,7 @@ func (s *Store) GetExport(ctx context.Context, sessionID, id string) (ExportView
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&g) != nil {
-			return ExportView{}, newAPIError(http.StatusBadGateway, "runner_error", "server: the runner's answer about the export check could not be read")
+			return ExportView{}, newAPIError(http.StatusBadGateway, "runner_error", "Preflight could not read how the check of the code is going.")
 		}
 		if g.Done {
 			st.mu.Lock()
@@ -236,7 +269,8 @@ func (s *Store) GetExport(ctx context.Context, sessionID, id string) (ExportView
 	}
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	v := ExportView{ID: id, Status: rec.status(), Omitted: nonNilUnsupported(rec.omitted), Steps: g.Steps, Unverified: g.Unverified, Checks: nonNil(rec.checks), Files: fileNames(rec.files)}
+	v := rec.plan
+	v.ID, v.Status, v.Steps, v.Unverified = id, rec.status(), g.Steps, g.Unverified
 	if v.Steps == nil {
 		v.Steps = []ExportStep{}
 	}
@@ -259,10 +293,10 @@ func (s *Store) AcknowledgeExport(sessionID, id string) error {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if rec.final == nil || !rec.final.Done {
-		return newAPIError(http.StatusConflict, "export_not_checked", "server: the export is still being checked")
+		return newAPIError(http.StatusConflict, "export_not_checked", "The code is still being checked.")
 	}
 	if !rec.final.Passed {
-		return newAPIError(http.StatusConflict, "export_failed", "server: a check failed, so this export cannot be handed over")
+		return newAPIError(http.StatusConflict, "export_failed", "A check failed, so this export cannot be handed over.")
 	}
 	rec.ackUnverif = true
 	return nil
@@ -281,11 +315,11 @@ func (s *Store) exportFiles(sessionID, id string) (map[string][]byte, error) {
 	case ExportReady:
 		return rec.files, nil
 	case ExportFailed:
-		return nil, newAPIError(http.StatusConflict, "export_failed", "server: a check failed, so nothing is exported")
+		return nil, newAPIError(http.StatusConflict, "export_failed", "A check failed, so nothing is exported.")
 	case ExportNeedsUnverifiedAck:
-		return nil, newAPIError(http.StatusConflict, "export_unverified", "server: some checks could not run; acknowledge that to export")
+		return nil, newAPIError(http.StatusConflict, "export_unverified", "Some checks could not run. Say that you want to export without them.")
 	}
-	return nil, newAPIError(http.StatusConflict, "export_not_checked", "server: the export is still being checked")
+	return nil, newAPIError(http.StatusConflict, "export_not_checked", "The code is still being checked.")
 }
 
 // ExportZip returns the repository as a zip: sorted, with fixed timestamps, so the same design
@@ -335,9 +369,9 @@ func (s *Store) PushExportRepo(ctx context.Context, sessionID, id, repoAddr, bra
 		}
 		_ = json.NewDecoder(resp.Body).Decode(&e)
 		if e.Error == "" {
-			e.Error = "the push failed"
+			e.Error = "The push failed."
 		}
-		return newAPIError(http.StatusUnprocessableEntity, "push_failed", "server: %s", e.Error)
+		return newAPIError(http.StatusUnprocessableEntity, "push_failed", "%s", e.Error)
 	}
 	return nil
 }

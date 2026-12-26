@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { HelpLink, LocalNeed, StepFailure, Timeline, TimelineStep } from "./api";
 import { serverText } from "./designTest";
-import { failuresOf, isBusy, mainAction, statusLine, STEP_STATE_LABEL, stepTiming } from "./localRun";
+import { failuresOf, isBusy, leftOutOf, mainAction, statusLine, STEP_STATE_LABEL, stepTiming } from "./localRun";
 import { PageLink } from "./PageLink";
 import type { LocalRun } from "./useLocalRun";
 import { StatusIcon } from "./StatusMark";
@@ -32,7 +32,8 @@ export function LocalRunPanel({ run, hidden, nameOf, inNames, onShow, onOpenSett
   const main = t && !run.starting && !run.stopping ? mainAction(t, run.needs, run.changed, (id) => nameOf(id) !== undefined) : { is: "none" as const };
   const text = (s: string) => serverText(s, inNames);
   const mainClass = (is: string) => main.is === is ? "primary-action" : undefined;
-  const steps = t && !run.stopping && t.status !== "idle" && t.status !== "stopped" && <Steps t={t} nameOf={nameOf} text={text} main={main.is === "show" ? main.nodeId : undefined} onShow={onShow} />;
+  // While this computer is looked at, the steps of the build before would read as those of this one.
+  const steps = t && !run.starting && !run.stopping && t.status !== "idle" && t.status !== "stopped" && <Steps t={t} nameOf={nameOf} text={text} main={main.is === "show" ? main.nodeId : undefined} onShow={onShow} />;
   const toolsSaid = run.needs.map((n) => n.details).filter(Boolean).join("\n\n");
   const folded = lacking || t?.status === "ready" || t?.status === "cancelled";
   return (
@@ -49,6 +50,7 @@ export function LocalRunPanel({ run, hidden, nameOf, inNames, onShow, onOpenSett
       {t && !lacking && t.status !== "running" && t.pendingChanges && t.status !== "ready" && <p className="local-run-note" data-testid="local-run-pending">Your changes are built when you pause.</p>}
       {t?.status === "idle" && !lacking && <p className="local-run-note">Builds this design in a local AWS on this computer, so that you can send it real requests. Nothing reaches your AWS account. The first time takes some minutes, because it is downloaded.</p>}
       {t && !lacking && t.notices.map((n) => <p key={n} className="local-run-note" data-testid="local-run-notice">{n}</p>)}
+      {t && !lacking && <LeftOut parts={leftOutOf(t)} nameOf={nameOf} onShow={onShow} />}
       <div className="button-row">
         {main.is === "settings" && <button className="primary-action" data-testid="local-run-settings" onClick={onOpenSettings}>Open Settings</button>}
         {t && !busy && !run.stopping && <button className={mainClass("build")} data-testid="local-run-build" onClick={run.build} disabled={run.starting}>{t.status === "ready" ? "Build again" : "Build locally"}</button>}
@@ -145,6 +147,17 @@ function Failure({ f, name, main, text, onShow }: { f: StepFailure; name?: strin
   );
 }
 
+// What the local AWS did not create, each in the server's sentence. More than a few would push the buttons away.
+function LeftOut({ parts, nameOf, onShow }: { parts: { nodeId: string; message: string }[]; nameOf: (id: string) => string | undefined; onShow: (id: string) => void }) {
+  if (parts.length === 0) return null;
+  const list = <ul className="local-left-out" data-testid="local-left-out">{parts.map(({ nodeId, message }) => {
+    const name = nameOf(nodeId);
+    return <li key={nodeId}><span>{message}</span>{name && <button className="quiet-action" aria-label={`Show ${name}`} onClick={() => onShow(nodeId)}>Show</button>}</li>;
+  })}</ul>;
+  return parts.length <= 3 ? list : <details className="local-run-fold"><summary>{parts.length} services are missing or not complete</summary>{list}</details>;
+}
+
+// What Preflight has no code for yet.
 function NotBuilt({ ids, nameOf }: { ids: string[]; nameOf: (id: string) => string | undefined }) {
   const names = ids.map((id) => nameOf(id)).filter((n) => n !== undefined);
   if (names.length === 0) return null;

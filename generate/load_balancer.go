@@ -1,0 +1,317 @@
+package generate
+
+import (
+	"cmp"
+	"fmt"
+	"net/netip"
+	"slices"
+	"strings"
+
+	"github.com/hashicorp/hcl/v2"
+	"github.com/hashicorp/hcl/v2/hclwrite"
+	"github.com/zclconf/go-cty/cty"
+
+	"preflight/core"
+	"preflight/providers"
+)
+
+// loadBalancer writes a load balancer and what makes it pass a request on: a listener, a target group, and one attachment
+// for each target the drawing has an arrow to. "If your load balancer has no listeners, it can't receive traffic from
+// clients" (Elastic Load Balancing, load-balancer-listeners.html).
+//
+// The ports are not on the arrow. They come from the security groups when those give exactly one answer, and are inputs
+// when they do not. A health check is not written: the drawing states none, and AWS has a default for each part of it.
+func loadBalancer(c *structCtx, n core.CanvasNode, _ string, res *hclwrite.Body) {
+	owner := c.addrs[n.ID]
+	c.refList(res, owner, "subnets", c.outgoing(n, core.EdgeTypeContainedIn, "aws_subnet"), true)
+	c.refList(res, owner, "security_groups", c.outgoing(n, core.EdgeTypeDependsOn, "aws_security_group"), false)
+
+	to := c.passesOn(n)
+	if len(to.targets) == 0 {
+		return
+	}
+	group, _ := c.companionFor("aws_lb_target_group", n.ID)
+	c.listener(n, to, group)
+
+	g := c.companionAt(group)
+	g.SetAttributeValue("target_type", cty.StringVal(to.kind))
+	if to.kind == targetFunction {
+		c.functionTarget(n, to.targets[0], group)
+		return
+	}
+	port := c.targetPort(n, to.targets)
+	c.portAndProtocol(g, owner, "target_port", "target_protocol", port, to.typ, "its targets listen on", "its targets speak")
+	if vpc := c.vpcOf(n); vpc != "" {
+		c.ref(g, owner, "vpc_id", vpc)
+	} else {
+		c.input(g, owner, "vpc_id", "string")
+	}
+	for _, t := range to.targets {
+		addr, _ := c.companionFor("aws_lb_target_group_attachment", n.ID, t)
+		a := c.companionAt(addr)
+		a.SetAttributeTraversal("target_group_arn", attrRef(group, "arn"))
+		a.SetAttributeTraversal("target_id", idRef(c.addrs[t]))
+	}
+}
+
+const (
+	targetFunction = "lambda"
+	certificate    = "the ARN of the certificate its listener shows, such as arn:aws:acm:us-east-1:123456789012:certificate/01234567-89ab-cdef-0123-456789abcdef."
+)
+
+// listener is where clients reach the load balancer. It passes everything to the one target group.
+func (c *structCtx) listener(n core.CanvasNode, to passing, group string) {
+	owner := c.addrs[n.ID]
+	addr, _ := c.companionFor("aws_lb_listener", n.ID)
+	l := c.companionAt(addr)
+	l.SetAttributeTraversal("load_balancer_arn", attrRef(owner, "arn"))
+	protocol := c.portAndProtocol(l, owner, "listener_port", "listener_protocol", c.listenerPort(n), to.typ, "it listens on", "its clients speak")
+	arg := varName(owner, "certificate_arn")
+	switch {
+	case protocol == "":
+		l.SetAttributeTraversal("certificate_arn", varRef(arg))
+		c.declare(arg, "string", fmt.Sprintf("%s: %s It is needed for %s, and left out for any other protocol.", owner, certificate, listOf(c.lb(n).NeedCertificate, "and"))).
+			SetAttributeValue("default", cty.NullVal(cty.String))
+	case slices.Contains(c.lb(n).NeedCertificate, protocol):
+		l.SetAttributeTraversal("certificate_arn", varRef(arg))
+		c.declare(arg, "string", owner+": "+certificate)
+	}
+	action := l.AppendNewBlock("default_action", nil).Body()
+	action.SetAttributeValue("type", cty.StringVal("forward"))
+	action.SetAttributeTraversal("target_group_arn", attrRef(group, "arn"))
+}
+
+// functionTarget registers a Lambda function, and lets the load balancer call it: "you must use the add-permission command
+// to grant Elastic Load Balancing permission to invoke your Lambda function" (Elastic Load Balancing, lambda-functions.html,
+// fetched 2026-12-26). A function has no port.
+func (c *structCtx) functionTarget(n core.CanvasNode, function, group string) {
+	permission, _ := c.companionFor("aws_lambda_permission", n.ID, function)
+	p := c.companionAt(permission)
+	p.SetAttributeValue("action", cty.StringVal("lambda:InvokeFunction"))
+	p.SetAttributeTraversal("function_name", attrRef(c.addrs[function], "function_name"))
+	p.SetAttributeValue("principal", cty.StringVal("elasticloadbalancing.amazonaws.com"))
+	p.SetAttributeTraversal("source_arn", attrRef(group, "arn"))
+
+	addr, _ := c.companionFor("aws_lb_target_group_attachment", n.ID, function)
+	a := c.companionAt(addr)
+	a.SetAttributeTraversal("target_group_arn", attrRef(group, "arn"))
+	a.SetAttributeTraversal("target_id", attrRef(c.addrs[function], "arn"))
+	// The registration is refused while the function does not let the load balancer in.
+	typ, name, _ := strings.Cut(permission, ".")
+	a.SetAttributeRaw("depends_on", hclwrite.TokensForTuple([]hclwrite.Tokens{hclwrite.TokensForTraversal(hcl.Traversal{hcl.TraverseRoot{Name: typ}, hcl.TraverseAttr{Name: name}})}))
+}
+
+// lb is what the provider data says about load balancers.
+func (c *structCtx) lb(n core.CanvasNode) providers.LoadBalancingMapping {
+	if m := c.registry[n.ServiceID].LoadBalancing; m != nil {
+		return *m
+	}
+	return providers.LoadBalancingMapping{}
+}
+
+// passing is where a load balancer sends what it hears, as far as the drawing says it and the code can.
+type passing struct {
+	typ     providers.LoadBalancerType
+	kind    string   // the target_type all targets have
+	targets []string // the nodes that become targets, in the order of their arrows
+	missing []string // what the code does not have
+}
+
+// notTraffic are the purposes of an arrow from a load balancer that is not about what its clients send.
+var notTraffic = []core.ConnectionPurpose{core.PurposeLogOrExport, core.PurposeReplication, core.PurposeAdministration}
+
+func (c *structCtx) passesOn(n core.CanvasNode) passing {
+	var p passing
+	lb, m := c.lb(n), c.registry[n.ServiceID]
+	kind := strings.TrimSpace(n.Sizing[lb.TypeSetting])
+	for _, s := range m.ServiceSettings {
+		if s.Key == lb.TypeSetting {
+			kind = cmp.Or(kind, strings.TrimSpace(n.ServiceSettings[s.Key]), s.Default)
+		}
+	}
+	const parts = "its listener, its target group and the targets attached to it"
+	typ, ok := lb.Types[kind]
+	if !ok {
+		p.missing = []string{fmt.Sprintf("%s. Preflight writes them for load balancers of the type %s, and this one is %q", parts, listOf(sortedKeys(lb.Types), "or"), kind)}
+		return p
+	}
+	p.typ = typ
+
+	kinds := map[string]bool{}
+	var none []string
+	arrows := false
+	for _, e := range c.edges {
+		if e.From != n.ID || e.Type != core.EdgeTypeRoutesTo || slices.Contains(p.targets, e.To) || slices.Contains(notTraffic, e.Purpose) {
+			continue
+		}
+		arrows = true
+		t := c.nodes[e.To]
+		registered := typ.TargetTypes[t.ServiceID]
+		switch here, there := c.vpcOf(n), c.vpcOf(t); {
+		case registered == "":
+			none = append(none, fmt.Sprintf("%s, which is no kind of target that Preflight can attach to this load balancer", c.name(t.ID)))
+		case c.addrs[t.ID] == "":
+			none = append(none, fmt.Sprintf("%s, which is not in the code", c.name(t.ID)))
+		case registered != targetFunction && here != "" && there != "" && here != there:
+			// "You can't register instances by instance ID if they are in a VPC that is peered to the load balancer VPC"
+			// (Elastic Load Balancing, load-balancer-target-groups.html, fetched 2026-12-26)
+			none = append(none, fmt.Sprintf("%s, which is in another VPC. AWS takes it there by its address only", c.name(t.ID)))
+		default:
+			p.targets = append(p.targets, t.ID)
+			kinds[registered], p.kind = true, registered
+		}
+	}
+	if len(kinds) > 1 || (p.kind == targetFunction && len(p.targets) > 1) {
+		// "You can't specify targets for a target group using more than one target type." "You can register one Lambda
+		// function per target group." So this takes several target groups, and rules that choose between them.
+		p.missing = []string{fmt.Sprintf("%s. It sends to %s. AWS keeps those in separate target groups, and the design does not state which request goes to which", parts, c.names(p.targets))}
+		p.targets = nil
+		return p
+	}
+	switch {
+	case !arrows:
+		p.missing = []string{parts + ". The drawing has no arrow from it to a target, and a load balancer without a listener receives no traffic. Draw the arrow, or add them before you deploy"}
+	case len(p.targets) == 0:
+		p.missing = []string{parts + ". It sends to " + strings.Join(none, "; and to ")}
+	case len(none) > 0:
+		p.missing = []string{"as a target: " + strings.Join(none, "; and ")}
+	}
+	return p
+}
+
+func loadBalancerNeeds(c *structCtx, n core.CanvasNode) string {
+	return sentences(c.passesOn(n).missing)
+}
+
+// portAnswer is a port the security groups give, or why they do not give one.
+type portAnswer struct {
+	port int
+	why  string
+}
+
+// listenerPort is the port clients may come in on: what the security groups of the load balancer let in.
+func (c *structCtx) listenerPort(n core.CanvasNode) portAnswer {
+	groups := c.outgoing(n, core.EdgeTypeDependsOn, "aws_security_group")
+	if len(groups) == 0 {
+		return portAnswer{why: "it has no security group"}
+	}
+	in, only := openPorts(c.inbound(groups, func(core.CanvasSecurityGroupRule) bool { return true }))
+	if only {
+		return portAnswer{port: in[0]}
+	}
+	return portAnswer{why: fmt.Sprintf("its security group %s lets in %s", c.names(groups), portList(in))}
+}
+
+// targetPort is the port the targets listen on: what their security groups let in from the load balancer. A rule that
+// names the security group of the load balancer says it best. Rules by address count when there is none, and only those
+// that hold a subnet of the load balancer.
+func (c *structCtx) targetPort(n core.CanvasNode, targets []string) portAnswer {
+	from := c.outgoing(n, core.EdgeTypeDependsOn, "aws_security_group")
+	subnets := c.outgoing(n, core.EdgeTypeContainedIn, "aws_subnet")
+	byGroup := func(r core.CanvasSecurityGroupRule) bool { return slices.Contains(from, r.SourceSecurityGroup) }
+	byAddress := func(r core.CanvasSecurityGroupRule) bool {
+		return slices.ContainsFunc(r.CIDRBlocks, func(cidr string) bool {
+			return slices.ContainsFunc(subnets, func(id string) bool { return within(c.nodes[id].CIDRBlock, cidr) })
+		})
+	}
+	var ports []int
+	var why []string
+	clear := true
+	for _, t := range targets {
+		groups := c.outgoing(c.nodes[t], core.EdgeTypeDependsOn, "aws_security_group")
+		rules := c.inbound(groups, byGroup)
+		if len(rules) == 0 {
+			rules = c.inbound(groups, byAddress)
+		}
+		in, only := openPorts(rules)
+		clear = clear && only
+		for _, p := range in {
+			if !slices.Contains(ports, p) {
+				ports = append(ports, p)
+			}
+		}
+		why = append(why, fmt.Sprintf("%s lets it in on %s", c.name(t), portList(in)))
+	}
+	if clear && len(ports) == 1 {
+		return portAnswer{port: ports[0]}
+	}
+	return portAnswer{why: strings.Join(why, ", and ")}
+}
+
+// inbound lists the inbound rules of some security groups that keep passes.
+func (c *structCtx) inbound(groups []string, keep func(core.CanvasSecurityGroupRule) bool) []core.CanvasSecurityGroupRule {
+	var out []core.CanvasSecurityGroupRule
+	for _, g := range groups {
+		for _, r := range c.nodes[g].SecurityGroupRules {
+			if r.Direction == "ingress" && keep(r) {
+				out = append(out, r)
+			}
+		}
+	}
+	return out
+}
+
+// anyPort stands in a list of ports for a rule that opens a range, or everything.
+const anyPort = -1
+
+// openPorts lists the TCP ports some rules open, in order, and whether that is exactly one.
+func openPorts(rules []core.CanvasSecurityGroupRule) (ports []int, only bool) {
+	for _, r := range rules {
+		port := anyPort
+		if r.Protocol == "tcp" && r.FromPort == r.ToPort && r.FromPort > 0 {
+			port = r.FromPort
+		}
+		if !slices.Contains(ports, port) {
+			ports = append(ports, port)
+		}
+	}
+	slices.Sort(ports)
+	return ports, len(ports) == 1 && ports[0] != anyPort
+}
+
+func portList(ports []int) string {
+	if len(ports) == 0 {
+		return "no port"
+	}
+	if slices.Contains(ports, anyPort) {
+		return "more than a single TCP port"
+	}
+	names := make([]string, len(ports))
+	for i, p := range ports {
+		names[i] = fmt.Sprint(p)
+	}
+	if len(ports) == 1 {
+		return "port " + names[0]
+	}
+	return "ports " + listOf(names, "and")
+}
+
+// within reports whether an address range lies in another one. A range that cannot be read lies in none.
+func within(inner, outer string) bool {
+	in, err := netip.ParsePrefix(inner)
+	if err != nil {
+		return false
+	}
+	out, err := netip.ParsePrefix(outer)
+	return err == nil && out.Bits() <= in.Bits() && out.Contains(in.Addr())
+}
+
+// portAndProtocol writes both arguments, each as what the drawing gives or as an input. It returns the protocol it wrote,
+// or "" when that is an input. of and spoken say whose they are, for the person who fills them in.
+func (c *structCtx) portAndProtocol(res *hclwrite.Body, owner, portVar, protocolVar string, a portAnswer, typ providers.LoadBalancerType, of, spoken string) string {
+	if a.port > 0 {
+		res.SetAttributeValue("port", cty.NumberIntVal(int64(a.port)))
+	} else {
+		v := varName(owner, portVar)
+		res.SetAttributeTraversal("port", varRef(v))
+		c.declare(v, "number", fmt.Sprintf("%s: the port %s, such as 8080. The drawing leaves it open: %s.", owner, of, a.why))
+	}
+	if protocol := typ.ProtocolOfPort[a.port]; protocol != "" {
+		res.SetAttributeValue("protocol", cty.StringVal(protocol))
+		return protocol
+	}
+	v := varName(owner, protocolVar)
+	res.SetAttributeTraversal("protocol", varRef(v))
+	c.declare(v, "string", fmt.Sprintf("%s: the protocol %s: %s.", owner, spoken, listOf(typ.Protocols, "or")))
+	return ""
+}

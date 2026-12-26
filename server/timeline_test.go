@@ -414,6 +414,49 @@ func TestTimeline_AStopMarkerEndsTheEnvironment_AndLaterEventsStartFresh(t *test
 	}
 }
 
+// A part the local AWS cannot create yet is named, and does not turn the build into a failure. It never shows as running.
+func TestTimeline_APartThatIsLeftOutIsNamedAndTheBuildIsReady(t *testing.T) {
+	s := newStream()
+	s.check(0, "passed")
+	s.lab(10, server.LabEvent{Generation: 1, Phase: "applying", Step: "create_resources", StepStatus: "running", Message: "Applying the bundle to Floci"})
+	for _, n := range []string{"db", "front", "queue"} {
+		s.lab(5, server.LabEvent{Generation: 1, Phase: "planned", Step: "create_resources", NodeID: n, Resource: "aws_x." + n, Total: 3, Message: "Will create"})
+	}
+	for _, n := range []string{"front", "queue"} {
+		s.lab(5, server.LabEvent{Generation: 1, Phase: "applying", NodeID: n, Resource: "aws_x." + n, Message: "Created aws_x." + n, Total: 3, Done: 1})
+	}
+	const db, front = "Orders is not in the local environment. The local AWS did not create it.", "Front is in the local environment without its listener. The local AWS did not create it."
+	s.lab(5, server.LabEvent{Generation: 1, Phase: "left_out", NodeID: "db", Resource: "aws_x.db", Message: db, Error: &server.LabEventError{Code: "left_out", Detail: "InvalidAction"}})
+	s.lab(5, server.LabEvent{Generation: 1, Phase: "left_out", NodeID: "front", Resource: "aws_x.front", Message: front, Error: &server.LabEventError{Code: "partly"}})
+	s.lab(5, server.LabEvent{Generation: 1, Phase: "applied", Step: "create_resources", StepStatus: "done", Message: "Applied"})
+	s.lab(5, server.LabEvent{Generation: 1, Phase: "ready", Message: "Environment ready"})
+
+	tl := server.ProjectTimeline(s.evs, nil)
+	if tl.Status != server.RunReady || !tl.HasEnvironment {
+		t.Fatalf("status = %s", tl.Status)
+	}
+	if n := tl.Nodes["db"]; n.State != server.NodeLeftOut || n.Message != db {
+		t.Errorf("the database shows as %+v", n)
+	}
+	if n := tl.Nodes["front"]; n.State != server.NodePartly || n.Message != front {
+		t.Errorf("the load balancer shows as %+v", n)
+	}
+	if n := tl.Nodes["queue"]; n.State != "ready" {
+		t.Errorf("the queue shows as %+v", n)
+	}
+	if len(tl.Notices) != 1 || !strings.Contains(tl.Notices[0], "does not mean that something is wrong with your design") { // each part says its own sentence, once
+		t.Errorf("notices = %q", tl.Notices)
+	}
+	for _, st := range tl.Steps {
+		if len(st.Failures) != 0 || st.Status == server.StepFailed {
+			t.Errorf("step %s has a failure: %+v", st.ID, st)
+		}
+		if st.ID == "create_resources" && !strings.Contains(fmt.Sprint(st.Detail), "InvalidAction") {
+			t.Errorf("the answer of the local AWS is not in the details: %+v", st.Detail)
+		}
+	}
+}
+
 // ---- the environment explains itself ----
 
 func TestTimeline_MissingInputs_OneFailureForEachService_VariablesOnlyInTheDetails(t *testing.T) {

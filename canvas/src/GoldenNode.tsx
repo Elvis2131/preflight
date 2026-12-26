@@ -239,8 +239,8 @@ function AppLinkBadge({ data }: { data: CanvasNodeData }) {
 }
 
 // LocalStateChip (PC-173): grey while the box waits for its turn, accent while it builds, green
-// once it runs locally, red when it failed. The state is the server's; the title carries its
-// words, so the colour is never the only signal.
+// once it runs locally, red when it failed, and grey again when the local AWS did not create it, or not
+// all of it. The state is the server's; the title carries its words, so the colour is never the only signal.
 function LocalStateChip({ run }: { run: NonNullable<CanvasNodeData["localRun"]> }) {
   const color = run.state === "failed" ? "var(--danger-ink)" : run.state === "ready" ? "var(--success-ink)" : run.state === "building" ? "var(--accent)" : "var(--subtle)";
   return (
