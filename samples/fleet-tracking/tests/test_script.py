@@ -62,7 +62,7 @@ class Script(unittest.TestCase):
         self.assertIn("drive.py --vehicles 3", self.started)
 
     def test_says_what_is_missing(self):
-        for words, answers, wanted in ((["check"], {"SERVICES": ""}, "no Floci was found"),
+        for words, answers, wanted in ((["check"], {"SERVICES": ""}, "no Floci was found. Build the design with its sample code"),
                                        (["check"], {"SERVICES": "a\nb"}, "run more than once"),
                                        (["drive"], {"RUNNING": "false"}, "did not start"),
                                        (["drive", "--wait", "3"], {}, "goes with check"),

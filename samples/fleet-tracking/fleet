@@ -98,7 +98,7 @@ if [ -n "$services" ]; then
   fi
 fi
 
-[ -n "$aws" ] || fail "no Floci was found. Build the design in Preflight first, or say where it is with --aws and --region."
+[ -n "$aws" ] || fail "no Floci was found. Build the design with its sample code in Preflight first, or say where it is with --aws and --region."
 [ -n "$region" ] || fail "say in which Region the design was built, with --region."
 [ "$what" = drive ] || [ -n "$api" ] || fail "the fleet services have no address on this computer. Say where the fleet API is with --api."
 

@@ -9,8 +9,10 @@ It is small on purpose. Python 3.14, no framework, and `boto3` as the only libra
 
 ## Try it
 
-You need Docker, and what Preflight needs to build a design on your computer ([docs/DOCKER.md](../../docs/DOCKER.md)). To see the
-three functions work, start the Floci in [samples/floci](../floci/README.md) first and choose it under **Settings**.
+Run Preflight as the part **Without Docker** of the [quick start](../../README.md#quick-start) says, with what its table names
+for the local environment. The Docker image of Preflight has no sample code, so there you do not get the button of step 2. Docker
+itself is needed all the same: the parts and the vehicles run in containers. To see the three functions work, start the Floci in
+[samples/floci](../floci/README.md) first and choose it under **Settings**.
 
 1. In Preflight, start from the template **Fleet tracking platform**.
 2. Press **Use the sample code**. That links the folders here to their boxes, as [preflight.json](preflight.json) says.
@@ -22,6 +24,8 @@ samples/fleet-tracking/fleet drive   # six vehicles start driving
 samples/fleet-tracking/fleet check   # sends one more vehicle through everything and says what works
 samples/fleet-tracking/fleet stop    # parks the vehicles and stops them
 ```
+
+After you build again, run `fleet drive` again.
 
 On the map, choose a vehicle and send it a command. Within a minute or two one of them brakes hard, drives too fast or
 disappears in a tunnel.
