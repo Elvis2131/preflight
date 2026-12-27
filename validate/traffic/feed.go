@@ -148,7 +148,7 @@ func (w *Watch) everybodyAnew() {
 
 // reset is the state as it stands, in one frame.
 func (w *Watch) reset() Frame {
-	f := Frame{Seq: w.seq, At: time.Now(), Reset: true, Ready: w.ready, Test: w.test, Unseen: slices.Clone(w.run.Unseen)}
+	f := Frame{Seq: w.seq, At: time.Now(), Reset: true, Ready: w.ready, Test: w.test, Unseen: w.unseen()}
 	for _, s := range w.arrows {
 		f.Arrows = append(f.Arrows, *s)
 	}

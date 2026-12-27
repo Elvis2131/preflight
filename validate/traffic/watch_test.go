@@ -303,6 +303,65 @@ func TestOnlyTheNewestCallsAreKept(t *testing.T) {
 	})
 }
 
+// A call to the address that belongs to no part can be one that a test misses. From then on no part counts as fully seen, and the person
+// reads why.
+func TestACallOfNobodyTakesTheCertaintyAway(t *testing.T) {
+	stray := Call{To: "queue", Service: "sqs", Operation: "SendMessage", Resource: "queue", Items: 1, Status: 200, Stray: true}
+	reasons := func(w *Watch) map[string]string {
+		f := w.Feed(context.Background(), 0, 0).Frames[0]
+		if !f.Reset || !slices.IsSortedFunc(f.Unseen, func(a, b Unseen) int { return strings.Compare(a.NodeID, b.NodeID) }) {
+			t.Errorf("%+v", f)
+		}
+		out := map[string]string{}
+		for _, u := range f.Unseen {
+			out[u.NodeID] = u.Reason
+		}
+		return out
+	}
+	all := map[string]string{"z": "why", "b": "why", "api": reasonStray, "worker": reasonStray, "fn": reasonStray}
+	for name, early := range map[string]bool{"before it is known what runs": true, "while it runs": false} {
+		t.Run(name, func(t *testing.T) {
+			doc := design()
+			doc.Edges = append(doc.Edges, core.CanvasEdge{ID: "x", From: "api", To: "stream"})
+			inBubble(t, doc, func(t *testing.T, w *Watch, l *local) {
+				if early {
+					w.Record(stray)
+				}
+				w.Started(running())
+				r := follows(w)
+				if !early {
+					w.Record(Call{To: "stream", Service: "kinesis", Operation: "PutRecord", Items: 1, Status: 200}) // of a test
+					if !w.Covers("api") || !w.Covers("fn") || len(reasons(w)) != 2 {
+						t.Errorf("not covered before: %v", reasons(w))
+					}
+					w.Record(stray)
+					before := r.next
+					if r.read(0); r.next == before || !r.frames[len(r.frames)-1].Reset {
+						t.Errorf("who follows is not told: %+v", r.frames)
+					}
+					w.Record(stray)
+					if f := w.Feed(context.Background(), r.next, 0); len(f.Frames) != 0 {
+						t.Errorf("told twice: %+v", f)
+					}
+				}
+				if w.Covers("api") || w.Covers("worker") || w.Covers("fn") || !reflect.DeepEqual(reasons(w), all) {
+					t.Errorf("covered, or unseen %v", reasons(w))
+				}
+				if got := w.CallsSince(time.Time{}); len(got) != 0 {
+					t.Errorf("whose are these: %+v", got)
+				}
+				if len(w.streams) != 0 { // the app may have written to it unseen
+					t.Errorf("it is still told where records come from: %v", w.streams)
+				}
+				w.Record(callOf("api", "queue", "sqs", "SendMessage", false, 1)) // this one is known
+				if r.read(time.Second); r.arrows[arrow{"api", "queue"}].Items != 1 {
+					t.Errorf("arrows %+v", r.arrows)
+				}
+			})
+		})
+	}
+}
+
 func TestTheArrowOfACall(t *testing.T) {
 	inBubble(t, design(), func(t *testing.T, w *Watch, l *local) {
 		r := follows(w)

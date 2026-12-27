@@ -67,6 +67,8 @@ func TestCalls_WhatEachProtocolSays(t *testing.T) {
 	read := func(service, op, resource string, items int) Call {
 		return Call{Service: service, Operation: op, Resource: resource, Items: items, Status: 200, Reads: true}
 	}
+	unread := func(c Call) Call { c.Unread = true; return c }
+	const oldCBOR = "application/x-amz-cbor-1.1"
 	for _, c := range []struct {
 		name string
 		said said
@@ -108,8 +110,13 @@ func TestCalls_WhatEachProtocolSays(t *testing.T) {
 		{"records", kinesis("PutRecords", `{"StreamName":"trips","Records":[{},{},{}]}`, `{"FailedRecordCount":1,"Records":[{"ShardId":"s"},{"ErrorCode":"ProvisionedThroughputExceededException"},{}]}`),
 			[]Call{write("kinesis", "PutRecords", "trips", 2)}},
 		{"a record by ARN", kinesis("PutRecord", `{"StreamARN":"arn:aws:kinesis:us-east-1:0:stream/trips"}`, `{}`), []Call{write("kinesis", "PutRecord", "trips", 1)}},
-		{"a record in the old CBOR", said{line: "POST /", target: "Kinesis_20131202.PutRecord", kind: "application/x-amz-cbor-1.1", body: "\xbfjStreamName\xff"}, []Call{write("kinesis", "PutRecord", "", 1)}},
-		{"a call in CBOR", said{line: "POST /service/Kinesis_20131202/operation/GetRecords", scope: "kinesis", body: "\xbf\xff"}, []Call{read("kinesis", "GetRecords", "", 0)}},
+		{"a record in the old CBOR", said{line: "POST /", target: "Kinesis_20131202.PutRecord", kind: oldCBOR, body: "\xbfjStreamName\xff", answer: "\xbf\xff"}, []Call{write("kinesis", "PutRecord", "", 1)}},
+		{"a call in CBOR", said{line: "POST /service/Kinesis_20131202/operation/GetRecords", scope: "kinesis", body: "\xbf\xff", answer: "\xbfgRecords\x80\xff"}, []Call{unread(read("kinesis", "GetRecords", "", 0))}},
+		{"records in the old CBOR", said{line: "POST /", target: "Kinesis_20131202.GetRecords", kind: oldCBOR, body: "\xbfmShardIterator\xff", answer: "\xbfgRecords\x81\xff"}, []Call{unread(read("kinesis", "GetRecords", "", 0))}},
+		{"records as a stream of events", kinesis("SubscribeToShard", `{"ConsumerARN":"arn:aws:kinesis:us-east-1:0:stream/trips/consumer/c:1"}`, "\x00\x00\x00\x10"), []Call{unread(read("kinesis", "SubscribeToShard", "trips", 0))}},
+		{"messages that are packed", sqs("ReceiveMessage", `{"QueueUrl":"http://x/0/jobs"}`, "\x1f\x8b\x08"), []Call{unread(read("sqs", "ReceiveMessage", "jobs", 0))}},
+		{"messages that are packed, in a form", query("sqs", "Action=ReceiveMessage&QueueUrl=jobs", "\x1f\x8b\x08"), []Call{unread(read("sqs", "ReceiveMessage", "jobs", 0))}},
+		{"no messages in a form", query("sqs", "Action=ReceiveMessage&QueueUrl=jobs", `<?xml version="1.0"?><R/>`), []Call{read("sqs", "ReceiveMessage", "jobs", 0)}},
 		{"a message in CBOR", said{line: "POST /service/AmazonSQS/operation/SendMessage", body: "\xbf\xff"}, []Call{write("sqs", "SendMessage", "", 1)}},
 
 		{"events for two buses", said{line: "POST /", target: "AWSEvents.PutEvents", body: `{"Entries":[{"EventBusName":"shop"},{},{"EventBusName":"arn:aws:events:us-east-1:0:event-bus/shop"}]}`, answer: `{"FailedEntryCount":0,"Entries":[{},{},{}]}`},
@@ -158,6 +165,7 @@ func TestCalls_WhatWentWrong(t *testing.T) {
 			Call{Service: "s3", Operation: "GetObject", Resource: "photos", Reads: true, Status: 404, ErrorType: "NoSuchKey", ErrorText: `The key "a" is not there`}},
 		{"XML in a form", said{line: "POST /", kind: form, scope: "sns", body: "Action=Publish&TopicArn=a:b:news", status: 404, answer: `<ErrorResponse><Error><Type>Sender</Type><Code>NotFound</Code><Message>Topic does not exist</Message></Error></ErrorResponse>`},
 			Call{Service: "sns", Operation: "Publish", Resource: "news", Items: 1, Status: 404, ErrorType: "NotFound", ErrorText: "Topic does not exist"}},
+		{"CBOR", said{line: "POST /service/Kinesis_20131202/operation/GetRecords", body: "\xbf\xff", status: 400, answer: "\xbf\xff"}, Call{Service: "kinesis", Operation: "GetRecords", Reads: true, Status: 400}},
 		{"nothing", said{line: "HEAD /photos/a", scope: "s3", status: 404}, Call{Service: "s3", Operation: "HeadObject", Resource: "photos", Reads: true, Status: 404}},
 		{"a secret in the message", said{line: "POST /", target: "DynamoDB_20120810.Scan", body: `{"TableName":"t"}`, status: 400, answer: `{"__type":"X","message":"password=hunter2 is wrong"}`},
 			Call{Service: "dynamodb", Operation: "Scan", Resource: "t", Reads: true, Status: 400, ErrorType: "X", ErrorText: "password=[redacted] is wrong"}},

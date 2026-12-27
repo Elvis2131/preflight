@@ -33,6 +33,10 @@ type Call struct {
 	Reads bool `json:"reads,omitempty"`
 	// Items is how many messages, records or items it carried. A poll that found nothing carries 0 and is not traffic.
 	Items int `json:"items"`
+	// Unread is true when data came back in a form that is not read here, such as CBOR. Items is 0 then and says nothing.
+	Unread bool `json:"unread,omitempty"`
+	// Stray is true for a call to an address that is given to no part, so whose it is nobody knows. From is empty then.
+	Stray bool `json:"stray,omitempty"`
 	// Status is the HTTP status, or 0 when there was no answer.
 	Status int `json:"status"`
 	// ErrorType and ErrorText are what the local AWS said when it did not do what was asked.
@@ -52,7 +56,7 @@ type Stop struct {
 
 // Evidence is what a test asks of the running environment. Times are those of this computer.
 type Evidence interface {
-	// Covers reports whether the calls that the code of node makes are recorded.
+	// Covers reports whether all calls that the code of node makes are recorded, so that one which is missing was not made.
 	Covers(node string) bool
 	// CallsSince are the calls made at or after t, the oldest first.
 	CallsSince(t time.Time) []Call

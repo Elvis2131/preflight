@@ -36,7 +36,7 @@ func (w *Watch) planStreams() {
 			case a.to != node:
 			case w.linked[a.from]:
 				s.shared = true
-				certain = certain && w.run.Covered[a.from]
+				certain = certain && w.covers(a.from)
 			case w.silent[a.from]:
 			case s.from != "":
 				certain = false

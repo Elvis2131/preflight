@@ -215,10 +215,13 @@ func TestRecorder_SaysWhoCalledWhat(t *testing.T) {
 	own := "http://127.0.0.1:" + strconv.Itoa(port)
 	jobs("SendMessage", own, "host.docker.internal:"+strconv.Itoa(port))
 	var got []string
-	for _, c := range h.want(t, 5) {
+	for _, c := range h.want(t, 6) {
+		if c.Stray != (c.From == "") {
+			t.Errorf("%+v", c)
+		}
 		got = append(got, strings.TrimSpace(fmt.Sprint(c.From, " ", c.Operation, " ", c.To, " ", c.Resource, " ", c.Items, " ", c.Status, " ", c.ErrorType, " ", c.ErrorText)))
 	}
-	if want := []string{"api SendMessage jobs jobs 1 200", "api SendMessage jobs jobs 1 200", "api ReceiveMessage jobs jobs 0 400 QueueDoesNotExist The specified queue does not exist.",
+	if want := []string{"api SendMessage jobs jobs 1 200", "api SendMessage jobs jobs 1 200", "SendMessage jobs jobs 1 200", "api ReceiveMessage jobs jobs 0 400 QueueDoesNotExist The specified queue does not exist.",
 		"api PutObject photos photos 1 200", "writer SendMessage jobs jobs 1 200"}; !slices.Equal(got, want) {
 		t.Errorf("noted\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}

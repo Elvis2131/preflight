@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	awsprovider "preflight/providers/aws"
@@ -23,7 +24,7 @@ import (
 // Watch who made it, what it was about and how it went.
 //
 // The code of a part is known by the address that only it was given: a name of its own in the network of the apps (Name), or a port of
-// its own on this computer (Listen). What comes in under another name is passed on too, and nothing is said about it.
+// its own on this computer (Listen). What comes in under another name is passed on too, and told as a call of nobody (Call.Stray).
 //
 // Wherever a call says that it wants to go, it goes to that one local AWS. Nothing else can be reached through here.
 type Recorder struct {
@@ -90,7 +91,7 @@ func (r *Recorder) Listen(node string) (port int, err error) {
 	if err != nil {
 		return 0, err
 	}
-	srv := &http.Server{Handler: r.handler(node), ReadHeaderTimeout: time.Minute, ErrorLog: log.New(io.Discard, "", 0)}
+	srv := &http.Server{Handler: r.handler(node), Protocols: withoutTLS(), ReadHeaderTimeout: time.Minute, ErrorLog: log.New(io.Discard, "", 0)}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed {
@@ -98,7 +99,7 @@ func (r *Recorder) Listen(node string) (port int, err error) {
 		return 0, net.ErrClosed
 	}
 	r.servers = append(r.servers, srv)
-	go func() { _ = srv.Serve(l) }()
+	go func() { _ = srv.Serve(near{l}) }()
 	return l.Addr().(*net.TCPAddr).Port, nil
 }
 
@@ -157,13 +158,14 @@ func (r *Recorder) handler(node string) http.Handler {
 		from, host, bucket := r.caller(node, req.Host)
 		x := &exchange{method: req.Method, url: req.URL, header: req.Header, host: host, bucket: bucket, start: time.Now()}
 		x.done = sync.OnceFunc(func() { r.tell(from, x) })
-		if from == "" || strings.HasPrefix(req.URL.Path, "/_") { // nobody's, or a page of Floci itself, which is no call to AWS
+		req = toPassOn(req, exchangeKey{}, x)
+		if strings.HasPrefix(req.URL.Path, "/_") { // a page of Floci itself, which is no call to AWS
 			x.done = func() {}
 		} else if req.ContentLength != 0 {
 			req.Body = &seenBody{ReadCloser: req.Body, seen: &x.asked, left: -1}
 		}
 		asItWasSaid(w)
-		r.proxy.ServeHTTP(w, req.WithContext(context.WithValue(req.Context(), exchangeKey{}, x)))
+		r.proxy.ServeHTTP(w, req)
 	})
 }
 
@@ -171,6 +173,11 @@ func (r *Recorder) rewrite(p *httputil.ProxyRequest) {
 	x := p.In.Context().Value(exchangeKey{}).(*exchange)
 	p.Out.URL.Scheme, p.Out.URL.Host, p.Out.Host = r.upstream.Scheme, r.upstream.Host, x.host
 	asItCame(p)
+	if strings.EqualFold(p.Out.Header.Get("Upgrade"), "h2c") { // an offer that a server need not take, and what follows it could not be read
+		p.Out.Header.Del("Upgrade")
+		p.Out.Header.Del("Connection")
+		p.Out.Header.Del("Http2-Settings")
+	}
 	// A server that checks signatures needs the host that the code signed. Of S3 it reads that here first (S3HeaderSignatureFilter and
 	// PreSignedUrlFilter, Floci 2.2.0; it checks no other calls but those to an API of one's own).
 	if x.host != p.In.Host && p.In.Header.Get("X-Forwarded-Host") == "" && x.scope() == "s3" {
@@ -190,6 +197,34 @@ func asItCame(p *httputil.ProxyRequest) {
 
 // asItWasSaid keeps the server of Go from adding these two to an answer where they are missing.
 func asItWasSaid(w http.ResponseWriter) { w.Header()["Date"], w.Header()["Content-Type"] = nil, nil }
+
+// toPassOn is a request of our own with what belongs to it. The one of the server keeps its body: by that the server knows a client that
+// sends it only when it is told to (Expect: 100-continue). One that is refused does not send it, and up to Go 1.26 the server waits for it
+// all the same when a body is closed of which nothing was read.
+func toPassOn(req *http.Request, key, value any) *http.Request {
+	out := req.WithContext(context.WithValue(req.Context(), key, value))
+	if req.Header.Get("Expect") != "" && req.Body != nil {
+		out.Body = &laterBody{ReadCloser: req.Body}
+	}
+	return out
+}
+
+type laterBody struct {
+	io.ReadCloser
+	begun atomic.Bool
+}
+
+func (b *laterBody) Read(p []byte) (int, error) {
+	b.begun.Store(true)
+	return b.ReadCloser.Read(p)
+}
+
+func (b *laterBody) Close() error {
+	if !b.begun.Load() {
+		return nil
+	}
+	return b.ReadCloser.Close()
+}
 
 // answered follows the answer on its way to the code.
 func answered(resp *http.Response) error {
@@ -224,7 +259,7 @@ func (r *Recorder) tell(from string, x *exchange) {
 	}
 	ms := time.Since(x.start).Milliseconds()
 	for _, c := range x.calls(&r.shards) {
-		c.At, c.From, c.Ms = x.start, from, ms
+		c.At, c.From, c.Ms, c.Stray = x.start, from, ms, from == ""
 		c.To = where.Node(from, c.Service, c.Resource)
 		note(c)
 	}
@@ -282,6 +317,13 @@ func (s *seen) text() []byte {
 	return s.b
 }
 
+// any reports whether there was a body.
+func (s *seen) any() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.over || len(s.b) > 0
+}
+
 // long reports whether the body was too long to be read.
 func (s *seen) long() bool {
 	s.mu.Lock()
@@ -292,6 +334,9 @@ func (s *seen) long() bool {
 // OpenFront opens an address on this computer for an app that Docker has published at to. It passes everything on, and tells of each
 // request how it was answered, and after how long: once, when the answer begins, so also for one that never ends. status is 0 when the
 // app did not answer. It is there until close is called.
+//
+// It says nothing of what it cannot judge: a connection that does not speak HTTP (door), an answer of gRPC, which tells only at its end
+// whether the call worked, and an app that does not take the HTTP/2 of a client.
 func OpenFront(to string, heard func(status int, ms int64)) (at string, closeIt func(), err error) {
 	u, err := url.Parse(to)
 	if err != nil {
@@ -304,11 +349,17 @@ func OpenFront(to string, heard func(status int, ms int64)) (at string, closeIt 
 	if err != nil {
 		return "", nil, err
 	}
-	type began struct{}
-	since := func(req *http.Request) int64 {
-		return time.Since(req.Context().Value(began{}).(time.Time)).Milliseconds()
+	type asked struct{}
+	type question struct {
+		at  time.Time
+		two bool // it came as HTTP/2, and goes on as that: gRPC works with nothing else
 	}
-	transport := &http.Transport{DisableCompression: true, MaxIdleConnsPerHost: 20, IdleConnTimeout: 30 * time.Second, ExpectContinueTimeout: time.Second}
+	of := func(req *http.Request) question { return req.Context().Value(asked{}).(question) }
+	since := func(req *http.Request) int64 { return time.Since(of(req).at).Milliseconds() }
+	one := &http.Transport{DisableCompression: true, MaxIdleConnsPerHost: 20, IdleConnTimeout: 30 * time.Second, ExpectContinueTimeout: time.Second}
+	two := one.Clone()
+	two.Protocols = new(http.Protocols)
+	two.Protocols.SetUnencryptedHTTP2(true)
 	quiet := log.New(io.Discard, "", 0)
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(p *httputil.ProxyRequest) {
@@ -316,22 +367,34 @@ func OpenFront(to string, heard func(status int, ms int64)) (at string, closeIt 
 			p.Out.URL.Scheme, p.Out.URL.Host = u.Scheme, u.Host
 			p.Out.Host = p.In.Host // the app makes its own links from it, and those lead here again
 		},
-		Transport: transport, FlushInterval: -1, ErrorLog: quiet,
+		Transport: roundTrip(func(req *http.Request) (*http.Response, error) {
+			if of(req).two {
+				return two.RoundTrip(req)
+			}
+			return one.RoundTrip(req)
+		}),
+		FlushInterval: -1, ErrorLog: quiet,
 		ModifyResponse: func(resp *http.Response) error {
-			heard(resp.StatusCode, since(resp.Request))
+			if !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/grpc") {
+				heard(resp.StatusCode, since(resp.Request))
+			}
 			return nil
 		},
 		ErrorHandler: func(_ http.ResponseWriter, req *http.Request, _ error) {
-			if req.Context().Err() == nil { // else the person has closed the page
+			if req.Context().Err() == nil && !of(req).two { // else the person has closed the page
 				heard(0, since(req))
 			}
 			panic(http.ErrAbortHandler) // as Docker does it: the connection ends
 		},
 	}
-	srv := &http.Server{ReadHeaderTimeout: time.Minute, ErrorLog: quiet, Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+	srv := &http.Server{Protocols: withoutTLS(), ReadHeaderTimeout: time.Minute, ErrorLog: quiet, Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		asItWasSaid(w)
-		proxy.ServeHTTP(w, req.WithContext(context.WithValue(req.Context(), began{}, time.Now())))
+		proxy.ServeHTTP(w, toPassOn(req, asked{}, question{time.Now(), req.ProtoMajor == 2}))
 	})}
-	go func() { _ = srv.Serve(l) }()
-	return "http://" + l.Addr().String(), func() { _ = srv.Close(); transport.CloseIdleConnections() }, nil
+	go func() { _ = srv.Serve(newDoor(near{l}, u.Host)) }()
+	return "http://" + l.Addr().String(), func() { _ = srv.Close(); one.CloseIdleConnections(); two.CloseIdleConnections() }, nil
 }
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }

@@ -36,6 +36,7 @@ type Watch struct {
 	ready   bool
 	closed  bool
 	run     Running
+	stray   bool   // somebody called the local AWS past the address that was given to it
 	calls   []Call // the last keepCalls, as they came
 	parts   map[string]*part
 	streams map[string]*stream // by the canvas node
@@ -67,7 +68,7 @@ type Running struct {
 	Containers map[string]string   // canvas node to the container of its app
 	Functions  map[string]string   // canvas node to the name of its function in the local AWS
 	StartedBy  map[string][]string // canvas node of a function to the nodes that start it
-	Covered    map[string]bool     // the nodes whose calls go through the Recorder
+	Covered    map[string]bool     // the nodes whose calls go through the Recorder, as long as none is stray
 	Unseen     []Unseen
 }
 
@@ -106,7 +107,7 @@ func (w *Watch) Started(r Running) {
 		return
 	}
 	r.Containers, r.Functions, r.StartedBy, r.Covered = maps.Clone(r.Containers), maps.Clone(r.Functions), maps.Clone(r.StartedBy), maps.Clone(r.Covered)
-	r.Unseen = slices.SortedFunc(slices.Values(r.Unseen), func(a, b Unseen) int { return strings.Compare(a.NodeID, b.NodeID) })
+	r.Unseen = slices.Clone(r.Unseen)
 	w.run, w.ready = r, true
 	for node, c := range r.Containers {
 		w.part(node).container = c
@@ -127,8 +128,8 @@ func (w *Watch) Started(r Running) {
 
 var _ Evidence = (*Watch)(nil)
 
-// Record takes note of a call. The Recorder calls it for each. A call with From "" is one of Preflight itself: it only counts as what
-// brought the records that arrive in a stream.
+// Record takes note of a call. The Recorder calls it for each. A call with From "" is one of Preflight itself, or of nobody that is known
+// (Call.Stray): it only counts as what brought the records that arrive in a stream.
 func (w *Watch) Record(c Call) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -141,6 +142,9 @@ func (w *Watch) Record(c Call) {
 	works := !c.Failed()
 	if s := w.streams[c.To]; s != nil && !c.Reads && works {
 		s.brought += c.Items
+	}
+	if c.Stray && !w.stray {
+		w.strayed()
 	}
 	if c.From == "" {
 		return
@@ -159,6 +163,34 @@ func (w *Watch) Record(c Call) {
 	}
 	w.light(p, c)
 	w.changed()
+}
+
+// reasonStray is why a part is not fully seen when a call came to an address that belongs to none.
+const reasonStray = "Some code here calls the local AWS at an address of its own and not at the one in AWS_ENDPOINT_URL. Preflight cannot tell which part that is, so calls of this part may be missing."
+
+// strayed takes back that the calls of a part are all seen: the one that was just made may be its own.
+func (w *Watch) strayed() {
+	w.stray = true
+	maps.DeleteFunc(w.streams, func(_ string, s *stream) bool { return s.shared })
+	if w.ready {
+		w.everybodyAnew()
+	}
+}
+
+func (w *Watch) covers(node string) bool { return w.run.Covered[node] && !w.stray }
+
+// unseen are the parts of which calls can be missing, with the reason.
+func (w *Watch) unseen() []Unseen {
+	out := slices.Clone(w.run.Unseen)
+	if w.stray {
+		for node, is := range w.run.Covered {
+			if is {
+				out = append(out, Unseen{NodeID: node, Reason: reasonStray})
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b Unseen) int { return strings.Compare(a.NodeID, b.NodeID) })
+	return out
 }
 
 // light puts a call on the arrow between the two parts, or notes that there is none. Only traffic counts: a poll that found nothing and a
@@ -218,7 +250,7 @@ func (w *Watch) Request(node string, status int, ms int64) {
 func (w *Watch) Covers(node string) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.run.Covered[node]
+	return w.covers(node)
 }
 
 func (w *Watch) CallsSince(t time.Time) []Call {

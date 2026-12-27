@@ -23,7 +23,8 @@ import (
 //   - the path: Lambda, S3, the data plane of IoT
 //
 // A body in CBOR is not read, and neither is one that is too long. What the call is about is then unknown. A call that brings something
-// counts as one item, and so does an answer that is too long. One in CBOR counts as none: nothing here can tell that anything came back.
+// counts as one item, and so does an answer that is too long. Any other answer that cannot be read counts as none, and the call says so
+// (Call.Unread): nothing here can tell whether anything came back.
 
 // exchange is one call and its answer.
 type exchange struct {
@@ -69,6 +70,7 @@ type about struct {
 type call struct {
 	service, operation string
 	reads              bool
+	unread             bool // something came back, and it could not be read
 	about              []about
 }
 
@@ -100,6 +102,7 @@ func (x *exchange) calls(shards *iterators) []Call {
 			}
 		default:
 			n.Items -= a.lost
+			n.Unread = c.unread && c.reads && n.Items == 0
 		}
 		out = append(out, n)
 	}
@@ -168,7 +171,7 @@ func (x *exchange) read(shards *iterators) call {
 		return c
 	}
 	if m := cborPath.FindStringSubmatch(path); m != nil {
-		c := call{service: x.serviceOf(m[1]), operation: m[2]}
+		c := call{service: x.serviceOf(m[1]), operation: m[2], unread: x.answer.any()}
 		x.unread(&c, "")
 		return c
 	}
@@ -297,6 +300,7 @@ func (a *about) lose(entries []obj, code, text string) {
 
 func (x *exchange) readJSON(c *call, shards *iterators) {
 	in, out := toObj(x.asked.text()), toObj(x.answer.text())
+	c.unread = x.answer.any() && (in == nil || out == nil)
 	x.unread(c, subject(c.service, in))
 	if in == nil {
 		return
@@ -491,6 +495,7 @@ func (x *exchange) readForm(c *call, form url.Values) {
 	}
 	x.unread(c, resource)
 	a, said := &c.about[0], x.answer.text()
+	c.unread = x.answer.any() && !bytes.HasPrefix(bytes.TrimSpace(said), []byte("<"))
 	switch c.operation {
 	case "ReceiveMessage":
 		a.items = bytes.Count(said, []byte("<Message>"))
