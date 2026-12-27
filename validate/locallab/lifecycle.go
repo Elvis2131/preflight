@@ -572,8 +572,10 @@ func (l *Lab) Up(ctx context.Context, b generate.Bundle) (*Result, error) {
 		l.emit(Event{Phase: PhaseLeftOut, NodeID: p.NodeID, Resource: p.Address, Message: p.Message,
 			Error: &EventError{Code: p.Code, Resource: p.Address, Detail: p.Detail}})
 	}
-	if off := triggersOff(b.Files); off != "" {
-		l.emit(Event{Phase: PhaseNotice, Message: off})
+	for _, say := range []string{triggersOff(b.Files), rulesTakeAll(b.Files, filled)} {
+		if say != "" {
+			l.emit(Event{Phase: PhaseNotice, Message: say})
+		}
 	}
 
 	// 5. Outputs, values only.

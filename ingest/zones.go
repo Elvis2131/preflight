@@ -176,7 +176,8 @@ func withRaw(raw map[string]any, key string, value any) map[string]any {
 // tied to one component may belong to any, so it leaves every one of them open, and so does a module that is
 // given the component, because ingest does not read what a module creates. addresses holds each node's Terraform
 // address, which an annotation may have replaced as its ID. A drawn component stands in its subnets with its work, so in the
-// code that Preflight made of a drawing that counts as long as no resource there says where the work runs.
+// code that Preflight made of a drawing that counts as long as no resource there says where the work runs, and none that said
+// it has gone.
 func stampWorkerSubnets(dir string, nodes []core.Node, addresses []string, mappings []providers.ResourceMapping, parsed []ParsedResource, byKey map[string]ParsedResource, registry providers.Registry, drawn *Annotations) error {
 	idOf := make(map[string]string, len(nodes))
 	for i, n := range nodes {
@@ -235,7 +236,7 @@ func stampWorkerSubnets(dir string, nodes []core.Node, addresses []string, mappi
 				}
 			}
 		}
-		if len(used) == 0 && len(open) == 0 && drawn.has(addresses[i]) {
+		if len(used) == 0 && len(open) == 0 && drawn.whole(addresses[i], byKey) {
 			continue
 		}
 		subnets := make([]string, 0, len(used))

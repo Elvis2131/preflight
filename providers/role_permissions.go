@@ -24,11 +24,12 @@ type CitedService struct {
 	Checked string `yaml:"checked"`
 }
 
-// RolePolicy is a policy of the provider that allows Service what it needs when it stands in a network of its own
-// (InNetwork), or when it is started by what stands in a service of the type Reads.
+// RolePolicy is a policy of the provider that allows Service what it needs: always (Always), when it stands in a network of its
+// own (InNetwork), or when it is started by what stands in a service of the type Reads.
 type RolePolicy struct {
 	Policy    string `yaml:"policy"`
 	Service   string `yaml:"service"`
+	Always    bool   `yaml:"always,omitempty"`
 	InNetwork bool   `yaml:"in_network,omitempty"`
 	Reads     string `yaml:"reads,omitempty"`
 	URL       string `yaml:"url"`
@@ -50,8 +51,14 @@ func (m ResourceMapping) validateRolePermissions() error {
 		}
 	}
 	for _, r := range p.Policies {
-		if r.Service == "" || r.URL == "" || r.Checked == "" || r.Policy == "" || !strings.Contains(r.Quote, r.Policy) || r.InNetwork == (r.Reads != "") {
-			return fmt.Errorf("mapping %s: policy %q of role_permissions requires service, url, checked, a quote that names it, and either in_network or reads", m.ResourceType, r.Policy)
+		when := 0
+		for _, is := range []bool{r.Always, r.InNetwork, r.Reads != ""} {
+			if is {
+				when++
+			}
+		}
+		if r.Service == "" || r.URL == "" || r.Checked == "" || r.Policy == "" || !strings.Contains(r.Quote, r.Policy) || when != 1 {
+			return fmt.Errorf("mapping %s: policy %q of role_permissions requires service, url, checked, a quote that names it, and one of always, in_network and reads", m.ResourceType, r.Policy)
 		}
 	}
 	return nil

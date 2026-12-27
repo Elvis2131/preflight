@@ -80,3 +80,13 @@ service_settings:
       to be used for the clusters in this replication group. Valid values are redis or valkey. Default is redis."
       raw.githubusercontent.com/hashicorp/terraform-provider-aws/main/website/docs/r/elasticache_replication_group.html.markdown
       (fetched 2026-12-25).
+
+# What of its size AWS takes no other value for. The generator reads it (providers/sizing_limits.go).
+sizing_limits:
+  - key: count
+    label: number of nodes
+    takes: ["1", "2", "3", "4", "5", "6"]
+    why: A cache like this has from 1 to 6 nodes, one that is written to and up to 5 copies
+    url: https://docs.aws.amazon.com/AmazonElastiCache/latest/APIReference/API_CreateReplicationGroup.html
+    quote: The maximum permitted value for NumCacheClusters is 6 (1 primary plus 5 replicas).
+    checked: "2026-12-27"

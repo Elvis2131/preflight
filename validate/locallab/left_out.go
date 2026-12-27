@@ -371,6 +371,27 @@ func triggerOverrides(files map[string][]byte) []byte {
 // PhaseNotice is a sentence about the environment that a person has to know, and that is no fault of the design.
 const PhaseNotice Phase = "notice"
 
+// rulesTakeAll says that the rules of a gateway for devices choose nothing in the local copy, or "" when the bundle has none. filled
+// are the values the lab gave, and the query of a rule is one of them.
+func rulesTakeAll(files map[string][]byte, filled []FilledInput) string {
+	_, labels := partsOf(files)
+	var gateways []string
+	query := ""
+	for _, in := range filled {
+		if !strings.HasPrefix(in.Address, "aws_iot_topic_rule.") || !strings.HasPrefix(in.Argument, "sql_") {
+			continue
+		}
+		query = strings.Trim(in.Value, `"`)
+		if name := cmp.Or(labels[in.NodeID], in.NodeID); !slices.Contains(gateways, name) {
+			gateways = append(gateways, name)
+		}
+	}
+	if len(gateways) == 0 {
+		return ""
+	}
+	return "In the local environment each rule of " + listOf(gateways) + " passes on every message (" + query + "). The drawing does not say which message goes where, so a queue that is meant for failed messages gets all of them too. In the export as code you say it."
+}
+
 // triggersOff says that queues and streams start nothing in the local copy, or "" when the bundle has no trigger. A person who
 // puts a message in one there would otherwise wait for a function that never runs.
 func triggersOff(files map[string][]byte) string {

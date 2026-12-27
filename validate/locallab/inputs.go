@@ -66,13 +66,15 @@ func named(prefix string) func(string) string {
 	return func(name string) string { return fmt.Sprintf("%q", prefix+strings.ReplaceAll(name, "_", "-")) }
 }
 
-// short is such a name for a service that takes at most room characters. One that is cut ends in a code of the whole, so that two
-// of them stay apart.
-func short(room int) func(string) string {
+// short is such a name for a service that takes at most room characters, and only words with one sep between them: "A name cannot
+// end with a hyphen or contain two consecutive hyphens." (Amazon ElastiCache API Reference, CreateReplicationGroup, fetched
+// 2026-12-27) One that lost something on the way ends in a code of the whole, so that two of them stay apart.
+func short(room int, sep string) func(string) string {
 	return func(name string) string {
-		full := "preflight-" + strings.ReplaceAll(name, "_", "-")
-		if len(full) > room {
-			full = fmt.Sprintf("%s-%x", strings.TrimRight(full[:room-9], "-"), crc32.ChecksumIEEE([]byte(name)))
+		words := strings.FieldsFunc(name, func(r rune) bool { return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') })
+		full := strings.Join(append([]string{"preflight"}, words...), sep)
+		if len(full) > room || strings.Join(words, "_") != name {
+			full = fmt.Sprintf("%s%s%08x", strings.TrimRight(full[:min(len(full), room-9)], sep), sep, crc32.ChecksumIEEE([]byte(name)))
 		}
 		return fmt.Sprintf("%q", full)
 	}
@@ -118,7 +120,7 @@ var localInputs = []localInput{
 	{"aws_lambda_function", "handler", str("index.handler"), false},
 	{"aws_lambda_function", "runtime", str("python3.12"), false},
 	{"aws_sqs_queue", "name", named("preflight-"), false},
-	{"aws_elasticache_replication_group", "replication_group_id", short(40), false},
+	{"aws_elasticache_replication_group", "replication_group_id", short(40, "-"), false},
 	{"aws_elasticache_replication_group", "node_type", str("cache.t3.micro"), false},
 	{"aws_elasticache_replication_group", "num_cache_clusters", num(2), false},
 	{"aws_eks_cluster", "name", named("preflight-"), false},
@@ -133,14 +135,14 @@ var localInputs = []localInput{
 	{"aws_kinesis_stream", "name", named("preflight-"), false},
 	{"aws_kinesis_stream", "stream_mode_details_stream_mode", str("ON_DEMAND"), false},
 	{"aws_kinesis_stream", "starting_position", str("TRIM_HORIZON"), false},
-	{"aws_kinesis_firehose_delivery_stream", "name", short(64), false},
+	{"aws_kinesis_firehose_delivery_stream", "name", short(64, "-"), false},
 	{"aws_kinesis_firehose_delivery_stream", "role_arn", str(localRoleARN), false},
 	{"aws_kinesisanalyticsv2_application", "name", named("preflight-"), false},
 	{"aws_kinesisanalyticsv2_application", "runtime_environment", str("FLINK-1_20"), false},
 	{"aws_kinesisanalyticsv2_application", "service_execution_role", str(localRoleARN), false},
-	{"aws_iot_topic_rule", "name", func(name string) string { return fmt.Sprintf("%q", "preflight_"+name) }, false},
+	{"aws_iot_topic_rule", "name", short(64, "_"), false},
 	{"aws_iot_topic_rule", "role_arn", str(localRoleARN), false},
-	{"aws_iot_topic_rule", "sql_*", str("SELECT * FROM 'preflight/#'"), false},
+	{"aws_iot_topic_rule", "sql_*", str("SELECT * FROM '#'"), false}, // every message: the person's app has topics of its own
 	{"aws_iot_topic_rule", "partition_key_*", str("$${topic()}"), false},
 }
 

@@ -13,6 +13,7 @@ import (
 // work is what a service that uses a role does with it, by the drawing.
 type work struct {
 	calls    []string    // the parts it calls that let it in by the permissions of its role
+	pods     []string    // the same for a cluster, whose pods call them. The role of the cluster is not theirs
 	policies [][2]string // what it does besides, and the policy AWS keeps for that
 	// waits are the resources of this code that AWS makes only for a role that has its policy already.
 	waits []string
@@ -43,6 +44,12 @@ func (c *structCtx) workOf(user core.CanvasNode) work {
 		}
 	}
 	for _, p := range needs.Policies {
+		if p.Service == user.ServiceID && p.Always {
+			// "The cluster IAM role is a service role that Amazon EKS assumes to manage AWS resources on your behalf." (Amazon EKS
+			// User Guide, cluster-iam-role.html, fetched 2026-12-27)
+			policy("manages AWS resources for itself", p.Policy)
+			w.waits = append(w.waits, "cluster")
+		}
 		if p.Service == user.ServiceID && p.InNetwork && c.inNetwork(user) {
 			// "To attach a Lambda function to an Amazon VPC in your AWS account, Lambda needs permissions to create and manage the
 			// network interfaces it uses" (AWS Lambda Developer Guide, configuration-vpc.html, fetched 2026-12-26)
@@ -73,6 +80,9 @@ func (c *structCtx) workOf(user core.CanvasNode) work {
 			}
 		}
 	}
+	if user.ServiceID == clusterService {
+		w.pods, w.calls = w.calls, nil
+	}
 	return w
 }
 
@@ -98,9 +108,8 @@ func roleNeeds(c *structCtx, n core.CanvasNode) string {
 	}
 	if slices.Sort(waits); len(waits) > 0 {
 		// "attach the AWSLambdaSQSQueueExecutionRole AWS managed policy to your execution role. Then, create an SQS event source
-		// mapping" (AWS Lambda Developer Guide, services-sqs-configure.html, fetched 2026-12-26) "Before you create an event
-		// source mapping, you need to give your Lambda function permission to read from a Kinesis data stream."
-		// (services-kinesis-create.html, fetched 2026-12-26)
+		// mapping" (AWS Lambda Developer Guide, services-sqs-configure.html, fetched 2026-12-26) The page about streams says the
+		// same of the "permission to read from a Kinesis data stream" (services-kinesis-create.html, fetched 2026-12-26).
 		says = append(says, "Do this before you apply, and make the "+listOf(slices.Compact(waits), "and the")+" wait for it with depends_on, because AWS asks for these permissions first")
 	}
 	return "permissions. The code says who may use this role, and not yet what they may do. " + strings.Join(slices.Compact(says), ". ")

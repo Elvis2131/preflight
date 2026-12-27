@@ -157,23 +157,20 @@ function LeftOut({ parts, nameOf, onShow }: { parts: { nodeId: string; message: 
   return parts.length <= 3 ? list : <details className="local-run-fold"><summary>{parts.length} services are missing or not complete</summary>{list}</details>;
 }
 
-// What the build leaves out, and why. Services with the same reason stand together.
+// What the build leaves out, and why.
 function NotBuilt({ ids, why, nameOf }: { ids: string[]; why: Record<string, string>; nameOf: (id: string) => string | undefined }) {
-  const byReason = new Map<string, string[]>();
-  for (const id of ids) {
-    const name = nameOf(id), reason = why[id] || "Preflight cannot build this locally yet";
-    if (name !== undefined) byReason.set(reason, [...(byReason.get(reason) ?? []), name]);
-  }
-  const count = [...byReason.values()].flat().length;
+  const parts = ids.flatMap((id) => {
+    const name = nameOf(id);
+    return name === undefined ? [] : [{ id, name, reason: why[id] || "Preflight cannot build this locally yet" }];
+  });
+  const count = parts.length;
   if (count === 0) return null;
   const summary = count === 1 ? "1 service is not built locally" : `${count} services are not built locally`;
-  const list = <ul className="local-left-out">{[...byReason].map(([reason, names]) => <li key={reason}><span><strong>{listOf(names)}</strong>: {reason}.</span></li>)}</ul>;
+  const list = <ul className="local-left-out">{parts.map(({ id, name, reason }) => <li key={id}><span><strong>{name}</strong>: {reason}.</span></li>)}</ul>;
   return <div data-testid="local-not-built">{count <= 3
     ? <><p className="local-run-note">{summary}. The rest is built without {count > 1 ? "them" : "it"}.</p>{list}</>
     : <details className="local-run-fold"><summary>{summary}</summary><p className="local-run-note">The rest is built without them.</p>{list}</details>}</div>;
 }
-
-const listOf = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
 
 // The same failure in the settings of its service, with the way back.
 export function LocalProblem({ failure, changed, text, onBuild, onBack }: { failure: StepFailure; changed: boolean; text: (s: string) => string; onBuild: () => void; onBack: () => void }) {

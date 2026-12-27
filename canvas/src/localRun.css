@@ -18,6 +18,8 @@
 .local-left-out button { flex: none; }
 /* What can be done with it once it runs */
 .live-journeys { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.local-run-panel > [data-testid="local-not-built"] { margin-top: 12px; }
+.local-run-panel > [data-testid="local-not-built"] > .local-run-fold { margin-top: 0; }
 .local-run-panel > [data-testid="local-faults"] { margin-top: 14px; }
 .local-run-panel > [data-testid="local-loads"] { margin-top: 8px; }
 

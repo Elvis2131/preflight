@@ -1,6 +1,7 @@
 package generate
 
 import (
+	"crypto/md5"
 	"fmt"
 	"strings"
 
@@ -89,6 +90,18 @@ func nameWithCode(res *hclwrite.Body, name string, of ...string) {
 	}
 	res.SetAttributeRaw("name", hclwrite.TokensForIdentifier(
 		fmt.Sprintf(`"%s-${substr(md5(%s), 0, %d)}"`, nameOf(name, shortName-codeSize-1), code, codeSize)))
+}
+
+// ruleName is what comes after the first name in the name of an IoT rule. "Maximum length of 128. Pattern: ^[a-zA-Z0-9_]+$" (AWS IoT
+// API Reference, CreateTopicRule, ruleName, fetched 2026-12-27) The first name has half of that (whatToPut). One that is too long,
+// or has other characters, ends in a code of the whole, so that two rules stay apart.
+func ruleName(of string) string {
+	const room = 63
+	name := nonIdent.ReplaceAllString(of, "_")
+	if name == of && len(name) <= room {
+		return name
+	}
+	return fmt.Sprintf("%s_%.*x", name[:min(len(name), room-1-codeSize)], codeSize/2, md5.Sum([]byte(of)))
 }
 
 // written is the expression that an argument of a resource has.

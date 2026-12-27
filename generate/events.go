@@ -32,6 +32,7 @@ func (c *structCtx) triggers(n core.CanvasNode, more func(*hclwrite.Body)) (writ
 			continue
 		}
 		addr, isNew := c.companionFor("aws_lambda_event_source_mapping", n.ID, e.To)
+		c.by[e.ID] = addr
 		if !isNew {
 			continue
 		}

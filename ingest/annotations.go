@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/hashicorp/hcl/v2/hclparse"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
@@ -38,9 +39,10 @@ type AnnotationNode struct {
 	// Service is the service of a part that the provider data does not map, as the canvas names it. It is what makes such a
 	// resource a part of the design when the code is read again (drawnNode).
 	Service string `json:"service"`
-	// Wrote are the arguments that a value of Design was written as, for such a part: capability key -> argument -> value.
+	// Wrote are the arguments that a value of Design was written as, when none reads back under its name: capability key ->
+	// argument -> value. A value counts as long as the code still says it (compare).
 	Wrote map[string]map[string]string `json:"wrote"`
-	// Beside are the addresses of resources written beside such a part that say what an arrow of Edges says.
+	// Beside are the addresses of resources that belong to this part and are read as a part of it.
 	Beside []string `json:"beside"`
 }
 
@@ -59,6 +61,9 @@ type AnnotationEdge struct {
 	To   string `json:"to"`
 	// Purpose is why the connection exists (core.CanvasEdge.Purpose). Empty when the design does not say.
 	Purpose core.ConnectionPurpose `json:"purpose"`
+	// By is the address of the resource that says in Terraform what this arrow says. The arrow counts as long as that resource is
+	// there and names both of its ends (compare). Empty when no single resource says it.
+	By string `json:"by"`
 }
 
 // Annotations is the decoded local.preflight value of a generated bundle.
@@ -120,9 +125,77 @@ func parseAnnotations(dir string) (*Annotations, error) {
 	return nil, nil
 }
 
+// compare takes out what the code no longer says, because a person has changed it since it was written: a value whose arguments
+// are others now, and an arrow whose resource is gone or leads elsewhere. It returns the resources that are still there and do
+// not say what their arrow said. A new target is not read, because only the generator knows how such a resource says it.
+func (a *Annotations) compare(byKey map[string]ParsedResource) (changed []ParsedResource) {
+	if a == nil {
+		return nil
+	}
+	for address, n := range a.Nodes {
+		r, ok := byKey[address]
+		if !ok || len(n.Wrote) == 0 {
+			continue
+		}
+		n.Design = maps.Clone(n.Design)
+		for key, arguments := range n.Wrote {
+			for argument, wrote := range arguments {
+				if r.says(argument) != wrote {
+					delete(n.Design, key)
+				}
+			}
+		}
+		a.Nodes[address] = n
+	}
+	seen := map[string]bool{}
+	a.Edges = slices.DeleteFunc(a.Edges, func(e AnnotationEdge) bool {
+		if e.By == "" {
+			return false
+		}
+		r, there := byKey[e.By]
+		if there && a.names(r, e.From) && a.names(r, e.To) {
+			return false
+		}
+		if there && !seen[e.By] {
+			seen[e.By] = true
+			changed = append(changed, r)
+		}
+		return true
+	})
+	return changed
+}
+
+// says is the value of an argument as text, or "" when it has none that can be read. "block.inner {}" is "{}" when the block has
+// an inner one.
+func (r ParsedResource) says(argument string) string {
+	if v, ok := r.Attributes[argument]; ok {
+		return fmt.Sprint(v)
+	}
+	if path, isBlock := strings.CutSuffix(argument, " {}"); isBlock {
+		outer, inner, _ := strings.Cut(path, ".")
+		for _, b := range r.NestedBlocks[outer] {
+			if slices.Contains(b.Blocks, inner) {
+				return "{}"
+			}
+		}
+	}
+	return ""
+}
+
+// names reports whether r says something about the part at this address: it is the part, belongs to it, or refers to it.
+func (a *Annotations) names(r ParsedResource, address string) bool {
+	return r.Key() == address || slices.Contains(a.Nodes[address].Beside, r.Key()) ||
+		slices.ContainsFunc(r.References, func(ref ResourceRef) bool { return ref.Key() == address })
+}
+
+// states reports whether an arrow of the design is what this resource says.
+func (a *Annotations) states(address string) bool {
+	return a != nil && slices.ContainsFunc(a.Edges, func(e AnnotationEdge) bool { return e.By == address })
+}
+
 // drawnNode is the part of the design that r was written for, when the provider data maps no resource of its type. Only a
 // generated bundle has those. The part is the same as on the canvas: its service and what the design states. The arguments of
-// the resource are not read, so a statement counts only as long as the arguments it was written as still say it.
+// the resource are not read.
 func (a *Annotations) drawnNode(r ParsedResource, registry providers.Registry) (core.Node, bool) {
 	if a == nil {
 		return core.Node{}, false
@@ -131,44 +204,30 @@ func (a *Annotations) drawnNode(r ParsedResource, registry providers.Registry) (
 	if !ok || ann.Service == "" {
 		return core.Node{}, false
 	}
-	stated := maps.Clone(ann.Design)
-	for key, arguments := range ann.Wrote {
-		for argument, wrote := range arguments {
-			if fmt.Sprint(r.Attributes[argument]) != wrote {
-				delete(stated, key)
-			}
-		}
-	}
-	a.Nodes[r.Key()] = ann.withDesign(stated)
 	prov := core.NewProvenance(core.KindStated, sourceRef(r))
-	n := fromCanvas(core.CanvasNode{ID: r.Key(), Type: core.NodeType(ann.Type), ServiceID: ann.Service, Capability: stated}, registry, prov)
+	n := fromCanvas(core.CanvasNode{ID: r.Key(), Type: core.NodeType(ann.Type), ServiceID: ann.Service, Capability: ann.Design}, registry, prov)
 	if r.HasCount || r.HasForEach || r.HasDynamicBlock {
 		n.Resolution, n.Provenance = core.ResolutionUnresolved, prov.WithReason(unresolvedConstructReason(r))
 	}
 	return n, true
 }
 
-func (n AnnotationNode) withDesign(design map[string]string) AnnotationNode {
-	n.Design = design
-	return n
-}
-
-// has reports whether the resource with this address is a part of a drawing.
-func (a *Annotations) has(address string) bool {
+// whole reports whether the resource with this address is a part of a drawing, and has every resource that was written beside it.
+func (a *Annotations) whole(address string, byKey map[string]ParsedResource) bool {
 	if a == nil {
 		return false
 	}
-	_, ok := a.Nodes[address]
-	return ok
+	n, ok := a.Nodes[address]
+	return ok && !slices.ContainsFunc(n.Beside, func(beside string) bool { _, there := byKey[beside]; return !there })
 }
 
-// writtenBeside reports whether Preflight wrote the resource with this address beside a part, for an arrow that is in Edges.
-func (a *Annotations) writtenBeside(address string) bool {
+// writtenBeside reports whether Preflight wrote the resource with this address beside a part that is still in the code.
+func (a *Annotations) writtenBeside(address string, byKey map[string]ParsedResource) bool {
 	if a == nil {
 		return false
 	}
-	for _, n := range a.Nodes {
-		if slices.Contains(n.Beside, address) {
+	for part, n := range a.Nodes {
+		if _, there := byKey[part]; there && slices.Contains(n.Beside, address) {
 			return true
 		}
 	}

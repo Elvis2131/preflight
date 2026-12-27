@@ -1,6 +1,7 @@
 package generate
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -10,12 +11,19 @@ import (
 	"preflight/core"
 )
 
-const secretsEncryption = "secrets_envelope_encryption"
+const (
+	clusterService    = "aws_eks_cluster"
+	secretsEncryption = "secrets_envelope_encryption"
+)
 
 // clusterOutside says why a cluster cannot be written: AWS makes none outside a network.
 func clusterOutside(c *structCtx, n core.CanvasNode) string {
-	if len(c.outgoing(n, core.EdgeTypeContainedIn, "aws_subnet")) == 0 {
+	subnets := c.outgoing(n, core.EdgeTypeContainedIn, "aws_subnet")
+	switch {
+	case len(subnets) == 0:
 		return "it stands in no subnet, and AWS asks for two when it makes a cluster"
+	case !slices.ContainsFunc(subnets, c.canWrite):
+		return "it stands in " + c.names(subnets) + ", which is not in the code"
 	}
 	return ""
 }
@@ -37,18 +45,34 @@ func kubernetesCluster(c *structCtx, n core.CanvasNode, _ string, res *hclwrite.
 		// (Amazon EKS User Guide, network-reqs.html, fetched 2026-12-26)
 		c.stillNeeds(n, "a second subnet, in another zone. The drawing puts it in "+c.names(subnets)+", and AWS asks for two")
 	}
-	if n.Capability[secretsEncryption] == "true" {
+	if n.Capability["control_plane_public_access"] == "false" && n.Capability["control_plane_private_access"] != "true" {
+		// "You can disable the public endpoint once you've enabled the private endpoint, if desired." (Amazon EKS User Guide,
+		// create-cluster.html, fetched 2026-12-27) Private access is off when nothing turns it on.
+		c.stillNeeds(n, "private access to its control plane. The drawing turns public access off and does not turn private access on, and AWS supports the first only with the second")
+	}
+	if pods := c.workOf(n).pods; len(pods) > 0 {
+		// "you associate an IAM role with a Kubernetes service account and configure your Pods to use the service account" (Amazon
+		// EKS User Guide, pod-identities.html, fetched 2026-12-27)
+		c.stillNeeds(n, "permissions for its pods, which use "+listOf(pods, "and")+". The role of the cluster is for its control plane and does not give them any")
+	}
+	switch n.Capability[secretsEncryption] {
+	case "true":
 		key := varName(owner, "secrets_key_arn")
 		encryption := res.AppendNewBlock("encryption_config", nil).Body()
 		encryption.SetAttributeValue("resources", stringList([]string{"secrets"}))
 		encryption.AppendNewBlock("provider", nil).Body().SetAttributeTraversal("key_arn", varRef(key))
 		c.declare(key, "string", owner+": secrets_key_arn"+notStated)
+		c.wrote[n.ID] = map[string]map[string]string{secretsEncryption: {"encryption_config.resources": "[secrets]"}}
+	case "false":
+		c.wrote[n.ID] = map[string]map[string]string{secretsEncryption: {"encryption_config.resources": ""}}
 	}
 
 	machine := strings.TrimSpace(n.Sizing["instance_type"])
 	count, err := strconv.ParseInt(strings.TrimSpace(n.Sizing["count"]), 10, 64)
-	if machine != "" && err == nil {
+	if machine != "" && err == nil && count > 0 {
 		addr, _ := c.companionFor("aws_eks_node_group", n.ID)
+		c.beside[n.ID] = append(c.beside[n.ID], addr)
+		c.readsBack[n.ID] = []string{"instance_type", "count"}
 		g := c.companionAt(addr)
 		g.SetAttributeTraversal("cluster_name", attrRef(owner, "name"))
 		for _, arg := range []string{"node_role_arn", "ami_type"} { // AWS does not say which image it takes when none is named

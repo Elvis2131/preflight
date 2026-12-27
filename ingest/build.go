@@ -52,6 +52,9 @@ type Result struct {
 	Insufficient      *InsufficientModel
 	OutOfVocabulary   []OutOfVocabularyResource
 	EdgeOnlyResources []EdgeOnlyResource
+	// Changed are resources that Preflight wrote for an arrow of a drawing and that say something else now. What they say is not
+	// read (Annotations.compare).
+	Changed []OutOfVocabularyResource
 
 	// UnsupportedRoutes is PC-111's own acceptance criterion: every route this
 	// codebase recognizes but doesn't yet model (VPC peering, transit gateway, VPC
@@ -98,6 +101,12 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 	annotations, err := parseAnnotations(dir)
 	if err != nil {
 		return Result{}, err
+	}
+	var changed []OutOfVocabularyResource
+	for _, r := range annotations.compare(byKey) {
+		if _, mapped := registry.Lookup(r.Type); !mapped { // one with a mapping is read for what it says now
+			changed = append(changed, OutOfVocabularyResource{ResourceType: r.Type, ResourceName: r.Name, SourceFile: r.SourceFile, SourceLine: r.SourceLine})
+		}
 	}
 
 	modules := moduleCallsIn(files)
@@ -185,7 +194,7 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 				nodeMappings = append(nodeMappings, providers.ResourceMapping{})
 				continue
 			}
-			if annotations.writtenBeside(r.Key()) {
+			if annotations.writtenBeside(r.Key(), byKey) {
 				edgeOnly = append(edgeOnly, EdgeOnlyResource{ResourceType: r.Type, ResourceName: r.Name, Produced: true})
 				continue
 			}
@@ -202,7 +211,7 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 		if mapping.IsEdgeMapping() {
 			edge, ok := buildMappedEdge(r, mapping, byKey, registry)
 			edgeOnly = append(edgeOnly, EdgeOnlyResource{ResourceType: r.Type, ResourceName: r.Name, Produced: ok})
-			if ok {
+			if ok && !annotations.states(r.Key()) {
 				mappedEdges = append(mappedEdges, edge)
 			}
 			continue
@@ -215,7 +224,7 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 		for _, r := range integrations {
 			edgeOnly = append(edgeOnly, EdgeOnlyResource{ResourceType: r.Type, ResourceName: r.Name})
 		}
-		return Result{Insufficient: insufficient, OutOfVocabulary: oov, EdgeOnlyResources: edgeOnly, Modules: moduleNames}, nil
+		return Result{Insufficient: insufficient, OutOfVocabulary: oov, Changed: changed, EdgeOnlyResources: edgeOnly, Modules: moduleNames}, nil
 	}
 
 	routeEdges, unsupportedRoutes, ownedRouteRefs, routeProducedFor, unmodelledRoutes := buildRouteEdges(parsed, byKey, registry)
@@ -298,7 +307,7 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 		Nodes:         nodes,
 		Edges:         edges,
 	}
-	return Result{IR: ir, OutOfVocabulary: oov, EdgeOnlyResources: edgeOnly, UnsupportedRoutes: unsupportedRoutes, StatedConnections: stated, Modules: moduleNames}, nil
+	return Result{IR: ir, OutOfVocabulary: oov, Changed: changed, EdgeOnlyResources: edgeOnly, UnsupportedRoutes: unsupportedRoutes, StatedConnections: stated, Modules: moduleNames}, nil
 }
 
 // buildMappedEdge resolves an EdgeMapping's from/to attributes to their referenced

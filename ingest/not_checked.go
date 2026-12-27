@@ -1,6 +1,10 @@
 package ingest
 
-import "preflight/core"
+import (
+	"slices"
+
+	"preflight/core"
+)
 
 // readForAnother are resource types with no mapping of their own because ingest reads them for what they say about
 // another resource: the targets of a load balancer, the size of a cluster, the role of an instance, what joins a VPC to
@@ -22,8 +26,8 @@ func onlyForATarget(r ParsedResource, byKey map[string]ParsedResource) bool {
 		ok && read && source.ResourceType == "aws_lb_target_group"
 }
 
-// NotChecked lists every resource and module call of the bundle that no check reads. They have to be said: a design is
-// not fine because part of it was never looked at.
+// NotChecked lists every resource and module call of the bundle that no check reads, or that says something no check reads. They
+// have to be said: a design is not fine because part of it was never looked at.
 func (r Result) NotChecked() []core.ResourceNotChecked {
 	var out []core.ResourceNotChecked
 	for _, o := range r.OutOfVocabulary {
@@ -31,6 +35,11 @@ func (r Result) NotChecked() []core.ResourceNotChecked {
 			continue
 		}
 		out = append(out, core.ResourceNotChecked{Kind: o.ResourceType, Name: o.ResourceName})
+	}
+	for _, o := range r.Changed {
+		if one := (core.ResourceNotChecked{Kind: o.ResourceType, Name: o.ResourceName}); !slices.Contains(out, one) {
+			out = append(out, one)
+		}
 	}
 	for _, name := range r.Modules {
 		out = append(out, core.ResourceNotChecked{Kind: "module", Name: name})

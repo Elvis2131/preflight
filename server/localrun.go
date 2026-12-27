@@ -396,7 +396,7 @@ func (s *Store) SubmitLocal(ctx context.Context, sessionID string, in LocalSubmi
 	for i, u := range bundle.Unsupported {
 		notBuilt[i], why[u.NodeID] = u.NodeID, u.Reason
 		if awsprovider.NotInLocalAWS(u.ServiceID) {
-			why[u.NodeID] = "the local AWS (Floci) does not have this service"
+			why[u.NodeID] = "not available in the local AWS (Floci)"
 		}
 	}
 	_, _ = s.AppendRunEvent(sessionID, RunEvent{Source: "p1", Check: &CheckEvent{Status: "passed", NotBuilt: notBuilt, NotBuiltWhy: why}})

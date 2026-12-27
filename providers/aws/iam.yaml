@@ -68,7 +68,17 @@ role_permissions:
     - {service: aws_kinesis_stream, url: https://docs.aws.amazon.com/streams/latest/dev/controlling-access.html, quote: "By default, IAM users don't have permission to use resources and API actions, so all requests are denied.", checked: 2026-12-26}
     - {service: aws_sns_topic, url: https://docs.aws.amazon.com/sns/latest/dg/security-iam.html, quote: "By default, users and roles have no permissions.", checked: 2026-12-26}
     - {service: aws_secretsmanager_secret, url: https://docs.aws.amazon.com/secretsmanager/latest/userguide/auth-and-access_iam-policies.html, quote: "In an identity-based policy, you specify which secrets the identity can access and the actions the identity can perform on the secrets.", checked: 2026-12-26}
+    - {service: aws_kinesis_firehose_delivery_stream, url: https://docs.aws.amazon.com/firehose/latest/dev/controlling-access.html, quote: "To give your application access to your Firehose stream, use a policy similar to this example.", checked: 2026-12-27}
+    - {service: aws_cloudwatch_event_bus, url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-iam.html, quote: "Your credentials must have permissions to access AWS resources", checked: 2026-12-27}
+    - {service: "aws_service:iot-core", url: https://docs.aws.amazon.com/iot/latest/developerguide/security-iam.html, quote: "By default, users and roles have no permissions.", checked: 2026-12-27}
+    - {service: "aws_service:athena", url: https://docs.aws.amazon.com/athena/latest/ug/security-iam-athena.html, quote: "Amazon Athena uses AWS Identity and Access Management (IAM) policies to restrict access to Athena operations.", checked: 2026-12-27}
   policies:
+    - policy: AmazonEKSClusterPolicy
+      service: aws_eks_cluster
+      always: true
+      url: https://docs.aws.amazon.com/eks/latest/userguide/cluster-iam-role.html
+      quote: "Before you can create Amazon EKS clusters, you must create an IAM role with either of the following IAM policies: AmazonEKSClusterPolicy"
+      checked: 2026-12-27
     - policy: AWSLambdaVPCAccessExecutionRole
       service: aws_lambda_function
       in_network: true

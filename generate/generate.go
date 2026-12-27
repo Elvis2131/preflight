@@ -171,15 +171,15 @@ var emitters = map[string]emitter{
 		leaveOut:  serverlessCache,
 		sizing:    map[string]string{"cache_node_type": "node_type", "count": "num_cache_clusters"},
 	},
-	"aws_eks_cluster": {
+	clusterService: {
 		inputs:    []requiredInput{{Arg: "name", Type: "string"}},
 		writes:    []string{secretsEncryption},
 		structure: kubernetesCluster,
 		leaveOut:  clusterOutside,
 		sizing:    map[string]string{"instance_type": inAnnotation, "count": inAnnotation, "task_cpu": inAnnotation, "task_memory": inAnnotation},
 	},
-	"aws_wafv2_web_acl": {writes: []string{defaultAction}, structure: webFirewall, lacks: firewallRules},
-	"aws_sns_topic":     {lacks: subscriptions},
+	firewallService: {writes: []string{defaultAction}, structure: webFirewall, lacks: firewallRules},
+	"aws_sns_topic": {lacks: subscriptions},
 
 	// Services that the provider data does not map (named.go, streams.go, devices.go).
 	"aws_secretsmanager_secret": {node: core.NodeTypeIdentity, lacks: secretValue},
@@ -192,10 +192,10 @@ var emitters = map[string]emitter{
 		writes:      []string{bucketEncryption},
 		structure:   dataStream,
 	},
-	"aws_kinesis_firehose_delivery_stream": {node: core.NodeTypeQueueStream, inputs: []requiredInput{{Arg: "name", Type: "string"}}, structure: delivery, leaveOut: deliversElsewhere},
-	"aws_kinesisanalyticsv2_application":   {node: core.NodeTypeCompute, inputs: []requiredInput{{Arg: "name", Type: "string"}, {Arg: "runtime_environment", Type: "string"}}, structure: flink, lacks: flinkNeeds},
-	"aws_cloudwatch_event_bus":             {node: core.NodeTypeQueueStream, inputs: []requiredInput{{Arg: "name", Type: "string"}}, lacks: eventRules},
-	iotService:                             {node: core.NodeTypeExternalDependency, resource: topicRule, inputs: []requiredInput{{Arg: "name", Type: "string"}}, structure: deviceMessages, leaveOut: devicesWithoutRule, lacks: devices},
+	deliveryService:                      {node: core.NodeTypeQueueStream, inputs: []requiredInput{{Arg: "name", Type: "string"}}, structure: delivery, leaveOut: deliversElsewhere},
+	"aws_kinesisanalyticsv2_application": {node: core.NodeTypeCompute, inputs: []requiredInput{{Arg: "name", Type: "string"}, {Arg: "runtime_environment", Type: "string"}}, structure: flink, lacks: flinkNeeds},
+	"aws_cloudwatch_event_bus":           {node: core.NodeTypeQueueStream, inputs: []requiredInput{{Arg: "name", Type: "string"}}, lacks: eventRules},
+	iotService:                           {node: core.NodeTypeExternalDependency, resource: topicRule, inputs: []requiredInput{{Arg: "name", Type: "string"}}, structure: deviceMessages, leaveOut: devicesWithoutRule, lacks: devices},
 }
 
 // Generate builds the bundle for doc. registry is the provider mapping registry the
@@ -238,7 +238,7 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 	edges := append([]core.CanvasEdge(nil), doc.Edges...)
 	sort.Slice(edges, func(i, j int) bool { return edges[i].ID < edges[j].ID })
 	main, vars := hclwrite.NewEmptyFile(), hclwrite.NewEmptyFile()
-	sc := &structCtx{registry: registry, addrs: b.Addresses, nodes: byID, edges: edges, main: main.Body(), vars: vars.Body(), declared: map[string]string{}, derived: map[string]map[string]string{}, wrote: map[string]map[string]map[string]string{}, beside: map[string][]string{}, severalVPCs: map[string]string{}}
+	sc := &structCtx{registry: registry, addrs: b.Addresses, nodes: byID, edges: edges, main: main.Body(), vars: vars.Body(), declared: map[string]string{}, derived: map[string]map[string]string{}, wrote: map[string]map[string]map[string]string{}, beside: map[string][]string{}, by: map[string]string{}, readsBack: map[string][]string{}, severalVPCs: map[string]string{}}
 	b.SeveralVPCs = sc.severalVPCs
 	plans := func(n core.CanvasNode) (nodePlan, string) {
 		p, reason := planNode(n, registry, byID)
@@ -385,9 +385,14 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 			}
 			list := make([]cty.Value, 0, len(stated))
 			for _, k := range sortedKeys(stated) {
+				if key == "sizing" && contains(sc.readsBack[p.node.ID], k) {
+					continue
+				}
 				list = append(list, cty.ObjectVal(map[string]cty.Value{"key": cty.StringVal(k), "value": cty.StringVal(stated[k])}))
 			}
-			val[key] = cty.TupleVal(list)
+			if len(list) > 0 {
+				val[key] = cty.TupleVal(list)
+			}
 		}
 		nodeVals[p.addr] = cty.ObjectVal(val)
 	}
@@ -399,6 +404,9 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 		}
 		if e.Purpose != "" {
 			val["purpose"] = cty.StringVal(string(e.Purpose))
+		}
+		if by := sc.by[e.ID]; by != "" {
+			val["by"] = cty.StringVal(by)
 		}
 		edgeVals = append(edgeVals, cty.ObjectVal(val))
 	}

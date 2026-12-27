@@ -59,8 +59,28 @@ func signIns(c *structCtx, n core.CanvasNode) string {
 
 // queryResults: "query result location that you can specify in Amazon S3" (Amazon Athena User Guide, querying.html, fetched
 // 2026-12-26).
-func queryResults(*structCtx, core.CanvasNode) string {
+//
+// An arrow to a bucket can be for the results, or for the data that it reads when it says so.
+func queryResults(c *structCtx, n core.CanvasNode) string {
+	var buckets []string
+	for _, e := range c.edges {
+		if e.From == n.ID && carriesData(e.Type) && c.nodes[e.To].ServiceID == bucketService && e.Purpose != core.PurposeRequest && !contains(buckets, e.To) {
+			buckets = append(buckets, e.To)
+		}
+	}
+	if len(buckets) > 0 {
+		return "a place for the results of its queries. If that is " + listOf(c.each(buckets), "or") + ", set it as the output location of the workgroup"
+	}
 	return "a place for the results of its queries. The drawing does not say where they go"
+}
+
+// each is what the person called several parts.
+func (c *structCtx) each(ids []string) []string {
+	names := make([]string, len(ids))
+	for i, id := range ids {
+		names[i] = c.name(id)
+	}
+	return names
 }
 
 // eventRules: "A rule specifies which events to send to which targets for processing." (Amazon EventBridge User Guide,

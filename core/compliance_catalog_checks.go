@@ -179,6 +179,19 @@ func checkTransportNotModelled(c ctl, prov Provenance) []ComplianceControlResult
 		"the TLS and protocol settings of listeners and endpoints are not part of the architecture model, so transmission protection is neither confirmed nor refuted", prov)}
 }
 
+// AttachesFirewall reports whether an arrow between a web firewall and what it protects says that the two are joined. Designs draw
+// it both ways, the firewall in front or the resource asking it, and either end can be the one that the request comes from. An
+// arrow for something else, such as the firewall's logs, says nothing about it.
+func AttachesFirewall(t EdgeType, purpose ConnectionPurpose, fromFirewall bool) bool {
+	switch t {
+	case EdgeTypeDependsOn:
+		return !fromFirewall
+	case EdgeTypeRoutesTo, EdgeTypeReadsWrites:
+		return purpose == "" || purpose == PurposeRequest
+	}
+	return false
+}
+
 // checkPublicFacingBehindWAF asks, for every internet-facing load balancer, whether a web
 // application firewall is attached to it. An attached firewall supports the control (it must
 // also be configured, current and logged: process evidence). The absence of one is NOT a failure:
@@ -204,10 +217,13 @@ func checkPublicFacingBehindWAF(ir *IR, c ctl, prov Provenance) []ComplianceCont
 		}
 		attached := ""
 		for _, e := range ir.Edges {
-			if e.Type != EdgeTypeDependsOn || e.From != n.ID {
+			other, fromFirewall := e.To, false
+			if e.To == n.ID {
+				other, fromFirewall = e.From, true
+			} else if e.From != n.ID {
 				continue
 			}
-			if t, ok := byID[e.To]; ok && t.RawAttributes["network_role"] == "web_acl" {
+			if t, ok := byID[other]; ok && t.RawAttributes["network_role"] == "web_acl" && AttachesFirewall(e.Type, e.Purpose, fromFirewall) {
 				attached = t.ID
 				break
 			}

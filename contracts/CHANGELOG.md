@@ -10,6 +10,28 @@ Each generated `contracts/*.schema.json` carries its own version in `x-schema-ve
 stamped by `cmd/gen-contracts` — check that field against this file, not the other way
 around, since a schema file is regenerated output, not hand-edited.
 
+## No schema change — 2026-12-26 (more services in a local build and in the export)
+
+**A local run** has `notBuiltWhy` beside `notBuilt`: the reason for each service that the build leaves out, by its ID. A run from
+before has none.
+
+**`POST /sessions/{id}/export/repo` and a local build** leave fewer services out. ElastiCache, EKS, WAF, SNS, Secrets Manager,
+Cognito, Athena, Kinesis, Firehose, Managed Service for Apache Flink, EventBridge and IoT Core are written now. Many of them have an
+entry in `omitted` with `incomplete`, for what the drawing does not say.
+
+**In the code**, resources that had a name made up by the provider ("terraform-" and a number) have one that starts with
+`preflight-`.
+
+**Reading such code back.** An arrow of the drawing counts as long as the resource that stands for it does: the association of a web
+firewall, a rule of IoT Core, a delivery of Firehose, the trigger of a function. Before, deleting a trigger from an export left its
+arrow in the answer. A resource that leads elsewhere now is listed with the ones that are not checked.
+
+**One result changes for a drawing.** PCI DSS 6.4.2 sees a web firewall that is joined to the load balancer by a request arrow, in
+either direction. It saw only `depends_on` from the load balancer, although the canvas proposes the other one.
+
+**Migration**: none for a document. Applying a new export over an earlier one that is in use **replaces** the resources whose name
+changes, databases and buckets among them. ADR-008 says how to keep the old names.
+
 ## No schema change — 2026-12-26 (a limit of Preflight is not something to fix; roles without policy documents)
 
 **The test of a design** gives three answers the `gap` kind `preflight` that had `design`: a service whose traffic Preflight does

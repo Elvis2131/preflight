@@ -209,18 +209,23 @@ func TestGenerate_ADeliveryNeedsOneBucket(t *testing.T) {
 	const firehose = "aws_kinesis_firehose_delivery_stream"
 	lake := of("lake", firehose, core.NodeTypeQueueStream, nil)
 	to := func(id, from, target string) core.CanvasEdge { return line(id, core.EdgeTypeReadsWrites, from, target) }
-	parts := []core.CanvasNode{lake, stream("clicks", nil), stream("orders", nil), bucketPart("raw"), bucketPart("spare"), of("search", "aws_opensearch_domain", core.NodeTypeManagedDatabase, nil)}
+	parts := []core.CanvasNode{lake, stream("clicks", nil), stream("orders", nil), bucketPart("raw"), bucketPart("spare"), of("search", "aws_opensearch_domain", core.NodeTypeManagedDatabase, nil), part("fn", "aws_lambda_function", "Fn"),
+		of("versions", "aws_s3_bucket", core.NodeTypeObjectStore, map[string]string{"versioning": "true"})}
 	for name, tc := range map[string]struct {
 		arrows []core.CanvasEdge
 		said   string
 		has    string
 	}{
-		"nowhere":      {nil, "left out: nothing in the drawing says where it delivers to, and AWS makes none without that", ""},
-		"two buckets":  {[]core.CanvasEdge{to("a", "lake", "raw"), to("b", "lake", "spare")}, "left out: the drawing has it deliver to Raw and Spare, and AWS lets it deliver to one", ""},
-		"not a bucket": {[]core.CanvasEdge{to("a", "lake", "search")}, "left out: Preflight can write a delivery to a bucket (S3), and not yet one to Search", ""},
-		"no stream":    {[]core.CanvasEdge{to("a", "lake", "raw")}, "", "extended_s3_configuration { bucket_arn = aws_s3_bucket.raw.arn"},
-		"one stream":   {[]core.CanvasEdge{to("a", "lake", "raw"), to("b", "clicks", "lake")}, "", "kinesis_source_configuration { kinesis_stream_arn = aws_kinesis_stream.clicks.arn"},
-		"two streams":  {[]core.CanvasEdge{to("a", "lake", "raw"), to("b", "clicks", "lake"), to("c", "orders", "lake")}, "one stream to read. The drawing has it read Clicks and Orders, and it reads one", "extended_s3_configuration"},
+		"nowhere":       {nil, "left out: nothing in the drawing says where it delivers to, and AWS makes none without that", ""},
+		"two buckets":   {[]core.CanvasEdge{to("a", "lake", "raw"), to("b", "lake", "spare")}, "left out: the drawing has it deliver to Raw and Spare, and AWS lets it deliver to one", ""},
+		"not a bucket":  {[]core.CanvasEdge{to("a", "lake", "search")}, "left out: Preflight can write a delivery to a bucket (S3), and not yet one to Search", ""},
+		"no stream":     {[]core.CanvasEdge{to("a", "lake", "raw")}, "", "extended_s3_configuration { bucket_arn = aws_s3_bucket.raw.arn"},
+		"one stream":    {[]core.CanvasEdge{to("a", "lake", "raw"), to("b", "clicks", "lake")}, "", "kinesis_source_configuration { kinesis_stream_arn = aws_kinesis_stream.clicks.arn"},
+		"two streams":   {[]core.CanvasEdge{to("a", "lake", "raw"), to("b", "clicks", "lake"), to("c", "orders", "lake")}, "one stream to read. The drawing has it read Clicks and Orders, and it reads one", "extended_s3_configuration"},
+		"changed first": {[]core.CanvasEdge{to("a", "lake", "raw"), to("b", "lake", "fn")}, "the step that hands its records to Fn before it delivers them", "extended_s3_configuration { bucket_arn = aws_s3_bucket.raw.arn"},
+		"only changed":  {[]core.CanvasEdge{to("b", "lake", "fn")}, "left out: nothing in the drawing says where it delivers to, and AWS makes none without that", ""},
+		"other writers": {[]core.CanvasEdge{to("a", "lake", "raw"), to("b", "clicks", "lake"), to("c", "fn", "lake")}, "one place its records come from. It reads Clicks, and then AWS lets nobody send to it. The drawing also has Fn do that. Have them write to Clicks instead", "kinesis_source_configuration"},
+		"no such code":  {[]core.CanvasEdge{to("a", "lake", "versions")}, "left out: the drawing has it deliver to Versions, which is not in the code", ""},
 	} {
 		b := bundleFor(t, drawing(parts, tc.arrows...))
 		if got := said(b, "lake"); got != tc.said {
@@ -247,8 +252,8 @@ func TestGenerate_AGatewayForDevicesIsItsRules(t *testing.T) {
 	doc := drawing(parts, to("a", "things"), to("b", "clicks"), to("c", "late"), to("d", "store"))
 	b := bundleFor(t, doc)
 	for address, want := range map[string]string{
-		"aws_iot_topic_rule.gateway":      `sql = var.aws_iot_topic_rule_gateway_sql_clicks sql_version = "2016-03-23" kinesis { stream_name = aws_kinesis_stream.clicks.name`,
-		"aws_iot_topic_rule.gateway_late": `sql = var.aws_iot_topic_rule_gateway_sql_late sql_version = "2016-03-23" sqs { queue_url = aws_sqs_queue.late.url`,
+		"aws_iot_topic_rule.gateway":      `sql = var.aws_iot_topic_rule_gateway_sql_kinesis_clicks sql_version = "2016-03-23" kinesis { stream_name = aws_kinesis_stream.clicks.name`,
+		"aws_iot_topic_rule.gateway_late": `sql = var.aws_iot_topic_rule_gateway_sql_sqs_late sql_version = "2016-03-23" sqs { queue_url = aws_sqs_queue.late.url`,
 	} {
 		if got := resource(b, address); !strings.Contains(got, want) {
 			t.Errorf("%s is %q, want %q in it", address, got, want)
@@ -292,7 +297,7 @@ func TestGenerate_AWebFirewallStandsBeforeItsLoadBalancer(t *testing.T) {
 		doc  core.CanvasDocument
 		said string
 	}{
-		"blocks":        {drawing([]core.CanvasNode{acl("wall", map[string]string{"default_action": "block", "scope": "REGIONAL"})}), "rules. The drawing does not say what it should let through, so it stops every request"},
+		"blocks":        {drawing([]core.CanvasNode{acl("wall", map[string]string{"default_action": "block", "scope": "REGIONAL"})}), "something to protect. The drawing does not say what that is rules. The drawing does not say what it should let through, so it stops every request"},
 		"network":       {drawing([]core.CanvasNode{network, acl("wall", nil)}, protects("a", "tcp", "wall")), "an Application Load Balancer to protect. Tcp is one of the type network, and AWS WAF does not work with those"},
 		"another scope": {drawing([]core.CanvasNode{front, acl("wall", map[string]string{"scope": "CLOUDFRONT"})}, protects("a", "front", "wall")), "the scope REGIONAL. The drawing has it protect Front, and gives it the scope CLOUDFRONT"},
 		"two of them":   {drawing([]core.CanvasNode{front, acl("wall", nil), acl("second", nil)}, protects("a", "front", "wall"), protects("b", "front", "second")), "one web firewall for Front. The drawing gives it Wall and Second, and AWS lets it have one"},
@@ -326,8 +331,31 @@ func TestGenerate_ACacheIsWrittenOnlyAsAWSMakesOne(t *testing.T) {
 		"zones alone":     {with(map[string]string{"multi_az_enabled": "true"}, nil, nil), "left out: it is drawn with copies in several zones (Multi-AZ) and without automatic failover, and AWS makes none like that"},
 		"nothing to take": {with(map[string]string{"automatic_failover_enabled": "true"}, nil, map[string]string{"count": "1"}), "left out: it is drawn with automatic failover and one node, and AWS asks for a second node that can take over"},
 		"as it should be": {with(map[string]string{"automatic_failover_enabled": "true", "multi_az_enabled": "true"}, map[string]string{"engine": "valkey"}, map[string]string{"count": "2", "cache_node_type": "cache.r6g.large"}), ""},
+		"too many nodes":  {with(nil, nil, map[string]string{"count": "9"}), "Its number of nodes, 9, is not in the code. A cache like this has from 1 to 6 nodes, one that is written to and up to 5 copies"},
 	} {
-		if got := said(bundleFor(t, drawing([]core.CanvasNode{tc.node})), "fast"); got != tc.said {
+		if got := said(bundleFor(t, inTwoZones(drawing([]core.CanvasNode{tc.node}), "fast")), "fast"); got != tc.said {
+			t.Errorf("%s: %q, want %q", name, got, tc.said)
+		}
+	}
+
+	if got := resource(bundleFor(t, drawing([]core.CanvasNode{with(nil, nil, map[string]string{"count": "9"})})), typ+".fast"); !strings.Contains(got, "num_cache_clusters = var."+typ+"_fast_num_cache_clusters") {
+		t.Errorf("nobody is asked for the number of nodes: %s", got)
+	}
+
+	// Where it stands. A subnet that needs another region than the rest is not in the code.
+	fast := with(nil, nil, map[string]string{"count": "1"})
+	far, near := of("far", "aws_subnet", core.NodeTypeNetworkBoundary, nil), of("jobs", "aws_sqs_queue", core.NodeTypeQueueStream, nil)
+	far.Sizing, near.Sizing = map[string]string{"region": "eu-west-1"}, map[string]string{"region": "us-east-1"}
+	groups := []core.CanvasNode{fast, of("one", "aws_elasticache_subnet_group", core.NodeTypeNetworkBoundary, nil), of("two", "aws_elasticache_subnet_group", core.NodeTypeNetworkBoundary, nil)}
+	for name, tc := range map[string]struct {
+		doc  core.CanvasDocument
+		said string
+	}{
+		"nowhere":     {drawing([]core.CanvasNode{fast}), "a subnet. The drawing has it in none, and AWS then uses the default subnet group of the account"},
+		"two groups":  {drawing(groups, line("1", core.EdgeTypeContainedIn, "fast", "one"), line("2", core.EdgeTypeContainedIn, "fast", "two")), "left out: the drawing puts it in the subnet groups One and Two, and it can stand in only one"},
+		"not written": {drawing([]core.CanvasNode{fast, far, near}, line("1", core.EdgeTypeContainedIn, "fast", "far")), "left out: it stands in Far, which is not in the code"},
+	} {
+		if got := said(bundleFor(t, tc.doc), "fast"); got != tc.said {
 			t.Errorf("%s: %q, want %q", name, got, tc.said)
 		}
 	}
@@ -356,17 +384,20 @@ func TestGenerate_AClusterHasItsNodesOnlyWhenTheDrawingSaysWhich(t *testing.T) {
 		}
 		return d
 	}
-	const without = "what its pods run on: a group of machines, Fargate or EKS Auto Mode. The drawing does not say which"
+	const pods = "permissions for its pods, which use Store. The role of the cluster is for its control plane and does not give them any "
+	const without = pods + "what its pods run on: a group of machines, Fargate or EKS Auto Mode. The drawing does not say which"
 	for name, tc := range map[string]struct {
 		doc   core.CanvasDocument
 		said  string
 		nodes bool
 	}{
-		"no subnet":  {doc(nil, nil), "left out: it stands in no subnet, and AWS asks for two when it makes a cluster", false},
-		"one subnet": {doc(nil, nil, "net_a"), "a second subnet, in another zone. The drawing puts it in Net_a, and AWS asks for two " + without, false},
-		"no machine": {doc(nil, nil, "net_a", "net_b"), without, false},
-		"only tasks": {doc(map[string]string{"count": "3", "task_cpu": "0.5"}, nil, "net_a", "net_b"), without + " Its size in the drawing (how many, 3; the vCPU, 0.5) is not in the code. What runs in a cluster, and with how much, is set up in Kubernetes", false},
-		"machines":   {doc(map[string]string{"instance_type": "m7g.large", "count": "3"}, map[string]string{"control_plane_public_access": "false", "secrets_envelope_encryption": "true"}, "net_a", "net_b"), "", true},
+		"no subnet":   {doc(nil, nil), "left out: it stands in no subnet, and AWS asks for two when it makes a cluster", false},
+		"one subnet":  {doc(nil, nil, "net_a"), "a second subnet, in another zone. The drawing puts it in Net_a, and AWS asks for two " + without, false},
+		"no machine":  {doc(nil, nil, "net_a", "net_b"), without, false},
+		"only tasks":  {doc(map[string]string{"count": "3", "task_cpu": "0.5"}, nil, "net_a", "net_b"), without + " Its size in the drawing (how many, 3; the vCPU, 0.5) is not in the code. What runs in a cluster, and with how much, is set up in Kubernetes", false},
+		"no machines": {doc(map[string]string{"instance_type": "m7g.large", "count": "0"}, nil, "net_a", "net_b"), without + " Its size in the drawing (the machine m7g.large; how many, 0) is not in the code. What runs in a cluster, and with how much, is set up in Kubernetes", false},
+		"no way in":   {doc(nil, map[string]string{"control_plane_public_access": "false"}, "net_a", "net_b"), "private access to its control plane. The drawing turns public access off and does not turn private access on, and AWS supports the first only with the second " + without, false},
+		"machines":    {doc(map[string]string{"instance_type": "m7g.large", "count": "3"}, map[string]string{"control_plane_public_access": "false", "control_plane_private_access": "true", "secrets_envelope_encryption": "true"}, "net_a", "net_b"), strings.TrimSpace(pods), true},
 	} {
 		b := bundleFor(t, tc.doc)
 		if got := said(b, "apps"); got != tc.said {
@@ -421,3 +452,145 @@ func TestGenerate_AServiceWithOnlyANameSaysWhatIsMissing(t *testing.T) {
 
 // dnsPart is a way in, without which a design is too small to say anything about.
 func dnsPart() core.CanvasNode { return of("name", "aws_route53_record", core.NodeTypeDNS, nil) }
+
+// Two targets of a gateway can have the same name in the code, and a name in AWS IoT has room for 128 characters.
+func TestGenerate_EachRuleOfAGatewayHasAName(t *testing.T) {
+	long := strings.Repeat("a_very_long_name_", 5)
+	doc := drawing([]core.CanvasNode{of("gateway", "aws_service:iot-core", core.NodeTypeExternalDependency, nil),
+		of("aws_sqs_queue.alerts", "aws_sqs_queue", core.NodeTypeQueueStream, nil), of("aws_sns_topic.alerts", "aws_sns_topic", core.NodeTypeQueueStream, nil),
+		of("aws_sqs_queue."+long+"1", "aws_sqs_queue", core.NodeTypeQueueStream, nil), of("aws_sqs_queue."+long+"2", "aws_sqs_queue", core.NodeTypeQueueStream, nil),
+	},
+		line("a", core.EdgeTypeReadsWrites, "gateway", "aws_sqs_queue.alerts"), line("b", core.EdgeTypeReadsWrites, "gateway", "aws_sns_topic.alerts"),
+		line("c", core.EdgeTypeReadsWrites, "gateway", "aws_sqs_queue."+long+"1"), line("d", core.EdgeTypeReadsWrites, "gateway", "aws_sqs_queue."+long+"2"))
+	b := bundleFor(t, doc)
+	names := map[string]bool{}
+	for _, m := range regexp.MustCompile(`"\$\{var\.aws_iot_topic_rule_gateway_name\}_(\w+)"`).FindAllStringSubmatch(string(b.Files["main.tf"]), -1) {
+		names[m[1]] = true
+		if len(m[1]) > 63 {
+			t.Errorf("%s has %d characters, and with a first name of 64 and a line between them only 63 fit", m[1], len(m[1]))
+		}
+	}
+	if len(names) != 3 || !names["sns_alerts"] {
+		t.Errorf("the rules after the first one are %v, want three names", names)
+	}
+	validates(t, b)
+}
+
+// "When you configure a Kinesis data stream as the source of a Firehose stream, the Amazon Data Firehose PutRecord and
+// PutRecordBatch operations are disabled."
+func TestGenerate_NoRuleForADeliveryThatReadsAStream(t *testing.T) {
+	doc := drawing([]core.CanvasNode{of("gateway", "aws_service:iot-core", core.NodeTypeExternalDependency, nil), stream("clicks", nil),
+		of("lake", "aws_kinesis_firehose_delivery_stream", core.NodeTypeQueueStream, nil), bucketPart("raw"), dnsPart()},
+		line("a", core.EdgeTypeReadsWrites, "gateway", "lake"), line("b", core.EdgeTypeReadsWrites, "lake", "raw"))
+	if got := resource(bundleFor(t, doc), "aws_iot_topic_rule.gateway"); !strings.Contains(got, "firehose { delivery_stream_name = aws_kinesis_firehose_delivery_stream.lake.name") {
+		t.Errorf("a delivery that reads no stream takes what a rule sends: %s", got)
+	}
+	doc.Edges = append(doc.Edges, line("c", core.EdgeTypeReadsWrites, "clicks", "lake"))
+	b := bundleFor(t, doc)
+	if got, want := said(b, "gateway"), "left out: the drawing has it send to Lake, which takes records only from Clicks. Draw the arrow to that stream"; got != want {
+		t.Errorf("the gateway: %q, want %q", got, want)
+	}
+	if got := said(b, "lake"); !strings.Contains(got, "The drawing also has Gateway do that. Have them write to Clicks instead") {
+		t.Errorf("the delivery: %q", got)
+	}
+	doc.Edges = append(doc.Edges, line("d", core.EdgeTypeReadsWrites, "gateway", "clicks"))
+	if got := said(bundleFor(t, doc), "gateway"); strings.Contains(got, "Lake") {
+		t.Errorf("the delivery says it already: %q", got)
+	}
+}
+
+func TestGenerate_AWebFirewallAndTheArrowsToIt(t *testing.T) {
+	const nothing = "something to protect. The drawing does not say what that is"
+	wall := of("wall", "aws_wafv2_web_acl", core.NodeTypeNetworkBoundary, nil)
+	parts := []core.CanvasNode{wall, part("front", "aws_lb", "Front"), of("staff", "aws_cognito_user_pool", core.NodeTypeIdentity, nil), part("fn", "aws_lambda_function", "Fn"), of("shop", "aws_cloudfront_distribution", core.NodeTypeDNS, nil)}
+	why := func(e core.CanvasEdge, purpose core.ConnectionPurpose) core.CanvasEdge { e.Purpose = purpose; return e }
+	for name, tc := range map[string]struct {
+		arrow  core.CanvasEdge
+		joined string
+		said   string
+	}{
+		"the canvas proposes it":  {line("a", core.EdgeTypeRoutesTo, "front", "wall"), "front_wall", ""},
+		"in front":                {line("a", core.EdgeTypeRoutesTo, "wall", "front"), "front_wall", ""},
+		"reads and writes":        {line("a", core.EdgeTypeReadsWrites, "front", "wall"), "front_wall", ""},
+		"for its requests":        {why(line("a", core.EdgeTypeRoutesTo, "wall", "front"), core.PurposeRequest), "front_wall", ""},
+		"a user pool":             {line("a", core.EdgeTypeDependsOn, "staff", "wall"), "staff_wall", ""},
+		"for something else":      {why(line("a", core.EdgeTypeRoutesTo, "wall", "front"), core.PurposeEvent), "", nothing},
+		"the wall needs the rest": {line("a", core.EdgeTypeDependsOn, "wall", "front"), "", nothing},
+		"no kind it protects":     {line("a", core.EdgeTypeRoutesTo, "wall", "fn"), "", "what joins it with Fn. Preflight can write that for a load balancer or a user pool that is in the code"},
+		"not in the code":         {line("a", core.EdgeTypeDependsOn, "shop", "wall"), "", "what joins it with Shop. Preflight can write that for a load balancer or a user pool that is in the code"},
+	} {
+		b := bundleFor(t, drawing(parts, tc.arrow))
+		if got := strings.Count(string(b.Files["main.tf"]), `"aws_wafv2_web_acl_association"`); got != min(1, len(tc.joined)) || tc.joined != "" && resource(b, "aws_wafv2_web_acl_association."+tc.joined) == "" {
+			t.Errorf("%s: %d associations, want one at %q", name, got, tc.joined)
+		}
+		if got := said(b, "wall"); !strings.HasPrefix(got, tc.said) || tc.said == "" && !strings.HasPrefix(got, "rules. ") {
+			t.Errorf("%s: %q, want %q first", name, got, tc.said)
+		}
+		if got := said(b, "front"); strings.Contains(got, "Wall") {
+			t.Errorf("%s: a firewall is no target of a load balancer: %q", name, got)
+		}
+	}
+
+	world := func(zone string) string {
+		n := of("net", "aws_subnet", core.NodeTypeNetworkBoundary, nil)
+		n.AvailabilityZone = zone
+		return said(bundleFor(t, drawing([]core.CanvasNode{n, of("wall", "aws_wafv2_web_acl", core.NodeTypeNetworkBoundary, map[string]string{"scope": "CLOUDFRONT"})})), "wall")
+	}
+	if got := world("eu-west-1a"); !strings.HasPrefix(got, "the region us-east-1. AWS makes a web ACL with the scope CLOUDFRONT only there, and the drawing is in eu-west-1") {
+		t.Errorf("another region: %q", got)
+	}
+	if got := world("us-east-1a"); strings.Contains(got, "region") {
+		t.Errorf("the right region: %q", got)
+	}
+}
+
+// "This name must be unique per region per account" A design without a VPC can be applied twice as well.
+func TestGenerate_ALoadBalancerWithoutAVPCHasANameOfItsOwn(t *testing.T) {
+	fn := part("fn", "aws_lambda_function", "Fn")
+	doc := drawing([]core.CanvasNode{part("front", "aws_lb", "Front"), part("back", "aws_lb", "Back"), fn, part("vm", "aws_instance", "Server"), tablePart("store", "Store")},
+		line("a", core.EdgeTypeRoutesTo, "front", "fn"), line("b", core.EdgeTypeRoutesTo, "back", "vm"), line("c", core.EdgeTypeReadsWrites, "fn", "store"))
+	b := bundleFor(t, doc)
+	main := string(b.Files["main.tf"])
+	if got := strings.Count(main, `resource "terraform_data" "copy" {`); got != 1 {
+		t.Errorf("%d numbers for this copy, want 1", got)
+	}
+	for _, address := range []string{"aws_lb.front", "aws_lb.back", "aws_lb_target_group.front", "aws_lb_target_group.back"} {
+		if got := resource(b, address); !strings.Contains(got, "terraform_data.copy.id") {
+			t.Errorf("%s has the same name in every copy: %s", address, got)
+		}
+	}
+	if got := unread(reingested(t, doc, awsRegistry(t), nil)); got != "" {
+		t.Errorf("Preflight does not know what it wrote: %s", got)
+	}
+	validates(t, b)
+}
+
+func TestGenerate_TheRoleOfAClusterIsNotTheRoleOfItsPods(t *testing.T) {
+	doc := inTwoZones(drawing([]core.CanvasNode{part("apps", "aws_eks_cluster", "Apps"), part("role", "aws_iam_role", "Role"), tablePart("store", "Store")},
+		line("a", core.EdgeTypeAuthenticatesVia, "apps", "role"), line("b", core.EdgeTypeReadsWrites, "apps", "store")), "apps")
+	b := bundleFor(t, doc)
+	const role = "permissions. The code says who may use this role, and not yet what they may do. Apps manages AWS resources for itself, which the AWS policy AmazonEKSClusterPolicy allows. " +
+		"Do this before you apply, and make the cluster wait for it with depends_on, because AWS asks for these permissions first"
+	if got := said(b, "role"); got != role {
+		t.Errorf("the role: %q, want %q", got, role)
+	}
+	if got := said(b, "apps"); !strings.Contains(got, "permissions for its pods, which use Store.") {
+		t.Errorf("the cluster: %q", got)
+	}
+}
+
+func TestGenerate_AthenaAndTheBucketsItIsDrawnWith(t *testing.T) {
+	doc := func(purpose core.ConnectionPurpose) core.CanvasDocument {
+		e := line("a", core.EdgeTypeReadsWrites, "reports", "results")
+		e.Purpose = purpose
+		return drawing([]core.CanvasNode{of("reports", "aws_service:athena", core.NodeTypeExternalDependency, nil), bucketPart("results")}, e)
+	}
+	for purpose, want := range map[core.ConnectionPurpose]string{
+		core.PurposeLogOrExport: "a place for the results of its queries. If that is Results, set it as the output location of the workgroup",
+		core.PurposeRequest:     "a place for the results of its queries. The drawing does not say where they go",
+	} {
+		if got := said(bundleFor(t, doc(purpose)), "reports"); got != want {
+			t.Errorf("%s: %q, want %q", purpose, got, want)
+		}
+	}
+}

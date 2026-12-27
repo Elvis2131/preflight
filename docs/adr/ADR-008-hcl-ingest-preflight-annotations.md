@@ -296,6 +296,8 @@ provider puts after it stays, so a second copy of the design in one account stil
 - **A load balancer and a target group get a whole name.** The provider takes at most 6 characters as the start of theirs. The
   name ends in a code made of what AWS cannot change in one that exists, such as the VPC and the port. So the resource that
   replaces another has another name, and a new target group can be made before the old one goes.
+  A drawing without a VPC gets a `terraform_data` resource called `copy`. It holds nothing, and its ID is another one in each copy
+  of the design, so the name is made with that.
 - **It is no statement of the design.** No check reads a name.
 
 **Consequence:** code that was exported before this and applied has other names. Applying the new code there **replaces** those
@@ -316,8 +318,15 @@ Writing a resource asks for less: its arguments, and what it needs from the part
 - **Its annotation says which part it is.** Ingest cannot know that from the resource type. So a node may have three more keys:
   - `service`: the service, as the canvas names it.
   - `wrote`: for each stated value, the arguments it was written as. Someone may change such an argument later. Then the statement of
-    the design no longer holds, and it is dropped. Nothing is read out of the new value.
-  - `beside`: the addresses of resources that say in Terraform what an arrow in `edges` says, such as a rule of IoT Core.
+    the design no longer holds, and it is dropped. Nothing is read out of the new value. A service with a mapping has it too, for a
+    value that none of its arguments gives back: the default action of a web ACL and the encryption of a cluster's secrets.
+  - `beside`: the addresses of resources that belong to this part and are read as a part of it, such as the second rule of IoT Core
+    or the machines of a cluster. They count as known only while the part itself is in the code.
+- **An arrow says which resource stands for it.** An entry of `edges` may have the key `by`, with the address of that resource: the
+  association of a web ACL, a rule of IoT Core, a delivery, or the trigger of a function. The arrow counts as long as the resource is
+  there and refers to both ends. When a person takes it away, the arrow goes too. When they point it elsewhere, the arrow goes, and a
+  resource whose type has no mapping is listed as not checked, because nothing reads where it leads now. An arrow without `by` is kept
+  as before.
 - **Without the annotation nothing changes.** In Terraform that Preflight did not write, these types stay outside the vocabulary.
 - **A choice the drawing does not have is an input or is said.** The query of an IoT rule, the version of Flink, the capacity of a
   stream and the image of a cluster's machines are inputs. The rules of a firewall, the subscribers of a topic, the value of a
@@ -325,5 +334,5 @@ Writing a resource asks for less: its arguments, and what it needs from the part
 - **What has more than one form is left out, with the reason.** A serverless cache, a delivery to anything but a bucket, and a cluster
   outside every subnet are not written as something else.
 
-**Consequence:** for such a part, a change in the code to an argument that the design did not state is not seen when the code is read
+**Consequence:** for such a part, a change in the code to an argument that says neither a stated value nor an arrow is not seen when the code is read
 again. That is the price of having no mapping. It goes away for each service that gets one.

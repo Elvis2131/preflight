@@ -443,6 +443,21 @@ func TestTriggerOverrides_TheStandInTakesNoMessages(t *testing.T) {
 	}
 }
 
+// The drawing does not say which message goes where, and a person who sends one there has to know that all rules take it.
+func TestTheRulesOfAGatewayTakeEveryMessage(t *testing.T) {
+	files := map[string][]byte{"preflight.tf": []byte("locals {\n  preflight = {\n    nodes = { \"aws_iot_topic_rule.gateway\" = { id = \"gateway\", label = \"Vehicle gateway\" } }\n  }\n}\n")}
+	rule := func(argument, value string) FilledInput {
+		return FilledInput{Address: "aws_iot_topic_rule.gateway", NodeID: "gateway", Argument: argument, Value: value}
+	}
+	got := rulesTakeAll(files, []FilledInput{rule("name", `"preflight_gateway"`), rule("sql_kinesis_a", `"SELECT * FROM '#'"`), rule("sql_sqs_b", `"SELECT * FROM '#'"`)})
+	if want := "In the local environment each rule of Vehicle gateway passes on every message (SELECT * FROM '#')."; !strings.HasPrefix(got, want) {
+		t.Errorf("the person is told %q, want %q", got, want)
+	}
+	if got := rulesTakeAll(files, []FilledInput{{Address: "aws_sqs_queue.q", NodeID: "q", Argument: "name", Value: `"q"`}}); got != "" {
+		t.Errorf("a design without a rule says %q", got)
+	}
+}
+
 // What the lab writes next to the code is something OpenTofu accepts, and the local copy can be taken down again.
 func TestTheLocalCopyOfTheWebTiersIsValid(t *testing.T) {
 	plugins, err := filepath.Abs("../../golden/aws/.terraform/providers")

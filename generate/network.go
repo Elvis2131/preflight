@@ -39,11 +39,15 @@ type structCtx struct {
 	severalVPCs map[string]string
 	// derived holds, by node ID, the arguments whose value was worked out from the drawing and reads like a statement.
 	derived map[string]map[string]string
-	// wrote holds, by node ID and then by capability key, the arguments a stated value was written as. It is for a service that the
-	// provider data does not map: when the code says something else later, the statement no longer counts.
+	// wrote holds, by node ID and then by capability key, the arguments a stated value was written as, when none of them reads back
+	// under that key: when the code says something else later, the statement no longer counts.
 	wrote map[string]map[string]map[string]string
-	// beside holds, by node ID, the resources written beside a part that say what an arrow of the drawing says, and that nothing reads.
+	// beside holds, by node ID, the resources written for a part that belong to it and that nothing reads as a part of their own.
 	beside map[string][]string
+	// readsBack holds, by node ID, the sizes that ingest reads from a resource written beside a part, so the annotation leaves them out.
+	readsBack map[string][]string
+	// by holds, by edge ID, the resource that says in Terraform what an arrow says. The arrow counts as long as that resource does.
+	by map[string]string
 	// companions are the addresses of the resources written beside the nodes (companionFor), and taken every address in use.
 	companions map[string]string
 	taken      map[string]bool
@@ -57,6 +61,15 @@ func (c *structCtx) stillNeeds(n core.CanvasNode, what string) {
 // notInCode records that the code of n has not taken a value of the drawing, and needs nothing. why is the whole sentence.
 func (c *structCtx) notInCode(n core.CanvasNode, why string) {
 	c.needs = append(c.needs, Unsupported{NodeID: n.ID, ServiceID: n.ServiceID, Reason: why, Incomplete: true, NotInCode: true})
+}
+
+// saidBy records that the resource at this address says what these arrows say.
+func (c *structCtx) saidBy(addr string, is func(core.CanvasEdge) bool) {
+	for _, e := range c.edges {
+		if is(e) && c.by[e.ID] == "" {
+			c.by[e.ID] = addr
+		}
+	}
 }
 
 // onOff is a setting the canvas keeps as true or false, as a person says it.

@@ -91,7 +91,7 @@ var whatToPut = map[string]string{
 	"aws_kinesisanalyticsv2_application.name":                   "the name it gets in AWS, such as trips.",
 	"aws_kinesisanalyticsv2_application.runtime_environment":    "the version of Apache Flink it runs on, such as FLINK-1_20.", // API_CreateApplication.html
 	"aws_kinesisanalyticsv2_application.service_execution_role": "the ARN of the IAM role it works with, such as arn:aws:iam::123456789012:role/trips. It has to let it use what the drawing has it read and write.",
-	"aws_iot_topic_rule.name":                                   "the name its rules get in AWS, such as sensors, with letters, digits and underscores only.",                                                                // API_CreateTopicRule.html
+	"aws_iot_topic_rule.name":                                   "the name its rules get in AWS, such as sensors, with at most 64 letters, digits and underscores.",                                                          // API_CreateTopicRule.html
 	"aws_iot_topic_rule.role_arn":                               "the ARN of the IAM role its rules work with, such as arn:aws:iam::123456789012:role/iot-rules. It has to let them write to what they pass messages on to.", // iot-create-role.html
 }
 

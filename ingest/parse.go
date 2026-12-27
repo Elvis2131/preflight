@@ -119,6 +119,8 @@ type NestedBlock struct {
 	References map[string]ResourceRef
 	// Info classifies every attribute declared in this occurrence (PC-158).
 	Info map[string]AttrInfo
+	// Blocks names the blocks in this one, such as the allow of a default_action.
+	Blocks []string
 }
 
 // AttrShape says how readable a declared attribute's expression is to ingest.
@@ -324,6 +326,9 @@ func parseResourceBlock(block *hclsyntax.Block, sourceFile string) ParsedResourc
 					break
 				}
 			}
+		}
+		for _, inner := range nested.Body.Blocks {
+			nb.Blocks = append(nb.Blocks, inner.Type)
 		}
 		r.NestedBlocks[nested.Type] = append(r.NestedBlocks[nested.Type], nb)
 	}
