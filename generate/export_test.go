@@ -1,4 +1,7 @@
 package generate
 
-// EndpointOf is endpointOf, for the tests outside the package.
-var EndpointOf = endpointOf
+// EndpointOf is endpointOf, and SendsToDefaultBus is sendsToDefaultBus, for the tests outside the package.
+var (
+	EndpointOf        = endpointOf
+	SendsToDefaultBus = sendsToDefaultBus
+)

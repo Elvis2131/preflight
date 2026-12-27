@@ -8,7 +8,9 @@ import (
 	"testing"
 
 	"preflight/core"
+	"preflight/generate"
 	"preflight/ingest"
+	"preflight/providers/catalogue"
 )
 
 func bus(id string) core.CanvasNode {
@@ -88,6 +90,65 @@ func TestGenerate_WhatABusCannotPassOnIsSaid(t *testing.T) {
 		}
 		if got := strings.Contains(string(b.Files["main.tf"]), `"aws_sqs_queue_policy"`); got != (name != "to nothing") {
 			t.Errorf("%s: the queue has a policy = %v", name, got)
+		}
+	}
+}
+
+// "When an AWS service in your account sends an event to EventBridge, it goes to your account's default event bus." A rule on another
+// bus never sees it.
+func TestGenerate_ABusDoesNotGetTheEventsOfAWSServicesByItself(t *testing.T) {
+	const nothingOut = "a rule that sends its events on. The drawing has no arrow out of it"
+	needs := func(names string) string {
+		return "a rule on the default bus of the account that passes the events of " + names + " on to this bus, and a role for that rule. AWS services send their own events only to the default bus"
+	}
+	nodes := []core.CanvasNode{bus("shop"), bus("stock"), openQueue("jobs"), openQueue("mail"), stream("clicks", nil), bucketPart("files"), tablePart("store", "Store"), part("fn", "aws_lambda_function", "Fn"),
+		of("db", "aws_db_instance", core.NodeTypeManagedDatabase, nil), of("orders", "aws_rds_cluster", core.NodeTypeManagedDatabase, nil), of("areas", "aws_service:location-service", core.NodeTypeExternalDependency, nil),
+		of("flow", "aws_sfn_state_machine", core.NodeTypeCompute, nil), of("api", "aws_api_gateway_rest_api", core.NodeTypeLoadBalancer, nil)}
+	out := line("out", core.EdgeTypeReadsWrites, "shop", "jobs")
+	into := func(from string) core.CanvasEdge { return line("from-"+from, core.EdgeTypeReadsWrites, from, "shop") }
+	for name, tc := range map[string]struct {
+		arrows []core.CanvasEdge
+		said   string
+	}{
+		"a bucket":              {[]core.CanvasEdge{into("files"), out}, needs("Files")},
+		"a database":            {[]core.CanvasEdge{arrow("e", core.EdgeTypeReadsWrites, "db", "shop", core.PurposeEvent), out}, needs("Db")},
+		"a database cluster":    {[]core.CanvasEdge{into("orders"), out}, needs("Orders")},
+		"a part without code":   {[]core.CanvasEdge{into("areas"), out}, needs("Areas")},
+		"several, one twice":    {[]core.CanvasEdge{line("a", core.EdgeTypeRoutesTo, "files", "shop"), line("b", core.EdgeTypeReadsWrites, "files", "shop"), line("c", core.EdgeTypeRoutesTo, "db", "shop"), out}, needs("Files and Db")},
+		"and no arrow out":      {[]core.CanvasEdge{into("files")}, nothingOut + ". It also needs " + needs("Files")},
+		"an arrow for its logs": {[]core.CanvasEdge{arrow("l", core.EdgeTypeReadsWrites, "files", "shop", core.PurposeLogOrExport), out}, ""},
+		"only needs it":         {[]core.CanvasEdge{line("d", core.EdgeTypeDependsOn, "files", "shop"), out}, ""},
+		// These can send to a bus by its name, or a pipe brings what they hold there.
+		"code of the person":    {[]core.CanvasEdge{into("fn"), out}, ""},
+		"a table":               {[]core.CanvasEdge{into("store"), out}, ""},
+		"a queue":               {[]core.CanvasEdge{into("mail"), out}, ""},
+		"a stream":              {[]core.CanvasEdge{into("clicks"), out}, ""},
+		"a workflow and an API": {[]core.CanvasEdge{into("flow"), into("api"), out}, ""},
+		"another bus":           {[]core.CanvasEdge{into("stock"), out}, ""},
+	} {
+		if got := said(bundleFor(t, core.CanvasDocument{Nodes: nodes, Edges: tc.arrows}), "shop"); got != tc.said {
+			t.Errorf("%s: %q, want %q", name, got, tc.said)
+		}
+	}
+}
+
+// The list names services as a drawing does, and none that runs code of the person: such code can send to any bus.
+func TestSendsToDefaultBus_NamesServicesThatSendOnlyTheirOwnEvents(t *testing.T) {
+	services, err := catalogue.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, page := range generate.SendsToDefaultBus {
+		service, known := services.Service(id)
+		if !known || service.Record == nil {
+			t.Errorf("%s: no design can name it, or nobody has reviewed it", id)
+			continue
+		}
+		if service.Record.RunsCustomerCode.Yes {
+			t.Errorf("%s runs code of the person", id)
+		}
+		if !strings.HasSuffix(page, ".html") {
+			t.Errorf("%s has no page that says it", id)
 		}
 	}
 }

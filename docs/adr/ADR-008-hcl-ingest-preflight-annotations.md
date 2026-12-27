@@ -363,5 +363,8 @@ to leave out the rest.
   assessment names a connection that could not be checked. This holds for every bundle. It is not in the list of resources that were
   not checked, because the queue itself is read. A drawing with two queues for the failed messages of one, or with queues that lead
   back to each other, gets no redrive policy, and the export says why.
+- **The events of AWS services reach only the default bus of the account**, and a bus in the code is another one. When the drawing has
+  such a service send its events to it, the export says that a rule on the default bus has to pass them on. `generate/default_bus.go`
+  lists these services, with the page of AWS for each. A service that can reach a bus by its name is not on that list.
 - **An encrypted queue that a bus sends to still needs a KMS key.** AWS asks for one that its owner manages and that EventBridge may
   use. The drawing does not have it, so it is said.

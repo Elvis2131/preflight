@@ -28,8 +28,8 @@ const (
 // Kinesis streams, EventBridge uses identity-based policies." (same page) So the others need a role that a drawing does not have.
 var eventTargets = map[string]string{queueService: "sqs", topicService: "sns", functionService: "lambda"}
 
-// passesOn reports whether an arrow out of a bus says that it passes events on. A bus does nothing else for the parts it leads to
-// (providers/aws/services/eventbridge.yaml), and an arrow that says nothing about its purpose means that.
+// passesOn reports whether an arrow out of a bus, or into one, says that it passes events on. A bus does nothing else for the parts
+// it leads to (providers/aws/services/eventbridge.yaml), and an arrow that says nothing about its purpose means that.
 func passesOn(e core.CanvasEdge) bool {
 	return carriesData(e.Type) && (e.Purpose == core.PurposeEvent || e.Purpose == "")
 }
@@ -131,6 +131,11 @@ func eventRules(c *structCtx, n core.CanvasNode) string {
 	}
 	if len(targets)+len(needs) == 0 {
 		needs = append(needs, "a rule that sends its events on. The drawing has no arrow out of it")
+	}
+	// "On the sender event bus, set up one or more rules that have the receiver event bus as the target and create an IAM role."
+	// (eb-bus-to-bus.html, fetched 2026-12-27)
+	if from := c.onlyOnDefaultBus(n.ID); len(from) > 0 {
+		needs = append(needs, "a rule on the default bus of the account that passes the events of "+c.names(from)+" on to this bus, and a role for that rule. AWS services send their own events only to the default bus")
 	}
 	return sentences(needs)
 }
