@@ -41,6 +41,13 @@ describe("a test that the drawing plays step by step", () => {
     expect([now.outcome, now.says, now.culprit, now.steps.map((s) => s.state).join()]).toEqual(["running", "On its way.", undefined, "passed,running,waiting"]);
     expect(shownTest(over, 3, "On its way.")).toBe(over);
   });
+  it("says what belongs to the step that is shown, also when the server is further", () => {
+    const further = test("running", ["passed", "passed", "running"], { says: "Step 3 of 3" });
+    further.steps.forEach((s, i) => { s.says = `Step ${i + 1} of 3`; });
+    expect([0, 1, 2].map((played) => shownTest(further, played, further.says).says)).toEqual(["Step 1 of 3", "Step 2 of 3", "Step 3 of 3"]);
+    expect(shownTest({ ...further, outcome: "passed", says: "It works." }, 1, "Step 3 of 3").says).toBe("Step 2 of 3");
+    expect(shownTest({ ...further, says: "Sending", steps: further.steps.map((s) => ({ ...s, state: "waiting" })) }, 0, "Sending").says).toBe("Sending");
+  });
   it("knows how far the server is", () => {
     expect(settledSteps(test("running", ["passed", "cant_test_locally", "running", "waiting"]))).toBe(2);
     expect(settledSteps(test("unclear", ["passed", "waiting"]))).toBe(2);

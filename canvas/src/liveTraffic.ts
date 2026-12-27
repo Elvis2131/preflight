@@ -14,7 +14,7 @@ export interface TrafficProblem {
 }
 export interface TrafficPart { nodeId: string; requests?: number; failed?: number; elsewhere?: string[]; problem?: TrafficProblem }
 export type StepState = "waiting" | "running" | "passed" | "failed" | "cant_test_locally" | "not_reached";
-export interface TrafficStep { from: string; to: string; state: StepState; reason?: string; ms?: number }
+export interface TrafficStep { from: string; to: string; state: StepState; says?: string; reason?: string; ms?: number }
 export interface TrafficTest {
   id: string;
   journeyId: string;

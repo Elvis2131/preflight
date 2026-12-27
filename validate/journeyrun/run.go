@@ -115,6 +115,9 @@ func begin(in Input) *run {
 			}
 		}
 	}
+	for i := range r.states {
+		r.states[i].Says = stepSays(i, len(r.states), in.name(r.states[i].To))
+	}
 	r.today = !in.Message && !slices.ContainsFunc(slices.Concat(r.groups...), func(n string) bool { return in.linked(n) && r.covers(n) })
 	return r
 }
@@ -257,7 +260,7 @@ func (r *run) follow(ctx context.Context, i int) {
 		return
 	}
 	r.states[i].State = traffic.StepRunning
-	r.show(traffic.OutcomeRunning, stepSays(i, len(r.res.Hops), r.in.name(h.To)))
+	r.show(traffic.OutcomeRunning, r.states[i].Says)
 
 	began := time.Now()
 	var trouble, held time.Time
@@ -409,7 +412,7 @@ func (r *run) deadEnd(node string) string {
 
 func (r *run) unseen(i int, reason string) {
 	r.res.Hops[i].Status, r.res.Hops[i].Reason = CantTestLocally, reason
-	r.states[i] = traffic.TestStep{From: r.res.Hops[i].From, To: r.res.Hops[i].To, State: traffic.StepUnseen, Reason: reason}
+	r.states[i].State, r.states[i].Reason = traffic.StepUnseen, reason
 }
 
 // settled puts a hop that has its status on the feed.
@@ -428,7 +431,7 @@ func (r *run) settled(i int) {
 		s.State = traffic.StepUnseen
 	}
 	if r.res.Culprit == nil { // otherwise the end follows at once
-		r.show(traffic.OutcomeRunning, stepSays(i, len(r.res.Hops), r.in.name(h.To)))
+		r.show(traffic.OutcomeRunning, r.states[i].Says)
 	}
 }
 

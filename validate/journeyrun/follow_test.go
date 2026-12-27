@@ -543,7 +543,7 @@ func TestRun_TheFeedFollowsTheTest(t *testing.T) {
 	if !reflect.DeepEqual(says, want) {
 		t.Errorf("the person reads\n%s\nwant\n%s", strings.Join(says, "\n"), strings.Join(want, "\n"))
 	}
-	if s := w.states[0].Steps; s[0].State != traffic.StepWaiting || s[3].State != traffic.StepWaiting {
+	if s := w.states[0].Steps; s[0].State != traffic.StepWaiting || s[3].State != traffic.StepWaiting || s[0].Says != want[1] || s[3].Says != want[4] {
 		t.Errorf("at the start: %+v", s)
 	}
 	running := false

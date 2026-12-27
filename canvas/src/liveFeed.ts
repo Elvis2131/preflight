@@ -44,11 +44,12 @@ const ended = (test: TrafficTest) => test.outcome !== "running";
 export const settled = (test: TrafficTest, step: TrafficStep) => ended(test) || step.state !== "waiting" && step.state !== "running";
 export const settledSteps = (test: TrafficTest) => { const open = test.steps.findIndex((s) => !settled(test, s)); return open < 0 ? test.steps.length : open; };
 
-// The test as far as it was shown. said is what the server said while it was running.
+// The test as far as it was shown, with what the server says about the step that is shown. said is what it said last while the test was running.
 export function shownTest(test: TrafficTest, played: number, said: string): TrafficTest {
   if (played >= test.steps.length) return test;
   const steps = test.steps.map((s, i): TrafficStep => i < played ? s : { ...s, state: i === played && s.state !== "waiting" ? "running" : "waiting", reason: undefined });
-  return ended(test) ? { ...test, outcome: "running", says: said, culprit: undefined, steps } : { ...test, steps };
+  const at = steps[played], says = at.state === "running" && at.says || said;
+  return ended(test) ? { ...test, outcome: "running", says, culprit: undefined, steps } : { ...test, says, steps };
 }
 
 // ---- what an arrow and a part look like ---------------------------------------------------------------------------

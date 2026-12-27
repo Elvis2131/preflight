@@ -149,11 +149,13 @@ const (
 
 // TestStep is one arrow of the path that a test follows.
 type TestStep struct {
-	From   string    `json:"from"`
-	To     string    `json:"to"`
-	State  StepState `json:"state"`
-	Reason string    `json:"reason,omitempty"`
-	Ms     *int64    `json:"ms,omitempty"`
+	From  string    `json:"from"`
+	To    string    `json:"to"`
+	State StepState `json:"state"`
+	// Says is the sentence about the test while it is at this step: a drawing that shows the steps one after the other can be behind.
+	Says   string `json:"says,omitempty"`
+	Reason string `json:"reason,omitempty"`
+	Ms     *int64 `json:"ms,omitempty"`
 }
 
 // Outcome is how a test ended.
