@@ -49,9 +49,6 @@ describe("the bar on the drawing", () => {
     expect(page).toContain('aria-label="Next problem"');
     expect(page).toContain("Vehicle gateway stopped.");
   });
-  it("does not answer for another path than the one that is chosen", () => {
-    expect(bar({ test: test("passed") }, { chosen: "b" })).toContain("Send a test to see it move.");
-  });
   it("says why a path cannot be tested, and does not send it", () => {
     const page = bar({}, { offers: [offer("a", { kind: "none", why_not: "Nothing on it runs here." })] });
     expect(page).toContain("Nothing on it runs here.");
@@ -85,6 +82,14 @@ describe("the message of a test", () => {
     expect(page).toContain('aria-label="Remove message 2"');
     expect(fields(offer("a"))).not.toContain("live-send-topic");
     expect(fields(offer("a"))).not.toContain("Remove");
+  });
+  it("offers what the sample code comes with when something else stands there", () => {
+    const back = "Use the sample again", mine = { messages: ["{}"] };
+    expect(fields(offer("a"))).not.toContain(back);
+    expect(fields(offer("a"), mine, true)).toContain(back);
+    expect(fields(offer("a", { from: "last", sample: offer("a").send }))).not.toContain(back);
+    expect(fields(offer("a", { from: "last", sample: offer("a").send }), mine)).toContain(back);
+    expect(fields(offer("a", { from: "last" }), mine)).not.toContain(back);
   });
   it("points out what is not JSON at the field", () => {
     expect(fields(offer("a"), { messages: ["{lat}"] })).toContain("This cannot be read as JSON");

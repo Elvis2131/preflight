@@ -21,6 +21,15 @@ export const requestsAmong = (ids: Iterable<string>, offers: TestOffer[]) => [..
 export const changed = (ids: string[], change: Partial<TestSend>, offers: TestOffer[], drafts: Drafts): Drafts =>
   ({ ...drafts, ...Object.fromEntries(ids.map((id) => [id, { ...sendOf(id, offers, drafts), ...change }])) });
 
+// What puts the sample back, or undefined when there is none or it stands there already.
+export function sampleFor(offer: TestOffer, send: TestSend): TestSend | undefined {
+  const sample = offer.sample ?? (offer.from === "sample" ? offer.send : undefined);
+  if (!sample) return undefined;
+  const whole = { body: undefined, messages: undefined, topic: undefined, source: undefined, ...sample };
+  const words = (s: TestSend) => JSON.stringify([s.method, s.path, s.port, s.body || "", s.messages ?? [], s.topic || "", s.source || ""]);
+  return words(whole) === words(send) ? undefined : whole;
+}
+
 export const portOf = (typed: string) => Number(typed.replace(/\D/g, "").slice(0, 5));
 
 // What keeps a request from being sent.

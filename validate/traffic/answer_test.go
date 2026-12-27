@@ -29,3 +29,20 @@ func TestAnswerText(t *testing.T) {
 		}
 	}
 }
+
+func TestPlain(t *testing.T) {
+	for line, want := range map[string]string{
+		`{"time": "2026-12-27T16:28:03Z", "message": "batch done", "records": 1, "stored": 0, "late": false}`: "batch done (records 1, stored 0, late false)",
+		`{"level":"INFO","msg":"ready","ts":1.5}`:                                                             "ready",
+		`{"message":"no lat","vehicle":{"id":"V-1"}}`:                                                         "no lat",
+		`{"records": 1}`:     `{"records": 1}`,
+		`{"message":"cut of`: `{"message":"cut of`,
+		`batch done`:         "batch done",
+		`["message"]`:        `["message"]`,
+		"":                   "",
+	} {
+		if got := Plain(line); got != want {
+			t.Errorf("%s gave %q, want %q", line, got, want)
+		}
+	}
+}

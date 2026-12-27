@@ -17,7 +17,7 @@ export function useTestTraffic({ sessionID, live, environment, paths, designKey,
 }) {
   const [offers, setOffers] = useState<TestOffer[] | null>(null);
   const [drafts, setDrafts] = useState<Drafts>({});
-  const [chosen, choose] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [before, setBefore] = useState<string>(); // the test there was when this one was sent
   const [error, setError] = useState<string | null>(null);
@@ -26,6 +26,7 @@ export function useTestTraffic({ sessionID, live, environment, paths, designKey,
   const latest = useRef({ version, inWords });
   const round = useRef(0); // a design that is replaced drops the answers that are on their way
   useEffect(() => { latest.current = { version, inWords }; });
+  const choose = (id: string | null) => { setChosen(id); live.about(id ?? undefined); };
   const said = (e: unknown) => latest.current.inWords(e instanceof Error ? e.message : String(e));
 
   const offered = useRef("");

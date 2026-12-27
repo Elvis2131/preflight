@@ -161,7 +161,7 @@ func TestOffers_AfterARestart_AndWhatWasSentTheLastTime(t *testing.T) {
 		{`{"method": "", "path": "", "port": 0, "messages": ["x"]}`, "sample", "/orders"}, // the part took messages then
 	} {
 		record(`{"journeyId": "checkout", "hops": [], "request": ` + c.sent + `}`)
-		if o := offersOf(t, store, version)["checkout"]; o.From != c.from || o.Send.Path != c.path {
+		if o := offersOf(t, store, version)["checkout"]; o.From != c.from || o.Send.Path != c.path || (o.Sample != nil) != (c.from == "last") || o.Sample != nil && o.Sample.Path != "/orders" {
 			t.Errorf("after %s: %+v", c.sent, o)
 		}
 	}

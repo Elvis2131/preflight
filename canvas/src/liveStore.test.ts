@@ -109,6 +109,19 @@ describe("the steps of a test", () => {
     frame({ reset: true, test: test("passed", "passed") });
     expect([live.now().test?.outcome, arrow.view().look?.is, arrow.view().dots.length]).toEqual(["passed", "passed", 0]);
   });
+  it("are gone from the drawing when somebody chose another path, and back with that path", () => {
+    const { frame, draw, live } = place(), arrow = draw("n0", "n1"), culprit = { nodeId: "n1", kind: "error" as const, says: "n1 failed.", at: "" };
+    frame({ reset: true, test: { ...test("stopped", "failed"), culprit } });
+    const shows = () => [live.now().test?.outcome, arrow.view().look?.is, live.part("n1").problem?.says];
+    expect(shows()).toEqual(["stopped", "failing", "n1 failed."]);
+    live.about("another");
+    expect(shows()).toEqual([undefined, undefined, undefined]);
+    live.about("j");
+    expect(shows()).toEqual(["stopped", "failing", "n1 failed."]);
+    live.about("another");
+    frame({ test: { ...test("running", "running"), id: "t2" } });
+    expect(live.now().test?.outcome).toBe("running");
+  });
   it("start over with another test, and a dot of the one before counts no more", () => {
     const { frame, draw, live, pass } = place();
     draw("n0", "n1");

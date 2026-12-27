@@ -35,6 +35,8 @@ type TestOffer struct {
 	Send LiveSend `json:"send"`
 	// From is where Send comes from: the last test, the sample code, or a plain guess.
 	From string `json:"from" jsonschema:"enum=last,enum=sample,enum=default"`
+	// Sample is what the sample code comes with, when Send is something else.
+	Sample *LiveSend `json:"sample,omitempty"`
 }
 
 // TestOffers is the answer of GET /sessions/{id}/journeys/live.
@@ -213,6 +215,9 @@ func (s *Store) TestOffersFor(sessionID string, version int, samplesDir string) 
 		}
 		// The guess that was sent before the sample code was linked is not worth more than what comes with that code.
 		if was, ok := last[j.ID]; ok && was.fits(kind, o.TopicLabel) && !(hasSample && reflect.DeepEqual(was, defaultSend(kind, o.TopicLabel))) {
+			if hasSample && !reflect.DeepEqual(was, test.Send) {
+				o.Sample = &test.Send
+			}
 			o.Send, o.From = was, "last"
 		}
 		out.Offers = append(out.Offers, o)
@@ -244,7 +249,7 @@ func liveJourneysAPI() map[string]any {
 		"get": map[string]any{
 			"summary": "What a test of each declared journey would send, filled in",
 			"description": "One offer for each journey of the version, in their order. A test goes into the first part of the path that runs or holds something on this computer: a request to linked code, or messages to a gateway for devices, a stream, a queue, a topic, an event bus or a bucket. " +
-				"from says where send comes from: last is what was sent the last time, sample comes with the sample code that is linked, and default is a plain guess, to be looked at first. kind none is a path that cannot be tested, and why_not says why.",
+				"from says where send comes from: last is what was sent the last time, sample comes with the sample code that is linked, and default is a plain guess, to be looked at first. sample is what comes with the sample code when something else was sent the last time. kind none is a path that cannot be tested, and why_not says why.",
 			"parameters": []any{sessionParameter(), map[string]any{"name": "version", "in": "query", "required": true, "schema": map[string]any{"type": "integer"}, "description": "Version number."}},
 			"responses": map[string]any{
 				"200": jsonAnswer("The offers. An empty list when the version declares no journeys", reflectSchema(TestOffers{})),

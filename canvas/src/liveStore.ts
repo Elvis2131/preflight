@@ -29,6 +29,7 @@ export class LiveTraffic {
   private state = NOTHING;
   private played = 0;
   private said = "";
+  private path?: string;
   private view: LiveView = { state: NOTHING };
   private readonly arrows = new Map<string, ArrowView>();
   private readonly parts = new Map<string, PartLook>();
@@ -82,6 +83,8 @@ export class LiveTraffic {
     for (const move of moves) if (!path?.has(trafficHopKey(move.from, move.to))) this.move(move);
     this.changed();
   }
+  // Somebody who chose another path is not asking about the test before: neither the bar nor the drawing shows it any more.
+  about(path?: string) { this.path = path; this.changed(); }
   clear() {
     this.stopTimers();
     this.state = NOTHING;
@@ -159,7 +162,8 @@ export class LiveTraffic {
 
   // ---- telling it
   private changed() {
-    const test = this.state.test && shownTest(this.state.test, this.played, this.said);
+    const all = this.state.test && shownTest(this.state.test, this.played, this.said);
+    const test = all && (all.outcome === "running" || !this.path || this.path === all.journeyId) ? all : undefined;
     this.view = { state: this.state, test: alike(test, this.view.test) ? this.view.test : test };
     this.lookAt([...this.drawn.keys()]);
     this.tell();

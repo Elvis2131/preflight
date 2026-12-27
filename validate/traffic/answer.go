@@ -2,6 +2,7 @@ package traffic
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"unicode"
 )
@@ -40,4 +41,39 @@ func messageIn(said any, deep int) string {
 		}
 	}
 	return ""
+}
+
+// Plain is a line of a log in words. Many programs write JSON: then it is its message, and after it what else the line says. Any other
+// line stays as it is.
+func Plain(line string) string {
+	dec := json.NewDecoder(strings.NewReader(line))
+	dec.UseNumber()
+	if first, err := dec.Token(); err != nil || first != json.Delim('{') {
+		return line
+	}
+	message, rest := "", []string{}
+	for dec.More() {
+		name, err := dec.Token()
+		var value any
+		if err != nil || dec.Decode(&value) != nil {
+			return line
+		}
+		switch v := value.(type) {
+		case string, json.Number, bool:
+			switch text := fmt.Sprint(v); strings.ToLower(fmt.Sprint(name)) {
+			case "message", "msg":
+				message = text
+			case "time", "timestamp", "ts", "level":
+			default:
+				rest = append(rest, fmt.Sprint(name, " ", text))
+			}
+		}
+	}
+	switch {
+	case message == "":
+		return line
+	case len(rest) > 0:
+		return message + " (" + strings.Join(rest, ", ") + ")"
+	}
+	return message
 }

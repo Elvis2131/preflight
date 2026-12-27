@@ -28,9 +28,7 @@ interface Props {
 // the cause. Every sentence about a test or a problem is the server's.
 export function LiveBar({ live, traffic: t, building, folded, onFold, nameOf, onShow, onStart, onDescribe }: Props) {
   const view = useLiveView(live), offer = offerFor(t.offers, t.chosen ?? view.test?.journeyId);
-  // Somebody who chose another path is not asking about the test before.
-  const test = view.test && (view.test.outcome === "running" || !t.chosen || !t.loaded || t.chosen === view.test.journeyId) ? view.test : undefined;
-  const bar = barOf({ state: view.state, test, sending: t.busy && view.test?.id === t.before, building, error: t.error, offer });
+  const bar = barOf({ state: view.state, test: view.test, sending: t.busy && view.state.test?.id === t.before, building, error: t.error, offer });
   const [open, setOpen] = useState<"edit" | "log" | null>(null);
   const [at, setAt] = useState(0);
   const root = useRef<HTMLElement>(null), opener = useRef<HTMLButtonElement | null>(null);

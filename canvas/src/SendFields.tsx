@@ -1,6 +1,6 @@
 import type { TestOffer, TestSend } from "./liveTraffic";
 import { METHODS } from "./journeyLive";
-import { jsonSlip, openPlaces, portOf, sendHint } from "./testSend";
+import { jsonSlip, openPlaces, portOf, sampleFor, sendHint } from "./testSend";
 
 // What a test sends, filled in by the server: a request, or one or more messages. Where it goes in is said above the fields.
 export function SendFields({ offer, send, nameOf, edited, onChange }: {
@@ -11,6 +11,7 @@ export function SendFields({ offer, send, nameOf, edited, onChange }: {
   onChange: (change: Partial<TestSend>) => void;
 }) {
   const kind = offer?.kind ?? "request", into = offer?.node_name || offer?.node_id && nameOf(offer.node_id), hint = sendHint(send, kind);
+  const sample = offer && sampleFor(offer, send);
   const places = openPlaces([send.body, send.topic, ...(send.messages ?? [])]);
   return <div className="send-fields">
     {into && <p data-testid="live-send-into">Goes into {into}.</p>}
@@ -26,6 +27,7 @@ export function SendFields({ offer, send, nameOf, edited, onChange }: {
     </>}
     {places && <p className="send-places" data-testid="live-send-places">When it is sent, {places}</p>}
     {hint && <p className="send-hint" data-testid="live-request-hint">{hint}</p>}
+    {sample && <button type="button" data-testid="live-send-sample" onClick={() => onChange(sample)}>Use the sample again</button>}
   </div>;
 }
 

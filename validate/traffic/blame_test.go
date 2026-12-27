@@ -69,6 +69,7 @@ func TestErrorLine(t *testing.T) {
 		"node in lambda":              {[]string{`2026-12-27T10:00:00.000Z	abc	ERROR	Invoke Error 	{"errorType":"TypeError","errorMessage":"x is not a function","stack":["a"]}`}, "TypeError: x is not a function"},
 		"java":                        {[]string{`Exception in thread "main" java.lang.IllegalStateException: no table`, "	at com.example.App.main(App.java:5)"}, "java.lang.IllegalStateException: no table"},
 		"go":                          {[]string{"panic: runtime error: index out of range [3]", "goroutine 1 [running]:"}, "panic: runtime error: index out of range [3]"},
+		"a level in JSON":             {[]string{`{"time": "2026-12-27T10:00:00Z", "level": "ERROR", "message": "could not reach the table", "tries": 3}`}, "could not reach the table (tries 3)"},
 		"a level":                     {[]string{"2026-12-27 10:00:00,123 ERROR could not reach the table", "2026-12-27 10:00:01,000 INFO next"}, "ERROR could not reach the table"},
 		"python in lambda, one event": {[]string{"[ERROR] KeyError: 'lat'\rTraceback (most recent call last):\r\u00a0\u00a0File \"/var/task/app.py\", line 9, in handler"}, "KeyError: 'lat'"},
 		"python, bad import": {[]string{"[ERROR] Runtime.ImportModuleError: Unable to import module 'app': No module named 'requests'\rTraceback (most recent call last):",

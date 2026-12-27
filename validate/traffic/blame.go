@@ -261,7 +261,7 @@ func weigh(log []string, i int) (string, weight) {
 		} else if m := runtimeSays.FindString(line); m != "" {
 			return clip(m), ended
 		} else if levelError.MatchString(line) {
-			return clip(line), marked
+			return clip(Plain(line)), marked
 		} else {
 			return "", nothing
 		}

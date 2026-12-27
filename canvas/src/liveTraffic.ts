@@ -62,4 +62,6 @@ export interface TestOffer {
   send: TestSend;
   // "last": what was sent the last time. "sample": what the sample code comes with. "default": a plain guess, to be looked at first.
   from: "last" | "sample" | "default";
+  // What the sample code comes with, when send is something else.
+  sample?: TestSend;
 }

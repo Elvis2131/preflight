@@ -446,7 +446,7 @@ func (r *run) nothing(ctx context.Context, from, to string, waited time.Duration
 // lastLine is the last line of a log with something in it, short enough for a sentence.
 func lastLine(log []string) string {
 	for _, line := range slices.Backward(log) {
-		if line = strings.Join(strings.Fields(line), " "); line != "" {
+		if line = strings.Join(strings.Fields(traffic.Plain(line)), " "); line != "" {
 			if cut := []rune(line); len(cut) > 200 {
 				line = string(cut[:200]) + "..."
 			}
