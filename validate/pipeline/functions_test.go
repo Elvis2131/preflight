@@ -71,12 +71,13 @@ type localLambda struct {
 	images    map[string]string
 	on        map[string]bool // event source -> its trigger is on
 	held      map[string]bool // functions that nothing can start
+	logs      map[string]bool // of the functions that were started
 	asked     []map[string]string
 	calls     []string // without the reading ones
 }
 
 func newLocalLambda(t *testing.T, answers map[string]string) (*localLambda, string) {
-	l := &localLambda{t: t, answers: answers, on: map[string]bool{}, held: map[string]bool{}, images: map[string]string{},
+	l := &localLambda{t: t, answers: answers, on: map[string]bool{}, held: map[string]bool{}, logs: map[string]bool{}, images: map[string]string{},
 		functions: map[string]map[string]string{"preflight-writer": {"FROM_THE_DESIGN": "kept"}, "preflight-alert": nil},
 		sources:   map[string][]string{"preflight-writer": {"positions-in"}, "preflight-alert": {"alerts"}}}
 	srv := httptest.NewServer(l)
@@ -85,7 +86,11 @@ func newLocalLambda(t *testing.T, answers map[string]string) (*localLambda, stri
 }
 
 func (l *localLambda) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !strings.Contains(r.Header.Get("Authorization"), "Credential="+locallab.DummyAccessKey+"/20000101/us-east-1/lambda/aws4_request") {
+	target, service := r.Header.Get("X-Amz-Target"), "lambda"
+	if target != "" {
+		service = "logs"
+	}
+	if !strings.Contains(r.Header.Get("Authorization"), "Credential="+locallab.DummyAccessKey+"/20000101/us-east-1/"+service+"/aws4_request") {
 		l.t.Errorf("%s %s carries %q", r.Method, r.URL.Path, r.Header.Get("Authorization"))
 	}
 	var in struct {
@@ -96,6 +101,7 @@ func (l *localLambda) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Enabled                             bool
 		MemorySize                          int
 		ReservedConcurrentExecutions        *int
+		LogGroupName                        string
 	}
 	_ = json.NewDecoder(r.Body).Decode(&in)
 	path := strings.TrimPrefix(r.URL.Path, "/2015-03-31/")
@@ -104,6 +110,10 @@ func (l *localLambda) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	call := r.Method + " " + path
+	if target != "" {
+		name = strings.TrimPrefix(in.LogGroupName, "/aws/lambda/")
+		call = target + " " + name
+	}
 	if in.Enabled {
 		call += " on"
 	}
@@ -119,6 +129,12 @@ func (l *localLambda) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case target == "Logs_20140328.DeleteLogGroup":
+		if !l.logs[in.LogGroupName] {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"__type":"ResourceNotFoundException","message":"The specified log group does not exist: x"}`)
+		}
+		delete(l.logs, in.LogGroupName)
 	case path == "functions":
 		if in.PackageType != "Image" || !reflect.DeepEqual(in.ImageConfig.Command, []string{noSuchHandler}) {
 			l.t.Errorf("the function to ask is %+v; the person's own code could run", in)
@@ -140,6 +156,9 @@ func (l *localLambda) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			answer = then
 		}
 		l.asked = append(l.asked, l.functions[name])
+		if !strings.Contains(answer, "Failed to start") {
+			l.logs["/aws/lambda/"+name] = true
+		}
 		if answer == "hang" {
 			_, _ = io.Copy(io.Discard, r.Body) // only then the server sees that the caller has gone
 			l.mu.Unlock()
@@ -182,7 +201,7 @@ func (l *localLambda) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// nothingLeft fails when a function that was made to ask is still there, or a trigger is on.
+// nothingLeft fails when a function that was made to ask is still there, or its log, or a trigger is on.
 func (l *localLambda) nothingLeft() {
 	l.t.Helper()
 	l.mu.Lock()
@@ -191,6 +210,9 @@ func (l *localLambda) nothingLeft() {
 		if strings.HasPrefix(name, "preflight-ask-") {
 			l.t.Errorf("%s is still there", name)
 		}
+	}
+	for log := range l.logs {
+		l.t.Errorf("the log %s is still there", log)
 	}
 	for source, on := range l.on {
 		if on {
@@ -464,6 +486,9 @@ func TestFunctions_RunAsContainersWhereTheServerCannot(t *testing.T) {
 			if got := slices.Sorted(maps.Keys(l.held)); !slices.Equal(got, c.held) {
 				t.Errorf("the server is kept from starting %v, want %v", got, c.held)
 			}
+			if got := strings.Join(say(*evs, locallab.PhaseAppLog), "\n"); strings.Contains(got, "could not remove") { // a function that never started has no log
+				t.Errorf("the person reads that something is left:\n%s", got)
+			}
 			stop(context.Background())
 			l.nothingLeft()
 		})
@@ -515,17 +540,22 @@ func TestFunctions_OneThatFailsFailsTheBuild(t *testing.T) {
 	}
 }
 
-// A function that was made to ask and could not be removed is named: the person has to know what is on their server.
+// A function that was made to ask and could not be removed is named, and so is its log: the person has to know what is on their server.
 func TestFunctions_WhatIsLeftOfAskingIsSaid(t *testing.T) {
-	l, url := newLocalLambda(t, map[string]string{"sha256:writer": saysNoHandler, "sha256:alert": saysNoHandler})
-	l.refuse = "DELETE functions/ask"
-	s, e, _, _ := functionStage(t, url)
-	emit, evs := collect()
-	if _, err := s.Run(context.Background(), e, emit); err != nil {
-		t.Fatal(err)
-	}
-	if got := strings.Join(say(*evs, locallab.PhaseAppLog), "\n"); !strings.Contains(got, "writer Preflight made the function preflight-ask-") || !strings.Contains(got, "could not remove it: the local AWS answered 500") {
-		t.Errorf("nothing says that it is still there:\n%s", got)
+	for refuse, want := range map[string]string{
+		"DELETE functions/ask":         "writer Preflight made the function preflight-ask-",
+		"Logs_20140328.DeleteLogGroup": "writer Preflight could not remove the log /aws/lambda/preflight-ask-",
+	} {
+		l, url := newLocalLambda(t, map[string]string{"sha256:writer": saysNoHandler, "sha256:alert": saysNoHandler})
+		l.refuse = refuse
+		s, e, _, _ := functionStage(t, url)
+		emit, evs := collect()
+		if _, err := s.Run(context.Background(), e, emit); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(say(*evs, locallab.PhaseAppLog), "\n"); !strings.Contains(got, want) || !strings.Contains(got, ": the local AWS answered 500: the disk is full") {
+			t.Errorf("nothing says that it is still there:\n%s", got)
+		}
 	}
 }
 

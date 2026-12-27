@@ -16,11 +16,11 @@ import (
 	"preflight/validate/locallab"
 )
 
-// lambdaAPI is the part of the Lambda API that running linked code as a function needs, over plain net/http. endpoint is the Floci that
-// passed the guard (validate/locallab), and the keys are its dummy ones: nothing here can reach AWS. The requests are those of the AWS
-// Lambda API Reference: API_CreateFunction, API_Invoke, API_DeleteFunction, API_GetFunctionConfiguration, API_UpdateFunctionCode,
-// API_UpdateFunctionConfiguration, API_PutFunctionConcurrency, API_ListEventSourceMappings and API_UpdateEventSourceMapping (fetched
-// 2026-12-27).
+// lambdaAPI is the part of the Lambda API that running linked code as a function needs, over plain net/http, with one call to remove a log.
+// endpoint is the Floci that passed the guard (validate/locallab), and the keys are its dummy ones: nothing here can reach AWS. The
+// requests are those of the AWS Lambda API Reference: API_CreateFunction, API_Invoke, API_DeleteFunction, API_GetFunctionConfiguration,
+// API_UpdateFunctionCode, API_UpdateFunctionConfiguration, API_PutFunctionConcurrency, API_ListEventSourceMappings and
+// API_UpdateEventSourceMapping (fetched 2026-12-27).
 type lambdaAPI struct {
 	endpoint string
 	region   string
@@ -37,6 +37,15 @@ const (
 var lambdaHTTP = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 func (l lambdaAPI) do(ctx context.Context, method, path string, in, out any) (http.Header, error) {
+	return l.send(ctx, "lambda", method, path, http.Header{"Content-Type": {"application/json"}}, in, out)
+}
+
+// refusal is an answer that says no. kind is the name that AWS has for it, or "".
+type refusal struct{ kind, text string }
+
+func (r refusal) Error() string { return r.text }
+
+func (l lambdaAPI) send(ctx context.Context, service, method, path string, header http.Header, in, out any) (http.Header, error) {
 	var body io.Reader
 	if in != nil {
 		b, err := json.Marshal(in)
@@ -49,9 +58,9 @@ func (l lambdaAPI) do(ctx context.Context, method, path string, in, out any) (ht
 	if err != nil {
 		return nil, errors.New("the address of the local AWS cannot be used")
 	}
+	req.Header = header
 	// Floci reads the region from here and checks no signature.
-	req.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential="+locallab.DummyAccessKey+"/20000101/"+l.region+"/lambda/aws4_request, SignedHeaders=host, Signature=0")
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential="+locallab.DummyAccessKey+"/20000101/"+l.region+"/"+service+"/aws4_request, SignedHeaders=host, Signature=0")
 	resp, err := lambdaHTTP.Do(req)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
@@ -65,9 +74,12 @@ func (l lambdaAPI) do(ctx context.Context, method, path string, in, out any) (ht
 		return nil, fmt.Errorf("the answer of the local AWS broke off: %w", err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		var e struct{ Message string } // encoding/json ignores the case of the name
+		var e struct {
+			Message string // encoding/json ignores the case of the name
+			Type    string `json:"__type"`
+		}
 		_ = json.Unmarshal(answer, &e)
-		return nil, errors.New(strings.TrimSuffix(fmt.Sprintf("the local AWS answered %d: %s", resp.StatusCode, short(e.Message)), ": "))
+		return nil, refusal{kind: e.Type, text: strings.TrimSuffix(fmt.Sprintf("the local AWS answered %d: %s", resp.StatusCode, short(e.Message)), ": ")}
 	}
 	switch to := out.(type) {
 	case nil:
@@ -122,6 +134,20 @@ func (l lambdaAPI) invoke(ctx context.Context, name string, event any) (failed s
 
 func (l lambdaAPI) remove(ctx context.Context, name string) error {
 	return l.call(ctx, http.MethodDelete, functionPath(name), nil, nil)
+}
+
+// removeLog removes what a function wrote to its log, which stays when the function is removed. "Deletes the specified log group and
+// permanently deletes all the archived log events associated with the log group." (Amazon CloudWatch Logs API Reference,
+// API_DeleteLogGroup.html, fetched 2026-12-27) Floci makes one with this name when it starts a function (ContainerLauncher, Floci 2.2.0).
+func (l lambdaAPI) removeLog(ctx context.Context, name string) error {
+	ctx, cancel := context.WithTimeout(ctx, callLimit)
+	defer cancel()
+	_, err := l.send(ctx, "logs", http.MethodPost, "/", http.Header{"Content-Type": {"application/x-amz-json-1.1"}, "X-Amz-Target": {"Logs_20140328.DeleteLogGroup"}},
+		map[string]string{"logGroupName": "/aws/lambda/" + name}, nil)
+	if no := (refusal{}); errors.As(err, &no) && no.kind == "ResourceNotFoundException" {
+		return nil
+	}
+	return err
 }
 
 // setImage gives a function the image to run. "For a function defined as a container image, Lambda resolves the image tag to an image

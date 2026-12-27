@@ -105,7 +105,7 @@ type answer struct {
 	verdict verdict
 	said    string   // what the local AWS said, when that is the reason
 	image   string   // the ID of the image
-	left    []string // the functions made to ask that are still there, a sentence for each
+	left    []string // what asking left on the server, a sentence for each
 }
 
 // askAbout asks the server of env whether it runs the linked functions, when their images are built. It asks for each image, because not
@@ -190,6 +190,12 @@ func ask(ctx context.Context, api lambdaAPI, image string, vars map[string]strin
 		defer cancel()
 		if err := api.remove(rctx, name); err != nil && made {
 			got.left = append(got.left, "Preflight made the function "+name+" to ask your Floci server, and could not remove it: "+err.Error())
+		}
+		if !made {
+			return
+		}
+		if err := api.removeLog(rctx, name); err != nil {
+			got.left = append(got.left, "Preflight could not remove the log /aws/lambda/"+name+" of its question from your Floci server: "+err.Error())
 		}
 	}()
 	// A cancelled build does not cut this call off: the server could make the function after it was told to remove it.
@@ -362,13 +368,13 @@ func logTo(f *function, emit func(locallab.Event), say string) {
 
 // holdBack keeps the local AWS from starting a function whose code runs in a container. Its triggers are off, but the rule of an event
 // bus is on, and an app can call it. On a server that starts containers, the image would then run a second time beside that container.
+// A server that could not start one is told too: that may have been about the one image it was asked about.
 func holdBack(ctx context.Context, env locallab.StageEnv, fns []*function) {
 	api := lambdaOf(env)
 	for _, f := range fns {
 		switch f.verdict {
 		case runs:
 		case noDocker:
-// A server that could not start one is told too: that may have been about the one image it was asked about.
 			f.held = true
 		default:
 			f.notHeld = errNoName

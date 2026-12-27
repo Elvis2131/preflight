@@ -286,6 +286,19 @@ func (l *liveRun) gone() {
 			l.t.Errorf("a function with %q in its name is left: %s", name, left)
 		}
 	}
+	req, err := http.NewRequest(http.MethodPost, l.endpoint+"/", strings.NewReader("{}"))
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	req.Header = http.Header{"Content-Type": {"application/x-amz-json-1.1"}, "X-Amz-Target": {"Logs_20140328.DescribeLogGroups"}}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if logs, _ := io.ReadAll(resp.Body); !strings.Contains(string(logs), "logGroups") || strings.Contains(string(logs), "preflight-ask-") {
+		l.t.Errorf("the log of a question is left: %s", logs)
+	}
 	out, _ := exec.Command("docker", "ps", "-a", "--filter", "label=preflight.run", "--format", "{{.Names}}").Output()
 	if strings.Contains(string(out), liveSession) {
 		l.t.Errorf("containers are left: %s", out)
