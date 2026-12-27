@@ -431,3 +431,56 @@ sample passed all 13 steps of its own check. After Stop no function, trigger or 
 `validate/pipeline/functions_live_test.go` (`PREFLIGHT_FLOCI_WITH_DOCKER`); CI does not run them. **Not tried:** Docker Engine on Linux.
 
 **Revisit trigger:** Floci says directly whether it can run functions, or can run them without access to Docker.
+
+## Amendment 2026-12-27: the runner passes on the calls of linked code, so that it knows who made them
+
+**Status:** Proposed. Extends §6 and point 4 of the amendment about a Floci server the user names.
+
+**Why:** a person who tests traffic on the local environment wants to see it move on the drawing and, when something is wrong, to be told
+which service is the cause. Until now all linked code called the local AWS at the same address. What came in there could not be put down
+to one box, so the most that could be said was that a queue or a table held more than before.
+
+**Decision:**
+
+1. **The runner (P3) stands between linked code and the local AWS.** The code of each part gets its own address for the local AWS, as
+   `AWS_ENDPOINT_URL` and in the addresses of its queues. It leads to a listener in the runner, which passes the call on as it is and notes
+   it. Who made a call follows from the address that it came in on. It is known and never guessed.
+2. **It is part of P3 and no container of its own.** The runner already owns the environment, and without it nothing is built, stopped or
+   tested. A container for this would be one more thing that can fail alone, with a life of its own to look after.
+3. **It listens on one address of this computer, the one at which its containers reach it, and only while the environment is there.** With
+   Docker Desktop that is 127.0.0.1. With Docker Engine on Linux it is the address of Docker's own network. Never on all addresses, so never
+   for another computer. The port is a free one, new for each environment.
+4. **It passes calls on to one place: the local AWS of that environment**, whose address has passed the guard (§6 and the amendments about it).
+   What a call says about where it wants to go changes nothing. It holds no keys, opens no way to anywhere else (`CONNECT` is refused) and
+   follows no redirects.
+5. **What it keeps:** when a call was made, by which part, about which service, operation and resource, how many items it carried, the
+   status, the error as the local AWS said it, and the milliseconds. In memory, for as long as the environment is there. The end of a log
+   that belongs to a problem is kept with the result of a test.
+6. **What it does not keep:** the bodies of calls and answers, and their keys. The first part of a body is read while it goes through, to
+   find out what the call is about, and is then gone. Error texts are scrubbed first.
+7. **When containers cannot reach it, the code gets the address of the local AWS as before.** A build asks from a container before it hands
+   the address out. The environment then works as it did, and the parts are named as unseen, with the reason. Nothing is said to have worked
+   or failed because of that.
+8. **What is seen is observed, rung 2 and functional (§5).** The milliseconds are of this computer and say nothing about the design. A part
+   without linked code makes no calls of its own, and what the local AWS does by itself, such as a rule that passes a message on, does not
+   come by here. A test learns of it only from what arrives.
+
+**What can go wrong with it:** the calls of linked code now need the runner. When it stops, they get no answer; it removes its environments
+when it is told to stop, so that is the end of the environment as well. One that is killed leaves containers whose code can no longer call
+anything. A build replaces them.
+
+**Alternatives that were weighed:**
+
+- **A proxy in a container of its own.** It would sit on the network of the apps and need no address of this computer. But it is one more
+  image to fetch, pin and watch, a failure domain of its own, and it would have to report to the runner. Toxiproxy, which stands there for
+  the fault tests, passes bytes on and knows nothing of calls.
+- **Reading the log of Floci.** For services with the JSON protocol it has a line for each call, with the service and the action
+  (`AwsJson11Controller`, Floci 2.2.0). It names neither the caller nor the resource.
+- **An app ID in the user agent of the SDKs** (`AWS_SDK_UA_APP_ID`). AWS made it "to identify which source application made a set of calls
+  using an AWS account"
+  ([AWS](https://docs.aws.amazon.com/sdkref/latest/guide/feature-appid.html), fetched 2026-12-27). Not every client sends one: the same
+  page says No for version 1 of the SDKs for Go and Java and version 2 of the one for JavaScript, and code that calls AWS over plain HTTP,
+  as `samples/orders-api` does, has no SDK. It also names the caller only, not whether the call worked.
+
+**Revisit trigger:** containers on a common setup cannot reach the runner; the calls of code become noticeably slower by it; or Floci says
+itself who made a call and what it was about.
