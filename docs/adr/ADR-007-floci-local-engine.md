@@ -444,12 +444,17 @@ to one box, so the most that could be said was that a queue or a table held more
 
 1. **The runner (P3) stands between linked code and the local AWS.** The code of each part gets its own address for the local AWS, as
    `AWS_ENDPOINT_URL` and in the addresses of its queues. It leads to a listener in the runner, which passes the call on as it is and notes
-   it. Who made a call follows from the address that it came in on. It is known and never guessed.
+   it. Who made a call follows from the address that it came in on. It is known and never guessed. A function gets this address by IP: the
+   S3 clients of the SDKs put the bucket in front of a name, and nothing finds `bucket.host.docker.internal`. Code in a container gets the
+   name, as before, and has to ask its S3 client for path-style addresses. A program that is started next to the apps must not use the
+   address of one of them. It finds the local AWS itself in the label `preflight.aws` of their containers.
 2. **It is part of P3 and no container of its own.** The runner already owns the environment, and without it nothing is built, stopped or
    tested. A container for this would be one more thing that can fail alone, with a life of its own to look after.
 3. **It listens on one address of this computer, the one at which its containers reach it, and only while the environment is there.** With
-   Docker Desktop that is 127.0.0.1. With Docker Engine on Linux it is the address of Docker's own network. Never on all addresses, so never
-   for another computer. The port is a free one, new for each environment.
+   Docker Desktop that is 127.0.0.1. With Docker Engine on Linux it is the address of Docker's own network. Never on all addresses. Another
+   computer can still send something to that address on Linux, with a route that leads here. So a connection is closed at once unless it
+   comes from this computer itself or from inside a network of one of its Docker interfaces (`docker0` and `br-*`). That lets in every
+   container on this computer, not only those of the environment. The port is a free one, new for each environment.
 4. **It passes calls on to one place: the local AWS of that environment**, whose address has passed the guard (§6 and the amendments about it).
    What a call says about where it wants to go changes nothing. It holds no keys, opens no way to anywhere else (`CONNECT` is refused) and
    follows no redirects.
@@ -465,6 +470,10 @@ to one box, so the most that could be said was that a queue or a table held more
 8. **What is seen is observed, rung 2 and functional (§5).** The milliseconds are of this computer and say nothing about the design. A part
    without linked code makes no calls of its own, and what the local AWS does by itself, such as a rule that passes a message on, does not
    come by here. A test learns of it only from what arrives.
+9. **Where a call can have been missed, a missing one is no failure.** Code can call the local AWS at another address than its own. With the
+   Floci that Preflight starts, the runner notices such a call. It cannot tell whose it is, so from then on no part of that environment
+   counts as fully seen. With a server of the person's own the call can go there directly, and nobody notices. An answer that the runner
+   cannot read, such as the CBOR that the Kinesis client of the SDK for Java 2.x asks for, is noted as unread.
 
 **What can go wrong with it:** the calls of linked code now need the runner. When it stops, they get no answer; it removes its environments
 when it is told to stop, so that is the end of the environment as well. One that is killed leaves containers whose code can no longer call
