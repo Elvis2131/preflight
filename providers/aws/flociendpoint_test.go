@@ -83,3 +83,32 @@ func TestFlociEndpointIsLoopback(t *testing.T) {
 		}
 	}
 }
+
+func TestFlociEndpointForContainers(t *testing.T) {
+	for in, want := range map[string]string{
+		"http://localhost:4566": "http://host.docker.internal:4566", "http://127.0.0.1:4577": "http://host.docker.internal:4577", "https://[::1]:8443": "https://host.docker.internal:8443",
+		"http://127.0.0.2:4566": "http://127.0.0.2:4566", "http://10.0.0.5:4566": "http://10.0.0.5:4566", "http://floci.example.com:4566": "http://floci.example.com:4566",
+		"http://host.docker.internal:4566": "http://host.docker.internal:4566", "http://localhost.example.com:4566": "http://localhost.example.com:4566",
+	} {
+		if got := FlociEndpointForContainers(in); got != want {
+			t.Errorf("FlociEndpointForContainers(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// It is only said where it is so: with Docker Desktop a container reaches 127.0.0.1 of its computer.
+func TestFlociContainerWarning(t *testing.T) {
+	for _, c := range []struct {
+		endpoint string
+		engine   bool
+		says     string
+	}{
+		{"http://localhost:4566", false, ""}, {"http://127.0.0.1:4566", false, ""}, {"http://10.0.0.5:4566", true, ""}, {"http://host.docker.internal:4566", true, ""},
+		{"http://localhost:4566", true, "Docker Engine on Linux"}, {"http://[::1]:4566", true, "Docker Engine on Linux"},
+		{"http://[::1]:4566", false, "not at [::1]"}, {"http://127.0.0.2:4566", false, "cannot reach this address"}, {"http://127.0.0.2:4566", true, "cannot reach this address"},
+	} {
+		if got := FlociContainerWarning(c.endpoint, c.engine); (got == "") != (c.says == "") || !strings.Contains(got, c.says) {
+			t.Errorf("%s, Docker Engine on Linux %v: %q, want %q in it", c.endpoint, c.engine, got, c.says)
+		}
+	}
+}

@@ -1,9 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { LocalNeed, StepFailure, Timeline, TimelineStep } from "./api";
-import { finishedTransition, formatDuration, mainAction, namesWithKind, statusLine, stepTiming } from "./localRun";
+import { finishedTransition, formatDuration, mainAction, namesWithKind, onThisComputer, statusLine, stepTiming } from "./localRun";
 
 const step = (over: Partial<TimelineStep>): TimelineStep => ({ id: "x", label: "X", status: "waiting", detail: [], ...over });
 const run = (over: Partial<Timeline>): Timeline => ({ generation: 1, status: "idle", pendingChanges: false, steps: [], nodes: {}, notices: [], hasEnvironment: false, ...over });
+
+describe("onThisComputer", () => {
+  it("lets only a web address on this computer become a link", () => {
+    for (const url of ["http://127.0.0.1:55001", "https://localhost:8443/x"]) expect(onThisComputer(url)).toBe(true);
+    for (const url of ["http://example.com", "http://127.0.0.1.example.com", "http://127.0.0.1@example.com", "http://user@127.0.0.1", "javascript:alert(1)", "file:///etc/hosts", "http://0.0.0.0:80", ""]) expect(onThisComputer(url)).toBe(false);
+  });
+});
 
 describe("formatDuration", () => {
   it("says seconds, then minutes", () => {

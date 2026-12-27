@@ -313,8 +313,9 @@ type runnerNeed struct {
 }
 
 type runnerNeeds struct {
-	OS    string       `json:"os"`
-	Needs []runnerNeed `json:"needs"`
+	OS            string       `json:"os"`
+	Needs         []runnerNeed `json:"needs"`
+	EngineOnLinux bool         `json:"engineOnLinux"`
 }
 
 // NotReadyError says that a build was not started, because this computer lacks something it needs.
@@ -349,6 +350,27 @@ func (s *Store) LocalNeeds(ctx context.Context, doc core.CanvasDocument) []Local
 		}
 	}
 	return out
+}
+
+// containerWarnings are what can keep the apps from the Floci server at endpoint, which is one the person named. For a
+// server on this computer that depends on the Docker there, so the runner is asked. Without a runner nothing is built.
+func (s *Store) containerWarnings(ctx context.Context, endpoint string) []string {
+	if !awsprovider.FlociEndpointIsLoopback(endpoint) {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, needsWait)
+	defer cancel()
+	var got runnerNeeds
+	if resp, err := s.runnerReq(ctx, http.MethodPost, "/v1/local/needs", map[string]any{"apps": true, "externalEndpoint": endpoint}); err == nil {
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&got) != nil {
+			got = runnerNeeds{}
+		}
+	}
+	if w := awsprovider.FlociContainerWarning(endpoint, got.EngineOnLinux); w != "" {
+		return []string{w}
+	}
+	return nil
 }
 
 // needsWait is a little more than the runner allows itself.

@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -36,6 +37,8 @@ type AppsStage struct {
 	RunRunner   apprun.Runner
 	// Getenv reads a private-repo token by variable name; nil means os.Getenv.
 	Getenv func(string) string
+	// HostOS is runtime.GOOS of this computer in tests; "" means the real one.
+	HostOS string
 	// Coverage says how much of a resource type the local lab can exercise (PC-178). Nil means
 	// the AWS registry's recorded values.
 	Coverage func(resourceType string) providers.LocalCoverage
@@ -206,13 +209,14 @@ func (a *AppsStage) Run(ctx context.Context, env locallab.StageEnv, emit func(lo
 	}
 
 	// 2. Connect: the wiring comes from the REAL apply outputs.
-	endpoint := "http://" + apprun.FlociAlias + ":4566"
+	endpoint, away := "http://"+apprun.FlociAlias+":4566", ""
 	if env.ExternalEndpoint != "" {
 		norm, err := awsprovider.NormalizeFlociEndpoint(env.ExternalEndpoint)
 		if err != nil {
 			return nil, err
 		}
-		endpoint = norm
+		endpoint = awsprovider.FlociEndpointForContainers(norm)
+		away = awsprovider.FlociContainerWarning(norm, endpoint != norm && locallab.EngineOnLinux(ctx, a.runRunner(), cmp.Or(a.HostOS, runtime.GOOS)))
 	}
 	plan := generate.PlanWiring(a.Doc, a.Bundle, generate.OutputValues(env.Result.Outputs), generate.WiringEnv{Endpoint: endpoint, Region: a.Region})
 	byApp := map[string]generate.AppWiring{}
@@ -224,6 +228,9 @@ func (a *AppsStage) Run(ctx context.Context, env locallab.StageEnv, emit func(lo
 	var apps []apprun.App
 	for _, s := range specs {
 		w := byApp[s.NodeID]
+		if away != "" {
+			w.Warnings = append(w.Warnings, away)
+		}
 		apps = append(apps, apprun.App{NodeID: s.NodeID, Label: s.Label, Image: images[s.NodeID], Env: w.ContainerEnv()})
 		for _, note := range a.notes(s.NodeID, w) {
 			emit(locallab.Event{Phase: locallab.PhaseAppLog, Step: locallab.StepConnect, NodeID: s.NodeID, Message: note})
@@ -232,6 +239,9 @@ func (a *AppsStage) Run(ctx context.Context, env locallab.StageEnv, emit func(lo
 	rt := &apprun.Runtime{RunID: env.Lab.RunID, Runner: a.RunRunner, ExternalEndpoint: env.ExternalEndpoint, Proxy: env.ExternalEndpoint == ""}
 	rt.Emit = func(e apprun.Event) {
 		ev := locallab.Event{Step: locallab.StepConnect, NodeID: e.NodeID, Message: e.Message}
+		for _, p := range e.Ports {
+			ev.Ports = append(ev.Ports, locallab.AppPort(p))
+		}
 		switch e.Phase {
 		case apprun.PhaseStarting:
 			ev.Phase = locallab.PhaseAppStarting
@@ -256,6 +266,13 @@ func (a *AppsStage) Run(ctx context.Context, env locallab.StageEnv, emit func(lo
 	a.live(env, rt.Network(), rt.ProxyContainer(), containers)
 	emit(locallab.Event{Phase: locallab.PhaseAppRunning, Step: locallab.StepConnect, StepStatus: locallab.StepDone, Message: "Your apps are running and connected"})
 	return func(ctx context.Context) { _ = rt.Stop(ctx) }, nil
+}
+
+func (a *AppsStage) runRunner() apprun.Runner {
+	if a.RunRunner == nil {
+		return apprun.ExecRunner{}
+	}
+	return a.RunRunner
 }
 
 // notes are plain-language things worth saying about one app's wiring: resources it connects to

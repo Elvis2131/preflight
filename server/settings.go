@@ -100,18 +100,14 @@ ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json, updated_at=exclud
 }
 
 // flociWarnings are the things worth knowing about a setting.
-func flociWarnings(st FlociSettings) []string {
+func (s *Store) flociWarnings(ctx context.Context, st FlociSettings) []string {
 	if st.Mode != FlociExternal {
 		return nil
 	}
-	w := []string{
+	return append([]string{
 		"The local-coverage badges describe the Floci that Preflight starts itself. A different server may support more or less, for example if it can run databases in containers.",
 		"A Floci server holds one environment at a time, so a rebuild removes the previous environment first instead of keeping it until the new one is ready.",
-	}
-	if awsprovider.FlociEndpointIsLoopback(st.Endpoint) {
-		w = append(w, "This address is on this machine. Inside an app's container, localhost is the container itself, so apps started by Preflight cannot reach it. Use an address the containers can reach, such as host.docker.internal or this machine's network address.")
-	}
-	return w
+	}, s.containerWarnings(ctx, st.Endpoint)...)
 }
 
 // ---- the runner (P3) client ------------------------------------------------------
@@ -163,8 +159,8 @@ func (s *Store) checkFloci(ctx context.Context, endpoint string) (FlociCheck, er
 
 // ---- handlers --------------------------------------------------------------------
 
-func writeFlociSettings(w http.ResponseWriter, st FlociSettings) {
-	st.Warnings = flociWarnings(st)
+func writeFlociSettings(w http.ResponseWriter, r *http.Request, store *Store, st FlociSettings) {
+	st.Warnings = store.flociWarnings(r.Context(), st)
 	writeJSON(w, st)
 }
 
@@ -176,7 +172,7 @@ func GetFlociSettingsHandler(store *Store) http.HandlerFunc {
 			writeError(w, err)
 			return
 		}
-		writeFlociSettings(w, st)
+		writeFlociSettings(w, r, store, st)
 	}
 }
 
@@ -202,7 +198,7 @@ func PutFlociSettingsHandler(store *Store) http.HandlerFunc {
 			writeError(w, flociEndpointError(err))
 			return
 		}
-		writeFlociSettings(w, st)
+		writeFlociSettings(w, r, store, st)
 	}
 }
 

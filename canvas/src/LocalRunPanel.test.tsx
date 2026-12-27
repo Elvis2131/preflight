@@ -9,10 +9,10 @@ const timeline = (over: Partial<Timeline>): Timeline => ({ generation: 1, status
 const failure = (over: Partial<StepFailure>): StepFailure => ({ code: "inputs_missing", raw: "", ...over });
 const failed = (...failures: StepFailure[]) => timeline({ status: "failed", steps: [{ id: "prepare_infra", label: "Preparing infrastructure", status: "failed", detail: [], failures }] });
 const names: Record<string, string> = { "aws_security_group.web": "Web security group", "aws_s3_bucket.a": "Files", "aws_s3_bucket.b": "Photos" };
-const panel = (t: Timeline | undefined, over: Partial<LocalRun> = {}) => {
+const panel = (t: Timeline | undefined, over: Partial<LocalRun> = {}, sample?: { parts: number; onUse: () => void }) => {
   const run: LocalRun = { open: true, shown: true, view: t ? { runnerAvailable: true, active: false, timeline: t } : null, needs: [], error: null, active: false, finished: null, starting: false, stopping: false, changed: false,
     show: nothing, close: nothing, dismiss: nothing, build: nothing, cancel: nothing, stop: nothing, ...over };
-  return renderToStaticMarkup(<LocalRunPanel run={run} nameOf={(id) => names[id]} inNames={(id) => names[id] ?? id} onShow={nothing} onOpenSettings={nothing} onClose={nothing} />);
+  return renderToStaticMarkup(<LocalRunPanel run={run} nameOf={(id) => names[id]} inNames={(id) => names[id] ?? id} sample={sample} onShow={nothing} onOpenSettings={nothing} onClose={nothing} />);
 };
 const buttons = (html: string) => [...html.matchAll(/<button([^>]*)>(.*?)<\/button>/g)].map(([, attrs, text]) => ({ text, main: attrs.includes("primary-action") }));
 const need: LocalNeed = { code: "docker_stopped", what: "Docker is not running on this computer.", todo: "Open Docker Desktop, wait until it says it is running, then press Build locally.", next: "retry", details: "failed to connect to the docker API" };
@@ -71,6 +71,25 @@ describe("LocalRunPanel", () => {
     expect(html).toContain('aria-label="Show Files"');
     expect(html).not.toContain("Photos");
     expect(buttons(html).some((b) => b.main)).toBe(false);
+  });
+  it("opens an app at its address, names its other ports, and links to nothing that is not on this computer", () => {
+    const html = panel(timeline({ status: "ready", hasEnvironment: true, open: [
+      { nodeId: "aws_s3_bucket.a", url: "http://127.0.0.1:55001", others: [{ port: 9090, url: "http://127.0.0.1:55002" }] },
+      { nodeId: "aws_s3_bucket.b", url: "http://example.com:80" }, { nodeId: "aws_vpc.gone", url: "http://127.0.0.1:55003" }] }));
+    expect([...html.matchAll(/<a [^>]*href="([^"]*)"[^>]*>([^<]*)/g)].map(([, href, text]) => [href, text])).toEqual([["http://127.0.0.1:55001", "Open Files"]]);
+    expect(html).toContain("Port 9090 of Files is at 127.0.0.1:55002.");
+    expect(html).not.toContain("example.com");
+    expect(panel(timeline({ status: "ready", hasEnvironment: true }))).not.toContain("local-open");
+  });
+  it("offers the sample code while there is some to use and nothing is being built", () => {
+    const offer = (parts: number, t = timeline({})) => panel(t, {}, { parts, onUse: nothing });
+    expect(offer(5)).toContain("There is sample code for 5 parts of this design.");
+    expect(offer(1)).toContain("There is sample code for 1 part of this design.");
+    expect(buttons(offer(5)).map((b) => b.text)).toContain("Use the sample code");
+    expect(offer(0)).not.toContain("sample code");
+    expect(offer(5, timeline({ status: "running" }))).not.toContain("sample code");
+    expect(panel(timeline({}), { needs: [need] }, { parts: 5, onUse: nothing })).not.toContain("sample code"); // first what this computer lacks
+    expect(panel(timeline({}))).not.toContain("sample code");
   });
   it("folds a long list of them", () => {
     const nodes = Object.fromEntries(["a", "b", "c", "d"].map((id) => [id, { state: "left_out" as const, message: `${id} is not there.` }]));

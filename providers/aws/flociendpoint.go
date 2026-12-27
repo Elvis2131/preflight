@@ -85,9 +85,8 @@ func NormalizeFlociEndpoint(raw string) (string, error) {
 	return u.Scheme + "://" + hostPort, nil
 }
 
-// FlociEndpointIsLoopback reports whether a normalised endpoint points at this machine. From
-// inside a container, "localhost" is the container itself, so an app started by Preflight cannot
-// reach a Floci server given as a loopback address.
+// FlociEndpointIsLoopback reports whether a normalised endpoint points at this machine. Inside a
+// container such an address is the container itself (FlociEndpointForContainers).
 func FlociEndpointIsLoopback(normalized string) bool {
 	u, err := url.Parse(normalized)
 	if err != nil {
@@ -99,4 +98,45 @@ func FlociEndpointIsLoopback(normalized string) bool {
 	}
 	ip := net.ParseIP(h)
 	return ip != nil && ip.IsLoopback()
+}
+
+// ContainerHost is the name a container has for the computer it runs on. Docker Desktop knows it by
+// itself. Anywhere else a container is started with --add-host host.docker.internal:host-gateway.
+const ContainerHost = "host.docker.internal"
+
+// FlociEndpointForContainers is the address at which an app's container finds the server at a
+// normalised endpoint. A server at localhost, 127.0.0.1 or [::1] has another name in there. Any other
+// address is the same everywhere, and stays what it is: 127.0.0.2 as well, because what answers
+// under the other name is 127.0.0.1, which may be another server.
+func FlociEndpointForContainers(normalized string) string {
+	u, err := url.Parse(normalized)
+	if err != nil {
+		return normalized
+	}
+	switch u.Hostname() {
+	case "localhost", "127.0.0.1", "::1":
+		return u.Scheme + "://" + net.JoinHostPort(ContainerHost, u.Port())
+	}
+	return normalized
+}
+
+// FlociContainerWarning says what can keep an app's container away from the server at a normalised
+// endpoint, or "" when nothing is known to. engineOnLinux: Docker is Docker Engine on Linux.
+//
+// "By default, host-gateway resolves to the IPv4 address of the default bridge, and its IPv6 address
+// if it has one." (https://docs.docker.com/reference/cli/dockerd/, read 2026-12-27.) What listens on
+// 127.0.0.1 only does not listen there. Docker Desktop passes the call on to 127.0.0.1, and does not
+// find what listens on [::1] only (tried with Docker Desktop 4.95 on 2026-12-27).
+func FlociContainerWarning(normalized string, engineOnLinux bool) string {
+	switch {
+	case !FlociEndpointIsLoopback(normalized):
+		return ""
+	case FlociEndpointForContainers(normalized) == normalized:
+		return "Your apps run in containers, and those cannot reach this address. Use localhost or 127.0.0.1 if the Floci server listens there."
+	case engineOnLinux:
+		return "With Docker Engine on Linux, your apps cannot reach a port that is open on 127.0.0.1 only. The Floci server has to listen on the address of Docker's bridge too, usually 172.17.0.1."
+	case strings.Contains(normalized, "[::1]"):
+		return "Your apps reach this computer at 127.0.0.1, not at [::1]. The Floci server has to listen there too."
+	}
+	return ""
 }

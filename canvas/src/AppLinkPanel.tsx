@@ -12,11 +12,13 @@ export function AppLinkPanel({
   link,
   build,
   editable,
+  onUseSample,
   onChange,
 }: {
   link?: AppLink;
   build?: AppBuild;
   editable: boolean;
+  onUseSample?: () => void; // there is sample code for this part
   onChange: (link: AppLink | undefined) => void;
 }) {
   const [draft, setDraft] = useState<AppLink | null>(null);
@@ -44,7 +46,7 @@ export function AppLinkPanel({
 
       {!link && !editing && (
         <p style={{ fontSize: 11, color: "var(--subtle)", margin: "0 0 6px" }}>
-          This is fine as it is. Link a Dockerfile if you want Preflight to build and run the service that runs here.
+          {onUseSample && editable ? "There is sample code for this part." : "This is fine as it is. Link a Dockerfile if you want Preflight to build and run the service that runs here."}
         </p>
       )}
 
@@ -69,6 +71,7 @@ export function AppLinkPanel({
 
       {editable && !editing && (
         <div className="button-row" style={{ marginTop: 8 }}>
+          {!link && onUseSample && <button onClick={onUseSample}>Use the sample code</button>}
           <button onClick={() => start(link?.source.kind ?? "local")}>{link ? "Edit link" : "Link local folder"}</button>
           {!link && <button onClick={() => start("github")}>Link GitHub repo</button>}
           {link && <button onClick={() => onChange(undefined)}>Unlink</button>}

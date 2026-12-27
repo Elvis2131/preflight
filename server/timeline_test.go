@@ -689,3 +689,43 @@ func TestTimeline_ADockerWithoutSpaceIsNotAComputerWithoutSpace(t *testing.T) {
 		t.Errorf("failures %+v", f)
 	}
 }
+
+// The apps that can be opened are those of the environment that is there: not those of a build under way or one that failed,
+// and nothing but an address on this computer.
+func TestTimeline_AppsThatCanBeOpened(t *testing.T) {
+	s := newStream()
+	run := func(g int, node string, ports ...server.LabAppPort) {
+		s.lab(1, server.LabEvent{Generation: g, Phase: "app_running", Step: "connect_apps", StepStatus: "running", NodeID: node, Message: node + " is running", Ports: ports})
+	}
+	open := func() string { return asJSON(t, server.ProjectTimeline(s.evs, nil).Open) }
+	run(1, "web", server.LabAppPort{Port: 8080, URL: "http://127.0.0.1:55001"}, server.LabAppPort{Port: 9090, URL: "http://127.0.0.1:55002"})
+	run(1, "admin", server.LabAppPort{Port: 443, URL: "https://localhost:55003"})
+	run(1, "worker")
+	run(1, "odd", server.LabAppPort{Port: 1, URL: "http://10.0.0.5:1"}, server.LabAppPort{Port: 2, URL: "javascript:alert(1)"}, server.LabAppPort{Port: 3, URL: "http://x@127.0.0.1:3"}, server.LabAppPort{Port: 4, URL: "http://127.0.0.1.evil.example:4"})
+	if got := open(); got != "null" {
+		t.Errorf("before the environment is ready: %s", got)
+	}
+	s.lab(1, server.LabEvent{Generation: 1, Phase: "ready", Message: "x"})
+	first := `[{"nodeId":"admin","url":"https://localhost:55003"},{"nodeId":"web","url":"http://127.0.0.1:55001","others":[{"port":9090,"url":"http://127.0.0.1:55002"}]}]`
+	if got := open(); got != first {
+		t.Errorf("open = %s\nwant   %s", got, first)
+	}
+	run(2, "web", server.LabAppPort{Port: 8080, URL: "http://127.0.0.1:55009"})
+	if got := open(); got != first {
+		t.Errorf("while the next one is built: %s", got)
+	}
+	s.lab(1, server.LabEvent{Generation: 2, Phase: "failed", Message: "x", Error: &server.LabEventError{Code: "internal", Detail: "x"}})
+	s.lab(1, server.LabEvent{Generation: 2, Phase: "kept_previous", Message: "x"})
+	if got := open(); got != first {
+		t.Errorf("after one that failed: %s", got)
+	}
+	run(3, "web", server.LabAppPort{Port: 8080, URL: "http://127.0.0.1:55010"})
+	s.lab(1, server.LabEvent{Generation: 3, Phase: "ready", Message: "x"})
+	if got := open(); got != `[{"nodeId":"web","url":"http://127.0.0.1:55010"}]` {
+		t.Errorf("after the next one: %s", got)
+	}
+	s.lab(1, server.LabEvent{Generation: 3, Phase: "lost", Message: "x"})
+	if got := open(); got != "null" {
+		t.Errorf("after it is gone: %s", got)
+	}
+}

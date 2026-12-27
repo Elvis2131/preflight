@@ -51,7 +51,6 @@ check("an AWS address is refused in words, before any request", (await page.getB
 // The pinned Floci: connected, saved, remembered.
 const good = await fakeFloci(PINNED);
 await endpoint.fill(good.url);
-check("an address on this machine is flagged: a container cannot use localhost", await page.getByTestId("floci-loopback-note").isVisible());
 await page.getByTestId("floci-test").click();
 await page.getByTestId("floci-check").waitFor();
 check("the pinned Floci passes the connection test", (await view()) === "ok" && (await page.getByTestId("floci-check").innerText()).includes(PINNED));
@@ -92,7 +91,19 @@ await panel.getByRole("button", { name: "Link local folder" }).click();
 await page.getByLabel("Folder path").fill("/Users/dev/app");
 await panel.getByRole("button", { name: "Link app" }).click();
 await page.waitForTimeout(700);
-check("an app is told to use the configured server, not the managed alias", (await page.locator('[data-testid="wired-var"][data-name="AWS_ENDPOINT_URL"]').innerText()).includes("http://10.0.0.5:4566"));
+const given = page.locator('[data-testid="wired-var"][data-name="AWS_ENDPOINT_URL"]');
+check("an app is told to use the configured server, not the managed alias", (await given.innerText()).includes("http://10.0.0.5:4566"));
+// In a container localhost is the container, so a server on this computer has another name there.
+await openSettings();
+await endpoint.fill("http://localhost:4599");
+await page.getByTestId("settings-save").click();
+await page.getByTestId("settings-saved").waitFor();
+await page.getByTestId("settings-close").click();
+await page.reload();
+await page.waitForTimeout(1200);
+await select(page, "aws_lambda_function.producer");
+await given.waitFor();
+check("a server on this computer has the name that a container can reach it by", (await given.innerText()).includes("http://host.docker.internal:4599"), await given.innerText());
 
 // Back to managed.
 await openSettings();

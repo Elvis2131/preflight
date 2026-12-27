@@ -1,7 +1,7 @@
 // Words and order for the local environment (PC-173). Pure functions over the server's projection (api.ts Timeline)
 // and its list of what this computer lacks. The server decided what happened and what helps next; this file only says
 // it in one line, and chooses the button that stands out.
-import type { LocalNeed, NodeRunState, RunStatus, StepFailure, StepState, Timeline, TimelineStep } from "./api";
+import type { LocalNeed, NodeRunState, OpenApp, RunStatus, StepFailure, StepState, Timeline, TimelineStep } from "./api";
 
 export function formatDuration(ms: number): string {
   if (ms < 1000) return "under a second";
@@ -93,6 +93,15 @@ export function namesWithKind(services: { id: string; name: string; kind: string
 // Box colours: grey while waiting, an accent while building, green when ready, red when failed, and grey again for what the
 // local AWS did not create, or not all of.
 export const NODE_STATE_LABEL: Record<NodeRunState["state"], string> = { waiting: "Waiting to be built", building: "Building", ready: "Running locally", failed: "Not built", left_out: "Not in the local environment", partly: "Partly running locally" };
+
+// Where the apps can be opened. Only an address on this computer becomes a link, whatever the answer has.
+export const onThisComputer = (url: string): boolean => {
+  try {
+    const u = new URL(url);
+    return (u.protocol === "http:" || u.protocol === "https:") && (u.hostname === "127.0.0.1" || u.hostname === "localhost") && !u.username && !u.password;
+  } catch { return false; }
+};
+export const openAppsOf = (t: Timeline): OpenApp[] => (t.open ?? []).filter((a) => onThisComputer(a.url));
 
 // What the local AWS did not create, in the order of the server. The build went on without it.
 export const leftOutOf = (t: Timeline) => Object.entries(t.nodes).flatMap(([nodeId, n]) => (n.state === "left_out" || n.state === "partly") && n.message ? [{ nodeId, message: n.message }] : []);

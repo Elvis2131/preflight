@@ -5,6 +5,7 @@
 // AssessmentEnvelope before being typed here.
 import type { CanvasDocument, CanvasEdge, CanvasNode, ConnectionPurpose } from "./types";
 import type { EdgeType } from "./goldenVocabulary";
+import type { WireAppLink } from "./appLink";
 import type { Provenance } from "./analyze/api";
 import type { Workload } from "./workloadTypes";
 import type { DrawnEndpoint, PrivateWay } from "./vpcEndpointsApi";
@@ -916,6 +917,19 @@ export function listRegions(baseURL: string = ASSESSD_BASE_URL): Promise<{ regio
   return getJSON(`${baseURL}/catalog/regions`);
 }
 
+// ---- Code that comes with Preflight ------------------------------------------------------------
+// Mirrors server/samples.go: links that are ready for the parts of a template.
+export interface SampleApp {
+  id: string;
+  name: string;
+  template: string;
+  parts: { node_id: string; service_id: string; app_link: WireAppLink }[];
+}
+
+export function listSamples(baseURL: string = ASSESSD_BASE_URL): Promise<SampleApp[]> {
+  return getJSON(`${baseURL}/samples`);
+}
+
 export interface StarterNetwork {
   region: string;
   range: string;
@@ -1099,6 +1113,8 @@ export interface AppWiring {
   vars: WiredVar[];
   unusedMappings?: string[];
   unreachable?: string[];
+  // What can keep this app from the environment.
+  warnings?: string[];
 }
 
 export function planWiring(canvas: CanvasDocument, outputs?: Record<string, string>, baseURL: string = ASSESSD_BASE_URL): Promise<AppWiring[]> {
@@ -1220,7 +1236,10 @@ export interface Timeline {
   hasEnvironment: boolean;
   notBuilt?: string[]; // services of the design that are not part of the local environment
   notBuiltWhy?: Record<string, string>; // the reason for each, by its id
+  open?: OpenApp[]; // the apps of the environment that can be opened
 }
+
+export interface OpenApp { nodeId: string; url: string; others?: { port: number; url: string }[] }
 
 export interface LocalView { runnerAvailable: boolean; active: boolean; timeline: Timeline }
 

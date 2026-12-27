@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FlociCheck } from "./api";
-import { checkView, CHECK_TITLE, endpointHint, isDirty, isLoopbackHost } from "./flociSettings";
+import { checkView, CHECK_TITLE, endpointHint, isDirty } from "./flociSettings";
 
 describe("Floci endpoint hints (PC-181)", () => {
   it("accepts an address that looks right", () => {
@@ -18,10 +18,6 @@ describe("Floci endpoint hints (PC-181)", () => {
   });
   it("never repeats a credential back", () => {
     expect(endpointHint("http://admin:hunter2pw@10.0.0.5:4566")).not.toContain("hunter2pw");
-  });
-  it("recognises an address on this machine, which an app's container cannot use", () => {
-    for (const h of ["http://localhost:4566", "http://127.0.0.1:4566", "http://[::1]:4566"]) expect(isLoopbackHost(h)).toBe(true);
-    for (const h of ["http://10.0.0.5:4566", "http://floci.example.com:4566", "garbage"]) expect(isLoopbackHost(h)).toBe(false);
   });
 });
 

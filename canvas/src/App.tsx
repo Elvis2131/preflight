@@ -57,6 +57,7 @@ import { useServiceCatalog } from "./useServiceCatalog";
 import { useTheme } from "./ThemeToggle";
 import { SettingsPanel } from "./SettingsPanel";
 import { LocalProblem, LocalRunPanel } from "./LocalRunPanel";
+import { sampleLinked, useSampleCode, withSampleCode } from "./sampleCode";
 import { CodeAnalysisPanel } from "./CodeAnalysisPanel";
 import { LiveJourneysSection } from "./LiveJourneysSection";
 import { FaultTester } from "./FaultTester";
@@ -1230,6 +1231,13 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
     [setNodes],
   );
 
+  // Code that comes with Preflight for parts of this design. One Undo takes back what one press linked.
+  const sampleCode = useSampleCode(nodes);
+  const linkSample = (ids = [...sampleCode.keys()]) => {
+    const before = { nodes, edges }, after = placing.set({ nodes: withSampleCode(nodes, new Map([...sampleCode].filter(([id]) => ids.includes(id)))), edges });
+    sayPlaced(sampleLinked(ids.map((id) => nodes.find((n) => n.id === id)!.data.label)), after, before);
+  };
+
   const onConnect = (connection: Connection) => {
     // A drag that is let go where it began is no arrow.
     if (!caps.canEditDesign || connection.source === connection.target) return;
@@ -1987,7 +1995,7 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
           <WorkloadForm key={designCount} {...workloadFormProps} onProjectDetails={() => setDetails({})} />
         </aside>
       )}
-      {local.open && <LocalRunPanel run={local} hidden={!local.shown} nameOf={localNameOf} inNames={(id) => localNameOf(id) ?? labelForNode(id)} onShow={showLocalPart} onOpenSettings={() => setShowSettings(true)} onClose={local.close}>
+      {local.open && <LocalRunPanel run={local} hidden={!local.shown} nameOf={localNameOf} inNames={(id) => localNameOf(id) ?? labelForNode(id)} sample={caps.canEditDesign ? { parts: sampleCode.size, onUse: () => linkSample() } : undefined} onShow={showLocalPart} onOpenSettings={() => setShowSettings(true)} onClose={local.close}>
         {local.view?.timeline.hasEnvironment && <>
           <LiveJourneysSection
             journeys={(buildWorkload(workloadForm).journeys ?? []).map((j) => ({ id: j.id, name: j.name ?? j.id }))}
@@ -2025,6 +2033,7 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
           onServiceChange={updateNodeServiceID}
           onSecurityGroupRulesChange={updateNodeSecurityGroupRules}
           onAppLinkChange={updateNodeAppLink}
+          onUseSample={sampleCode.has(selectedNode.id) ? () => linkSample([selectedNode.id]) : undefined}
           canEdit={caps.canEditDesign}
           onPlacementChange={updateNodePlacement}
           routeTargets={routeTargets}

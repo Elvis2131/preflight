@@ -493,6 +493,7 @@ export function Inspector({
   onAttach,
   onCreateResource,
   onAppLinkChange,
+  onUseSample,
   onSettingsChange,
   onConnectTo,
   connectable = [],
@@ -508,6 +509,7 @@ export function Inspector({
   endpoints?: EndpointActions;
   lead?: React.ReactNode; // what the local environment says about it
   onAppLinkChange?: (nodeID: string, link: CanvasNodeData["appLink"]) => void;
+  onUseSample?: () => void; // there is sample code for this part
   canEdit?: boolean;
   node: Node<CanvasNodeData>;
   onClose: () => void;
@@ -645,7 +647,7 @@ export function Inspector({
       )}
 
       {onAppLinkChange && isLinkable(node.data.nodeType) && (
-        <AppLinkPanel key={node.id} link={node.data.appLink} build={node.data.appBuild} editable={canEdit} onChange={(l) => onAppLinkChange(node.id, l)} />
+        <AppLinkPanel key={node.id} link={node.data.appLink} build={node.data.appBuild} editable={canEdit} onUseSample={onUseSample} onChange={(l) => onAppLinkChange(node.id, l)} />
       )}
       {onAppLinkChange && isLinkable(node.data.nodeType) && node.data.appLink && (
         <WiringPanel key={`wiring-${node.id}`} nodeID={node.id} nodes={nodes} edges={edges} link={node.data.appLink} editable={canEdit} onLinkChange={(l) => onAppLinkChange(node.id, l)} />

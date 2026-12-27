@@ -62,7 +62,8 @@ func PlanCanvasWiringFor(req WiringRequest, endpoint string, warnings []string) 
 }
 
 // WiringHandler serves POST /canvas/wiring. Apps are told the address of the Floci the user
-// configured (PC-181): the managed one's in-network alias by default, or the named server.
+// configured (PC-181): the managed one's in-network alias by default, or the named server, by the
+// name a container has for it when it is on this computer.
 func WiringHandler(store *Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req WiringRequest
@@ -73,10 +74,8 @@ func WiringHandler(store *Store) http.HandlerFunc {
 		endpoint, warnings := DefaultWiringEndpoint, []string(nil)
 		if store != nil {
 			if st, err := store.GetFlociSettings(); err == nil && st.Mode == FlociExternal {
-				endpoint = st.Endpoint
-				if awsprovider.FlociEndpointIsLoopback(st.Endpoint) {
-					warnings = append(warnings, "The Floci address is on this machine. Inside this app's container, localhost is the container itself, so the app cannot reach it. Change the address in Settings to one the container can reach.")
-				}
+				endpoint = awsprovider.FlociEndpointForContainers(st.Endpoint)
+				warnings = store.containerWarnings(r.Context(), st.Endpoint)
 			}
 		}
 		plan, err := PlanCanvasWiringFor(req, endpoint, warnings)

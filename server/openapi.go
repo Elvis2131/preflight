@@ -332,6 +332,7 @@ func buildOpenAPISpec() map[string]any {
 			"/catalog/services":             catalogServicesAPI(),
 			"/catalog/coverage":             catalogCoverageAPI(),
 			"/catalog/regions":              catalogRegionsAPI(),
+			"/samples":                      samplesAPI(),
 			"/sessions/{id}/flow/paths": flowOperation(
 				"List the paths the design draws between two components",
 				"Follows the connections drawn in the design, shortest path first. start may be \"internet\". Each hop says whether a port is needed to check it, and may suggest one: suggested_source is stated when a declared journey already uses that port, and assumed when it is the default the provider documents (default_ports holds the source). paths_truncated is present when the design draws more paths than are listed, or may.",
@@ -439,7 +440,7 @@ func flowOperation(summary, description string, request, response any, ok, badRe
 // describeStorageErrors adds what every route that reads or stores something can answer when the storage cannot.
 func describeStorageErrors(paths map[string]any) {
 	for path, operations := range paths {
-		if path == "/healthz" || strings.HasPrefix(path, "/catalog/") {
+		if path == "/healthz" || path == "/samples" || strings.HasPrefix(path, "/catalog/") {
 			continue
 		}
 		for _, operation := range operations.(map[string]any) {

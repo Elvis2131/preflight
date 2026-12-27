@@ -173,6 +173,15 @@ type Event struct {
 	BoxErrors []applyerr.BoxError `json:"boxErrors,omitempty"`
 	// Missing is set on an inputs_missing event: every input without a value, in name order.
 	Missing []MissingInput `json:"missing,omitempty"`
+	// Ports is set on the app_running event of an app that can be opened from this computer, the port
+	// to open first.
+	Ports []AppPort `json:"ports,omitempty"`
+}
+
+// AppPort is a port of an app, and its address on this computer. It has the fields of apprun.Port.
+type AppPort struct {
+	Port int    `json:"port"`
+	URL  string `json:"url"`
 }
 
 // Result is what a successful Up produced.

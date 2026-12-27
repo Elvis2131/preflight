@@ -3,8 +3,10 @@ package apprun
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -74,13 +76,13 @@ func TestStart_NetworkWithFlociThenEachAppThroughAnEnvFile(t *testing.T) {
 	if err != nil || len(started) != 2 {
 		t.Fatalf("Start: %v %v", started, err)
 	}
-	if got := strings.Join(r.subs(), ","); got != "network create,network connect,run,run" {
+	if got := strings.Join(r.subs(), ","); got != "network create,network connect,image,run,image,run" {
 		t.Fatalf("docker sequence = %s", got)
 	}
 	if a := strings.Join(r.calls[1].args, " "); !strings.Contains(a, "--alias floci preflight-net-run-1 preflight-locallab-x") {
 		t.Errorf("Floci was not joined to the apps' network under the alias: %s", a)
 	}
-	runAPI := r.calls[2]
+	runAPI := r.calls[3]
 	a := strings.Join(runAPI.args, " ")
 	for _, want := range []string{"run -d", "--name preflight-app-run-1-api", "--network preflight-net-run-1", "--security-opt no-new-privileges", "--label preflight.node=api", "preflight-app-api:abc"} {
 		if !strings.Contains(a, want) {
@@ -94,11 +96,11 @@ func TestStart_NetworkWithFlociThenEachAppThroughAnEnvFile(t *testing.T) {
 	if !strings.Contains(runAPI.envFile, "PREFLIGHT_QUEUE_JOBS_URL=http://floci:4566/000000000000/jobs") || !strings.Contains(runAPI.envFile, "JOBS_QUEUE_URL=") {
 		t.Errorf("the env-file docker read lacks the variables: %q", runAPI.envFile)
 	}
-	if strings.Contains(r.calls[3].envFile, "PREFLIGHT_QUEUE") {
+	if strings.Contains(r.calls[5].envFile, "PREFLIGHT_QUEUE") {
 		t.Error("the worker (no queue variable in its env) was given the api's variables")
 	}
-	// Nothing published, mounted or privileged.
-	for _, banned := range []string{" -p ", "--publish", " -v ", "--volume", "--mount", "--privileged", "--cap-add", "--pid", "--net host", "--network host", "--device"} {
+	// Nothing mounted or privileged, and nothing published for an image that names no port.
+	for _, banned := range []string{" -p ", "--publish", "--add-host", " -v ", "--volume", "--mount", "--privileged", "--cap-add", "--pid", "--net host", "--network host", "--device"} {
 		if strings.Contains(" "+a+" ", banned) {
 			t.Errorf("run args contain %q: %s", banned, a)
 		}
@@ -275,7 +277,7 @@ func TestStart_External_UsesTheConfiguredServerOnly(t *testing.T) {
 	if _, err := run.Start(context.Background(), "ignored", []App{{NodeID: "api", Image: "i", Env: env}}); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	if got := strings.Join(r.subs(), ","); got != "network create,run" {
+	if got := strings.Join(r.subs(), ","); got != "network create,image,run" {
 		t.Errorf("docker sequence = %s; want no `network connect`: the server is not a container of ours", got)
 	}
 	if err := run.Stop(context.Background()); err != nil {
@@ -315,6 +317,121 @@ func TestStart_External_UsesTheConfiguredServerOnly(t *testing.T) {
 	// The managed rule is unchanged: the external address is not accepted without being configured.
 	if err := CheckEnv([]string{"AWS_ENDPOINT_URL=" + ext}); err == nil {
 		t.Error("the managed guard accepted a non-alias endpoint")
+	}
+}
+
+// What an image EXPOSEs can be opened from this computer and from nowhere else, at the port Docker gave it.
+func TestStart_AnExposedPortIsPublishedOnThisComputerOnly(t *testing.T) {
+	images := map[string]string{"map": `{"9090/tcp":{},"8080/tcp":{},"5353/udp":{},"443/tcp":{},"x/tcp":{}}`, "quiet": "null", "gone": "", "ended": `{"8080/tcp":{}}`}
+	r := &fakeRunner{}
+	r.fn = func(args []string, out io.Writer) error {
+		switch args[1] {
+		case "image":
+			if images[args[len(args)-1]] == "" {
+				return errors.New("no such image")
+			}
+			io.WriteString(out, "WARNING: something about the daemon\n"+images[args[len(args)-1]]+"\n")
+		case "port":
+			if args[2] == "preflight-app-run-1-ended" {
+				return errors.New("exit status 1")
+			}
+			io.WriteString(out, "443/tcp -> 127.0.0.1:55003\n8080/tcp -> 127.0.0.1:55001\n8080/tcp -> [::]:55009\n9090/tcp -> 127.0.0.1:55002\n")
+		}
+		return nil
+	}
+	run := rt(r)
+	run.Proxy = true
+	ports := map[string][]Port{}
+	run.Emit = func(e Event) {
+		if e.Phase == PhaseRunning {
+			ports[e.NodeID] = e.Ports
+		} else if e.Ports != nil {
+			t.Errorf("%s has ports: %v", e.Phase, e.Ports)
+		}
+	}
+	if _, err := run.Start(context.Background(), "floci-ctr", []App{{NodeID: "map", Image: "map", Env: goodEnv}, {NodeID: "quiet", Image: "quiet"}, {NodeID: "gone", Image: "gone"}, {NodeID: "ended", Image: "ended"}}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []Port{{443, "https://127.0.0.1:55003"}, {8080, "http://127.0.0.1:55001"}, {9090, "http://127.0.0.1:55002"}}; !slices.Equal(ports["map"], want) {
+		t.Errorf("ports = %v; want the TCP ones, the lowest first: %v", ports["map"], want)
+	}
+	if ports["quiet"] != nil || ports["gone"] != nil || ports["ended"] != nil {
+		t.Errorf("ports that nobody can open: %v", ports)
+	}
+	for _, line := range strings.Split(allCalls(r), "\n") {
+		if !strings.HasPrefix(line, "docker run") {
+			continue
+		}
+		var published []string
+		args := strings.Fields(line)
+		for i, a := range args {
+			if a == "-p" {
+				published = append(published, args[i+1])
+			}
+		}
+		want := map[string]string{"map": "127.0.0.1::443 127.0.0.1::8080 127.0.0.1::9090", "ended": "127.0.0.1::8080"}[args[len(args)-1]]
+		if got := strings.Join(published, " "); got != want { // of the proxy nothing
+			t.Errorf("%s publishes %q, want %q", args[len(args)-1], got, want)
+		}
+	}
+}
+
+func TestStart_AnImageWithARangeOfPortsGetsTheFirstFew(t *testing.T) {
+	var named []string
+	for p := 40000; p < 41000; p++ {
+		named = append(named, fmt.Sprintf(`"%d/tcp":{}`, p))
+	}
+	r := &fakeRunner{fn: func(args []string, out io.Writer) error {
+		if args[1] == "image" {
+			io.WriteString(out, "{"+strings.Join(named, ",")+"}")
+		}
+		return nil
+	}}
+	if _, err := rt(r).Start(context.Background(), "floci", []App{{NodeID: "a", Image: "i"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(allCalls(r), " -p "); got != maxPorts || !strings.Contains(allCalls(r), "127.0.0.1::40000 ") {
+		t.Errorf("%d ports published, want the lowest %d", got, maxPorts)
+	}
+}
+
+// A Floci server of the person's own on this computer: a container has another name for it, and that name is the one address
+// that passes.
+func TestStart_AServerOnThisComputerHasAnotherNameInAContainer(t *testing.T) {
+	for _, own := range []string{"http://localhost:4577", "http://127.0.0.1:4577", "http://[::1]:4577"} {
+		start := func(endpoint string) (*fakeRunner, error) {
+			r := &fakeRunner{}
+			run := rt(r)
+			run.ExternalEndpoint = own
+			_, err := run.Start(context.Background(), "", []App{{NodeID: "api", Image: "i", Env: []string{"AWS_ENDPOINT_URL=" + endpoint}}})
+			return r, err
+		}
+		r, err := start("http://host.docker.internal:4577")
+		if err != nil {
+			t.Fatalf("%s: %v", own, err)
+		}
+		if all := allCalls(r); strings.Count(all, "--add-host host.docker.internal:host-gateway") != 1 {
+			t.Errorf("%s: the container does not know the name:\n%s", own, all)
+		}
+		for _, bad := range []string{own, "http://localhost:4577", "http://127.0.0.1:4577", "http://host.docker.internal:4566", "https://host.docker.internal:4577",
+			"http://host.docker.internal", "http://host.docker.internal:4577/x", "http://gateway.docker.internal:4577", "http://host.docker.internal.evil.example:4577", "http://172.17.0.1:4577"} {
+			if r, err := start(bad); err == nil || len(r.calls) != 0 {
+				t.Errorf("%s: %s passed the guard", own, bad)
+			}
+		}
+	}
+	// The name is no way around the guard for a server somewhere else, or for the managed Floci.
+	for _, external := range []string{"", "http://10.0.0.5:4566"} {
+		if CheckEnvFor([]string{"AWS_ENDPOINT_URL=http://host.docker.internal:4566"}, external) == nil {
+			t.Errorf("host.docker.internal passed for %q", external)
+		}
+	}
+	// It is only made known where it is needed.
+	r := &fakeRunner{}
+	run := rt(r)
+	run.ExternalEndpoint = "http://10.0.0.5:4566"
+	if _, err := run.Start(context.Background(), "", []App{{NodeID: "api", Image: "i"}}); err != nil || strings.Contains(allCalls(r), "--add-host") {
+		t.Errorf("%v:\n%s", err, allCalls(r))
 	}
 }
 

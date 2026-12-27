@@ -128,6 +128,11 @@ func main() {
 	mux.HandleFunc("POST /canvas/add-zone", server.AddZoneHandler())
 	mux.HandleFunc("POST /canvas/derive", server.DeriveCanvasHandler(store))
 	mux.HandleFunc("POST /canvas/wiring", server.WiringHandler(store))
+	samples := os.Getenv("PREFLIGHT_SAMPLES_DIR")
+	if samples == "" {
+		samples = "samples"
+	}
+	mux.HandleFunc("GET /samples", server.ListSamplesHandler(samples))
 	mux.HandleFunc("GET /templates", server.ListTemplatesHandler())
 	mux.HandleFunc("GET /templates/{id}", server.GetTemplateHandler())
 	mux.HandleFunc("/openapi.json", server.OpenAPISpecHandler())
