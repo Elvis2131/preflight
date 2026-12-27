@@ -411,7 +411,7 @@ func TestFunctions_RunAsContainersWhereTheServerCannot(t *testing.T) {
 	}{
 		{name: "the Floci that Preflight starts is not asked", managed: true,
 			notices: []string{both + "the local AWS that Preflight starts has no access to Docker." + stay}, running: []string{"alert", "api", "writer"}},
-		{name: "a server without Docker is asked once", answers: map[string]string{"sha256:alert": saysNoDocker, "sha256:writer": saysNoHandler}, asked: 1,
+		{name: "a server without Docker is asked once", answers: map[string]string{"sha256:alert": saysNoDocker, "sha256:writer": saysNoHandler}, asked: 1, held: bothHeld,
 			notices: []string{both + "your Floci server could not start a container for that." + stay}, running: []string{"alert", "api", "writer"}},
 		{name: "one image is not for Lambda", answers: map[string]string{"sha256:alert": saysNoProgram, "sha256:writer": saysNoHandler}, asked: 2, held: []string{"preflight-alert"},
 			notices: []string{"Alert handler runs as a container and not as a function, because that takes an image that works with AWS Lambda. No queue or stream starts Alert handler, and the messages stay where they are."},
@@ -560,7 +560,7 @@ func TestFunctions_AnEventBusStartsOneToo(t *testing.T) {
 		{writer: saysNoProgram, phase: "notice", want: noImage + " An event that goes to Position writer does nothing there.", told: 1},
 		{writer: saysNoProgram, refuse: concurrency, phase: "notice", told: 1,
 			want: noImage + " For each event that goes to Position writer, your Floci server may start the code once more, without its variables."},
-		{writer: saysNoDocker, phase: "notice", want: noDocker + " An event that goes to Position writer does nothing there."}, // it cannot start anything
+		{writer: saysNoDocker, phase: "notice", want: noDocker + " An event that goes to Position writer does nothing there.", told: 1}, // that image was never asked about
 	} {
 		alert := saysNoHandler
 		if c.writer == saysNoDocker {

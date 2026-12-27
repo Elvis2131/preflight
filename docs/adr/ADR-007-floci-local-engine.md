@@ -409,16 +409,18 @@ from the image of the code, when it has access to Docker.
    without those of AWS, which Floci sets. Its queues and streams are switched on last, when every app is there. A stream hands over up to
    100 records at once, as on AWS. Without that number Floci takes 10, and one batch a second.
 5. Where it does not run, nothing changes: the code runs in a container, its trigger stays off, and one sentence says why. The rule of an
-   event bus is on from the start, and an app can call the function. So a server that can start containers is told to start none for it
-   (`PutFunctionConcurrency` with 0). Without that, Floci would run the same image a second time, beside the container and without its
-   variables. If the server refuses this, the run says so.
+   event bus is on from the start, and an app can call the function. So the person's own server is told to start none for it
+   (`PutFunctionConcurrency` with 0), also when it could not start one for the question: that may have been about one image. Without that,
+   Floci could run the same image a second time, beside the container and without its variables. If the server refuses this, the run says
+   so.
 6. One function that cannot be set up fails the build on its box. What was switched on is switched off again.
 
 **Consequences:** a queue with such a function empties itself, so a test journey no longer takes an empty queue for a failure. A fault or
 a load test needs a container and says that a function has none. A server that cannot run functions takes 15 s to say so; that runs beside
 the creation of the resources. An image without an `ENTRYPOINT` counts as no Lambda image. In one whose entry point is the person's own
-program (Go, Rust), the question reaches their code, with an empty batch of records: once, or a second time with its variables. A program
-that gives no answer in 20 seconds does not run as a function, also when it is only slow to start, and the sentence says no more than that.
+program (Go, Rust), the question reaches their code, with an empty batch of records: once, or a second time with its variables. What the
+code does at its start, it then does in the local copy too. A program that gives no answer in 20 seconds makes the build that much
+longer. It does not run as a function, also when it is only slow to start, and the sentence says no more than that.
 
 **Not proven yet:** that code really runs. No server with access to Docker was at hand; `TestLive_LinkedCodeRunsAsAFunction` is the test
 for one (`PREFLIGHT_FLOCI_WITH_DOCKER`).

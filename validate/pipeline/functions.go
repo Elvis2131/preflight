@@ -367,7 +367,8 @@ func holdBack(ctx context.Context, env locallab.StageEnv, fns []*function) {
 	for _, f := range fns {
 		switch f.verdict {
 		case runs:
-		case noDocker, noContainer:
+		case noDocker:
+// A server that could not start one is told too: that may have been about the one image it was asked about.
 			f.held = true
 		default:
 			f.notHeld = errNoName
