@@ -206,6 +206,44 @@ const straight = ((await box(entry)).midX + (await box(shop)).midX) / 2;
 check("the names of both boxes are in the way of the shortest line", new Set(nested.titles.filter((t) => t.left < straight && straight < t.right).map((t) => t.id)).size === 2, `${straight} ${JSON.stringify(nested.titles)}`);
 check("the arrow goes past the names of the boxes", nested.lines.length === 1 && untidy(nested).length === 0, untidy(nested).join("; "));
 
+// ---- two at once -------------------------------------------------------------------------------------------------
+// The next arrow is chosen while the answer about the one before it is on its way into the page. How far on its way
+// decides what could go wrong, so it is tried a few steps apart.
+await tool(page, "clear-architecture");
+if (await dialog.count()) await dialog.getByRole("button", { name: /clear/i }).first().click();
+await page.waitForTimeout(500);
+const door = await drop(page, "load_balancer", "aws_lb", 80, 300), behind = [];
+for (let i = 0; i < 10; i++) behind.push(await drop(page, "compute", "aws_instance", 420 + 260 * (i % 2), 40 + 130 * Math.floor(i / 2)));
+await select(page, door);
+await page.locator(".inspector-panel").getByLabel("Connect to").waitFor();
+const missing = [];
+for (let steps = 0; steps < 5; steps++) {
+  await page.evaluate(({ now, next, steps }) => {
+    const pick = (value) => {
+      const list = [...document.querySelectorAll(".inspector-panel label")].find((l) => l.textContent.startsWith("Connect to")).querySelector("select");
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(list, value);
+      list.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    const real = window.fetch;
+    window.fetch = async (...args) => {
+      const reply = await real(...args);
+      if (!String(args[0]).endsWith("/canvas/derive") || !String(args[1]?.body).includes('"candidate"')) return reply;
+      window.fetch = real;
+      const text = await reply.text(), { port1, port2 } = new MessageChannel();
+      let left = steps;
+      port1.onmessage = () => { if (left-- > 0) port2.postMessage(0); else pick(next); };
+      port2.postMessage(0);
+      return new Response(text, { status: reply.status, headers: reply.headers });
+    };
+    pick(now);
+  }, { now: behind[2 * steps], next: behind[2 * steps + 1], steps });
+  await page.waitForFunction((from) => !document.querySelector('.react-flow__edge[data-id="connection-preview"]') && !document.querySelector("dialog[open]") && document.querySelectorAll(".react-flow__edge").length > from, 2 * steps - missing.length);
+  await page.waitForTimeout(500);
+  const drawn = (await saved()).edges.length;
+  if (drawn !== 2 * (steps + 1) - missing.length) missing.push(steps);
+}
+check("an arrow that is chosen just as the one before it is drawn is drawn too", missing.length === 0, `lost after ${missing.join(", ")} steps`);
+
 // ---- every template, in each step ---------------------------------------------------------------------------------
 const templates = await page.getByTestId("template-picker").locator("option").evaluateAll((all) => all.map((o) => o.value).filter(Boolean));
 check("there are templates to look at", templates.length >= 5, String(templates));
