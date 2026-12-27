@@ -61,6 +61,28 @@ class Trips(unittest.TestCase):
                 self.take(drive())
                 self.assertEqual(self.told(), ["Trip started", "Harsh braking", "Trip ended"])
 
+    def test_a_trip_whose_beginning_is_no_longer_in_the_stream_is_not_taken_for_another_one(self):
+        for stopped_after in range(1, 6):
+            for gone in range(1, 5):
+                with self.subTest(stopped_after=stopped_after, gone=gone):
+                    self.setUp()
+                    self.take(drive()[:stopped_after])
+                    self.trips.save_due(all_of_them=True)
+                    self.start()
+                    self.take(drive()[min(gone, stopped_after - 1):] + drive(2_000_000))
+                    self.assertEqual(self.told(), ["Trip started", "Harsh braking", "Trip ended"] * 2)
+                    self.assertEqual({id for _, id in self.table.items}, {"trip#V-001#1000000", "trip#V-001#2000000"})
+                    trip = self.table.stored("positions", "trip#V-001#1000000")
+                    self.assertEqual((trip["state"], trip["harsh_brakings"], trip["max_speed_kmh"], trip["told"]), ("ended", 1, 50, 3))
+
+    def test_a_trip_that_ended_while_nobody_read_the_stream_is_ended(self):
+        self.take(drive()[:2])
+        self.trips.save_due(all_of_them=True)
+        self.start()
+        self.take(drive(2_000_000))
+        self.assertEqual(self.told(), ["Trip started", "Trip ended", "Trip started", "Harsh braking", "Trip ended"])
+        self.assertEqual(self.table.stored("positions", "trip#V-001#1000000")["ended_at"], 1_001_000)
+
     def test_reading_again_does_not_put_an_older_state_in_the_table(self):
         self.take(drive()[:3])
         self.trips.save_due(all_of_them=True)

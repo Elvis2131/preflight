@@ -25,6 +25,7 @@ class Car:
         self.along = 0.0       # metres from the last crossing
         self.speed = 0.0       # metres a second
         self.heading = 0.0
+        self.stands = False    # pulled over, somewhere on its way
         self.usual = 12.0      # metres a second, another one after each crossing
         self.parked_for = random.uniform(0, 12)
         self.hard_brake = 0.0  # seconds of it left
@@ -32,7 +33,7 @@ class Car:
 
     @property
     def ignition(self):
-        return bool(self.route)
+        return bool(self.route) and not self.stands
 
     def choose_route(self):
         x, y = self.here
@@ -75,6 +76,12 @@ class Car:
         else:
             step = (self.route[0][0] - self.here[0], self.route[0][1] - self.here[1])
             self.heading = (90 - math.degrees(math.atan2(step[1], step[0]) + TURNED)) % 360
+
+    def pull_over(self, seconds):
+        """Slows down as quickly as can be done without a harsh braking, and switches the engine off when it stands."""
+        self.speed = max(0.0, self.speed - 2.9 * seconds)
+        self.along = min(BLOCK, self.along + self.speed * seconds)
+        self.stands = self.speed == 0
 
     def telemetry(self, vehicle, at):
         x, y = self.here

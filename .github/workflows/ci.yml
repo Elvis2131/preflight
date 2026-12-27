@@ -118,6 +118,13 @@ jobs:
             exit 1
           fi
 
+      # The code of the fleet tracking sample. Its tests put stand-ins in the place of AWS, so they need nothing but the
+      # Python of the runner.
+      - name: fleet tracking sample
+        run: |
+          python3 -m unittest discover -s samples/fleet-tracking/tests
+          shellcheck samples/fleet-tracking/fleet
+
       # Runs the full suite, not a filtered subset — I1/I2/I4's own enforcement
       # tests (core/boundary_test.go, core/provenance_test.go, core/assessment_test.go)
       # are ordinary Go tests with no special build tag, so `go test ./...` already

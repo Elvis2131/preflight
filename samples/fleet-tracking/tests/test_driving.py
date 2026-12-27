@@ -109,6 +109,21 @@ class MadeUpCity(unittest.TestCase):
             found = self.drive(seed)
             self.assertEqual(set(found), {"Trip started", "Trip ended"}, seed)
 
+    def test_pulling_over_is_calm_and_takes_ten_seconds_at_most(self):
+        for seed in range(30):
+            car, driving, found = Car(random.Random(seed)), Driving(200), []
+            for second in range(100 + seed * 7):
+                car.too_fast = seed % 2
+                car.drive(1)
+                driving.position(car.telemetry("V-001", 1000 + second * 1000))
+            waited = 0
+            while car.ignition:
+                car.pull_over(1)
+                waited += 1
+                found += [event["type"] for _, events in driving.position(car.telemetry("V-001", 1000 + (second + waited) * 1000)) for event in events]
+            self.assertLessEqual(waited, 10)
+            self.assertIn(found, ([], ["Trip ended"]), seed)
+
     def test_what_they_do_on_purpose_is_found(self):
         def act(car, second):
             if second in (200, 600) and car.speed > 11:

@@ -57,7 +57,8 @@ if [ "$what" = stop ]; then
     echo "No vehicles are driving."
     exit 0
   fi
-  docker stop -t 15 "$name" >/dev/null
+  echo "The vehicles pull over. That takes ten seconds at the most."
+  docker stop -t 20 "$name" >/dev/null
   docker rm "$name" >/dev/null
   echo "The vehicles are parked."
   exit 0

@@ -5,6 +5,7 @@ message that nobody can read.
 """
 import argparse
 import random
+import time
 
 import fleet
 import floci
@@ -62,12 +63,15 @@ class Vehicle:
             self.unit.send("telemetry", '{"kind": "telemetry", "vehicle": ')  # cut off on the way
         fleet.log("something happens", vehicle=self.name, what=what)
 
-    def park(self):
+    def pull_over(self):
+        """One second of it. Says whether the vehicle stands."""
         if self.no_signal:
+            self.no_signal = 0
             self.unit.connect()
-        self.car.speed, self.car.route = 0.0, []
-        self.report()
-        self.unit.close()
+        if self.car.ignition:
+            self.car.pull_over(1)
+            self.report()
+        return not self.car.ignition
 
 
 def main():
@@ -88,8 +92,10 @@ def main():
     while not stop.wait(1):
         for vehicle in vehicles:
             vehicle.tick()
+    while not all([vehicle.pull_over() for vehicle in vehicles]):  # ten seconds at the most
+        time.sleep(1)
     for vehicle in vehicles:
-        vehicle.park()
+        vehicle.unit.close()
     fleet.log("the vehicles are parked")
 
 

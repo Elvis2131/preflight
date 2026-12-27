@@ -44,6 +44,7 @@ class Trip:
             "vehicle": self.vehicle, "started_at": self.started_at, "ended_at": self.ended_at, "last_at": self.last["at"],
             "state": "ended" if self.ended_at else "under way", "distance_km": round(self.distance_km, 2),
             "max_speed_kmh": round(self.max_speed_kmh, 1), "harsh_brakings": self.harsh_brakings, "speedings": self.speedings,
+            "last_lat": self.last["lat"], "last_lon": self.last["lon"], "last_speed_kmh": self.last["speed_kmh"],
         }
 
 
@@ -53,6 +54,18 @@ class Driving:
         self.last_at = {}   # vehicle -> time of its last position
         self.trips = {}     # vehicle -> the trip it is on
         self.ignored = 0    # positions that came twice or too late
+
+    def resume(self, summary, happened):
+        """Goes on after a trip that was found earlier, from its summary and the number of events it had. For a trip whose
+        beginning can no longer be read: the rest of it alone would look like another trip."""
+        vehicle, last_at = summary["vehicle"], summary["last_at"]
+        self.last_at[vehicle] = last_at
+        if summary["state"] == "under way":
+            last = {"vehicle": vehicle, "at": last_at, "lat": summary["last_lat"], "lon": summary["last_lon"], "speed_kmh": summary["last_speed_kmh"]}
+            trip = self.trips[vehicle] = Trip({**last, "at": summary["started_at"]})
+            trip.last, trip.happened = last, happened
+            for name in ("distance_km", "max_speed_kmh", "harsh_brakings", "speedings"):
+                setattr(trip, name, summary[name])
 
     def position(self, message):
         """Takes one position. Returns the trips it changed, each with the events it caused: [(trip, [event, ...])]."""

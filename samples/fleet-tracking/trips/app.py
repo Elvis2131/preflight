@@ -11,6 +11,9 @@ Where it is in the stream is only in memory. After a restart it reads the stream
 there and finds the same trips with the same events. The table says how many events of a trip were told already ("told"), so
 none is told twice, and those that happened during the restart are still told. Only when it stops between telling and noting
 that down is one event told twice.
+
+A stream keeps its records for a day at first. When a trip began before the first record that is still there, the table is asked
+how far that trip was, and the reading goes on from there.
 """
 import json
 import os
@@ -37,6 +40,7 @@ class Trips:
         self.unsaved = {}  # trip id -> trip that changed since it was written
         self.written = {}  # trip id -> when it was last written, for the trips under way
         self.told = {}     # trip id -> how many of its events are on the bus, for the trips under way
+        self.earlier = None  # vehicle -> its trips that were in the table at the start
 
     def take(self, record):
         try:
@@ -45,11 +49,36 @@ class Trips:
             return  # the position writer keeps these
         if message["kind"] != "telemetry":
             return
+        if message["vehicle"] not in self.driving.last_at:
+            self.resume(message["vehicle"], message["at"])
         for trip, events in self.driving.position(message):
             self.unsaved[trip.id] = trip
             if events:
                 self.tell(trip, events)
                 self.save(trip)
+
+    def resume(self, vehicle, at):
+        """Called with the first position of a vehicle. Goes on with the trip that the table has for that moment, if there is one."""
+        if self.earlier is None:
+            self.earlier = {}
+            for item in self.patiently(self.trips_in_table):
+                self.earlier.setdefault(item["vehicle"], []).append(item)
+        for item in self.earlier.pop(vehicle, []):
+            if item["started_at"] < at and (at <= item["last_at"] or item["state"] == "under way"):
+                self.driving.resume(item, item["told"])
+                if item["state"] == "under way":
+                    self.told[item["id"]], self.written[item["id"]] = item["told"], time.monotonic()
+
+    def trips_in_table(self):
+        # The table has no key but id, so this reads all of it, once for each start.
+        items, more = [], {}
+        while True:
+            answer = self.dynamodb.scan(TableName=TABLE, FilterExpression="begins_with(id, :prefix)",
+                                        ExpressionAttributeValues={":prefix": {"S": "trip#"}}, **more)
+            items += [fleet.from_item(item) for item in answer["Items"]]
+            if not answer.get("LastEvaluatedKey"):
+                return items
+            more = {"ExclusiveStartKey": answer["LastEvaluatedKey"]}
 
     def tell(self, trip, events):
         if trip.id not in self.told:
