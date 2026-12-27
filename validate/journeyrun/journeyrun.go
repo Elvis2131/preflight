@@ -29,6 +29,7 @@ import (
 
 	"preflight/core"
 	"preflight/providers"
+	"preflight/validate/traffic"
 )
 
 // MeasuredLabel is the wording a UI shows next to every timing.
@@ -49,12 +50,21 @@ type Journey struct {
 	Path []string `json:"path"`
 }
 
-// Request is the real request sent to the journey's first app.
+// Request is what a test sends: an HTTP request to the journey's first app, or messages to the first part that takes them
+// (generate.TestEntry says which it is).
 type Request struct {
 	Method string `json:"method"`
 	Path   string `json:"path"`
 	Body   string `json:"body,omitempty"`
-	Port   int    `json:"port"`
+	// Port is where the app listens. 0 means the first port that its image EXPOSEs, or 8080.
+	Port int `json:"port"`
+	// Messages are sent one after the other, in place of the request. "{{now_ms}}" and "{{uuid}}" in one of them and in Body stand for
+	// the time in milliseconds and for a new ID.
+	Messages []string `json:"messages,omitempty"`
+	// Topic is where a message goes inside the part that takes it: the MQTT topic, the key of the object, or the detail-type of the
+	// event. Source is the source of an event.
+	Topic  string `json:"topic,omitempty"`
+	Source string `json:"source,omitempty"`
 }
 
 // Target is something whose effect can be observed in Floci.
@@ -104,6 +114,8 @@ type Hop struct {
 	Reason string `json:"reason"`
 	// MeasuredMs is how long it took on this machine, when it was timed.
 	MeasuredMs *int64 `json:"measuredMs,omitempty"`
+	// NotReached is true for a hop that the test did not get to, because a hop before it failed.
+	NotReached bool `json:"notReached,omitempty"`
 }
 
 // Entry is the real request itself: where it was sent and how that app answered. It is reported
@@ -118,13 +130,17 @@ type Entry struct {
 
 // Result is one journey's live run.
 type Result struct {
-	JourneyID   string          `json:"journeyId"`
-	Entry       *Entry          `json:"entry,omitempty"`
-	Hops        []Hop           `json:"hops"`
-	RequestSent bool            `json:"requestSent"`
-	TimingLabel string          `json:"timingLabel"`
-	StartedAt   time.Time       `json:"startedAt"`
-	Provenance  core.Provenance `json:"provenance"`
+	JourneyID   string `json:"journeyId"`
+	Entry       *Entry `json:"entry,omitempty"`
+	Hops        []Hop  `json:"hops"`
+	RequestSent bool   `json:"requestSent"`
+	// Outcome is how it ended, and Says the same in one sentence. Culprit is the part that is the cause when it was stopped.
+	Outcome     traffic.Outcome  `json:"outcome,omitempty"`
+	Says        string           `json:"says,omitempty"`
+	Culprit     *traffic.Problem `json:"culprit,omitempty"`
+	TimingLabel string           `json:"timingLabel"`
+	StartedAt   time.Time        `json:"startedAt"`
+	Provenance  core.Provenance  `json:"provenance"`
 }
 
 func split(group string) []string {

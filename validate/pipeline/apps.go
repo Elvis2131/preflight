@@ -25,6 +25,7 @@ import (
 	"preflight/validate/appbuild"
 	"preflight/validate/apprun"
 	"preflight/validate/locallab"
+	"preflight/validate/traffic"
 )
 
 // AppsStage builds and runs the apps linked in Doc against the environment just applied.
@@ -135,6 +136,10 @@ type LiveEnv struct {
 	// Functions maps the canvas node of linked code that runs as a function, and so has no container of its own, to the nodes that
 	// start it.
 	Functions map[string][]string
+	// Ports are the ports that the image of an app EXPOSEs, the lowest first, by the canvas node.
+	Ports map[string][]int
+	// Traffic is what is seen of this environment. It is never nil.
+	Traffic *traffic.Watch
 }
 
 func (a *AppsStage) live(env locallab.StageEnv, network, proxy string, containers map[string]string, functions map[string][]string) {
