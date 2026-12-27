@@ -359,10 +359,10 @@ to leave out the rest.
   gives every topic, because setting another policy takes that one away.
 - **An arrow from a queue to a queue is the redrive policy of the first one.** The number of tries is an input. The queue itself stands
   for that arrow. When a person takes the policy away or names another queue in it, the arrow goes, and the queue is read for what it
-  says now. When the policy no longer refers to a queue itself, but to a variable, a local or an ARN, the arrow goes too, and the
-  assessment names a connection that could not be checked. This holds for every bundle. It is not in the list of resources that were
-  not checked, because the queue itself is read. A drawing with two queues for the failed messages of one, or with queues that lead
-  back to each other, gets no redrive policy, and the export says why.
+  says now. When the policy no longer refers to a queue of the bundle itself, but to a variable, a local, an ARN or a queue that is
+  not there, the arrow goes too, and the assessment names a connection that could not be checked. This holds for every bundle. It is
+  not in the list of resources that were not checked, because the queue itself is read. A drawing with two queues for the failed
+  messages of one, or with queues that lead back to each other, gets no redrive policy, and the export says why.
 - **The events of AWS services reach only the default bus of the account**, and a bus in the code is another one. When the drawing has
   such a service send its events to it, the export says that a rule on the default bus has to pass them on. `generate/default_bus.go`
   lists these services, with the page of AWS for each. A service that can reach a bus by its name is not on that list.

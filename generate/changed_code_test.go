@@ -262,7 +262,9 @@ func TestChangedCode_MessagesThatFlowOnTheirOwn(t *testing.T) {
 		}), []string{"fails"}, "", unreadPolicy, ""},
 		"the queue for failed messages in a variable": {swap(t, regexp.MustCompile(failedArn), "deadLetterTargetArn = var.dlq"), []string{"fails"}, "", unreadPolicy, ""},
 		"the queue for failed messages by its ARN":    {swap(t, regexp.MustCompile(failedArn), `deadLetterTargetArn = "arn:aws:sqs:us-east-1:111122223333:failed"`), []string{"fails"}, "", unreadPolicy, ""},
-		"the whole policy in a variable":              {swap(t, redrive, "  redrive_policy = var.p\n"), []string{"fails"}, "", unreadPolicy, ""},
+		"a queue for failed messages that is not in the files": {swap(t, regexp.MustCompile(failedArn), "deadLetterTargetArn = aws_sqs_queue.elsewhere.arn"),
+			[]string{"fails"}, "aws_sqs_queue.jobs->aws_sqs_queue.elsewhere", unreadPolicy, ""},
+		"the whole policy in a variable": {swap(t, redrive, "  redrive_policy = var.p\n"), []string{"fails"}, "", unreadPolicy, ""},
 		"a rule nobody drew": {func(main string) string {
 			return main + "\nresource \"" + rule + "\" \"mine\" {\n  event_bus_name = aws_cloudwatch_event_bus.shop.name\n  event_pattern = jsonencode({ source = [\"orders\"] })\n}\n" +
 				"\nresource \"" + target + "\" \"mine\" {\n  event_bus_name = aws_cloudwatch_event_bus.shop.name\n  rule = aws_cloudwatch_event_rule.mine.name\n  arn = aws_sqs_queue.spare.arn\n}\n"

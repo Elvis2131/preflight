@@ -68,11 +68,13 @@ func (c connectionReader) read(r ParsedResource) []core.StatedConnection {
 const redriveArgument = "redrive_policy"
 
 // failedMessages is the connection from a queue to the one for its failed messages, when nobody can read which that is. A policy that
-// refers to a queue is an arrow (buildEdges). Any other one must not look the same as no policy.
+// refers to a queue of the bundle is an arrow (buildEdges). Any other one must not look the same as no policy.
 func (c connectionReader) failedMessages(r ParsedResource) (core.StatedConnection, bool) {
 	queue, isPart := c.nodes[r.Key()]
 	info, declared := r.AttrInfo[redriveArgument]
-	refers := slices.ContainsFunc(r.AttributeReferences[redriveArgument], func(ref ResourceRef) bool { return ref.ResourceType == r.Type })
+	refers := slices.ContainsFunc(r.AttributeReferences[redriveArgument], func(ref ResourceRef) bool {
+		return c.byKey[ref.Key()].Type == r.Type
+	})
 	if !isPart || !declared || refers || info.Shape == ShapeLiteral && movesNothing(r.Attributes[redriveArgument]) {
 		return core.StatedConnection{}, false
 	}
