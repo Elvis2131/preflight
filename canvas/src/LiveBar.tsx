@@ -86,6 +86,7 @@ export function LiveBar({ live, traffic: t, building, folded, onFold, nameOf, on
       <div className="live-bar-words">
         <p role="status" data-testid="live-says" title={bar.says}>{none && bar.is === "idle" ? "Running on this computer. No traffic path is described yet." : bar.says}</p>
         {bar.problems.length > 1 && problem && <p className="live-bar-more" data-testid="live-problem-says" title={problem.says}>{problem.says}</p>}
+        {testable && offer.note && !building && !running && bar.is !== "passed" && <p className="live-bar-more" data-testid="live-offer-note" title={offer.note}>{offer.note}</p>}
         {bar.steps && bar.steps.length > 0 && <Steps steps={bar.steps} nameOf={nameOf} />}
       </div>
       <div className="button-row">

@@ -57,6 +57,12 @@ describe("the bar on the drawing", () => {
     expect(page).toContain("Nothing on it runs here.");
     expect(buttons(page)).toEqual(["Send test traffic (off)"]);
   });
+  it("says what has to be done before a path can work, until it worked", () => {
+    const offers = [offer("a", { note: "Test the path before it first." })];
+    expect(bar({}, { offers })).toContain("Test the path before it first.");
+    expect(bar({ test: test("stopped", { culprit }) }, { offers })).toContain("Test the path before it first.");
+    expect(bar({ test: test("passed") }, { offers })).not.toContain("Test the path before it first.");
+  });
   it("asks for a path when none is described, and tries again when the server did not answer", () => {
     expect(buttons(bar({}, { offers: [] }))).toEqual(["Add a traffic path"]);
     expect(buttons(bar({}, { offers: [], loaded: false, error: "The server did not answer." }))).toEqual(["Try again"]);

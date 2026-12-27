@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TestOffer } from "./liveTraffic";
-import { changed, jsonSlip, offerFor, portOf, requestsAmong, sendHint, sendOf } from "./testSend";
+import { changed, openPlaces, jsonSlip, offerFor, portOf, requestsAmong, sendHint, sendOf } from "./testSend";
 
 const offer = (id: string, kind: TestOffer["kind"], over: Partial<TestOffer> = {}): TestOffer => ({ id, name: id, path: [], kind, from: "sample", send: { method: "GET", path: `/${id}`, port: 0, ...(kind === "message" && { messages: ["{}"] }) }, ...over });
 const offers = [offer("no", "none"), offer("orders", "request"), offer("map", "request"), offer("position", "message")];
@@ -33,5 +33,10 @@ describe("what a test sends", () => {
   it("points out what is not JSON, and lets it be sent", () => {
     expect([jsonSlip(""), jsonSlip('{"lat": 1}')]).toEqual(["", ""]);
     expect(jsonSlip("{lat: 1}")).toMatch(/^This cannot be read as JSON: .*It can still be sent as it is\.$/);
+  });
+  it("knows the places that are filled in when it is sent", () => {
+    expect(jsonSlip('{"at": {{now_ms}}, "id": "{{uuid}}"}')).toBe("");
+    expect(openPlaces(['{"at": {{now_ms}}}', undefined])).toBe("{{now_ms}} becomes the time in milliseconds.");
+    expect(openPlaces(["{}"])).toBe("");
   });
 });

@@ -1,6 +1,6 @@
 import type { TestOffer, TestSend } from "./liveTraffic";
 import { METHODS } from "./journeyLive";
-import { jsonSlip, portOf, sendHint } from "./testSend";
+import { jsonSlip, openPlaces, portOf, sendHint } from "./testSend";
 
 // What a test sends, filled in by the server: a request, or one or more messages. Where it goes in is said above the fields.
 export function SendFields({ offer, send, nameOf, edited, onChange }: {
@@ -11,8 +11,10 @@ export function SendFields({ offer, send, nameOf, edited, onChange }: {
   onChange: (change: Partial<TestSend>) => void;
 }) {
   const kind = offer?.kind ?? "request", into = offer?.node_name || offer?.node_id && nameOf(offer.node_id), hint = sendHint(send, kind);
+  const places = openPlaces([send.body, send.topic, ...(send.messages ?? [])]);
   return <div className="send-fields">
     {into && <p data-testid="live-send-into">Goes into {into}.</p>}
+    {offer?.note && <p data-testid="live-send-note">{offer.note}</p>}
     {offer?.from === "default" && !edited && <p className="send-guess" data-testid="live-send-guess">This is only a guess. Look at it before you send it.</p>}
     {kind === "message" ? <Messages offer={offer!} send={send} onChange={onChange} /> : <>
       <span className="send-row">
@@ -22,6 +24,7 @@ export function SendFields({ offer, send, nameOf, edited, onChange }: {
       </span>
       <Text label="Body" testID="live-request-body" value={send.body ?? ""} rows={3} onChange={(body) => onChange({ body: body || undefined })} />
     </>}
+    {places && <p className="send-places" data-testid="live-send-places">When it is sent, {places}</p>}
     {hint && <p className="send-hint" data-testid="live-request-hint">{hint}</p>}
   </div>;
 }

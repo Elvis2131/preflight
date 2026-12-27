@@ -32,8 +32,14 @@ export function sendHint(s: TestSend, kind: TestOffer["kind"]): string {
   return s.port > 65535 ? "A port is at most 65535." : "";
 }
 
+// What the server puts in the place of these when it sends the text (validate/journeyrun, Request).
+export const openPlaces = (texts: (string | undefined)[]): string => {
+  const has = (place: string) => texts.some((t) => t?.includes(place));
+  return [has("{{now_ms}}") && "{{now_ms}} becomes the time in milliseconds.", has("{{uuid}}") && "{{uuid}} becomes a new ID."].filter(Boolean).join(" ");
+};
+
 // Text that is not JSON can be sent as it is. This only points it out.
 export function jsonSlip(text: string | undefined): string {
   if (!text?.trim()) return "";
-  try { JSON.parse(text); return ""; } catch (e) { return `This cannot be read as JSON: ${(e as Error).message.replace(/\.$/, "")}. It can still be sent as it is.`; }
+  try { JSON.parse(text.replaceAll("{{now_ms}}", "1").replaceAll("{{uuid}}", "id")); return ""; } catch (e) { return `This cannot be read as JSON: ${(e as Error).message.replace(/\.$/, "")}. It can still be sent as it is.`; }
 }
