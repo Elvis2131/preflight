@@ -349,19 +349,32 @@ func patienceOverrides(files map[string][]byte) []byte {
 	return append([]byte("# Written by Preflight's local lab. Local-only: how long to wait for the local AWS.\n"), b.Bytes()...)
 }
 
-const triggerOverrideFileName = "zz_preflight_locallab_trigger_override.tf"
+const (
+	triggerOverrideFileName = "zz_preflight_locallab_trigger_override.tf"
+	triggerType             = "aws_lambda_event_source_mapping"
+)
 
 // triggerOverrides switches off what starts a function in the local copy. The function there is a stand-in that answers and does
 // nothing (stubZip), so it would take each message off the queue before the person's own app could read it. One that reads a stream
 // takes nothing away, and is off too, so that all of them are the same. The triggers of a function that runs linked code are switched on
 // when it is ready (validate/pipeline/functions.go).
+//
+// A trigger of a stream also gets the size of a batch that it has on AWS: "Amazon Kinesis – Default 100." and "Amazon Simple Queue
+// Service – Default 10." (AWS Lambda API Reference, API_CreateEventSourceMapping.html, fetched 2026-12-27) Floci 2.2.0 takes 10 for both
+// (LambdaService) and asks a shard for one batch a second (KinesisEventSourcePoller), so a function would never catch up with a busy stream.
 func triggerOverrides(files map[string][]byte) []byte {
 	parts, _ := partsOf(files)
 	var b bytes.Buffer
 	for _, addr := range slices.Sorted(maps.Keys(parts)) {
-		if typ, name, _ := strings.Cut(addr, "."); typ == "aws_lambda_event_source_mapping" {
-			fmt.Fprintf(&b, "resource %q %q {\n  enabled = false\n}\n\n", typ, name)
+		typ, name, _ := strings.Cut(addr, ".")
+		if typ != triggerType {
+			continue
 		}
+		size := ""
+		if slices.ContainsFunc(parts[addr].needs, func(need string) bool { return strings.HasPrefix(need, "aws_kinesis_stream.") }) {
+			size = "  batch_size = 100\n"
+		}
+		fmt.Fprintf(&b, "resource %q %q {\n  enabled = false\n%s}\n\n", typ, name, size)
 	}
 	if b.Len() == 0 {
 		return nil
@@ -433,7 +446,7 @@ func eventsFlow(files map[string][]byte, filled []FilledInput, linked map[string
 // triggersOff says that queues and streams start nothing in the local copy, or "" when the bundle has no trigger. A person who
 // puts a message in one there would otherwise wait for a function that never runs.
 func triggersOff(files map[string][]byte, linked map[string]string) string {
-	functions := functionsBehind(files, "aws_lambda_event_source_mapping", linked)
+	functions := functionsBehind(files, triggerType, linked)
 	if len(functions) == 0 {
 		return ""
 	}

@@ -52,7 +52,7 @@ func functionOverrides(images, addresses map[string]string) ([]byte, []FilledInp
 // Triggers says for each function of the bundle which queues and streams start it, by canvas node and in a stable order.
 func Triggers(b generate.Bundle) map[string][]string {
 	parts, _ := partsOf(b.Files)
-	return triggers(parts, "aws_lambda_event_source_mapping")
+	return triggers(parts, triggerType)
 }
 
 // EventRules says for each function of the bundle which event buses pass their events on to it, by canvas node and in a stable order.

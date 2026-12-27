@@ -404,7 +404,8 @@ from the image of the code, when it has access to Docker.
 3. A server of the person's own is asked in each build, for each image: a function that is made for it, with a command that names a
    handler that does not exist, is called once and removed. An answer that is not known is no yes.
 4. Where it runs, the function gets the image by its ID (Floci keeps the first image it found under a tag) and the variables of an app,
-   without those of AWS, which Floci sets. Its queues and streams are switched on last, when every app is there.
+   without those of AWS, which Floci sets. Its queues and streams are switched on last, when every app is there. A stream hands over up to
+   100 records at once, as on AWS. Without that number Floci takes 10, and one batch a second.
 5. Where it does not run, nothing changes: the code runs in a container, its trigger stays off, and one sentence says why.
 6. One function that cannot be set up fails the build on its box. What was switched on is switched off again.
 

@@ -431,6 +431,11 @@ func TestTriggerOverrides_TheStandInTakesNoMessages(t *testing.T) {
 	if got := triggerOverrides(map[string][]byte{"main.tf": []byte("resource \"aws_sqs_queue\" \"q\" {}\n")}); got != nil {
 		t.Errorf("a design without a trigger gets %s", got)
 	}
+	// One that reads a stream gets as many records at once as on AWS, where a queue has another number.
+	got = string(triggerOverrides(map[string][]byte{"main.tf": []byte("resource \"aws_lambda_event_source_mapping\" \"q_fn\" {\n  event_source_arn = aws_sqs_queue.q.arn\n}\nresource \"aws_lambda_event_source_mapping\" \"s_fn\" {\n  event_source_arn = aws_kinesis_stream.s.arn\n}\n")}))
+	if want := "\"s_fn\" {\n  enabled = false\n  batch_size = 100\n}"; !strings.Contains(got, want) || strings.Count(got, "batch_size") != 1 {
+		t.Errorf("got\n%s\nwant %s and nothing about the queue", got, want)
+	}
 
 	// And the person is told, by the names of the drawing.
 	files := map[string][]byte{"main.tf": []byte("# preflight:node q\nresource \"aws_sqs_queue\" \"q\" {}\nresource \"aws_lambda_event_source_mapping\" \"q_fn\" {\n  event_source_arn = aws_sqs_queue.q.arn\n  function_name = aws_lambda_function.fn.arn\n}\n# preflight:node fn\nresource \"aws_lambda_function\" \"fn\" {}\n"),
