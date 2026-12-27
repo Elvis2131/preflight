@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TestOffer } from "./liveTraffic";
-import { changed, openPlaces, jsonSlip, offerFor, portOf, requestsAmong, sendHint, sendOf } from "./testSend";
+import { changed, openPlaces, jsonSlip, offerFor, portOf, requestsAmong, sendHint, sendOf, stillFit } from "./testSend";
 
 const offer = (id: string, kind: TestOffer["kind"], over: Partial<TestOffer> = {}): TestOffer => ({ id, name: id, path: [], kind, from: "sample", send: { method: "GET", path: `/${id}`, port: 0, ...(kind === "message" && { messages: ["{}"] }) }, ...over });
 const offers = [offer("no", "none"), offer("orders", "request"), offer("map", "request"), offer("position", "message")];
@@ -18,6 +18,16 @@ describe("what a test sends", () => {
     const ids = requestsAmong(["orders", "map", "position", "no"], offers), drafts = changed(ids, { method: "POST" }, offers, {});
     expect(ids).toEqual(["orders", "map"]);
     expect(["orders", "map", "position"].map((id) => { const s = sendOf(id, offers, drafts); return `${s.method} ${s.path}`; })).toEqual(["POST /orders", "POST /map", "GET /position"]);
+  });
+  it("forgets what was written for a path that takes something else by now, and keeps the rest", () => {
+    const drafts = changed(["position"], { messages: ["[1]"] }, offers, changed(["orders", "map"], { body: "{}" }, offers, {}));
+    const now = [offer("orders", "request"), offer("map", "none"), offer("position", "request")];
+    expect(Object.keys(stillFit(drafts, offers, now))).toEqual(["orders"]);
+    expect(Object.keys(stillFit(drafts, offers, offers)).sort()).toEqual(["map", "orders", "position"]);
+    expect(sendOf("position", now, stillFit(drafts, offers, now))).toBe(now[2].send);
+    expect(stillFit(drafts, offers, [offer("position", "message", { topic_label: "MQTT topic" })])).not.toHaveProperty("position");
+    // Before the first offers came, the fields were those of a request.
+    expect(Object.keys(stillFit({ orders: offers[1].send, position: offers[1].send }, [], offers))).toEqual(["orders"]);
   });
   it("finds the port by itself when the field is empty", () => {
     expect([portOf(""), portOf("8080"), portOf("80a")]).toEqual([0, 8080, 80]);

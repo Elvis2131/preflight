@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { barOf, type BarIs } from "./liveFeed";
 import type { LiveTraffic } from "./liveStore";
 import type { TrafficProblem, TrafficStep } from "./liveTraffic";
@@ -10,7 +10,8 @@ import { useLiveView } from "./useLiveTraffic";
 import type { TestTraffic } from "./useTestTraffic";
 import "./liveBar.css";
 
-const SHAPES: Partial<Record<BarIs, StatusShape>> = { passed: "ok", stopped: "bad", problem: "bad", error: "bad", unclear: "neutral", none: "neutral" };
+const SHAPES: Partial<Record<BarIs, StatusShape>> = { passed: "ok", stopped: "bad", problem: "bad", error: "bad", unclear: "neutral", none: "neutral", away: "neutral" };
+const ENOUGH_ROOM = 200; // px above the bar for what opens over it
 
 interface Props {
   live: LiveTraffic;
@@ -33,36 +34,60 @@ export function LiveBar({ live, traffic: t, building, folded, onFold, nameOf, on
   const [at, setAt] = useState(0);
   const root = useRef<HTMLElement>(null), opener = useRef<HTMLButtonElement | null>(null);
   const problem = bar.problems[at % (bar.problems.length || 1)] as TrafficProblem | undefined;
-  const running = bar.is === "running", panel = open === "log" && !problem?.log?.length || running || building ? null : open;
+  const running = bar.is === "running", editing = open === "edit";
+  // What was open and has nothing to show any more is closed: opened again by itself, it would take the focus from where somebody is by then.
+  if (editing ? !offer : open === "log" && !problem?.log?.length) setOpen(null);
 
   const started = useRef(onStart);
   useEffect(() => { started.current = onStart; });
   const runs = view.test?.outcome === "running" ? view.test.id : undefined;
   useEffect(() => { if (runs) started.current([...new Set(live.now().test?.steps.flatMap((s) => [s.from, s.to]))]); }, [runs, live]);
 
-  // The line that says what was done stands above the bar.
+  // The line that says what was done stands above the bar. So does what opens over the bar, but in a low window it lies on the bar.
   useEffect(() => {
     const bar = root.current!, stage = bar.closest<HTMLElement>(".canvas-stage");
-    const observer = new ResizeObserver(() => stage?.style.setProperty("--live-bar", `${bar.offsetHeight + 8}px`));
+    if (!stage) return;
+    const measure = () => {
+      const b = bar.getBoundingClientRect(), s = stage.getBoundingClientRect(), above = b.top - s.top - 16, low = above < ENOUGH_ROOM;
+      const now = { "--live-bar": b.height + 8, "--live-room": low ? s.height - 16 : above, "--live-from": low ? b.bottom - s.bottom + 8 : b.height + 8 };
+      for (const [name, px] of Object.entries(now)) stage.style.setProperty(name, `${px}px`);
+    };
+    const observer = new ResizeObserver(measure);
     observer.observe(bar);
-    return () => { observer.disconnect(); stage?.style.removeProperty("--live-bar"); };
+    observer.observe(stage);
+    return () => { observer.disconnect(); for (const name of ["--live-bar", "--live-room", "--live-from"]) stage.style.removeProperty(name); };
   }, [folded]);
 
-  const toggle = (what: "edit" | "log") => (e: React.MouseEvent<HTMLButtonElement>) => { opener.current = e.currentTarget; setOpen(open === what ? null : what); };
+  // What has the focus can be gone after a change. Then the focus stays here: on the button that took the place of the one that folded or
+  // unfolded the bar, and else on the bar.
+  const focused = useRef(false), wasFolded = useRef(folded);
+  const focus = { tabIndex: -1, onFocus: () => { focused.current = true; }, onBlur: () => { focused.current = false; } };
+  useLayoutEffect(() => {
+    const turned = wasFolded.current !== folded;
+    wasFolded.current = folded;
+    if (!focused.current || document.activeElement !== document.body) return;
+    (turned && root.current!.querySelector<HTMLElement>("[data-fold]") || root.current!).focus({ preventScroll: true });
+  });
+
+  const toggle = (what: "edit" | "log") => (e: React.MouseEvent<HTMLButtonElement>) => {
+    opener.current = e.currentTarget;
+    if (what === "edit" && offer) t.choose(offer.id); // a test of another path that begins elsewhere does not change what is written here
+    setOpen(open === what ? null : what);
+  };
   const close = () => { setOpen(null); opener.current?.focus({ preventScroll: true }); };
   // Also when what had the focus is gone, as the button of a message that was removed.
   useEffect(() => {
-    if (!panel) return;
-    const outside = (e: PointerEvent) => { if (!root.current?.contains(e.target as Node)) setOpen(null); };
+    if (!open) return;
+    const outside = (e: PointerEvent) => { if (!root.current?.contains(e.target as Node)) { focused.current = false; setOpen(null); } };
     const escape = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
     document.addEventListener("pointerdown", outside);
     document.addEventListener("keydown", escape);
     return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", escape); };
-  }, [panel]);
+  }, [open]);
 
   const icon = SHAPES[bar.is], mark = icon ? <span className="live-bar-mark"><StatusIcon shape={icon} /></span> : <span className="live-bar-mark live-bar-light" aria-hidden />;
-  if (folded) return <section ref={root} className="live-bar" data-folded data-is={bar.is} data-testid="live-bar" aria-label="Live traffic">
-    <button data-testid="live-bar-unfold" aria-expanded={false} aria-label={`Show live traffic. ${bar.says}`} title={bar.says} onClick={() => onFold(false)}>{mark}Live traffic</button>
+  if (folded) return <section ref={root} className="live-bar" data-folded data-is={bar.is} data-testid="live-bar" aria-label="Live traffic" {...focus}>
+    <button data-fold data-testid="live-bar-unfold" aria-expanded={false} aria-label={`Show live traffic. ${bar.says}`} title={bar.says} onClick={() => onFold(false)}>{mark}Live traffic</button>
   </section>;
 
   const send = offer && sendOf(offer.id, t.offers, t.drafts), hint = send ? sendHint(send, offer.kind) : "";
@@ -71,35 +96,38 @@ export function LiveBar({ live, traffic: t, building, folded, onFold, nameOf, on
   const paths = t.offers.length > 1 && <select aria-label="Traffic path" data-testid="live-path" value={offer?.id ?? ""} disabled={running} onChange={(e) => t.choose(e.target.value)}>
     {t.offers.map((o) => <option key={o.id} value={o.id}>{o.name || o.id}{o.kind === "none" ? " (not here)" : ""}</option>)}
   </select>;
-  const showsPaths = !cause && !building && !none;
+  // While a message is written nothing is taken away beside it. It is only not sent before the build or the other test is over.
+  const showsPaths = !cause && (!building || editing) && !none;
+  const waits = running || t.busy || !!building, fresh = bar.is === "idle" || bar.is === "live" || !!building && !view.test;
 
-  return <section ref={root} className="live-bar" data-is={bar.is} data-testid="live-bar" aria-label="Live traffic">
-    {panel === "edit" && offer && send && <Popover title="Edit message" onClose={close}>
+  return <section ref={root} className="live-bar" data-is={bar.is} data-testid="live-bar" aria-label="Live traffic" {...focus}>
+    {editing && offer && send && <Popover title="Edit message" onClose={close}>
       {!showsPaths && paths && <label className="live-popover-path">Traffic path{paths}</label>}
       {testable ? <SendFields offer={offer} send={send} edited={offer.id in t.drafts} nameOf={nameOf} onChange={(change) => t.edit([offer.id], change)} /> : <p>{offer.why_not}</p>}
     </Popover>}
-    {panel === "log" && problem && <LogBox problem={problem} name={nameOf(problem.nodeId)} onClose={close} />}
+    {open === "log" && problem && <LogBox problem={problem} name={nameOf(problem.nodeId)} onClose={close} />}
     <div className="live-bar-row">
       {mark}
       <div className="live-bar-words">
-        <p role="status" data-testid="live-says" title={bar.says}>{none && bar.is === "idle" ? "Running on this computer. No traffic path is described yet." : bar.says}</p>
+        <p role="status" aria-live={bar.is === "live" ? "off" : undefined} data-testid="live-says" title={bar.says}>{none && bar.is === "idle" ? "Running on this computer. No traffic path is described yet." : bar.says}</p>
         {bar.problems.length > 1 && problem && <p className="live-bar-more" data-testid="live-problem-says" title={problem.says}>{problem.says}</p>}
-        {testable && offer.note && !building && !running && bar.is !== "passed" && <p className="live-bar-more" data-testid="live-offer-note" title={offer.note}>{offer.note}</p>}
+        {testable && offer.note && (editing || !building && !running) && bar.is !== "passed" && <p className="live-bar-more" data-testid="live-offer-note" title={offer.note}>{offer.note}</p>}
         {bar.steps && bar.steps.length > 0 && <Steps steps={bar.steps} nameOf={nameOf} />}
       </div>
       <div className="button-row">
         {bar.problems.length > 1 && <span className="live-bar-pager">{at % bar.problems.length + 1} of {bar.problems.length}
           <button className="icon-action quiet-action" aria-label="Next problem" onClick={() => setAt(at + 1)}>›</button></span>}
         {problem && <button className="primary-action" data-testid="live-show" aria-label={`Show ${nameOf(problem.nodeId)}`} onClick={() => onShow(problem.nodeId)}>Show</button>}
-        {!!problem?.log?.length && <button data-testid="live-log" aria-expanded={panel === "log"} onClick={toggle("log")}>Its log</button>}
+        {!!problem?.log?.length && <button data-testid="live-log" aria-expanded={open === "log"} onClick={toggle("log")}>Its log</button>}
         {showsPaths && paths}
         {none ? <button className="primary-action" onClick={onDescribe}>Add a traffic path</button>
           : bar.is === "error" && !t.loaded ? <button data-testid="live-try-again" onClick={t.look}>Try again</button>
-          : !building && <button className={bar.is === "idle" || bar.is === "live" || running ? "primary-action" : undefined} data-testid="live-send" aria-busy={running || undefined} disabled={running || t.busy || !testable || hint !== ""} title={hint || undefined}
-            onClick={() => { setOpen(null); setAt(0); void t.send([offer!.id]); }}>{running ? "Sending…" : bar.is === "idle" || bar.is === "live" || bar.is === "none" ? "Send test traffic" : "Send again"}</button>}
-        {testable && !running && !building && <button className="quiet-action" data-testid="live-edit" aria-expanded={panel === "edit"} onClick={toggle("edit")}>Edit message</button>}
+          : (!building || editing) && <button className={fresh || running ? "primary-action" : undefined} data-testid="live-send" aria-busy={running || undefined} title={hint || undefined}
+            aria-disabled={waits || undefined} disabled={!waits && (!testable || hint !== "" || bar.is === "away")} // a button that is disabled loses the focus
+            onClick={() => { if (waits) return; setOpen(null); setAt(0); void t.send([offer!.id]); }}>{running ? "Sending…" : fresh || bar.is === "none" || bar.is === "away" ? "Send test traffic" : "Send again"}</button>}
+        {testable && (editing || !running && !building) && <button className="quiet-action" data-testid="live-edit" aria-expanded={editing} onClick={toggle("edit")}>Edit message</button>}
       </div>
-      <button className="icon-action quiet-action live-bar-fold" data-testid="live-bar-fold" aria-label="Fold live traffic" title="Fold" onClick={() => { setOpen(null); onFold(true); }}><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M4 6.5l4 4 4-4" /></svg></button>
+      <button className="icon-action quiet-action live-bar-fold" data-fold data-testid="live-bar-fold" aria-label="Fold live traffic" title="Fold" onClick={() => { setOpen(null); onFold(true); }}><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M4 6.5l4 4 4-4" /></svg></button>
     </div>
   </section>;
 }

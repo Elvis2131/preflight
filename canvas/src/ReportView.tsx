@@ -195,7 +195,7 @@ export function ReportSummary({ report, onRepriced, nameOf, journeyName, earlier
           {report.local_run.journeys.map((j) => (
             <div key={j.record_id} data-testid="report-local-journey">
               <strong>Traffic path {j.name || journeyName(j.journey_id)}</strong>{j.mismatches > 0 ? ` · ${j.mismatches} disagreement(s)` : ""}
-              {j.hops.map((hop, i) => <div key={i} data-verdict={hop.verdict}>{nameOf(hop.from)} → {nameOf(hop.to)}: design {hop.static_answer}; running app {hop.live_status}{hop.live_measured_ms !== undefined ? ` (${hop.live_measured_ms} ms, measured on your machine)` : ""} — {hop.verdict}</div>)}
+              {j.hops.map((hop, i) => <div key={i} data-verdict={hop.verdict}>{nameOf(hop.from)} → {nameOf(hop.to)}: design {hop.static_answer}; running app {hop.live_status}{hop.live_measured_ms !== undefined ? ` (${hop.live_measured_ms} ms, measured on your machine)` : ""} — {hop.verdict}{hop.live_reason && <div className="report-note">{hop.live_reason}</div>}</div>)}
             </div>
           ))}
           <div data-testid="report-local-hypotheses">

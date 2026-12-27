@@ -6,13 +6,13 @@ import { trafficHopKey } from "./trafficPlayback";
 
 export interface LiveState {
   seq: number;
-  ready: boolean;
+  ready?: boolean; // an environment answers. Not known before the first frame
   arrows: ReadonlyMap<string, TrafficArrow>; // by trafficHopKey
   parts: ReadonlyMap<string, TrafficPart>;
   unseen: ReadonlyMap<string, string>; // the parts whose calls cannot be seen here, with the reason
   test?: TrafficTest;
 }
-export const NOTHING: LiveState = { seq: 0, ready: false, arrows: new Map(), parts: new Map(), unseen: new Map() };
+export const NOTHING: LiveState = { seq: 0, arrows: new Map(), parts: new Map(), unseen: new Map() };
 
 const merged = <T>(was: ReadonlyMap<string, T>, news: T[] | undefined, keyOf: (t: T) => string) =>
   news?.length ? new Map([...was, ...news.map((t) => [keyOf(t), t] as const)]) : was;
@@ -92,10 +92,17 @@ export const problemWords = (p: TrafficProblem) => `Failed: ${p.detail || p.says
 
 // ---- the bar -------------------------------------------------------------------------------------------------------
 
-export type BarIs = "building" | "error" | "idle" | "none" | "running" | "passed" | "stopped" | "unclear" | "live" | "problem";
+export type BarIs = "building" | "error" | "idle" | "none" | "running" | "passed" | "stopped" | "unclear" | "live" | "problem" | "away";
 export interface Bar { is: BarIs; says: string; steps?: TrafficStep[]; problems: TrafficProblem[] }
 
 const newestFirst = (a: TrafficProblem, b: TrafficProblem) => Date.parse(b.at) - Date.parse(a.at) || (a.nodeId < b.nodeId ? -1 : 1);
+
+// isNews reports whether something is known by now that counts more than that a test could not be sent: how another one ended, or
+// a problem that was not there then. A service that goes on failing as before is no news.
+export function isNews(then: LiveState, { state, test }: { state: LiveState; test?: TrafficTest }): boolean {
+  return !!test && (state.test?.id !== then.test?.id || state.test?.outcome !== then.test?.outcome)
+    || [...state.parts.values()].some((p) => p.problem && p.problem.says !== then.parts.get(p.nodeId)?.problem?.says);
+}
 
 // building: what the timeline says while there is a build. error: a test could not be sent. offer: the path that is chosen.
 export function barOf({ state, test, sending, building, error, offer }: { state: LiveState; test?: TrafficTest; sending?: boolean; building?: string; error?: string | null; offer?: TestOffer }): Bar {
@@ -108,6 +115,7 @@ export function barOf({ state, test, sending, building, error, offer }: { state:
   const problems = [...state.parts.values()].flatMap((p) => p.problem && Date.parse(p.problem.at) >= since ? [p.problem] : []).sort(newestFirst);
   if (problems.length > 0) return { is: "problem", says: problems.length > 1 ? `${problems.length} services have a problem` : problems[0].says, problems };
   if (test) return { is: test.outcome, says: test.says, steps: test.steps, problems: [] };
+  if (state.ready === false) return { is: "away", says: "The local environment does not answer. Its traffic shows here again when it does.", problems: [] };
   const calls = [...state.arrows.values()].reduce((sum, a) => sum + a.calls, 0);
   if (calls > 0) return { is: "live", says: `Live: ${calls.toLocaleString("en")} ${calls === 1 ? "call" : "calls"}`, problems: [] };
   if (offer?.kind === "none") return { is: "none", says: offer.why_not || "This path cannot be tested on this computer.", problems: [] };

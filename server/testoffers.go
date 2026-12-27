@@ -157,6 +157,16 @@ func sampleTest(samples []SampleApp, doc core.CanvasDocument, parts []string, jo
 	return SampleTest{}, false
 }
 
+// pathParts are the parts of a path, also those that stand beside each other.
+func pathParts(path []string) (parts []string) {
+	for _, group := range path {
+		for member := range strings.SplitSeq(group, core.JourneyParallelSeparator) {
+			parts = append(parts, strings.TrimSpace(member))
+		}
+	}
+	return parts
+}
+
 // TestOffersFor says for each journey that a version declares, in their order, what a test of it would send and where that goes in.
 // samplesDir is the folder with the code that comes with Preflight.
 func (s *Store) TestOffersFor(sessionID string, version int, samplesDir string) (TestOffers, error) {
@@ -174,9 +184,10 @@ func (s *Store) TestOffersFor(sessionID string, version int, samplesDir string) 
 	doc, bundle, built := s.localDesign(sessionID)
 	last := s.lastSent(sessionID)
 	samples, _ := ReadSamples(samplesDir) // what is wrong with one is in the log since GET /samples
-	names := map[string]string{}
+	names, takesCode := map[string]string{}, map[string]bool{}
 	for _, n := range doc.Nodes {
 		names[n.ID] = n.Label
+		takesCode[n.ID] = n.Type == core.NodeTypeCompute || n.Type == core.NodeTypeContainerWorkload
 	}
 	for _, j := range stored.Workload.Journeys {
 		o := TestOffer{ID: j.ID, Name: j.Name, Path: j.Path, Kind: entryNone, Send: defaultSend("", ""), From: "default"}
@@ -193,7 +204,10 @@ func (s *Store) TestOffersFor(sessionID string, version int, samplesDir string) 
 		}
 		node, kind, ok := generate.TestEntry(j.Path, doc, bundle)
 		if !ok {
-			o.WhyNot = "Nothing on this path can take a test on your computer. Link code to one of its parts, and build again."
+			o.WhyNot = "Nothing on this path can take a test on your computer."
+			if slices.ContainsFunc(pathParts(j.Path), func(part string) bool { return takesCode[part] }) {
+				o.WhyNot += " Link code to one of its parts, and build again."
+			}
 			out.Offers = append(out.Offers, o)
 			continue
 		}
@@ -202,11 +216,7 @@ func (s *Store) TestOffersFor(sessionID string, version int, samplesDir string) 
 		parts := []string{node}
 		if kind == generate.EntryMessage { // what the code behind the part can read
 			o.TopicLabel = topicLabels[typ]
-			for _, group := range j.Path {
-				for member := range strings.SplitSeq(group, core.JourneyParallelSeparator) {
-					parts = append(parts, strings.TrimSpace(member))
-				}
-			}
+			parts = append(parts, pathParts(j.Path)...)
 		}
 		o.Send = defaultSend(kind, o.TopicLabel)
 		test, hasSample := sampleTest(samples, doc, parts, j.ID, kind, o.TopicLabel)

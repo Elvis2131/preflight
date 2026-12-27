@@ -127,6 +127,18 @@ func TestOffers_WhereATestGoesInAndWhatItSends(t *testing.T) {
 	}
 }
 
+// Linking code is only advised where a part of the path can have code. A path that ends at a load balancer has none.
+func TestOffers_LinkingCodeIsOnlyAdvisedWhereItCanBeDone(t *testing.T) {
+	const nothing, link = "Nothing on this path can take a test on your computer.", " Link code to one of its parts, and build again."
+	store := localStore(t, &fakeLocalRunner{})
+	offers := offersOf(t, store, built(t, store, "simple-aws-network", ""))
+	for id, want := range map[string]string{"simple_web": nothing, "simple_app": nothing + link, "simple_data": nothing + link} {
+		if o := offers[id]; o.Kind != "none" || o.WhyNot != want {
+			t.Errorf("%s: %s %q, want %q", id, o.Kind, o.WhyNot, want)
+		}
+	}
+}
+
 // The design comes from what is stored when the process was restarted since the build, and so does what was sent the last time.
 func TestOffers_AfterARestart_AndWhatWasSentTheLastTime(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "s.db")

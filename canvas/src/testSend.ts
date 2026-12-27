@@ -21,6 +21,12 @@ export const requestsAmong = (ids: Iterable<string>, offers: TestOffer[]) => [..
 export const changed = (ids: string[], change: Partial<TestSend>, offers: TestOffer[], drafts: Drafts): Drafts =>
   ({ ...drafts, ...Object.fromEntries(ids.map((id) => [id, { ...sendOf(id, offers, drafts), ...change }])) });
 
+// The drafts that still fit. A path can take something else by now, as after code was linked to its first part. Then the server's
+// offer is a new one, filled in, and does not hide behind what was written for the one before.
+const takes = (id: string, offers: TestOffer[]) => { const o = offers.find((o) => o.id === id); return `${o?.kind ?? "request"} ${o?.topic_label ?? ""}`; };
+export const stillFit = (drafts: Drafts, before: TestOffer[], now: TestOffer[]): Drafts =>
+  Object.fromEntries(Object.entries(drafts).filter(([id]) => takes(id, before) === takes(id, now)));
+
 // What puts the sample back, or undefined when there is none or it stands there already.
 export function sampleFor(offer: TestOffer, send: TestSend): TestSend | undefined {
   const sample = offer.sample ?? (offer.from === "sample" ? offer.send : undefined);

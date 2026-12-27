@@ -64,7 +64,7 @@ import { FaultTester } from "./FaultTester";
 import { ExportRepoDialog } from "./ExportRepoDialog";
 import { LoadTester } from "./LoadTester";
 import { FINISHED, useLocalRun } from "./useLocalRun";
-import { isBusy, namesWithKind, statusLine } from "./localRun";
+import { isBusy, namesWithKind, statusLine, STOPPING } from "./localRun";
 import { LiveBar } from "./LiveBar";
 import { LiveHeads } from "./LiveArrow";
 import { LivePartNote } from "./LivePartNote";
@@ -1597,7 +1597,7 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
   // ---- the traffic of the local environment, on the drawing and in the panel
   const localTimeline = local.view?.timeline, localBuilding = !!localTimeline && isBusy(localTimeline.status);
   const live = useLiveTraffic(sessionIDRef.current, !!localTimeline?.hasEnvironment), liveShown = !!localTimeline?.hasEnvironment && mode === "design";
-  const testTraffic = useTestTraffic({ sessionID: sessionIDRef.current, live, environment: localTimeline?.hasEnvironment && !localBuilding ? `${localTimeline.generation} ${localTimeline.startedAt ?? ""}` : null,
+  const testTraffic = useTestTraffic({ sessionID: sessionIDRef.current, live, environment: localTimeline?.hasEnvironment && !localBuilding && nodes.length > 0 ? `${localTimeline.generation} ${localTimeline.startedAt ?? ""}` : null,
     paths: JSON.stringify(journeys), designKey: simulationInputKey, version: assessForFlow, inWords: refusalInWords });
   useEffect(() => { dropTestTraffic.current = testTraffic.drop; });
   const connections = useConnectionAnswers(doc, sessionIDRef.current, { regions: workloadNow.regions, network_ranges: workloadNow.network_ranges });
@@ -1972,7 +1972,7 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
             <div className="canvas-view-hint" data-testid="next-step" data-next={(pickingPath === null && !currentTest) || undefined}>{pickingPath !== null ? "Click services in the order traffic reaches them."
               : resultsOld ? <span role="status" data-testid="results-stale">{DESIGN_CHANGED}</span> : next}</div>
           )}
-        {liveShown && nodes.length > 0 && <LiveBar live={live} traffic={testTraffic} building={localBuilding ? statusLine(localTimeline!) : undefined} folded={liveFolded}
+        {liveShown && nodes.length > 0 && <LiveBar live={live} traffic={testTraffic} building={local.stopping ? STOPPING : localBuilding ? statusLine(localTimeline!) : undefined} folded={liveFolded}
           onFold={(folded) => { foldLive(folded); browserSession.set(LIVE_FOLDED, folded ? "yes" : "no"); }}
           nameOf={labelForNode} onShow={showOnDrawing} onStart={showPath} onDescribe={() => openWorkload("paths")} />}
         {/* Always in the page, so that a screen reader hears the offer. */}
