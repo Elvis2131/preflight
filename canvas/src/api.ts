@@ -1222,7 +1222,7 @@ export interface TimelineStep {
   failures?: StepFailure[];
 }
 
-export interface NodeRunState { state: "waiting" | "building" | "ready" | "failed" | "left_out" | "partly"; message?: string; failure?: StepFailure }
+export interface NodeRunState { state: "waiting" | "building" | "ready" | "failed" | "left_out" | "partly"; message?: string; failure?: StepFailure; function?: boolean } // function: its linked code runs as a function, and message says what starts it
 
 export interface Timeline {
   generation: number;

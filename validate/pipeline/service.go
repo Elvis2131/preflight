@@ -211,7 +211,8 @@ func (s *Service) Submit(id string, req SubmitRequest) error {
 	}
 	ss.mgr.SetExternalEndpoint(req.ExternalEndpoint)
 	ss.mgr.Submit(locallab.Design{
-		Bundle: bundle,
+		Bundle:         bundle,
+		FunctionImages: functionImages(req.Canvas, bundle),
 		Stage: &AppsStage{Doc: req.Canvas, Bundle: bundle, Region: region,
 			BuildRunner: s.BuildRunner, RunRunner: s.RunRunner, Getenv: s.Getenv,
 			OnLive: func(l *LiveEnv) { ss.mu.Lock(); ss.live = l; ss.mu.Unlock() }},

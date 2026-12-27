@@ -91,6 +91,15 @@ describe("LocalRunPanel", () => {
     expect(panel(timeline({}), { needs: [need] }, { parts: 5, onUse: nothing })).not.toContain("sample code"); // first what this computer lacks
     expect(panel(timeline({}))).not.toContain("sample code");
   });
+  it("says which code runs as a function and what starts it, once the environment is there", () => {
+    const nodes = Object.fromEntries(["a", "b", "c", "d"].map((id) => [id, { state: "ready" as const, function: true, message: `${id} runs as a function and is started by Orders.` }]));
+    const one = { a: nodes.a, api: { state: "ready" as const, message: "Orders API is running" } };
+    const said = (t: Partial<Timeline>) => panel(timeline({ hasEnvironment: true, ...t }));
+    expect(said({ status: "ready", nodes: one })).toContain('data-testid="local-run-function">a runs as a function and is started by Orders.</p>');
+    expect(said({ status: "ready", nodes: one })).not.toContain("Orders API is running");
+    expect(said({ status: "running", nodes: one })).not.toContain("runs as a function");
+    expect(said({ status: "ready", nodes })).toContain("<summary>4 functions run your code</summary>");
+  });
   it("folds a long list of them", () => {
     const nodes = Object.fromEntries(["a", "b", "c", "d"].map((id) => [id, { state: "left_out" as const, message: `${id} is not there.` }]));
     expect(panel(timeline({ status: "ready", hasEnvironment: true, nodes }))).toContain("<summary>4 services are missing or not complete</summary>");

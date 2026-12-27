@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { HelpLink, LocalNeed, OpenApp, StepFailure, Timeline, TimelineStep } from "./api";
 import { serverText } from "./designTest";
-import { failuresOf, isBusy, leftOutOf, mainAction, openAppsOf, statusLine, STEP_STATE_LABEL, stepTiming } from "./localRun";
+import { failuresOf, functionsOf, isBusy, leftOutOf, mainAction, openAppsOf, statusLine, STEP_STATE_LABEL, stepTiming } from "./localRun";
 import { PageLink } from "./PageLink";
 import { sampleOffer } from "./sampleCode";
 import type { LocalRun } from "./useLocalRun";
@@ -52,6 +52,7 @@ export function LocalRunPanel({ run, hidden, nameOf, inNames, sample, onShow, on
       {t && !lacking && t.status !== "running" && t.pendingChanges && t.status !== "ready" && <p className="local-run-note" data-testid="local-run-pending">Your changes are built when you pause.</p>}
       {t?.status === "idle" && !lacking && <p className="local-run-note">Builds this design in a local AWS on this computer, so that you can send it real requests. Nothing reaches your AWS account. The first time takes some minutes, because it is downloaded.</p>}
       {t && !lacking && t.notices.map((n) => <p key={n} className="local-run-note" data-testid="local-run-notice">{n}</p>)}
+      {t && !lacking && <Functions told={functionsOf(t)} />}
       {t && !lacking && <LeftOut parts={leftOutOf(t)} nameOf={nameOf} onShow={onShow} />}
       {t && !lacking && !run.stopping && <OpenApps apps={openAppsOf(t)} nameOf={nameOf} />}
       {t && !lacking && !busy && !run.starting && !run.stopping && !!sample?.parts && <div className="local-sample" data-testid="local-sample">
@@ -162,6 +163,12 @@ function OpenApps({ apps, nameOf }: { apps: OpenApp[]; nameOf: (id: string) => s
     <div className="button-row">{shown.map((a) => <PageLink key={a.nodeId} href={a.url} title={a.url}>Open {a.name}</PageLink>)}</div>
     {shown.flatMap((a) => (a.others ?? []).map((o) => <p key={a.nodeId + o.port} className="local-run-note">Port {o.port} of {a.name} is at {o.url.replace(/^https?:\/\//, "")}.</p>))}
   </div>;
+}
+
+// The code that runs as a function, and what starts each.
+function Functions({ told }: { told: string[] }) {
+  const list = told.map((s) => <p key={s} className="local-run-note" data-testid="local-run-function">{s}</p>);
+  return told.length <= 3 ? list : <details className="local-run-fold"><summary>{told.length} functions run your code</summary>{list}</details>;
 }
 
 // What the local AWS did not create, each in the server's sentence. More than a few would push the buttons away.

@@ -237,11 +237,16 @@ const (
 // (untried_locally in the provider data), so the refusal is no verdict on the design. The parts stand under it (Nodes).
 const leftOutMeans = "The local AWS did not create everything. The rest of the design is built. Preflight had not tried these parts there before, so this does not mean that something is wrong with your design. The export as code still has them."
 
+// functionType is the Service of an app_running event of code that runs as a function (validate/locallab.FunctionType).
+const functionType = "aws_lambda_function"
+
 // NodeState is what to show on one canvas box.
 type NodeState struct {
 	State   string       `json:"state"` // "waiting", "building", "ready", "failed", NodeLeftOut, NodePartly
 	Message string       `json:"message,omitempty"`
 	Failure *StepFailure `json:"failure,omitempty"`
+	// Function: its linked code runs as a function, and not in a container of its own. Message says what starts it.
+	Function bool `json:"function,omitempty"`
 
 	ports []LabAppPort
 }
@@ -564,7 +569,7 @@ func applyLab(t *Timeline, e *LabEvent, at time.Time,
 		if e.NodeID != "" {
 			setNode(e.NodeID, "ready", e.Message)
 			if n := t.Nodes[e.NodeID]; n.State == "ready" {
-				n.ports = e.Ports
+				n.ports, n.Function = e.Ports, e.Service == functionType
 				t.Nodes[e.NodeID] = n
 			}
 		}

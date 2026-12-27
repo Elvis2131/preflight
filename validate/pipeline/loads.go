@@ -39,6 +39,14 @@ func (s *Service) liveFor(id string) (*session, *LiveEnv, error) {
 	return ss, live, nil
 }
 
+// noApp says why no test can be sent to a node.
+func (l *LiveEnv) noApp(node string) error {
+	if _, ok := l.Functions[node]; ok {
+		return fmt.Errorf("the code in %q runs as a function here, so a test cannot send requests straight to it", node)
+	}
+	return fmt.Errorf("no app of yours is running in %q", node)
+}
+
 // StartLoad begins a load test against one running app and returns its run id at once; progress is
 // read with LoadState.
 func (s *Service) StartLoad(ctx context.Context, id string, req LoadRequest) (string, error) {
@@ -48,7 +56,7 @@ func (s *Service) StartLoad(ctx context.Context, id string, req LoadRequest) (st
 	}
 	container, ok := live.Containers[req.NodeID]
 	if !ok {
-		return "", fmt.Errorf("no app of yours is running in %q", req.NodeID)
+		return "", live.noApp(req.NodeID)
 	}
 	if err := req.Plan.Validate(); err != nil {
 		return "", err

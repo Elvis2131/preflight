@@ -435,10 +435,10 @@ func TestTriggerOverrides_TheStandInTakesNoMessages(t *testing.T) {
 	// And the person is told, by the names of the drawing.
 	files := map[string][]byte{"main.tf": []byte("# preflight:node q\nresource \"aws_sqs_queue\" \"q\" {}\nresource \"aws_lambda_event_source_mapping\" \"q_fn\" {\n  event_source_arn = aws_sqs_queue.q.arn\n  function_name = aws_lambda_function.fn.arn\n}\n# preflight:node fn\nresource \"aws_lambda_function\" \"fn\" {}\n"),
 		"preflight.tf": []byte("locals {\n  preflight = {\n    nodes = { \"aws_lambda_function.fn\" = { id = \"fn\", label = \"Worker\" } }\n  }\n}\n")}
-	if got := triggersOff(files); !strings.HasPrefix(got, "No queue or stream starts Worker in the local environment.") {
+	if got := triggersOff(files, nil); !strings.HasPrefix(got, "No queue or stream starts Worker in the local environment.") {
 		t.Errorf("the person is told %q", got)
 	}
-	if got := triggersOff(map[string][]byte{"main.tf": []byte("resource \"aws_sqs_queue\" \"q\" {}\n")}); got != "" {
+	if got := triggersOff(map[string][]byte{"main.tf": []byte("resource \"aws_sqs_queue\" \"q\" {}\n")}, nil); got != "" {
 		t.Errorf("a design without a trigger says %q", got)
 	}
 }
@@ -471,15 +471,18 @@ func TestTheLabSaysHowEventsAndMessagesFlow(t *testing.T) {
 	}
 	const rules = `each rule of Shop events passes on every event ({"source": [{"exists": true}]})`
 	const moves = "a message in Jobs that was received 3 times and not deleted goes to the queue for failed ones"
+	toFunction := []core.CanvasEdge{arrow("a", "bus", "fn"), arrow("b", "bus", "jobs")}
 	for name, tc := range map[string]struct {
 		arrows []core.CanvasEdge
+		linked map[string]string
 		want   string
 	}{
-		"both":       {[]core.CanvasEdge{arrow("a", "bus", "jobs"), arrow("b", "bus", "failed"), arrow("c", "jobs", "failed")}, "In the local environment " + rules + ", and " + moves + ". The drawing says neither which event goes where nor how many tries there are. In the export as code you choose both."},
-		"rules":      {[]core.CanvasEdge{arrow("a", "bus", "jobs")}, "In the local environment " + rules + ". The drawing does not say which event goes where. In the export as code you choose the events for each rule."},
-		"a function": {[]core.CanvasEdge{arrow("a", "bus", "fn"), arrow("b", "bus", "jobs")}, "In the local environment " + rules + ". An event that goes to Worker does nothing there, because a function is only a stand-in. The drawing does not say which event goes where. In the export as code you choose the events for each rule."},
-		"tries":      {[]core.CanvasEdge{arrow("a", "jobs", "failed")}, "In the local environment " + moves + ". The drawing does not say after how many tries. In the export as code you choose the number."},
-		"neither":    {nil, ""},
+		"both":       {[]core.CanvasEdge{arrow("a", "bus", "jobs"), arrow("b", "bus", "failed"), arrow("c", "jobs", "failed")}, nil, "In the local environment " + rules + ", and " + moves + ". The drawing says neither which event goes where nor how many tries there are. In the export as code you choose both."},
+		"rules":      {[]core.CanvasEdge{arrow("a", "bus", "jobs")}, nil, "In the local environment " + rules + ". The drawing does not say which event goes where. In the export as code you choose the events for each rule."},
+		"a function": {toFunction, nil, "In the local environment " + rules + ". An event that goes to Worker does nothing there, because a function is only a stand-in. The drawing does not say which event goes where. In the export as code you choose the events for each rule."},
+		"with code":  {toFunction, map[string]string{"fn": "an image"}, "In the local environment " + rules + ". The drawing does not say which event goes where. In the export as code you choose the events for each rule."},
+		"tries":      {[]core.CanvasEdge{arrow("a", "jobs", "failed")}, nil, "In the local environment " + moves + ". The drawing does not say after how many tries. In the export as code you choose the number."},
+		"neither":    {nil, nil, ""},
 	} {
 		reg, err := awsprovider.Load()
 		if err != nil {
@@ -497,7 +500,7 @@ func TestTheLabSaysHowEventsAndMessagesFlow(t *testing.T) {
 		if err != nil || len(missing) > 0 {
 			t.Fatalf("%s: %+v %v", name, missing, err)
 		}
-		if got := eventsFlow(b.Files, filled); got != tc.want {
+		if got := eventsFlow(b.Files, filled, tc.linked); got != tc.want {
 			t.Errorf("%s: the person is told\n%s\nwant\n%s", name, got, tc.want)
 		}
 		if has := strings.Contains(string(tfvars), "aws_cloudwatch_event_bus_bus_sqs_jobs_event_pattern = "+generate.EveryEvent+"\n"); has != strings.Contains(tc.want, "each rule") {

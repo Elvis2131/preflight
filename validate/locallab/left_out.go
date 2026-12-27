@@ -353,7 +353,8 @@ const triggerOverrideFileName = "zz_preflight_locallab_trigger_override.tf"
 
 // triggerOverrides switches off what starts a function in the local copy. The function there is a stand-in that answers and does
 // nothing (stubZip), so it would take each message off the queue before the person's own app could read it. One that reads a stream
-// takes nothing away, and is off too, so that all of them are the same.
+// takes nothing away, and is off too, so that all of them are the same. The triggers of a function that runs linked code are switched on
+// when it is ready (validate/pipeline/functions.go).
 func triggerOverrides(files map[string][]byte) []byte {
 	parts, _ := partsOf(files)
 	var b bytes.Buffer
@@ -365,7 +366,7 @@ func triggerOverrides(files map[string][]byte) []byte {
 	if b.Len() == 0 {
 		return nil
 	}
-	return append([]byte("# Written by Preflight's local lab. Local-only: the stand-in function must not take messages from your app.\n"), b.Bytes()...)
+	return append([]byte("# Written by Preflight's local lab. Local-only: a function that is not ready must not take messages from your app.\n"), b.Bytes()...)
 }
 
 // PhaseNotice is a sentence about the environment that a person has to know, and that is no fault of the design.
@@ -394,7 +395,7 @@ func rulesTakeAll(files map[string][]byte, filled []FilledInput) string {
 
 // eventsFlow says what the lab chose for the events and messages that flow on their own, or "" when the bundle has none: the rules of
 // a bus pass on every event, and a message that keeps failing moves on after a few tries. filled are the values the lab gave.
-func eventsFlow(files map[string][]byte, filled []FilledInput) string {
+func eventsFlow(files map[string][]byte, filled []FilledInput, linked map[string]string) string {
 	_, labels := partsOf(files)
 	var buses, queues []string
 	tries := ""
@@ -415,7 +416,7 @@ func eventsFlow(files map[string][]byte, filled []FilledInput) string {
 	rules := "each rule of " + listOf(buses) + " passes on every event (" + generate.EveryEvent + ")"
 	moves := "a message in " + listOf(queues) + " that was received " + tries + " times and not deleted goes to the queue for failed ones"
 	lost := ""
-	if functions := functionsBehind(files, "aws_cloudwatch_event_target"); len(functions) > 0 {
+	if functions := functionsBehind(files, "aws_cloudwatch_event_target", linked); len(functions) > 0 {
 		lost = " An event that goes to " + listOf(functions) + " does nothing there, because a function is only a stand-in."
 	}
 	switch {
@@ -431,16 +432,17 @@ func eventsFlow(files map[string][]byte, filled []FilledInput) string {
 
 // triggersOff says that queues and streams start nothing in the local copy, or "" when the bundle has no trigger. A person who
 // puts a message in one there would otherwise wait for a function that never runs.
-func triggersOff(files map[string][]byte) string {
-	functions := functionsBehind(files, "aws_lambda_event_source_mapping")
+func triggersOff(files map[string][]byte, linked map[string]string) string {
+	functions := functionsBehind(files, "aws_lambda_event_source_mapping", linked)
 	if len(functions) == 0 {
 		return ""
 	}
 	return "No queue or stream starts " + listOf(functions) + " in the local environment. A function there is a stand-in that does nothing, so Preflight switches its trigger off, and the messages stay where they are. In the export as code the trigger is on."
 }
 
-// functionsBehind are the functions that resources of a type lead to, by the names the person gave them.
-func functionsBehind(files map[string][]byte, typ string) []string {
+// functionsBehind are the functions that resources of a type lead to, by the names the person gave them. linked are the functions with
+// code of their own, by canvas node, which are left out: whether those run is not known yet, and is said when it is.
+func functionsBehind(files map[string][]byte, typ string, linked map[string]string) []string {
 	parts, labels := partsOf(files)
 	var functions []string
 	for _, addr := range slices.Sorted(maps.Keys(parts)) {
@@ -449,6 +451,9 @@ func functionsBehind(files map[string][]byte, typ string) []string {
 		}
 		for _, need := range parts[addr].needs {
 			node := parts[need].node
+			if _, ok := linked[node]; ok {
+				continue
+			}
 			if name := cmp.Or(labels[node], node); strings.HasPrefix(need, "aws_lambda_function.") && !slices.Contains(functions, name) {
 				functions = append(functions, name)
 			}

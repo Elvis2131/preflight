@@ -731,7 +731,7 @@ type earlyStage struct {
 	began, ended chan struct{}
 }
 
-func (e *earlyStage) Prepare(ctx context.Context) func() {
+func (e *earlyStage) Prepare(ctx context.Context, _ StageEnv) func() {
 	close(e.began)
 	go func() { <-ctx.Done(); close(e.ended) }()
 	return func() { <-e.ended }

@@ -249,6 +249,8 @@ type Lab struct {
 	// AfterGuard, when set, is called once the guard has passed, before anything is created. It must not block.
 	AfterGuard func()
 	Now        func() time.Time
+	// FunctionImages are the images of the functions with linked code, by canvas node (functions.go).
+	FunctionImages map[string]string
 	// Untried are the resource types whose refusal does not end the run (left_out.go); nil means the provider's list.
 	Untried map[string]providers.UntriedLocally
 
@@ -354,6 +356,13 @@ func FlociRunArgs(name string, port int, image string) []string {
 	return []string{"run", "-d", "--name", name, "-p", "127.0.0.1:" + strconv.Itoa(port) + ":4566",
 		"-e", "FLOCI_SERVICES_ECS_MOCK=true", "-e", "FLOCI_SERVICES_EC2_MOCK=true", "-e", "FLOCI_SERVICES_RDS_MOCK=true",
 		"-e", "FLOCI_SERVICES_EKS_MOCK=true", image}
+}
+
+// Endpoint is the Floci that this lab uses, or "" before Up has one. From Lab.AfterGuard on it has passed the guard.
+func (l *Lab) Endpoint() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.endpoint
 }
 
 // Container returns the name of the Floci container this lab started, or "" when it has none
@@ -525,6 +534,12 @@ func (l *Lab) Up(ctx context.Context, b generate.Bundle) (*Result, error) {
 			return nil, l.fail(CodeInternal, "", "could not write the local settings of the triggers", err)
 		}
 	}
+	if ov, entries := functionOverrides(l.FunctionImages, b.Addresses); ov != nil {
+		if err := os.WriteFile(filepath.Join(dir, functionOverrideFileName), ov, 0o600); err != nil {
+			return nil, l.fail(CodeInternal, "", "could not write the local settings of the functions", err)
+		}
+		filled = append(filled, entries...)
+	}
 	if ov := patienceOverrides(b.Files); ov != nil {
 		if err := os.WriteFile(filepath.Join(dir, patienceOverrideFileName), ov, 0o600); err != nil {
 			return nil, l.fail(CodeInternal, "", "could not write how long to wait for the local AWS", err)
@@ -581,7 +596,7 @@ func (l *Lab) Up(ctx context.Context, b generate.Bundle) (*Result, error) {
 		l.emit(Event{Phase: PhaseLeftOut, NodeID: p.NodeID, Resource: p.Address, Message: p.Message,
 			Error: &EventError{Code: p.Code, Resource: p.Address, Detail: p.Detail}})
 	}
-	for _, say := range []string{triggersOff(b.Files), rulesTakeAll(b.Files, filled), eventsFlow(b.Files, filled)} {
+	for _, say := range []string{triggersOff(b.Files, l.FunctionImages), rulesTakeAll(b.Files, filled), eventsFlow(b.Files, filled, l.FunctionImages)} {
 		if say != "" {
 			l.emit(Event{Phase: PhaseNotice, Message: say})
 		}

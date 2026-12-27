@@ -237,7 +237,7 @@ func (s *Service) RunJourneys(ctx context.Context, id string, req JourneysReques
 	for _, j := range req.Journeys {
 		out.Results = append(out.Results, journeyrun.Run(ctx, journeyrun.Input{
 			Journey: journeyrun.Journey{ID: j.ID, Path: j.Path}, Request: j.Request,
-			Apps: live.Containers, Labels: labels, Types: types, Targets: targets, Coverage: cov,
+			Apps: live.Containers, Functions: live.Functions, Labels: labels, Types: types, Targets: targets, Coverage: cov,
 			Prober:  dockerProber{runner: rr, network: live.Network, runID: live.RunID},
 			Counter: flociCounter{endpoint: strings.TrimRight(live.Endpoint, "/"), client: &http.Client{Timeout: 5 * time.Second}},
 		}))

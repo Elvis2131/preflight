@@ -173,7 +173,7 @@ func TestAppsStage_Prepare_BuildsBeforeRun_AndRunTellsIt(t *testing.T) {
 	doc, b := design(t, appDir(t), appDir(t))
 	build, rt := &fake{}, &fake{}
 	s := stage(t, doc, b, build, rt)
-	s.Prepare(context.Background())()
+	s.Prepare(context.Background(), env())()
 	if n := build.count("docker", "build"); n != 2 || rt.count("docker", "run") != 0 {
 		t.Fatalf("after Prepare: %d builds, %d containers; want the two images and nothing started", n, rt.count("docker", "run"))
 	}
@@ -198,7 +198,7 @@ func TestAppsStage_Prepare_AFailedBuildFailsRun(t *testing.T) {
 	doc, b := design(t, appDir(t), appDir(t))
 	build := &fake{fn: func(r run, out io.Writer) error { return errors.New("exit status 1") }}
 	s := stage(t, doc, b, build, &fake{})
-	s.Prepare(context.Background())()
+	s.Prepare(context.Background(), env())()
 	emit, evs := collect()
 	if _, err := s.Run(context.Background(), env(), emit); err == nil {
 		t.Fatal("Run succeeded")

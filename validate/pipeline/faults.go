@@ -3,7 +3,6 @@ package pipeline
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"preflight/validate/apprun"
@@ -45,7 +44,7 @@ func (s *Service) RunFault(ctx context.Context, id string, req FaultRequest) (fa
 	}
 	container, ok := live.Containers[req.NodeID]
 	if !ok {
-		return faultinject.Result{}, fmt.Errorf("no app of yours is running in %q", req.NodeID)
+		return faultinject.Result{}, live.noApp(req.NodeID)
 	}
 	if err := validRequest(req.Request); err != nil {
 		return faultinject.Result{}, err

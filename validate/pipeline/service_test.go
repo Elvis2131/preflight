@@ -9,7 +9,9 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,6 +22,7 @@ import (
 	"preflight/generate"
 	awsprovider "preflight/providers/aws"
 	"preflight/validate"
+	"preflight/validate/appbuild"
 	"preflight/validate/locallab"
 	"preflight/validate/pipeline"
 )
@@ -45,10 +48,19 @@ type labRunner struct {
 	mu    sync.Mutex
 	calls [][]string
 	addrs map[string]string
+	files map[string]string // what was in the folder of the last apply
 }
 
-func (r *labRunner) Run(_ context.Context, _ string, _ []string, out io.Writer, name string, args ...string) error {
+func (r *labRunner) Run(_ context.Context, dir string, _ []string, out io.Writer, name string, args ...string) error {
 	r.mu.Lock()
+	if name == "tofu" && args[0] == "apply" {
+		r.files = map[string]string{}
+		names, _ := filepath.Glob(filepath.Join(dir, "*_override.tf"))
+		for _, n := range names {
+			b, _ := os.ReadFile(n)
+			r.files[filepath.Base(n)] = string(b)
+		}
+	}
 	r.calls = append(r.calls, append([]string{name}, args...))
 	addrs := r.addrs
 	r.mu.Unlock()
@@ -376,4 +388,44 @@ func (noDocker) Run(_ context.Context, _ string, _ []string, _ io.Writer, name s
 		return exec.ErrNotFound
 	}
 	return nil
+}
+
+// A function with linked code is made from the image of that code, and the one without stays a stand-in. The person reads once why the
+// code does not run as a function in the local AWS that Preflight starts.
+func TestService_AFunctionWithCodeIsMadeFromItsImage(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("FROM scratch\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	doc := queueDoc()
+	for _, id := range []string{"mine", "other"} {
+		doc.Nodes = append(doc.Nodes, core.CanvasNode{ID: id, Type: core.NodeTypeCompute, Label: strings.ToUpper(id[:1]) + id[1:], ServiceID: "aws_lambda_function", Capability: map[string]string{}})
+		doc.Edges = append(doc.Edges, core.CanvasEdge{ID: "jobs-" + id, Type: core.EdgeTypeRoutesTo, From: "jobs", To: id})
+	}
+	link := core.CanvasAppLink{Source: core.CanvasAppSource{Kind: "local", Path: dir}, Dockerfile: "Dockerfile"}
+	doc.Nodes[1].AppLink = &link
+	s, r := newService(t, doc)
+	s.BuildRunner = &dockerOK{}
+	if err := s.Submit("s1", pipeline.SubmitRequest{Canvas: doc}); err != nil {
+		t.Fatal(err)
+	}
+	evs := wait(t, s, "s1", func(e []locallab.Event) bool { return has(e, locallab.PhaseReady) })
+
+	got := r.files["zz_preflight_locallab_function_override.tf"]
+	if want := "image_uri = \"" + appbuild.ImageTag("mine", link) + "\""; !strings.Contains(got, want) || strings.Count(got, "resource ") != 1 {
+		t.Errorf("the lab applied\n%s\nwant one function with %s", got, want)
+	}
+	var notices []string
+	for _, e := range evs {
+		if e.Phase == locallab.PhaseNotice {
+			notices = append(notices, e.Message)
+		}
+	}
+	if len(notices) != 2 || !strings.HasPrefix(notices[0], "No queue or stream starts Other in the local environment.") ||
+		notices[1] != "Mine runs as a container and not as a function, because the local AWS that Preflight starts has no access to Docker. No queue or stream starts Mine, and the messages stay where they are." {
+		t.Errorf("the person reads %q", notices)
+	}
 }

@@ -54,6 +54,8 @@ const firstDelay = 100 * time.Millisecond
 type Design struct {
 	Bundle      generate.Bundle
 	StaticCheck func(ctx context.Context) error
+	// FunctionImages are the images of the functions with linked code, by canvas node (Lab.FunctionImages).
+	FunctionImages map[string]string
 	// Stage runs after the infrastructure is applied (PC-173): it builds the apps, connects them
 	// to the infrastructure and starts them. Nil means infrastructure only. A stage that fails
 	// fails the whole build, so the previous environment stays; a stage that succeeds returns a
@@ -79,11 +81,11 @@ type Stage interface {
 }
 
 // Preparer is a Stage with work that needs nothing of the infrastructure. The manager starts it as soon as
-// the guard has passed, so it runs while the infrastructure is being created. Prepare returns at once and
-// emits nothing: Run says what happened, in the order of the steps. wait returns when the work has ended,
-// which it does soon after ctx.
+// the guard has passed, so it runs while the infrastructure is being created: env has no Result yet, and
+// env.Lab.Endpoint is the Floci that passed. Prepare returns at once and emits nothing: Run says what
+// happened, in the order of the steps. wait returns when the work has ended, which it does soon after ctx.
 type Preparer interface {
-	Prepare(ctx context.Context) (wait func())
+	Prepare(ctx context.Context, env StageEnv) (wait func())
 }
 
 // Manager keeps one current environment and rebuilds it as the design changes.
@@ -287,7 +289,7 @@ func (m *Manager) build(ctx context.Context, gen int, d Design) {
 		m.emit(gen, e)
 	}
 	lab := m.NewLab(fmt.Sprintf("%s-%d", m.RunID, gen), tell)
-	lab.StaticCheck = d.StaticCheck
+	lab.StaticCheck, lab.FunctionImages = d.StaticCheck, d.FunctionImages
 	ext := m.externalEndpoint() // fixed for this whole build, even if the setting changes meanwhile
 	// With a server of the person's own, only a stage starts containers.
 	if !m.cleared && m.Current() == nil && (ext == "" || d.Stage != nil) {
@@ -323,7 +325,9 @@ func (m *Manager) build(ctx context.Context, gen int, d Design) {
 	defer stopPrep()
 	waitPrep := func() {}
 	if p, ok := d.Stage.(Preparer); ok {
-		lab.AfterGuard = func() { waitPrep = p.Prepare(prepCtx) }
+		lab.AfterGuard = func() {
+			waitPrep = p.Prepare(prepCtx, StageEnv{Generation: gen, Lab: lab, Container: lab.Container(), ExternalEndpoint: ext})
+		}
 	}
 	res, err := lab.Up(ctx, d.Bundle)
 	if err != nil { // there is nothing left to prepare for

@@ -103,5 +103,10 @@ export const onThisComputer = (url: string): boolean => {
 };
 export const openAppsOf = (t: Timeline): OpenApp[] => (t.open ?? []).filter((a) => onThisComputer(a.url));
 
+export const nodeStateLabel = (n: NodeRunState) => n.state === "ready" && n.function ? "Running as a function" : NODE_STATE_LABEL[n.state];
+
+// The functions of the finished environment that run linked code, each in the server's sentence.
+export const functionsOf = (t: Timeline) => t.status !== "ready" ? [] : Object.values(t.nodes).flatMap((n) => n.state === "ready" && n.function && n.message ? [n.message] : []);
+
 // What the local AWS did not create, in the order of the server. The build went on without it.
 export const leftOutOf = (t: Timeline) => Object.entries(t.nodes).flatMap(([nodeId, n]) => (n.state === "left_out" || n.state === "partly") && n.message ? [{ nodeId, message: n.message }] : []);

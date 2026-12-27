@@ -22,6 +22,8 @@ package journeyrun
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -77,6 +79,9 @@ type Input struct {
 	Request Request
 	// Apps maps a canvas node ID to the container running its app.
 	Apps map[string]string
+	// Functions maps the node of linked code that runs as a function to the nodes that start it. A request cannot be sent to one, but
+	// what it leaves in a queue or a table can be seen, and it takes the messages off the queues that start it.
+	Functions map[string][]string
 	// Labels maps node IDs to the names shown to the user.
 	Labels map[string]string
 	// Types maps node IDs to their resource type (aws_sqs_queue, ...), where the node has one.
@@ -144,6 +149,12 @@ func (in Input) name(id string) string {
 
 // cantTest explains why a hop to `to` cannot be tested here, from the coverage registry.
 func (in Input) cantTest(from, to string) string {
+	if starters, ok := in.Functions[to]; ok {
+		if slices.Contains(starters, from) {
+			return in.name(from) + " starts " + in.name(to) + ", which runs as a function. Preflight does not see it run, only what it leaves in a queue or a table."
+		}
+		return in.name(to) + " runs as a function, and Preflight does not see it run, only what it leaves in a queue or a table."
+	}
 	if t := in.Types[to]; t != "" && in.Coverage != nil {
 		if cov := in.Coverage(t); !cov.AllowsLiveVerdict() {
 			return fmt.Sprintf("%s is configured locally but nothing runs behind it (%s), so there is no traffic to follow into it.", in.name(to), cov)
@@ -155,6 +166,28 @@ func (in Input) cantTest(from, to string) string {
 		}
 	}
 	return fmt.Sprintf("There is no way to observe %s receiving traffic on the local environment.", in.name(to))
+}
+
+// takenBy names a function that takes the messages off a queue or stream, or "".
+func (in Input) takenBy(node string) string {
+	for _, f := range slices.Sorted(maps.Keys(in.Functions)) {
+		if slices.Contains(in.Functions[f], node) {
+			return in.name(f)
+		}
+	}
+	return ""
+}
+
+// onAFunction reports whether a node of the path runs as a function.
+func (in Input) onAFunction(groups [][]string) bool {
+	for _, g := range groups {
+		for _, n := range g {
+			if _, ok := in.Functions[n]; ok {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Run executes one journey. It never returns an error: whatever could not be done is a hop that
@@ -230,6 +263,9 @@ func Run(ctx context.Context, in Input) Result {
 			for _, to := range groups[i+1] {
 				h := Hop{From: from, To: to}
 				switch {
+				case entryNode == "" && in.onAFunction(groups):
+					h.Status = CantTestLocally
+					h.Reason = "The code on this journey runs as a function, and Preflight cannot send a request straight to one."
 				case entryNode == "":
 					h.Status = CantTestLocally
 					h.Reason = "None of your apps is running on this journey, so no request was sent. Link an app to a box on it and build locally."
@@ -244,7 +280,8 @@ func Run(ctx context.Context, in Input) Result {
 				default:
 					t, observable := in.Targets[to]
 					_, fromApp := in.Apps[from]
-					if !(observable && counted[to] && fromApp) {
+					_, fromFunction := in.Functions[from]
+					if !(observable && counted[to] && (fromApp || fromFunction)) {
 						h.Status, h.Reason = CantTestLocally, in.cantTest(from, to)
 						break
 					}
@@ -269,10 +306,17 @@ func Run(ctx context.Context, in Input) Result {
 						}
 					}
 					ms := time.Since(start).Milliseconds()
-					if seen {
+					switch taker := in.takenBy(to); {
+					case seen:
 						h.Status, h.MeasuredMs = Passed, &ms
 						h.Reason = fmt.Sprintf("%s now holds %d (was %d) after the request.", in.name(to), last, before[to])
-					} else {
+					case taker != "": // an empty queue says nothing when somebody empties it
+						h.Status = CantTestLocally
+						h.Reason = fmt.Sprintf("%s holds %d after %s. %s takes its messages as they arrive, so that does not say whether the request reached it.", in.name(to), last, in.Settle, taker)
+					case fromFunction: // its first start can take longer than anyone waits here
+						h.Status = CantTestLocally
+						h.Reason = fmt.Sprintf("%s still holds %d after %s. %s runs as a function, and the first start of one can take longer than that.", in.name(to), last, in.Settle, in.name(from))
+					default:
 						h.Status = Failed
 						h.Reason = fmt.Sprintf("%s still holds %d after %s, so the request left no trace there.", in.name(to), last, in.Settle)
 					}

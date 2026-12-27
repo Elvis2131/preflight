@@ -195,3 +195,30 @@ func TestReport_TheLocalRunSectionIsAProjectionOfWhatWasStored_EveryItemTraces_U
 		t.Error("two reports of the same stored results differ")
 	}
 }
+
+// A function whose linked code ran is not listed as something that nothing runs behind, and not as tested either.
+func TestReport_LinkedCodeThatRanAsAFunction(t *testing.T) {
+	store := codePrivacyStore(t)
+	_, runnerURL := attachFullLab(t, store)
+	store.AttachRunner(runnerURL)
+	const node = "aws_lambda_function.api"
+	reason := func(service string) string {
+		store.AppendRunEvent("s", server.RunEvent{Source: "p3", Lab: &server.LabEvent{Generation: 1, Phase: "app_running", Step: "connect_apps", NodeID: node, Service: service, Message: "x"}})
+		if err := store.SubmitLocal(context.Background(), "s", server.LocalSubmit{Canvas: template(t, "local-orders-api").Canvas}); err != nil {
+			t.Fatal(err)
+		}
+		sec, _ := store.BuildLocalRunSection("s")
+		for _, n := range sec.NotTested {
+			if strings.HasSuffix(n.What, "(aws_lambda_function)") {
+				return n.Reason
+			}
+		}
+		return ""
+	}
+	if got := reason("aws_lambda_function"); !strings.HasPrefix(got, "Its linked code ran as a function, but Preflight does not see it run") {
+		t.Errorf("the report says %q", got)
+	}
+	if got := reason(""); !strings.HasPrefix(got, "Configured locally but nothing runs behind it") {
+		t.Errorf("after a build in which it ran in a container the report says %q", got)
+	}
+}
