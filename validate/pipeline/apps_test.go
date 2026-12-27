@@ -298,6 +298,12 @@ func TestAppsStage_NoLinkedApp_SkipsBothStepsAndStartsNothing(t *testing.T) {
 // One broken box is reported on that box with its log; the good box is still built (so one run
 // shows every problem), nothing is started, and the stage fails.
 func TestAppsStage_ABrokenBuildIsPinnedToItsBoxWithItsLog_NothingStarts(t *testing.T) {
+	for _, system := range []string{"darwin", "linux"} {
+		t.Run(system, func(t *testing.T) { aBrokenBuildStartsNothing(t, system) })
+	}
+}
+
+func aBrokenBuildStartsNothing(t *testing.T, system string) {
 	good, bad := appDir(t), appDir(t)
 	doc, b := design(t, good, bad)
 	build := &fake{fn: func(r run, out io.Writer) error {
@@ -309,14 +315,16 @@ func TestAppsStage_ABrokenBuildIsPinnedToItsBoxWithItsLog_NothingStarts(t *testi
 	}}
 	rt := &fake{}
 	emit, evs := collect()
-	stop, err := stage(t, doc, b, build, rt).Run(context.Background(), env(), emit)
+	s := stage(t, doc, b, build, rt)
+	s.HostOS = system
+	stop, err := s.Run(context.Background(), env(), emit)
 	if err == nil || !strings.Contains(err.Error(), "app build(s) failed") || !strings.Contains(err.Error(), "worker") {
 		t.Fatalf("err = %v; want the build failure itself, naming the broken box (not a later symptom)", err)
 	}
 	if stop != nil {
 		t.Error("a stop function was returned for a stage that started nothing")
 	}
-	if len(rt.calls) != 0 {
+	if len(rt.calls) != rt.count("docker", "info") { // on Linux Docker is asked what it runs on, which starts nothing
 		t.Errorf("containers were started although a build failed: %v", rt.calls)
 	}
 	if build.count("docker", "build") != 2 {
