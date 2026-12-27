@@ -120,7 +120,7 @@ func TestLiveJourneys_AMismatchWithADecidableStaticAnswerIsFlagged_WithBothAnswe
 	v := assessedDir(t, store, "../golden/templates/simple-aws-network")
 	rj := &runnerForJourneys{prov: functionalProv()}
 	rj.attach(t, store)
-	ask := server.LiveJourneysRequest{VersionNumber: v, Journeys: []server.LiveJourneyAsk{{ID: "checkout", Request: server.LiveRequest{Method: "POST", Path: "/orders", Port: 8080}}}}
+	ask := server.LiveJourneysRequest{VersionNumber: v, Journeys: []server.LiveJourneyAsk{{ID: "checkout", Request: server.LiveSend{Method: "POST", Path: "/orders", Port: 8080}}}}
 	ask.Journeys[0].ID = "simple_web"
 
 	// What the static engine says about the journey's first hop: this template has a real, decidable answer.
@@ -189,7 +189,7 @@ func TestLiveJourneys_TheSample_OnlyWhatBothSidesDecidedIsCompared_AndThePathCom
 			rj := &runnerForJourneys{prov: functionalProv(), hops: []server.LiveHop{lv("internet", "aws_route53_record.orders", "cant_test_locally"), lv("aws_route53_record.orders", "aws_lb.orders", "cant_test_locally"), lv("aws_lb.orders", "aws_lambda_function.api", "cant_test_locally"), lv("aws_lambda_function.api", "aws_sqs_queue.orders", "passed")}}
 			rj.attach(t, store)
 			rep, err := store.RunLiveJourneys(context.Background(), "s", server.LiveJourneysRequest{VersionNumber: v,
-				Journeys: []server.LiveJourneyAsk{{ID: "checkout", Request: server.LiveRequest{Method: "POST", Path: "/orders", Port: 8080}}}})
+				Journeys: []server.LiveJourneyAsk{{ID: "checkout", Request: server.LiveSend{Method: "POST", Path: "/orders", Port: 8080}}}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -237,7 +237,7 @@ func TestLiveJourneys_AResultThatIsNotObservedAndFunctionalIsRefused(t *testing.
 		rj := &runnerForJourneys{prov: p, hops: []server.LiveHop{lv("internet", "orders_api", "passed")}}
 		rj.attach(t, store)
 		_, err := store.RunLiveJourneys(context.Background(), "s", server.LiveJourneysRequest{VersionNumber: v,
-			Journeys: []server.LiveJourneyAsk{{ID: "checkout", Request: server.LiveRequest{Method: "GET", Path: "/", Port: 80}}}})
+			Journeys: []server.LiveJourneyAsk{{ID: "checkout", Request: server.LiveSend{Method: "GET", Path: "/", Port: 80}}}})
 		var apiErr *server.APIError
 		if !asAPIError(err, &apiErr) || apiErr.Code != "result_not_functional" {
 			t.Errorf("%s: err = %v, want result_not_functional", name, err)
@@ -253,7 +253,7 @@ func TestLiveJourneys_UnknownJourneyAndNoRunner(t *testing.T) {
 	if !asAPIError(err, &apiErr) || apiErr.Code != "unknown_journey" {
 		t.Errorf("unknown journey: %v", err)
 	}
-	_, err = store.RunLiveJourneys(context.Background(), "s", server.LiveJourneysRequest{VersionNumber: v, Journeys: []server.LiveJourneyAsk{{ID: "checkout", Request: server.LiveRequest{Method: "GET", Path: "/", Port: 80}}}})
+	_, err = store.RunLiveJourneys(context.Background(), "s", server.LiveJourneysRequest{VersionNumber: v, Journeys: []server.LiveJourneyAsk{{ID: "checkout", Request: server.LiveSend{Method: "GET", Path: "/", Port: 80}}}})
 	if !asAPIError(err, &apiErr) || apiErr.Code != "runner_unavailable" {
 		t.Errorf("no runner: %v", err)
 	}
