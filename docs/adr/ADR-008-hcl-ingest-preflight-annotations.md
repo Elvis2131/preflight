@@ -359,7 +359,9 @@ to leave out the rest.
   gives every topic, because setting another policy takes that one away.
 - **An arrow from a queue to a queue is the redrive policy of the first one.** The number of tries is an input. The queue itself stands
   for that arrow. When a person takes the policy away or names another queue in it, the arrow goes, and the queue is read for what it
-  says now. A drawing with two queues for the failed messages of one, or with queues that lead back to each other, gets no redrive
-  policy, and the export says why.
+  says now. When the policy no longer refers to a queue itself, but to a variable, a local or an ARN, the arrow goes too, and the
+  assessment names a connection that could not be checked. This holds for every bundle. It is not in the list of resources that were
+  not checked, because the queue itself is read. A drawing with two queues for the failed messages of one, or with queues that lead
+  back to each other, gets no redrive policy, and the export says why.
 - **An encrypted queue that a bus sends to still needs a KMS key.** AWS asks for one that its owner manages and that EventBridge may
   use. The drawing does not have it, so it is said.

@@ -236,6 +236,7 @@ func TestChangedCode_MessagesThatFlowOnTheirOwn(t *testing.T) {
 		}
 	}
 	const failedArn = `deadLetterTargetArn = aws_sqs_queue\.failed\.arn`
+	const unreadPolicy = "jobs > aws_sqs_queue.jobs.redrive_policy"
 	redrive := regexp.MustCompile(`(?s)  redrive_policy = jsonencode\(\{.*?\}\)\n`)
 	for name, tc := range map[string]struct {
 		edit   func(string) string
@@ -255,6 +256,13 @@ func TestChangedCode_MessagesThatFlowOnTheirOwn(t *testing.T) {
 			"event_bus_name = aws_cloudwatch_event_rule.shop_jobs.event_bus_name\n  rule = aws_cloudwatch_event_rule.shop_jobs.name"), nil, "", "", ""},
 		"no queue for failed messages":      {swap(t, redrive, ""), []string{"fails"}, "", "", ""},
 		"another queue for failed messages": {swap(t, regexp.MustCompile(failedArn), "deadLetterTargetArn = aws_sqs_queue.spare.arn"), []string{"fails"}, "aws_sqs_queue.jobs->aws_sqs_queue.spare", "", ""},
+		// Messages still go somewhere, and nobody can read where. That is not a queue without a policy.
+		"the queue for failed messages in a local": {both(swap(t, regexp.MustCompile(failedArn), "deadLetterTargetArn = local.dlq"), func(main string) string {
+			return main + "\nlocals {\n  dlq = aws_sqs_queue.failed.arn\n}\n"
+		}), []string{"fails"}, "", unreadPolicy, ""},
+		"the queue for failed messages in a variable": {swap(t, regexp.MustCompile(failedArn), "deadLetterTargetArn = var.dlq"), []string{"fails"}, "", unreadPolicy, ""},
+		"the queue for failed messages by its ARN":    {swap(t, regexp.MustCompile(failedArn), `deadLetterTargetArn = "arn:aws:sqs:us-east-1:111122223333:failed"`), []string{"fails"}, "", unreadPolicy, ""},
+		"the whole policy in a variable":              {swap(t, redrive, "  redrive_policy = var.p\n"), []string{"fails"}, "", unreadPolicy, ""},
 		"a rule nobody drew": {func(main string) string {
 			return main + "\nresource \"" + rule + "\" \"mine\" {\n  event_bus_name = aws_cloudwatch_event_bus.shop.name\n  event_pattern = jsonencode({ source = [\"orders\"] })\n}\n" +
 				"\nresource \"" + target + "\" \"mine\" {\n  event_bus_name = aws_cloudwatch_event_bus.shop.name\n  rule = aws_cloudwatch_event_rule.mine.name\n  arn = aws_sqs_queue.spare.arn\n}\n"

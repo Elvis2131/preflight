@@ -229,6 +229,31 @@ resource "aws_lb_target_group_attachment" "no_listener" {
 			"aws_lb_target_group_attachment.alias: aws_lb.public (aws_lb) -> aws_lambda_function.worker (aws_lambda_function) ",
 			`aws_lb_target_group_attachment.kind: aws_lb.public (aws_lb) -> aws_sqs_queue.jobs (aws_sqs_queue)  ! target_id: aws_lb_target_group.g takes targets of type "lambda", and aws_sqs_queue.jobs is not known to be one`,
 			"aws_lb_target_group_attachment.no_listener: aws_lb_target_group_attachment.no_listener.target_group_arn (?) -> aws_instance.missing (aws_instance)  ! target_id: aws_instance.missing is not in this bundle"}},
+		// A policy that refers to a queue is an arrow, also to one that is not in the bundle. One that is empty moves nothing.
+		"queues for failed messages": {`
+resource "aws_sqs_queue" "read" {
+  redrive_policy = jsonencode({ deadLetterTargetArn = aws_sqs_queue.jobs.arn, maxReceiveCount = var.tries })
+}
+resource "aws_sqs_queue" "missing" {
+  redrive_policy = jsonencode({ deadLetterTargetArn = aws_sqs_queue.elsewhere.arn, maxReceiveCount = 5 })
+}
+resource "aws_sqs_queue" "none" { redrive_policy = null }
+resource "aws_sqs_queue" "empty" { redrive_policy = "" }
+resource "aws_sqs_queue" "no_target" { redrive_policy = jsonencode({}) }
+resource "aws_sqs_queue" "from_local" {
+  redrive_policy = jsonencode({ deadLetterTargetArn = local.dlq, maxReceiveCount = aws_ssm_parameter.tries.value })
+}
+resource "aws_sqs_queue" "by_arn" {
+  redrive_policy = jsonencode({ deadLetterTargetArn = "arn:aws:sqs:eu-west-1:111122223333:dlq", maxReceiveCount = 5 })
+}
+resource "aws_sqs_queue" "fetched" {
+  redrive_policy = jsonencode({ deadLetterTargetArn = data.aws_sqs_queue.dlq.arn, maxReceiveCount = 5 })
+}
+resource "aws_sqs_queue" "whole" { redrive_policy = var.policy }`, []string{
+			"aws_sqs_queue.by_arn.redrive_policy: aws_sqs_queue.by_arn (aws_sqs_queue) -> aws_sqs_queue.by_arn.redrive_policy (?) event ! redrive_policy: it does not refer directly to a queue in these files, so which queue gets the messages that keep failing is not known",
+			"aws_sqs_queue.fetched.redrive_policy: aws_sqs_queue.fetched (aws_sqs_queue) -> aws_sqs_queue.fetched.redrive_policy (?) event ! redrive_policy: it does not refer directly to a queue in these files, so which queue gets the messages that keep failing is not known",
+			"aws_sqs_queue.from_local.redrive_policy: aws_sqs_queue.from_local (aws_sqs_queue) -> aws_sqs_queue.from_local.redrive_policy (?) event ! redrive_policy: it does not refer directly to a queue in these files, so which queue gets the messages that keep failing is not known",
+			"aws_sqs_queue.whole.redrive_policy: aws_sqs_queue.whole (aws_sqs_queue) -> aws_sqs_queue.whole.redrive_policy (?) event ! redrive_policy: it does not refer directly to a queue in these files, so which queue gets the messages that keep failing is not known"}},
 		"nothing that joins services": {"", nil},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -64,7 +64,8 @@ type Result struct {
 	UnsupportedRoutes []UnsupportedRoute
 
 	// StatedConnections are the connections stated by a resource of their own (an event source mapping, a topic
-	// subscription). They are kept out of the IR on purpose: they are checked, never simulated.
+	// subscription), and the one of a queue to a queue for failed messages that cannot be read. They are kept out of the IR on
+	// purpose: they are checked, never simulated.
 	StatedConnections []core.StatedConnection
 
 	// Modules are the names of the module calls. What a module contains is not read.
@@ -221,7 +222,7 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 		read := slices.ContainsFunc(edgeOnly, func(e EdgeOnlyResource) bool {
 			return e.Produced && e.ResourceType == r.Type && e.ResourceName == r.Name
 		})
-		// A resource that is a part of its own, such as a queue, is read for what it says now (buildEdges).
+		// A resource that is a part of its own, such as a queue, is read for what it says now (buildEdges, connectionReader.failedMessages).
 		if !mapped || mapping.IsEdgeMapping() && len(mapping.StatesConnections) == 0 && !read {
 			changed = append(changed, OutOfVocabularyResource{ResourceType: r.Type, ResourceName: r.Name, SourceFile: r.SourceFile, SourceLine: r.SourceLine})
 		}
@@ -284,6 +285,11 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 		stated = append(stated, found...)
 		read := slices.ContainsFunc(found, func(c core.StatedConnection) bool { return c.Problem == "" })
 		edgeOnly = append(edgeOnly, EdgeOnlyResource{ResourceType: r.Type, ResourceName: r.Name, Produced: read})
+	}
+	for _, r := range parsed {
+		if s, unread := reader.failedMessages(r); unread {
+			stated = append(stated, s)
+		}
 	}
 	for _, u := range unplacedTargets {
 		stated = append(stated, reader.target(u))
