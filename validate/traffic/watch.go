@@ -158,11 +158,16 @@ func (w *Watch) Record(c Call) {
 	}
 	p := w.part(c.From)
 	w.ran(p, c.At)
-	p.noteCall(c)
+	// A person who closes a page has an app give up its call, and that says nothing. Nobody waits for a function that a queue, a stream or a
+	// bus starts. When one gives up a call it may have come to its time limit: Floci ends it then, and writes nothing to its log.
+	neither := c.Gone && (p.function == "" || p.called)
+	if !neither {
+		p.noteCall(c)
+	}
 	if !works {
 		w.kick(p)
 	}
-	w.light(p, c)
+	w.light(p, c, neither)
 	w.changed()
 }
 
@@ -195,9 +200,9 @@ func (w *Watch) unseen() []Unseen {
 }
 
 // light puts a call on the arrow between the two parts, or notes that there is none. Only traffic counts: a poll that found nothing and a
-// call that only looked around are none, but they can show that what failed before works again. A call that the code gave up is traffic, and
-// neither good nor bad.
-func (w *Watch) light(p *part, c Call) {
+// call that only looked around are none, but they can show that what failed before works again. A call that is neither good nor bad is
+// traffic, and leaves the arrow as failing as it was.
+func (w *Watch) light(p *part, c Call, neither bool) {
 	isTraffic := c.Items > 0 || c.Failed()
 	a, ok := w.arrowOf(c)
 	switch {
@@ -211,13 +216,21 @@ func (w *Watch) light(p *part, c Call) {
 	case isTraffic:
 		m := Move{From: a.from, To: a.to, Calls: 1, Items: c.Items}
 		last := c.Operation
-		switch {
-		case c.Gone:
-			m.Items = 0
-			last += ": " + c.ErrorText
-		case c.Failed():
+		if c.Failed() {
 			m.Failed, m.Items = 1, 0
-			last += ": " + cmp.Or(c.ErrorType, map[bool]string{true: "no answer", false: statusWords(c.Status)}[c.Status == 0])
+			why := cmp.Or(c.ErrorType, map[bool]string{true: "no answer", false: statusWords(c.Status)}[c.Status == 0])
+			if c.Gone {
+				why = c.ErrorText
+			}
+			last += ": " + why
+		}
+		if neither {
+			m.Failed = 0
+			if s := w.arrows[a]; s != nil && s.Failing {
+				w.move(m, s.Last)
+				s.Failing = true
+				return
+			}
 		}
 		w.move(m, last)
 	default:

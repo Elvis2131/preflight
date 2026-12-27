@@ -3,7 +3,9 @@ package traffic
 import (
 	"cmp"
 	"maps"
+	"regexp"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -19,8 +21,10 @@ const (
 	comesBack = time.Minute
 	// Floci writes no line for the start of a function, so how often it was started cannot be seen. What it does within startGap counts
 	// as one start, and so does what it does without a pause. Floci looks for new records and messages once a second.
-	startGap = 800 * time.Millisecond
-	pause    = 400 * time.Millisecond
+	// Under steady load there may be no pause between two starts, so the arrow moves again each stillRuns, and nothing more is counted.
+	startGap  = 800 * time.Millisecond
+	pause     = 400 * time.Millisecond
+	stillRuns = 5 * time.Second
 
 	keepLines   = 400 // of the log of one part
 	faultLines  = 200 // that go with a request that failed
@@ -52,6 +56,7 @@ type part struct {
 	requests, failures int
 	elsewhere          []string
 	lastRun, active    time.Time // when a start of the function was noted last, and when it did anything last
+	moved              time.Time // when the arrow to the function moved last
 	called             bool      // code calls the function itself, so who started it is not certain
 
 	// What is wrong with it, or was not made good yet.
@@ -94,8 +99,18 @@ func (b *badRequest) covers(at time.Time) bool {
 
 // fault is a failure of the code itself, as its log tells it.
 type fault struct {
-	at  time.Time
-	log []string
+	at   time.Time
+	log  []string
+	said string // the error with what was written at the same moment
+}
+
+// noAWS finds an error about an AWS that could not be reached, in the words of botocore ("Could not connect to the endpoint URL", "An HTTP
+// Client raised an unhandled exception"), of the AWS SDK for Java and of Node.js. A name with port 4566 is that of the local AWS.
+var noAWS = regexp.MustCompile(`endpoint URL: |An HTTP Client |Unable to execute HTTP request|socket hang up|read ECONNRESET|connect ECONNREFUSED \S+:4566\b`)
+
+// about reports whether the failure is about AWS that could not be reached, or about a call like this one.
+func (f *fault) about(c Call) bool {
+	return noAWS.MatchString(f.said) || strings.Contains(f.said, "when calling the "+c.Operation+" operation")
 }
 
 func (w *Watch) part(node string) *part {
@@ -109,9 +124,6 @@ func (w *Watch) part(node string) *part {
 
 // noteCall takes note of a call that its code made.
 func (p *part) noteCall(c Call) {
-	if c.Gone {
-		return
-	}
 	k := callKind{c.Service, c.Operation, c.Resource}
 	before, open := p.open[k]
 	if c.Failed() {
@@ -132,7 +144,10 @@ func (p *part) noteCall(c Call) {
 				(missing.MatchString(o.ErrorType) || o.Operation == "HeadBucket" && o.Status == 404)
 		})
 	}
-	p.wentWell(c.over())
+	// A program that asks for work and finds none shows that AWS can be reached, and not that it can do its work.
+	if c.Items > 0 || p.function != "" || p.fault != nil && p.fault.about(c) {
+		p.wentWell(c.over())
+	}
 }
 
 // requestFailed takes note of a request that got no answer or a 5xx.
@@ -192,7 +207,11 @@ func (p *part) wrote(fresh []line, looked time.Time) {
 				continue
 			}
 			if _, how := weigh(all, i); how >= ended {
-				p.fault = &fault{at: at, log: all[max(first, i-logTail):min(len(all), i+1+afterErr)]}
+				top := i
+				for top > first && !p.log[top-1].at.Before(at.Add(-slack)) {
+					top--
+				}
+				p.fault = &fault{at: at, log: all[max(first, i-logTail):min(len(all), i+1+afterErr)], said: strings.Join(all[top:i+1], "\n")}
 				p.wentWrong(at)
 			} else if p.function != "" {
 				p.wentWell(at)
@@ -250,8 +269,8 @@ func (p *part) well(at time.Time) {
 	}
 }
 
-// passed: a test went through the code on its passed steps, so what was wrong with that before is over. This says nothing of a service that
-// the test did not come to, nor of a program that has ended.
+// passed: a test went through the code on its passed steps, so what was wrong with that before the test is over. This says nothing of what
+// went wrong while it ran, of a service that it did not come to, nor of a program that has ended.
 func (w *Watch) passed(t TestState) {
 	on := map[string]bool{}
 	for _, s := range t.Steps {
@@ -264,9 +283,17 @@ func (w *Watch) passed(t TestState) {
 		if p == nil || !w.linked[node] || p.stop != nil {
 			continue
 		}
-		p.bad = nil
-		p.well(time.Now())
+		p.bad = slices.DeleteFunc(p.bad, func(b *badRequest) bool { return b.at.Before(t.StartedAt) })
+		if before := t.StartedAt.Add(-slack); before.After(p.since) {
+			p.since = before
+		}
+		if p.fault != nil && !p.fault.at.After(p.since) {
+			p.fault = nil
+		}
 		maps.DeleteFunc(p.open, func(_ callKind, c Call) bool {
+			if !c.over().Before(t.StartedAt) {
+				return false
+			}
 			cause := Diagnose(Facts{Node: node, Name: w.nameOf, Calls: []Call{c}})
 			return cause == nil || on[cause.NodeID]
 		})
@@ -348,15 +375,23 @@ func (w *Watch) ran(p *part, at time.Time) {
 	if at.After(p.active) {
 		p.active = at
 	}
-	if goesOn {
+	if goesOn && at.Before(p.moved.Add(stillRuns)) {
 		return
 	}
-	p.lastRun = at
+	p.moved = at
+	if !goesOn {
+		p.lastRun = at
+	}
 	by := slices.Compact(slices.Sorted(slices.Values(w.run.StartedBy[p.node])))
 	if len(by) != 1 || p.called || !w.drawn[arrow{by[0], p.node}] {
 		return
 	}
-	w.move(Move{From: by[0], To: p.node, Calls: 1}, "Start")
+	m := Move{From: by[0], To: p.node, Calls: 1}
+	if goesOn {
+		w.moveAgain(m)
+	} else {
+		w.move(m, "Start")
+	}
 }
 
 // states are the parts as they stand, those of which something is known.

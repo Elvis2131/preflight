@@ -125,7 +125,11 @@ func (x *exchange) refusal() (kind, text string) {
 		kind = name
 	}
 	kind, _, _ = strings.Cut(kind, ":")
-	return tidy(kind, 100), tidy(cmp.Or(text, inXML(body, "Message")), 300)
+	text, most := cmp.Or(text, inXML(body, "Message")), 300
+	if conditionsOnly.MatchString(text) {
+		most = len(text) // Expected reads the end of it
+	}
+	return tidy(kind, 100), tidy(text, most)
 }
 
 // tidy is a text of the local AWS as it may be kept: scrubbed, on one line, and not longer than most characters.

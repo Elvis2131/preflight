@@ -248,3 +248,20 @@ func TestResolver(t *testing.T) {
 		t.Errorf("a message for a device went to %q", got)
 	}
 }
+
+// The codes of a transaction stand at the end of a text that grows with it.
+func TestALongTransactionOfConditionsIsNoFailure(t *testing.T) {
+	for _, c := range []struct {
+		code   string
+		failed bool
+	}{{"ConditionalCheckFailed", false}, {"ThrottlingError", true}} {
+		for _, n := range []int{1, 9, 10, 99} {
+			reasons := strings.Repeat("ConditionalCheckFailed, ", n) + c.code
+			got := said{line: "POST /", target: "DynamoDB_20120810.TransactWriteItems", body: `{"TransactItems":[{"Put":{"TableName":"orders"}}]}`, status: 400,
+				answer: `{"__type":"TransactionCanceledException","message":"Transaction cancelled, please refer cancellation reasons for specific reasons [` + reasons + `]"}`}.read(nil)
+			if len(got) != 1 || got[0].Failed() != c.failed || c.failed && len(got[0].ErrorText) > 300 {
+				t.Errorf("%d conditions and %s: %+v", n, c.code, got)
+			}
+		}
+	}
+}

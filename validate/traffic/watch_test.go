@@ -453,6 +453,26 @@ func TestTheStartOfAFunction(t *testing.T) {
 			}
 		})
 	})
+	t.Run("under steady load the arrow goes on moving", func(t *testing.T) {
+		inBubble(t, design(), func(t *testing.T, w *Watch, l *local) {
+			w.Started(running())
+			r := follows(w)
+			go func() {
+				for range 60 {
+					for range 8 {
+						w.Record(callOf("fn", "table", "dynamodb", "PutItem", false, 1))
+						time.Sleep(100 * time.Millisecond)
+					}
+					time.Sleep(200 * time.Millisecond)
+				}
+			}()
+			r.read(65 * time.Second)
+			// Where one start ends and the next begins cannot be seen, so none is counted that may not be one.
+			if moves, a := r.moves[start].Calls, r.arrows[start]; moves != 12 || a.Calls != 1 {
+				t.Errorf("%d moves, arrow %+v", moves, a)
+			}
+		})
+	})
 	for name, change := range map[string]func(*Running, *core.CanvasDocument, *Watch){
 		"two parts start it": func(r *Running, _ *core.CanvasDocument, _ *Watch) { r.StartedBy["fn"] = []string{"stream", "queue"} },
 		"nothing starts it":  func(r *Running, _ *core.CanvasDocument, _ *Watch) { r.StartedBy = nil },
@@ -654,10 +674,52 @@ func TestTheLogOfAProgram(t *testing.T) {
 		l.prints("c-worker", "\x1b[31mpanic: assignment to entry in nil map\x1b[0m\n\ngoroutine 1 [running]:")
 		r.read(5 * time.Second)
 		r.wants(t, "worker", "Worker failed: panic: assignment to entry in nil map")
-		w.Record(callOf("worker", "queue", "sqs", "ReceiveMessage", true, 0)) // it only looks for work, and it runs
+		w.Record(callOf("worker", "queue", "sqs", "ReceiveMessage", true, 0)) // it only looks for work
+		r.read(5 * time.Second)
+		r.wants(t, "worker", "Worker failed: panic: assignment to entry in nil map")
+		w.Record(callOf("worker", "queue", "sqs", "ReceiveMessage", true, 1))
 		r.read(5 * time.Second)
 		r.wants(t, "worker", "")
 	})
+}
+
+func TestWhatAPollThatFindsNothingEnds(t *testing.T) {
+	for name, c := range map[string]struct {
+		log, says string
+		over      bool
+	}{
+		"its own code": {"KeyError: 'lat'", "KeyError: 'lat'", false},
+		"another part": {"psycopg2.OperationalError: connection refused", "psycopg2.OperationalError: connection refused", false},
+		"Python": {"botocore.exceptions.EndpointConnectionError: Could not connect to the endpoint URL: \"http://floci:4566/\"",
+			"botocore.exceptions.EndpointConnectionError: Could not connect to the endpoint URL: \"http://floci:4566/\"", true},
+		"Java": {"software.amazon.awssdk.core.exception.SdkClientException: Unable to execute HTTP request: refused\n\tat App.main(App.java:5)\nCaused by: java.net.ConnectException: refused",
+			"java.net.ConnectException: refused", true},
+		"Node.js": {"Error: connect ECONNREFUSED 172.18.0.2:4566\n    at TCPConnectWrap.afterConnect", "Error: connect ECONNREFUSED 172.18.0.2:4566", true},
+		"the same call": {"botocore.exceptions.ClientError: An error occurred (500) when calling the ReceiveMessage operation: no",
+			"botocore.exceptions.ClientError: An error occurred (500) when calling the ReceiveMessage operation: no", true},
+		"another call": {"botocore.exceptions.ClientError: An error occurred (500) when calling the PutItem operation: no",
+			"botocore.exceptions.ClientError: An error occurred (500) when calling the PutItem operation: no", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			inBubble(t, design(), func(t *testing.T, w *Watch, l *local) {
+				w.Started(running())
+				r := follows(w)
+				r.read(100 * time.Millisecond) // not in the moment of a look
+				l.prints("c-worker", c.log)
+				time.Sleep(300 * time.Millisecond)
+				w.Record(callOf("worker", "queue", "sqs", "DeleteMessage", false, 0))
+				r.read(4 * time.Second)
+				r.wants(t, "worker", "Worker failed: "+c.says)
+				for range 5 {
+					w.Record(callOf("worker", "queue", "sqs", "ReceiveMessage", true, 0))
+					r.read(20 * time.Second)
+				}
+				if got := r.says("worker"); (got == "") != c.over {
+					t.Errorf("after some polls: %q", got)
+				}
+			})
+		})
+	}
 }
 
 // changes are what is said of a part from now on, each time that it becomes something else, with the seconds after which it did.
@@ -702,17 +764,16 @@ func TestAFailureThatComesBackStays(t *testing.T) {
 			r := follows(w)
 			go func() {
 				time.Sleep(50 * time.Millisecond)
-				for i := range 145 { // the message comes back every 30 s, four times
-					found := i%30 == 0 && i < 120
+				for i := range 145 { // the message comes back every 30 s, and the fifth one is another
+					found := i%30 == 0
 					w.Record(callOf("worker", "queue", "sqs", "ReceiveMessage", true, map[bool]int{true: 1}[found]))
-					if found {
+					if found && i < 120 {
 						l.prints("c-worker", "Traceback (most recent call last):\nKeyError: 'lat'")
 					}
 					time.Sleep(time.Second)
 				}
 			}()
-			// The first time nobody knows that it will come back.
-			want := []string{"2s Worker failed: KeyError: 'lat'", "4s ", "32s Worker failed: KeyError: 'lat'", "122s "}
+			want := []string{"2s Worker failed: KeyError: 'lat'", "122s "}
 			if got := r.changes("worker", 150*time.Second); !slices.Equal(got, want) {
 				t.Errorf("%q", got)
 			}
@@ -753,6 +814,47 @@ func TestATestThatPassedMakesItsPartsWellAgain(t *testing.T) {
 		passed(w, TestStep{From: "queue", To: "worker", State: StepPassed})
 		r.read(3 * time.Second)
 		r.wants(t, "worker", "Worker stopped with exit code 1: ValueError: no queue")
+	})
+}
+
+func TestATestThatPassedEndsNothingThatWentWrongWhileItRan(t *testing.T) {
+	inBubble(t, design(), func(t *testing.T, w *Watch, l *local) {
+		w.Started(running())
+		r := follows(w)
+		put := callOf("fn", "table", "dynamodb", "PutItem", false, 1)
+		w.Record(fails(callOf("fn", "table", "dynamodb", "UpdateItem", false, 1), 400, "ValidationException", "no key"))
+		w.Record(fails(callOf("api", "table", "dynamodb", "PutItem", false, 1), 400, "ValidationException", "no key"))
+		w.Request("api", "GET /old", 500, 5)
+		r.read(time.Minute)
+		r.wants(t, "fn", "Writer made the call UpdateItem, and Orders refused it: ValidationException: no key")
+
+		test := TestState{ID: "t", StartedAt: time.Now(), Outcome: OutcomeRunning, Steps: []TestStep{{From: "stream", To: "fn", State: StepPassed},
+			{From: "fn", To: "table", State: StepPassed}, {From: "table", To: "api", State: StepPassed}, {From: "queue", To: "worker", State: StepPassed}}}
+		w.Show(test)
+		time.Sleep(100 * time.Millisecond)
+		put.At = time.Now()
+		w.Record(put)
+		w.Record(fails(callOf("fn", "other", "sqs", "SendMessage", false, 1), 500, "InternalError", "disk")) // the code catches it
+		w.Request("api", "GET /", 500, 5)
+		w.Record(callOf("worker", "queue", "sqs", "ReceiveMessage", true, 1))
+		time.Sleep(50 * time.Millisecond)
+		l.prints("c-worker", "KeyError: 'lat'")
+		test.Outcome = OutcomePassed
+		w.Show(test) // before anybody has read that
+		for _, d := range []time.Duration{3 * time.Second, time.Hour} {
+			r.read(d)
+			r.wants(t, "fn", "")
+			r.wants(t, "table", "")
+			r.wants(t, "other", "Audit could not do the call SendMessage of Writer: InternalError: disk")
+			r.wants(t, "api", "Orders API answered 500.")
+			r.wants(t, "worker", "Worker failed: KeyError: 'lat'")
+		}
+		test.StartedAt = time.Now() // the next one goes well
+		w.Show(test)
+		r.read(3 * time.Second)
+		r.wants(t, "other", "Audit could not do the call SendMessage of Writer: InternalError: disk")
+		r.wants(t, "api", "")
+		r.wants(t, "worker", "")
 	})
 }
 
@@ -855,6 +957,59 @@ func TestACallThatTheCodeGaveUp(t *testing.T) {
 		r.read(3 * time.Second)
 		r.wants(t, "table", "")
 		r.wants(t, "api", "Orders API answered 500: it gave up on the call Query after 40 ms, before Orders answered")
+	})
+}
+
+// Nobody closes a page on a function that a stream started. At its time limit Floci ends it, and its log says nothing.
+func TestAFunctionThatIsCutOffWhileItWaits(t *testing.T) {
+	for name, called := range map[string]bool{"a stream starts it": false, "code calls it, too": true} {
+		t.Run(name, func(t *testing.T) {
+			inBubble(t, design(), func(t *testing.T, w *Watch, l *local) {
+				w.Started(running())
+				r := follows(w)
+				if called {
+					w.Record(callOf("api", "fn", "lambda", "Invoke", false, 1))
+				}
+				for range 5 {
+					c := fails(callOf("fn", "table", "lambda", "Invoke", false, 1), 0, "", "the code did not wait for the answer")
+					c.Gone, c.Ms = true, 3000
+					time.Sleep(3 * time.Second)
+					w.Record(c)
+					r.read(time.Second)
+				}
+				r.wants(t, "table", "")
+				says, failed := "Writer failed: it gave up on the call Invoke after 3000 ms, before Orders answered", 5
+				if called {
+					says, failed = "", 0
+				}
+				r.wants(t, "fn", says)
+				if a := r.arrows[arrow{"fn", "table"}]; a.Calls != 5 || a.Failed != failed || a.Failing != (failed > 0) || a.Last != "Invoke: the code did not wait for the answer" {
+					t.Errorf("arrow %+v", a)
+				}
+			})
+		})
+	}
+}
+
+func TestACallThatTheCodeGaveUpLeavesTheArrowAsItWas(t *testing.T) {
+	inBubble(t, design(), func(t *testing.T, w *Watch, l *local) {
+		w.Started(running())
+		r := follows(w)
+		put := callOf("api", "table", "dynamodb", "PutItem", false, 1)
+		gone := fails(put, 0, "", "the code did not wait for the answer")
+		gone.Gone = true
+		w.Record(fails(put, 500, "InternalServerError", "disk"))
+		w.Record(gone)
+		r.read(time.Second)
+		if a := r.arrows[arrow{"api", "table"}]; a.Calls != 2 || a.Failed != 1 || !a.Failing || a.Last != "PutItem: InternalServerError" {
+			t.Errorf("arrow %+v", a)
+		}
+		w.Record(put)
+		w.Record(gone)
+		r.read(time.Second)
+		if a := r.arrows[arrow{"api", "table"}]; a.Calls != 4 || a.Failed != 1 || a.Failing || a.Last != "PutItem: the code did not wait for the answer" {
+			t.Errorf("after one that worked: %+v", a)
+		}
 	})
 }
 
