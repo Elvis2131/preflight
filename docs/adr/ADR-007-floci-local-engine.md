@@ -458,6 +458,7 @@ to one box, so the most that could be said was that a queue or a table held more
    that belongs to a problem is kept with the result of a test.
 6. **What it does not keep:** the bodies of calls and answers, and their keys. The first part of a body is read while it goes through, to
    find out what the call is about, and is then gone. Error texts are scrubbed first.
+   What a person sent as a test is something else: P1 keeps it with the result, so that the next test can offer it again.
 7. **When containers cannot reach it, the code gets the address of the local AWS as before.** A build asks from a container before it hands
    the address out. The environment then works as it did, and the parts are named as unseen, with the reason. Nothing is said to have worked
    or failed because of that.
