@@ -38,11 +38,15 @@ disappears in a tunnel.
 Start with `fleet check`. It prints one line for each step and ends with 1 when a step failed:
 
 - `ok`: it is as it should be.
-- `MISSING`: it is not there yet and the wait is over. Something did not run. The line says where to look.
+- `MISSING`: it is not there yet and the wait is over. Something did not run or did not answer. The line says where to look.
 - `WRONG`: it is there and is not what it should be. Something ran and has a mistake.
 
-It leaves a vehicle `CHECK-1` with one short trip and one alert behind each time. All parts write their log as lines of JSON:
-`docker logs <container>`.
+It leaves a vehicle `CHECK-1` with one short trip and one alert behind each time.
+
+All parts write their log as lines of JSON: `docker logs <container>`. For a function that runs in
+[samples/floci](../floci/README.md), look in its console instead, because Floci removes the container when the function runs too
+long or cannot start, and after five quiet minutes. Open http://localhost:4500, choose **CloudWatch Logs** and the group of the
+function, such as `/aws/lambda/preflight-alert-handler`, and press **Run query**.
 
 Whether the three functions are started by their queue or stream depends on your Floci: it can only run functions when it may
 start containers. The one that Preflight starts may not. [samples/floci](../floci/README.md) sets up one that can, and Preflight
@@ -131,4 +135,4 @@ source mapping"
 python3 -m unittest discover -s samples/fleet-tracking/tests
 ```
 
-They need neither AWS nor `boto3`: stand-ins take the place of the clients.
+They need no AWS, no `boto3` and no `paho-mqtt`: stand-ins take the place of the clients.

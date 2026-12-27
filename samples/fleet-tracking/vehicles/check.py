@@ -5,7 +5,7 @@ and tables it finds itself, by asking Floci. It adds one vehicle, CHECK-1, with 
 
 Each step says one of three things:
     ok       it is as it should be
-    MISSING  it is not there yet, and the wait is over. Something did not run, or is slow. The line says where to look
+    MISSING  it is not there yet, and the wait is over. Something did not run, did not answer, or is slow. The line says where to look
     WRONG    it is there and is not what it should be. Something ran and has a mistake
 """
 import argparse
@@ -55,6 +55,9 @@ class Check:
         except Wrong as error:
             self.failed += 1
             print(f"WRONG    {words}\n         {error}", flush=True)
+        except Exception as error:  # one call that failed does not end the check
+            self.failed += 1
+            print(f"MISSING  {words}\n         The check could not go on here ({fleet.cause(error)}). Is Floci still running?", flush=True)
         else:
             print(f"ok       {words}  ({time.monotonic() - began:.1f} s)", flush=True)
             return found if found is not None else True
@@ -131,7 +134,9 @@ class Check:
             return f"Floci knows no trigger of a function with the name {words[0]}."
         if all(m.get("State") != "Enabled" for m in found):
             return f"The trigger of the function {words[0]} is switched off, so nothing starts it. Preflight says why where you built the design."
-        return f"The trigger of the function {words[0]} is on. Look at the log of its container."
+        # Not "docker logs": Floci removes the container of a function that runs too long or cannot start.
+        name = found[0]["FunctionArn"].partition(":function:")[2].partition(":")[0]
+        return f"The trigger of the function {words[0]} is on. Its log is in CloudWatch Logs of Floci, in the group /aws/lambda/{name}."
 
     # --- Driving ------------------------------------------------------------------------------------------------------
 
@@ -220,6 +225,8 @@ class Check:
 
     @staticmethod
     def same(found, sent):
+        if not found:
+            raise Missing("It was there and is gone.")
         different = [f"{name} is {found.get(name)!r} and was sent as {sent[name]!r}" for name in
                      ("at", "lat", "lon", "speed_kmh", "heading", "ignition") if found.get(name) != sent[name]]
         if different:
@@ -273,12 +280,15 @@ class Check:
         def alerts():
             return [a for a in self.from_api("alerts") if a["at"] >= start["at"]] or None
 
+        def told_people():
+            there = alerts()
+            return there if there and all(a["state"] == "sent" for a in there) else None
+
         def right_alert():
             there = self.wait_for(alerts, lambda: self.trigger("alert-handler") if found else "The trip was not found, so there is nothing to warn about.")
             if [(a["type"], a["at"], a["from_kmh"], a["to_kmh"]) for a in there] != [("Harsh braking", braked["at"], 50, 12)]:
                 raise Wrong("the history has " + ", ".join(f"{a['type']} at {a['at']}" for a in there) + f", and has to have one Harsh braking at {braked['at']}")
-            self.wait_for(lambda: True if all(a["state"] == "sent" for a in alerts()) else None,
-                          lambda: "It is in the history, but not marked as sent to people. Look at the log of the alert handler.")
+            self.wait_for(told_people, lambda: "It is in the history, but not marked as sent to people. " + self.trigger("alert-handler"))
         self.step("The alert handler put it in the alert history once, and told people", right_alert)
 
     def told(self, command):
@@ -286,8 +296,10 @@ class Check:
         self.unit.answer(command["id"])
 
     def check_command(self):
-        status, _ = self.ask_api(f"/vehicles/{VEHICLE}/commands", {"action": "open_the_roof"})
-        self.step("A command that nobody knows is refused", lambda: self.is_status(status, 400))
+        def refuse():
+            status, _ = self.ask_api(f"/vehicles/{VEHICLE}/commands", {"action": "open_the_roof"})
+            self.is_status(status, 400)
+        self.step("A command that nobody knows is refused", refuse)
 
         def give():
             status, answer = self.ask_api(f"/vehicles/{VEHICLE}/commands", {"action": "flash_lights"})
@@ -301,8 +313,8 @@ class Check:
             return
 
         def answered():
-            shown = next((c for c in self.on_the_map()["commands"] if c["id"] == command), None)
-            return shown if shown and shown["state"] == "answered" else None
+            shown = self.on_the_map() or {"commands": []}
+            return next((c for c in shown["commands"] if c["id"] == command and c["state"] == "answered"), None)
         self.step("The answer of the vehicle is on the live map", lambda: self.wait_for(
             answered, lambda: "The answer goes from IoT Core over the stream to the fleet services. Look at their log.") and None)
 
@@ -318,11 +330,7 @@ def main():
     patience = asked.parse_args().wait
     address, api, _ = fleet.needs(os.environ, "AWS_ENDPOINT_URL", "FLEET_API", "AWS_REGION")
     check = Check(address.rstrip("/"), api.rstrip("/"), patience)
-    try:
-        check.run()
-    except Missing as error:
-        check.failed += 1
-        print(f"MISSING  {error}")
+    check.run()
     print("\nEverything works." if not check.failed else f"\n{check.failed} of the steps did not work.")
     sys.exit(1 if check.failed else 0)
 
