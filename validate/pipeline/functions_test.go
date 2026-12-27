@@ -29,6 +29,7 @@ const (
 	saysNoDocker  = `{"errorMessage":"Failed to start Lambda container: java.net.SocketException: No such file or directory","errorType":"Lambda.InitError"}`
 	saysNoProgram = `{"errorMessage":"Failed to start Lambda container: Status 400: {\"message\":\"failed to create task for container: exec: \\\"` + noSuchHandler + `\\\": executable file not found in $PATH\"}","errorType":"Lambda.InitError"}`
 	saysTimedOut  = `{"errorMessage":"Task timed out after 20 seconds","errorType":"Function.TimedOut"}`
+	saysEnded     = `{"errorMessage":"RequestId: 1 Error: Runtime exited with error: exit status 1","errorType":"Runtime.ExitError"}`
 	saysNoHandler = `{"errorMessage":"Unable to import module 'preflight_ask': No module named 'preflight_ask'","errorType":"Runtime.ImportModuleError","stackTrace":[]}`
 )
 
@@ -42,8 +43,8 @@ func TestReadAnswer(t *testing.T) {
 		{"Unhandled", `{"errorType":"Runtime.HandlerNotFound","errorMessage":"x"}`, runs},
 		{"Unhandled", saysNoDocker, noContainer},
 		{"Unhandled", saysNoProgram, noLambdaImage},
-		{"Unhandled", saysTimedOut, noLambdaImage},
-		{"Unhandled", `{"errorType":"Runtime.ExitError","errorMessage":"Runtime exited with error: exit status 1"}`, noLambdaImage},
+		{"Unhandled", saysTimedOut, noAnswer},
+		{"Unhandled", saysEnded, programEnded},
 		{"Unhandled", `{"errorType":"Lambda.UnknownError","errorMessage":"x"}`, unclear},
 		{"Unhandled", `{"errorType":"InvocationError","errorMessage":"x"}`, unclear},
 		{"Unhandled", `{"errorType":"ContainerStopped","errorMessage":"Container stopped"}`, unclear},
@@ -60,18 +61,22 @@ func TestReadAnswer(t *testing.T) {
 type localLambda struct {
 	t       *testing.T
 	answers map[string]string // image ID -> what a call to a function with it answers; "hang" for never
+	then    map[string]string // the same for a function that has variables, where that is another answer
 	sources map[string][]string
-	refuse  string // the request that is refused, as in calls
+	refuse  string        // the request that is refused, as in calls
+	slow    time.Duration // that making a function takes, also when the caller has gone
 
 	mu        sync.Mutex
 	functions map[string]map[string]string // name -> variables
 	images    map[string]string
 	on        map[string]bool // event source -> its trigger is on
-	calls     []string        // without the reading ones
+	held      map[string]bool // functions that nothing can start
+	asked     []map[string]string
+	calls     []string // without the reading ones
 }
 
 func newLocalLambda(t *testing.T, answers map[string]string) (*localLambda, string) {
-	l := &localLambda{t: t, answers: answers, on: map[string]bool{}, images: map[string]string{},
+	l := &localLambda{t: t, answers: answers, on: map[string]bool{}, held: map[string]bool{}, images: map[string]string{},
 		functions: map[string]map[string]string{"preflight-writer": {"FROM_THE_DESIGN": "kept"}, "preflight-alert": nil},
 		sources:   map[string][]string{"preflight-writer": {"positions-in"}, "preflight-alert": {"alerts"}}}
 	srv := httptest.NewServer(l)
@@ -89,9 +94,12 @@ func (l *localLambda) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ImageConfig                         struct{ Command []string }
 		Environment                         struct{ Variables map[string]string }
 		Enabled                             bool
+		MemorySize                          int
+		ReservedConcurrentExecutions        *int
 	}
 	_ = json.NewDecoder(r.Body).Decode(&in)
 	path := strings.TrimPrefix(r.URL.Path, "/2015-03-31/")
+	path = strings.TrimPrefix(path, "/2017-10-31/") // of the call about concurrency alone
 	name := strings.Split(path+"//", "/")[1]
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -115,11 +123,23 @@ func (l *localLambda) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if in.PackageType != "Image" || !reflect.DeepEqual(in.ImageConfig.Command, []string{noSuchHandler}) {
 			l.t.Errorf("the function to ask is %+v; the person's own code could run", in)
 		}
-		l.functions[in.FunctionName], l.images[in.FunctionName] = map[string]string{}, in.Code.ImageUri
+		if in.MemorySize != locallab.FunctionMemoryMB {
+			l.t.Errorf("the function to ask has %d MB, and the one of the design %d", in.MemorySize, locallab.FunctionMemoryMB)
+		}
+		if l.slow > 0 {
+			l.mu.Unlock()
+			time.Sleep(l.slow)
+			l.mu.Lock()
+		}
+		l.functions[in.FunctionName], l.images[in.FunctionName] = in.Environment.Variables, in.Code.ImageUri
 		w.WriteHeader(http.StatusCreated)
 		_, _ = io.WriteString(w, `{}`)
 	case strings.HasSuffix(path, "/invocations"):
 		answer := l.answers[l.images[name]]
+		if then := l.then[l.images[name]]; then != "" && len(l.functions[name]) > 0 {
+			answer = then
+		}
+		l.asked = append(l.asked, l.functions[name])
 		if answer == "hang" {
 			_, _ = io.Copy(io.Discard, r.Body) // only then the server sees that the caller has gone
 			l.mu.Unlock()
@@ -132,6 +152,12 @@ func (l *localLambda) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodDelete:
 		delete(l.functions, name)
 		w.WriteHeader(http.StatusNoContent)
+	case strings.HasSuffix(path, "/concurrency") && strings.HasPrefix(r.URL.Path, "/2017-10-31/"):
+		if in.ReservedConcurrentExecutions == nil || *in.ReservedConcurrentExecutions != 0 {
+			l.t.Errorf("%s may run %v at once, want 0", name, in.ReservedConcurrentExecutions)
+		}
+		l.held[name] = true
+		_, _ = io.WriteString(w, `{"ReservedConcurrentExecutions":0}`)
 	case strings.HasSuffix(path, "/code"):
 		l.images[name] = in.ImageUri
 		_, _ = io.WriteString(w, `{}`)
@@ -372,12 +398,14 @@ func TestFunctions_OnlyFunctions_StartNoContainer(t *testing.T) {
 func TestFunctions_RunAsContainersWhereTheServerCannot(t *testing.T) {
 	both := "Alert handler and Position writer run as containers and not as functions, because "
 	stay := " No queue or stream starts Alert handler and Position writer, and the messages stay where they are."
+	bothHeld := []string{"preflight-alert", "preflight-writer"}
 	for _, c := range []struct {
 		name    string
 		answers map[string]string
 		refuse  string
 		managed bool
 		asked   int
+		held    []string // what the server is told not to start
 		notices []string
 		running []string
 	}{
@@ -385,16 +413,18 @@ func TestFunctions_RunAsContainersWhereTheServerCannot(t *testing.T) {
 			notices: []string{both + "the local AWS that Preflight starts has no access to Docker." + stay}, running: []string{"alert", "api", "writer"}},
 		{name: "a server without Docker is asked once", answers: map[string]string{"sha256:alert": saysNoDocker, "sha256:writer": saysNoHandler}, asked: 1,
 			notices: []string{both + "your Floci server could not start a container for that." + stay}, running: []string{"alert", "api", "writer"}},
-		{name: "one image is not for Lambda", answers: map[string]string{"sha256:alert": saysNoProgram, "sha256:writer": saysNoHandler}, asked: 2,
+		{name: "one image is not for Lambda", answers: map[string]string{"sha256:alert": saysNoProgram, "sha256:writer": saysNoHandler}, asked: 2, held: []string{"preflight-alert"},
 			notices: []string{"Alert handler runs as a container and not as a function, because that takes an image that works with AWS Lambda. No queue or stream starts Alert handler, and the messages stay where they are."},
 			running: []string{"alert", "api"}},
-		{name: "a program that never asks for work", answers: map[string]string{"sha256:alert": saysTimedOut, "sha256:writer": saysTimedOut}, asked: 2,
-			notices: []string{both + "that takes an image that works with AWS Lambda." + stay}, running: []string{"alert", "api", "writer"}},
-		{name: "an answer nobody knows is no yes", answers: map[string]string{"sha256:alert": `<html>`, "sha256:writer": saysNoHandler}, asked: 1,
+		{name: "a program that never asks for work, or is slow", answers: map[string]string{"sha256:alert": saysTimedOut, "sha256:writer": saysTimedOut}, asked: 2, held: bothHeld,
+			notices: []string{both + "a test call got no answer within 20 seconds." + stay}, running: []string{"alert", "api", "writer"}},
+		{name: "a program that ends, with its variables too", answers: map[string]string{"sha256:alert": saysEnded, "sha256:writer": saysEnded}, asked: 4, held: bothHeld,
+			notices: []string{both + "a test call got no answer before the program ended." + stay}, running: []string{"alert", "api", "writer"}},
+		{name: "an answer nobody knows is no yes", answers: map[string]string{"sha256:alert": `<html>`, "sha256:writer": saysNoHandler}, asked: 1, held: bothHeld,
 			notices: []string{both + "your Floci server gave no clear answer whether it can run functions." + stay}, running: []string{"alert", "api", "writer"}},
-		{name: "a server that hangs", answers: map[string]string{"sha256:alert": "hang", "sha256:writer": saysNoHandler}, asked: 1,
+		{name: "a server that hangs", answers: map[string]string{"sha256:alert": "hang", "sha256:writer": saysNoHandler}, asked: 1, held: bothHeld,
 			notices: []string{both + "your Floci server gave no clear answer whether it can run functions." + stay}, running: []string{"alert", "api", "writer"}},
-		{name: "a server that refuses", refuse: "POST functions",
+		{name: "a server that refuses", refuse: "POST functions", held: bothHeld,
 			notices: []string{both + "your Floci server gave no clear answer whether it can run functions." + stay}, running: []string{"alert", "api", "writer"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -430,6 +460,9 @@ func TestFunctions_RunAsContainersWhereTheServerCannot(t *testing.T) {
 			}
 			if l.on["alerts"] {
 				t.Error("a trigger is on for a function that does not run: it takes messages away")
+			}
+			if got := slices.Sorted(maps.Keys(l.held)); !slices.Equal(got, c.held) {
+				t.Errorf("the server is kept from starting %v, want %v", got, c.held)
 			}
 			stop(context.Background())
 			l.nothingLeft()
@@ -514,11 +547,27 @@ func TestFunctions_OneThatNothingStartsRunsToo(t *testing.T) {
 
 // An event bus starts a function by a rule, which is no trigger that Lambda has: nothing is switched on for it.
 func TestFunctions_AnEventBusStartsOneToo(t *testing.T) {
-	for _, c := range []struct{ writer, phase, want string }{
-		{saysNoHandler, "running", "writer Position writer runs as a function and is started by Incoming positions and Shop events."},
-		{saysNoProgram, "notice", "Position writer runs as a container and not as a function, because that takes an image that works with AWS Lambda. No queue or stream starts Position writer, and the messages stay where they are. An event that goes to Position writer does nothing there."},
+	const (
+		noImage     = "Position writer runs as a container and not as a function, because that takes an image that works with AWS Lambda. No queue or stream starts Position writer, and the messages stay where they are."
+		noDocker    = "Alert handler and Position writer run as containers and not as functions, because your Floci server could not start a container for that. No queue or stream starts Alert handler and Position writer, and the messages stay where they are."
+		concurrency = "PUT functions/preflight-writer/concurrency"
+	)
+	for _, c := range []struct {
+		writer, refuse, phase, want string
+		told                        int // the server, not to start it
+	}{
+		{writer: saysNoHandler, phase: "running", want: "writer Position writer runs as a function and is started by Incoming positions and Shop events."},
+		{writer: saysNoProgram, phase: "notice", want: noImage + " An event that goes to Position writer does nothing there.", told: 1},
+		{writer: saysNoProgram, refuse: concurrency, phase: "notice", told: 1,
+			want: noImage + " For each event that goes to Position writer, your Floci server may start the code once more, without its variables."},
+		{writer: saysNoDocker, phase: "notice", want: noDocker + " An event that goes to Position writer does nothing there."}, // it cannot start anything
 	} {
-		l, url := newLocalLambda(t, map[string]string{"sha256:writer": c.writer, "sha256:alert": saysNoHandler})
+		alert := saysNoHandler
+		if c.writer == saysNoDocker {
+			alert = saysNoDocker
+		}
+		l, url := newLocalLambda(t, map[string]string{"sha256:writer": c.writer, "sha256:alert": alert})
+		l.refuse = c.refuse
 		s, e, _, _ := functionStage(t, url)
 		s.Doc.Nodes = append(s.Doc.Nodes, core.CanvasNode{ID: "bus", Type: core.NodeTypeQueueStream, ServiceID: "aws_cloudwatch_event_bus", Label: "Shop events", Capability: map[string]string{}})
 		s.Doc.Edges = append(s.Doc.Edges, core.CanvasEdge{ID: "e6", Type: core.EdgeTypeRoutesTo, From: "bus", To: "writer"})
@@ -535,6 +584,12 @@ func TestFunctions_AnEventBusStartsOneToo(t *testing.T) {
 		}
 		if got := say(*evs, phase); !slices.Contains(got, c.want) {
 			t.Errorf("the person reads\n%q\nwant\n%q", got, c.want)
+		}
+		if got := l.count(concurrency); got != c.told {
+			t.Errorf("%s: the server was told %d times not to start it, want %d", c.want, got, c.told)
+		}
+		if got := strings.Join(say(*evs, locallab.PhaseAppLog), "\n"); c.refuse != "" && !strings.Contains(got, "writer Preflight could not keep your Floci server from starting Position writer: the local AWS answered 500: the disk is full") {
+			t.Errorf("nothing says why:\n%s", got)
 		}
 		stop(context.Background())
 		l.nothingLeft()
@@ -559,6 +614,20 @@ func TestFunctions_ACancelledQuestionLeavesNothing(t *testing.T) {
 	l.nothingLeft()
 }
 
+// A server goes on making a function when the caller has gone. The removal must not come before that.
+func TestFunctions_OneThatIsStillBeingMadeIsRemovedToo(t *testing.T) {
+	l, url := newLocalLambda(t, map[string]string{"sha256:writer": "hang", "sha256:alert": "hang"})
+	l.slow = 300 * time.Millisecond
+	s, e, _, _ := functionStage(t, url)
+	ctx, cancel := context.WithCancel(context.Background())
+	wait := s.Prepare(ctx, e)
+	waitFor(t, func() bool { return l.count("POST functions") > 0 })
+	cancel()
+	wait()
+	time.Sleep(2 * l.slow)
+	l.nothingLeft()
+}
+
 // waitFor waits until something is so.
 func waitFor(t *testing.T, so func() bool) {
 	t.Helper()
@@ -573,14 +642,18 @@ func waitFor(t *testing.T, so func() bool) {
 // A person who cancels while the server is being asked reads nothing about the server, and nothing is started after that.
 func TestFunctions_CancelledWhileTheServerIsAsked(t *testing.T) {
 	for _, c := range []struct {
-		name    string
-		answers map[string]string
-		asked   int
+		name          string
+		answers, then map[string]string
+		refuse        string
+		asked         int
 	}{
 		{name: "the first time", answers: map[string]string{"sha256:writer": "hang", "sha256:alert": "hang"}, asked: 1},
+		{name: "with the variables", answers: map[string]string{"sha256:writer": saysEnded, "sha256:alert": saysNoHandler}, then: map[string]string{"sha256:writer": "hang"}, asked: 3},
+		{name: "and the function cannot be removed", answers: map[string]string{"sha256:writer": "hang", "sha256:alert": "hang"}, refuse: "DELETE functions/ask", asked: 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			l, url := newLocalLambda(t, c.answers)
+			l.then, l.refuse = c.then, c.refuse
 			s, e, rt, live := functionStage(t, url)
 			ctx, cancel := context.WithCancel(context.Background())
 			go func() {
@@ -601,8 +674,64 @@ func TestFunctions_CancelledWhileTheServerIsAsked(t *testing.T) {
 			if len(rt.calls) > 0 {
 				t.Errorf("docker was asked for %v", rt.calls)
 			}
-			l.nothingLeft()
+			if c.refuse == "" {
+				l.nothingLeft()
+			} else if got := strings.Join(say(*evs, locallab.PhaseAppLog), "\n"); !strings.Contains(got, "Preflight made the function preflight-ask-") {
+				t.Errorf("nothing says what is left:\n%s", got)
+			}
 		})
+	}
+}
+
+// A program in Go or Rust that reads its variables at the start ends without them, and that says nothing about running as a function.
+func TestFunctions_AProgramThatEndsWithoutItsVariablesIsAskedWithThem(t *testing.T) {
+	l, url := newLocalLambda(t, map[string]string{"sha256:writer": saysEnded, "sha256:alert": saysNoHandler})
+	l.then = map[string]string{"sha256:writer": saysNoHandler}
+	s, e, rt, _ := functionStage(t, url)
+	emit, evs := collect()
+	stop, err := s.Run(context.Background(), e, emit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := say(*evs, locallab.PhaseAppRunning); !slices.Contains(got, "writer Position writer runs as a function and is started by Incoming positions.") {
+		t.Errorf("the person reads %q", got)
+	}
+	if got := say(*evs, locallab.PhaseNotice); got != nil {
+		t.Errorf("notices %q; there is nothing to say", got)
+	}
+	if got := say(*evs, locallab.PhaseAppStarting); !slices.Contains(got, "writer Asking your Floci server whether it can run Position writer with its variables") {
+		t.Errorf("nothing says what takes the time: %q", got)
+	}
+	if got := started(rt); !slices.Equal(got, []string{"api"}) {
+		t.Errorf("containers for %v", got)
+	}
+	want := []map[string]string{{}, {}, {"PREFLIGHT_TABLE_POSITIONS_NAME": "positions", "POSITIONS_TABLE": "positions", "PREFLIGHT_QUEUE_INCOMING_POSITIONS_URL": "http://floci:4566/000000000000/positions-in"}}
+	if !reflect.DeepEqual(l.asked, want) {
+		t.Errorf("asked with the variables %v\nwant %v", l.asked, want)
+	}
+	if !l.on["positions-in"] || len(l.held) > 0 || l.images["preflight-writer"] != "sha256:writer" {
+		t.Errorf("triggers on %v, held %v, images %v", l.on, l.held, l.images)
+	}
+	stop(context.Background())
+	l.nothingLeft()
+}
+
+// Without variables the second question would be the first one again.
+func TestFunctions_AProgramThatNeedsNoVariablesIsAskedOnce(t *testing.T) {
+	l, url := newLocalLambda(t, map[string]string{"sha256:writer": saysEnded, "sha256:alert": saysEnded})
+	s, e, _, _ := functionStage(t, url)
+	s.Doc.Edges = nil
+	reg, _ := awsprovider.Load()
+	s.Bundle, _ = generate.Generate(s.Doc, reg)
+	emit, evs := collect()
+	if _, err := s.Run(context.Background(), e, emit); err != nil {
+		t.Fatal(err)
+	}
+	if n := l.count("POST functions/ask/invocations"); n != 2 {
+		t.Errorf("asked %d times about two images", n)
+	}
+	if got, want := say(*evs, locallab.PhaseNotice), "Alert handler and Position writer run as containers and not as functions, because a test call got no answer before the program ended."; !slices.Equal(got, []string{want}) {
+		t.Errorf("the person reads %q, want %q", got, want)
 	}
 }
 

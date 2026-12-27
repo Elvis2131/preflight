@@ -39,8 +39,10 @@ const (
 	runs          verdict = "runs"
 	noDocker      verdict = "no_docker"       // the Floci that Preflight starts; it is not asked
 	noContainer   verdict = "no_container"    // the server cannot start one
-	noLambdaImage verdict = "no_lambda_image" // it started, and did not ask for work as a function does
-	unclear       verdict = "unclear"         // no answer, or one that says neither: never taken for a yes
+	noLambdaImage verdict = "no_lambda_image" // it has only a command, and no program that takes one
+	programEnded  verdict = "program_ended"   // the program ended before it answered; Run asks once more, with its variables (askAgain)
+	noAnswer      verdict = "no_answer"       // the program ran and did not answer in time
+	unclear       verdict = "unclear"         // no answer of the server, or one that says neither: never taken for a yes
 )
 
 // whyNot ends the sentence "X runs as a container and not as a function, because ...", in the order in which they are said.
@@ -51,6 +53,8 @@ var whyNot = []struct {
 	{noDocker, "the local AWS that Preflight starts has no access to Docker"},
 	{noContainer, "your Floci server could not start a container for that"},
 	{noLambdaImage, "that takes an image that works with AWS Lambda"},
+	{programEnded, "a test call got no answer before the program ended"},
+	{noAnswer, fmt.Sprintf("a test call got no answer within %d seconds", askSeconds)},
 	{unclear, "your Floci server gave no clear answer whether it can run functions"},
 }
 
@@ -69,6 +73,8 @@ type function struct {
 	sources []string // the canvas nodes that start it by a trigger, which is off until it is ready
 	buses   []string // the event buses that pass their events on to it
 	on      []string // the triggers that were switched on
+	held    bool     // the local AWS does not start it: it cannot, or was told not to (holdBack)
+	notHeld error    // why it could not be told
 }
 
 // startedBy are all the canvas nodes that start a function.
@@ -97,9 +103,9 @@ func lambdaOf(env locallab.StageEnv) lambdaAPI {
 // answer is what asking about one image brought.
 type answer struct {
 	verdict verdict
-	said    string // what the local AWS said, when that is the reason
-	image   string // the ID of the image
-	left    string // that the function made to ask is still there, or ""
+	said    string   // what the local AWS said, when that is the reason
+	image   string   // the ID of the image
+	left    []string // the functions made to ask that are still there, a sentence for each
 }
 
 // askAbout asks the server of env whether it runs the linked functions, when their images are built. It asks for each image, because not
@@ -122,7 +128,7 @@ func (a *AppsStage) askAbout(ctx context.Context, env locallab.StageEnv, built [
 		case ends != nil:
 			got = *ends
 		default:
-			got = ask(ctx, api, id, limit)
+			got = ask(ctx, api, id, nil, limit)
 			byID[id] = got
 			if got.verdict == noContainer || got.verdict == unclear {
 				ends = &answer{verdict: got.verdict}
@@ -152,8 +158,27 @@ func (a *AppsStage) imageID(ctx context.Context, tag string) string {
 	return id
 }
 
-// ask makes a function from an image, calls it once and takes it away again.
-func ask(ctx context.Context, api lambdaAPI, image string, limit time.Duration) (got answer) {
+// askAgain asks once more about each function whose program ended at the first call. Many programs read their variables first and give up
+// where one is missing, and those were not known then. The code runs for real this time, but before any app does.
+func (a *AppsStage) askAgain(ctx context.Context, env locallab.StageEnv, fns []*function, emit func(locallab.Event)) {
+	wiring := a.functionWiring(env)
+	for _, f := range fns {
+		if f.verdict != programEnded || ctx.Err() != nil {
+			continue
+		}
+		vars, _ := functionVariables(wiring[f.node])
+		if len(vars) == 0 || apprun.CheckEnv(envList(vars)) != nil {
+			continue // it would be the same question, or variables that its container does not get either and that are named there
+		}
+		emit(locallab.Event{Phase: locallab.PhaseAppStarting, Step: locallab.StepConnect, NodeID: f.node, Message: "Asking your Floci server whether it can run " + f.label + " with its variables"})
+		again := ask(ctx, lambdaOf(env), f.image, vars, cmp.Or(a.patience, askLimit))
+		again.image, again.left = f.image, slices.Concat(f.left, again.left)
+		f.answer = again
+	}
+}
+
+// ask makes a function from an image, calls it once and takes it away again. vars are its variables, as far as they are known.
+func ask(ctx context.Context, api lambdaAPI, image string, vars map[string]string, limit time.Duration) (got answer) {
 	var some [4]byte
 	_, _ = rand.Read(some[:])
 	name := "preflight-ask-" + hex.EncodeToString(some[:])
@@ -164,10 +189,11 @@ func ask(ctx context.Context, api lambdaAPI, image string, limit time.Duration) 
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), min(limit, 20*time.Second))
 		defer cancel()
 		if err := api.remove(rctx, name); err != nil && made {
-			got.left = "Preflight made the function " + name + " to ask your Floci server, and could not remove it: " + err.Error()
+			got.left = append(got.left, "Preflight made the function "+name+" to ask your Floci server, and could not remove it: "+err.Error())
 		}
 	}()
-	if err := api.createFromImage(ctx, name, image, noSuchHandler, askSeconds); err != nil {
+	// A cancelled build does not cut this call off: the server could make the function after it was told to remove it.
+	if err := api.createFromImage(context.WithoutCancel(ctx), name, image, noSuchHandler, vars, askSeconds); err != nil {
 		return answer{verdict: unclear, said: err.Error()}
 	}
 	made = true
@@ -198,8 +224,10 @@ func readAnswer(failed string, body []byte) (verdict, string) {
 			return noLambdaImage, said
 		}
 		return noContainer, said
-	case "Function.TimedOut", "Runtime.ExitError": // it never asked for work, or ended without doing so
-		return noLambdaImage, said
+	case "Runtime.ExitError": // also when it had asked for work
+		return programEnded, said
+	case "Function.TimedOut": // it did not ask for work, or did not finish it
+		return noAnswer, said
 	case "Lambda.UnknownError", "InvocationError", "Interrupted", "ContainerStopped":
 		return unclear, said
 	}
@@ -257,20 +285,25 @@ func listOf(names []string) string {
 func (a *AppsStage) notAsFunctions(fns []*function) []string {
 	var out []string
 	for _, w := range whyNot {
-		var all, started, told []string
+		var all, started, held, loose []string
 		taken := false // by a function that runs, from the same queue
 		for _, f := range fns {
-			if f.verdict == w.is {
-				all = append(all, f.node)
-				if len(f.sources) > 0 {
-					started = append(started, f.node)
-					taken = taken || slices.ContainsFunc(fns, func(o *function) bool {
-						return o.verdict == runs && slices.ContainsFunc(o.sources, func(s string) bool { return slices.Contains(f.sources, s) })
-					})
-				}
-				if len(f.buses) > 0 {
-					told = append(told, f.node)
-				}
+			if f.verdict != w.is {
+				continue
+			}
+			all = append(all, f.node)
+			if len(f.sources) > 0 {
+				started = append(started, f.node)
+				taken = taken || slices.ContainsFunc(fns, func(o *function) bool {
+					return o.verdict == runs && slices.ContainsFunc(o.sources, func(s string) bool { return slices.Contains(f.sources, s) })
+				})
+			}
+			switch {
+			case len(f.buses) == 0:
+			case f.held:
+				held = append(held, f.node)
+			default:
+				loose = append(loose, f.node)
 			}
 		}
 		if len(all) == 0 {
@@ -288,8 +321,11 @@ func (a *AppsStage) notAsFunctions(fns []*function) []string {
 			}
 			say += "."
 		}
-		if len(told) > 0 {
-			say += " An event that goes to " + a.labels(told) + " does nothing there."
+		if len(held) > 0 {
+			say += " An event that goes to " + a.labels(held) + " does nothing there."
+		}
+		if len(loose) > 0 {
+			say += " For each event that goes to " + a.labels(loose) + ", your Floci server may start the code once more, without its variables."
 		}
 		out = append(out, say)
 	}
@@ -302,14 +338,43 @@ func (a *AppsStage) sayAnswers(fns []*function, emit func(locallab.Event)) {
 		emit(locallab.Event{Phase: locallab.PhaseNotice, Step: locallab.StepConnect, Message: say})
 	}
 	for _, f := range fns {
-		log := func(say string) {
-			emit(locallab.Event{Phase: locallab.PhaseAppLog, Step: locallab.StepConnect, NodeID: f.node, Message: say})
-		}
 		if f.verdict != runs && f.said != "" {
-			log("Asked to run " + f.label + " as a function, your Floci server answered: " + f.said)
+			logTo(f, emit, "Asked to run "+f.label+" as a function, your Floci server answered: "+f.said)
 		}
-		if f.left != "" {
-			log(f.left)
+		if f.notHeld != nil {
+			logTo(f, emit, "Preflight could not keep your Floci server from starting "+f.label+": "+f.notHeld.Error())
+		}
+	}
+}
+
+// sayLeft says what is left of asking. The person has to know that of a cancelled build too.
+func sayLeft(fns []*function, emit func(locallab.Event)) {
+	for _, f := range fns {
+		for _, left := range f.left {
+			logTo(f, emit, left)
+		}
+	}
+}
+
+func logTo(f *function, emit func(locallab.Event), say string) {
+	emit(locallab.Event{Phase: locallab.PhaseAppLog, Step: locallab.StepConnect, NodeID: f.node, Message: say})
+}
+
+// holdBack keeps the local AWS from starting a function whose code runs in a container. Its triggers are off, but the rule of an event
+// bus is on, and an app can call it. On a server that starts containers, the image would then run a second time beside that container.
+func holdBack(ctx context.Context, env locallab.StageEnv, fns []*function) {
+	api := lambdaOf(env)
+	for _, f := range fns {
+		switch f.verdict {
+		case runs:
+		case noDocker, noContainer:
+			f.held = true
+		default:
+			f.notHeld = errNoName
+			if f.name != "" {
+				f.notHeld = api.hold(ctx, f.name)
+			}
+			f.held = f.notHeld == nil
 		}
 	}
 }
@@ -334,6 +399,26 @@ func functionVariables(w generate.AppWiring) (vars map[string]string, inside str
 	return vars, inside
 }
 
+// functionWiring is the wiring of each function by its node. It has no address of the local AWS: Floci gives a function its own.
+func (a *AppsStage) functionWiring(env locallab.StageEnv) map[string]generate.AppWiring {
+	wiring := map[string]generate.AppWiring{}
+	for _, w := range generate.PlanWiring(a.Doc, a.Bundle, generate.OutputValues(env.Result.Outputs), generate.WiringEnv{Region: lambdaOf(env).region}) {
+		wiring[w.NodeID] = w
+	}
+	return wiring
+}
+
+var errNoName = errors.New("the local AWS gave no name for it")
+
+// envList are variables as a container gets them.
+func envList(vars map[string]string) []string {
+	var list []string
+	for _, k := range slices.Sorted(maps.Keys(vars)) {
+		list = append(list, k+"="+vars[k])
+	}
+	return list
+}
+
 // functionFailed says on its box that a function could not be set up, and gives the error that ends the build.
 func functionFailed(f *function, emit func(locallab.Event), what string, err error) error {
 	emit(locallab.Event{Phase: locallab.PhaseAppFailed, Step: locallab.StepConnect, NodeID: f.node, Message: what,
@@ -343,11 +428,7 @@ func functionFailed(f *function, emit func(locallab.Event), what string, err err
 
 // setUpFunctions gives each function that runs its code and its variables. Nothing starts one yet.
 func (a *AppsStage) setUpFunctions(ctx context.Context, env locallab.StageEnv, fns []*function, asFunctions map[string][]string, emit func(locallab.Event)) error {
-	api := lambdaOf(env)
-	wiring := map[string]generate.AppWiring{}
-	for _, w := range generate.PlanWiring(a.Doc, a.Bundle, generate.OutputValues(env.Result.Outputs), generate.WiringEnv{Region: api.region}) {
-		wiring[w.NodeID] = w
-	}
+	api, wiring := lambdaOf(env), a.functionWiring(env)
 	for _, f := range fns {
 		if f.verdict != runs {
 			continue
@@ -359,16 +440,12 @@ func (a *AppsStage) setUpFunctions(ctx context.Context, env locallab.StageEnv, f
 			notes = append(notes, inside+" is an address with localhost, as your Floci server reports it. Inside a function that is the function itself. A Floci that is started with FLOCI_HOSTNAME reports an address that a function can reach.")
 		}
 		for _, note := range notes {
-			emit(locallab.Event{Phase: locallab.PhaseAppLog, Step: locallab.StepConnect, NodeID: f.node, Message: note})
-		}
-		var list []string
-		for _, k := range slices.Sorted(maps.Keys(vars)) {
-			list = append(list, k+"="+vars[k])
+			logTo(f, emit, note)
 		}
 		if f.name == "" {
-			return functionFailed(f, emit, "The function was not found", errors.New("the local AWS gave no name for it"))
+			return functionFailed(f, emit, "The function was not found", errNoName)
 		}
-		if err := apprun.CheckEnv(list); err != nil {
+		if err := apprun.CheckEnv(envList(vars)); err != nil {
 			return functionFailed(f, emit, "Its variables were not set", err)
 		}
 		if err := api.setImage(ctx, f.name, f.image); err != nil {

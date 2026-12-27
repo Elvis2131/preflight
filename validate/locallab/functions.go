@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"preflight/generate"
@@ -23,7 +24,9 @@ const functionOverrideFileName = "zz_preflight_locallab_function_override.tf"
 
 // functionSettings are the values of every function that runs linked code. The drawing states neither, and what AWS gives without them, 3
 // seconds and 128 MB, is short for the first start of an image.
-var functionSettings = [][2]string{{"timeout", "30"}, {"memory_size", "512"}}
+var functionSettings = [][2]string{{"timeout", "30"}, {"memory_size", strconv.Itoa(FunctionMemoryMB)}}
+
+const FunctionMemoryMB = 512
 
 // functionOverrides is the override file that makes each function of images (canvas node -> image) from its image, and the entries to
 // report. The export stays as it is. The image need not be there yet: nothing looks for it before the function is called.

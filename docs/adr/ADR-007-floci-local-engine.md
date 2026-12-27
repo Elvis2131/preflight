@@ -402,17 +402,23 @@ from the image of the code, when it has access to Docker.
 2. **The Floci that Preflight starts still gets no access to Docker** (§1). That access is access to the whole computer. It stays a
    decision of the person, for a server of their own. Preflight does not ask its own Floci, because the answer is known.
 3. A server of the person's own is asked in each build, for each image: a function that is made for it, with a command that names a
-   handler that does not exist, is called once and removed. An answer that is not known is no yes.
+   handler that does not exist, is called once and removed, also when the build is cancelled. An answer that is not known is no yes. A
+   program that ends at that call may only have missed its variables, which are not known yet. It is asked once more with them, when the
+   infrastructure is there and before any app runs. When it ends again, it does not run as a function.
 4. Where it runs, the function gets the image by its ID (Floci keeps the first image it found under a tag) and the variables of an app,
    without those of AWS, which Floci sets. Its queues and streams are switched on last, when every app is there. A stream hands over up to
    100 records at once, as on AWS. Without that number Floci takes 10, and one batch a second.
-5. Where it does not run, nothing changes: the code runs in a container, its trigger stays off, and one sentence says why.
+5. Where it does not run, nothing changes: the code runs in a container, its trigger stays off, and one sentence says why. The rule of an
+   event bus is on from the start, and an app can call the function. So a server that can start containers is told to start none for it
+   (`PutFunctionConcurrency` with 0). Without that, Floci would run the same image a second time, beside the container and without its
+   variables. If the server refuses this, the run says so.
 6. One function that cannot be set up fails the build on its box. What was switched on is switched off again.
 
 **Consequences:** a queue with such a function empties itself, so a test journey no longer takes an empty queue for a failure. A fault or
 a load test needs a container and says that a function has none. A server that cannot run functions takes 15 s to say so; that runs beside
 the creation of the resources. An image without an `ENTRYPOINT` counts as no Lambda image. In one whose entry point is the person's own
-program (Go, Rust), the question reaches their code once, with an empty batch of records.
+program (Go, Rust), the question reaches their code, with an empty batch of records: once, or a second time with its variables. A program
+that gives no answer in 20 seconds does not run as a function, also when it is only slow to start, and the sentence says no more than that.
 
 **Not proven yet:** that code really runs. No server with access to Docker was at hand; `TestLive_LinkedCodeRunsAsAFunction` is the test
 for one (`PREFLIGHT_FLOCI_WITH_DOCKER`).

@@ -19,7 +19,8 @@ import (
 // lambdaAPI is the part of the Lambda API that running linked code as a function needs, over plain net/http. endpoint is the Floci that
 // passed the guard (validate/locallab), and the keys are its dummy ones: nothing here can reach AWS. The requests are those of the AWS
 // Lambda API Reference: API_CreateFunction, API_Invoke, API_DeleteFunction, API_GetFunctionConfiguration, API_UpdateFunctionCode,
-// API_UpdateFunctionConfiguration, API_ListEventSourceMappings and API_UpdateEventSourceMapping (fetched 2026-12-27).
+// API_UpdateFunctionConfiguration, API_PutFunctionConcurrency, API_ListEventSourceMappings and API_UpdateEventSourceMapping (fetched
+// 2026-12-27).
 type lambdaAPI struct {
 	endpoint string
 	region   string
@@ -99,11 +100,16 @@ func (l lambdaAPI) call(ctx context.Context, method, path string, in, out any) e
 
 func functionPath(name string) string { return lambdaPath + "/" + url.PathEscape(name) }
 
-// createFromImage makes a function from an image, with command in place of the image's own.
-func (l lambdaAPI) createFromImage(ctx context.Context, name, image, command string, seconds int) error {
+// createFromImage makes a function from an image, with command in place of the image's own. It gets the memory that the functions of the
+// design have: a program that needs more than the 128 MB that Floci gives by itself would end here and not there.
+func (l lambdaAPI) createFromImage(ctx context.Context, name, image, command string, vars map[string]string, seconds int) error {
+	if vars == nil {
+		vars = map[string]string{}
+	}
 	return l.call(ctx, http.MethodPost, lambdaPath, map[string]any{
 		"FunctionName": name, "PackageType": "Image", "Code": map[string]string{"ImageUri": image},
 		"ImageConfig": map[string]any{"Command": []string{command}}, "Role": "arn:aws:iam::000000000000:role/" + name, "Timeout": seconds,
+		"MemorySize": locallab.FunctionMemoryMB, "Environment": map[string]any{"Variables": vars},
 	}, nil)
 }
 
@@ -140,6 +146,14 @@ func (l lambdaAPI) addVariables(ctx context.Context, name string, vars map[strin
 		all[k] = v
 	}
 	return l.call(ctx, http.MethodPut, functionPath(name)+"/configuration", map[string]any{"Environment": map[string]any{"Variables": all}}, nil)
+}
+
+// hold keeps a function from being started by anything. "To intentionally throttle an Event Function, set its reserved concurrency
+// to 0. This stops your Event Function from processing any events until you remove the limit." (AWS Lambda Developer Guide,
+// configuration-concurrency.html, fetched 2026-12-27) Floci refuses each start then, before it looks for a container
+// (LambdaConcurrencyLimiter, Floci 2.2.0).
+func (l lambdaAPI) hold(ctx context.Context, name string) error {
+	return l.call(ctx, http.MethodPut, "/2017-10-31/functions/"+url.PathEscape(name)+"/concurrency", map[string]int{"ReservedConcurrentExecutions": 0}, nil)
 }
 
 // eventSource is a trigger as the local AWS has it.
