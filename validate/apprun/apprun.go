@@ -477,7 +477,7 @@ func (r *Runtime) Stop(ctx context.Context) error {
 	var firstErr error
 	for _, c := range containers {
 		var out bytes.Buffer
-		if err := r.Runner.Run(ctx, "", appbuild.DockerEnv(), &out, r.DockerBin, "rm", "-f", c); err != nil && firstErr == nil {
+		if err := r.Runner.Run(ctx, "", appbuild.DockerEnv(), &out, r.DockerBin, "rm", "-f", "-v", c); err != nil && firstErr == nil {
 			firstErr = fmt.Errorf("apprun: remove %s: %w", c, err)
 		}
 	}

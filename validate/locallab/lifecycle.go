@@ -722,7 +722,7 @@ func (l *Lab) Down(ctx context.Context) error {
 	}
 	if container != "" {
 		rctx, cancel := command.Removal(ctx)
-		err := l.Runner.Run(rctx, "", nil, io.Discard, "docker", "rm", "-f", container)
+		err := l.Runner.Run(rctx, "", nil, io.Discard, "docker", "rm", "-f", "-v", container)
 		cancel()
 		// Without an attempt the container may never have started, and there is nothing to report.
 		if err != nil && attempted && !strings.Contains(stderrOf(err), "No such container") {

@@ -344,7 +344,7 @@ func TestLab_ApplyFailureCarriesBoxErrors(t *testing.T) {
 		t.Fatalf("box errors = %+v; want one, linked to node-assets", last.BoxErrors)
 	}
 	l.Down(context.Background())
-	if last := r.calls[len(r.calls)-1]; !slices.Equal(last, []string{"docker", "rm", "-f", ContainerName("run-1")}) {
+	if last := r.calls[len(r.calls)-1]; !slices.Equal(last, []string{"docker", "rm", "-f", "-v", ContainerName("run-1")}) {
 		t.Errorf("last command = %v; Down did not remove the container after a partial apply", last)
 	}
 	if p := phases(*events); p[len(p)-1] != string(PhaseTornDown) {

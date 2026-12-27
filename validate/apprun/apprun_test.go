@@ -478,7 +478,7 @@ func TestStart_WithAProxy_ToxiproxyTakesTheFlociAlias_AndFlociMovesBehindIt(t *t
 	if err := r.Stop(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(allCalls(f), "rm -f preflight-proxy-") {
+	if !strings.Contains(allCalls(f), "rm -f -v preflight-proxy-") {
 		t.Errorf("the proxy container was not removed:\n%s", allCalls(f))
 	}
 	if r.ProxyContainer() != "" {
@@ -520,7 +520,7 @@ func TestStart_AProxyThatNeverBecomesReadyFailsTheStartAndCleansUp(t *testing.T)
 	if _, err := r.Start(ctx, "floci-ctr", []App{{NodeID: "api", Image: "img", Env: goodEnv}}); err == nil {
 		t.Fatal("a start with a dead proxy succeeded")
 	}
-	if !strings.Contains(allCalls(f), "rm -f preflight-proxy-") || strings.Contains(allCalls(f), "--env-file") {
+	if !strings.Contains(allCalls(f), "rm -f -v preflight-proxy-") || strings.Contains(allCalls(f), "--env-file") {
 		t.Errorf("no app may start behind a dead proxy, and the proxy must be removed:\n%s", allCalls(f))
 	}
 }

@@ -15,7 +15,7 @@ func (l *Lab) startFloci(ctx context.Context, name string, port int) error {
 	}
 	err := run()
 	if err != nil && strings.Contains(stderrOf(err), "is already in use by container") {
-		_ = l.Runner.Run(ctx, "", nil, io.Discard, "docker", "rm", "-f", name)
+		_ = l.Runner.Run(ctx, "", nil, io.Discard, "docker", "rm", "-f", "-v", name)
 		err = run()
 	}
 	return err

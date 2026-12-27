@@ -5,7 +5,7 @@ access to Docker, so a Lambda function there is a stand-in. This is a Floci of y
 
 ```bash
 docker compose -f samples/floci/compose.yaml up -d       # Floci on localhost:4566, its console on http://localhost:4500
-docker compose -f samples/floci/compose.yaml down        # stops it; what was in it is gone
+docker compose -f samples/floci/compose.yaml down -v     # stops it; what was in it is gone
 ```
 
 Then open **Settings** in Preflight, choose **Use a Floci server** and enter `http://localhost:4566`. Link code to
