@@ -261,6 +261,7 @@ func TestReadFunctionAnswer(t *testing.T) {
 	}{
 		"a load balancer":                  {frontLoadBalancer, "", `{"statusCode": 201, "body": "{}"}`, journeyrun.Answer{Status: 201}},
 		"a status in quotes":               {frontRESTAPI, "", `{"statusCode": "404"}`, journeyrun.Answer{Status: 404}},
+		"what an error says":               {frontRESTAPI, "", `{"statusCode": 404, "body": "{\"message\": \"no such order\"}"}`, journeyrun.Answer{Status: 404, Said: "no such order"}},
 		"none, behind a load balancer":     {frontLoadBalancer, "", `{"ok": true}`, journeyrun.Answer{Wrong: "gave an answer without a statusCode, which a load balancer needs"}},
 		"none, behind a REST API":          {frontRESTAPI, "", `null`, journeyrun.Answer{Wrong: "gave an answer without a statusCode, which a REST API needs"}},
 		"none, behind an HTTP API":         {frontHTTPAPI, "", `"Hello from Lambda!"`, journeyrun.Answer{Status: 200}},
@@ -297,8 +298,13 @@ func (q *quiet) Show(s traffic.TestState)                                      {
 
 type proberFunc func(container string, port int, method, path, body string) (int, int64, error)
 
-func (f proberFunc) Do(_ context.Context, container string, port int, method, path, body string) (int, int64, error) {
-	return f(container, port, method, path, body)
+func (f proberFunc) Do(_ context.Context, container string, port int, method, path, body string) journeyrun.Answer {
+	status, ms, err := f(container, port, method, path, body)
+	a := journeyrun.Answer{Status: status, Ms: ms}
+	if err != nil {
+		a.NoAnswer = err.Error()
+	}
+	return a
 }
 
 // smallFleet is IoT Core, a stream, a function and a table, and beside them a load balancer with an app and a function behind it.

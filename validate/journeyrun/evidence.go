@@ -88,7 +88,7 @@ func (in Input) cantTest(from, to string) string {
 		return in.name(to) + " runs as a function, and Preflight does not see it run, only what it leaves in a queue or a table."
 	}
 	if t := in.Types[to]; t != "" && in.Coverage != nil && !in.alive(to) {
-		return fmt.Sprintf("%s is configured locally but nothing runs behind it (%s), so there is no traffic to follow into it.", in.name(to), in.Coverage(t))
+		return in.name(to) + " is set up here, but nothing runs behind it, so there is no traffic to follow into it."
 	}
 	if in.container(to) && in.container(from) {
 		return "Calls from one of your apps to another are not observed locally."
@@ -339,7 +339,17 @@ func (r *run) broken(ctx context.Context, node string, over bool) *traffic.Probl
 }
 
 func (r *run) diagnose(ctx context.Context, node string, calls []traffic.Call) *traffic.Problem {
-	return traffic.Diagnose(traffic.Facts{Node: node, Name: r.in.name, Stop: r.in.Evidence.Stopped(ctx, node), Calls: calls, Log: r.logOf(ctx, node), At: time.Now().UTC()})
+	stop := r.in.Evidence.Stopped(ctx, node)
+	return traffic.Diagnose(traffic.Facts{Node: node, Name: r.in.name, Stop: stop, Calls: calls, Log: r.lastWords(ctx, node, stop, r.logOf(ctx, node)), At: time.Now().UTC()})
+}
+
+// lastWords is the log of a part. One that had stopped before the test wrote nothing since then, and what it wrote before it ended counts.
+func (r *run) lastWords(ctx context.Context, node string, stop *traffic.Stop, log []string) []string {
+	if stop == nil || len(log) > 0 {
+		return log
+	}
+	log, _ = r.in.Evidence.LogSince(ctx, node, stop.At.Add(-time.Minute))
+	return log
 }
 
 // watched reports whether it shows here that a part got to work on what from has for it.
@@ -398,22 +408,21 @@ func (r *run) nothing(ctx context.Context, from, to string, waited time.Duration
 		if !r.got[from] && !(in.function(from) && len(r.callsOf(from, ""))+len(r.logOf(ctx, from)) > 0) {
 			return unseen("Nothing here shows that " + name(from) + " got the test, so its call to " + name(to) + " is not missed.")
 		}
-		says := fmt.Sprintf("%s ran and made no call to %s in %s.", name(from), name(to), waited)
+		says := fmt.Sprintf("%s ran and made no call to %s in %s. If this test should cause one, look at %s.", name(from), name(to), waited, name(from))
 		c := r.elsewhere(from)
 		if c != nil && !counted {
 			return unseen(fmt.Sprintf("%s made the call %s about %s, and nothing here shows whether that is %s.", name(from), c.Operation, cmp.Or(c.Resource, "something"), name(to)))
 		}
 		wrote := lastLine(r.logOf(ctx, from))
-		if wrote != "" {
-			says += " The last it wrote is: " + wrote
-		} else {
-			says += " If this test should cause one, look at " + name(from) + "."
+		if wrote != "" { // it often says why, so it comes first
+			says = fmt.Sprintf("%s wrote \"%s\" and made no call to %s in %s.", name(from), wrote, name(to), waited)
+		}
+		if c != nil {
+			wrote = ""
+			says = fmt.Sprintf("%s made the call %s about %s, and none to %s in %s.", name(from), c.Operation, cmp.Or(c.Resource, "something else"), name(to), waited)
 		}
 		f := failed(from, traffic.KindNoCall, says, says)
 		f.problem.Detail = wrote
-		if c != nil {
-			f.problem.Detail = "It made the call " + c.Operation + " about " + cmp.Or(c.Resource, "something else") + "."
-		}
 		return f
 	case !counted || !in.linked(from) && !passes[in.Types[from]]:
 		return unseen(in.cantTest(from, to))
@@ -516,6 +525,9 @@ func (r *run) judge(ctx context.Context, a Answer) (Entry, *traffic.Problem) {
 			e.Status = Passed
 			return e, nil
 		}
+		if a.Said != "" {
+			e.Reason = strings.TrimSuffix(e.Reason, ".") + ": " + a.Said
+		}
 	}
 	p := traffic.Diagnose(r.factsOfEntry(ctx, a))
 	if p == nil || a.Wrong != "" && p.Kind == traffic.KindError {
@@ -526,7 +538,7 @@ func (r *run) judge(ctx context.Context, a Answer) (Entry, *traffic.Problem) {
 
 // factsOfEntry are what is known about the part that did not do what was asked. Its log can be a moment behind its answer.
 func (r *run) factsOfEntry(ctx context.Context, a Answer) traffic.Facts {
-	f := traffic.Facts{Node: r.entry, Name: r.in.name, Status: a.Status, NoAnswer: a.NoAnswer, Log: a.Log, At: time.Now().UTC()}
+	f := traffic.Facts{Node: r.entry, Name: r.in.name, Status: a.Status, NoAnswer: a.NoAnswer, Said: a.Said, Log: a.Log, At: time.Now().UTC()}
 	if a.Broke || a.Wrong != "" {
 		f.Status = 0
 	}
@@ -540,6 +552,7 @@ func (r *run) factsOfEntry(ctx context.Context, a Answer) traffic.Facts {
 			if !wrote {
 				f.Log = append(f.Log, a.Log...)
 			}
+			f.Log = r.lastWords(ctx, r.entry, f.Stop, f.Log)
 			return f
 		}
 		select {

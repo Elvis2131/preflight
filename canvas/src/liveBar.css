@@ -8,10 +8,12 @@
 .live-bar-words { flex: 1 1 auto; min-width: 0; }
 .live-bar p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; margin: 0; overflow: hidden; overflow-wrap: anywhere; }
 .live-bar-words > p:first-child { font-weight: 500; }
+/* The cause of a problem is worth another line. */
+.live-bar:is([data-is="stopped"], [data-is="problem"]) .live-bar-words > p:first-child { -webkit-line-clamp: 3; line-clamp: 3; }
 .live-bar-words > .live-bar-more { color: var(--ink-secondary); }
 .live-bar-row > .button-row { flex: none; flex-wrap: nowrap; }
 .live-bar select { box-sizing: border-box; height: 28px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--ink); font-size: 12px; }
-.live-bar-row select { width: 156px; }
+.live-bar-row select { width: 204px; }
 .live-bar-pager { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-secondary); white-space: nowrap; }
 @container drawing (max-width: 840px) {
   .live-bar-row { flex-wrap: wrap; }

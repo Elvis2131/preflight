@@ -22,7 +22,8 @@ type FaultRequest struct {
 type faultProber struct{ dockerProber }
 
 func (p faultProber) Do(ctx context.Context, container string, port int, method, path, body string, maxWait time.Duration) (int, int64, error) {
-	return p.DoWait(ctx, container, port, method, path, body, maxWait)
+	status, ms, _, err := p.DoWait(ctx, container, port, method, path, body, maxWait)
+	return status, ms, err
 }
 
 // RunFault injects a fault between the named app and the local AWS, sends the request, and

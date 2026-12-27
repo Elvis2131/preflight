@@ -27,6 +27,7 @@ import (
 
 	"preflight/applyerr"
 	"preflight/validate/journeyrun"
+	"preflight/validate/traffic"
 )
 
 const (
@@ -129,6 +130,7 @@ func (s testSender) callFunction(ctx context.Context, r journeyrun.Request) jour
 func readFunctionAnswer(front, failed string, body []byte) journeyrun.Answer {
 	var out struct {
 		StatusCode   json.RawMessage `json:"statusCode"`
+		Body         any             `json:"body"`
 		ErrorType    string          `json:"errorType"`
 		ErrorMessage string          `json:"errorMessage"`
 		StackTrace   []any           `json:"stackTrace"`
@@ -159,7 +161,11 @@ func readFunctionAnswer(front, failed string, body []byte) journeyrun.Answer {
 		return a
 	}
 	if status, err := strconv.Atoi(strings.Trim(string(out.StatusCode), `"`)); err == nil && status > 0 {
-		return journeyrun.Answer{Status: status}
+		a := journeyrun.Answer{Status: status}
+		if text, ok := out.Body.(string); ok && status >= 400 {
+			a.Said = applyerr.NewScrubber(nil).Scrub(traffic.AnswerText(text))
+		}
+		return a
 	}
 	switch front {
 	case frontHTTPAPI:

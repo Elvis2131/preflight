@@ -45,6 +45,7 @@ type Facts struct {
 	// Status is what the part answered to a request, or 0 when it was sent none. NoAnswer is why there was no answer to one.
 	Status   int
 	NoAnswer string
+	Said     string   // what an answer that is an error says
 	Calls    []Call   // that its code made, the oldest first
 	Log      []string // that its code wrote, the oldest first
 	At       time.Time
@@ -95,9 +96,10 @@ func Diagnose(f Facts) *Problem {
 	case f.NoAnswer != "":
 		return p(f.Node, KindNoAnswer, with(name+" did not answer", cmp.Or(line, f.NoAnswer)), cmp.Or(line, f.NoAnswer))
 	case f.Status >= 500:
+		line = cmp.Or(line, f.Said)
 		return p(f.Node, KindError, with(fmt.Sprintf("%s answered %d", name, f.Status), line), line)
 	case f.Status >= 400:
-		return p(f.Node, KindRefused, fmt.Sprintf("%s answered %d, so it did not accept the request.", name, f.Status), line)
+		return p(f.Node, KindRefused, with(fmt.Sprintf("%s answered %d, so it did not accept the request", name, f.Status), f.Said), cmp.Or(f.Said, line))
 	case wrote && f.Status == 0:
 		return p(f.Node, KindError, with(name+" failed", line), line)
 	}

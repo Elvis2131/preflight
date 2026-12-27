@@ -21,12 +21,16 @@ type fakeProber struct {
 	onDo   func()
 }
 
-func (f *fakeProber) Do(_ context.Context, container string, port int, method, path, body string) (int, int64, error) {
+func (f *fakeProber) Do(_ context.Context, container string, port int, method, path, body string) journeyrun.Answer {
 	f.calls = append(f.calls, container+" "+method+" "+path)
 	if f.onDo != nil {
 		f.onDo()
 	}
-	return f.status, 41, f.err
+	a := journeyrun.Answer{Status: f.status, Ms: 41}
+	if f.err != nil {
+		a.NoAnswer = f.err.Error()
+	}
+	return a
 }
 
 // fakeCounter holds counts that the "app" bumps when the request is sent.

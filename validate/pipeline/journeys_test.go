@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -36,10 +37,11 @@ func TestValidRequest_RefusesAnythingThatCouldBecomeAnotherCommand(t *testing.T)
 }
 
 func TestDockerProber_SendsFromTheAppsNetwork_WithNoPublishedPort_AndReadsTheAnswer(t *testing.T) {
-	f := &fake{fn: func(r run, out io.Writer) error { out.Write([]byte("201 0.041")); return nil }}
-	status, ms, err := dockerProber{runner: f, network: "preflight-net-r1", runID: "r1"}.Do(context.Background(), "preflight-app-r1-api", 8080, "POST", "/orders", `{"item":"x"}`)
-	if err != nil || status != 201 || ms != 41 {
-		t.Fatalf("status=%d ms=%d err=%v", status, ms, err)
+	answer := "{}\n201 0.041"
+	f := &fake{fn: func(r run, out io.Writer) error { out.Write([]byte(answer)); return nil }}
+	prober := dockerProber{runner: f, network: "preflight-net-r1", runID: "r1"}
+	if a := prober.Do(context.Background(), "preflight-app-r1-api", 8080, "POST", "/orders", `{"item":"x"}`); !reflect.DeepEqual(a, journeyrun.Answer{Status: 201, Ms: 41}) {
+		t.Fatalf("got %+v", a)
 	}
 	args := strings.Join(f.calls[0].args, " ")
 	for _, want := range []string{"run --rm", "--network preflight-net-r1", "--label preflight.run=r1", CurlImage, "-X POST", "http://preflight-app-r1-api:8080/orders", "--data-raw {\"item\":\"x\"}"} {
@@ -52,13 +54,25 @@ func TestDockerProber_SendsFromTheAppsNetwork_WithNoPublishedPort_AndReadsTheAns
 			t.Errorf("command %q contains %q; the request container must publish nothing and mount nothing", args, bad)
 		}
 	}
+	// What an app says about an error is kept, however much it writes, and nothing else is.
+	for body, want := range map[string]journeyrun.Answer{
+		`{"error": "No such vehicle."}`: {Status: 404, Ms: 41, Said: "No such vehicle."},
+		"":                              {Status: 404, Ms: 41},
+		strings.Repeat("no\n", 1<<20):   {Status: 404, Ms: 41, Said: "no"},
+		"{\"error\":\"" + strings.Repeat("a", 1<<20): {Status: 404, Ms: 41},
+	} {
+		answer = body + "\n404 0.041"
+		if a := prober.Do(context.Background(), "c", 1, "GET", "/", ""); !reflect.DeepEqual(a, want) {
+			t.Errorf("an answer of %d bytes gave %+v, want %+v", len(body), a, want)
+		}
+	}
 	// A failing curl is reported by its own message, not as a status.
 	f.fn = func(r run, out io.Writer) error {
 		out.Write([]byte("curl: (7) Failed to connect to x port 8080"))
 		return io.ErrUnexpectedEOF
 	}
-	if _, _, err := (dockerProber{runner: f, network: "n", runID: "r"}).Do(context.Background(), "c", 1, "GET", "/", ""); err == nil || !strings.Contains(err.Error(), "Failed to connect") {
-		t.Errorf("err = %v", err)
+	if a := prober.Do(context.Background(), "c", 1, "GET", "/", ""); a.Status != 0 || a.NoAnswer != "curl: (7) Failed to connect to x port 8080" {
+		t.Errorf("got %+v", a)
 	}
 }
 

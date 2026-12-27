@@ -78,7 +78,7 @@ type Target struct {
 
 // Prober sends the request inside the apps' network.
 type Prober interface {
-	Do(ctx context.Context, container string, port int, method, path, body string) (status int, ms int64, err error)
+	Do(ctx context.Context, container string, port int, method, path, body string) Answer
 }
 
 // Sender sends what no container can be asked: a call to a function, or messages into a part of the local AWS.
@@ -92,6 +92,8 @@ type Answer struct {
 	Ms     int64
 	// NoAnswer is why there was no answer.
 	NoAnswer string
+	// Said is what an answer that is an error says, in a few words.
+	Said string
 	// Broke is true when the code of a function failed, and Log is what it said about that.
 	Broke bool
 	Log   []string

@@ -57,9 +57,12 @@ func (w *world) Send(context.Context, string, journeyrun.Request) journeyrun.Ans
 	return w.answer
 }
 
-func (w *world) Do(context.Context, string, int, string, string, string) (int, int64, error) {
+func (w *world) Do(context.Context, string, int, string, string, string) journeyrun.Answer {
 	w.went()
-	return w.answer.Status, w.answer.Ms, w.err
+	if w.err != nil {
+		w.answer.NoAnswer = w.err.Error()
+	}
+	return w.answer
 }
 
 func (w *world) Count(_ context.Context, t journeyrun.Target) (int, error) {
@@ -85,10 +88,10 @@ func (w *world) CallsSince(t time.Time) []traffic.Call {
 	return out
 }
 
-func (w *world) LogSince(_ context.Context, node string, _ time.Time) ([]string, error) {
+func (w *world) LogSince(_ context.Context, node string, t time.Time) ([]string, error) {
 	var out []string
 	for _, l := range w.log[node] {
-		if l.after <= w.now() {
+		if l.after <= w.now() && !w.sent.Add(l.after).Before(t) {
 			out = append(out, l.text)
 		}
 	}
@@ -274,12 +277,12 @@ func TestRun_FollowsAPositionThroughTheFleet(t *testing.T) {
 				says: "Stopped at Position writer, which showed no sign of a start in 45s after Telemetry stream got the message: it made no call and wrote nothing to its log."}},
 		"the function runs and writes nothing": {world{counts: arrives, covered: map[string]bool{"writer": true}, log: map[string][]line{"writer": {{3000 * ms, "batch done, 0 stored"}}}},
 			want{hops: "passed passed passed failed", outcome: traffic.OutcomeStopped, culprit: "writer no_call", log: "0 stored", detail: "batch done, 0 stored", within: 14 * time.Second,
-				says:    "Stopped at Position writer, which ran and made no call to Positions in 10s. The last it wrote is: batch done, 0 stored",
+				says:    "Stopped at Position writer, which wrote \"batch done, 0 stored\" and made no call to Positions in 10s.",
 				reasons: []string{"Position writer ran: it wrote to its log."}}},
 		"the function ends at its start, again and again": {world{counts: arrives, covered: map[string]bool{"writer": true}, log: map[string][]line{"writer": again}},
 			want{hops: "passed passed passed failed", outcome: traffic.OutcomeStopped, culprit: "writer no_call", log: "Missing in the environment: POSITIONS_TABLE (4 times)", within: 6 * time.Second,
 				detail: "Missing in the environment: POSITIONS_TABLE",
-				says:   "Stopped at Position writer, which ran and made no call to Positions in 2s. The last it wrote is: Missing in the environment: POSITIONS_TABLE"}},
+				says:   "Stopped at Position writer, which wrote \"Missing in the environment: POSITIONS_TABLE\" and made no call to Positions in 2s."}},
 		"a line for each record is not a new start": {world{counts: arrives, covered: map[string]bool{"writer": true},
 			log:   map[string][]line{"writer": {{3000 * ms, "a record"}, {3300 * ms, "a record"}, {3600 * ms, "a record"}, {3900 * ms, "a record"}}},
 			calls: []traffic.Call{went(9000, "writer", "positions", "PutItem", 1)}},
@@ -346,50 +349,57 @@ func TestRun_FollowsAnOrder(t *testing.T) {
 	for name, c := range map[string]struct {
 		w      world
 		status int
+		said   string
 		err    error
 		want   want
 	}{
-		"all is well": {world{calls: []traffic.Call{wrote}}, 201, nil,
+		"all is well": {world{calls: []traffic.Call{wrote}}, 201, "", nil,
 			want{hops: "unseen unseen unseen passed", outcome: traffic.OutcomePassed, within: time.Second,
 				says: "It works: the test reached Orders table in 35 ms on this computer. 3 of 4 arrows cannot be seen here."}},
-		"there is no such page": {world{log: map[string][]line{"api": {{20 * ms, `"POST /orders HTTP/1.1" 404 -`}}}}, 404, nil,
+		"there is no such page": {world{log: map[string][]line{"api": {{20 * ms, `"POST /orders HTTP/1.1" 404 -`}}}}, 404, "", nil,
 			want{hops: "unseen unseen unseen !failed", outcome: traffic.OutcomeStopped, culprit: "api refused", within: time.Second,
 				says: "Stopped at Orders API, which answered 404, so it did not accept the request."}},
-		"its code fails": {world{log: map[string][]line{"api": trace}}, 500, nil,
+		"its code fails": {world{log: map[string][]line{"api": trace}}, 500, "", nil,
 			want{hops: "unseen unseen unseen !failed", outcome: traffic.OutcomeStopped, culprit: "api error", log: "line 12, in do_POST", within: 2 * time.Second,
 				says: "Stopped at Orders API, which answered 500: TypeError: unsupported operand type(s) for +: 'int' and 'str'"}},
-		"the table could not do it": {world{calls: []traffic.Call{refused(wrote, 500, "InternalServerError", "try again")}}, 502, nil,
+		"the table could not do it": {world{calls: []traffic.Call{refused(wrote, 500, "InternalServerError", "try again")}}, 502, "", nil,
 			want{hops: "unseen unseen unseen !failed", outcome: traffic.OutcomeStopped, culprit: "orders service", seenBy: "api", within: 2 * time.Second,
 				says: "Stopped at Orders table, which could not do the call PutItem of Orders API: InternalServerError: try again"}},
-		"its container has stopped": {world{stops: map[string]time.Duration{"api": 0}, log: map[string][]line{"api": {{0, "KeyError: 'TABLE'"}}}}, 0, errors.New("curl: (6) Could not resolve host: c-api"),
+		"its container has stopped": {world{stops: map[string]time.Duration{"api": 0}, log: map[string][]line{"api": {{0, "KeyError: 'TABLE'"}}}}, 0, "", errors.New("curl: (6) Could not resolve host: c-api"),
 			want{hops: "unseen unseen unseen !failed", outcome: traffic.OutcomeStopped, culprit: "api stopped", within: 2 * time.Second,
 				says: "Stopped at Orders API, which stopped with exit code 1: KeyError: 'TABLE'"}},
-		"it answers and writes nothing": {world{}, 201, nil,
+		"it had stopped long before": {world{stops: map[string]time.Duration{"api": -5 * time.Minute}, log: map[string][]line{"api": {{-9 * time.Minute, "ready"}, {-5 * time.Minute, "KeyError: 'TABLE'"}}}}, 0, "", errors.New("curl: (6) Could not resolve host: c-api"),
+			want{hops: "unseen unseen unseen !failed", outcome: traffic.OutcomeStopped, culprit: "api stopped", log: "KeyError", within: 2 * time.Second,
+				says: "Stopped at Orders API, which stopped with exit code 1: KeyError: 'TABLE'"}},
+		"it says what is wrong with the request": {world{}, 404, "No position of such a vehicle was seen yet.", nil,
+			want{hops: "unseen unseen unseen !failed", outcome: traffic.OutcomeStopped, culprit: "api refused", detail: "No position of such a vehicle was seen yet.",
+				says: "Stopped at Orders API, which answered 404, so it did not accept the request: No position of such a vehicle was seen yet."}},
+		"it answers and writes nothing": {world{}, 201, "", nil,
 			want{hops: "unseen unseen unseen failed", outcome: traffic.OutcomeStopped, culprit: "api no_call", within: 6 * time.Second,
 				says: "Stopped at Orders API, which ran and made no call to Orders table in 5s. If this test should cause one, look at Orders API."}},
-		"it says that all is well and the table refused": {world{calls: []traffic.Call{refused(wrote, 400, "ValidationException", "no key")}}, 200, nil,
+		"it says that all is well and the table refused": {world{calls: []traffic.Call{refused(wrote, 400, "ValidationException", "no key")}}, 200, "", nil,
 			want{hops: "unseen unseen unseen failed", outcome: traffic.OutcomeStopped, culprit: "api refused", within: 2 * time.Second,
 				says: "Stopped at Orders API, which made the call PutItem, and Orders table refused it: ValidationException: no key"}},
-		"the second try gets through": {world{calls: []traffic.Call{refused(wrote, 500, "InternalServerError", "try again"), went(1500, "api", "orders", "PutItem", 1)}}, 201, nil,
+		"the second try gets through": {world{calls: []traffic.Call{refused(wrote, 500, "InternalServerError", "try again"), went(1500, "api", "orders", "PutItem", 1)}}, 201, "", nil,
 			want{hops: "unseen unseen unseen passed", outcome: traffic.OutcomePassed,
 				says: "It works: the test reached Orders table in 1500 ms on this computer. 3 of 4 arrows cannot be seen here."}},
-		"it only looks something up that is not there": {world{calls: []traffic.Call{reads(went(35, "api", "orders", "Query", 0))}}, 200, nil,
+		"it only looks something up that is not there": {world{calls: []traffic.Call{reads(went(35, "api", "orders", "Query", 0))}}, 200, "", nil,
 			want{hops: "unseen unseen unseen passed", outcome: traffic.OutcomePassed, reasons: []string{"Orders API asked Orders table, which has nothing that fits (Query)."},
 				says: "It works: the test reached Orders table in 35 ms on this computer. 3 of 4 arrows cannot be seen here."}},
-		"somebody else writes to the table": {world{counts: map[string][]time.Duration{"orders": {20 * ms}}}, 201, nil,
+		"somebody else writes to the table": {world{counts: map[string][]time.Duration{"orders": {20 * ms}}}, 201, "", nil,
 			want{hops: "unseen unseen unseen failed", outcome: traffic.OutcomeStopped, culprit: "api no_call",
 				says: "Stopped at Orders API, which ran and made no call to Orders table in 5s. If this test should cause one, look at Orders API."}},
-		"it wrote to something that nobody knows, and the table grew": {world{counts: map[string][]time.Duration{"orders": {20 * ms}}, calls: []traffic.Call{went(20, "api", "", "PutItem", 1)}}, 201, nil,
+		"it wrote to something that nobody knows, and the table grew": {world{counts: map[string][]time.Duration{"orders": {20 * ms}}, calls: []traffic.Call{went(20, "api", "", "PutItem", 1)}}, 201, "", nil,
 			want{hops: "unseen unseen unseen passed", outcome: traffic.OutcomePassed, reasons: []string{"Orders table now holds 1 (was 0) after the request."},
 				says: "It works: the test reached Orders table in 200 ms on this computer. 3 of 4 arrows cannot be seen here."}},
-		"it writes to another table": {world{calls: []traffic.Call{{Ms: 20, From: "api", Operation: "PutItem", Resource: "orders-old", Items: 1, Status: 200}}}, 201, nil,
-			want{hops: "unseen unseen unseen failed", outcome: traffic.OutcomeStopped, culprit: "api no_call", detail: "It made the call PutItem about orders-old.",
-				says: "Stopped at Orders API, which ran and made no call to Orders table in 5s. If this test should cause one, look at Orders API."}},
+		"it writes to another table": {world{calls: []traffic.Call{{Ms: 20, From: "api", Operation: "PutItem", Resource: "orders-old", Items: 1, Status: 200}}}, 201, "", nil,
+			want{hops: "unseen unseen unseen failed", outcome: traffic.OutcomeStopped, culprit: "api no_call",
+				says: "Stopped at Orders API, which made the call PutItem about orders-old, and none to Orders table in 5s."}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c.w.covered = map[string]bool{"api": true}
 			in := c.w.orders()
-			c.w.answer, c.w.err = journeyrun.Answer{Status: c.status, Ms: 40}, c.err
+			c.w.answer, c.w.err = journeyrun.Answer{Status: c.status, Ms: 40, Said: c.said}, c.err
 			res, took := play(t, &c.w, in)
 			check(t, res, took, c.want)
 			if ok := c.status >= 200 && c.status < 400; (res.Entry.Status == journeyrun.Passed) != ok {

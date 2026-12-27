@@ -87,12 +87,17 @@ type dockerProber struct {
 	runID   string
 }
 
-func (p dockerProber) Do(ctx context.Context, container string, port int, method, path, body string) (int, int64, error) {
-	return p.DoWait(ctx, container, port, method, path, body, 15*time.Second)
+func (p dockerProber) Do(ctx context.Context, container string, port int, method, path, body string) journeyrun.Answer {
+	status, ms, said, err := p.DoWait(ctx, container, port, method, path, body, 15*time.Second)
+	a := journeyrun.Answer{Status: status, Ms: ms, Said: said}
+	if err != nil {
+		a.NoAnswer = err.Error()
+	}
+	return a
 }
 
-// DoWait is Do with the longest the request may take before curl gives up.
-func (p dockerProber) DoWait(ctx context.Context, container string, port int, method, path, body string, maxWait time.Duration) (int, int64, error) {
+// DoWait is Do with the longest the request may take before curl gives up. said is what an answer that is an error says.
+func (p dockerProber) DoWait(ctx context.Context, container string, port int, method, path, body string, maxWait time.Duration) (status int, ms int64, said string, err error) {
 	secs := int(maxWait.Seconds())
 	if secs < 1 {
 		secs = 1
@@ -100,12 +105,12 @@ func (p dockerProber) DoWait(ctx context.Context, container string, port int, me
 	ctx, cancel := context.WithTimeout(ctx, maxWait+25*time.Second)
 	defer cancel()
 	args := []string{"run", "--rm", "--network", p.network, "--label", "preflight.run=" + p.runID, "--security-opt", "no-new-privileges",
-		CurlImage, "-sS", "-m", strconv.Itoa(secs), "-o", "/dev/null", "-w", "%{http_code} %{time_total}", "-X", method}
+		CurlImage, "-sS", "-m", strconv.Itoa(secs), "-w", "\n%{http_code} %{time_total}", "-X", method}
 	if body != "" {
 		args = append(args, "-H", "Content-Type: application/json", "--data-raw", body)
 	}
 	args = append(args, "http://"+container+":"+strconv.Itoa(port)+path)
-	var out bytes.Buffer
+	var out ends
 	began := time.Now()
 	if err := p.runner.Run(ctx, "", appbuild.DockerEnv(), &out, "docker", args...); err != nil {
 		elapsed := time.Since(began).Milliseconds()
@@ -119,19 +124,36 @@ func (p dockerProber) DoWait(ctx context.Context, container string, port int, me
 		if len(msg) > 200 {
 			msg = msg[:200]
 		}
-		return 0, elapsed, errors.New(msg)
+		return 0, elapsed, "", errors.New(msg)
 	}
-	fields := strings.Fields(out.String())
-	if len(fields) < 2 {
-		return 0, 0, errors.New("the answer could not be read")
+	answer, last := "", out.String()
+	if i := strings.LastIndexByte(last, '\n'); i >= 0 {
+		answer, last = last[:i], last[i+1:]
 	}
-	status, err := strconv.Atoi(fields[len(fields)-2])
-	if err != nil {
-		return 0, 0, errors.New("the answer could not be read")
+	code, seconds, _ := strings.Cut(strings.TrimSpace(last), " ")
+	if status, err = strconv.Atoi(code); err != nil {
+		return 0, 0, "", errors.New("the answer could not be read")
 	}
-	took, _ := strconv.ParseFloat(fields[len(fields)-1], 64)
-	return status, int64(took * 1000), nil
+	if status >= 400 {
+		said = applyerr.NewScrubber(nil).Scrub(traffic.AnswerText(answer))
+	}
+	took, _ := strconv.ParseFloat(seconds, 64)
+	return status, int64(took * 1000), said, nil
 }
+
+// ends keeps the beginning and the end of what is written to it: an app can answer with anything, and only these are read.
+type ends struct{ head, tail []byte }
+
+func (e *ends) Write(b []byte) (int, error) {
+	n := len(b)
+	take := min(n, 4096-len(e.head))
+	e.head = append(e.head, b[:take]...)
+	e.tail = append(e.tail, b[take:]...)
+	e.tail = e.tail[max(0, len(e.tail)-512):]
+	return n, nil
+}
+
+func (e *ends) String() string { return string(e.head) + string(e.tail) }
 
 // flociCounter reads queue depth and table size from Floci with plain, unsigned HTTP (Floci accepts
 // it; the dummy credentials are never needed for this).

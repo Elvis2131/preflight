@@ -239,12 +239,7 @@ func (r *run) ask(ctx context.Context) Answer {
 		return r.in.Sender.Send(ctx, r.entry, r.in.Request)
 	}
 	q := r.in.Request
-	status, ms, err := r.in.Prober.Do(ctx, container, q.Port, q.Method, q.Path, q.Body)
-	a := Answer{Status: status, Ms: ms}
-	if err != nil {
-		a.NoAnswer = cmp.Or(err.Error(), "no reason was given")
-	}
-	return a
+	return r.in.Prober.Do(ctx, container, q.Port, q.Method, q.Path, q.Body)
 }
 
 // follow waits for the evidence of one hop and settles it.
