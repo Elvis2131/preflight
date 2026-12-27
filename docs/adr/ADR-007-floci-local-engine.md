@@ -434,7 +434,7 @@ sample passed all 13 steps of its own check. After Stop no function, trigger or 
 
 ## Amendment 2026-12-27: the runner passes on the calls of linked code, so that it knows who made them
 
-**Status:** Proposed. Extends §6 and point 4 of the amendment about a Floci server the user names.
+**Status:** Accepted on 2026-12-27. Extends §6 and point 4 of the amendment about a Floci server the user names.
 
 **Why:** a person who tests traffic on the local environment wants to see it move on the drawing and, when something is wrong, to be told
 which service is the cause. Until now all linked code called the local AWS at the same address. What came in there could not be put down
