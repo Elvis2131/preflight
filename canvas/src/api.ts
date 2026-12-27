@@ -9,6 +9,7 @@ import type { WireAppLink } from "./appLink";
 import type { Provenance } from "./analyze/api";
 import type { Workload } from "./workloadTypes";
 import type { DrawnEndpoint, PrivateWay } from "./vpcEndpointsApi";
+import type { TestOffer, TestSend, TrafficFrame, TrafficProblem } from "./liveTraffic";
 
 // Overridable for a dev machine where 8080 is taken (VITE_ASSESSD_URL=http://localhost:8099).
 export const ASSESSD_BASE_URL: string = import.meta.env.VITE_ASSESSD_URL ?? "http://localhost:8080";
@@ -1356,7 +1357,8 @@ export async function runCodeAnalysis(sessionID: string, canvas: CanvasDocument,
 
 export interface LiveRequest { method: string; path: string; body?: string; port: number }
 
-export interface LiveHop { from: string; to: string; status: "passed" | "failed" | "cant_test_locally"; reason: string; measuredMs?: number }
+// notReached: the test ended before this step.
+export interface LiveHop { from: string; to: string; status: "passed" | "failed" | "cant_test_locally"; reason: string; measuredMs?: number; notReached?: boolean }
 
 export interface HopComparison {
   from: string;
@@ -1374,12 +1376,44 @@ export interface LiveJourney {
   hops: HopComparison[];
   mismatches: number;
   requestSent: boolean;
+  // How it ended, in one sentence, and the part that is the cause when it stopped.
+  outcome?: "passed" | "stopped" | "unclear";
+  says?: string;
+  culprit?: TrafficProblem;
   timingLabel: string;
   evidenceTier: string;
   startedAt: string;
 }
 
-export async function runLiveJourneys(sessionID: string, versionNumber: number, journeys: { id: string; request: LiveRequest }[], baseURL: string = ASSESSD_BASE_URL): Promise<{ journeys: LiveJourney[] }> {
+// getTestOffers says for each path where a test goes in and what to send, filled in.
+export async function getTestOffers(sessionID: string, versionNumber: number, baseURL: string = ASSESSD_BASE_URL): Promise<TestOffer[]> {
+  return (await getJSON<{ offers?: TestOffer[] }>(`${baseURL}/sessions/${sessionID}/journeys/live?version=${versionNumber}`)).offers ?? [];
+}
+
+const FIRST_WAIT_MS = 1000, LONGEST_WAIT_MS = 15000;
+
+// streamLocalTraffic follows what the running environment shows of its own traffic. A browser opens a stream that broke again by
+// itself, but not one that was refused, as while the server starts. That one is asked for again here, less and less often. The
+// first frame of every stream stands alone, so nothing is lost in between. Returns a closer.
+export function streamLocalTraffic(sessionID: string, onFrame: (f: TrafficFrame) => void, baseURL: string = ASSESSD_BASE_URL): () => void {
+  let source: EventSource, again: ReturnType<typeof setTimeout> | undefined, wait = FIRST_WAIT_MS;
+  const open = () => {
+    source = new EventSource(`${baseURL}/sessions/${sessionID}/local/traffic`);
+    source.addEventListener("frame", (e) => {
+      wait = FIRST_WAIT_MS;
+      try { onFrame(JSON.parse((e as MessageEvent).data) as TrafficFrame); } catch { /* a malformed frame is skipped */ }
+    });
+    source.onerror = () => {
+      if (source.readyState !== EventSource.CLOSED) return;
+      again = setTimeout(open, wait);
+      wait = Math.min(2 * wait, LONGEST_WAIT_MS);
+    };
+  };
+  open();
+  return () => { clearTimeout(again); source.close(); };
+}
+
+export async function runLiveJourneys(sessionID: string, versionNumber: number, journeys: { id: string; request: TestSend }[], baseURL: string = ASSESSD_BASE_URL): Promise<{ journeys: LiveJourney[] }> {
   const res = await request(`${baseURL}/sessions/${sessionID}/journeys/live`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version_number: versionNumber, journeys }),
   });

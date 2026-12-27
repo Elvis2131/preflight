@@ -59,6 +59,7 @@ check("the sample app builds, starts and the environment is ready", (await page.
 const journeys = page.getByTestId("live-journeys");
 check("the journeys the design declares are offered", (await journeys.getByTestId("live-journey-pick-checkout").count()) === 1 && (await journeys.getByTestId("live-journey-pick-order_record").count()) === 1);
 await journeys.getByTestId("live-journey-all").check();
+await journeys.getByTestId("live-message").locator("> summary").click();
 await journeys.getByTestId("live-request-method").selectOption("POST");
 await journeys.getByTestId("live-request-path").fill("/orders");
 await journeys.getByTestId("live-request-body").fill('{"item":"book","qty":2}');
