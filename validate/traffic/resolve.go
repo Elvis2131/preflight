@@ -39,6 +39,9 @@ func NewResolver(doc core.CanvasDocument, addresses, outputs map[string]string) 
 			r.types[n.ID] = n.ServiceID
 			continue
 		}
+		if typ == "aws_iot_topic_rule" { // what the gateway for devices is made of
+			typ = typesOf["iotdata"]
+		}
 		r.types[n.ID] = typ
 		if in, ok := nameIn[typ]; ok {
 			value := outputs[strings.TrimPrefix(typ, "aws_")+"_"+name+"_"+in.attribute]

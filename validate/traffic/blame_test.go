@@ -37,7 +37,7 @@ func TestDiagnoseNamesTheCause(t *testing.T) {
 		"condition does not hold":  {facts: Facts{Calls: []Call{put(400, "ConditionalCheckFailedException", "The conditional request failed")}}},
 		"no answer and no reason":  {facts: Facts{NoAnswer: "timed out after 15 s"}, node: "app", kind: KindNoAnswer, says: "Orders API did not answer: timed out after 15 s"},
 		"an old error in a log":    {facts: Facts{Status: 200, Log: trace}},
-		"unknown thing was called": {facts: Facts{Calls: []Call{{From: "app", Service: "dynamodb", Operation: "PutItem", Resource: "ordrs", Status: 400, ErrorType: "ResourceNotFoundException"}}}, node: "app", kind: KindRefused, says: "Orders API made the call PutItem, and ordrs refused it: ResourceNotFoundException"},
+		"unknown thing was called": {facts: Facts{Calls: []Call{{From: "app", Service: "dynamodb", Operation: "PutItem", Resource: "ordrs", Status: 400, ErrorType: "ResourceNotFoundException"}}}, node: "app", kind: KindRefused, says: "Orders API made the call PutItem about ordrs, and the local AWS has nothing of that name."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c.facts.Node, c.facts.At = "app", time.Unix(1, 0)
@@ -105,6 +105,21 @@ func TestTheLogOfAProblemHasTheErrorInIt(t *testing.T) {
 	p := Diagnose(Facts{Node: "app", Name: func(n string) string { return n }, Log: log})
 	if p == nil || len(p.Log) != logTail || !slices.Contains(p.Log, "KeyError: 'lat'") || p.Log[logTail-1] != "after 29" {
 		t.Errorf("got %+v", p)
+	}
+}
+
+func TestTheSameLineAgainAndAgainIsWrittenOnce(t *testing.T) {
+	log := []string{"starting"}
+	for range 90 {
+		log = append(log, "no table")
+	}
+	log = append(log, "ready", "no table")
+	want := []string{"starting", "no table (90 times)", "ready", "no table"}
+	if got := Tail(log); !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if got := Tail(nil); len(got) != 0 {
+		t.Errorf("no log gave %q", got)
 	}
 }
 

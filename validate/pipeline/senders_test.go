@@ -350,7 +350,7 @@ func TestRunJourneys_APositionGoesIntoIoTCore(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := out.Results[0]
-	if r.Outcome != traffic.OutcomePassed || r.Says != "It works: Positions got it 7 ms after the test was sent, on this computer." || r.Entry.Reason != "Vehicle gateway took 1 message." {
+	if r.Outcome != traffic.OutcomePassed || r.Says != "It works: the test reached Positions in 7 ms on this computer." || r.Entry.Reason != "Vehicle gateway took 1 message." {
 		t.Errorf("%+v", r)
 	}
 	if !slices.ContainsFunc(got(), func(a asked) bool {
@@ -392,7 +392,7 @@ func TestRunJourneys_ARequestGoesToTheAppOrTheFunction(t *testing.T) {
 	if len(all) != 1 || all[0].service != "lambda" || !strings.Contains(all[0].body, `"httpMethod":"POST"`) || !regexp.MustCompile(`"body":"{\\"at\\":\d{13}}"`).MatchString(all[0].body) {
 		t.Errorf("the function got %+v", all)
 	}
-	for i, want := range []string{"It works: Orders API got it 3 ms after", "It works: Orders API got it 3 ms after", "It works: Orders function got it ", "None of your apps is running on this journey"} {
+	for i, want := range []string{"It works: the test reached Orders API in 3 ms", "It works: the test reached Orders API in 3 ms", "It works: the test reached Orders function in ", "None of your apps is running on this journey"} {
 		if r := out.Results[i]; !strings.HasPrefix(r.Says, want) {
 			t.Errorf("%s: %q, want %q", r.JourneyID, r.Says, want)
 		}

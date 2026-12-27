@@ -39,24 +39,21 @@ func (r *run) finish() {
 	case r.last < 0 && r.at < lastPart:
 		r.close(traffic.OutcomeUnclear, strings.TrimSuffix(r.res.Entry.Reason, ".")+", and what comes after it cannot be seen here.")
 	case r.last < 0:
-		r.close(traffic.OutcomePassed, "It works: "+entry+" got it"+after(r.res.Entry.MeasuredMs, unseen, len(r.res.Hops)))
+		r.close(traffic.OutcomePassed, "It works: the test reached "+entry+after(r.res.Entry.MeasuredMs, unseen, len(r.res.Hops)))
 	default:
 		h, works := r.res.Hops[r.last], "It works: "
 		if r.group[r.last]+1 < lastPart {
 			works = "It works as far as can be seen here: "
 		}
-		r.close(traffic.OutcomePassed, works+r.in.name(h.To)+" got it"+after(h.MeasuredMs, unseen, len(r.res.Hops)))
+		r.close(traffic.OutcomePassed, works+"the test reached "+r.in.name(h.To)+after(h.MeasuredMs, unseen, len(r.res.Hops)))
 	}
 }
 
 // after ends the sentence about a test that worked.
 func after(ms *int64, unseen, of int) string {
-	s := fmt.Sprintf(" %d ms after the test was sent, on this computer", *ms)
-	switch {
-	case unseen == 1:
-		s += fmt.Sprintf("; 1 of %d arrows cannot be seen here", of)
-	case unseen > 1:
-		s += fmt.Sprintf("; %d of %d arrows cannot be seen here", unseen, of)
+	s := fmt.Sprintf(" in %d ms on this computer.", *ms)
+	if unseen > 0 {
+		s += fmt.Sprintf(" %d of %d arrows cannot be seen here.", unseen, of)
 	}
-	return s + "."
+	return s
 }

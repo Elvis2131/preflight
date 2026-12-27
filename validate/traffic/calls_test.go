@@ -234,4 +234,9 @@ func TestResolver(t *testing.T) {
 	if got := r.Names("aws_sqs_queue"); !reflect.DeepEqual(got, map[string]string{"jobs": "jobs-1", "mails": "mails-1"}) {
 		t.Errorf("names = %v", got)
 	}
+	// The gateway for devices is drawn as one part and made as a rule for its topics.
+	gateway := NewResolver(core.CanvasDocument{Nodes: []core.CanvasNode{node("api", ""), node("gateway", "")}, Edges: []core.CanvasEdge{{From: "api", To: "gateway"}}}, map[string]string{"gateway": "aws_iot_topic_rule.g"}, nil)
+	if got := gateway.Node("api", "iotdata", "fleet/V-001/commands"); got != "gateway" {
+		t.Errorf("a message for a device went to %q", got)
+	}
 }

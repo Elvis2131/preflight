@@ -85,6 +85,8 @@ func Diagnose(f Facts) *Problem {
 			return p(cmp.Or(c.To, f.Node), KindNoAnswer, with(fmt.Sprintf("%s did not answer the call %s of %s", to, c.Operation, name), c.ErrorText), c.ErrorText)
 		case c.Status >= 500 || c.throttled():
 			return p(cmp.Or(c.To, f.Node), KindService, with(fmt.Sprintf("%s could not do the call %s of %s", to, c.Operation, name), said), said)
+		case c.To == "" && c.Resource != "" && missing.MatchString(c.ErrorType):
+			return p(f.Node, KindRefused, fmt.Sprintf("%s made the call %s about %s, and the local AWS has nothing of that name.", name, c.Operation, c.Resource), said)
 		default:
 			return p(f.Node, KindRefused, with(fmt.Sprintf("%s made the call %s, and %s refused it", name, c.Operation, to), said), said)
 		}
@@ -138,6 +140,10 @@ func (c Call) throttled() bool {
 	return c.Status == 429 || strings.Contains(c.ErrorType, "Throttl") || strings.Contains(c.ErrorType, "ThroughputExceeded") || c.ErrorType == "TooManyRequestsException"
 }
 
+// missing are the errors of AWS that say that what a call names is not there: ResourceNotFoundException (DynamoDB, Kinesis, Secrets Manager,
+// EventBridge, Lambda), QueueDoesNotExist and AWS.SimpleQueueService.NonExistentQueue (SQS), NotFound (SNS), NoSuchBucket (S3).
+var missing = regexp.MustCompile(`^(?:ResourceNotFound(?:Exception)?|QueueDoesNotExist|.*NonExistentQueue|NotFound(?:Exception)?|NoSuchBucket)$`)
+
 func statusWords(status int) string { return fmt.Sprintf("status %d", status) }
 
 const (
@@ -145,13 +151,30 @@ const (
 	afterErr = 30 // of them, at most so many after the error: a stack trace stands below it
 )
 
+// Tail is the end of a log, as it goes with a problem.
+func Tail(log []string) []string { return around(log, -1) }
+
 // around is the end of a log, or the stretch with the error (at) when much was written after it.
 func around(log []string, at int) []string {
 	end := len(log)
 	if at >= 0 {
 		end = min(end, at+1+afterErr)
 	}
-	return slices.Clone(log[max(0, end-logTail):end])
+	log = log[:end]
+	// A program that is started again and again writes the same each time.
+	var out []string
+	times := 1
+	for i, line := range log {
+		if i+1 < len(log) && log[i+1] == line {
+			times++
+			continue
+		}
+		if times > 1 {
+			line = fmt.Sprintf("%s (%d times)", line, times)
+		}
+		out, times = append(out, line), 1
+	}
+	return out[max(0, len(out)-logTail):]
 }
 
 // rows are the lines of a log of which one entry can hold several: a stack trace often comes as one. Between its lines is a newline or,

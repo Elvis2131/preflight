@@ -20,6 +20,13 @@ const (
 	logGrace = time.Second
 	// retryGrace is how long a call that a service could not do gets to be made good: the libraries of AWS try such a call again.
 	retryGrace = 3 * time.Second
+	// quietAfter is how long a function that ran has to be silent before nobody waits for its next call any more.
+	quietAfter = 10 * time.Second
+	// A function that ends at its start is started again by what has something for it, and writes the same each time. It is not waited for
+	// when its log grew so often with the same last line, for so long, and it made no call. One batch that writes a line for each record
+	// is over sooner.
+	startsAgain = 3
+	againFor    = 2 * time.Second
 )
 
 // run is a test under way.
@@ -44,6 +51,8 @@ type run struct {
 	beyond map[string]bool
 	// today is true where nothing is known but counts: what an app leaves behind is all that says whether it got the test.
 	today bool
+
+	signs map[string]sign // the newest sign of life of the functions that are waited for
 
 	last  int // the hop that passed last, or -1
 	late  string
@@ -90,7 +99,7 @@ func begin(in Input) *run {
 	in.Poll = cmp.Or(in.Poll, 200*time.Millisecond)
 	now := time.Now()
 	r := &run{in: in, id: newID(), at: -1, last: -1, sentAt: now, end: now.Add(in.Limit),
-		before: map[string]int{}, got: map[string]bool{}, dead: map[string]string{}, beyond: map[string]bool{},
+		before: map[string]int{}, got: map[string]bool{}, signs: map[string]sign{}, dead: map[string]string{}, beyond: map[string]bool{},
 		res: Result{JourneyID: in.Journey.ID, Hops: []Hop{}, TimingLabel: MeasuredLabel, StartedAt: now.UTC(),
 			Provenance: core.NewFunctionalObservation("validate/journeyrun", core.Rung2Emulated)}}
 	for _, g := range in.Journey.Path {
@@ -163,8 +172,10 @@ func (r *run) skipInFront() {
 	entry := r.in.name(r.entry)
 	for i, h := range r.res.Hops {
 		switch at := r.group[i]; {
-		case at+1 < r.at, at+1 == r.at && h.To == r.entry && h.From != core.JourneyInternetSentinel:
-			r.unseen(i, "The "+r.what()+" was sent straight to "+entry+", so it did not pass through "+r.in.name(h.From)+" or "+r.in.name(h.To)+". "+r.in.cantTest(h.From, h.To))
+		case at+1 < r.at:
+			r.unseen(i, "The "+r.what()+" was sent straight to "+entry+", so it did not pass through "+r.in.name(h.To)+". "+r.in.cantTest(h.From, h.To))
+		case at+1 == r.at && h.To == r.entry && h.From != core.JourneyInternetSentinel:
+			r.unseen(i, "The "+r.what()+" was sent straight to "+entry+", so it did not come from "+r.in.name(h.From)+".")
 		case at+1 == r.at && h.To != r.entry:
 			r.unseen(i, "The "+r.what()+" entered through "+entry+", not "+r.in.name(h.To)+".")
 		case at == r.at && h.From != r.entry:
@@ -263,6 +274,9 @@ func (r *run) follow(ctx context.Context, i int) {
 			deadline = r.end
 		}
 		over := !now.Before(deadline)
+		if !over && r.quiet(ctx, h.From, now) {
+			over, short, wait = true, false, now.Sub(began).Round(time.Second)
+		}
 		f := r.seen(ctx, h.From, h.To)
 		p := r.wrong(ctx, h.From, h.To, f, over && !short)
 		if ctx.Err() != nil {
@@ -307,6 +321,37 @@ func (r *run) follow(ctx context.Context, i int) {
 			return
 		}
 	}
+}
+
+// sign is what was last seen of a function: how much, and when it became more; the last line of its log, since when it is that one, and how
+// often the log grew with it.
+type sign struct {
+	much  int
+	at    time.Time
+	line  string
+	since time.Time
+	times int
+}
+
+// quiet reports whether a function that was started has done all that it will do for this test.
+func (r *run) quiet(ctx context.Context, node string, now time.Time) bool {
+	if !r.in.function(node) || !r.covers(node) {
+		return false
+	}
+	calls, log := len(r.callsOf(node, "")), r.logOf(ctx, node)
+	s := r.signs[node]
+	if much := calls + len(log); much > s.much {
+		s.much, s.at = much, now
+		if line := lastLine(log); line != s.line || s.times == 0 {
+			s.line, s.since, s.times = line, now, 0
+		}
+		s.times++
+		r.signs[node] = s
+	}
+	if calls == 0 && s.times >= startsAgain && now.Sub(s.since) >= againFor {
+		return true
+	}
+	return s.much > 0 && now.Sub(s.at) >= quietAfter
 }
 
 // grace is how long a problem has to stay before it counts.

@@ -244,6 +244,10 @@ func TestRun_FollowsAPositionThroughTheFleet(t *testing.T) {
 	const ms = time.Millisecond
 	arrives := map[string][]time.Duration{"telemetry": {20 * ms}}
 	keyError := []line{{2000 * ms, "[ERROR] KeyError: 'lat'"}, {2000 * ms, "Traceback (most recent call last):"}, {2001 * ms, `  File "/var/task/app.py", line 27, in handler`}}
+	var again []line
+	for at := 1500 * ms; at < 40*time.Second; at += 1100 * ms {
+		again = append(again, line{at, "Missing in the environment: POSITIONS_TABLE"})
+	}
 	for name, c := range map[string]struct {
 		w    world
 		want want
@@ -251,7 +255,7 @@ func TestRun_FollowsAPositionThroughTheFleet(t *testing.T) {
 		"all is well": {world{counts: arrives, covered: map[string]bool{"writer": true}, log: map[string][]line{"writer": {{3100 * ms, "batch done"}}},
 			calls: []traffic.Call{went(3000, "writer", "positions", "PutItem", 1)}},
 			want{hops: "passed passed passed passed", outcome: traffic.OutcomePassed, within: 4 * time.Second,
-				says: "It works: Positions got it 3000 ms after the test was sent, on this computer.",
+				says: "It works: the test reached Positions in 3000 ms on this computer.",
 				reasons: []string{"Vehicle gateway took 1 message.", "Telemetry stream got 1 new record after the message.", "Position writer ran: it made the call PutItem.",
 					"Position writer passed 1 item on to Positions (PutItem)."}}},
 		"its code fails": {world{counts: arrives, covered: map[string]bool{"writer": true}, log: map[string][]line{"writer": keyError}},
@@ -269,27 +273,35 @@ func TestRun_FollowsAPositionThroughTheFleet(t *testing.T) {
 			want{hops: "passed passed failed !failed", outcome: traffic.OutcomeStopped, culprit: "writer not_taken", within: 46 * time.Second,
 				says: "Stopped at Position writer, which showed no sign of a start in 45s after Telemetry stream got the message: it made no call and wrote nothing to its log."}},
 		"the function runs and writes nothing": {world{counts: arrives, covered: map[string]bool{"writer": true}, log: map[string][]line{"writer": {{3000 * ms, "batch done, 0 stored"}}}},
-			want{hops: "passed passed passed failed", outcome: traffic.OutcomeStopped, culprit: "writer no_call", log: "0 stored", within: 51 * time.Second,
-				says:    "Stopped at Position writer, which ran and made no call to Positions. If this test should cause one, look at Position writer.",
+			want{hops: "passed passed passed failed", outcome: traffic.OutcomeStopped, culprit: "writer no_call", log: "0 stored", detail: "batch done, 0 stored", within: 14 * time.Second,
+				says:    "Stopped at Position writer, which ran and made no call to Positions in 10s. The last it wrote is: batch done, 0 stored",
 				reasons: []string{"Position writer ran: it wrote to its log."}}},
+		"the function ends at its start, again and again": {world{counts: arrives, covered: map[string]bool{"writer": true}, log: map[string][]line{"writer": again}},
+			want{hops: "passed passed passed failed", outcome: traffic.OutcomeStopped, culprit: "writer no_call", log: "Missing in the environment: POSITIONS_TABLE (4 times)", within: 6 * time.Second,
+				detail: "Missing in the environment: POSITIONS_TABLE",
+				says:   "Stopped at Position writer, which ran and made no call to Positions in 2s. The last it wrote is: Missing in the environment: POSITIONS_TABLE"}},
+		"a line for each record is not a new start": {world{counts: arrives, covered: map[string]bool{"writer": true},
+			log:   map[string][]line{"writer": {{3000 * ms, "a record"}, {3300 * ms, "a record"}, {3600 * ms, "a record"}, {3900 * ms, "a record"}}},
+			calls: []traffic.Call{went(9000, "writer", "positions", "PutItem", 1)}},
+			want{hops: "passed passed passed passed", outcome: traffic.OutcomePassed, says: "It works: the test reached Positions in 9000 ms on this computer."}},
 		"the table had it already": {world{counts: arrives, covered: map[string]bool{"writer": true},
 			calls: []traffic.Call{refused(went(3000, "writer", "positions", "PutItem", 1), 400, "ConditionalCheckFailedException", "The conditional request failed")}},
-			want{hops: "passed passed passed passed", outcome: traffic.OutcomePassed, says: "It works: Positions got it 3000 ms after the test was sent, on this computer.",
+			want{hops: "passed passed passed passed", outcome: traffic.OutcomePassed, says: "It works: the test reached Positions in 3000 ms on this computer.",
 				reasons: []string{"Position writer made the call PutItem, and Positions answered it with ConditionalCheckFailedException, which programs count on."}}},
 		"the stream gets nothing": {world{covered: map[string]bool{"writer": true}},
 			want{hops: "passed failed !failed !failed", outcome: traffic.OutcomeStopped, culprit: "iot no_call", within: 6 * time.Second,
 				says: "Stopped at Vehicle gateway, which took the message, and nothing came to Telemetry stream in 5s. Look at what Vehicle gateway passes on to it."}},
 		"the stream cannot be counted, and what comes after it is seen": {world{covered: map[string]bool{"writer": true}, log: map[string][]line{"writer": {{3100 * ms, "batch done"}}},
 			calls: []traffic.Call{went(3000, "writer", "positions", "PutItem", 1)}},
-			want{hops: "passed passed passed passed", outcome: traffic.OutcomePassed, says: "It works: Positions got it 3000 ms after the test was sent, on this computer.",
+			want{hops: "passed passed passed passed", outcome: traffic.OutcomePassed, says: "It works: the test reached Positions in 3000 ms on this computer.",
 				reasons: []string{"It was gone from Telemetry stream before it could be counted. Position writer ran: it made the call PutItem."}}},
 		"nothing is known of the function but its table": {world{counts: map[string][]time.Duration{"telemetry": {20 * ms}, "positions": {9 * time.Second}}},
 			want{hops: "passed passed unseen passed", outcome: traffic.OutcomePassed, within: 10 * time.Second,
-				says:    "It works: Positions got it 9000 ms after the test was sent, on this computer; 1 of 4 arrows cannot be seen here.",
+				says:    "It works: the test reached Positions in 9000 ms on this computer. 1 of 4 arrows cannot be seen here.",
 				reasons: []string{"Nothing here shows this step itself, but what comes after it was seen.", "Positions now holds 1 (was 0) after the message."}}},
 		"nothing at all is known of the function": {world{counts: arrives},
 			want{hops: "passed passed unseen unseen", outcome: traffic.OutcomePassed, within: 91 * time.Second,
-				says: "It works as far as can be seen here: Telemetry stream got it 200 ms after the test was sent, on this computer; 2 of 4 arrows cannot be seen here."}},
+				says: "It works as far as can be seen here: the test reached Telemetry stream in 200 ms on this computer. 2 of 4 arrows cannot be seen here."}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			res, took := play(t, &c.w, c.w.fleet())
@@ -339,7 +351,7 @@ func TestRun_FollowsAnOrder(t *testing.T) {
 	}{
 		"all is well": {world{calls: []traffic.Call{wrote}}, 201, nil,
 			want{hops: "unseen unseen unseen passed", outcome: traffic.OutcomePassed, within: time.Second,
-				says: "It works: Orders table got it 35 ms after the test was sent, on this computer; 3 of 4 arrows cannot be seen here."}},
+				says: "It works: the test reached Orders table in 35 ms on this computer. 3 of 4 arrows cannot be seen here."}},
 		"there is no such page": {world{log: map[string][]line{"api": {{20 * ms, `"POST /orders HTTP/1.1" 404 -`}}}}, 404, nil,
 			want{hops: "unseen unseen unseen !failed", outcome: traffic.OutcomeStopped, culprit: "api refused", within: time.Second,
 				says: "Stopped at Orders API, which answered 404, so it did not accept the request."}},
@@ -354,25 +366,25 @@ func TestRun_FollowsAnOrder(t *testing.T) {
 				says: "Stopped at Orders API, which stopped with exit code 1: KeyError: 'TABLE'"}},
 		"it answers and writes nothing": {world{}, 201, nil,
 			want{hops: "unseen unseen unseen failed", outcome: traffic.OutcomeStopped, culprit: "api no_call", within: 6 * time.Second,
-				says: "Stopped at Orders API, which ran and made no call to Orders table. If this test should cause one, look at Orders API."}},
+				says: "Stopped at Orders API, which ran and made no call to Orders table in 5s. If this test should cause one, look at Orders API."}},
 		"it says that all is well and the table refused": {world{calls: []traffic.Call{refused(wrote, 400, "ValidationException", "no key")}}, 200, nil,
 			want{hops: "unseen unseen unseen failed", outcome: traffic.OutcomeStopped, culprit: "api refused", within: 2 * time.Second,
 				says: "Stopped at Orders API, which made the call PutItem, and Orders table refused it: ValidationException: no key"}},
 		"the second try gets through": {world{calls: []traffic.Call{refused(wrote, 500, "InternalServerError", "try again"), went(1500, "api", "orders", "PutItem", 1)}}, 201, nil,
 			want{hops: "unseen unseen unseen passed", outcome: traffic.OutcomePassed,
-				says: "It works: Orders table got it 1500 ms after the test was sent, on this computer; 3 of 4 arrows cannot be seen here."}},
+				says: "It works: the test reached Orders table in 1500 ms on this computer. 3 of 4 arrows cannot be seen here."}},
 		"it only looks something up that is not there": {world{calls: []traffic.Call{reads(went(35, "api", "orders", "Query", 0))}}, 200, nil,
 			want{hops: "unseen unseen unseen passed", outcome: traffic.OutcomePassed, reasons: []string{"Orders API asked Orders table, which has nothing that fits (Query)."},
-				says: "It works: Orders table got it 35 ms after the test was sent, on this computer; 3 of 4 arrows cannot be seen here."}},
+				says: "It works: the test reached Orders table in 35 ms on this computer. 3 of 4 arrows cannot be seen here."}},
 		"somebody else writes to the table": {world{counts: map[string][]time.Duration{"orders": {20 * ms}}}, 201, nil,
 			want{hops: "unseen unseen unseen failed", outcome: traffic.OutcomeStopped, culprit: "api no_call",
-				says: "Stopped at Orders API, which ran and made no call to Orders table. If this test should cause one, look at Orders API."}},
+				says: "Stopped at Orders API, which ran and made no call to Orders table in 5s. If this test should cause one, look at Orders API."}},
 		"it wrote to something that nobody knows, and the table grew": {world{counts: map[string][]time.Duration{"orders": {20 * ms}}, calls: []traffic.Call{went(20, "api", "", "PutItem", 1)}}, 201, nil,
 			want{hops: "unseen unseen unseen passed", outcome: traffic.OutcomePassed, reasons: []string{"Orders table now holds 1 (was 0) after the request."},
-				says: "It works: Orders table got it 200 ms after the test was sent, on this computer; 3 of 4 arrows cannot be seen here."}},
+				says: "It works: the test reached Orders table in 200 ms on this computer. 3 of 4 arrows cannot be seen here."}},
 		"it writes to another table": {world{calls: []traffic.Call{{Ms: 20, From: "api", Operation: "PutItem", Resource: "orders-old", Items: 1, Status: 200}}}, 201, nil,
 			want{hops: "unseen unseen unseen failed", outcome: traffic.OutcomeStopped, culprit: "api no_call", detail: "It made the call PutItem about orders-old.",
-				says: "Stopped at Orders API, which ran and made no call to Orders table. If this test should cause one, look at Orders API."}},
+				says: "Stopped at Orders API, which ran and made no call to Orders table in 5s. If this test should cause one, look at Orders API."}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c.w.covered = map[string]bool{"api": true}
@@ -394,7 +406,7 @@ func TestRun_AFunctionThatIsCalledItself(t *testing.T) {
 		want   want
 	}{
 		"it answers": {journeyrun.Answer{Status: 201, Ms: 90}, []traffic.Call{went(80, "api", "orders", "PutItem", 1)},
-			want{hops: "unseen unseen unseen passed", outcome: traffic.OutcomePassed, says: "It works: Orders table got it 80 ms after the test was sent, on this computer; 3 of 4 arrows cannot be seen here."}},
+			want{hops: "unseen unseen unseen passed", outcome: traffic.OutcomePassed, says: "It works: the test reached Orders table in 80 ms on this computer. 3 of 4 arrows cannot be seen here."}},
 		"it fails": {journeyrun.Answer{Status: 200, Broke: true, Log: []string{`  File "/var/task/app.py", line 3, in handler`, "KeyError: 'item'"}}, nil,
 			want{hops: "unseen unseen unseen !failed", outcome: traffic.OutcomeStopped, culprit: "api error", log: "line 3, in handler", says: "Stopped at Orders API, which failed: KeyError: 'item'"}},
 		"it fails because the table refuses": {journeyrun.Answer{Status: 200, Broke: true, Log: []string{"ClientError: no key"}},
@@ -405,7 +417,7 @@ func TestRun_AFunctionThatIsCalledItself(t *testing.T) {
 			want{hops: "unseen unseen unseen !failed", outcome: traffic.OutcomeStopped, culprit: "api error", says: "Stopped at Orders API, which gave an answer without a statusCode."}},
 		"it writes nothing": {journeyrun.Answer{Status: 200}, nil,
 			want{hops: "unseen unseen unseen failed", outcome: traffic.OutcomeStopped, culprit: "api no_call", within: 6 * time.Second, // its run is over, so nobody waits 45 seconds
-				says: "Stopped at Orders API, which ran and made no call to Orders table. If this test should cause one, look at Orders API."}},
+				says: "Stopped at Orders API, which ran and made no call to Orders table in 5s. If this test should cause one, look at Orders API."}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := &world{covered: map[string]bool{"api": true}, calls: c.calls}
@@ -427,21 +439,21 @@ func TestRun_FollowsAMessageThroughAQueue(t *testing.T) {
 		want     want
 	}{
 		"a consumer that polls": {world{calls: []traffic.Call{reads(went(100, "worker", "queue", "ReceiveMessage", 0)), reads(went(9000, "worker", "queue", "ReceiveMessage", 1)), went(9100, "worker", "orders", "PutItem", 1)}}, false, false,
-			want{hops: "passed passed passed passed", outcome: traffic.OutcomePassed, within: 10 * time.Second, says: "It works: Orders table got it 9100 ms after the test was sent, on this computer.",
+			want{hops: "passed passed passed passed", outcome: traffic.OutcomePassed, within: 10 * time.Second, says: "It works: the test reached Orders table in 9100 ms on this computer.",
 				reasons: []string{"It was gone from Orders queue before it could be counted. Worker took 1 message from Orders queue (ReceiveMessage).", "Worker took 1 message from Orders queue (ReceiveMessage)."}}},
 		"a function that empties it": {world{calls: []traffic.Call{went(9000, "worker", "orders", "PutItem", 1)}}, true, false,
-			want{hops: "passed passed passed passed", outcome: traffic.OutcomePassed, within: 10 * time.Second, says: "It works: Orders table got it 9000 ms after the test was sent, on this computer.",
+			want{hops: "passed passed passed passed", outcome: traffic.OutcomePassed, within: 10 * time.Second, says: "It works: the test reached Orders table in 9000 ms on this computer.",
 				reasons: []string{"It was gone from Orders queue before it could be counted. Worker ran: it made the call PutItem."}}},
 		"nobody takes it": {world{counts: map[string][]time.Duration{"queue": {50 * ms}}, calls: []traffic.Call{went(50, "api", "queue", "SendMessage", 1)}}, true, true,
 			want{hops: "passed passed failed !failed", outcome: traffic.OutcomeStopped, culprit: "worker not_taken", within: 46 * time.Second,
 				says: "Stopped at Worker, which did not take the message that lies in Orders queue, in 45s."}},
 		"it is gone and nobody was seen": {world{calls: []traffic.Call{went(50, "api", "queue", "SendMessage", 1)}}, true, true,
 			want{hops: "passed passed unseen unseen", outcome: traffic.OutcomePassed,
-				says:    "It works as far as can be seen here: Orders queue got it 50 ms after the test was sent, on this computer; 2 of 4 arrows cannot be seen here.",
+				says:    "It works as far as can be seen here: the test reached Orders queue in 50 ms on this computer. 2 of 4 arrows cannot be seen here.",
 				reasons: []string{"No message lies in Orders queue any more, and nothing here shows that Worker took it."}}},
 		"the app only empties the queue itself": {world{calls: []traffic.Call{reads(went(50, "api", "queue", "ReceiveMessage", 1)), went(60, "api", "queue", "DeleteMessage", 1)}}, true, true,
 			want{hops: "passed failed !failed !failed", outcome: traffic.OutcomeStopped, culprit: "api no_call",
-				says: "Stopped at Orders API, which ran and made no call to Orders queue. If this test should cause one, look at Orders API."}},
+				says: "Stopped at Orders API, which ran and made no call to Orders queue in 5s. If this test should cause one, look at Orders API."}},
 		"the consumer stopped": {world{counts: map[string][]time.Duration{"queue": {50 * ms}}, stops: map[string]time.Duration{"worker": 3 * time.Second}}, false, false,
 			want{hops: "passed passed failed !failed", outcome: traffic.OutcomeStopped, culprit: "worker stopped", within: 5 * time.Second, says: "Stopped at Worker, which stopped with exit code 1."}},
 	} {
@@ -476,7 +488,7 @@ func TestRun_WhatCannotBeSeenIsNeitherGoodNorBad(t *testing.T) {
 	in.Functions, in.Apps = nil, map[string]string{"writer": "c-writer"}
 	res, took = play(t, w, in)
 	check(t, res, took, want{hops: "passed passed unseen unseen", outcome: traffic.OutcomePassed, within: time.Second,
-		says: "It works as far as can be seen here: Telemetry stream got it 0 ms after the test was sent, on this computer; 2 of 4 arrows cannot be seen here.",
+		says: "It works as far as can be seen here: the test reached Telemetry stream in 0 ms on this computer. 2 of 4 arrows cannot be seen here.",
 		reasons: []string{"The code of Position writer runs in a container here, and nothing starts it there. It is started where it can run as a function: on a Floci server of your own that has access to Docker.",
 			"The test does not get this far here: nothing comes out of Position writer."}})
 
@@ -517,7 +529,7 @@ func TestRun_TheFeedFollowsTheTest(t *testing.T) {
 		}
 	}
 	want := []string{"Sending to Vehicle gateway", "Step 1 of 4: waiting for Vehicle gateway", "Step 2 of 4: waiting for Telemetry stream", "Step 3 of 4: waiting for Position writer",
-		"Step 4 of 4: waiting for Positions", "It works: Positions got it 3000 ms after the test was sent, on this computer."}
+		"Step 4 of 4: waiting for Positions", "It works: the test reached Positions in 3000 ms on this computer."}
 	if !reflect.DeepEqual(says, want) {
 		t.Errorf("the person reads\n%s\nwant\n%s", strings.Join(says, "\n"), strings.Join(want, "\n"))
 	}

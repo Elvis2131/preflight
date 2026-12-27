@@ -376,7 +376,7 @@ func (r *run) nothing(ctx context.Context, from, to string, waited time.Duration
 	failed := func(node string, kind traffic.Kind, reason, says string) finding {
 		p := &traffic.Problem{NodeID: node, Kind: kind, Says: says, At: time.Now().UTC()}
 		if in.linked(node) {
-			p.Log = r.logOf(ctx, node)
+			p.Log = traffic.Tail(r.logOf(ctx, node))
 		}
 		return finding{status: Failed, reason: reason, problem: p}
 	}
@@ -398,12 +398,19 @@ func (r *run) nothing(ctx context.Context, from, to string, waited time.Duration
 		if !r.got[from] && !(in.function(from) && len(r.callsOf(from, ""))+len(r.logOf(ctx, from)) > 0) {
 			return unseen("Nothing here shows that " + name(from) + " got the test, so its call to " + name(to) + " is not missed.")
 		}
-		says := name(from) + " ran and made no call to " + name(to) + ". If this test should cause one, look at " + name(from) + "."
+		says := fmt.Sprintf("%s ran and made no call to %s in %s.", name(from), name(to), waited)
 		c := r.elsewhere(from)
 		if c != nil && !counted {
 			return unseen(fmt.Sprintf("%s made the call %s about %s, and nothing here shows whether that is %s.", name(from), c.Operation, cmp.Or(c.Resource, "something"), name(to)))
 		}
+		wrote := lastLine(r.logOf(ctx, from))
+		if wrote != "" {
+			says += " The last it wrote is: " + wrote
+		} else {
+			says += " If this test should cause one, look at " + name(from) + "."
+		}
 		f := failed(from, traffic.KindNoCall, says, says)
+		f.problem.Detail = wrote
 		if c != nil {
 			f.problem.Detail = "It made the call " + c.Operation + " about " + cmp.Or(c.Resource, "something else") + "."
 		}
@@ -425,6 +432,19 @@ func (r *run) nothing(ctx context.Context, from, to string, waited time.Duration
 	}
 	return failed(from, traffic.KindNoCall, fmt.Sprintf("%s still holds %d after %s, so the %s left no trace there.", name(to), last, waited, r.what()),
 		fmt.Sprintf("%s ran, and nothing came to %s in %s. If this test should put something there, look at %s.", name(from), name(to), waited, name(from)))
+}
+
+// lastLine is the last line of a log with something in it, short enough for a sentence.
+func lastLine(log []string) string {
+	for _, line := range slices.Backward(log) {
+		if line = strings.Join(strings.Fields(line), " "); line != "" {
+			if cut := []rune(line); len(cut) > 200 {
+				line = string(cut[:200]) + "..."
+			}
+			return line
+		}
+	}
+	return ""
 }
 
 // notTaken says what it means that linked code showed no sign of having got what from has for it.
