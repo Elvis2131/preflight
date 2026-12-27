@@ -125,7 +125,7 @@ func TestReport_TheLocalRunSectionIsAProjectionOfWhatWasStored_EveryItemTraces_U
 	if _, err := store.GetLocalLoad(context.Background(), "s", "lt1"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.RunLiveJourneys(context.Background(), "s", server.LiveJourneysRequest{VersionNumber: v, Journeys: []server.LiveJourneyAsk{{ID: "checkout", Request: server.LiveRequest{Method: "POST", Path: "/orders", Port: 8080}}}}); err != nil {
+	if _, err := store.RunLiveJourneys(context.Background(), "s", server.LiveJourneysRequest{VersionNumber: v, Journeys: []server.LiveJourneyAsk{{ID: "checkout", Request: server.LiveSend{Method: "POST", Path: "/orders", Port: 8080}}}}); err != nil {
 		t.Fatal(err)
 	}
 
