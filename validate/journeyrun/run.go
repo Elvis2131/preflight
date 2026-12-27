@@ -58,8 +58,9 @@ type run struct {
 	old map[string]map[string]bool // the errors that the log of a part had before the test
 	// oldCalls are the calls of functions that failed before it.
 	oldCalls map[failure]bool
-	others   bool            // other traffic is running
-	signs    map[string]sign // the newest sign of life of the functions that are waited for
+	again    map[string]again // when a part last failed like that since the test
+	others   bool             // other traffic is running
+	signs    map[string]sign  // the newest sign of life of the functions that are waited for
 
 	last  int // the hop that passed last, or -1
 	late  string
@@ -114,7 +115,7 @@ func begin(in Input) *run {
 	in.Poll = cmp.Or(in.Poll, 200*time.Millisecond)
 	now := time.Now()
 	r := &run{in: in, id: newID(), at: -1, last: -1, sentAt: now, since: now, end: now.Add(in.Limit), before: map[string]int{}, got: map[string]bool{},
-		signs: map[string]sign{}, dead: map[string]string{}, beyond: map[string]bool{}, old: map[string]map[string]bool{}, oldCalls: map[failure]bool{},
+		signs: map[string]sign{}, dead: map[string]string{}, beyond: map[string]bool{}, old: map[string]map[string]bool{}, oldCalls: map[failure]bool{}, again: map[string]again{},
 		res: Result{JourneyID: in.Journey.ID, Hops: []Hop{}, TimingLabel: MeasuredLabel, StartedAt: now.UTC(),
 			Provenance: core.NewFunctionalObservation("validate/journeyrun", core.Rung2Emulated)}}
 	for _, g := range in.Journey.Path {
@@ -319,7 +320,7 @@ func (r *run) follow(ctx context.Context, i int, began time.Time) finding {
 	r.show(traffic.OutcomeRunning, r.states[i].Says)
 
 	missed := r.in.drawn(h.From, h.To) && r.in.unwired(h.From, h.To) == "" // otherwise nothing that is wrong there stops the test
-	var trouble, held, first, again time.Time
+	var trouble, held, first, stuck time.Time
 	for {
 		now := time.Now()
 		w := r.patience(ctx, h, began, now)
@@ -329,7 +330,7 @@ func (r *run) follow(ctx context.Context, i int, began time.Time) finding {
 		if missed {
 			p = r.wrong(ctx, h.From, h.To, f, over && !w.short)
 		}
-		node, old := r.already(ctx, h, over)
+		node, old := r.already(ctx, h, now)
 		if ctx.Err() != nil {
 			return finding{}
 		}
@@ -340,8 +341,12 @@ func (r *run) follow(ctx context.Context, i int, began time.Time) finding {
 			held = time.Time{}
 		}
 		if node == "" {
-			again = time.Time{}
+			stuck = time.Time{}
+		} else if stuck.IsZero() {
+			stuck = now
 		}
+		last := !now.Before(r.end)
+		fails := r.in.function(node) && (f.status != Passed || f.hold) // an app can write an error now and then and work all the same
 		switch {
 		case p != nil:
 			if trouble.IsZero() {
@@ -350,6 +355,8 @@ func (r *run) follow(ctx context.Context, i int, began time.Time) finding {
 			if over || now.Sub(trouble) >= grace(p) {
 				return finding{status: Failed, reason: p.Says, problem: p}
 			}
+		case fails && (last || now.Sub(stuck) >= r.in.Settle):
+			return r.stuck(ctx, node, old)
 		case f.status == Passed:
 			if held.IsZero() {
 				held, first = now, f.at
@@ -357,7 +364,7 @@ func (r *run) follow(ctx context.Context, i int, began time.Time) finding {
 			if first.Before(f.at) { // it was there when it was first seen, not only now
 				f.at = first
 			}
-			if !f.hold || !now.Before(r.end) || now.Sub(held) >= r.holdFor(h.To) {
+			if !f.hold || last || now.Sub(held) >= r.holdFor(h.To) && !fails {
 				return f
 			}
 		case r.passable(h.From, h.To) && r.seenBehind(ctx, i, true):
@@ -365,9 +372,9 @@ func (r *run) follow(ctx context.Context, i int, began time.Time) finding {
 				f = finding{status: CantTestLocally, reason: onlyBehind, reached: true}
 			}
 			return f
-		case node != "" && (over || !again.IsZero() && now.Sub(again) >= r.in.Settle):
-			p := r.stuck(ctx, node, old)
-			return finding{status: CantTestLocally, reason: p.Says, problem: p}
+		case r.unread(h.To, h.From) && r.seenBehind(ctx, i, false):
+			return r.nothing(ctx, h.From, h.To, w)
+		case fails: // it may get over it
 		case over && w.short:
 			r.late = cmp.Or(r.late, r.in.name(h.To))
 			return finding{status: CantTestLocally, reason: "The test ran out of time after " + r.in.Limit.String() + ", before this step could show anything."}
@@ -376,9 +383,10 @@ func (r *run) follow(ctx context.Context, i int, began time.Time) finding {
 			if f.silent && !f.lies && r.seenBehind(ctx, i, false) {
 				f = finding{status: CantTestLocally, reason: onlyBehind}
 			}
+			if f.status == Failed && node != "" {
+				return r.stuck(ctx, node, old)
+			}
 			return f
-		case node != "" && again.IsZero():
-			again = now
 		}
 		r.tellSoFar(i, now)
 		pause := r.in.Poll

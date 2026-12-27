@@ -212,16 +212,75 @@ func TestRun_TheTestBeforeIsNoOtherTraffic(t *testing.T) {
 	})
 }
 
-// Who sends the same wrong message again gets the same answer again, also from an app that takes messages from a queue.
-func TestRun_AnAppFailsTheSameWayAgain(t *testing.T) {
-	w := &world{covered: map[string]bool{"worker": true, "api": true}, log: map[string][]line{"worker": {{-5 * time.Second, "KeyError: 'lat'"}, {300 * ms, "KeyError: 'lat'"}}},
-		calls: []traffic.Call{went(50, "api", "queue", "SendMessage", 1), reads(went(200, "worker", "queue", "ReceiveMessage", 1))}}
-	in := w.input("order", "internet", "api", "queue", "worker", "orders")
-	in.Entry, in.Apps = "api", map[string]string{"api": "c-api", "worker": "c-worker"}
-	in.Request, w.answer = journeyrun.Request{Method: "POST", Path: "/orders", Port: 8080, Body: "{}"}, journeyrun.Answer{Status: 200, Ms: 50}
-	res, took := play(t, w, in)
-	check(t, res, took, want{hops: "passed passed passed unseen", outcome: traffic.OutcomeStopped, culprit: "worker error", within: 15 * time.Second,
-		says: "Stopped at Worker, which failed: KeyError: 'lat'. It had this error before the test too, so it may still be busy with an earlier message."})
+// Who sends the same again gets the same answer again. before is what the test 5 s earlier left behind.
+func TestRun_SendAgain(t *testing.T) {
+	const stuck = " It had this error before the test too, so it may still be busy with an earlier message."
+	twice := func(lines ...line) (out []line) {
+		for _, l := range lines {
+			out = append(out, line{l.after - 5*time.Second, l.text}, l)
+		}
+		slices.SortFunc(out, func(a, b line) int { return int(a.after - b.after) })
+		return out
+	}
+	calls := func(all ...traffic.Call) (out []traffic.Call) {
+		for _, c := range all {
+			was := c
+			was.Ms -= 5000
+			out = append(out, was, c)
+		}
+		slices.SortFunc(out, func(a, b traffic.Call) int { return int(a.Ms - b.Ms) })
+		return out
+	}
+	app, function := map[string]string{"api": "c-api"}, map[string][]string{"worker": {"queue"}}
+	optional := refused(went(200, "writer", "", "GetParameter", 0), 400, "ParameterNotFound", "")
+	optional.Service, optional.Resource = "ssm", "/app/optional"
+	fails := []line{{300 * ms, "Traceback (most recent call last):"}, {301 * ms, "KeyError: 'ORDERS_TABLE'"}}
+	java := reads(went(100, "worker", "stream", "GetRecords", 0))
+	java.Unread = true
+	var now []line
+	for at := -20 * time.Second; at < 80*time.Second; at += 5 * time.Second {
+		now = append(now, line{at, "redis.exceptions.ConnectionError: Error 111 connecting to cache:6379"})
+	}
+	for name, c := range map[string]struct {
+		w      world
+		path   []string
+		starts map[string][]string
+		apps   map[string]string
+		method string
+		want   want
+	}{
+		"an app that takes messages fails": {world{log: map[string][]line{"worker": twice(line{300 * ms, "KeyError: 'lat'"})}, calls: calls(went(50, "api", "queue", "SendMessage", 1), reads(went(200, "worker", "queue", "ReceiveMessage", 1)))},
+			[]string{"internet", "api", "queue", "worker", "orders"}, nil, map[string]string{"api": "c-api", "worker": "c-worker"}, "POST",
+			want{hops: "passed passed passed unseen", outcome: traffic.OutcomeStopped, culprit: "worker error", within: 15 * time.Second, says: "Stopped at Worker, which failed: KeyError: 'lat'." + stuck}},
+		"a function at the end reads something and fails": {world{log: map[string][]line{"worker": twice(line{500 * ms, "[ERROR] KeyError: 'total'"})}, calls: calls(went(50, "api", "queue", "SendMessage", 1), reads(went(300, "worker", "", "GetItem", 1)))},
+			[]string{"internet", "api", "queue", "worker"}, function, app, "POST",
+			want{hops: "passed passed unseen", outcome: traffic.OutcomeStopped, culprit: "worker error", within: 7 * time.Second, says: "Stopped at Worker, which failed: KeyError: 'total'." + stuck}},
+		"a function at the end does well after it failed on an earlier message": {world{log: map[string][]line{"worker": twice(line{500 * ms, "[ERROR] KeyError: 'total'"})}, calls: append(calls(went(50, "api", "queue", "SendMessage", 1), reads(went(300, "worker", "", "GetItem", 1))), reads(went(1300, "worker", "", "GetItem", 1)))},
+			[]string{"internet", "api", "queue", "worker"}, function, app, "POST",
+			want{hops: "passed passed passed", outcome: traffic.OutcomePassed, within: 5 * time.Second, says: "It works: the test reached Worker in 300 ms on this computer." + alsoOthers}},
+		"a function gets a refusal that it counts on": {world{calls: calls(optional, went(400, "writer", "", "PutItem", 1))}, []string{"stream", "writer", "cache"}, map[string][]string{"writer": {"stream"}}, nil, "",
+			want{hops: "passed unseen", outcome: traffic.OutcomePassed, within: 2 * time.Second, says: "It works as far as can be seen here: the test reached Position writer in 400 ms on this computer. 1 of 2 arrows cannot be seen here." + alsoOthers}},
+		"it does its work a while after that": {world{calls: append(calls(optional), went(8000, "writer", "positions", "PutItem", 1))}, []string{"stream", "writer", "positions"}, map[string][]string{"writer": {"stream"}}, nil, "",
+			want{hops: "passed passed", outcome: traffic.OutcomePassed, within: 12 * time.Second, says: "It works: the test reached Positions in 8000 ms on this computer." + alsoOthers}},
+		"an app answers and logs why it did nothing, to a GET": {world{log: map[string][]line{"api": twice(fails...)}}, []string{"internet", "api", "orders"}, nil, app, "GET",
+			want{hops: "passed failed", outcome: traffic.OutcomeStopped, culprit: "api error", within: 7 * time.Second, says: "Stopped at Orders API, which failed: KeyError: 'ORDERS_TABLE'"}},
+		"and to a POST": {world{log: map[string][]line{"api": twice(fails...)}}, []string{"internet", "api", "orders"}, nil, app, "POST",
+			want{hops: "passed failed", outcome: traffic.OutcomeStopped, culprit: "api error", within: 7 * time.Second, says: "Stopped at Orders API, which failed: KeyError: 'ORDERS_TABLE'"}},
+		"an app that writes an error now and then does its work": {world{log: map[string][]line{"worker": now}, calls: calls(java, went(500, "worker", "orders", "PutItem", 1))}, []string{"stream", "worker", "orders"}, nil, map[string]string{"worker": "c-worker"}, "",
+			want{hops: "unseen passed", outcome: traffic.OutcomePassed, within: 2 * time.Second, says: "It works: the test reached Orders table in 500 ms on this computer. 1 of 2 arrows cannot be seen here." + alsoOthers}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c.w.covered = map[string]bool{"api": true, "worker": true, "writer": true}
+			in := c.w.input("again", c.path...)
+			in.Functions, in.Apps, in.Entry = c.starts, c.apps, "api"
+			in.Request, c.w.answer = journeyrun.Request{Method: c.method, Path: "/orders", Port: 8080, Body: "{}"}, journeyrun.Answer{Status: 200, Ms: 40}
+			if c.method == "" {
+				in.Entry, in.Message, in.Request, c.w.answer = "stream", true, journeyrun.Request{Messages: []string{"{}"}}, journeyrun.Answer{Status: 200, Taken: 1}
+			}
+			res, took := play(t, &c.w, in)
+			check(t, res, took, c.want)
+		})
+	}
 }
 
 func TestRun_PartsBesideEachOtherShareTheWork(t *testing.T) {

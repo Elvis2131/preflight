@@ -31,6 +31,7 @@ type exchange struct {
 	method string
 	url    *url.URL
 	header http.Header
+	called string // the host as the code said it
 	host   string // as the local AWS gets it
 	bucket string // that stood in front of the host
 	asked  seen
@@ -203,6 +204,15 @@ func (x *exchange) read(shards *iterators) call {
 		return x.readS3()
 	}
 	return call{service: scope, operation: x.method, reads: x.method == http.MethodGet, about: []about{{resource: tidy(path, 100)}}}
+}
+
+// asksForQueue reports whether the answer to a call has addresses of queues in it.
+func (x *exchange) asksForQueue() bool {
+	operation, ok := strings.CutPrefix(x.header.Get("X-Amz-Target"), "AmazonSQS.")
+	if !ok && (x.scope() == "sqs" || x.scope() == "") && strings.HasPrefix(x.header.Get("Content-Type"), "application/x-www-form-urlencoded") {
+		operation = x.form().Get("Action")
+	}
+	return operation == "GetQueueUrl" || operation == "CreateQueue" || operation == "ListQueues"
 }
 
 // form is what a call of the query protocol says, in its body or in its address.

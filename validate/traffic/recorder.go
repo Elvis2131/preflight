@@ -1,6 +1,7 @@
 package traffic
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/rand"
@@ -12,6 +13,8 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -21,7 +24,7 @@ import (
 )
 
 // Recorder stands between the code of each part and the one local AWS of an environment. It passes every call on as it is, and tells the
-// Watch who made it, what it was about and how it went.
+// Watch who made it, what it was about and how it went. In an answer it changes only where a queue is (queuesThroughHere).
 //
 // The code of a part is known by the address that only it was given: a name of its own in the network of the apps (Name), or a port of
 // its own on this computer (Listen). What comes in under another name is passed on too, and told as a call of nobody (Call.Stray).
@@ -156,7 +159,7 @@ func (r *Recorder) handler(node string) http.Handler {
 			return
 		}
 		from, host, bucket := r.caller(node, req.Host)
-		x := &exchange{method: req.Method, url: req.URL, header: req.Header, host: host, bucket: bucket, start: time.Now()}
+		x := &exchange{method: req.Method, url: req.URL, header: req.Header, called: req.Host, host: host, bucket: bucket, start: time.Now()}
 		x.done = sync.OnceFunc(func() { r.tell(from, x) })
 		req = toPassOn(req, exchangeKey{}, x)
 		if strings.HasPrefix(req.URL.Path, "/_") { // a page of Floci itself, which is no call to AWS
@@ -234,7 +237,30 @@ func answered(resp *http.Response) error {
 		x.done() // there is nothing to read, or a connection that is now a conversation
 		return nil
 	}
+	if x.asksForQueue() && resp.ContentLength > 0 && resp.ContentLength <= bodyLimit && resp.Header.Get("Content-Encoding") == "" {
+		if err := queuesThroughHere(resp, x.called); err != nil {
+			return err
+		}
+	}
 	resp.Body = &seenBody{ReadCloser: resp.Body, seen: &x.answer, left: resp.ContentLength, done: x.done}
+	return nil
+}
+
+// queueAddress is the address of a queue up to its account, in an answer in JSON or XML.
+var queueAddress = regexp.MustCompile(`https?://[^/"<>\s]+(/\d{12}/)`)
+
+// queuesThroughHere has the queues in an answer lead back to where the code called. Floci names them by a host of its own (effectiveBaseUrl
+// in SqsService, 2.2.0), and the SDK for JavaScript sends to the host of the queue and not to AWS_ENDPOINT_URL: past the recorder, so that
+// code which did send its message would seem not to have.
+func queuesThroughHere(resp *http.Response, called string) error {
+	body, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if err != nil {
+		return err
+	}
+	body = queueAddress.ReplaceAll(body, []byte("http://"+called+"$1"))
+	resp.Body, resp.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
+	resp.Header.Set("Content-Length", strconv.Itoa(len(body)))
 	return nil
 }
 
