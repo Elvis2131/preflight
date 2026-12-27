@@ -512,5 +512,27 @@ await page.waitForTimeout(400);
 check("a service let go between two VPCs is not in a subnet of each", placesOf(await read(), between).filter((to) => /^sub-/.test(to)).length < 2, placesOf(await read(), between).join());
 }
 
+// ---- a subnet that is drawn before the server has answered about its VPC ------------------------------------------------------------
+await openAsProject(page);
+let asked = 0, underway = 0, most = 0, answer;
+const held = new Promise((go) => { answer = go; });
+await page.route("**/canvas/place", async (route) => {
+  asked++;
+  most = Math.max(most, ++underway);
+  await held;
+  await route.continue();
+  underway--;
+});
+const slowVPC = await drop(page, "network_boundary", "aws_vpc", 60, 60);
+const around = await box(slowVPC), floor = await page.locator(".canvas-stage").boundingBox();
+const slowSubnet = await drop(page, "network_boundary", "aws_subnet", around.x - floor.x + 40, around.y - floor.y + 60);
+check("the server is asked about the VPC, and not yet about the subnet", asked === 1, String(asked));
+answer();
+const ranges = async () => { const doc = await read(); return [slowVPC, slowSubnet].map((id) => doc.nodes.find((n) => n.id === id)?.cidr_block ?? ""); };
+for (let i = 0; i < 20 && (await ranges()).includes(""); i++) await page.waitForTimeout(500);
+check("the VPC gets a range, and the subnet one inside it", /^10\.0\.0\.0\/16 10\.0\.\d+\.0\/24$/.test((await ranges()).join(" ")), (await ranges()).join(" "));
+check("one question waited for the other", most === 1, String(most));
+await page.unroute("**/canvas/place");
+
 await close();
 done("42-placing");
