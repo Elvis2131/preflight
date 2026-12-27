@@ -1,0 +1,78 @@
+# A local AWS that can run your Lambda functions: Floci, with access to Docker through a filter. See README.md.
+#
+#   docker compose -f samples/floci/compose.yaml up -d
+name: preflight-floci
+
+services:
+  # Floci never gets the Docker socket. This passes on only the calls that Floci makes to run containers. It cannot be
+  # reached from your computer or by a function: only Floci is on its network.
+  docker-filter:
+    image: wollomatic/socket-proxy:1.14.0@sha256:fead157c4de4092461267092be49c993c2e6dd296a54c89ed04b8c870016b045
+    container_name: floci-docker-filter
+    restart: unless-stopped
+    # Docker Desktop's socket belongs to root. With Docker Engine on Linux, take "65534:<id of the group docker>".
+    user: ${DOCKER_FILTER_USER:-0:0}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    mem_limit: 64m
+    command:
+      - -listenip=0.0.0.0
+      - -allowfrom=floci
+      - -allowHEAD=/_ping
+      - -allowGET=(/v1\.[0-9]+)?/(_ping|version|info|events|images/json|images/.+/json|containers/json|containers/[^/]+/(json|logs|archive|stats)|exec/[^/]+/json|networks|networks/[^/]+|volumes|volumes/[^/]+)
+      - -allowPOST=(/v1\.[0-9]+)?/(images/create|containers/create|containers/[^/]+/(start|stop|kill|restart|wait|attach|exec|rename)|exec/[^/]+/(start|resize)|networks/create|networks/[^/]+/(connect|disconnect)|volumes/create)
+      - -allowPUT=(/v1\.[0-9]+)?/containers/[^/]+/archive
+      - -allowDELETE=(/v1\.[0-9]+)?/(containers|networks|volumes)/[^/]+
+      # No folder of your computer can be put into a container.
+      - -allowbindmountfrom=/none
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]
+    networks: [docker]
+
+  floci:
+    # The version that Preflight checks for (validate/floci.ref). Preflight refuses another one.
+    image: floci/floci:2.2.0@sha256:e97cd0c1dc2aa14e7697fb5ef5018404c4d6345169dbd276315f0bed2c7b0520
+    container_name: floci
+    restart: unless-stopped
+    depends_on: [docker-filter]
+    environment:
+      FLOCI_DOCKER_DOCKER_HOST: tcp://docker-filter:2375
+      # Functions run beside Floci on a network of their own, and find it by its name.
+      FLOCI_HOSTNAME: floci
+      FLOCI_SERVICES_DOCKER_NETWORK: floci
+      FLOCI_SERVICES_LAMBDA_DOCKER_NETWORK: floci
+      FLOCI_SERVICES_LAMBDA_DOCKER_HOST_OVERRIDE: floci
+      # These answer as AWS does and start no containers. That is faster, and Kubernetes would need full rights on your computer.
+      FLOCI_SERVICES_EC2_MOCK: "true"
+      FLOCI_SERVICES_ECS_MOCK: "true"
+      FLOCI_SERVICES_EKS_MOCK: "true"
+      FLOCI_SERVICES_RDS_MOCK: "true"
+      # These run whatever a caller sends. Preflight does not use them.
+      FLOCI_SERVICES_CODEBUILD_ENABLED: "false"
+      FLOCI_SERVICES_BATCH_ENABLED: "false"
+      FLOCI_SERVICES_UI_ENABLED: "false"
+    # Your computer only. Whoever reaches this port can start containers on it.
+    ports: ["127.0.0.1:4566:4566"]
+    networks: [docker, aws]
+
+  floci-ui:
+    image: floci/floci-ui:0.12.0@sha256:43afa6d3b51a87834afc515d96aebaa7f8ac145698d0c0224351d7a68b7cb43d
+    container_name: floci-ui
+    restart: unless-stopped
+    depends_on: [floci]
+    environment:
+      AWS_ENDPOINT_URL: http://floci:4566
+      AWS_REGION: ${FLOCI_UI_REGION:-eu-west-1}
+      AWS_DEFAULT_REGION: ${FLOCI_UI_REGION:-eu-west-1}
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+    ports: ["127.0.0.1:4500:4500"]
+    networks: [aws]
+
+networks:
+  # Only for the filter and Floci. It has no way out.
+  docker:
+    name: floci-docker
+    internal: true
+  aws:
+    name: floci
