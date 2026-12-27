@@ -7,9 +7,9 @@
 //
 //   - Fail closed before docker: every container's environment is checked first. The only AWS
 //     credentials allowed are Floci's dummy ones; AWS_ENDPOINT_URL must point at Floci's alias on
-//     the apps' network; nothing may look like a secret; no variable that changes how a process
-//     loads code (LD_*, PATH, ...) is passed. One bad container stops the whole start, with
-//     nothing created.
+//     the apps' network, or be the one address that was made for this app (App.Endpoint); nothing
+//     may look like a secret; no variable that changes how a process loads code (LD_*, PATH, ...)
+//     is passed. One bad container stops the whole start, with nothing created.
 //   - Variables travel in a 0600 env-file that is deleted at once, never as -e arguments, so
 //     they are not in a process listing.
 //   - Containers get no host mounts, no extra privileges, and join one per-run network together
@@ -22,11 +22,13 @@ package apprun
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -49,12 +51,17 @@ const FlociAlias = "floci"
 
 // With Runtime.Proxy set, a Toxiproxy container takes the FlociAlias on the apps' network and the
 // real Floci is reachable only to it, under FlociUpstreamAlias (PC-174). The apps' environment is
-// the same either way, so they cannot tell.
+// the same either way, so they cannot tell. An app can also have a name of its own for the proxy
+// (App.Endpoint), and the proxy can lead to the recorder of the calls in place of Floci
+// (Runtime.Upstream).
 const (
 	FlociUpstreamAlias = "floci-upstream"
 	ToxiproxyImage     = "ghcr.io/shopify/toxiproxy:2.9.0"
 	flociPort          = "4566"
 )
+
+// AWSLabel is the label with Runtime.LocalAWS. samples/fleet-tracking/fleet reads it.
+const AWSLabel = "preflight.aws"
 
 // Phase is a step of an app's life, for the timeline.
 type Phase string
@@ -105,12 +112,16 @@ type App struct {
 	Label  string
 	Image  string
 	Env    []string
+	// Endpoint, when set, is the address of the local AWS that was made for this app alone, and then the one value that
+	// AWS_ENDPOINT_URL may have (CheckEnvOwn). With the managed Floci its host is one more name of the proxy.
+	Endpoint string
 }
 
 // Started is a running container.
 type Started struct {
 	NodeID    string
 	Container string
+	Ports     []int // the TCP ports that its image EXPOSEs, the lowest first
 }
 
 // Runner runs one external command, capturing its output in out.
@@ -139,6 +150,14 @@ type Runtime struct {
 	// injected with no change to the apps. Ignored with an external Floci (the apps then reach it
 	// directly and nothing here can sit in front of it).
 	Proxy bool
+	// Upstream is where the proxy passes the calls on to: the recorder of the runner, as host:port in the words of a container.
+	// "" means Floci itself.
+	Upstream string
+	// LocalAWS is where this computer finds the local AWS. Each app container has it in the label AWSLabel, for programs that are started
+	// next to the apps: the address in AWS_ENDPOINT_URL is for the calls of that one app.
+	LocalAWS string
+	// Front, when set, puts something in front of the http address of an app, and gives the address that the person gets.
+	Front func(nodeID, url string) string
 	Emit  func(Event)
 	// MkdirTemp makes the directory the env-files live in; nil means os.MkdirTemp.
 	MkdirTemp func(dir, pattern string) (string, error)
@@ -188,6 +207,34 @@ func CheckEnv(env []string) error { return CheckEnvFor(env, "") }
 // and no other address. A server on this computer has another name inside a container, and then that
 // name is the one address that passes. With externalEndpoint "" the managed rule applies.
 func CheckEnvFor(env []string, externalEndpoint string) error {
+	return CheckEnvOwn(env, externalEndpoint, "")
+}
+
+var (
+	ownAlias = regexp.MustCompile(`^http://` + FlociAlias + `-[a-z0-9-]{1,40}:` + flociPort + `$`)
+	ownPort  = regexp.MustCompile(`^http://([a-z0-9.]+):[1-9][0-9]{1,4}$`)
+)
+
+// ownIsLocal reports whether own can be an address that Preflight made for one app: a name of its own for the proxy in front of
+// the managed Floci, or a port of its own on this computer for a server that is on this computer too. Code in a function gets that
+// one by the IP address that a container has for this computer, which is always a private one.
+func ownIsLocal(own, externalEndpoint string) bool {
+	if externalEndpoint == "" {
+		return ownAlias.MatchString(own) && own != "http://"+FlociUpstreamAlias+":"+flociPort
+	}
+	at := ownPort.FindStringSubmatch(own)
+	if at == nil || !awsprovider.FlociEndpointIsLoopback(externalEndpoint) {
+		return false
+	}
+	ip := net.ParseIP(at[1])
+	return at[1] == awsprovider.ContainerHost || (ip != nil && ip.To4() != nil && ip.IsPrivate())
+}
+
+// CheckEnvOwn is CheckEnvFor for an app with an address of its own for the local AWS. AWS_ENDPOINT_URL must be exactly that then.
+func CheckEnvOwn(env []string, externalEndpoint, own string) error {
+	if own != "" && !ownIsLocal(own, externalEndpoint) {
+		return errors.New("apprun: the address that was made for the app is not one of the local AWS")
+	}
 	scrub := applyerr.NewScrubber(nil)
 	seen := map[string]bool{}
 	for _, kv := range env {
@@ -211,7 +258,11 @@ func CheckEnvFor(env []string, externalEndpoint string) error {
 			return fmt.Errorf("apprun: %s is never passed to an app; the local environment needs no real identity", name)
 		case "AWS_ENDPOINT_URL":
 			u, err := url.Parse(value)
-			if externalEndpoint != "" {
+			if own != "" {
+				if value != own {
+					return errors.New("apprun: AWS_ENDPOINT_URL must be the address of the local AWS that was made for this app, and no other")
+				}
+			} else if externalEndpoint != "" {
 				if err != nil || u.Scheme+"://"+u.Host != awsprovider.FlociEndpointForContainers(externalEndpoint) || (u.Path != "" && u.Path != "/") {
 					return errors.New("apprun: AWS_ENDPOINT_URL must be the Floci server you configured, and no other address")
 				}
@@ -251,12 +302,16 @@ func (r *Runtime) Start(ctx context.Context, flociContainer string, apps []App) 
 		}
 		external = norm
 	}
+	aliases := []string{FlociAlias} // of the proxy
 	for _, a := range apps {
 		if strings.TrimSpace(a.Image) == "" || strings.HasPrefix(a.Image, "-") {
 			return nil, fmt.Errorf("apprun: %s has no usable image", a.NodeID)
 		}
-		if err := CheckEnvFor(a.Env, external); err != nil {
+		if err := CheckEnvOwn(a.Env, external, a.Endpoint); err != nil {
 			return nil, fmt.Errorf("%s: %w", a.NodeID, err)
+		}
+		if u, err := url.Parse(a.Endpoint); err == nil && a.Endpoint != "" {
+			aliases = append(aliases, u.Hostname())
 		}
 	}
 	docker := func(args ...string) error {
@@ -298,7 +353,7 @@ func (r *Runtime) Start(ctx context.Context, flociContainer string, apps []App) 
 			return fail(err)
 		}
 		if r.Proxy {
-			if err := r.startProxy(ctx, net, docker); err != nil {
+			if err := r.startProxy(ctx, net, aliases, docker); err != nil {
 				return fail(err)
 			}
 		}
@@ -322,7 +377,10 @@ func (r *Runtime) Start(ctx context.Context, flociContainer string, apps []App) 
 		args := []string{"run", "-d", "--name", name, "--network", net,
 			"--label", "preflight.run=" + r.RunID, "--label", "preflight.node=" + a.NodeID,
 			"--security-opt", "no-new-privileges", "--env-file", envFile}
-		if strings.Contains(awsprovider.FlociEndpointForContainers(external), "//"+awsprovider.ContainerHost+":") {
+		if r.LocalAWS != "" {
+			args = append(args, "--label", AWSLabel+"="+r.LocalAWS)
+		}
+		if strings.Contains(cmp.Or(a.Endpoint, awsprovider.FlociEndpointForContainers(external)), "//"+awsprovider.ContainerHost+":") {
 			args = append(args, "--add-host", awsprovider.ContainerHost+":host-gateway")
 		}
 		ports := r.exposedPorts(ctx, a.Image)
@@ -338,8 +396,8 @@ func (r *Runtime) Start(ctx context.Context, flociContainer string, apps []App) 
 		if err != nil {
 			return fail(fmt.Errorf("%s: %w", labelOf(a), err))
 		}
-		r.emit(Event{NodeID: a.NodeID, Phase: PhaseRunning, Message: labelOf(a) + " is running", Container: name, Ports: r.published(ctx, name, ports)})
-		started = append(started, Started{NodeID: a.NodeID, Container: name})
+		r.emit(Event{NodeID: a.NodeID, Phase: PhaseRunning, Message: labelOf(a) + " is running", Container: name, Ports: r.published(ctx, a.NodeID, name, ports)})
+		started = append(started, Started{NodeID: a.NodeID, Container: name, Ports: ports})
 	}
 	return started, nil
 }
@@ -383,7 +441,7 @@ func (r *Runtime) exposedPorts(ctx context.Context, image string) []int {
 var portLine = regexp.MustCompile(`^(\d+)/tcp -> 127\.0\.0\.1:(\d+)$`)
 
 // published says where Docker put the ports of a container on this computer. An app that has ended already has none.
-func (r *Runtime) published(ctx context.Context, container string, ports []int) []Port {
+func (r *Runtime) published(ctx context.Context, nodeID, container string, ports []int) []Port {
 	if len(ports) == 0 {
 		return nil
 	}
@@ -396,30 +454,42 @@ func (r *Runtime) published(ctx context.Context, container string, ports []int) 
 	var out []Port
 	for _, p := range ports {
 		if here := at[strconv.Itoa(p)]; here != "" {
-			scheme := "http"
+			at := "http://127.0.0.1:" + here
 			if p == 443 || p == 8443 { // nothing in an image says which it is; these two are for https
-				scheme = "https"
+				at = "https://127.0.0.1:" + here
+			} else if r.Front != nil {
+				at = r.Front(nodeID, at)
 			}
-			out = append(out, Port{Port: p, URL: scheme + "://127.0.0.1:" + here})
+			out = append(out, Port{Port: p, URL: at})
 		}
 	}
 	return out
 }
 
-// startProxy runs Toxiproxy under the Floci alias and creates the one proxy to the real Floci.
-func (r *Runtime) startProxy(ctx context.Context, net string, docker func(args ...string) error) error {
+// startProxy runs Toxiproxy under the Floci alias, and the names that apps have for themselves, and creates the one proxy to the
+// real Floci, or to what stands before it (Upstream).
+func (r *Runtime) startProxy(ctx context.Context, net string, aliases []string, docker func(args ...string) error) error {
 	name := "preflight-proxy-" + strings.Trim(nameSafeRe.ReplaceAllString(strings.ToLower(r.RunID), "-"), "-._")
 	r.mu.Lock()
 	r.containers = append(r.containers, name)
 	r.proxyName = name
 	r.mu.Unlock()
-	if err := docker("run", "-d", "--name", name, "--network", net, "--network-alias", FlociAlias,
-		"--label", "preflight.run="+r.RunID, "--security-opt", "no-new-privileges", ToxiproxyImage); err != nil {
+	args := []string{"run", "-d", "--name", name, "--network", net}
+	for _, a := range aliases {
+		args = append(args, "--network-alias", a)
+	}
+	args = append(args, "--label", "preflight.run="+r.RunID, "--security-opt", "no-new-privileges")
+	upstream := FlociUpstreamAlias + ":" + flociPort
+	if r.Upstream != "" {
+		upstream = r.Upstream
+		args = append(args, "--add-host", awsprovider.ContainerHost+":host-gateway")
+	}
+	if err := docker(append(args, ToxiproxyImage)...); err != nil {
 		return fmt.Errorf("could not start the fault proxy: %w", err)
 	}
 	var last error
 	for i := 0; i < 40; i++ {
-		last = docker("exec", name, "/toxiproxy-cli", "create", "--listen", "0.0.0.0:"+flociPort, "--upstream", FlociUpstreamAlias+":"+flociPort, "floci")
+		last = docker("exec", name, "/toxiproxy-cli", "create", "--listen", "0.0.0.0:"+flociPort, "--upstream", upstream, "floci")
 		if last == nil {
 			return nil
 		}

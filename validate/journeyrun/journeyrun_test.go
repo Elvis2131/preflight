@@ -12,6 +12,7 @@ import (
 	"preflight/providers"
 	awsprovider "preflight/providers/aws"
 	"preflight/validate/journeyrun"
+	"preflight/validate/traffic"
 )
 
 type fakeProber struct {
@@ -21,12 +22,16 @@ type fakeProber struct {
 	onDo   func()
 }
 
-func (f *fakeProber) Do(_ context.Context, container string, port int, method, path, body string) (int, int64, error) {
+func (f *fakeProber) Do(_ context.Context, container string, port int, method, path, body string) journeyrun.Answer {
 	f.calls = append(f.calls, container+" "+method+" "+path)
 	if f.onDo != nil {
 		f.onDo()
 	}
-	return f.status, 41, f.err
+	a := journeyrun.Answer{Status: f.status, Ms: 41}
+	if f.err != nil {
+		a.NoAnswer = f.err.Error()
+	}
+	return a
 }
 
 // fakeCounter holds counts that the "app" bumps when the request is sent.
@@ -115,12 +120,14 @@ func TestRun_FollowsTheRequestHopByHop_AndNeverPassesWhatItCouldNotObserve(t *te
 	}
 }
 
-func TestRun_AnEffectThatNeverAppearsIsAFailure_NotAPass(t *testing.T) {
-	c := &fakeCounter{counts: map[string]int{"orders_t": 0, "http://q": 0}}
+// The calls of the app are not seen here, and a count shows neither that something was read nor that something was replaced.
+func TestRun_AnEffectThatNeverAppearsIsNoPass_AndNoFailureWhereNobodySeesTheCalls(t *testing.T) {
+	c := &fakeCounter{counts: map[string]int{"orders_t": 3, "http://q": 0}}
 	pr := &fakeProber{status: 201} // the app answers, but nothing is written
 	res := journeyrun.Run(context.Background(), input(pr, c))
-	if h := hop(res, "api", "orders"); h.Status != journeyrun.Failed {
-		t.Errorf("api -> orders = %s (%s); an answer with no effect must not pass", h.Status, h.Reason)
+	const want = "Orders table still holds 3 after 150ms, and the calls of Orders API cannot be seen here. It may have read or replaced something there."
+	if h := hop(res, "api", "orders"); h.Status != journeyrun.CantTestLocally || h.Reason != want || res.Outcome != traffic.OutcomeUnclear || res.Culprit != nil {
+		t.Errorf("api -> orders = %s (%s), and the test ended as %s: %s", h.Status, h.Reason, res.Outcome, res.Says)
 	}
 }
 

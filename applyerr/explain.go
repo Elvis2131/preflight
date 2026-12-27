@@ -13,6 +13,7 @@ const (
 	ClassInstanceTypeInvalid Class = "instance_type_unavailable"
 	ClassSGReferenceMissing  Class = "security_group_reference_missing"
 	ClassNotInLocalAWS       Class = "not_in_local_aws"
+	ClassNameTaken           Class = "name_taken"
 )
 
 // classifiers match on AWS error codes, which are stable, rather than on prose.
@@ -28,6 +29,7 @@ var classifiers = []struct {
 	{ClassSGReferenceMissing, regexp.MustCompile(`InvalidGroup\.NotFound|InvalidGroupId\.Malformed`)},
 	// Floci 2.2.0 answers what it does not have with this code ("Operation X is not supported.").
 	{ClassNotInLocalAWS, regexp.MustCompile(`\bUnsupportedOperation\b|\bUnknownOperationException\b|(Operation|Action) \S+ is not supported`)},
+	{ClassNameTaken, regexp.MustCompile(`AlreadyExists|AlreadyOwnedByYou|\bResourceInUseException\b|InvalidRequestException: \S+ already exists`)},
 }
 
 func classify(raw string) Class {
@@ -54,4 +56,6 @@ var explanations = map[Class]string{
 		"Open its settings and check where each rule takes its traffic from.",
 	ClassNotInLocalAWS: "The local AWS cannot create this kind of service yet, so your design is not the cause. " +
 		"Take it off the drawing to build the rest locally, or go on without the local environment.",
+	ClassNameTaken: "Something with this name is there already. " +
+		"Look for a second one in your design. If there is none, it is left from an earlier environment: remove it from the local AWS and build again.",
 }

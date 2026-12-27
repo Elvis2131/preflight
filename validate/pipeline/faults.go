@@ -22,7 +22,8 @@ type FaultRequest struct {
 type faultProber struct{ dockerProber }
 
 func (p faultProber) Do(ctx context.Context, container string, port int, method, path, body string, maxWait time.Duration) (int, int64, error) {
-	return p.DoWait(ctx, container, port, method, path, body, maxWait)
+	status, ms, _, err := p.DoWait(ctx, container, port, method, path, body, maxWait)
+	return status, ms, err
 }
 
 // RunFault injects a fault between the named app and the local AWS, sends the request, and
@@ -64,5 +65,5 @@ func (s *Service) RunFault(ctx context.Context, id string, req FaultRequest) (fa
 	inj := &faultinject.Injector{Runner: rr, Container: live.Proxy}
 	pr := faultProber{dockerProber{runner: rr, network: live.Network, runID: live.RunID}}
 	return faultinject.Test(ctx, inj, pr, container, req.NodeID,
-		faultinject.Request{Method: req.Request.Method, Path: req.Request.Path, Body: req.Request.Body, Port: req.Request.Port}, req.Fault, req.Pattern)
+		faultinject.Request{Method: req.Request.Method, Path: req.Request.Path, Body: req.Request.Body, Port: live.port(req.NodeID, req.Request.Port)}, req.Fault, req.Pattern)
 }

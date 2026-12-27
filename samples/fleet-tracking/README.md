@@ -34,6 +34,30 @@ disappears in a tunnel.
 `fleet` finds what Preflight started by itself. With a Floci or a fleet API somewhere else, name them: `--aws`, `--region` and
 `--api`. `fleet --help` lists the options. It was tried on macOS. It has a way for Linux as well, which was not tried.
 
+## Send a test and see it on the drawing
+
+When the environment is ready, choose one of the paths of the design and test it. What to send is filled in: the tests are in
+[preflight.json](preflight.json). The drawing shows where the test is, and names the part that is the cause when it stops. The tests use
+a vehicle of their own, `TEST-1`.
+
+| Path | What is sent | What it does |
+|---|---|---|
+| A vehicle reports where it is | One position, to the topic of the vehicle | The position writer stores it in the table |
+| Harsh driving is found in the stream | Three positions: 50 km/h, 12 km/h, parked | Trips finds the braking and tells the event bus. The alert handler stores it and tells people |
+| A dispatcher opens the live map | `GET /trips` | The fleet services read the trips from the table. They ask again only after two seconds. A second test right away makes no call to the table, and Preflight then says that the answer may have come from memory |
+| The live map moves | One position, into the stream | The fleet services read it. They do not use the cache, so the last step cannot be seen |
+| A command goes out through the vehicle gateway | `POST /vehicles/TEST-1/commands` | The command goes over the queue to the command sender, which publishes it. **Test the first path before this one**: the fleet services take no command for a vehicle they have never heard of |
+
+Three paths have no test of their own, and are offered a plain message or request:
+
+- **A vehicle leaves its area and people are told.** The local AWS has no Location Service, and the code here knows no such alert.
+- **A dispatcher plans a trip.** Planning is not in this sample, so nothing uses the database.
+- **Every position is kept for reports.** Firehose collects positions for up to five minutes before it writes a file, which is longer than a
+  test waits. No code of this sample is on that path.
+
+The position writer, the alert handler and the command sender only run in a Floci that can start functions, such as the one in
+[samples/floci](../floci/README.md). Without one, a test cannot be followed past the stream or the queue in front of them.
+
 ## When something does not work
 
 Start with `fleet check`. It prints one line for each step and ends with 1 when a step failed:

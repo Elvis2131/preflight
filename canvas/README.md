@@ -322,6 +322,11 @@ blocking and restoring a journey by changing a security group rule.
 - **`src/sampleCode.ts`** — which parts of the design have no code yet and get some from the server's samples
   (`GET /samples`), matched by id and by service. The local panel links all of them in one press, the settings of a part
   only its own; one Undo takes it back, and a link that is there is never replaced.
+- **Live traffic** — while the local environment runs, Draw shows its traffic: dots on the arrows, a red outline and a short
+  reason on a service that failed, and a bar that sends a test along one traffic path and says how it ended.
+  **`src/liveFeed.ts`** reads the frames of `GET /sessions/{id}/local/traffic` (pure), **`src/liveStore.ts`** plays them, so
+  that a frame draws only the arrows and cards it changes, and **`src/LiveBar.tsx`** is the bar with **Edit message** and the log.
+  Every result, reason and sentence about them is the server's. Without movement (`prefers-reduced-motion`) an arrow lights up.
 - **`src/api.ts`** — the ONLY place this app calls assessd's HTTP routes (PC-88): thin
   `fetch` wrappers around routes such as `POST /sessions/{id}/test`, `POST /canvas/derive`
   and `POST /simulate` — no fault logic of its own, matching this

@@ -18,3 +18,10 @@ func (s *Store) StoreContentForTest(id, content string) error {
 	_, err := s.db.Exec(`UPDATE projects SET content_json = ? WHERE session_id = ?`, content, id)
 	return err
 }
+
+// SetTrafficRetryForTest makes a test wait less for an environment that is not there.
+func SetTrafficRetryForTest(d time.Duration) (undo func()) {
+	was := trafficRetry
+	trafficRetry = d
+	return func() { trafficRetry = was }
+}

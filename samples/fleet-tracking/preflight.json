@@ -53,5 +53,50 @@
         "PREFLIGHT_QUEUE_VEHICLE_COMMANDS_QUEUE_SQS_URL": "COMMANDS_QUEUE_URL"
       }
     }
+  ],
+  "tests": [
+    {
+      "path": "position",
+      "send": {
+        "topic": "fleet/TEST-1/telemetry",
+        "messages": [
+          "{\"kind\": \"telemetry\", \"vehicle\": \"TEST-1\", \"at\": {{now_ms}}, \"lat\": 53.3438, \"lon\": -6.2546, \"speed_kmh\": 0, \"heading\": 0, \"ignition\": false}"
+        ]
+      }
+    },
+    {
+      "path": "driving_alert",
+      "send": {
+        "messages": [
+          "{\"kind\": \"telemetry\", \"vehicle\": \"TEST-1\", \"at\": {{now_ms}}, \"lat\": 53.3438, \"lon\": -6.2546, \"speed_kmh\": 50, \"heading\": 0, \"ignition\": true}",
+          "{\"kind\": \"telemetry\", \"vehicle\": \"TEST-1\", \"at\": {{now_ms}}, \"lat\": 53.3439, \"lon\": -6.2546, \"speed_kmh\": 12, \"heading\": 0, \"ignition\": true}",
+          "{\"kind\": \"telemetry\", \"vehicle\": \"TEST-1\", \"at\": {{now_ms}}, \"lat\": 53.344, \"lon\": -6.2546, \"speed_kmh\": 0, \"heading\": 0, \"ignition\": false}"
+        ]
+      }
+    },
+    {
+      "path": "open_map",
+      "send": {
+        "method": "GET",
+        "path": "/trips"
+      }
+    },
+    {
+      "path": "live_map",
+      "send": {
+        "messages": [
+          "{\"kind\": \"telemetry\", \"vehicle\": \"TEST-1\", \"at\": {{now_ms}}, \"lat\": 53.3438, \"lon\": -6.2546, \"speed_kmh\": 0, \"heading\": 0, \"ignition\": false}"
+        ]
+      }
+    },
+    {
+      "path": "send_command",
+      "note": "It needs a vehicle that has reported where it is. Test the path \"A vehicle reports where it is\" first.",
+      "send": {
+        "method": "POST",
+        "path": "/vehicles/TEST-1/commands",
+        "body": "{\"action\": \"flash_lights\"}"
+      }
+    }
   ]
 }

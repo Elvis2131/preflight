@@ -82,10 +82,12 @@ published() { docker port "$1" "$2/tcp" 2>/dev/null | sed -nE 's#^(127\.0\.0\.1|
 if [ -n "$services" ]; then
   [ -n "$api" ] || api="$(published "$services" 8080)"
   [ -n "$region" ] || region="$(variable AWS_REGION)"
-  if [ -z "$aws" ]; then
+  # AWS_ENDPOINT_URL is for the calls of the fleet services alone: what comes there is counted as theirs. The label has the address itself.
+  [ -n "$aws" ] || aws="$(docker inspect --format '{{index .Config.Labels "preflight.aws"}}' "$services")"
+  if [ -z "$aws" ]; then  # started by a Preflight from before that label
     aws="$(variable AWS_ENDPOINT_URL)"
     case "$aws" in
-      http://floci:*)  # a name on Docker's network. Look for the container behind it, and for its address on this computer
+      http://floci:* | http://floci-*)  # a name on Docker's network. Look for the container behind it, and for its address on this computer
         aws=""
         for network in $(docker inspect --format '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' "$services"); do
           for container in $(docker ps -q --filter "network=$network"); do
@@ -115,7 +117,7 @@ if [ "$(uname)" = Linux ]; then
   inside() { echo "$1"; }
 else
   network=()
-  inside() { echo "$1" | sed -E 's#//(localhost|127\.0\.0\.1)([:/]|$)#//host.docker.internal\2#'; }
+  inside() { echo "$1" | sed -E 's#//(localhost|127\.0\.0\.1|\[::1\])([:/]|$)#//host.docker.internal\2#'; }
 fi
 
 run() {

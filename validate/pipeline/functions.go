@@ -161,12 +161,12 @@ func (a *AppsStage) imageID(ctx context.Context, tag string) string {
 // askAgain asks once more about each function whose program ended at the first call. Many programs read their variables first and give up
 // where one is missing, and those were not known then. The code runs for real this time, but before any app does.
 func (a *AppsStage) askAgain(ctx context.Context, env locallab.StageEnv, fns []*function, emit func(locallab.Event)) {
-	wiring := a.functionWiring(env)
+	wiring := a.functionWiring(env, nil)
 	for _, f := range fns {
 		if f.verdict != programEnded || ctx.Err() != nil {
 			continue
 		}
-		vars, _ := functionVariables(wiring[f.node])
+		vars, _ := functionVariables(wiring[f.node], "") // the calls of a question are not those of the design
 		if len(vars) == 0 || apprun.CheckEnv(envList(vars)) != nil {
 			continue // it would be the same question, or variables that its container does not get either and that are named there
 		}
@@ -387,10 +387,15 @@ func holdBack(ctx context.Context, env locallab.StageEnv, fns []*function) {
 }
 
 // functionVariables are the variables of a function: the wiring as a container gets it, without the variables of AWS itself. Floci gives a
-// function its own (ContainerLauncher, Floci 2.2.0), with an address that the function can reach. inside names a variable whose address is
-// of no use there, or is "".
-func functionVariables(w generate.AppWiring) (vars map[string]string, inside string) {
+// function those, with an address of the local AWS that the function can reach. Only that address has another value when the calls of the
+// function are seen: own, which only this function has (recording.go). Floci puts the variables of the function itself after the ones that
+// it gives, and leaves out no more than its keys (ContainerLauncher.launch, where env is built, Floci 2.2.0). Of two variables with one
+// name a container gets the last (tried with Docker 29.8 on 2026-12-27). inside names a variable whose address is of no use there, or is "".
+func functionVariables(w generate.AppWiring, own string) (vars map[string]string, inside string) {
 	vars = map[string]string{}
+	if own != "" {
+		vars["AWS_ENDPOINT_URL"] = own
+	}
 	for _, v := range w.Vars {
 		if v.Pending || strings.HasPrefix(v.Name, "AWS_") {
 			continue
@@ -406,11 +411,17 @@ func functionVariables(w generate.AppWiring) (vars map[string]string, inside str
 	return vars, inside
 }
 
-// functionWiring is the wiring of each function by its node. It has no address of the local AWS: Floci gives a function its own.
-func (a *AppsStage) functionWiring(env locallab.StageEnv) map[string]generate.AppWiring {
-	wiring := map[string]generate.AppWiring{}
-	for _, w := range generate.PlanWiring(a.Doc, a.Bundle, generate.OutputValues(env.Result.Outputs), generate.WiringEnv{Region: lambdaOf(env).region}) {
-		wiring[w.NodeID] = w
+// functionWiring is the wiring of each function by its node. own is the address of the local AWS that was made for each: it is in the
+// address of a queue too, or the calls to that queue would pass the recorder by. A function without one gets the addresses as the local AWS
+// reports them.
+func (a *AppsStage) functionWiring(env locallab.StageEnv, own map[string]string) map[string]generate.AppWiring {
+	wiring, outputs := map[string]generate.AppWiring{}, generate.OutputValues(env.Result.Outputs)
+	for node := range functionImages(a.Doc, a.Bundle) {
+		for _, w := range generate.PlanWiring(a.Doc, a.Bundle, outputs, generate.WiringEnv{Endpoint: own[node], Region: lambdaOf(env).region}) {
+			if w.NodeID == node {
+				wiring[node] = w
+			}
+		}
 	}
 	return wiring
 }
@@ -433,15 +444,16 @@ func functionFailed(f *function, emit func(locallab.Event), what string, err err
 	return fmt.Errorf("%s: %s: %w", f.label, what, err)
 }
 
-// setUpFunctions gives each function that runs its code and its variables. Nothing starts one yet.
-func (a *AppsStage) setUpFunctions(ctx context.Context, env locallab.StageEnv, fns []*function, asFunctions map[string][]string, emit func(locallab.Event)) error {
-	api, wiring := lambdaOf(env), a.functionWiring(env)
+// setUpFunctions gives each function that runs its code and its variables. Nothing starts one yet. own is the address of the local AWS that
+// was made for each.
+func (a *AppsStage) setUpFunctions(ctx context.Context, env locallab.StageEnv, fns []*function, asFunctions map[string][]string, own map[string]string, emit func(locallab.Event)) error {
+	api, wiring := lambdaOf(env), a.functionWiring(env, own)
 	for _, f := range fns {
 		if f.verdict != runs {
 			continue
 		}
 		emit(locallab.Event{Phase: locallab.PhaseAppStarting, Step: locallab.StepConnect, NodeID: f.node, Message: "Setting up " + f.label + " as a function"})
-		vars, inside := functionVariables(wiring[f.node])
+		vars, inside := functionVariables(wiring[f.node], own[f.node])
 		notes := a.notes(f.node, wiring[f.node], asFunctions)
 		if inside != "" {
 			notes = append(notes, inside+" is an address with localhost, as your Floci server reports it. Inside a function that is the function itself. A Floci that is started with FLOCI_HOSTNAME reports an address that a function can reach.")
@@ -452,7 +464,7 @@ func (a *AppsStage) setUpFunctions(ctx context.Context, env locallab.StageEnv, f
 		if f.name == "" {
 			return functionFailed(f, emit, "The function was not found", errNoName)
 		}
-		if err := apprun.CheckEnv(envList(vars)); err != nil {
+		if err := apprun.CheckEnvOwn(envList(vars), env.ExternalEndpoint, own[f.node]); err != nil {
 			return functionFailed(f, emit, "Its variables were not set", err)
 		}
 		if err := api.setImage(ctx, f.name, f.image); err != nil {

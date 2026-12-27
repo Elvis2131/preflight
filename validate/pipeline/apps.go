@@ -24,7 +24,9 @@ import (
 	awsprovider "preflight/providers/aws"
 	"preflight/validate/appbuild"
 	"preflight/validate/apprun"
+	"preflight/validate/journeyrun"
 	"preflight/validate/locallab"
+	"preflight/validate/traffic"
 )
 
 // AppsStage builds and runs the apps linked in Doc against the environment just applied.
@@ -49,6 +51,9 @@ type AppsStage struct {
 
 	early    *earlyBuild   // set by Prepare
 	patience time.Duration // how long to ask about one image, in tests; 0 means askLimit
+	// What the watch is told, in tests.
+	onCall    func(traffic.Call)
+	onRunning func(traffic.Running)
 }
 
 // earlyBuild is the build of the apps when it began before Run. Its events wait for Run.
@@ -58,6 +63,10 @@ type earlyBuild struct {
 	// asked is closed when the server has answered whether it runs the linked functions (functions.go).
 	asked   chan struct{}
 	answers map[string]answer
+	// tried is closed when it is known whether the calls of the apps can be seen (recording.go).
+	tried     chan struct{}
+	seen      *recording
+	stopTrial context.CancelFunc // for a build that has failed already
 
 	mu   sync.Mutex
 	to   func(appbuild.Event)
@@ -87,21 +96,38 @@ func (b *earlyBuild) follow(to func(appbuild.Event)) {
 var _ locallab.Preparer = (*AppsStage)(nil)
 
 // Prepare implements locallab.Preparer: an app's image needs nothing of the infrastructure, and neither does the question whether a
-// server of the person's own can run it as a function. A server that cannot takes 15 seconds to say so.
+// server of the person's own can run it as a function. A server that cannot takes 15 seconds to say so. Whether a container reaches the
+// recorder is tried at the same time.
 func (a *AppsStage) Prepare(ctx context.Context, env locallab.StageEnv) func() {
 	specs := a.specs()
 	if len(specs) == 0 {
 		return func() {}
 	}
-	b := &earlyBuild{done: make(chan struct{}), asked: make(chan struct{})}
+	b := &earlyBuild{done: make(chan struct{}), asked: make(chan struct{}), tried: make(chan struct{})}
 	a.early = b
+	tctx, stopTrial := context.WithCancel(ctx)
+	b.stopTrial = stopTrial
+	go func() {
+		defer close(b.tried)
+		nodes := make([]string, len(specs))
+		for i, s := range specs {
+			nodes[i] = s.NodeID
+		}
+		b.seen = a.record(tctx, env, nodes)
+	}()
 	go func() {
 		defer close(b.asked)
 		b.results = (&appbuild.Builder{Runner: a.BuildRunner, Getenv: a.Getenv, Emit: b.emit}).BuildAll(ctx, specs)
 		close(b.done)
 		b.answers = a.askAbout(ctx, env, b.results)
 	}()
-	return func() { <-b.asked }
+	return func() {
+		<-b.asked
+		<-b.tried
+		if ctx.Err() != nil { // Run will not come, and nobody else closes it
+			b.seen.close()
+		}
+	}
 }
 
 // specs are the linked apps, in a stable order.
@@ -128,6 +154,8 @@ type LiveEnv struct {
 	// Endpoint is Floci as the runner reaches it from the host; Network the Docker network the apps share.
 	Endpoint string
 	Network  string
+	// Region is the one that the local AWS was used in.
+	Region string
 	// Proxy is the Toxiproxy container in front of the managed Floci, or "" (external Floci, no apps).
 	Proxy string
 	// Containers maps a canvas node ID to the container running its app.
@@ -135,14 +163,29 @@ type LiveEnv struct {
 	// Functions maps the canvas node of linked code that runs as a function, and so has no container of its own, to the nodes that
 	// start it.
 	Functions map[string][]string
+	// Ports are the ports that the image of an app EXPOSEs, the lowest first, by the canvas node.
+	Ports map[string][]int
+	// AWSPort is the port at which the app of a canvas node finds the local AWS, for counting its connections.
+	AWSPort map[string]int
+	// Traffic is what is seen of this environment. It is never nil.
+	Traffic *traffic.Watch
+	// tests is what the tests of this environment know of the ones before them.
+	tests *journeyrun.Past
 }
 
-func (a *AppsStage) live(env locallab.StageEnv, network, proxy string, containers map[string]string, functions map[string][]string) {
+// live tells what runs, to the watch and to who asked for it. l has what only the apps have.
+func (a *AppsStage) live(env locallab.StageEnv, l LiveEnv, r traffic.Running) {
+	r.Containers, r.StartedBy = l.Containers, l.Functions
+	l.Traffic.Started(r)
+	if a.onRunning != nil {
+		a.onRunning(r)
+	}
 	if a.OnLive == nil {
 		return
 	}
-	a.OnLive(&LiveEnv{RunID: env.Lab.RunID, Doc: a.Doc, Bundle: a.Bundle, Outputs: generate.OutputValues(env.Result.Outputs),
-		Endpoint: env.Result.Endpoint, Network: network, Proxy: proxy, Containers: containers, Functions: functions})
+	l.RunID, l.Doc, l.Bundle, l.Outputs, l.Endpoint = env.Lab.RunID, a.Doc, a.Bundle, generate.OutputValues(env.Result.Outputs), env.Result.Endpoint
+	l.Region, l.tests = lambdaOf(env).region, &journeyrun.Past{}
+	a.OnLive(&l)
 }
 
 var _ locallab.Stage = (*AppsStage)(nil)
@@ -162,13 +205,15 @@ func (a *AppsStage) coverage(resourceType string) providers.LocalCoverage {
 }
 
 // Run implements locallab.Stage.
-func (a *AppsStage) Run(ctx context.Context, env locallab.StageEnv, emit func(locallab.Event)) (func(context.Context), error) {
+func (a *AppsStage) Run(ctx context.Context, env locallab.StageEnv, emit func(locallab.Event)) (stop func(context.Context), err error) {
 	specs := a.specs()
+	parts := traffic.NewResolver(a.Doc, a.Bundle.Addresses, generate.OutputValues(env.Result.Outputs))
+	watch := traffic.New(traffic.Config{Doc: a.Doc, Endpoint: env.Result.Endpoint, Region: a.Region, Runner: a.runRunner(), Streams: parts.Names("aws_kinesis_stream")})
 	if len(specs) == 0 {
 		emit(locallab.Event{Phase: locallab.PhaseAppBuilding, Step: locallab.StepBuild, StepStatus: locallab.StepSkipped, Message: "No app is linked to a service, so there is nothing to build"})
 		emit(locallab.Event{Phase: locallab.PhaseAppBuilding, Step: locallab.StepConnect, StepStatus: locallab.StepSkipped, Message: "No app to connect"})
-		a.live(env, "", "", map[string]string{}, nil)
-		return nil, nil
+		a.live(env, LiveEnv{Containers: map[string]string{}, Traffic: watch}, traffic.Running{})
+		return func(context.Context) { watch.Close() }, nil
 	}
 
 	// 1. Build every linked app. A failed build does not stop the others being built, so one
@@ -176,6 +221,21 @@ func (a *AppsStage) Run(ctx context.Context, env locallab.StageEnv, emit func(lo
 	if a.early == nil {
 		a.Prepare(ctx, env)
 	}
+	var fronts []func()
+	forget := func() { // everything that is of the traffic
+		for _, closeIt := range fronts {
+			closeIt()
+		}
+		a.early.stopTrial()
+		<-a.early.tried
+		a.early.seen.close()
+		watch.Close()
+	}
+	defer func() {
+		if err != nil {
+			forget()
+		}
+	}()
 	started := false
 	a.early.follow(func(e appbuild.Event) {
 		ev := locallab.Event{Step: locallab.StepBuild, NodeID: e.NodeID, Message: e.Message}
@@ -219,22 +279,41 @@ func (a *AppsStage) Run(ctx context.Context, env locallab.StageEnv, emit func(lo
 		return nil, fmt.Errorf("%d app build(s) failed: %s", len(failed), strings.Join(failed, ", "))
 	}
 
-	// 2. Connect: the wiring comes from the REAL apply outputs.
-	endpoint, away := "http://"+apprun.FlociAlias+":4566", ""
+	<-a.early.tried
+	seen := a.early.seen
+	if seen.rec != nil {
+		note := watch.Record
+		if a.onCall != nil {
+			note = func(c traffic.Call) { watch.Record(c); a.onCall(c) }
+		}
+		seen.rec.Record(note, parts)
+	}
+
+	// 2. Connect: the wiring comes from the REAL apply outputs. Where the calls of the code are seen, it has an address of its own for the
+	// local AWS.
+	endpoint, here, away := "http://"+apprun.FlociAlias+":4566", lambdaOf(env).endpoint, ""
 	if env.ExternalEndpoint != "" {
 		norm, err := awsprovider.NormalizeFlociEndpoint(env.ExternalEndpoint)
 		if err != nil {
 			return nil, err
 		}
-		endpoint = awsprovider.FlociEndpointForContainers(norm)
-		away = awsprovider.FlociContainerWarning(norm, endpoint != norm && locallab.EngineOnLinux(ctx, a.runRunner(), cmp.Or(a.HostOS, runtime.GOOS)))
+		endpoint, here = awsprovider.FlociEndpointForContainers(norm), norm
+		if len(seen.own) == 0 { // a container that reaches the recorder reaches the server
+			away = awsprovider.FlociContainerWarning(norm, endpoint != norm && locallab.EngineOnLinux(ctx, a.runRunner(), cmp.Or(a.HostOS, runtime.GOOS)))
+		}
 	}
-	plan := generate.PlanWiring(a.Doc, a.Bundle, generate.OutputValues(env.Result.Outputs), generate.WiringEnv{Endpoint: endpoint, Region: a.Region})
 	byApp := map[string]generate.AppWiring{}
-	for _, w := range plan {
-		byApp[w.NodeID] = w
+	for _, s := range specs {
+		for _, w := range generate.PlanWiring(a.Doc, a.Bundle, generate.OutputValues(env.Result.Outputs), generate.WiringEnv{Endpoint: cmp.Or(seen.own[s.NodeID], endpoint), Region: a.Region}) {
+			if w.NodeID == s.NodeID {
+				byApp[w.NodeID] = w
+			}
+		}
 	}
 	emit(locallab.Event{Phase: locallab.PhaseAppStarting, Step: locallab.StepConnect, StepStatus: locallab.StepRunning, Message: "Connecting your apps to the infrastructure"})
+	if seen.notice != "" && ctx.Err() == nil {
+		emit(locallab.Event{Phase: locallab.PhaseNotice, Step: locallab.StepConnect, Message: seen.notice})
+	}
 
 	// 3. Linked code that runs as a function gets its variables first, and what starts it is switched on last, when everything that it
 	// may call is there.
@@ -250,13 +329,13 @@ func (a *AppsStage) Run(ctx context.Context, env locallab.StageEnv, emit func(lo
 		return nil, err // a question that the person cut off says nothing about the server
 	}
 	a.sayAnswers(fns, emit)
-	asFunctions := map[string][]string{}
+	asFunctions, functionNames := map[string][]string{}, map[string]string{}
 	for _, f := range fns {
 		if f.verdict == runs {
-			asFunctions[f.node] = f.startedBy()
+			asFunctions[f.node], functionNames[f.node] = f.startedBy(), f.name
 		}
 	}
-	if err := a.setUpFunctions(ctx, env, fns, asFunctions, emit); err != nil {
+	if err := a.setUpFunctions(ctx, env, fns, asFunctions, seen.ofFunctions, emit); err != nil {
 		return nil, err
 	}
 
@@ -269,12 +348,20 @@ func (a *AppsStage) Run(ctx context.Context, env locallab.StageEnv, emit func(lo
 		if away != "" {
 			w.Warnings = append(w.Warnings, away)
 		}
-		apps = append(apps, apprun.App{NodeID: s.NodeID, Label: s.Label, Image: images[s.NodeID], Env: w.ContainerEnv()})
+		apps = append(apps, apprun.App{NodeID: s.NodeID, Label: s.Label, Image: images[s.NodeID], Env: w.ContainerEnv(), Endpoint: seen.own[s.NodeID]})
 		for _, note := range a.notes(s.NodeID, w, asFunctions) {
 			emit(locallab.Event{Phase: locallab.PhaseAppLog, Step: locallab.StepConnect, NodeID: s.NodeID, Message: note})
 		}
 	}
-	rt := &apprun.Runtime{RunID: env.Lab.RunID, Runner: a.RunRunner, ExternalEndpoint: env.ExternalEndpoint, Proxy: env.ExternalEndpoint == ""}
+	rt := &apprun.Runtime{RunID: env.Lab.RunID, Runner: a.RunRunner, ExternalEndpoint: env.ExternalEndpoint, Proxy: env.ExternalEndpoint == "", Upstream: seen.upstream, LocalAWS: here}
+	rt.Front = func(node, address string) string {
+		at, closeIt, err := traffic.OpenFront(address, func(request string, status int, ms int64) { watch.Request(node, request, status, ms) })
+		if err != nil {
+			return address
+		}
+		fronts = append(fronts, closeIt)
+		return at
+	}
 	rt.Emit = func(e apprun.Event) {
 		ev := locallab.Event{Step: locallab.StepConnect, NodeID: e.NodeID, Message: e.Message}
 		for _, p := range e.Ports {
@@ -293,25 +380,37 @@ func (a *AppsStage) Run(ctx context.Context, env locallab.StageEnv, emit func(lo
 		}
 		emit(ev)
 	}
-	containers := map[string]string{}
+	containers, ports, awsPorts := map[string]string{}, map[string][]int{}, map[string]int{}
 	if len(apps) > 0 { // functions need no network of containers
 		running, err := rt.Start(ctx, env.Container, apps)
 		if err != nil {
 			return nil, errors.New("the apps could not be started: " + err.Error())
 		}
 		for _, st := range running {
-			containers[st.NodeID] = st.Container
+			containers[st.NodeID], awsPorts[st.NodeID] = st.Container, portOf(cmp.Or(seen.own[st.NodeID], endpoint))
+			if len(st.Ports) > 0 {
+				ports[st.NodeID] = st.Ports
+			}
 		}
 	}
 	if err := a.startFunctions(ctx, env, fns, emit); err != nil {
 		_ = rt.Stop(ctx)
 		return nil, err
 	}
-	a.live(env, rt.Network(), rt.ProxyContainer(), containers, asFunctions)
+	r := traffic.Running{Functions: functionNames, Covered: map[string]bool{}}
+	for _, s := range specs {
+		if seen.own[s.NodeID] != "" {
+			r.Covered[s.NodeID] = true
+		} else {
+			r.Unseen = append(r.Unseen, traffic.Unseen{NodeID: s.NodeID, Reason: seen.why})
+		}
+	}
+	a.live(env, LiveEnv{Network: rt.Network(), Proxy: rt.ProxyContainer(), Containers: containers, Functions: asFunctions, Ports: ports, AWSPort: awsPorts, Traffic: watch}, r)
 	emit(locallab.Event{Phase: locallab.PhaseAppRunning, Step: locallab.StepConnect, StepStatus: locallab.StepDone, Message: "Your apps are running and connected"})
 	return func(ctx context.Context) {
 		stopFunctions(ctx, env, fns)
 		_ = rt.Stop(ctx)
+		forget()
 	}, nil
 }
 

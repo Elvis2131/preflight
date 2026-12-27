@@ -1,0 +1,97 @@
+/* The traffic of the local environment on the drawing: the bar, what opens over it, and what an arrow and a part show. */
+
+/* Between the view buttons and the credit, or above them where the drawing is narrow, as the line that says what was done. */
+.live-bar { position: absolute; inset-inline: calc(var(--ruler, 0px) + 168px) 112px; --live-bottom: calc(var(--canvas-line, 38px) + 10px); bottom: var(--live-bottom); z-index: 11; box-sizing: border-box; width: fit-content; max-width: 860px; margin-inline: auto; font-size: 12px; line-height: 1.45; user-select: text; -webkit-user-select: text; }
+@container drawing (max-width: 1000px) { .live-bar { inset-inline: calc(var(--ruler, 0px) + 12px) 12px; --live-bottom: calc(var(--canvas-line, 38px) + 48px); } }
+.canvas-stage:has(.live-bar) .undo-offer { margin-bottom: var(--live-bar, 0px); }
+.live-bar-row { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); box-shadow: 0 8px 24px #20243022; }
+.live-bar-words { flex: 1 1 auto; min-width: 0; }
+.live-bar p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; margin: 0; overflow: hidden; overflow-wrap: anywhere; }
+.live-bar-words > p:first-child { font-weight: 500; }
+/* The cause of a problem is worth another line. */
+.live-bar:is([data-is="stopped"], [data-is="problem"]) .live-bar-words > p:first-child { -webkit-line-clamp: 3; line-clamp: 3; }
+.live-bar-words > .live-bar-more { color: var(--ink-secondary); }
+/* Beside how a test ended: what else is wrong. The steps make room for that line. */
+.live-bar-words:has(.live-beside) { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; }
+.live-bar-words:has(.live-beside) > * { grid-column: 1 / -1; }
+.live-bar-words:has(.live-beside) > :is(p:first-child, .live-steps) { grid-row: 1; grid-column: auto; margin-block: 0; align-self: center; }
+.live-beside { display: flex; align-items: center; gap: 6px; }
+.live-beside > p { color: var(--ink-secondary); -webkit-line-clamp: 1; line-clamp: 1; }
+.live-bar-row > .button-row { flex: none; flex-wrap: nowrap; }
+.live-bar-row > .button-row:empty { display: none; }
+.live-bar select { box-sizing: border-box; height: 28px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--ink); font-size: 12px; }
+.live-bar-row select { width: 204px; }
+.live-bar-pager { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-secondary); white-space: nowrap; }
+@container drawing (max-width: 840px) {
+  .live-bar-row { flex-wrap: wrap; }
+  .live-bar-words { flex-basis: calc(100% - 70px); order: 0; }
+  .live-bar-fold { order: 1; }
+  .live-bar-row > .button-row { order: 2; flex: 1 1 100%; flex-wrap: wrap; }
+  .live-bar-row select { flex: 1 1 150px; min-width: 0; width: auto; max-width: 260px; }
+}
+
+.live-bar-mark { display: inline-grid; place-items: center; flex: none; width: 16px; height: 16px; color: var(--muted); }
+.live-bar-mark .status-icon { width: 16px; height: 16px; }
+.live-bar[data-is="passed"] .live-bar-mark { color: var(--success-ink); }
+.live-bar:is([data-is="stopped"], [data-is="problem"], [data-is="error"]) .live-bar-mark { color: var(--danger-ink); }
+.live-bar-light::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--success-ink); }
+.live-bar:is([data-is="running"], [data-is="building"]) .live-bar-light::before { background: var(--accent); animation: live-breathe 1.4s ease-in-out infinite; }
+@keyframes live-breathe { 50% { opacity: .35; } }
+.live-bar[data-folded] > button { display: inline-flex; align-items: center; gap: 7px; border-radius: 999px; box-shadow: 0 4px 14px #20243022; }
+
+/* How far a test is. Each state has a shape of its own. */
+.live-steps { display: flex; gap: 6px; margin: 5px 0 1px; padding: 0; list-style: none; }
+.live-steps li { position: relative; box-sizing: border-box; width: 18px; height: 6px; border: 1px solid var(--subtle); border-radius: 3px; }
+.live-steps li[data-state="passed"] { border-color: var(--success-ink); background: var(--success-ink); }
+.live-steps li[data-state="running"] { border-color: var(--accent); background: var(--accent); animation: live-breathe 1.4s ease-in-out infinite; }
+.live-steps li[data-state="failed"] { height: 10px; margin-block: -2px; border-color: var(--danger-ink); background: var(--danger-ink); }
+.live-steps li[data-state="cant_test_locally"] { border-style: dotted; border-width: 2px; border-color: var(--muted); }
+.live-steps li[data-state="not_reached"] { border-style: dashed; }
+
+/* In the middle, because the bar grows and shrinks with its sentence while this is open. LiveBar measures what room it has. */
+.live-popover { position: absolute; left: 50%; translate: -50%; bottom: calc(100% + 8px + var(--live-undo, 0px)); z-index: 1; display: grid; gap: 10px; box-sizing: border-box; width: min(480px, 100cqw - 24px); max-height: min(460px, 56dvh, var(--live-room, 100dvh)); padding: 12px 14px 14px; overflow-y: auto; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); box-shadow: 0 12px 36px #20243030; }
+.live-bar[data-low] > .live-popover { bottom: calc(8px + var(--live-undo) - var(--live-bottom)); }
+.canvas-stage:has(.live-bar[data-low] > .live-popover) .undo-offer { bottom: 8px; margin-bottom: 0; }
+.live-popover > header { display: flex; align-items: center; gap: 8px; }
+.live-popover h3 { flex: 1; min-width: 0; margin: 0; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.live-popover > .live-popover-path { display: grid; gap: 4px; font-weight: 500; }
+
+.send-fields { display: grid; gap: 10px; font-size: 12px; }
+.send-fields p { margin: 0; }
+.send-fields label { display: grid; gap: 4px; min-width: 0; font-weight: 500; }
+.send-fields :is(input, select, textarea) { box-sizing: border-box; width: 100%; min-width: 0; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--ink); font-size: 12px; font-weight: 400; }
+.send-fields :is(input, select) { height: 32px; padding: 0 9px; }
+.send-fields textarea { padding: 8px 10px; resize: vertical; font: 12px/1.5 ui-monospace, monospace; }
+.send-fields textarea[aria-invalid] { border-color: var(--warning-ink); }
+.send-row { display: flex; gap: 8px; }
+.send-row > .send-wide { flex: 1; }
+.send-row > .send-port { width: 74px; }
+.send-message { display: grid; gap: 8px; justify-items: end; }
+.send-message > :is(label, p) { justify-self: stretch; }
+.send-fields :is(.send-slip, .send-hint) { color: var(--warning-ink); font-size: 11px; line-height: 1.5; }
+.send-fields .send-places { color: var(--ink-secondary); font-size: 11px; }
+.send-fields .send-guess { padding: 7px 10px; border-radius: 8px; background: var(--warning-soft); color: var(--warning-ink); }
+
+.live-log { max-height: 260px; margin: 0; padding: 9px 11px; overflow: auto; border-radius: 8px; background: var(--surface-soft); color: var(--ink-secondary); white-space: pre-wrap; overflow-wrap: anywhere; font: 11.5px/1.55 ui-monospace, monospace; }
+.live-log [data-cause] { display: inline-block; width: 100%; color: var(--danger-ink); font-weight: 600; }
+
+/* ---- on the arrows and the cards */
+.live-heads { position: absolute; width: 0; height: 0; }
+/* In a drawing that was made small they grow by what it shrank, as the dots an arrow is drawn from do. */
+.live-dot, .live-mark { offset-rotate: 0deg; transform: scale(var(--arrow-dot-grow, 1)); }
+.live-dot { fill: var(--accent); stroke: var(--surface); stroke-width: 1.5; pointer-events: none; animation: traffic-packet-travel ease-in-out both; }
+.live-dot[data-failed] { fill: var(--danger-ink); }
+.live-dot-waits { offset-distance: calc(8px * var(--arrow-dot-grow, 1)); animation: live-wait 1.3s ease-in-out infinite; }
+@keyframes live-wait { 50% { transform: scale(calc(1.45 * var(--arrow-dot-grow, 1))); opacity: .6; } }
+.live-lit { fill: none; stroke: var(--accent); stroke-width: 7; stroke-opacity: .35; stroke-linecap: round; pointer-events: none; }
+.live-mark { offset-distance: calc(100% - 8px - 18px * var(--arrow-dot-grow, 1)); pointer-events: all; }
+.live-mark > circle { stroke-width: 1.5; }
+.live-mark > path { fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.live-mark[data-kind="passed"] :is(circle, path) { stroke: var(--success-ink); }
+.live-mark[data-kind="failed"] :is(circle, path) { stroke: var(--danger-ink); }
+.live-mark[data-kind="unseen"] > circle { stroke: var(--muted); stroke-dasharray: 3 2; }
+.live-mark[data-kind="unseen"] > text { fill: var(--muted); }
+.service-node, .part-card { transition: opacity 200ms ease; }
+.live-problem-chip { display: flex; align-items: center; gap: 5px; margin: 2px 12px 6px; color: var(--danger-ink); font-size: 11px; font-weight: 600; }
+.live-problem-chip .status-icon { flex: none; width: 12px; height: 12px; }
+.live-problem-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

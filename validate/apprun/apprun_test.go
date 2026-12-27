@@ -524,3 +524,112 @@ func TestStart_AProxyThatNeverBecomesReadyFailsTheStartAndCleansUp(t *testing.T)
 		t.Errorf("no app may start behind a dead proxy, and the proxy must be removed:\n%s", allCalls(f))
 	}
 }
+
+// An app with an address of its own for the local AWS gets exactly that one, and it has to be one that Preflight can have made.
+func TestCheckEnvOwn_OnlyTheAddressThatWasMadeForTheApp(t *testing.T) {
+	const own, here = "http://floci-api-1a2b3c:4566", "http://127.0.0.1:4577"
+	for _, c := range []struct{ external, own, value string }{
+		{"", own, own},
+		{here, "http://host.docker.internal:51234", "http://host.docker.internal:51234"},
+		{"http://127.0.0.2:4577", "http://host.docker.internal:51234", "http://host.docker.internal:51234"},
+		{here, "http://192.168.65.254:51234", "http://192.168.65.254:51234"}, // the same, for a function
+		{here, "http://172.17.0.1:51234", "http://172.17.0.1:51234"},
+	} {
+		if err := CheckEnvOwn([]string{"AWS_ENDPOINT_URL=" + c.value}, c.external, c.own); err != nil {
+			t.Errorf("%+v: %v", c, err)
+		}
+	}
+	for _, c := range []struct{ external, own, value string }{
+		{"", own, "http://floci:4566"}, // whose calls these are would not be known
+		{"", own, "http://floci-api-1a2b3d:4566"},
+		{"", own, own + "/"},
+		{"", own, own + "/x"},
+		{"", own, "https://floci-api-1a2b3c:4566"},
+		{"", own, "http://127.0.0.1:4566"},
+		{"", own, "https://sqs.us-east-1.amazonaws.com"},
+		{"", "", own}, // it was not made
+		{here, "http://host.docker.internal:51234", "http://host.docker.internal:4577"},
+		{here, "http://host.docker.internal:51234", "http://host.docker.internal:51235"},
+		{here, "", "http://host.docker.internal:51234"},
+		// Addresses that nobody makes for an app.
+		{"", "http://floci-upstream:4566", "http://floci-upstream:4566"}, // past the faults
+		{"", "http://floci:4566", "http://floci:4566"},
+		{"", "http://floci-api:80", "http://floci-api:80"},
+		{"", "http://floci-api.example.com:4566", "http://floci-api.example.com:4566"},
+		{"", "http://host.docker.internal:51234", "http://host.docker.internal:51234"},
+		{here, own, own},
+		{here, "http://host.docker.internal:51234/x", "http://host.docker.internal:51234/x"},
+		{here, "https://sqs.us-east-1.amazonaws.com:443", "https://sqs.us-east-1.amazonaws.com:443"},
+		{"http://10.0.0.5:4566", "http://host.docker.internal:51234", "http://host.docker.internal:51234"},
+		{here, "http://192.168.65.254:51234", "http://192.168.65.253:51234"},
+		{here, "http://203.0.113.7:51234", "http://203.0.113.7:51234"},
+		{here, "http://169.254.169.254:80", "http://169.254.169.254:80"},
+		{here, "http://10.1:51234", "http://10.1:51234"},
+		{here, "http://receipts.host.docker.internal:51234", "http://receipts.host.docker.internal:51234"},
+		{here, "http://192.168.65.254:51234/x", "http://192.168.65.254:51234/x"},
+		{"", "http://192.168.65.254:51234", "http://192.168.65.254:51234"},
+		{"http://10.0.0.5:4566", "http://192.168.65.254:51234", "http://192.168.65.254:51234"},
+	} {
+		if CheckEnvOwn([]string{"AWS_ENDPOINT_URL=" + c.value}, c.external, c.own) == nil {
+			t.Errorf("%+v passed", c)
+		}
+		r := &fakeRunner{}
+		run := rt(r)
+		run.Proxy, run.ExternalEndpoint = true, c.external
+		if _, err := run.Start(context.Background(), "floci", []App{{NodeID: "api", Image: "i", Env: []string{"AWS_ENDPOINT_URL=" + c.value}, Endpoint: c.own}}); err == nil || len(r.calls) != 0 {
+			t.Errorf("%+v: err=%v calls=%v; want a refusal before docker", c, err, r.subs())
+		}
+	}
+	// Everything else is refused as before.
+	for _, bad := range []string{"AWS_ACCESS_KEY_ID=AKIAREALREALREAL1234", "AWS_PROFILE=prod", "LD_PRELOAD=/x", "DB_URL=postgres://u:supersecretpw@db:5432/x"} {
+		if CheckEnvOwn([]string{"AWS_ENDPOINT_URL=" + own, bad}, "", own) == nil {
+			t.Errorf("%s passed", bad)
+		}
+	}
+}
+
+// Each app with an address of its own has a name of its own for the proxy, and the proxy leads to the recorder.
+func TestStart_TheProxyHasANameForEachAppAndLeadsToTheRecorder(t *testing.T) {
+	r := &fakeRunner{fn: func(args []string, out io.Writer) error {
+		switch args[1] {
+		case "image":
+			io.WriteString(out, `{"8443/tcp":{},"8080/tcp":{}}`)
+		case "port":
+			io.WriteString(out, "8080/tcp -> 127.0.0.1:55001\n8443/tcp -> 127.0.0.1:55002\n")
+		}
+		return nil
+	}}
+	run := rt(r)
+	run.Proxy, run.Upstream = true, "host.docker.internal:51234"
+	run.Front = func(node, url string) string { return url + "/through/" + node }
+	var ports []Port
+	run.Emit = func(e Event) {
+		if e.Phase == PhaseRunning {
+			ports = append(ports, e.Ports...)
+		}
+	}
+	app := func(node string) App {
+		at := "http://floci-" + node + ":4566"
+		return App{NodeID: node, Image: "i", Env: []string{"AWS_ENDPOINT_URL=" + at}, Endpoint: at}
+	}
+	started, err := run.Start(context.Background(), "floci-ctr", []App{app("a"), app("b")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := allCalls(r)
+	for _, want := range []string{"--network-alias floci --network-alias floci-a --network-alias floci-b --label", "--add-host host.docker.internal:host-gateway " + ToxiproxyImage,
+		"create --listen 0.0.0.0:4566 --upstream host.docker.internal:51234 floci", "network connect --alias floci-upstream"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("commands lack %q:\n%s", want, all)
+		}
+	}
+	if strings.Count(all, "--add-host") != 1 { // the apps need no way to this computer
+		t.Errorf("commands:\n%s", all)
+	}
+	if want := []Port{{8080, "http://127.0.0.1:55001/through/a"}, {8443, "https://127.0.0.1:55002"}, {8080, "http://127.0.0.1:55001/through/b"}, {8443, "https://127.0.0.1:55002"}}; !slices.Equal(ports, want) {
+		t.Errorf("ports = %v, want %v", ports, want)
+	}
+	if len(started) != 2 || !slices.Equal(started[0].Ports, []int{8080, 8443}) {
+		t.Errorf("started = %+v", started)
+	}
+}

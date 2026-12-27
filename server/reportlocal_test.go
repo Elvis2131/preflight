@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -125,7 +126,7 @@ func TestReport_TheLocalRunSectionIsAProjectionOfWhatWasStored_EveryItemTraces_U
 	if _, err := store.GetLocalLoad(context.Background(), "s", "lt1"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.RunLiveJourneys(context.Background(), "s", server.LiveJourneysRequest{VersionNumber: v, Journeys: []server.LiveJourneyAsk{{ID: "checkout", Request: server.LiveRequest{Method: "POST", Path: "/orders", Port: 8080}}}}); err != nil {
+	if _, err := store.RunLiveJourneys(context.Background(), "s", server.LiveJourneysRequest{VersionNumber: v, Journeys: []server.LiveJourneyAsk{{ID: "checkout", Request: server.LiveSend{Method: "POST", Path: "/orders", Port: 8080}}}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -196,13 +197,37 @@ func TestReport_TheLocalRunSectionIsAProjectionOfWhatWasStored_EveryItemTraces_U
 	}
 }
 
+// A step that a stopped test never got to did not fail. The report says so with its reason, as the canvas does.
+func TestReport_AStepThatWasNotReachedDidNotFail(t *testing.T) {
+	store := codePrivacyStore(t)
+	hop := func(status string, notReached bool, reason string) map[string]any {
+		return map[string]any{"from": "a", "to": "b", "verdict": "not_compared", "live": server.LiveHop{Status: status, NotReached: notReached, Reason: reason}}
+	}
+	hops := []any{hop("failed", false, "Producer answered with 500."), hop("failed", true, "The test stopped at Producer."), hop("cant_test_locally", false, "Nothing runs behind it.")}
+	if _, err := store.AddLocalRecord("s", "journey", map[string]any{"journeyId": "process", "hops": hops}); err != nil {
+		t.Fatal(err)
+	}
+	sec, ok := store.BuildLocalRunSection("s")
+	if !ok || len(sec.Journeys) != 1 {
+		t.Fatalf("section: %v %+v", ok, sec.Journeys)
+	}
+	var got []string
+	for _, h := range sec.Journeys[0].Hops {
+		got = append(got, h.LiveStatus+": "+h.LiveReason)
+	}
+	want := []string{"failed: Producer answered with 500.", "cant_test_locally: The test stopped at Producer.", "cant_test_locally: Nothing runs behind it."}
+	if !slices.Equal(got, want) {
+		t.Errorf("the steps are\n%q, want\n%q", got, want)
+	}
+}
+
 // A function whose linked code ran is not listed as something that nothing runs behind, and not as tested either. The newest build decides.
 func TestReport_LinkedCodeThatRanAsAFunction(t *testing.T) {
 	store := codePrivacyStore(t)
 	_, runnerURL := attachFullLab(t, store)
 	store.AttachRunner(runnerURL)
 	const node = "aws_lambda_function.api"
-	const ran, none = "Its linked code ran as a function, but Preflight does not see it run", "Configured locally but nothing runs behind it"
+	const ran, none = "Its linked code ran as a function in the local copy. Lambda itself was not tested", "Configured locally but nothing runs behind it"
 	submit := func(linked bool) {
 		t.Helper()
 		canvas := template(t, "local-orders-api").Canvas

@@ -12,6 +12,7 @@ package pipeline
 //	POST /v1/local/sessions/{id}/cancel   stop the running build, keep the last good environment
 //	POST /v1/local/sessions/{id}/stop     tear the environment down and forget the session
 //	GET  /v1/local/sessions/{id}/events   events after ?after=N, waiting up to ?waitMs for news
+//	GET  /v1/local/sessions/{id}/traffic  what is seen of the environment, frames after ?after=N, waiting like events
 //	GET  /v1/local/sessions/{id}/state    whether an environment exists, and its outputs
 //	POST /v1/local/needs                  what a build needs from this computer and does not find
 //
@@ -41,6 +42,7 @@ import (
 	"preflight/validate/exportgate"
 	"preflight/validate/loadtest"
 	"preflight/validate/locallab"
+	"preflight/validate/traffic"
 )
 
 // maxLogEvents bounds one session's replayable log.
@@ -108,6 +110,22 @@ type session struct {
 	loads   *loadtest.Registry
 	// live is the newest finished environment's description, for journeys (PC-172).
 	live *LiveEnv
+	// news is closed when live changes, and when the session ends (tell).
+	news chan struct{}
+}
+
+// setLive takes over a finished environment. Whoever waits for traffic of the one before is woken.
+func (ss *session) setLive(l *LiveEnv) {
+	ss.mu.Lock()
+	defer ss.mu.Unlock()
+	ss.live = l
+	ss.tell()
+}
+
+// tell wakes whoever waits for traffic. ss.mu is held.
+func (ss *session) tell() {
+	close(ss.news)
+	ss.news = make(chan struct{})
 }
 
 // eventLog is an append-only, replayable event list with a wake-up for waiting readers.
@@ -179,7 +197,7 @@ func (s *Service) session(id string, create bool) *session {
 	if s.NewLab != nil {
 		mgr.NewLab = s.NewLab
 	}
-	ss := &session{id: id, mgr: mgr, log: log}
+	ss := &session{id: id, mgr: mgr, log: log, news: make(chan struct{})}
 	if gone, ok := s.leaving[id]; ok {
 		ss.before, mgr.After = gone, gone
 	}
@@ -226,7 +244,7 @@ func (s *Service) Submit(id string, req SubmitRequest) error {
 		FunctionImages: functionImages(req.Canvas, bundle),
 		Stage: &AppsStage{Doc: req.Canvas, Bundle: bundle, Region: region,
 			BuildRunner: s.BuildRunner, RunRunner: s.RunRunner, Getenv: s.Getenv,
-			OnLive: func(l *LiveEnv) { ss.mu.Lock(); ss.live = l; ss.mu.Unlock() }},
+			OnLive: ss.setLive},
 	})
 	return nil
 }
@@ -257,6 +275,7 @@ func (s *Service) Stop(ctx context.Context, id string) error {
 	s.mu.Unlock()
 	defer s.left(ss, gone)
 	ss.mu.Lock()
+	ss.tell() // the session is not to be found any more
 	if ss.loads != nil {
 		ss.loads.CancelAll() // a load test must not outlive the containers it hits
 	}
@@ -374,6 +393,65 @@ func (s *Service) Events(ctx context.Context, id string, after int, wait time.Du
 	}
 }
 
+// Traffic returns what was seen of the session's environment after frame `after`, waiting up to `wait` for the first news. While there is
+// no environment it waits for one, and says so when none came. When a new environment takes the place of the one before, the answer
+// begins anew with its first frame.
+func (s *Service) Traffic(ctx context.Context, id string, after int64, wait time.Duration) traffic.Feed {
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	for {
+		ss := s.session(id, false)
+		if ss == nil {
+			return traffic.Feed{Frames: []traffic.Frame{}, Next: after, Gone: true}
+		}
+		ss.mu.Lock()
+		live, news := ss.live, ss.news
+		ss.mu.Unlock()
+		if live != nil && live.Traffic != nil {
+			feed := feedUntil(ctx, news, live.Traffic, after)
+			if len(feed.Frames) > 0 {
+				return feed
+			}
+			if !feed.Gone { // nothing new, or another environment
+				select {
+				case <-news:
+					if ctx.Err() == nil {
+						continue
+					}
+				default:
+				}
+				return feed
+			}
+		}
+		notReady := traffic.Feed{Frames: []traffic.Frame{{At: time.Now(), Reset: true}}}
+		if after != 0 {
+			return notReady // it followed an environment that is not there any more, and hears so at once
+		}
+		select {
+		case <-news:
+		case <-ctx.Done():
+			notReady.Frames[0].At = time.Now()
+			return notReady
+		}
+	}
+}
+
+// feedUntil asks a watch for news until ctx ends or stop is closed.
+func feedUntil(ctx context.Context, stop <-chan struct{}, w *traffic.Watch, after int64) traffic.Feed {
+	end, _ := ctx.Deadline()
+	wait := time.Until(end)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		select {
+		case <-stop:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	return w.Feed(ctx, after, wait)
+}
+
 // State reports whether the session has an environment and its outputs.
 func (s *Service) State(id string) StateResponse {
 	ss := s.session(id, false)
@@ -464,6 +542,12 @@ func (s *Service) Handler() http.Handler {
 			waitMs = 30000
 		}
 		writeJSON(w, http.StatusOK, s.Events(r.Context(), r.PathValue("id"), after, time.Duration(waitMs)*time.Millisecond))
+	}))
+	mux.HandleFunc("GET /v1/local/sessions/{id}/traffic", guard(func(w http.ResponseWriter, r *http.Request) {
+		after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
+		waitMs, _ := strconv.Atoi(r.URL.Query().Get("waitMs"))
+		waitMs = min(max(waitMs, 0), 30000)
+		writeJSON(w, http.StatusOK, s.Traffic(r.Context(), r.PathValue("id"), after, time.Duration(waitMs)*time.Millisecond))
 	}))
 	mux.HandleFunc("GET /v1/local/sessions/{id}/state", guard(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, s.State(r.PathValue("id")))

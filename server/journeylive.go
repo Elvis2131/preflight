@@ -15,6 +15,7 @@ package server
 //   - The journey's path comes from the stored workload, not from the browser.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -31,10 +32,23 @@ type LiveRequest struct {
 	Port   int    `json:"port"`
 }
 
+// LiveSend mirrors journeyrun.Request: what a test of a journey sends. Port 0 is the first port that the image of the app EXPOSEs.
+// Messages, Topic and Source are for a path that messages go into.
+type LiveSend struct {
+	Method string `json:"method"`
+	Path   string `json:"path"`
+	Body   string `json:"body,omitempty"`
+	Port   int    `json:"port"`
+
+	Messages []string `json:"messages,omitempty"`
+	Topic    string   `json:"topic,omitempty"`
+	Source   string   `json:"source,omitempty"`
+}
+
 // LiveJourneyAsk names a declared journey and the request to send it.
 type LiveJourneyAsk struct {
-	ID      string      `json:"id"`
-	Request LiveRequest `json:"request"`
+	ID      string   `json:"id"`
+	Request LiveSend `json:"request"`
 }
 
 // LiveJourneysRequest is the body of POST /sessions/{id}/journeys/live.
@@ -50,6 +64,18 @@ type LiveHop struct {
 	Status     string `json:"status"` // passed | failed | cant_test_locally
 	Reason     string `json:"reason"`
 	MeasuredMs *int64 `json:"measuredMs,omitempty"`
+	NotReached bool   `json:"notReached,omitempty"`
+}
+
+// LiveProblem mirrors traffic.Problem: the part that is the cause, and what is wrong with it.
+type LiveProblem struct {
+	NodeID string    `json:"nodeId"`
+	Kind   string    `json:"kind"`
+	Says   string    `json:"says"`
+	Detail string    `json:"detail,omitempty"`
+	SeenBy string    `json:"seenBy,omitempty"`
+	Log    []string  `json:"log,omitempty"`
+	At     time.Time `json:"at"`
 }
 
 // LiveEntry mirrors journeyrun.Entry: the request itself and how your app answered it.
@@ -66,6 +92,9 @@ type liveResult struct {
 	Entry       *LiveEntry      `json:"entry,omitempty"`
 	Hops        []LiveHop       `json:"hops"`
 	RequestSent bool            `json:"requestSent"`
+	Outcome     string          `json:"outcome,omitempty"` // passed | stopped | unclear
+	Says        string          `json:"says,omitempty"`
+	Culprit     *LiveProblem    `json:"culprit,omitempty"`
 	TimingLabel string          `json:"timingLabel"`
 	StartedAt   time.Time       `json:"startedAt"`
 	Provenance  core.Provenance `json:"provenance"`
@@ -102,12 +131,18 @@ type LiveJourney struct {
 	JourneyID string     `json:"journeyId"`
 	Entry     *LiveEntry `json:"entry,omitempty"`
 	// RecordID is the stored record of this run (PC-176).
-	RecordID    string          `json:"recordId,omitempty"`
-	Name        string          `json:"name,omitempty"`
+	RecordID string `json:"recordId,omitempty"`
+	Name     string `json:"name,omitempty"`
+	// Request is what was sent, so that the next test can offer it again. Records from before it was kept have none.
+	Request     *LiveSend       `json:"request,omitempty"`
 	Hops        []HopComparison `json:"hops"`
 	Mismatches  int             `json:"mismatches"`
 	RequestSent bool            `json:"requestSent"`
-	TimingLabel string          `json:"timingLabel"`
+	// Outcome, Says and Culprit are the runner's: how it ended, that in one sentence, and the part that is the cause.
+	Outcome     string       `json:"outcome,omitempty"`
+	Says        string       `json:"says,omitempty"`
+	Culprit     *LiveProblem `json:"culprit,omitempty"`
+	TimingLabel string       `json:"timingLabel"`
 	// EvidenceTier is "functional": the live half comes from an emulated environment (I5).
 	EvidenceTier string          `json:"evidenceTier"`
 	Provenance   core.Provenance `json:"provenance"`
@@ -133,6 +168,8 @@ func CompareHops(static []core.JourneyHopFlow, live []LiveHop) []HopComparison {
 			c.Static = StaticHop{Evaluated: true, Allowed: sh.Allowed, NotAssessable: sh.NotAssessable, Reason: sh.Reason}
 		}
 		switch {
+		case l.NotReached:
+			c.Verdict, c.Explanation = CompareNotCompared, "The test did not get this far, so there is nothing to compare."
 		case l.Status == "cant_test_locally":
 			c.Verdict, c.Explanation = CompareNotCompared, "This hop cannot be tested on the local environment, so it is not compared."
 		case !c.Static.Evaluated:
@@ -173,16 +210,21 @@ func (s *Store) RunLiveJourneys(ctx context.Context, sessionID string, in LiveJo
 		declared[j.ID] = j
 	}
 	type ask struct {
-		ID      string      `json:"id"`
-		Path    []string    `json:"path"`
-		Request LiveRequest `json:"request"`
+		ID      string   `json:"id"`
+		Path    []string `json:"path"`
+		Request LiveSend `json:"request"`
 	}
 	var asks []ask
+	sent := map[string]*LiveSend{}
 	for _, j := range in.Journeys {
 		d, ok := declared[j.ID]
 		if !ok {
 			return LiveJourneysReport{}, newAPIError(http.StatusUnprocessableEntity, "unknown_journey", "server: this version declares no journey %q", j.ID)
 		}
+		if err := checkSend(j.Request); err != nil {
+			return LiveJourneysReport{}, newAPIError(http.StatusBadRequest, "invalid_request_body", "%s cannot be sent: %s.", cmp.Or(d.Name, j.ID), err)
+		}
+		sent[j.ID] = &j.Request
 		asks = append(asks, ask{ID: j.ID, Path: d.Path, Request: j.Request})
 	}
 	// The static answer for the same version, no fault.
@@ -209,7 +251,7 @@ func (s *Store) RunLiveJourneys(ctx context.Context, sessionID string, in LiveJo
 		if e.Error == "" {
 			e.Error = "the runner could not run the journeys"
 		}
-		return LiveJourneysReport{}, newAPIError(http.StatusUnprocessableEntity, "journeys_not_run", "server: %s", e.Error)
+		return LiveJourneysReport{}, newAPIError(http.StatusUnprocessableEntity, "journeys_not_run", "%s", e.Error)
 	}
 	var out struct {
 		Results []liveResult `json:"results"`
@@ -226,8 +268,8 @@ func (s *Store) RunLiveJourneys(ctx context.Context, sessionID string, in LiveJo
 			return LiveJourneysReport{}, newAPIError(http.StatusBadGateway, "result_not_functional",
 				"server: a live journey result was not typed as an observed, functional result, so it was refused")
 		}
-		j := LiveJourney{JourneyID: r.JourneyID, Name: declared[r.JourneyID].Name, Entry: r.Entry, Hops: CompareHops(staticBy[r.JourneyID].Hops, r.Hops),
-			RequestSent: r.RequestSent, TimingLabel: r.TimingLabel, EvidenceTier: string(core.EvidenceTierFunctional), Provenance: p, StartedAt: r.StartedAt}
+		j := LiveJourney{JourneyID: r.JourneyID, Name: declared[r.JourneyID].Name, Request: sent[r.JourneyID], Entry: r.Entry, Hops: CompareHops(staticBy[r.JourneyID].Hops, r.Hops),
+			RequestSent: r.RequestSent, Outcome: r.Outcome, Says: r.Says, Culprit: r.Culprit, TimingLabel: r.TimingLabel, EvidenceTier: string(core.EvidenceTierFunctional), Provenance: p, StartedAt: r.StartedAt}
 		for _, h := range j.Hops {
 			if h.Verdict == CompareMismatch {
 				j.Mismatches++

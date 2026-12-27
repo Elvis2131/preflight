@@ -16,18 +16,18 @@ import (
 type cmd struct{ args []string }
 
 type fakeDocker struct {
-	mu      sync.Mutex
-	calls   []cmd
-	inspect string
-	fail    string
+	mu    sync.Mutex
+	calls []cmd
+	list  string // what the proxies are
+	fail  string
 }
 
 func (f *fakeDocker) Run(_ context.Context, _ string, _ []string, out io.Writer, name string, args ...string) error {
 	f.mu.Lock()
 	f.calls = append(f.calls, cmd{append([]string{name}, args...)})
 	f.mu.Unlock()
-	if len(args) >= 4 && args[3] == "inspect" {
-		io.WriteString(out, f.inspect)
+	if len(args) >= 4 && args[3] == "list" {
+		io.WriteString(out, f.list)
 	}
 	if f.fail != "" && strings.Contains(strings.Join(args, " "), f.fail) {
 		io.WriteString(out, "boom")
@@ -70,7 +70,7 @@ func TestApply_EachFaultBecomesTheRightToxic_AndIsRemoved(t *testing.T) {
 		"bandwidth": {faultinject.Fault{Kind: faultinject.Bandwidth, RateKBps: 10}, []string{"--type bandwidth", "rate=10"}},
 		"cut":       {faultinject.Fault{Kind: faultinject.Cut}, []string{"toggle floci"}},
 	} {
-		d := &fakeDocker{inspect: "Name: floci disabled"}
+		d := &fakeDocker{list: "floci\t[::]:4566\tfloci-upstream:4566\tdisabled\t0"}
 		remove, err := inj(d).Apply(context.Background(), tc.f)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
@@ -93,13 +93,13 @@ func TestApply_EachFaultBecomesTheRightToxic_AndIsRemoved(t *testing.T) {
 }
 
 func TestApply_ACutIsUndoneByEnablingTheProxyAgain_AndOnlyIfItIsDisabled(t *testing.T) {
-	d := &fakeDocker{inspect: "disabled"}
+	d := &fakeDocker{list: "floci\t[::]:4566\tfloci-upstream:4566\tdisabled\t0"}
 	remove, _ := inj(d).Apply(context.Background(), faultinject.Fault{Kind: faultinject.Cut})
 	remove()
 	if n := strings.Count(strings.Join(d.joined(), "\n"), "toggle floci"); n != 2 {
 		t.Errorf("toggled %d times, want 2 (disable, enable)", n)
 	}
-	d = &fakeDocker{inspect: "enabled"}
+	d = &fakeDocker{list: "floci\t[::]:4566\tfloci-upstream:4566\tenabled\t0"}
 	remove, _ = inj(d).Apply(context.Background(), faultinject.Fault{Kind: faultinject.Cut})
 	remove()
 	if n := strings.Count(strings.Join(d.joined(), "\n"), "toggle floci"); n != 1 {
@@ -108,7 +108,7 @@ func TestApply_ACutIsUndoneByEnablingTheProxyAgain_AndOnlyIfItIsDisabled(t *test
 }
 
 func TestApply_SlowThenDeadCutsAfterTheTimeAndRemovalStopsTheTimer(t *testing.T) {
-	d := &fakeDocker{inspect: "disabled"}
+	d := &fakeDocker{list: "floci\t[::]:4566\tfloci-upstream:4566\tdisabled\t0"}
 	remove, err := inj(d).Apply(context.Background(), faultinject.Fault{Kind: faultinject.SlowThenDead, LatencyMs: 100, DeadAfterMs: 40})
 	if err != nil {
 		t.Fatal(err)
@@ -119,7 +119,7 @@ func TestApply_SlowThenDeadCutsAfterTheTimeAndRemovalStopsTheTimer(t *testing.T)
 	}
 	remove()
 
-	d2 := &fakeDocker{inspect: "enabled"}
+	d2 := &fakeDocker{list: "floci\t[::]:4566\tfloci-upstream:4566\tenabled\t0"}
 	remove2, _ := inj(d2).Apply(context.Background(), faultinject.Fault{Kind: faultinject.SlowThenDead, LatencyMs: 100, DeadAfterMs: 200})
 	remove2()
 	time.Sleep(300 * time.Millisecond)

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { HelpLink, LocalNeed, OpenApp, StepFailure, Timeline, TimelineStep } from "./api";
 import { serverText } from "./designTest";
-import { failuresOf, functionsOf, isBusy, leftOutOf, mainAction, openAppsOf, statusLine, STEP_STATE_LABEL, stepTiming } from "./localRun";
+import { failuresOf, functionsOf, isBusy, leftOutOf, mainAction, openAppsOf, statusLine, STEP_STATE_LABEL, stepTiming, STOPPING } from "./localRun";
 import { PageLink } from "./PageLink";
 import { sampleOffer } from "./sampleCode";
 import type { LocalRun } from "./useLocalRun";
@@ -46,7 +46,7 @@ export function LocalRunPanel({ run, hidden, nameOf, inNames, sample, onShow, on
       </header>
       {lacking && <Needs needs={run.needs} />}
       {!lacking && <p role="status" className="local-run-status" data-testid="local-run-status" data-status={t?.status}>
-        {run.stopping ? "Stopping the environment." : run.starting ? "Checking this computer." : t ? statusLine(t) : "One moment."}
+        {run.stopping ? STOPPING : run.starting ? "Checking this computer." : t ? statusLine(t) : "One moment."}
       </p>}
       {run.error && <p role="alert" className="local-run-error" data-testid="local-run-error">{text(run.error)}</p>}
       {t && !lacking && t.status !== "running" && t.pendingChanges && t.status !== "ready" && <p className="local-run-note" data-testid="local-run-pending">Your changes are built when you pause.</p>}
