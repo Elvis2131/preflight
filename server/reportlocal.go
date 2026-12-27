@@ -115,7 +115,11 @@ func (s *Store) BuildLocalRunSection(sessionID string) (core.ReportLocalRun, boo
 		any = true
 		rj := core.ReportLocalJourney{RecordID: r.ID, JourneyID: j.JourneyID, Name: j.Name, Mismatches: j.Mismatches}
 		for _, h := range j.Hops {
-			rj.Hops = append(rj.Hops, core.ReportLocalHop{From: h.From, To: h.To, StaticAnswer: staticAnswer(h.Static), LiveStatus: h.Live.Status,
+			status := h.Live.Status
+			if h.Live.NotReached { // the runner says failed, but nothing was tried: only the part that is the cause failed
+				status = "cant_test_locally"
+			}
+			rj.Hops = append(rj.Hops, core.ReportLocalHop{From: h.From, To: h.To, StaticAnswer: staticAnswer(h.Static), LiveStatus: status,
 				LiveReason: h.Live.Reason, LiveMeasuredMs: h.Live.MeasuredMs, Verdict: h.Verdict})
 		}
 		sec.Journeys = append(sec.Journeys, rj)
@@ -225,7 +229,7 @@ func (s *Store) BuildLocalRunSection(sessionID string) (core.ReportLocalRun, boo
 					why := "Configured locally but nothing runs behind it (api_only), so no traffic can be followed through it; the sandbox can test it."
 					switch {
 					case ran[n.ID] && n.AppLink != nil: // the newest design may have lost its code in a build that never got to its apps
-						why = "Its linked code ran as a function, but Preflight does not see it run, so no traffic can be followed through it; the sandbox can test it."
+						why = "Its linked code ran as a function in the local copy. Lambda itself was not tested; the sandbox can test it."
 					case m.LocalCoverage == "not_emulated":
 						why = "The local lab does not emulate it at all, so nothing about it was tested; the sandbox can."
 					case m.LocalCoverage == "":
