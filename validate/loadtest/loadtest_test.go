@@ -317,6 +317,23 @@ func TestStart_RunsK6InAContainerOnTheAppsNetwork_AndReportsWhatItSaw(t *testing
 	}
 }
 
+// An app can find the local AWS at another port than 4566. Its connections are counted there.
+func TestStart_CountsTheConnectionsAtThePortOfTheApp(t *testing.T) {
+	for port, want := range map[int]int{0: 1, 4566: 1, 51234: 0} { // the fake app has one, to 4566
+		f := &fakeRunner{k6: func(out io.Writer) {
+			out.Write(append(pt("http_reqs", time.Now().UTC(), 1), '\n'))
+			time.Sleep(60 * time.Millisecond)
+		}}
+		l, err := Start(context.Background(), Deps{Runner: f, Network: "n", RunID: "run1", AWSPort: port, Poll: 20 * time.Millisecond}, "lt1", "api", okPlan(), "app", 8080, "", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := waitDone(t, l).Totals.PeakConns; got != want {
+			t.Errorf("port %d: %d connections, want %d", port, got, want)
+		}
+	}
+}
+
 func TestStart_AGeneratorThatCannotStartIsAFailedRunWithItsReason_AndOneRunAtATime(t *testing.T) {
 	f := &fakeRunner{fail: true}
 	d := Deps{Runner: f, Network: "n", RunID: "run1", Poll: 20 * time.Millisecond}

@@ -63,8 +63,9 @@ type earlyBuild struct {
 	asked   chan struct{}
 	answers map[string]answer
 	// tried is closed when it is known whether the calls of the apps can be seen (recording.go).
-	tried chan struct{}
-	seen  *recording
+	tried     chan struct{}
+	seen      *recording
+	stopTrial context.CancelFunc // for a build that has failed already
 
 	mu   sync.Mutex
 	to   func(appbuild.Event)
@@ -103,13 +104,15 @@ func (a *AppsStage) Prepare(ctx context.Context, env locallab.StageEnv) func() {
 	}
 	b := &earlyBuild{done: make(chan struct{}), asked: make(chan struct{}), tried: make(chan struct{})}
 	a.early = b
+	tctx, stopTrial := context.WithCancel(ctx)
+	b.stopTrial = stopTrial
 	go func() {
 		defer close(b.tried)
 		nodes := make([]string, len(specs))
 		for i, s := range specs {
 			nodes[i] = s.NodeID
 		}
-		b.seen = a.record(ctx, env, nodes)
+		b.seen = a.record(tctx, env, nodes)
 	}()
 	go func() {
 		defer close(b.asked)
@@ -217,6 +220,7 @@ func (a *AppsStage) Run(ctx context.Context, env locallab.StageEnv, emit func(lo
 		for _, closeIt := range fronts {
 			closeIt()
 		}
+		a.early.stopTrial()
 		<-a.early.tried
 		a.early.seen.close()
 		watch.Close()
