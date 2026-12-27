@@ -10,6 +10,23 @@ Each generated `contracts/*.schema.json` carries its own version in `x-schema-ve
 stamped by `cmd/gen-contracts` — check that field against this file, not the other way
 around, since a schema file is regenerated output, not hand-edited.
 
+## No schema change — 2026-12-27 (live traffic, and tests on the local environment)
+
+**`GET /sessions/{id}/local/traffic`** is new. It is a stream of events (`text/event-stream`) about the running local environment: which
+arrows carried calls, which part has a problem, and how a test that is under way stands. The first event has everything so far
+(`reset`), and the ones after it have what changed.
+
+**`GET /sessions/{id}/journeys/live?version=N`** is new. For each declared path it says what a test would send, into which part, and where
+that comes from (`from`: `last`, `sample` or `default`). When the path cannot be tested, `kind` is `none` and `why_not` says why.
+
+**`POST /sessions/{id}/journeys/live`** also sends messages. A `request` can have `messages`, `topic` and `source` where it had `method`,
+`path`, `port` and `body`, which work as before. A result has `outcome` (`passed`, `stopped` or `unclear`), `says` (one sentence),
+`culprit` (the part that is the cause, with the end of its log) and the `request` that was sent. A hop that the test did not get to has
+`notReached: true`. Its `status` is still `failed`, so a client that counts failures has to leave these out. A test sends at most 20 messages
+of 64 KB each.
+
+**Migration**: none for a document.
+
 ## No schema change — 2026-12-27 (local functions, apps that can be opened, sample code)
 
 **A local run** has `open`: for each app that can be opened, its node and its address on 127.0.0.1, with its other ports in `others`. A
