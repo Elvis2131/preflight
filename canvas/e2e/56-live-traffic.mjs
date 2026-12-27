@@ -102,10 +102,26 @@ await barIs("idle");
 // Code was linked to the first part, so that the path takes a request now.
 const linked = offers.map((o) => o.id === "position" ? { ...o, kind: "request", topic_label: undefined, send: { method: "POST", path: "/positions", port: 8080, body: "{}" } } : o);
 await build(linked);
+check("the focus stays in the box when its fields are others, where no key changes anything", await until(focused, "live-popover") && await message.count() === 0);
+await page.keyboard.press("Backspace");
+await page.keyboard.type("d");
 check("a path that takes something else now has the server's new request, and not the old message", await popover.getByTestId("live-request-path").inputValue() === "/positions" && await popover.getByTestId("live-request-method").inputValue() === "POST" && await until(sendIsOff, false));
+check("and the picked service is still there", await drawn.count() === 1);
 await build(offers);
 await message.fill('{"vehicle_id": "van-8"}');
-await page.keyboard.press("Escape");
+// Somebody goes on to the drawing with the keys, and deletes a part there.
+const undo = page.getByTestId("undo-offer"), queue = page.locator('.react-flow__node[data-id="aws_sqs_queue.alerts"]');
+const deleteQueue = async () => { await queue.focus(); await page.keyboard.press("Enter"); await page.keyboard.press("Backspace"); await until(() => queue.count(), 0); await page.waitForTimeout(200); };
+await deleteQueue();
+const line = await boxOf(undo), box = await boxOf(popover);
+check("what was deleted beside an open box is said, with Undo, and the box stands above that", await undo.getByRole("button", { name: "Undo" }).isVisible() && box.y + box.height <= line.y && box.y >= (await boxOf(page.locator(".canvas-stage"))).y, JSON.stringify([line, box]));
+await shot(page, "2-edit-and-undo");
+await undo.getByRole("button", { name: "Undo" }).click();
+check("and Undo brings it back", await until(() => queue.count(), 1));
+await drawn.click();
+await page.getByTestId("live-edit").focus();
+await page.keyboard.press("Backspace");
+check("a key that is pressed in the bar deletes nothing on the drawing", await drawn.count() === 1);
 await page.getByLabel("Close service settings").click();
 await fit(page);
 
@@ -139,6 +155,26 @@ check("every step has its mark, not only a colour", await page.locator('[data-te
 check("the edited message was sent", env.sent[0].journeys[0].id === "position" && env.sent[0].journeys[0].request.messages.join() === '{"vehicle_id": "van-8"}' && env.sent[0].version_number > 0, JSON.stringify(env.sent[0]));
 await page.waitForTimeout(300);
 await shot(page, "4-passed");
+
+// ---- another service fails all the time, beside the tested path
+const other = (s, more = {}) => ({ parts: [{ nodeId: ALERTS, problem: { ...culprit, nodeId: ALERTS, says: "Alert handler (Lambda) failed: TimeoutError", detail: "TimeoutError", at: env.at(s), ...more } }] });
+const heights = [(await boxOf(bar)).height];
+env.say(other(13));
+const elsewhere = page.getByTestId("live-problem-says");
+check("a service that fails beside the path does not take the place of the result", await until(() => elsewhere.count(), 1) && await barIs("passed") && (await says.innerText()) === good.says && await page.getByTestId("live-steps").locator("li").count() === 3);
+check("it is told next to it, with the way to it", (await elsewhere.innerText()) === "Alert handler (Lambda) failed: TimeoutError" && (await page.locator(".live-beside button").allInnerTexts()).join() === "Show,Its log" && await bar.locator(".primary-action").count() === 0);
+heights.push((await boxOf(bar)).height);
+check("and the bar is as high as before", Math.abs(heights[1] - heights[0]) <= 4, heights.join(" and "));
+await page.waitForTimeout(300);
+await shot(page, "4-passed-beside");
+env.say({ test: { ...good, id: "t1b", outcome: "unclear", says: "No step failed, but not all of them can be seen on this computer.", steps: [step(0, "cant_test_locally"), step(1, "passed"), step(2, "passed")] } });
+check("the same when it stays unclear", await barIs("unclear") && await elsewhere.count() === 1);
+await page.waitForTimeout(300);
+await shot(page, "4-unclear-beside");
+env.say({ parts: [{ nodeId: WRITER, problem: { ...culprit, at: env.at(3600) } }] });
+check("a part of the path that fails after the test does take its place", await barIs("problem") && (await says.innerText()) === "2 services have a problem" && (await elsewhere.innerText()) === culprit.says);
+env.say({ parts: [{ nodeId: WRITER }, { nodeId: ALERTS }] });
+await barIs("unclear");
 
 // ---- one that stops at a function
 const bad = run("t2", "stopped", culprit.says, ["cant_test_locally", "failed", "not_reached"], { culprit });
@@ -215,11 +251,22 @@ env.say({ parts: [{ nodeId: WRITER, problem: culprit }] });
 check("a problem is said, with the way to it", await barIs("problem") && (await bar.locator(".button-row button").allInnerTexts()).slice(0, 2).join() === "Show,Its log");
 env.say({ parts: [{ nodeId: ALERTS, problem: { ...culprit, nodeId: ALERTS, kind: "refused", says: "Alert handler (Lambda) made the call PutItem, and Alert history (DynamoDB) refused it: ValidationException: One or more parameter values were invalid: Missing the key alert_id in the item", detail: "ValidationException: One or more parameter values were invalid", at: "2026-01-01T00:01:00Z", log: undefined } }],
   arrows: [{ from: ALERTS, to: "aws_dynamodb_table.alerts", calls: 5, failed: 1, failing: true, last: "PutItem: ValidationException" }] });
-check("two are counted, with a way through them", await until(() => says.innerText(), "2 services have a problem") && (await page.getByTestId("live-problem-says").innerText()).startsWith("Alert handler"));
+check("two are counted, and the one that is shown stays", await until(() => says.innerText(), "2 services have a problem") && (await elsewhere.innerText()) === culprit.says);
+await page.getByRole("button", { name: "Next problem" }).click();
+check("Next goes to the other one", (await elsewhere.innerText()).startsWith("Alert handler"));
 await page.waitForTimeout(300);
 await shot(page, "10-two-problems");
-await page.getByRole("button", { name: "Next problem" }).click();
-check("Next goes to the other one", (await page.getByTestId("live-problem-says").innerText()) === culprit.says);
+env.say({ parts: [{ nodeId: ALERTS, problem: { ...culprit, nodeId: ALERTS, says: "Alert handler (Lambda) failed: TimeoutError", log: ["TimeoutError"], at: env.at(100) } }] });
+await page.getByTestId("live-log").click();
+const title = popover.getByRole("heading"), read = new Set();
+for (let i = 0; i < 6; i++) {
+  env.say({ parts: [i % 2 ? { nodeId: ALERTS, problem: { ...culprit, nodeId: ALERTS, says: "Alert handler (Lambda) failed: TimeoutError", log: ["TimeoutError"], at: env.at(110 + i) } } : { nodeId: WRITER, problem: { ...culprit, at: env.at(110 + i) } }] });
+  await page.waitForTimeout(150);
+  read.add([await title.innerText(), await page.getByTestId("live-show").getAttribute("aria-label"), await elsewhere.innerText()].join(" | "));
+}
+check("while both go on failing, the open log, the sentence and Show stay with one service", [...read].join(" ; ") === "Log of Alert handler (Lambda) | Show Alert handler (Lambda) | Alert handler (Lambda) failed: TimeoutError", [...read].join(" ; "));
+env.say({ parts: [{ nodeId: ALERTS, requests: 3 }] });
+check("a log whose problem is gone closes, and does not become the log of the other", await until(() => popover.count(), 0) && (await says.innerText()) === culprit.says);
 env.say({ parts: [{ nodeId: WRITER, requests: 2 }, { nodeId: ALERTS, requests: 3 }] });
 check("a problem that is gone is said no more", await barIs("live"));
 
@@ -269,18 +316,27 @@ const over = () => page.evaluate(() => {
   return JSON.stringify({ hit, cut, inside: bar.left >= stage.left && bar.right <= stage.right && bar.bottom <= stage.bottom, rows: Math.round(document.querySelector('[data-testid="live-says"]').offsetHeight / 17.4) });
 });
 const long = { ...bad, id: "t4", says: "Position writer (Lambda) made the call PutItem, and Positions and trips (DynamoDB) refused it: ValidationException: One or more parameter values were invalid: Missing the key vehicle_id in the item. The table has the key vehicle_id, and the item that was sent has vehicle, lat, lon and speed_kmh." };
-env.say({ test: long });
-await barIs("stopped");
+const wide = { ...good, id: "t5" }, refused = (nodeId, s) => ({ nodeId, problem: { ...culprit, nodeId, says: long.says.replace("Position writer", nodeId === ALERTS ? "Alert handler" : "Fleet services"), at: env.at(s) } });
 for (const [width, height] of [[1440, 900], [1280, 800], [900, 760], [600, 800]]) {
   await page.setViewportSize({ width, height });
   // In the smallest window the library lies over the drawing while it is open, and a page that opens there has it closed.
   if (width <= 640) await page.getByRole("button", { name: "Library", exact: true }).click();
+  env.say({ test: long, parts: [{ nodeId: ALERTS }, { nodeId: "aws_eks_cluster.services" }] });
+  await barIs("stopped");
   await page.waitForTimeout(700);
-  const found = JSON.parse(await over());
+  const found = JSON.parse(await over()), high = (await boxOf(bar)).height;
   check(`at ${width} px the bar lies on nothing and is whole`, found.hit.length === 0 && found.cut === 0 && found.inside, JSON.stringify(found));
   check(`at ${width} px the cause takes three lines at most, and all of it can be read`, found.rows <= 3 && await says.getAttribute("title") === long.says, String(found.rows));
   await shot(page, `12-window-${width}`);
+  env.say({ test: wide, parts: [refused(ALERTS, 200), refused("aws_eks_cluster.services", 201)] });
+  await barIs("passed");
+  await until(() => page.locator(".live-beside").count(), 1);
+  const two = JSON.parse(await over()), now = (await boxOf(bar)).height;
+  check(`at ${width} px so is a result with two failing services beside it, and it is as high`, two.hit.length === 0 && two.cut === 0 && two.inside && now <= high + 4, `${JSON.stringify(two)} ${now} and ${high}`);
+  await shot(page, `12-window-${width}-beside`);
 }
+env.say({ test: { ...long, id: "t6" }, parts: [{ nodeId: ALERTS }, { nodeId: "aws_eks_cluster.services" }] });
+await barIs("stopped");
 await page.setViewportSize({ width: 1280, height: 800 });
 await page.getByRole("button", { name: "Library", exact: true }).click();
 // In a low window, as with a page that was made bigger, all of the message can be reached.
@@ -294,7 +350,15 @@ for (const [width, height] of [[960, 600], [720, 450]]) {
   });
   check(`at ${width} by ${height} the message is not cut off`, cut === '{"above":0,"below":0,"high":true,"close":true}', cut);
   await shot(page, `13-low-window-${width}`);
-  await page.keyboard.press("Escape");
+  await deleteQueue();
+  const lies = await page.evaluate(() => {
+    const [line, box, stage] = [".undo-offer", ".live-popover", ".canvas-stage"].map((s) => document.querySelector(s).getBoundingClientRect());
+    return JSON.stringify({ box: Math.round(box.height), apart: box.bottom <= line.top, inside: box.top >= stage.top && line.bottom <= stage.bottom });
+  });
+  check("nor does it hide the line with Undo", /"box":1[5-9]\d|"box":[2-9]\d\d/.test(lies) && lies.endsWith('"apart":true,"inside":true}'), lies);
+  await shot(page, `13-low-window-${width}-undo`);
+  await undo.getByRole("button", { name: "Undo" }).click();
+  check("and Undo works", await until(() => queue.count(), 1));
 }
 await page.setViewportSize({ width: 1280, height: 800 });
 await tool(page, "open-local-run");

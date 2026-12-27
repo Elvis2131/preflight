@@ -68,7 +68,7 @@ export class LiveTraffic {
     if (next !== this.state) this.take(next, frame.moves, frame.reset);
   }
   // A test whose end came with the answer and not over the feed.
-  receiveTest(test: TrafficTest) { this.take({ ...this.state, test }); }
+  receiveTest(test: TrafficTest) { this.take({ ...this.state, test, testOver: undefined }); }
 
   private take(next: LiveState, moves: TrafficMove[] = [], reset = false) {
     const before = this.state.test, test = next.test;

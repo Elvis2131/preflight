@@ -47,7 +47,16 @@ describe("the bar on the drawing", () => {
     expect(page).toContain("2 services have a problem");
     expect(page).toContain("1 of 2");
     expect(page).toContain('aria-label="Next problem"');
-    expect(page).toContain("Vehicle gateway stopped.");
+    expect(page).toContain("Position writer failed");
+  });
+  it("tells the problem of a service beside the tested path in a second line, with its own quiet buttons", () => {
+    const elsewhere = { ...culprit, nodeId: "alerts", says: "Alert handler failed: TimeoutError", at: "2026-01-01T00:00:09Z" };
+    const page = bar({ test: test("passed"), parts: [{ nodeId: "alerts", problem: elsewhere }] });
+    expect(page).toMatch(/data-testid="live-says"[^>]*>Server: passed\.</);
+    expect(page).toContain('data-testid="live-steps"');
+    expect(page).toMatch(/class="live-beside".*Alert handler failed: TimeoutError/);
+    expect(buttons(page)).toEqual(["Show", "Its log", "Send again", "Edit message"]);
+    expect(page).not.toContain("primary-action");
   });
   it("says why a path cannot be tested, and does not send it", () => {
     const page = bar({}, { offers: [offer("a", { kind: "none", why_not: "Nothing on it runs here." })] });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arrowLooks, barOf, isNews, NOTHING, partLook, problemWords, readFrame, settledSteps, shownTest, testOfAnswer } from "./liveFeed";
+import { arrowLooks, barOf, isNews, NOTHING, partLook, problemWords, readFrame, settledSteps, shownTest, testOfAnswer, type LiveState } from "./liveFeed";
 import type { LiveJourney } from "./api";
 import type { StepState, TestOffer, TrafficFrame, TrafficProblem, TrafficTest } from "./liveTraffic";
 import { trafficHopKey as key } from "./trafficPlayback";
@@ -100,11 +100,16 @@ describe("the bar", () => {
     expect(bar({ error: "The server did not answer.", test: test("passed", ["passed"]) })).toBe("error: The server did not answer.");
     expect(bar({ building: "Step 2 of 5: Create", test: test("running", ["running"]) })).toBe("building: Step 2 of 5: Create");
   });
-  it("names one problem, and counts several with the newest first", () => {
-    const one = read(frame(1, { parts: [{ nodeId: "a", problem: problem("a", 3) }] })), two = readFrame(one, frame(2, { parts: [{ nodeId: "b", problem: problem("b", 9) }] }));
-    expect(bar({ state: one })).toBe("problem: a failed: KeyError: 'lat'");
+  it("names one problem, and counts several in an order that a repeated failure does not change", () => {
+    const fails = (id: string, s: number) => ({ parts: [{ nodeId: id, problem: problem(id, s) }] }), order = (state: LiveState) => barOf({ state }).problems.map((p) => p.nodeId).join();
+    const one = read(frame(1, fails("b", 3))), two = readFrame(one, frame(2, fails("a", 9)));
+    expect(bar({ state: one })).toBe("problem: b failed: KeyError: 'lat'");
     expect(bar({ state: two })).toBe("problem: 2 services have a problem");
-    expect(barOf({ state: two }).problems.map((p) => p.nodeId)).toEqual(["b", "a"]);
+    const again = [frame(3, fails("b", 10)), frame(4, fails("a", 11)), frame(5, fails("b", 12))].reduce(readFrame, two);
+    expect([order(two), order(again), barOf({ state: again }).problems[0].at]).toEqual(["b,a", "b,a", at(12)]);
+    expect(order(readFrame(again, frame(6, { reset: true, parts: [...fails("a", 11).parts, ...fails("b", 12).parts] })))).toBe("b,a"); // the page asked anew
+    expect(order(readFrame(again, frame(6, { reset: true, parts: fails("a", 11).parts })))).toBe("a");
+    expect(order(readFrame(readFrame(again, frame(6, { parts: [{ nodeId: "b" }] })), frame(7, fails("b", 14))))).toBe("a,b"); // it worked in between
   });
   it("says that the environment does not answer, and not that all is quiet", () => {
     const gone = read(frame(3, { arrows: [{ from: "a", to: "b", calls: 1 }] }), { ...frame(0), reset: true, ready: false });
@@ -126,9 +131,20 @@ describe("the bar", () => {
     expect(news({ parts: [{ nodeId: "a", requests: 9, problem: problem("a", 9) }] })).toBe(false); // the same as before, once more
     expect(news({ parts: [{ nodeId: "a" }] })).toBe(false);
   });
-  it("puts a problem that came after a test before its result, and an older one behind it", () => {
-    const state = read(frame(1, { parts: [{ nodeId: "a", problem: problem("a", 5) }] }));
-    expect(bar({ state, test: test("passed", ["passed"]) })).toMatch(/^problem/);
-    expect(bar({ state, test: test("passed", ["passed"], { startedAt: at(6) }) })).toMatch(/^passed/);
+  it("keeps how a test ended, and tells the problem of a service beside its path next to it", () => {
+    for (const outcome of ["passed", "unclear"] as const) {
+      const over = test(outcome, ["passed", "cant_test_locally"]), state = read(frame(4, { test: over }), frame(9, { parts: [{ nodeId: "other", problem: problem("other", 9) }] }));
+      const now = barOf({ state, test: over });
+      expect([now.is, now.says, now.steps, now.problems.map((p) => p.nodeId)]).toEqual([outcome, `The server says ${outcome}.`, over.steps, ["other"]]);
+    }
+  });
+  it("lets a part of the tested path that fails after the end of the test take its place, before the others", () => {
+    const over = test("passed", ["passed"]), beside = { nodeId: "other", problem: problem("other", 9) };
+    const after = (s: number, ...frames: TrafficFrame[]) => { const now = barOf({ state: read(...frames, frame(9, { parts: [beside, { nodeId: "n1", problem: problem("n1", s) }] })), test: over }); return `${now.is}: ${now.problems.map((p) => p.nodeId)}`; };
+    const running = frame(2, { test: test("running", ["running"]) }), end = frame(5, { test: over });
+    expect(after(6, running, end)).toBe("problem: n1,other");
+    expect(after(4, running, end)).toBe("passed: other,n1"); // it was so during the test, and the server says that it worked
+    expect(after(4, running, end, frame(7, { reset: true, test: over }))).toBe("passed: other,n1");
+    expect(after(4, frame(7, { reset: true, test: over }))).toBe("problem: n1,other"); // when it ended is not known: the page opened later
   });
 });

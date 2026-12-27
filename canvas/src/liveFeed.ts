@@ -9,10 +9,12 @@ export interface LiveState {
   ready?: boolean; // an environment answers. Not known before the first frame
   arrows: ReadonlyMap<string, TrafficArrow>; // by trafficHopKey
   parts: ReadonlyMap<string, TrafficPart>;
+  failing: readonly string[]; // the parts with a problem, the one that has it longest first. One that fails again keeps its place
   unseen: ReadonlyMap<string, string>; // the parts whose calls cannot be seen here, with the reason
   test?: TrafficTest;
+  testOver?: string; // when the test ended. Not known when it had ended before this page looked
 }
-export const NOTHING: LiveState = { seq: 0, arrows: new Map(), parts: new Map(), unseen: new Map() };
+export const NOTHING: LiveState = { seq: 0, arrows: new Map(), parts: new Map(), failing: [], unseen: new Map() };
 
 const merged = <T>(was: ReadonlyMap<string, T>, news: T[] | undefined, keyOf: (t: T) => string) =>
   news?.length ? new Map([...was, ...news.map((t) => [keyOf(t), t] as const)]) : was;
@@ -21,14 +23,18 @@ const merged = <T>(was: ReadonlyMap<string, T>, news: T[] | undefined, keyOf: (t
 export function readFrame(was: LiveState, frame: TrafficFrame): LiveState {
   if (!frame.reset && frame.seq <= was.seq) return was;
   const from = frame.reset ? NOTHING : was;
+  const parts = merged(from.parts, frame.parts, (p) => p.nodeId), failing = [...parts.values()].filter((p) => p.problem).map((p) => p.nodeId);
   return {
-    seq: frame.seq, ready: frame.ready,
+    seq: frame.seq, ready: frame.ready, parts,
     arrows: merged(from.arrows, frame.arrows, (a) => trafficHopKey(a.from, a.to)),
-    parts: merged(from.parts, frame.parts, (p) => p.nodeId),
+    failing: [...was.failing.filter((id) => failing.includes(id)), ...failing.filter((id) => !was.failing.includes(id))],
     unseen: frame.unseen ? new Map(frame.unseen.map((u) => [u.nodeId, u.reason])) : from.unseen,
     test: frame.test ?? from.test,
+    testOver: frame.test ? overAt(was, frame.test, frame) : from.testOver,
   };
 }
+const overAt = (was: LiveState, test: TrafficTest, frame: TrafficFrame) =>
+  !ended(test) ? undefined : was.test?.id === test.id && was.testOver || (frame.reset ? undefined : frame.at);
 
 // The answer to a test in the shape of the feed, for when the feed did not carry it.
 export const testOfAnswer = (j: LiveJourney): TrafficTest | undefined => j.outcome && {
@@ -41,6 +47,7 @@ export const testOfAnswer = (j: LiveJourney): TrafficTest | undefined => j.outco
 // played is how many steps it has shown.
 
 const ended = (test: TrafficTest) => test.outcome !== "running";
+const isOn = (test: TrafficTest, id: string) => test.steps.some((s) => s.from === id || s.to === id);
 export const settled = (test: TrafficTest, step: TrafficStep) => ended(test) || step.state !== "waiting" && step.state !== "running";
 export const settledSteps = (test: TrafficTest) => { const open = test.steps.findIndex((s) => !settled(test, s)); return open < 0 ? test.steps.length : open; };
 
@@ -78,7 +85,7 @@ export function arrowLooks(state: LiveState, test: TrafficTest | undefined, keys
 
 export function partLook(state: LiveState, test: TrafficTest | undefined, id: string): PartLook {
   const part = state.parts.get(id), running = !!test && !ended(test);
-  const onPath = !!test?.steps.some((s) => s.from === id || s.to === id);
+  const onPath = !!test && isOn(test, id);
   return {
     problem: running && onPath ? undefined : test?.culprit?.nodeId === id ? test.culprit : part?.problem,
     elsewhere: part?.elsewhere?.length ? part.elsewhere : undefined,
@@ -93,9 +100,8 @@ export const problemWords = (p: TrafficProblem) => `Failed: ${p.detail || p.says
 // ---- the bar -------------------------------------------------------------------------------------------------------
 
 export type BarIs = "building" | "error" | "idle" | "none" | "running" | "passed" | "stopped" | "unclear" | "live" | "problem" | "away";
+// problems: what is wrong, or beside how a test ended what else is wrong.
 export interface Bar { is: BarIs; says: string; steps?: TrafficStep[]; problems: TrafficProblem[] }
-
-const newestFirst = (a: TrafficProblem, b: TrafficProblem) => Date.parse(b.at) - Date.parse(a.at) || (a.nodeId < b.nodeId ? -1 : 1);
 
 // isNews reports whether something is known by now that counts more than that a test could not be sent: how another one ended, or
 // a problem that was not there then. A service that goes on failing as before is no news.
@@ -111,10 +117,14 @@ export function barOf({ state, test, sending, building, error, offer }: { state:
   if (sending) return { is: "running", says: "Sending a test.", problems: [] };
   if (error) return { is: "error", says: error, problems: [] };
   if (test?.outcome === "stopped") return { is: "stopped", says: test.says, steps: test.steps, problems: test.culprit ? [test.culprit] : [] };
-  const since = test ? Date.parse(test.startedAt) : -Infinity;
-  const problems = [...state.parts.values()].flatMap((p) => p.problem && Date.parse(p.problem.at) >= since ? [p.problem] : []).sort(newestFirst);
+  let problems = state.failing.map((id) => state.parts.get(id)!.problem!);
+  if (test) {
+    // How the test ended stays, until a part of its path fails after that. What is wrong elsewhere is told beside it.
+    const over = Date.parse(state.testOver ?? test.startedAt), since = problems.filter((p) => isOn(test, p.nodeId) && Date.parse(p.at) > over);
+    if (since.length === 0) return { is: test.outcome, says: test.says, steps: test.steps, problems };
+    problems = [...since, ...problems.filter((p) => !since.includes(p))];
+  }
   if (problems.length > 0) return { is: "problem", says: problems.length > 1 ? `${problems.length} services have a problem` : problems[0].says, problems };
-  if (test) return { is: test.outcome, says: test.says, steps: test.steps, problems: [] };
   if (state.ready === false) return { is: "away", says: "The local environment does not answer. Its traffic shows here again when it does.", problems: [] };
   const calls = [...state.arrows.values()].reduce((sum, a) => sum + a.calls, 0);
   if (calls > 0) return { is: "live", says: `Live: ${calls.toLocaleString("en")} ${calls === 1 ? "call" : "calls"}`, problems: [] };

@@ -1,8 +1,8 @@
 /* The traffic of the local environment on the drawing: the bar, what opens over it, and what an arrow and a part show. */
 
 /* Between the view buttons and the credit, or above them where the drawing is narrow, as the line that says what was done. */
-.live-bar { position: absolute; inset-inline: calc(var(--ruler, 0px) + 168px) 112px; bottom: calc(var(--canvas-line, 38px) + 10px); z-index: 11; box-sizing: border-box; width: fit-content; max-width: 860px; margin-inline: auto; font-size: 12px; line-height: 1.45; user-select: text; -webkit-user-select: text; }
-@container drawing (max-width: 1000px) { .live-bar { inset-inline: calc(var(--ruler, 0px) + 12px) 12px; bottom: calc(var(--canvas-line, 38px) + 48px); } }
+.live-bar { position: absolute; inset-inline: calc(var(--ruler, 0px) + 168px) 112px; --live-bottom: calc(var(--canvas-line, 38px) + 10px); bottom: var(--live-bottom); z-index: 11; box-sizing: border-box; width: fit-content; max-width: 860px; margin-inline: auto; font-size: 12px; line-height: 1.45; user-select: text; -webkit-user-select: text; }
+@container drawing (max-width: 1000px) { .live-bar { inset-inline: calc(var(--ruler, 0px) + 12px) 12px; --live-bottom: calc(var(--canvas-line, 38px) + 48px); } }
 .canvas-stage:has(.live-bar) .undo-offer { margin-bottom: var(--live-bar, 0px); }
 .live-bar-row { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); box-shadow: 0 8px 24px #20243022; }
 .live-bar-words { flex: 1 1 auto; min-width: 0; }
@@ -11,6 +11,12 @@
 /* The cause of a problem is worth another line. */
 .live-bar:is([data-is="stopped"], [data-is="problem"]) .live-bar-words > p:first-child { -webkit-line-clamp: 3; line-clamp: 3; }
 .live-bar-words > .live-bar-more { color: var(--ink-secondary); }
+/* Beside how a test ended: what else is wrong. The steps make room for that line. */
+.live-bar-words:has(.live-beside) { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; }
+.live-bar-words:has(.live-beside) > * { grid-column: 1 / -1; }
+.live-bar-words:has(.live-beside) > :is(p:first-child, .live-steps) { grid-row: 1; grid-column: auto; margin-block: 0; align-self: center; }
+.live-beside { display: flex; align-items: center; gap: 6px; }
+.live-beside > p { color: var(--ink-secondary); -webkit-line-clamp: 1; line-clamp: 1; }
 .live-bar-row > .button-row { flex: none; flex-wrap: nowrap; }
 .live-bar-row > .button-row:empty { display: none; }
 .live-bar select { box-sizing: border-box; height: 28px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--ink); font-size: 12px; }
@@ -42,9 +48,10 @@
 .live-steps li[data-state="cant_test_locally"] { border-style: dotted; border-width: 2px; border-color: var(--muted); }
 .live-steps li[data-state="not_reached"] { border-style: dashed; }
 
-/* In the middle, because the bar grows and shrinks with its sentence while this is open. LiveBar measures where it starts and what room it has. */
-.live-popover { position: absolute; left: 50%; translate: -50%; bottom: var(--live-from, calc(100% + 8px)); z-index: 1; display: grid; gap: 10px; box-sizing: border-box; width: min(480px, 100cqw - 24px); max-height: min(460px, 56dvh, var(--live-room, 100dvh)); padding: 12px 14px 14px; overflow-y: auto; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); box-shadow: 0 12px 36px #20243030; }
-.canvas-stage:has(.live-popover) .undo-offer { visibility: hidden; }
+/* In the middle, because the bar grows and shrinks with its sentence while this is open. LiveBar measures what room it has. */
+.live-popover { position: absolute; left: 50%; translate: -50%; bottom: calc(100% + 8px + var(--live-undo, 0px)); z-index: 1; display: grid; gap: 10px; box-sizing: border-box; width: min(480px, 100cqw - 24px); max-height: min(460px, 56dvh, var(--live-room, 100dvh)); padding: 12px 14px 14px; overflow-y: auto; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); box-shadow: 0 12px 36px #20243030; }
+.live-bar[data-low] > .live-popover { bottom: calc(8px + var(--live-undo) - var(--live-bottom)); }
+.canvas-stage:has(.live-bar[data-low] > .live-popover) .undo-offer { bottom: 8px; margin-bottom: 0; }
 .live-popover > header { display: flex; align-items: center; gap: 8px; }
 .live-popover h3 { flex: 1; min-width: 0; margin: 0; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .live-popover > .live-popover-path { display: grid; gap: 4px; font-weight: 500; }

@@ -25,6 +25,14 @@ function place({ hidden = false, still = false } = {}) {
 const test = (outcome: TrafficTest["outcome"], ...states: StepState[]): TrafficTest => ({ id: "t", journeyId: "j", startedAt: "2026-01-01T00:00:00Z", outcome, says: `It is ${outcome}.`, steps: states.map((state, i) => ({ from: `n${i}`, to: `n${i + 1}`, state })) });
 const moves = (calls = 1) => [{ from: "a", to: "b", calls }];
 
+it("does not take the end of the test before for that of one that came with the answer", () => {
+  const { live, frame } = place();
+  frame({ at: "2026-01-01T00:00:05Z", test: test("passed") });
+  expect(live.now().state.testOver).toBe("2026-01-01T00:00:05Z");
+  live.receiveTest({ ...test("passed"), id: "answer" });
+  expect(live.now().state.testOver).toBeUndefined();
+});
+
 describe("the dots of an arrow", () => {
   it("are at most one every 600 ms and three at a time", () => {
     const { frame, draw, pass } = place(), arrow = draw("a", "b");
