@@ -70,6 +70,13 @@ func (f *feed) move(m Move, last string) {
 	f.moves[a] = &m
 }
 
+// moveAgain has an arrow move for something that was counted before and still goes on.
+func (f *feed) moveAgain(m Move) {
+	if a := (arrow{m.From, m.To}); f.moves[a] == nil {
+		f.moves[a] = &m
+	}
+}
+
 // mended: a call that carried nothing worked, so an arrow that failed does not any more.
 func (f *feed) mended(a arrow, last string) {
 	if s := f.arrows[a]; s != nil && s.Failing {

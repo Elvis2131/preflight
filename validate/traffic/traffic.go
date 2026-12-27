@@ -111,7 +111,8 @@ type Frame struct {
 	Unseen []Unseen `json:"unseen,omitempty"`
 }
 
-// Move is what went over one arrow of the drawing. From and To are its ends as it is drawn, whoever made the call.
+// Move is what went over one arrow of the drawing. From and To are its ends as it is drawn, whoever made the call. The arrow to a function
+// that goes on without a pause moves again now and then, and the calls of its ArrowState do not grow then.
 type Move struct {
 	From   string `json:"from"`
 	To     string `json:"to"`
@@ -120,7 +121,8 @@ type Move struct {
 	Items  int    `json:"items,omitempty"`
 }
 
-// ArrowState is all that went over one arrow since the environment is there. Failing is about the newest call.
+// ArrowState is all that went over one arrow since the environment is there. Failing is about the newest call that was good or bad: one
+// that an app gave up is neither.
 type ArrowState struct {
 	From    string `json:"from"`
 	To      string `json:"to"`
