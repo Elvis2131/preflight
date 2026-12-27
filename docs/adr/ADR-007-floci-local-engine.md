@@ -401,6 +401,8 @@ from the image of the code, when it has access to Docker.
    The export stays as it is. A function without code is still the stand-in.
 2. **The Floci that Preflight starts still gets no access to Docker** (§1). That access is access to the whole computer. It stays a
    decision of the person, for a server of their own. Preflight does not ask its own Floci, because the answer is known.
+   `samples/floci` is a setup for such a server. Floci has no socket there: a filter passes on the calls that running a function takes,
+   and the services that would start other containers are mocks or off. That lowers the risk and does not remove it, as its README says.
 3. A server of the person's own is asked in each build, for each image: a function that is made for it, with a command that names a
    handler that does not exist, is called once and removed with its log, also when the build is cancelled. An answer that is not known is
    no yes. A program that ends at that call may only have missed its variables, which are not known yet. It is asked once more with them,
