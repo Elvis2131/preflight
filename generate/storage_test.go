@@ -56,6 +56,32 @@ func TestGenerate_ABucketIsWritten_AndItsEventsAreNamed(t *testing.T) {
 	}
 }
 
+// "After EventBridge is enabled, all events below are sent to EventBridge." There is nothing to choose, and S3 does not know the bus.
+func TestGenerate_ABucketTellsABusThroughEventBridge(t *testing.T) {
+	const (
+		on    = "its notifications to Amazon EventBridge turned on. They go to the default bus of the account"
+		tells = "a notification that tells Jobs about its files. The drawing does not say which events that is about"
+	)
+	nodes := []core.CanvasNode{bucketPart("files"), bus("shop"), openQueue("jobs")}
+	event := arrow("a", core.EdgeTypeRoutesTo, "files", "shop", core.PurposeEvent)
+	plain := line("a", core.EdgeTypeReadsWrites, "files", "shop")
+	queued := line("b", core.EdgeTypeReadsWrites, "files", "jobs")
+	for name, tc := range map[string]struct {
+		arrows []core.CanvasEdge
+		want   string
+	}{
+		"events":          {[]core.CanvasEdge{event}, on},
+		"no purpose":      {[]core.CanvasEdge{plain}, on},
+		"a queue as well": {[]core.CanvasEdge{plain, queued}, tells + ". It also needs " + on},
+		"something else":  {[]core.CanvasEdge{arrow("a", core.EdgeTypeReadsWrites, "files", "shop", core.PurposeLogOrExport)}, ""},
+		"only a queue":    {[]core.CanvasEdge{queued}, tells},
+	} {
+		if got := said(bundleFor(t, core.CanvasDocument{Nodes: nodes, Edges: tc.arrows}), "files"); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
 // The encryption a drawing states is in the code: for a bucket as a resource of its own, and never as off, because Amazon S3
 // always encrypts. The backups of a table are a block of the table.
 func TestGenerate_StatedEncryptionAndBackupsAreWritten(t *testing.T) {

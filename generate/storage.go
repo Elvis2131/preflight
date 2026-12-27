@@ -32,19 +32,30 @@ func bucket(c *structCtx, n core.CanvasNode, _ string, _ *hclwrite.Body) {
 // EventNotifications.html, fetched 2026-12-26). Which events those are is not in a drawing, so it is not written.
 //
 // An arrow that says nothing about its purpose can also be files that a service fetches. A queue or a topic fetches nothing.
+//
+// A bus is told in another way, with no events to choose: "After EventBridge is enabled, all events below are sent to EventBridge."
+// (EventBridge.html, fetched 2026-12-27) They reach the default bus, and what passes them on is said of the bus (eventRules).
 func bucketEvents(c *structCtx, n core.CanvasNode) string {
-	var told []string
+	var told, needs []string
+	toBus := false
 	for _, e := range c.edges {
 		to := c.nodes[e.To]
 		if e.From != n.ID || !carriesData(e.Type) || contains(told, c.name(to.ID)) {
 			continue
 		}
-		if e.Purpose == core.PurposeEvent || e.Purpose == "" && to.Type == core.NodeTypeQueueStream {
+		switch {
+		case e.Purpose != core.PurposeEvent && (e.Purpose != "" || to.Type != core.NodeTypeQueueStream):
+		case to.ServiceID == busService:
+			toBus = true
+		default:
 			told = append(told, c.name(to.ID))
 		}
 	}
-	if len(told) == 0 {
-		return ""
+	if len(told) > 0 {
+		needs = append(needs, "a notification that tells "+listOf(told, "and")+" about its files. The drawing does not say which events that is about")
 	}
-	return "a notification that tells " + listOf(told, "and") + " about its files. The drawing does not say which events that is about"
+	if toBus {
+		needs = append(needs, "its notifications to Amazon EventBridge turned on. They go to the default bus of the account")
+	}
+	return sentences(needs)
 }
